@@ -4,6 +4,7 @@ import {
   requiredAttributeProblems,
   resolveSubcategoryProfile,
   type RequiredAttributeOptions,
+  type RequiredAttributeProblem,
   type SubcategoryTrackingProfile,
   type TrackingMode,
   type TrackingTypeValue,
@@ -259,13 +260,28 @@ export function assertVariantAttributesValid(
 ): void {
   if (!profile) return;
   const [problem] = requiredAttributeProblems(profile, input, opts);
-  if (problem) {
-    throw new ServiceError('validation_error', problem.message, {
-      code: problem.code,
-      field: problem.field,
-    });
-  }
-  if (input.jerseyNumber && !profile.supportsNumbers) {
+  if (problem) throw requiredAttributeRefusal(problem);
+  assertJerseyNumberAllowed(profile, input.jerseyNumber);
+}
+
+/**
+ * The refusal for one missing required attribute. ONE shape for create(), the
+ * size run and update(): the sentence, and `details` naming the code and the
+ * form field, so web and phone put it under the box to fill.
+ */
+export function requiredAttributeRefusal(problem: RequiredAttributeProblem): ServiceError {
+  return new ServiceError('validation_error', problem.message, {
+    code: problem.code,
+    field: problem.field,
+  });
+}
+
+/** A jersey number on a product type that does not use numbers is refused. */
+export function assertJerseyNumberAllowed(
+  profile: SubcategoryTrackingProfile | null,
+  jerseyNumber: string | null | undefined,
+): void {
+  if (profile && jerseyNumber && !profile.supportsNumbers) {
     throw new ServiceError('validation_error', 'This product type does not use numbers.', {
       code: 'JERSEY_NUMBER_INVALID',
       field: 'jerseyNumber',

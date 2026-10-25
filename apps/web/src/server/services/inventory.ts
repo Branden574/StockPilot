@@ -81,8 +81,10 @@ import {
   historyNote,
   isbnSearchKeys,
   collectLegacyRefIdsByKind,
+  introducedRequiredAttributeProblems,
   newRackBlockerFor,
   newRackConfirmationDetail,
+  normalizeJerseyNumber,
   normalizeRackFields,
   normalizeSizeValue,
   orderNumberLabels,
@@ -91,11 +93,13 @@ import {
   readBookStorage,
   RACK_WRITE_OFF_MOVEMENT_TYPE,
   RECEIPT_NOTE_SENTINEL_RE,
+  requiredAttributeProblems,
   RESERVED_CUSTOM_FIELD_KEYS,
   roundQuantity,
   STAGING_FILTER_MAX_ITEMS,
   trackingTypeForMode,
   validateCustomFields,
+  type RequiredAttributeProblem,
 } from '@stockpilot/core';
 
 import {
@@ -130,7 +134,9 @@ import { dispatchEvent } from './integration-events';
 import { CustomFieldsService } from './custom-fields';
 import { ProductGroupsService } from './product-groups';
 import {
+  assertJerseyNumberAllowed,
   assertVariantAttributesValid,
+  requiredAttributeRefusal,
   resolveModeOverride,
   resolveTrackingProfile,
   type ResolvedTrackingProfile,
@@ -4454,6 +4460,38 @@ export class InventoryService {
   }
 
   /**
+   * The required attributes `values` would be refused for under `resolved`'s
+   * profile (core requiredAttributeProblems, the rule create() enforces), in
+   * an edit's words: an edit has no size chips, so a missing size is "enter a
+   * size" alone.
+   *
+   * The category's size scale fills an omitted size system once a size is
+   * given, as create() stores it, so its system is read only when it can
+   * decide the answer: a required size system, a size, and no system of the
+   * row's own. `loadScale` reuses a scale the caller already read.
+   */
+  private async requiredAttributeProblemsFor(
+    resolved: ResolvedTrackingProfile,
+    values: {
+      variantSize: string | null;
+      variantSizeSystem: string | null;
+      jerseyNumber: string | null;
+    },
+    loadScale?: () => Promise<{ sizeSystem: string | null }>,
+  ): Promise<RequiredAttributeProblem[]> {
+    const p = resolved.profile;
+    if (!p) return [];
+    const scaleDecides =
+      p.requiredAttributes.includes('size_system') &&
+      (values.variantSize ?? '').trim().length > 0 &&
+      (values.variantSizeSystem ?? '').trim().length === 0;
+    const scaleSizeSystem = scaleDecides
+      ? (await (loadScale ? loadScale() : this.loadSizeScale(resolved.sizeScaleId))).sizeSystem
+      : null;
+    return requiredAttributeProblems(p, values, { scaleSizeSystem, sizeRunAvailable: false });
+  }
+
+  /**
    * Rebuild `variant_key` for one item from its own persisted attributes.
    *
    * The single recompute seam. Called after `duplicate_inventory_item` clears
@@ -5735,9 +5773,22 @@ export class InventoryService {
     //
     // Before 0303 this method ignored patch.variantSize entirely, so a size
     // edit on the item form was silently dropped.
-    const currentVariantSize =
-      (current as { variant_size?: string | null }).variant_size ?? null;
-    let variantSizeChanged = false;
+    //
+    // The row's variant identity before this patch, and what the patch leaves.
+    // The size block below moves the size (and the system it was read in), the
+    // block after it the size system and the jersey number on their own, and
+    // the variant key and the required-attribute rule (B27) are judged on all
+    // three together.
+    const storedSize = (current as { variant_size?: string | null }).variant_size ?? null;
+    const storedSizeSystem =
+      (current as { variant_size_system?: string | null }).variant_size_system ?? null;
+    const storedJerseyNumber = (current as { jersey_number?: string | null }).jersey_number ?? null;
+    let sizeAfter = storedSize;
+    let sizeSystemAfter = storedSizeSystem;
+    let jerseyNumberAfter = storedJerseyNumber;
+    // The size scale of the category the row lands in, read at most once.
+    let nextScale: { sizeSystem: string | null; allowedSizes: Set<string> | null } | null = null;
+    const loadNextScale = async () => (nextScale ??= await this.loadSizeScale(profile.sizeScaleId));
     if (patch.variantSize !== undefined) {
       const rawSize = patch.variantSize ?? null;
       // NORMALIZE, exactly as bulkCreateSizedVariants and the PO-import matcher
@@ -5746,31 +5797,28 @@ export class InventoryService {
       // ('  l  ') disagreed with the same size arriving on a PO ('L') and the
       // import matcher created a second variant for it.
       let nextSize: string | null = null;
-      let nextSizeSystem: string | null =
-        patch.variantSizeSystem ??
-        ((current as { variant_size_system?: string | null }).variant_size_system ?? null);
+      let nextSizeSystem: string | null = patch.variantSizeSystem ?? storedSizeSystem;
       if (rawSize && rawSize.trim().length > 0) {
-        const { sizeSystem: scaleSizeSystem, allowedSizes } = await this.loadSizeScale(
-          profile.sizeScaleId,
-        );
+        const { sizeSystem: scaleSizeSystem, allowedSizes } = await loadNextScale();
         nextSizeSystem = nextSizeSystem ?? scaleSizeSystem ?? null;
         nextSize = normalizeSizeValue(rawSize, nextSizeSystem);
+        // Both refusals name the Size field (details.field), as create()'s do,
+        // so the edit form puts the sentence under the box typed into.
         if (!nextSize || nextSize.length > 24) {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a usable size. Sizes are 1 to 24 characters.`,
-            { code: 'SHOE_SIZE_REQUIRED' },
+            { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
           );
         }
         if (allowedSizes && !allowedSizes.has(nextSize.toUpperCase())) {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a size in this category's size scale.`,
-            { code: 'SHOE_SIZE_REQUIRED' },
+            { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
           );
         }
       }
-      variantSizeChanged = nextSize !== currentVariantSize;
       updates.variant_size = nextSize;
       // Re-record the ORIGINAL only when the size actually moved. The item form
       // submits every field on every save and now seeds the row's stored size,
@@ -5780,33 +5828,11 @@ export class InventoryService {
       // the audit trail against custom_fields.size that the rollback statement
       // and the migration's own assertion depend on. The original is the source
       // of the size, so it changes only when the size does.
-      if (variantSizeChanged) {
+      if (nextSize !== storedSize) {
         updates.variant_size_original = patch.variantSizeOriginal ?? rawSize;
-        // Persist the system the key below is BUILT FROM whenever it differs
-        // from what the row carries — `recomputeVariantKey` (the duplicate
-        // path) rebuilds the key from the COLUMNS, so a key carrying a system
-        // the column never learned would silently re-key the copy.
-        const storedSizeSystem =
-          (current as { variant_size_system?: string | null }).variant_size_system ?? null;
-        if (nextSizeSystem !== storedSizeSystem) {
-          updates.variant_size_system = nextSizeSystem;
-        }
-        // variant_key is DERIVED from the size (plus the other variant
-        // attributes), so it is rebuilt HERE, in the same statement as the size
-        // it describes — not after the write. That is what lets the Model B
-        // fan-out below carry the new identity to every OTHER placement of this
-        // sku in one go; a post-write recompute only ever repaired the row the
-        // editor happened to be looking at, leaving its siblings keyed under a
-        // size they no longer have. Same builder, same slots as create() and
-        // bulkCreateSizedVariants — player_name is absent from all three.
-        updates.variant_key = buildVariantKey({
-          size: nextSize,
-          sizeSystem: nextSizeSystem,
-          width: (current as { variant_width?: string | null }).variant_width,
-          fit: (current as { variant_fit?: string | null }).variant_fit,
-          color: (current as { variant_color?: string | null }).variant_color,
-          jerseyNumber: (current as { jersey_number?: string | null }).jersey_number,
-        });
+        sizeAfter = nextSize;
+        // The system the size was read in moves with it (persisted below).
+        sizeSystemAfter = nextSizeSystem;
       }
       if (nextSize) {
         // Merge onto whatever custom_fields THIS patch is already writing.
@@ -5822,6 +5848,114 @@ export class InventoryService {
       // Clearing the size deliberately does NOT delete custom_fields.size. It
       // is the only surviving record of what the size was, and 0303's rollback
       // statement reads it; the reader migration retires the key wholesale.
+    }
+
+    // ── The size system and the jersey number on their own (B27) ────────────
+    // updateItemSchema has always carried both, and update() dropped them: a
+    // size system was written only alongside a changed size, a jersey number
+    // never. So a Shoe saved without its size system, or a Jersey with a
+    // mistyped number, could not be put right by an edit, and the
+    // required-attribute rule below would have had nothing to be answered with.
+    //
+    // A size system is SET or CHANGED here, never cleared: the edit form sent
+    // null on every save before it carried the row's own system, and null
+    // still means "no system given", as it does in the size block above. A
+    // jersey number follows the schema: absent leaves it, null clears it.
+    if (patch.variantSizeSystem != null) sizeSystemAfter = patch.variantSizeSystem;
+    if (patch.jerseyNumber !== undefined) {
+      jerseyNumberAfter = normalizeJerseyNumber(patch.jerseyNumber);
+    }
+    // A NEW number on a product type that does not use numbers is refused, as
+    // create() refuses one. A number the row already carries is left alone.
+    if (jerseyNumberAfter !== storedJerseyNumber) {
+      assertJerseyNumberAllowed(profile.profile, jerseyNumberAfter);
+    }
+    if (sizeSystemAfter !== storedSizeSystem) {
+      // Persist the system the key below is BUILT FROM whenever it differs
+      // from what the row carries — `recomputeVariantKey` (the duplicate
+      // path) rebuilds the key from the COLUMNS, so a key carrying a system
+      // the column never learned would silently re-key the copy.
+      updates.variant_size_system = sizeSystemAfter;
+    }
+    if (jerseyNumberAfter !== storedJerseyNumber) updates.jersey_number = jerseyNumberAfter;
+    if (
+      sizeAfter !== storedSize ||
+      sizeSystemAfter !== storedSizeSystem ||
+      jerseyNumberAfter !== storedJerseyNumber
+    ) {
+      // variant_key is DERIVED from the size, the system and the number (plus
+      // the other variant attributes), so it is rebuilt HERE, in the same
+      // statement as the values it describes — not after the write. That is
+      // what lets the Model B fan-out below carry the new identity to every
+      // OTHER placement of this sku in one go; a post-write recompute only
+      // ever repaired the row the editor happened to be looking at, leaving
+      // its siblings keyed under a size they no longer have. Same builder,
+      // same slots as create() and bulkCreateSizedVariants — player_name is
+      // absent from all three.
+      updates.variant_key = buildVariantKey({
+        size: sizeAfter,
+        sizeSystem: sizeSystemAfter,
+        width: (current as { variant_width?: string | null }).variant_width,
+        fit: (current as { variant_fit?: string | null }).variant_fit,
+        color: (current as { variant_color?: string | null }).variant_color,
+        jerseyNumber: jerseyNumberAfter,
+      });
+    }
+
+    // ── Required attributes, as create() enforces them (B27) ────────────────
+    // update() never asked, so an edit could clear a Jersey's size, or move a
+    // sizeless item into Jerseys, and save a row create() would have refused.
+    //
+    // Only what THIS EDIT introduces is refused (core
+    // introducedRequiredAttributeProblems): the row as it was, judged by the
+    // category it was in, against the row as it will be, judged by the
+    // category it lands in. A row saved before a rule existed (a Jersey from
+    // before sizes were required) keeps saving an unrelated edit, because its
+    // missing size was already missing; clearing a size the row had, or moving
+    // it into a category whose rule it does not meet, is refused before any
+    // write. Sports rules apply while the `sports` module is on, as the item
+    // form shows its sports inputs only then.
+    if (profile.profile && this.ctx.enabledModules.has('sports')) {
+      const after = await this.requiredAttributeProblemsFor(
+        profile,
+        {
+          variantSize: sizeAfter,
+          variantSizeSystem: sizeSystemAfter,
+          jerseyNumber: jerseyNumberAfter,
+        },
+        loadNextScale,
+      );
+      if (after.length > 0) {
+        const currentCategoryId = (current as { category_id?: string | null }).category_id ?? null;
+        const sameCategory = currentCategoryId === nextCategoryId;
+        let beforeProfile: ResolvedTrackingProfile | null = sameCategory ? profile : null;
+        if (!sameCategory) {
+          try {
+            beforeProfile = await resolveTrackingProfile(
+              this.ctx,
+              currentCategoryId,
+              this.trackingProfiles,
+            );
+          } catch {
+            // A category that cannot be read (or no longer resolves) forgives
+            // nothing: the row is judged by where it lands, as a create is.
+            beforeProfile = null;
+          }
+        }
+        const before = beforeProfile
+          ? await this.requiredAttributeProblemsFor(
+              beforeProfile,
+              {
+                variantSize: storedSize,
+                variantSizeSystem: storedSizeSystem,
+                jerseyNumber: storedJerseyNumber,
+              },
+              sameCategory ? loadNextScale : undefined,
+            )
+          : [];
+        const [introduced] = introducedRequiredAttributeProblems(before, after);
+        if (introduced) throw requiredAttributeRefusal(introduced);
+      }
     }
 
     if (patch.warehouseId !== undefined && patch.warehouseId !== currentWarehouseId) {
