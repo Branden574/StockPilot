@@ -103,6 +103,7 @@ import {
   formatRackLabel,
   introducedRequiredAttributeProblems,
   isAttributeRequired,
+  normalizeJerseyNumber,
   isRequiredAttributeField,
   normalizeRackFields,
   requiredAttributeProblems,
@@ -878,31 +879,16 @@ export function ItemForm({
   function editFieldShown(field: RequiredAttributeField): boolean {
     if (!isEdit) return false;
     if ((storedVariant[field] ?? '').trim().length > 0) return true;
+    // A value typed in this edit stays on screen after a category change, so
+    // it can still be corrected or cleared (a number in a category without
+    // numbers is refused until it is).
+    const current = watch(field);
+    if (typeof current === 'string' && current.trim().length > 0) return true;
     return editSportsProfile != null && sportsFieldShown(editSportsProfile, field);
   }
   const editRequired = (attribute: SportsAttribute) =>
     editSportsProfile != null &&
     attributeInputRequired(editSportsProfile, attribute, { scaleSizeSystem, scaleSystemKnown });
-  // The category the record was in when the form opened, and its scale: what
-  // the server judges the row as it WAS by, so a row that predates a rule is
-  // not asked for what it never had (core introducedRequiredAttributeProblems).
-  const initialCategory = React.useMemo(
-    () => categories.find((c) => c.id === (defaults?.categoryId ?? null)) ?? null,
-    [categories, defaults?.categoryId],
-  );
-  const initialProfile = React.useMemo(
-    () =>
-      resolveSubcategoryProfile(
-        initialCategory?.sports_subcategory_key ?? null,
-        initialCategory?.tracking_profile ?? null,
-      ),
-    [initialCategory],
-  );
-  const initialScaleId =
-    initialCategory?.size_scale_id ??
-    categories.find((c) => c.id === initialCategory?.parent_id)?.size_scale_id ??
-    null;
-  const initialScaleSizeSystem = initialScaleId ? (sizeScaleSystems[initialScaleId] ?? null) : null;
 
   // Which required boxes the panel renders. A problem whose box is NOT on screen
   // (a hand-made custom profile) is said in a toast on submit instead of
@@ -920,27 +906,54 @@ export function ItemForm({
     requiredCheckRef.current = (values) => {
       if (isEdit) {
         if (!editSportsProfile) return [];
-        // What the save leaves on the row: an emptied box sends nothing (the
-        // schema drops an empty size or number, and a size system is never
-        // cleared), so the stored value stays, exactly as the server reads it.
+        // The server's rule (InventoryService.update): each value is checked
+        // when it CHANGED or the row MOVES to another category. What the save
+        // leaves on the row: an emptied Size box sends nothing (the stored
+        // size stays), an emptied number box clears the number, and a size
+        // system is never cleared.
         const typed = (v: string | null | undefined) =>
-          typeof v === 'string' && v.trim().length > 0 ? v : null;
-        const after = requiredAttributeProblems(
-          editSportsProfile,
-          {
-            variantSize: typed(values.variantSize) ?? storedVariant.variantSize,
-            variantSizeSystem: values.variantSizeSystem ?? storedVariant.variantSizeSystem,
-            jerseyNumber: typed(values.jerseyNumber) ?? storedVariant.jerseyNumber,
-          },
-          { scaleSizeSystem, sizeRunAvailable: false },
-        );
-        const before = requiredAttributeProblems(initialProfile, storedVariant, {
-          scaleSizeSystem: initialScaleSizeSystem,
-          sizeRunAvailable: false,
-        });
-        return introducedRequiredAttributeProblems(before, after).filter(
-          (p) => scaleSystemKnown || p.attribute !== 'size_system',
-        );
+          typeof v === 'string' && v.trim().replace(/^#+/, '').trim().length > 0 ? v : null;
+        const jerseyAfter = clearsStoredJerseyNumber(
+          storedVariant.jerseyNumber,
+          values.jerseyNumber,
+        )
+          ? null
+          : (typed(values.jerseyNumber) ?? storedVariant.jerseyNumber);
+        const moved = (values.categoryId ?? null) !== (defaults?.categoryId ?? null);
+        const opts = { scaleSizeSystem, sizeRunAvailable: false } as const;
+        const problems = introducedRequiredAttributeProblems(
+          // A row that stays keeps what predates a rule; a move is judged as a
+          // new item in the landing category.
+          moved ? [] : requiredAttributeProblems(editSportsProfile, storedVariant, opts),
+          requiredAttributeProblems(
+            editSportsProfile,
+            {
+              variantSize: typed(values.variantSize) ?? storedVariant.variantSize,
+              variantSizeSystem: values.variantSizeSystem ?? storedVariant.variantSizeSystem,
+              jerseyNumber: jerseyAfter,
+            },
+            opts,
+          ),
+        ).filter((p) => scaleSystemKnown || p.attribute !== 'size_system');
+        // A number on a product type without numbers, when the number changed
+        // or the row moves (the server refuses it the same way).
+        const sameNumber =
+          normalizeJerseyNumber(jerseyAfter) === normalizeJerseyNumber(storedVariant.jerseyNumber);
+        if (
+          jerseyAfter &&
+          !editSportsProfile.supportsNumbers &&
+          (moved || !sameNumber) &&
+          !problems.some((p) => p.field === 'jerseyNumber')
+        ) {
+          problems.push({
+            attribute: 'jersey_number',
+            field: 'jerseyNumber',
+            code: 'JERSEY_NUMBER_INVALID',
+            message: 'This product type does not use numbers.',
+            hint: 'This product type does not use numbers. Clear the number to save the item here.',
+          });
+        }
+        return problems;
       }
       return sportsFieldsShown && !isSportsRootMissingSubcategory
         ? requiredAttributeProblems(profile, values, {
@@ -955,8 +968,7 @@ export function ItemForm({
   }, [
     isEdit,
     editSportsProfile,
-    initialProfile,
-    initialScaleSizeSystem,
+    defaults?.categoryId,
     storedVariant,
     sportsFieldsShown,
     isSportsRootMissingSubcategory,
@@ -1798,7 +1810,13 @@ export function ItemForm({
     // The same rule as the rack label above: an untouched field stays out.
     const loadedSku = (defaults?.sku ?? '').trim();
     const { sku: formSku, ...valuesSansSku } = finalValues as typeof finalValues & { sku?: string };
-    const editValues = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
+    const editFields = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
+    // An emptied number box that held the row's number clears it (the schema
+    // reads an empty box as "no change"; clearsStoredJerseyNumber).
+    const editValues =
+      isEdit && clearsStoredJerseyNumber(defaults?.jerseyNumber, getValues('jerseyNumber'))
+        ? { ...editFields, jerseyNumber: null }
+        : editFields;
     const action =
       isEdit && defaults?.id
         ? // The third argument only after the person said yes to creating the
@@ -3474,6 +3492,22 @@ function Field({
       {children}
       {error && <p className="text-destructive text-[12px] leading-[17px]">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * Whether an edit's Jersey number box, holding `raw`, CLEARS the row's stored
+ * number (B27). Moving a numbered item into a category without numbers is
+ * refused unless the same edit clears the number, so an emptied box that held
+ * one sends null. An empty Size box still sends nothing (the stored size
+ * stays), and an empty number box on a row without a number sends nothing.
+ */
+function clearsStoredJerseyNumber(
+  stored: string | null | undefined,
+  raw: string | null | undefined,
+): boolean {
+  return (
+    (stored ?? '').trim().length > 0 && (raw ?? '').trim().replace(/^#+/, '').trim().length === 0
   );
 }
 

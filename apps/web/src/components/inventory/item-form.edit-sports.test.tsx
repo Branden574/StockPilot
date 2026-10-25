@@ -76,6 +76,15 @@ const SHOES: Category = {
   size_scale_id: SHOE_SCALE,
 };
 
+/** A second category that requires a size, on the same letter scale. */
+const UNIFORMS: Category = {
+  id: '44444444-4444-4444-4444-444444444444',
+  name: 'Uniforms',
+  supports_sizes: true,
+  sports_subcategory_key: 'uniforms',
+  size_scale_id: APPAREL_SCALE,
+};
+
 /** A custom subcategory that requires a jersey number. */
 const SINGLETS: Category = {
   id: SINGLETS_ID,
@@ -110,7 +119,7 @@ function renderForm(opts: {
         warehouseId: WAREHOUSE_ID,
         ...opts.defaults,
       }}
-      categories={opts.categories ?? [PLAIN, JERSEYS, SHOES, SINGLETS]}
+      categories={opts.categories ?? [PLAIN, JERSEYS, SHOES, SINGLETS, UNIFORMS]}
       itemType={opts.itemType}
       sportsEnabled={opts.sportsEnabled ?? true}
       sizeScales={SIZE_SCALES}
@@ -299,6 +308,74 @@ describe('ItemForm edit: the boxes a Sports category asks for', () => {
     expect(screen.queryByLabelText(/^Size/)).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /^Size system/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Jersey number/)).not.toBeInTheDocument();
+  });
+});
+
+// The integrator decision (2026-10-25) the server applies: each value is
+// checked when it changed OR the row moves to another category.
+describe('ItemForm edit: a move is judged by the landing category', () => {
+  const NUMBERED = {
+    categoryId: JERSEYS_ID,
+    variantSize: '10',
+    variantSizeSystem: 'US_MENS' as const,
+    jerseyNumber: '07',
+  };
+
+  it('refuses a numbered item moved into Shoes under the number box, and saves it once the number is cleared', async () => {
+    renderForm({ defaults: NUMBERED });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await pick(user, /^Category/, 'Shoes');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(
+      await screen.findByText(
+        'This product type does not use numbers. Clear the number to save the item here.',
+      ),
+    ).toBeInTheDocument();
+    const number = screen.getByLabelText(/^Jersey number/);
+    expect(number).toHaveAttribute('aria-invalid', 'true');
+    expect(updateItemAction).not.toHaveBeenCalled();
+
+    await user.clear(number);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
+    // The emptied box CLEARS the number (an empty box otherwise sends nothing).
+    expect(sentPatch()).toMatchObject({ categoryId: SHOES_ID, jerseyNumber: null });
+  });
+
+  it('keeps a number the row already carries when it stays in its category', async () => {
+    renderForm({ defaults: { ...NUMBERED, categoryId: SHOES_ID } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
+    expect(sentPatch().jerseyNumber).toBe('07');
+  });
+
+  it('asks a sizeless item moved between two categories that both require a size for one', async () => {
+    renderForm({ defaults: { categoryId: JERSEYS_ID } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await pick(user, /^Category/, 'Uniforms');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter a size.')).toBeInTheDocument();
+    expect(updateItemAction).not.toHaveBeenCalled();
+  });
+
+  it('clears the number when its box is emptied, and sends nothing for an empty box on a row without one', async () => {
+    const { unmount } = renderForm({
+      defaults: { categoryId: JERSEYS_ID, variantSize: 'M', jerseyNumber: '07' },
+    });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.clear(screen.getByLabelText(/^Jersey number/));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
+    expect(sentPatch().jerseyNumber).toBeNull();
+    unmount();
+    vi.mocked(updateItemAction).mockClear();
+
+    renderForm({ defaults: { categoryId: JERSEYS_ID, variantSize: 'M' } });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
+    expect(sentPatch().jerseyNumber).toBeUndefined();
   });
 });
 

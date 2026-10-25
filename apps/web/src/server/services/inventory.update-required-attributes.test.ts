@@ -7,9 +7,13 @@
 // a size system was written only alongside a changed size, a jersey number
 // never, so a missing one could not be put right by an edit at all.
 //
-// The rule update() now applies refuses only what THE EDIT introduces. A row
-// saved before a rule existed keeps saving an unrelated edit; the first block
-// below is that proof, run with the payload the web edit form really sends.
+// The rule update() now applies (integrator decision 2026-10-25): each Sports
+// value is checked when it CHANGED or the row MOVES to another category. A row
+// that stays where it is keeps a value saved before a rule existed, so it keeps
+// saving an unrelated edit (the first block below is that proof, run with the
+// payload the web edit form really sends); a move is judged as a new item in
+// the landing category would be. Bulk Set category and Duplicate follow the
+// same rule.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildVariantKey, type ModuleId } from '@stockpilot/core';
@@ -20,7 +24,10 @@ vi.mock('@/lib/auth/warehouse', () => ({
   assertWarehouseAccess: vi.fn(async () => undefined),
   ForbiddenError: class extends Error {},
 }));
-vi.mock('./audit', () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock('./audit', () => ({
+  audit: vi.fn(async () => undefined),
+  auditMany: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/ai/embeddings', () => ({ embedInventoryItem: vi.fn(async () => undefined) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 
@@ -60,6 +67,15 @@ const CATEGORIES: Record<string, Record<string, unknown>> = {
     sports_subcategory_key: 'shoes',
     size_scale_id: 'scale-shoe-us',
   }),
+  // A second size-requiring category, and a second Shoes on a system-less scale.
+  'cat-uniforms': categoryRow('cat-uniforms', {
+    sports_subcategory_key: 'uniforms',
+    size_scale_id: 'scale-apparel',
+  }),
+  'cat-shoes-2': categoryRow('cat-shoes-2', {
+    sports_subcategory_key: 'shoes',
+    size_scale_id: 'scale-shoe-nosys',
+  }),
   'cat-plain': categoryRow('cat-plain'),
   // A custom subcategory key with no profile: resolveTrackingProfile refuses it.
   'cat-broken': categoryRow('cat-broken', { sports_subcategory_key: 'no_such_key' }),
@@ -73,6 +89,8 @@ const SCALES: Record<string, { size_system: string | null; values: string[] }> =
 
 interface HarnessOpts {
   item?: Record<string, unknown>;
+  /** The rows a bulk read (`.range()`) answers with; the item alone when unset. */
+  rows?: Array<Record<string, unknown>>;
   modules?: Set<ModuleId>;
   categoryReadError?: string | null;
 }
@@ -110,7 +128,12 @@ function harness(opts: HarnessOpts = {}) {
   const adminUpdates: Array<Record<string, unknown>> = [];
   const categoryReads: string[] = [];
 
+  const rpcCalls: string[] = [];
   const supabase = {
+    rpc: async (fn: string) => {
+      rpcCalls.push(fn);
+      return { data: 'itm-copy', error: null };
+    },
     from: (table: string) => {
       const p: Record<string, unknown> = {};
       const filters: Record<string, unknown> = {};
@@ -129,13 +152,17 @@ function harness(opts: HarnessOpts = {}) {
           isUpdate = true;
           return p;
         };
+        // A paged read (bulkUpdate's chunked reads): every row, one page.
+        p.range = async () => ({ data: opts.rows ?? [ITEM], error: null });
         const resolve = () =>
           isUpdate
             ? { data: { ...ITEM, ...itemUpdates[itemUpdates.length - 1] }, error: null }
             : { data: ITEM, error: null };
         p.single = async () => resolve();
         p.maybeSingle = async () => resolve();
-        (p as { then: unknown }).then = (res: (v: unknown) => unknown) => res(resolve());
+        // Awaited whole, an UPDATE answers with its rows (bulkUpdate's batches).
+        (p as { then: unknown }).then = (res: (v: unknown) => unknown) =>
+          res(isUpdate ? { data: [], error: null } : resolve());
         return p;
       }
 
@@ -204,7 +231,7 @@ function harness(opts: HarnessOpts = {}) {
     enabledModules: opts.modules ?? SPORTS_ON,
   } as never;
 
-  return { svc: new InventoryService(ctx), itemUpdates, adminUpdates, categoryReads };
+  return { svc: new InventoryService(ctx), itemUpdates, adminUpdates, categoryReads, rpcCalls };
 }
 
 /**
@@ -330,21 +357,19 @@ describe('InventoryService.update: what an edit may not introduce', () => {
     expect(itemUpdates[0]?.category_id).toBe('cat-shoes-us');
   });
 
-  it('judges a move out of a category that no longer resolves by the landing category alone', async () => {
-    const { svc, itemUpdates } = harness({ item: { category_id: 'cat-broken' } });
-    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-jerseys' }));
-    expect(err?.details).toMatchObject({ code: 'SHOE_SIZE_REQUIRED' });
-    expect(itemUpdates).toHaveLength(0);
-  });
-
-  it('judges a move strictly when the old category cannot be read', async () => {
-    const { svc, itemUpdates } = harness({
-      item: { category_id: 'cat-shoes' },
-      categoryReadError: 'connection reset',
-    });
-    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-jerseys' }));
-    expect(err?.details).toMatchObject({ code: 'SHOE_SIZE_REQUIRED' });
-    expect(itemUpdates).toHaveLength(0);
+  it('judges a move by the landing category alone: the old one is never read', async () => {
+    // Out of a category that no longer resolves, or cannot be read: neither
+    // matters, because a move is judged as a new item in the landing category.
+    for (const opts of [
+      { item: { category_id: 'cat-broken' } },
+      { item: { category_id: 'cat-shoes' }, categoryReadError: 'connection reset' },
+    ]) {
+      const { svc, itemUpdates, categoryReads } = harness(opts);
+      const err = await refusal(svc.update('itm-1', { categoryId: 'cat-jerseys' }));
+      expect(err?.details).toMatchObject({ code: 'SHOE_SIZE_REQUIRED' });
+      expect(itemUpdates).toHaveLength(0);
+      expect(categoryReads).not.toContain(opts.item.category_id);
+    }
   });
 
   it('refuses a NEW jersey number on a product type that does not use numbers', async () => {
@@ -439,5 +464,232 @@ describe('InventoryService.update: the size system and the jersey number are sav
       field: 'variantSize',
       reason: 'invalid_attribute_value',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Integrator decision (2026-10-25, security review of the first update() rule,
+// MEDIUM): a jersey number was checked only when it changed, so moving a
+// numbered Jersey into Shoes kept a number Shoes do not use. Every Sports value
+// is now checked when it changed OR the row moves to another category.
+// ---------------------------------------------------------------------------
+describe('InventoryService.update: a move is judged as a new item in the landing category', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const NUMBERED_SHOE_SIZED = {
+    category_id: 'cat-jerseys',
+    variant_size: '10',
+    variant_size_original: '10',
+    variant_size_system: 'US_MENS',
+    jersey_number: '07',
+  };
+
+  it('refuses a move with a number into a category that does not use numbers, and writes nothing', async () => {
+    const { svc, itemUpdates, adminUpdates } = harness({ item: NUMBERED_SHOE_SIZED });
+    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-shoes-us' }));
+    expect(err?.message).toBe('This product type does not use numbers.');
+    expect(err?.details).toMatchObject({ code: 'JERSEY_NUMBER_INVALID', field: 'jerseyNumber' });
+    expect(itemUpdates).toHaveLength(0);
+    expect(adminUpdates).toHaveLength(0);
+  });
+
+  it('saves the same move when the edit clears the number', async () => {
+    const { svc, itemUpdates } = harness({ item: NUMBERED_SHOE_SIZED });
+    await svc.update('itm-1', { categoryId: 'cat-shoes-us', jerseyNumber: null });
+    expect(itemUpdates[0]).toMatchObject({ category_id: 'cat-shoes-us', jersey_number: null });
+  });
+
+  it('refuses a move without a size between two categories that both require one', async () => {
+    // The old category's rule forgave nothing on a move: the row is judged
+    // where it lands.
+    const { svc, itemUpdates } = harness({ item: { category_id: 'cat-jerseys' } });
+    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-uniforms' }));
+    expect(err?.message).toBe('Size is required for Uniforms: enter a size.');
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it('refuses a move without a size system between two Shoes categories whose scales set none', async () => {
+    const { svc, itemUpdates } = harness({
+      item: { category_id: 'cat-shoes', variant_size: '10', variant_size_original: '10' },
+    });
+    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-shoes-2' }));
+    expect(err?.details).toMatchObject({
+      code: 'SHOE_SIZE_SYSTEM_REQUIRED',
+      field: 'variantSizeSystem',
+    });
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it("refuses a move whose size the landing category's scale does not hold, without the size in the patch", async () => {
+    const { svc, itemUpdates } = harness({
+      item: { category_id: 'cat-plain', variant_size: 'M', variant_size_original: 'M' },
+    });
+    const err = await refusal(svc.update('itm-1', { categoryId: 'cat-shoes-us' }));
+    expect(err?.message).toBe('"M" is not a size in this category\'s size scale.');
+    expect(err?.details).toEqual({
+      code: 'SHOE_SIZE_REQUIRED',
+      field: 'variantSize',
+      reason: 'invalid_attribute_value',
+    });
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it("keeps saving a size that predates its category's scale when the edit re-sends it unchanged", async () => {
+    // The web edit form re-sends the row's own size on every save.
+    const { svc, itemUpdates } = harness({
+      item: { category_id: 'cat-jerseys', variant_size: 'XXL', variant_size_original: 'XXL' },
+    });
+    await svc.update('itm-1', {
+      name: 'Away Jersey',
+      categoryId: 'cat-jerseys',
+      variantSize: 'XXL',
+    });
+    expect(itemUpdates[0]?.name).toBe('Away Jersey');
+    // A CHANGED size is still asked of the scale ('points a size the scale does
+    // not hold at the Size field' above), and so is the same size on a move.
+    const moved = harness({
+      item: { category_id: 'cat-jerseys', variant_size: 'XXL', variant_size_original: 'XXL' },
+    });
+    const err = await refusal(
+      moved.svc.update('itm-1', { categoryId: 'cat-uniforms', variantSize: 'XXL' }),
+    );
+    expect(err?.details).toMatchObject({ field: 'variantSize', reason: 'invalid_attribute_value' });
+  });
+
+  it('refuses a move into a Sports category while the Sports module is off, and lets an item already there keep editing', async () => {
+    const moved = harness({ item: { category_id: 'cat-plain' }, modules: SPORTS_OFF });
+    const err = await refusal(moved.svc.update('itm-1', { categoryId: 'cat-jerseys' }));
+    expect(err?.code).toBe('module_disabled');
+    expect(moved.itemUpdates).toHaveLength(0);
+
+    const stays = harness({ item: { category_id: 'cat-jerseys' }, modules: SPORTS_OFF });
+    await stays.svc.update('itm-1', { name: 'Renamed', categoryId: 'cat-jerseys' });
+    expect(stays.itemUpdates[0]?.name).toBe('Renamed');
+  });
+});
+
+describe('InventoryService.bulkUpdate set_category: each item that moves meets the same rule', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const row = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    name: `Item ${id}`,
+    warehouse_id: 'wh-1',
+    quantity_on_hand: 0,
+    category_id: 'cat-plain',
+    variant_size: null,
+    variant_size_system: null,
+    jersey_number: null,
+    ...over,
+  });
+
+  it('refuses the whole batch, before any write, when one item would break a rule', async () => {
+    const { svc, itemUpdates } = harness({
+      rows: [
+        row('a', { variant_size: '10', variant_size_system: 'US_MENS' }),
+        row('b', { variant_size: '10', variant_size_system: 'US_MENS', jersey_number: '12' }),
+      ],
+    });
+    const err = await refusal(
+      svc.bulkUpdate({ ids: ['a', 'b'], op: { kind: 'set_category', categoryId: 'cat-shoes-us' } }),
+    );
+    expect(err?.code).toBe('validation_error');
+    expect(err?.message).toBe(
+      '1 of the selected items cannot move to this category. "Item b": This product type does not use numbers. Nothing was changed.',
+    );
+    expect(err?.details).toMatchObject({ code: 'BULK_CATEGORY_MOVE_REFUSED', refused: 1 });
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it("gives a batch of one the single edit's own sentence", async () => {
+    const { svc, itemUpdates } = harness({ rows: [row('a')] });
+    const err = await refusal(
+      svc.bulkUpdate({ ids: ['a'], op: { kind: 'set_category', categoryId: 'cat-jerseys' } }),
+    );
+    expect(err?.message).toBe('Size is required for Jerseys: enter a size.');
+    expect(err?.details).toMatchObject({ field: 'variantSize', reason: 'required_attribute' });
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it('moves a batch whose items all meet the landing category, and judges none already there', async () => {
+    const { svc, itemUpdates } = harness({
+      rows: [
+        row('a', { variant_size: 'M' }),
+        // Already in Jerseys with no size: not moved, so not judged.
+        row('b', { category_id: 'cat-jerseys' }),
+      ],
+    });
+    await svc.bulkUpdate({
+      ids: ['a', 'b'],
+      op: { kind: 'set_category', categoryId: 'cat-jerseys' },
+    });
+    expect(itemUpdates[0]).toMatchObject({ category_id: 'cat-jerseys' });
+  });
+
+  it('refuses a bulk move into a Sports category while the Sports module is off', async () => {
+    const { svc, itemUpdates } = harness({
+      rows: [row('a', { variant_size: 'M' })],
+      modules: SPORTS_OFF,
+    });
+    const err = await refusal(
+      svc.bulkUpdate({ ids: ['a'], op: { kind: 'set_category', categoryId: 'cat-jerseys' } }),
+    );
+    expect(err?.code).toBe('module_disabled');
+    expect(itemUpdates).toHaveLength(0);
+  });
+
+  it('checks nothing for a category with no Sports profile and no size scale', async () => {
+    const { svc, itemUpdates } = harness({
+      rows: [row('a', { category_id: 'cat-jerseys', jersey_number: '7' })],
+    });
+    await svc.bulkUpdate({ ids: ['a'], op: { kind: 'set_category', categoryId: 'cat-plain' } });
+    expect(itemUpdates[0]).toMatchObject({ category_id: 'cat-plain' });
+  });
+});
+
+describe('InventoryService.duplicateItem: overridden variant values meet the original category', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const copy = (over: Record<string, unknown>) =>
+    ({
+      originalId: '11111111-1111-4111-8111-111111111111',
+      itemType: 'product',
+      rackNumber: '4',
+      rackRow: null,
+      quantity: 0,
+      ...over,
+    }) as never;
+
+  it('refuses a number on a copy of a Shoe before the copy is made', async () => {
+    const { svc, rpcCalls } = harness({
+      item: { category_id: 'cat-shoes-us', variant_size: '10', variant_size_system: 'US_MENS' },
+    });
+    const err = await refusal(svc.duplicateItem(copy({ jerseyNumber: '12' })));
+    expect(err?.message).toBe('This product type does not use numbers.');
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("refuses a size the original category's scale does not hold, and clearing a required size", async () => {
+    const jersey = { category_id: 'cat-jerseys', variant_size: 'M' };
+    const notInScale = harness({ item: jersey });
+    const err = await refusal(notInScale.svc.duplicateItem(copy({ variantSize: '10' })));
+    expect(err?.details).toMatchObject({ field: 'variantSize', reason: 'invalid_attribute_value' });
+    expect(notInScale.rpcCalls).toHaveLength(0);
+
+    const cleared = harness({ item: jersey });
+    const err2 = await refusal(cleared.svc.duplicateItem(copy({ variantSize: null })));
+    expect(err2?.details).toMatchObject({ field: 'variantSize', reason: 'required_attribute' });
+    expect(cleared.rpcCalls).toHaveLength(0);
+  });
+
+  it('makes a copy whose overrides meet the rules, and reads no category for a plain duplicate', async () => {
+    const ok = harness({ item: { category_id: 'cat-jerseys', variant_size: 'M' } });
+    await ok.svc.duplicateItem(copy({ variantSize: 'L', jerseyNumber: '23' }));
+    expect(ok.rpcCalls).toEqual(['duplicate_inventory_item']);
+
+    const plain = harness({ item: { category_id: 'cat-jerseys' } });
+    await plain.svc.duplicateItem(copy({}));
+    expect(plain.rpcCalls).toEqual(['duplicate_inventory_item']);
+    expect(plain.categoryReads).toHaveLength(0);
   });
 });
