@@ -119,6 +119,47 @@ describe('CategoriesService — custom Sports subcategory profile (Task 12)', ()
     expect(stub.chains.has('categories.insert')).toBe(false);
   });
 
+  // B27: the consistency check held two rules. A profile requiring a number
+  // with Numbers off saved, and every item create under it was then refused.
+  it('refuses a profile that requires a number while numbers are off', async () => {
+    const stub = makeSupabaseStub({ 'categories.select': ROOT_PARENT_READ });
+    const svc = new CategoriesService(sportsCtx(stub.client));
+    await expect(
+      svc.create({
+        name: 'Custom pads',
+        parentId: 'cat-sports-root',
+        sportsSubcategoryKey: 'custom_pads',
+        trackingProfile: {
+          ...VALID_CUSTOM_PROFILE,
+          supportedAttributes: ['brand', 'model', 'size', 'jersey_number'],
+          requiredAttributes: ['size', 'jersey_number'],
+          supportsNumbers: false,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      message: expect.stringMatching(/Numbers is off/),
+    });
+    expect(stub.chains.has('categories.insert')).toBe(false);
+  });
+
+  it("refuses a custom profile whose key is not the category's subcategory key", async () => {
+    const stub = makeSupabaseStub({ 'categories.select': ROOT_PARENT_READ });
+    const svc = new CategoriesService(sportsCtx(stub.client));
+    await expect(
+      svc.create({
+        name: 'Custom pads',
+        parentId: 'cat-sports-root',
+        sportsSubcategoryKey: 'custom_pads',
+        trackingProfile: { ...VALID_CUSTOM_PROFILE, key: 'other_pads' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      message: expect.stringMatching(/must be the subcategory key/),
+    });
+    expect(stub.chains.has('categories.insert')).toBe(false);
+  });
+
   it('accepts a valid custom profile from an admin (sports:manage) and stores it', async () => {
     const stub = makeSupabaseStub({
       // The parent-org-consistency read (review fix) resolves the root first.

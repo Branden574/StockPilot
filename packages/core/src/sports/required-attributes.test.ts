@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { asSizeSystem } from '../schemas/sports';
 import {
   attributeInputRequired,
+  introducedRequiredAttributeProblems,
   isAttributeRequired,
+  requiredAttributeProblemFor,
   requiredAttributeProblems,
   resolveSubcategoryProfile,
   sizePlaceholder,
@@ -275,5 +277,77 @@ describe('asSizeSystem — shared by the PO-import resolver and its review scree
     expect(asSizeSystem('mens')).toBeNull();
     expect(asSizeSystem('')).toBeNull();
     expect(asSizeSystem(null)).toBeNull();
+  });
+});
+
+/**
+ * One sentence per attribute, built from the label, so a surface that knows
+ * more than the server (the phone has no single-size path) can say the refusal
+ * in its own words instead of showing the server's (B27).
+ */
+describe('requiredAttributeProblemFor', () => {
+  it('builds exactly the problem requiredAttributeProblems reports', () => {
+    for (const [values, opts] of [
+      [{}, {}],
+      [{ variantSize: '10' }, {}],
+      [{}, { sizeRun: true }],
+      [{}, { sizeRun: true, singleSizeAvailable: false }],
+      [{}, { sizeRunAvailable: false }],
+    ] as const) {
+      for (const p of requiredAttributeProblems(SHOES, values, opts)) {
+        expect(requiredAttributeProblemFor(SHOES.label, p.attribute, opts)).toEqual(p);
+      }
+    }
+    const [number] = requiredAttributeProblems(CUSTOM, {});
+    expect(requiredAttributeProblemFor(CUSTOM.label, 'jersey_number')).toEqual(number);
+  });
+
+  it("says the phone's way out for a size run whose scale sets no system", () => {
+    const p = requiredAttributeProblemFor('Shoes', 'size_system', {
+      sizeRun: true,
+      singleSizeAvailable: false,
+    });
+    expect(p.message).toContain('Ask an admin');
+    expect(p.message).not.toContain('one at a time');
+  });
+});
+
+/**
+ * The edit rule (B27): update() refuses an edit that leaves a required
+ * attribute missing which was NOT already missing before the edit. A row that
+ * predates the rule keeps saving; an edit can never make it worse.
+ */
+describe('introducedRequiredAttributeProblems', () => {
+  it('lets a row that already lacked a size save an unrelated edit', () => {
+    const before = requiredAttributeProblems(JERSEYS, {});
+    const after = requiredAttributeProblems(JERSEYS, {});
+    expect(after).toHaveLength(1);
+    expect(introducedRequiredAttributeProblems(before, after)).toEqual([]);
+  });
+
+  it('refuses clearing a size the row had', () => {
+    const before = requiredAttributeProblems(JERSEYS, { variantSize: 'M' });
+    const after = requiredAttributeProblems(JERSEYS, { variantSize: null });
+    expect(introducedRequiredAttributeProblems(before, after).map((p) => p.attribute)).toEqual([
+      'size',
+    ]);
+  });
+
+  it('refuses a move into a category whose rule the row does not meet', () => {
+    const before = requiredAttributeProblems(null, {});
+    const after = requiredAttributeProblems(JERSEYS, {});
+    expect(introducedRequiredAttributeProblems(before, after).map((p) => p.field)).toEqual([
+      'variantSize',
+    ]);
+  });
+
+  it('keeps an old gap but refuses a new one in the same edit', () => {
+    // A sizeless legacy Jersey moved to Shoes: the size was already missing,
+    // the size system is new.
+    const before = requiredAttributeProblems(JERSEYS, {});
+    const after = requiredAttributeProblems(SHOES, {});
+    expect(introducedRequiredAttributeProblems(before, after).map((p) => p.attribute)).toEqual([
+      'size_system',
+    ]);
   });
 });

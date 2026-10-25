@@ -159,6 +159,69 @@ function jerseyText(v: string | null | undefined): string {
 }
 
 /**
+ * The refusal for ONE missing required attribute, in the words of the surface
+ * asking: `label` is the product type (the profile's label), and the options
+ * are the same wording switches `requiredAttributeProblems` takes.
+ *
+ * Exported on its own (B27) so a surface can say a SERVER refusal in its own
+ * words. The server does not know which surface sent a request, so its
+ * sentence for a size run with no size system tells the person to add the
+ * sizes one at a time, which a phone cannot do; the phone rebuilds the
+ * sentence here from the attribute the refusal names instead of showing the
+ * server's text.
+ */
+export function requiredAttributeProblemFor(
+  label: string,
+  attribute: RequiredVariantAttribute,
+  opts: Pick<RequiredAttributeOptions, 'sizeRun' | 'sizeRunAvailable' | 'singleSizeAvailable'> = {},
+): RequiredAttributeProblem {
+  if (attribute === 'size') {
+    return {
+      attribute,
+      field: 'variantSize',
+      code: 'SHOE_SIZE_REQUIRED',
+      // Offers the size chips unless the caller knows there are none (the
+      // phone's single-item path). The server does not know the surface and
+      // leaves `sizeRunAvailable` unset, so its sentence names both ways.
+      message:
+        opts.sizeRunAvailable === false
+          ? `Size is required for ${label}: enter a size.`
+          : `Size is required for ${label}: enter a size, or pick sizes to add one item per size.`,
+      hint:
+        opts.sizeRunAvailable === true
+          ? 'Enter a size, or pick sizes above to add one item per size.'
+          : 'Enter a size.',
+    };
+  }
+  if (attribute === 'size_system') {
+    const sizeRun = opts.sizeRun === true;
+    const noSingle = opts.singleSizeAvailable === false;
+    return {
+      attribute,
+      field: 'variantSizeSystem',
+      code: 'SHOE_SIZE_SYSTEM_REQUIRED',
+      message: !sizeRun
+        ? `Size system is required for ${label}: pick the system the size is printed in, such as US Men's, UK or EU.`
+        : noSingle
+          ? `Size system is required for ${label}, and this category's size scale does not set one. Ask an admin to set a size system on the size scale, or add these items on the web.`
+          : `Size system is required for ${label}, and this category's size scale does not set one. Add the sizes one at a time and pick a size system for each.`,
+      hint: !sizeRun
+        ? "Pick a size system, such as US Men's, UK or EU."
+        : noSingle
+          ? "This category's size scale sets no size system. Ask an admin to set one, or add these items on the web."
+          : "This category's size scale sets no size system. Add the sizes one at a time and pick a system for each.",
+    };
+  }
+  return {
+    attribute,
+    field: 'jerseyNumber',
+    code: 'JERSEY_NUMBER_INVALID',
+    message: `Jersey number is required for ${label}: enter the number, 1 to 4 digits.`,
+    hint: 'Enter a jersey number, 1 to 4 digits.',
+  };
+}
+
+/**
  * Every required attribute this create would be refused for, in the profile's
  * own order (the server throws the first).
  *
@@ -173,7 +236,6 @@ export function requiredAttributeProblems(
   opts: RequiredAttributeOptions = {},
 ): RequiredAttributeProblem[] {
   if (!profile) return [];
-  const label = profile.label;
   const sizeRun = opts.sizeRun === true;
   const scaleSystem = text(opts.scaleSizeSystem);
   const hasSize = sizeRun || text(values.variantSize).length > 0;
@@ -183,51 +245,38 @@ export function requiredAttributeProblems(
 
   const problems: RequiredAttributeProblem[] = [];
   for (const attribute of profile.requiredAttributes) {
-    if (attribute === 'size' && !hasSize) {
-      problems.push({
-        attribute,
-        field: 'variantSize',
-        code: 'SHOE_SIZE_REQUIRED',
-        // Offers the size chips unless the caller knows there are none (the
-        // phone's single-item path). The server does not know the surface and
-        // leaves `sizeRunAvailable` unset, so its sentence names both ways.
-        message:
-          opts.sizeRunAvailable === false
-            ? `Size is required for ${label}: enter a size.`
-            : `Size is required for ${label}: enter a size, or pick sizes to add one item per size.`,
-        hint:
-          opts.sizeRunAvailable === true
-            ? 'Enter a size, or pick sizes above to add one item per size.'
-            : 'Enter a size.',
-      });
-    } else if (attribute === 'size_system' && !system) {
-      const noSingle = opts.singleSizeAvailable === false;
-      problems.push({
-        attribute,
-        field: 'variantSizeSystem',
-        code: 'SHOE_SIZE_SYSTEM_REQUIRED',
-        message: !sizeRun
-          ? `Size system is required for ${label}: pick the system the size is printed in, such as US Men's, UK or EU.`
-          : noSingle
-            ? `Size system is required for ${label}, and this category's size scale does not set one. Ask an admin to set a size system on the size scale, or add these items on the web.`
-            : `Size system is required for ${label}, and this category's size scale does not set one. Add the sizes one at a time and pick a size system for each.`,
-        hint: !sizeRun
-          ? "Pick a size system, such as US Men's, UK or EU."
-          : noSingle
-            ? "This category's size scale sets no size system. Ask an admin to set one, or add these items on the web."
-            : "This category's size scale sets no size system. Add the sizes one at a time and pick a system for each.",
-      });
-    } else if (attribute === 'jersey_number' && !jerseyText(values.jerseyNumber)) {
-      problems.push({
-        attribute,
-        field: 'jerseyNumber',
-        code: 'JERSEY_NUMBER_INVALID',
-        message: `Jersey number is required for ${label}: enter the number, 1 to 4 digits.`,
-        hint: 'Enter a jersey number, 1 to 4 digits.',
-      });
+    // Only these three can be refused for; a custom profile may list others
+    // (brand, team), which the server does not enforce.
+    if (attribute !== 'size' && attribute !== 'size_system' && attribute !== 'jersey_number') {
+      continue;
     }
+    const missing =
+      attribute === 'size'
+        ? !hasSize
+        : attribute === 'size_system'
+          ? !system
+          : !jerseyText(values.jerseyNumber);
+    if (missing) problems.push(requiredAttributeProblemFor(profile.label, attribute, opts));
   }
   return problems;
+}
+
+/**
+ * The problems an EDIT introduces: those in `after` whose attribute was not
+ * already missing in `before` (B27).
+ *
+ * `InventoryService.update()` refuses only these. A row saved before a rule
+ * existed (a Jersey from before sizes were required) keeps saving an unrelated
+ * edit, and no edit can make a row worse: clearing a size the row had, or
+ * moving it into a category whose rule it does not meet, is refused. The item
+ * form asks the same question before it submits.
+ */
+export function introducedRequiredAttributeProblems(
+  before: readonly RequiredAttributeProblem[],
+  after: readonly RequiredAttributeProblem[],
+): RequiredAttributeProblem[] {
+  const alreadyMissing = new Set(before.map((p) => p.attribute));
+  return after.filter((p) => !alreadyMissing.has(p.attribute));
 }
 
 const SHOE_SIZE_EXAMPLE: Record<string, string> = {
