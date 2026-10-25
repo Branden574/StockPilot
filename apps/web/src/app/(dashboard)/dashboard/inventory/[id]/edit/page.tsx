@@ -294,6 +294,10 @@ export default async function EditItemPage({
                 (item as { variant_size_system?: string | null }).variant_size_system,
               ),
               jerseyNumber: (item as { jersey_number?: string | null }).jersey_number ?? '',
+              // For "Add more sizes" (B27): a new size of a grouped item joins
+              // its group. update() never reads a group from the patch, so
+              // sending it back on a save changes nothing.
+              groupId: (item as { group_id?: string | null }).group_id ?? null,
               // Carry the row's actual item_type into the form so a
               // book that lands on the inventory edit URL still shows
               // the book-specific fields (ISBN label, grade, rack,

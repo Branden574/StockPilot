@@ -805,15 +805,6 @@ export function ItemForm({
     setGroupCandidates([]);
   }
 
-  // Size chips (existing supports_sizes bulk flow): use the category's own
-  // size scale when it has one, falling back to the nine apparel letters —
-  // a shoe run is '7'..'15' with halves and could never be a letter list.
-  const sizeChipOptions: string[] = React.useMemo(() => {
-    const scaleId = selectedCategory?.size_scale_id ?? null;
-    const scaleValues = scaleId ? sizeScales[scaleId] : undefined;
-    return scaleValues && scaleValues.length > 0 ? scaleValues.map((v) => v.value) : [...ALL_SIZES];
-  }, [selectedCategory, sizeScales]);
-
   // ── What the category requires, and how to ask for it ─────────────────────
   // The scale the SERVER validates against: the category's own, else its
   // parent's (resolveTrackingProfile's inheritance), and that scale's system,
@@ -826,6 +817,19 @@ export function ItemForm({
   const scaleSystemKnown =
     !effectiveScaleId || Object.prototype.hasOwnProperty.call(sizeScaleSystems, effectiveScaleId);
   const effectiveScaleValues = effectiveScaleId ? sizeScales[effectiveScaleId] : undefined;
+
+  // Size chips (existing supports_sizes bulk flow): the sizes of the scale the
+  // server checks the run against, falling back to the nine apparel letters
+  // when there is none. The INHERITED scale too (B27): a subcategory with no
+  // scale of its own under a Shoes parent offered the apparel letters, and the
+  // server refused every one of them as not a size in the category's scale.
+  const sizeChipOptions: string[] = React.useMemo(
+    () =>
+      effectiveScaleValues && effectiveScaleValues.length > 0
+        ? effectiveScaleValues.map((v) => v.value)
+        : [...ALL_SIZES],
+    [effectiveScaleValues],
+  );
   // Exactly when <SportsFields> renders (below): the inputs a requirement can be
   // satisfied in exist only then. With the module off the server refuses the
   // category outright, so there is nothing to ask for.
@@ -3224,7 +3228,13 @@ export function ItemForm({
                 unitOfMeasure: watch('unitOfMeasure')?.trim() || undefined,
                 itemType: (watch('itemType') ?? itemType) as
                   'product' | 'book' | 'asset' | 'consumable',
+                // The same product in other sizes joins its group (B27),
+                // while the Sports module that groups belong to is on.
+                groupId: sportsEnabled ? (defaults?.groupId ?? null) : null,
               }}
+              // The sizes of the scale the server checks the run against, as
+              // this form's own chips offer them (the inherited scale too).
+              sizes={sizeChipOptions}
             />
           </div>
         );

@@ -85,6 +85,16 @@ const UNIFORMS: Category = {
   size_scale_id: APPAREL_SCALE,
 };
 
+/** A subcategory with no scale of its own: it takes its parent's (the server's rule). */
+const RUNNING_ID = '55555555-5555-5555-5555-555555555555';
+const RUNNING: Category = {
+  id: RUNNING_ID,
+  name: 'Running shoes',
+  supports_sizes: true,
+  parent_id: SHOES_ID,
+  sports_subcategory_key: 'shoes',
+};
+
 /** A custom subcategory that requires a jersey number. */
 const SINGLETS: Category = {
   id: SINGLETS_ID,
@@ -119,7 +129,7 @@ function renderForm(opts: {
         warehouseId: WAREHOUSE_ID,
         ...opts.defaults,
       }}
-      categories={opts.categories ?? [PLAIN, JERSEYS, SHOES, SINGLETS, UNIFORMS]}
+      categories={opts.categories ?? [PLAIN, JERSEYS, SHOES, SINGLETS, UNIFORMS, RUNNING]}
       itemType={opts.itemType}
       sportsEnabled={opts.sportsEnabled ?? true}
       sizeScales={SIZE_SCALES}
@@ -376,6 +386,51 @@ describe('ItemForm edit: a move is judged by the landing category', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
     expect(sentPatch().jerseyNumber).toBeUndefined();
+  });
+});
+
+// B27: the size chips read the scale the server checks a size run against,
+// the category's own ELSE its parent's. They read the category's own only, so
+// a subcategory under Shoes offered apparel letters the server refused.
+describe("ItemForm size chips: the scale the server checks, the parent's too", () => {
+  it("offers the parent's shoe sizes on a new item in a subcategory with no scale of its own", () => {
+    renderForm({ edit: false, defaults: { categoryId: RUNNING_ID } });
+    expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'M' })).not.toBeInTheDocument();
+  });
+
+  it('offers the same sizes in "Add more sizes", and puts a new size of a grouped item in its group', async () => {
+    const { bulkCreateSizedVariantsAction } = await import('@/server/actions/inventory');
+    vi.mocked(bulkCreateSizedVariantsAction).mockResolvedValue({
+      ok: true,
+      data: { created: 1, ids: ['new-1'] },
+    } as never);
+    const GROUP_ID = '7a1f0c3e-0000-4000-8000-000000000001';
+    renderForm({
+      defaults: {
+        categoryId: RUNNING_ID,
+        variantSize: '10',
+        variantSizeSystem: 'US_MENS',
+        groupId: GROUP_ID,
+      },
+    });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByRole('button', { name: 'Add more sizes' }));
+    const dialog = await screen.findByRole('dialog');
+    const sizes = within(dialog).getByRole('group', { name: 'Sizes' });
+    expect(
+      within(sizes)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['9', '10', '11']);
+    await user.click(within(sizes).getByRole('button', { name: '11' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create variants' }));
+    await waitFor(() => expect(bulkCreateSizedVariantsAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(bulkCreateSizedVariantsAction).mock.calls[0]![0]).toMatchObject({
+      categoryId: RUNNING_ID,
+      groupId: GROUP_ID,
+      variants: [{ size: '11', quantity: 0 }],
+    });
   });
 });
 

@@ -36,11 +36,11 @@ import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { bulkCreateSizedVariantsAction } from '@/server/actions/inventory';
 
-// One list, in @stockpilot/core (`inventory/apparel-sizes`), shared with the
-// item form and the native size run. See that file for why the nine canonical
-// letters are offered and the apparel_alpha scale's 14-row alias union is not.
-type SizeCode = ApparelAlphaSize;
-const ALL_SIZES: ReadonlyArray<SizeCode> = APPAREL_ALPHA_SIZES;
+// The fallback when the item's category has no size scale: one list, in
+// @stockpilot/core (`inventory/apparel-sizes`), shared with the item form and
+// the native size run. See that file for why the nine canonical letters are
+// offered and the apparel_alpha scale's 14-row alias union is not.
+const FALLBACK_SIZES: ReadonlyArray<ApparelAlphaSize> = APPAREL_ALPHA_SIZES;
 
 // Size parsing (stripSizeSuffix / stripSkuSuffix) now lives in @stockpilot/core
 // (`inventory/size-run`), shared with the inventory-list size-run grouping. That
@@ -71,10 +71,25 @@ export interface AddSizedVariantsButtonProps {
      * /dashboard/books, everything else to /dashboard/inventory.
      */
     itemType?: 'product' | 'book' | 'asset' | 'consumable';
+    /**
+     * The source's product group (B27). A new size of a grouped item is the
+     * same product in another size, so it joins the same group; it used to
+     * land ungrouped, as a sized row with no group. Omitted (or null) leaves
+     * the run ungrouped, as before.
+     */
+    groupId?: string | null;
   };
+  /**
+   * The sizes to offer: the size scale the server checks the run against (the
+   * category's own, else its parent's), as the item form's own size chips
+   * read it. The apparel letters when unset or empty. The dialog offered the
+   * letters alone, so every size of a Shoe was refused by the server.
+   */
+  sizes?: readonly string[];
 }
 
-export function AddSizedVariantsButton({ source }: AddSizedVariantsButtonProps) {
+export function AddSizedVariantsButton({ source, sizes }: AddSizedVariantsButtonProps) {
+  const sizeOptions: readonly string[] = sizes && sizes.length > 0 ? sizes : FALLBACK_SIZES;
   const router = useRouter();
   // Books have their own /dashboard/books page; everything else funnels to
   // /dashboard/inventory.
@@ -85,7 +100,7 @@ export function AddSizedVariantsButton({ source }: AddSizedVariantsButtonProps) 
   const [baseSku, setBaseSku] = React.useState<string>(
     stripSkuSuffix(source.sku, source.name) ?? '',
   );
-  const [selected, setSelected] = React.useState<Array<{ size: SizeCode; quantity: number }>>([]);
+  const [selected, setSelected] = React.useState<Array<{ size: string; quantity: number }>>([]);
   // "Create new rack 1-B?" (2026-10-24): the new sizes inherit this item's rack
   // label, and when no such rack exists the server asks before it creates one,
   // the same question as the New item form (see new-rack-question.ts).
@@ -133,6 +148,9 @@ export function AddSizedVariantsButton({ source }: AddSizedVariantsButtonProps) 
         reorderQuantity: source.reorderQuantity,
         unitOfMeasure: source.unitOfMeasure,
         variants: selected,
+        // The same product in other sizes joins its group (`source.groupId`);
+        // an ungrouped item's run is exactly what it was.
+        ...(source.groupId ? { groupId: source.groupId } : {}),
         // Only after the person said yes to creating the new rack.
         ...(answer.confirmNewRack ? { confirmNewRack: true } : {}),
       });
@@ -231,7 +249,7 @@ export function AddSizedVariantsButton({ source }: AddSizedVariantsButtonProps) 
           <div className="space-y-2">
             <Label id="add-sizes-label">Sizes</Label>
             <div role="group" aria-labelledby="add-sizes-label" className="flex flex-wrap gap-2">
-              {ALL_SIZES.map((s) => {
+              {sizeOptions.map((s) => {
                 const picked = selected.some((x) => x.size === s);
                 return (
                   <button
