@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { AddSizedVariantsButton } from '@/components/inventory/add-sized-variants-button';
 import { CustomFieldsInputs } from '@/components/inventory/custom-fields-inputs';
 import { GroupingPreview } from '@/components/inventory/grouping-preview';
+import type { ItemFormCategory } from '@/components/inventory/item-form-category';
 import {
   isOpeningStockSaved,
   openingStockSavedHref,
@@ -92,12 +93,15 @@ import { setItemTagsAction } from '@/server/actions/tags';
 
 import {
   APPAREL_ALPHA_SIZES,
+  SIZE_SYSTEM_LABELS,
   SPORTS_ERROR_META,
   TRACKING_MODE_LABELS,
+  attributeInputRequired,
   buildVariantKey,
   compareSizeValues,
   createItemSchema,
   formatRackLabel,
+  introducedRequiredAttributeProblems,
   isAttributeRequired,
   isRequiredAttributeField,
   normalizeRackFields,
@@ -105,6 +109,7 @@ import {
   resolveSubcategoryProfile,
   sharedSkuBannerCopy,
   sizePlaceholder,
+  sizeSystemEnum,
   type ActionError,
   type ApparelAlphaSize,
   type CountingUnit,
@@ -112,8 +117,11 @@ import {
   placementWarningMessage,
   type CustomFieldDefinition,
   type NewRackConfirmationDetail,
+  type RequiredAttributeField,
   type RequiredAttributeProblem,
   type SharedSkuKeeps,
+  type SizeSystem,
+  type SportsAttribute,
   type TrackingMode,
   type UpdateItemInput,
 } from '@stockpilot/core';
@@ -234,23 +242,8 @@ export interface ItemFormDefaults extends Partial<CreateItemInput> {
 
 interface ItemFormProps {
   defaults?: ItemFormDefaults;
-  categories: Array<{
-    id: string;
-    name: string;
-    supports_sizes?: boolean;
-    /** Sports Task 11: resolve the tracking profile without a round trip. */
-    parent_id?: string | null;
-    tracking_mode?: TrackingMode | null;
-    sports_subcategory_key?: string | null;
-    default_unit_of_measure?: string | null;
-    size_scale_id?: string | null;
-    /**
-     * `categories.tracking_profile` (0294): a CUSTOM subcategory's own profile.
-     * Read through core `resolveSubcategoryProfile` — the server's own rule —
-     * so the form labels and checks what the server enforces.
-     */
-    tracking_profile?: unknown;
-  }>;
+  /** With their sports columns (server/loaders/item-form-sports toItemFormCategory). */
+  categories: ItemFormCategory[];
   /** Ordered size values per scale id, from size_scale_values. */
   sizeScales?: Record<string, Array<{ value: string; isHalf: boolean }>>;
   /**
@@ -747,9 +740,10 @@ export function ItemForm({
     if (!isEdit) {
       setValue('groupId', null);
       setValue('trackingModeOverride', undefined);
-      // A "Size is required" from the previous category no longer applies.
-      clearErrors(['variantSize', 'variantSizeSystem', 'jerseyNumber']);
     }
+    // A "Size is required" from the previous category no longer applies, on an
+    // edit as much as on a create (an edit now asks for them too, B27).
+    clearErrors(['variantSize', 'variantSizeSystem', 'jerseyNumber']);
   }, [watchedCategoryId, isEdit, setValue, clearErrors]);
 
   // Debounced advisory near-miss lookup. Deliberately quiet (no request) once
@@ -846,8 +840,12 @@ export function ItemForm({
   //   - no size chips. The sized path (bulkCreateSizedVariants) carries no
   //     rental flag, so its rows were ORDINARY inventory and the form then
   //     went to /dashboard/inventory. That predates the sports panel.
-  const sportsGrouping = sportsFieldsShown && !isRentalFixed;
-  const sizeRunAvailable = !isEdit && !isRentalFixed && Boolean(selectedCategory?.supports_sizes);
+  // The Books pages, which now pass the sports columns too (B27), follow the
+  // same two rules for the same reasons: the sized path makes products, never
+  // books, and whether a book may join a product group is the owner's call.
+  const sportsGrouping = sportsFieldsShown && !isRentalFixed && !isBook;
+  const sizeRunAvailable =
+    !isEdit && !isRentalFixed && !isBook && Boolean(selectedCategory?.supports_sizes);
   const sizeRunPicked = sizeRunAvailable && selectedSizes.length > 0;
   const sizeRequired = sportsFieldsShown && isAttributeRequired(profile, 'size');
   // "10.5" was the example for EVERY subcategory; on the Jerseys letter scale
@@ -861,19 +859,90 @@ export function ItemForm({
       }),
     [profile, scaleSizeSystem, effectiveScaleValues],
   );
+  // ── Edit: the variant boxes a Sports category asks for (B27) ──────────────
+  // An edit has no Sports panel (an item's group is the linking tool's job),
+  // but the server now refuses an edit that leaves a required size, size
+  // system or number missing (InventoryService.update), so the boxes that
+  // answer it are on screen: each whenever the row already carries a value,
+  // and whenever the selected category's profile asks for the attribute while
+  // Sports is on (the server applies the rule only then).
+  const editSportsProfile = isEdit && sportsEnabled ? profile : null;
+  const storedVariant = React.useMemo(
+    () => ({
+      variantSize: defaults?.variantSize ?? null,
+      variantSizeSystem: defaults?.variantSizeSystem ?? null,
+      jerseyNumber: defaults?.jerseyNumber ?? null,
+    }),
+    [defaults?.variantSize, defaults?.variantSizeSystem, defaults?.jerseyNumber],
+  );
+  function editFieldShown(field: RequiredAttributeField): boolean {
+    if (!isEdit) return false;
+    if ((storedVariant[field] ?? '').trim().length > 0) return true;
+    return editSportsProfile != null && sportsFieldShown(editSportsProfile, field);
+  }
+  const editRequired = (attribute: SportsAttribute) =>
+    editSportsProfile != null &&
+    attributeInputRequired(editSportsProfile, attribute, { scaleSizeSystem, scaleSystemKnown });
+  // The category the record was in when the form opened, and its scale: what
+  // the server judges the row as it WAS by, so a row that predates a rule is
+  // not asked for what it never had (core introducedRequiredAttributeProblems).
+  const initialCategory = React.useMemo(
+    () => categories.find((c) => c.id === (defaults?.categoryId ?? null)) ?? null,
+    [categories, defaults?.categoryId],
+  );
+  const initialProfile = React.useMemo(
+    () =>
+      resolveSubcategoryProfile(
+        initialCategory?.sports_subcategory_key ?? null,
+        initialCategory?.tracking_profile ?? null,
+      ),
+    [initialCategory],
+  );
+  const initialScaleId =
+    initialCategory?.size_scale_id ??
+    categories.find((c) => c.id === initialCategory?.parent_id)?.size_scale_id ??
+    null;
+  const initialScaleSizeSystem = initialScaleId ? (sizeScaleSystems[initialScaleId] ?? null) : null;
+
   // Which required boxes the panel renders. A problem whose box is NOT on screen
   // (a hand-made custom profile) is said in a toast on submit instead of
   // leaving Create silently doing nothing.
   function onInvalidSubmit() {
     const hidden = requiredCheckRef
       .current(getValues())
-      .find((p) => !profile || !sportsFieldShown(profile, p.field));
+      .find((p) =>
+        isEdit ? !editFieldShown(p.field) : !profile || !sportsFieldShown(profile, p.field),
+      );
     if (hidden) toast.error(hidden.message);
   }
 
   React.useEffect(() => {
-    requiredCheckRef.current = (values) =>
-      sportsFieldsShown && !isSportsRootMissingSubcategory
+    requiredCheckRef.current = (values) => {
+      if (isEdit) {
+        if (!editSportsProfile) return [];
+        // What the save leaves on the row: an emptied box sends nothing (the
+        // schema drops an empty size or number, and a size system is never
+        // cleared), so the stored value stays, exactly as the server reads it.
+        const typed = (v: string | null | undefined) =>
+          typeof v === 'string' && v.trim().length > 0 ? v : null;
+        const after = requiredAttributeProblems(
+          editSportsProfile,
+          {
+            variantSize: typed(values.variantSize) ?? storedVariant.variantSize,
+            variantSizeSystem: values.variantSizeSystem ?? storedVariant.variantSizeSystem,
+            jerseyNumber: typed(values.jerseyNumber) ?? storedVariant.jerseyNumber,
+          },
+          { scaleSizeSystem, sizeRunAvailable: false },
+        );
+        const before = requiredAttributeProblems(initialProfile, storedVariant, {
+          scaleSizeSystem: initialScaleSizeSystem,
+          sizeRunAvailable: false,
+        });
+        return introducedRequiredAttributeProblems(before, after).filter(
+          (p) => scaleSystemKnown || p.attribute !== 'size_system',
+        );
+      }
+      return sportsFieldsShown && !isSportsRootMissingSubcategory
         ? requiredAttributeProblems(profile, values, {
             scaleSizeSystem,
             // A picked run sends variants[], so every row has its size and the
@@ -882,7 +951,13 @@ export function ItemForm({
             sizeRunAvailable,
           }).filter((p) => scaleSystemKnown || p.attribute !== 'size_system')
         : [];
+    };
   }, [
+    isEdit,
+    editSportsProfile,
+    initialProfile,
+    initialScaleSizeSystem,
+    storedVariant,
     sportsFieldsShown,
     isSportsRootMissingSubcategory,
     profile,
@@ -908,7 +983,7 @@ export function ItemForm({
       return;
     }
     const field = error.details?.field;
-    if (sportsFieldsShown && isRequiredAttributeField(field)) {
+    if (isRequiredAttributeField(field) && (sportsFieldsShown || editFieldShown(field))) {
       setError(field, { type: 'server', message: error.message }, { shouldFocus: true });
     }
     // A SKU already used in the same charter and rack: the server names the
@@ -2280,22 +2355,24 @@ export function ItemForm({
             // 0303 backfilled variant_size onto every historical sized item and
             // InventoryService.update() dual-writes it with custom_fields.size,
             // and until this input existed there was no web surface that could
-            // reach either. Shown only for a row that ALREADY carries a size, so
-            // no plain widget's or book's edit form gains a field, and the
-            // create form is byte-unchanged. Clearing it is still a no-op rather
-            // than a clear (emptyToUndefined; repo-wide zod convention).
+            // reach either. Shown for a row that ALREADY carries a size, and
+            // (B27) for one whose Sports category asks for a size, so no plain
+            // widget's or book's edit form gains a field, and the create form
+            // is byte-unchanged. Clearing it is still a no-op rather than a
+            // clear (emptyToUndefined; repo-wide zod convention).
             if (isEdit) {
-              if (!defaults?.variantSize) return <div />;
+              if (!editFieldShown('variantSize')) return <div />;
               return (
                 <Field
                   label="Size"
-                  optional
+                  optional={!editRequired('size')}
                   error={errors.variantSize?.message}
                   htmlFor="item-form-variant-size"
                 >
                   <Input
                     id="item-form-variant-size"
                     placeholder={`e.g. ${sizeExample}`}
+                    aria-invalid={errors.variantSize ? true : undefined}
                     {...register('variantSize')}
                   />
                 </Field>
@@ -2369,6 +2446,77 @@ export function ItemForm({
             );
           })()}
         </div>
+        {/*
+          EDIT: the size system and the jersey number, beside the Size above
+          (B27). update() saves both now, and refuses an edit that leaves one
+          the category requires missing, so each is on screen when the row
+          carries one or the category asks for it. Like the Size box, an
+          emptied number box keeps the stored number, and the size system has
+          no "—" once the row has one: the server never clears it.
+        */}
+        {isEdit && (editFieldShown('variantSizeSystem') || editFieldShown('jerseyNumber')) && (
+          <div className={FIELD_GRID}>
+            {editFieldShown('variantSizeSystem') ? (
+              <div className={FIELD}>
+                <Label htmlFor="item-form-variant-size-system">
+                  Size system
+                  {!editRequired('size_system') && <OptionalMark />}
+                </Label>
+                <Select
+                  value={watch('variantSizeSystem') ?? '__none'}
+                  onValueChange={(v) =>
+                    setValue('variantSizeSystem', v === '__none' ? null : (v as SizeSystem), {
+                      shouldDirty: true,
+                      // A "pick a size system" error clears the moment one is
+                      // picked, like a typed field's does.
+                      shouldValidate: true,
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    id="item-form-variant-size-system"
+                    aria-invalid={errors.variantSizeSystem ? true : undefined}
+                  >
+                    <SelectValue placeholder="—" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!storedVariant.variantSizeSystem && <SelectItem value="__none">—</SelectItem>}
+                    {sizeSystemEnum.options.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {SIZE_SYSTEM_LABELS[s]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.variantSizeSystem?.message && (
+                  <p className="text-destructive text-[12px] leading-[17px]">
+                    {errors.variantSizeSystem.message}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+            {editFieldShown('jerseyNumber') ? (
+              <Field
+                label="Jersey number"
+                optional={!editRequired('jersey_number')}
+                error={errors.jerseyNumber?.message}
+                htmlFor="item-form-jersey-number"
+              >
+                <Input
+                  id="item-form-jersey-number"
+                  placeholder="e.g. 07"
+                  inputMode="numeric"
+                  aria-invalid={errors.jerseyNumber ? true : undefined}
+                  {...register('jerseyNumber')}
+                />
+              </Field>
+            ) : (
+              <div />
+            )}
+          </div>
+        )}
         {/*
           CREATE-ONLY. These inputs write `productGroup` / variant fields that
           only the create path merges into its payload, so rendering them on
@@ -3022,6 +3170,8 @@ export function ItemForm({
         if (!isEdit) return null;
         if (!selectedCategory?.supports_sizes) return null;
         if (!defaults?.categoryId || !defaults?.warehouseId) return null;
+        // The sized path makes products, never books (see sizeRunAvailable).
+        if (isBook) return null;
         return (
           <div
             data-slot="item-form-add-sizes"
