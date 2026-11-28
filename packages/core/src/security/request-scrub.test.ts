@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { EXPONENT_MAX, measureGrowth, perCall } from '../test-support/timing';
 import {
   SAMPLE_AT_MS_PAST_HOURS,
   SAMPLE_BARE_VALUE_MAX,
@@ -1199,28 +1200,20 @@ describe('the email rule reads the text once, and finds what it found before', (
 
 describe('what the scrub costs (review S2)', () => {
   /**
-   * Every time here is the CPU time of this thread, in milliseconds: what a
-   * call costs the server, not how long it waited for a turn. On a busy
-   * runner a wall-clock time stretches when the call is put aside, and a long
-   * call more often than a short one, which once made a ratio of times read
-   * twice what it was. Times on a shared CI runner were still 10 to 15 times
-   * those on the machine this was written on, so every bound is wide and says
-   * what it holds. Each time is a median of three calls after one not timed.
+   * How it is timed: src/test-support/timing.ts, the method of
+   * policies/policy-text.time.test.ts (batches of calls long enough to
+   * measure; the lower of the wall time and the process's CPU time, the wall
+   * time when the CPU clock reads 0; the lowest of several samples; a
+   * least-squares growth exponent over four lengths). The thread CPU clock
+   * this file used before moves only at the scheduler's tick on Linux, so a
+   * short sample read 0 and a ratio of two such times meant nothing. Times on
+   * a shared CI runner were 10 to 15 times those on the machine this was
+   * written on, so every ceiling is wide and says what it holds.
    */
-  const cpuMs = () => {
-    const used = process.threadCpuUsage();
-    return (used.user + used.system) / 1000;
-  };
-  const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
-  const timeOf = (work: () => void) => {
-    work();
-    const times: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const started = cpuMs();
-      work();
-      times.push(cpuMs() - started);
-    }
-    return median(times);
+  /** One call, the lower of two timed calls after one not timed. */
+  const timeOf = (fn: (s: string) => unknown, text: string) => {
+    fn(text);
+    return Math.min(perCall(fn, text, 1), perCall(fn, text, 1));
   };
   /** The worst-case shapes, each as long as it can be in whole repeats within `n` characters. */
   const worst = (n: number) =>
@@ -1254,13 +1247,15 @@ describe('what the scrub costs (review S2)', () => {
   const WHOLE_SCRUB_CEILING_MS = 250;
 
   it('the whole scrub of a path and a query string, as long as it reads and as long as a caller can pass, stays under 250 ms', () => {
+    const whole = (text: string) => {
+      scrubRequestTarget(`/${text}`);
+      scrubRequestSample(text);
+    };
     for (const n of [SAMPLE_INPUT_MAX, LONGEST_INPUT]) {
       for (const text of worst(n)) {
-        const ms = timeOf(() => {
-          scrubRequestTarget(`/${text}`);
-          scrubRequestSample(text);
-        });
-        expect(ms, `${n}: ${text.slice(0, 12)}`).toBeLessThan(WHOLE_SCRUB_CEILING_MS);
+        expect(timeOf(whole, text), `${n}: ${text.slice(0, 12)}`).toBeLessThan(
+          WHOLE_SCRUB_CEILING_MS,
+        );
       }
     }
   }, 60_000);
@@ -1272,42 +1267,43 @@ describe('what the scrub costs (review S2)', () => {
     '%s, on each worst case as long as the scrub reads, stays under 50 ms',
     (_name, rule) => {
       for (const text of worst(SAMPLE_INPUT_MAX)) {
-        const ms = timeOf(() => rule.find(text));
-        expect(ms, text.slice(0, 12)).toBeLessThan(RULE_CEILING_MS);
+        expect(
+          timeOf((s) => rule.find(s), text),
+          text.slice(0, 12),
+        ).toBeLessThan(RULE_CEILING_MS);
       }
     },
     60_000,
   );
 
   /**
-   * Growth, on texts far longer than the scrub reads: four times the length
-   * must cost under eight times as much (linear is about 4, quadratic about
-   * 16). Each side is the lowest of three medians, the two lengths timed in
-   * turn, so a slow spell on a shared runner moves both. A rule that takes
-   * under 5 ms at GROWTH_N is not timed for growth (a ratio of times that
-   * short is mostly noise); were it to grow with the square, it would take
-   * under 0.03 ms on what the scrub reads, and the ceilings above hold it.
+   * Growth, on texts far longer than the scrub reads: each worst case at four
+   * lengths, 2,000 to 16,000 characters; the growth exponent must be under
+   * EXPONENT_MAX (linear 1, quadratic 2) and one call at the longest must be
+   * under the ceiling (a linear rule takes under 1 ms there where this was
+   * written, a quadratic one a few hundred).
    */
-  const GROWTH_N = 8_000;
-  const GROWTH_MIN_MS = 5;
-  const GROWTH_RATIO_MAX = 8;
+  const GROWTH_SIZES = [2_000, 4_000, 8_000, 16_000];
+  const GROWTH_CEILING_MS = 150;
 
   it.each(rules)(
-    '%s, on each worst case that takes 5 ms or more: four times the length costs under eight times as much',
+    '%s, on each worst case: time grows in proportion to the length, not faster',
     (_name, rule) => {
-      const small = worst(GROWTH_N);
-      const large = worst(4 * GROWTH_N);
-      const find = (text: string) => () => rule.find(text);
-      small.forEach((text, i) => {
-        if (timeOf(find(text)) < GROWTH_MIN_MS) return;
-        let atN = Infinity;
-        let at4N = Infinity;
-        for (let round = 0; round < 3; round++) {
-          atN = Math.min(atN, timeOf(find(text)));
-          at4N = Math.min(at4N, timeOf(find(large[i]!)));
-        }
-        expect(at4N / atN, text.slice(0, 12)).toBeLessThan(GROWTH_RATIO_MAX);
-      });
+      const bad: string[] = [];
+      for (const unit of worst(1).keys()) {
+        const texts = GROWTH_SIZES.map((n) => worst(n)[unit]!);
+        const lengths = texts.map((t) => t.length);
+        const { times, exponent } = measureGrowth(
+          (s) => rule.find(s),
+          texts,
+          lengths,
+          GROWTH_CEILING_MS,
+        );
+        const each = lengths.map((n, i) => `${n}: ${times[i]!.toFixed(4)} ms`).join(', ');
+        const what = `${texts[0]!.slice(0, 12)}: exponent ${exponent.toFixed(2)} (${each})`;
+        if (exponent >= EXPONENT_MAX || times.at(-1)! >= GROWTH_CEILING_MS) bad.push(what);
+      }
+      expect(bad).toEqual([]);
     },
     120_000,
   );

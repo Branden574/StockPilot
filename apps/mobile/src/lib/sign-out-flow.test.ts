@@ -424,7 +424,7 @@ describe('auth-context wiring', () => {
     // after the authenticator policy inputs held this run are forgotten, so
     // nothing saves them back (set-up-inputs.ts).
     expect(body).toMatch(
-      /clearAccountStorage: async \(\) => \{\s*await forgetSetUpInputs\(\);\s*const keys = accountScopedStorageKeys\(await AsyncStorage\.getAllKeys\(\)\);\s*if \(keys\.length > 0\) await AsyncStorage\.multiRemove\(keys\);\s*\},/,
+      /clearAccountStorage: async \(\) => \{\s*await forgetSetUpInputs\(\);\s*forgetPoliciesState\(\);\s*const keys = accountScopedStorageKeys\(await AsyncStorage\.getAllKeys\(\)\);\s*if \(keys\.length > 0\) await AsyncStorage\.multiRemove\(keys\);\s*\},/,
     );
     expect(body).toContain('countUnsynced: () => totalPendingCount()');
     expect(body).toContain('await cycleCountSync.forceSync()');

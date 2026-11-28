@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { EXPONENT_MAX, measureGrowth, perCall } from '../test-support/timing';
 import { policyBodyHasStarterNote } from './policy-copy';
 import { policyTextHash, utf8Bytes } from './policy-hash';
 import {
@@ -61,75 +62,10 @@ import {
  * UTF-8 writer's, see policy-hash.ts) moved the ratio as much as a square would.
  */
 const SIZES = [900, 3_600, 14_400, 28_800];
-const SAMPLE_MS = 0.5;
-const SAMPLES = 3;
-const ROUNDS = 4;
-const EXPONENT_MAX = 1.5;
 const CEILING_MS = 150;
 const BIG = 240_000;
 const BIG_CEILING_MS = 300;
 const TEST_TIMEOUT_MS = 60_000;
-
-const cpuMs = () => {
-  const used = process.cpuUsage();
-  return (used.user + used.system) / 1000;
-};
-
-/** The time of one call of `fn` on `text`, from a run of `calls` calls (see the header). */
-function perCall(fn: (s: string) => unknown, text: string, calls: number): number {
-  const cpu0 = cpuMs();
-  const wall0 = performance.now();
-  for (let i = 0; i < calls; i += 1) fn(text);
-  const wall = performance.now() - wall0;
-  const cpu = cpuMs() - cpu0;
-  // A CPU clock that only moves at scheduler ticks can read 0 for a short run. A 0 says nothing,
-  // so the wall time stands then; it is never under the real time, so no slow function passes by it.
-  return (cpu > 0 ? Math.min(wall, cpu) : wall) / calls;
-}
-
-/** How many calls of `fn` on `text` last SAMPLE_MS or more (the doubling warms it up too). */
-function callsFor(fn: (s: string) => unknown, text: string): number {
-  fn(text);
-  let calls = 1;
-  while (calls < 1 << 16 && perCall(fn, text, calls) * calls < SAMPLE_MS) calls *= 2;
-  return calls;
-}
-
-/** The least-squares slope of log(time) on log(size). */
-function growthExponent(sizes: readonly number[], times: readonly number[]): number {
-  const xs = sizes.map(Math.log);
-  const ys = times.map((t) => Math.log(Math.max(t, 1e-9)));
-  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
-  const my = ys.reduce((a, b) => a + b, 0) / ys.length;
-  let num = 0;
-  let den = 0;
-  xs.forEach((x, i) => {
-    num += (x - mx) * (ys[i]! - my);
-    den += (x - mx) ** 2;
-  });
-  return num / den;
-}
-
-/** The lowest time of one call at each size, and the growth exponent (see the header). */
-function measureGrowth(
-  fn: (s: string) => unknown,
-  texts: readonly string[],
-): { times: number[]; exponent: number } {
-  const calls = texts.map((text) => callsFor(fn, text));
-  const times = texts.map(() => Infinity);
-  let exponent = Infinity;
-  for (let round = 0; round < ROUNDS && exponent >= EXPONENT_MAX; round += 1) {
-    for (let s = 0; s < SAMPLES; s += 1) {
-      texts.forEach((text, i) => {
-        times[i] = Math.min(times[i]!, perCall(fn, text, calls[i]!));
-      });
-    }
-    exponent = growthExponent(SIZES, times);
-    // Past the ceiling the test fails whatever the exponent; more rounds would only take longer.
-    if (times.at(-1)! >= CEILING_MS) break;
-  }
-  return { times, exponent };
-}
 
 /** `s` repeated to about `n` code points. */
 const fill = (s: string, n: number) => s.repeat(Math.max(1, Math.floor(n / [...s].length)));
@@ -209,6 +145,8 @@ describe('the text functions run in linear time', () => {
           const { times, exponent } = measureGrowth(
             fn,
             SIZES.map((n) => make(n)),
+            SIZES,
+            CEILING_MS,
           );
           const each = SIZES.map((n, i) => `${n}: ${times[i]!.toFixed(4)} ms`).join(', ');
           expect(
