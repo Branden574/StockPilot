@@ -1586,6 +1586,8 @@ export class PoImportsService {
         status: newStatus,
         raw_text: rawText,
         parsed_json: canonical,
+        // A parse that succeeded: the text of an earlier failed try no longer applies.
+        parse_error: null,
       })
       .eq('id', id);
 
