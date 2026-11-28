@@ -234,40 +234,50 @@ describe('locations deep links', () => {
 
 // Policy sign-off (security tools part 8): the notices link
 // /dashboard/policies/<id>; the web's banner and the Security page link the
-// list. The native screens are the phone job's (app/policies/index.tsx and
-// app/policies/[id].tsx); until they ship, no OTA may carry these rows.
-describe('policy deep links', () => {
+// list. The phone's screens (app/policies/index.tsx, app/policies/[id].tsx)
+// and their cold-start shims are the phone job's, and THE REWRITE ROWS SHIP IN
+// THE SAME PHONE UPDATE AS THE SCREENS: a row whose target does not exist
+// opens "Unmatched Route" (the app has no +not-found), and the inbox and
+// What's New would push that dead path instead of the sheet or home they open
+// today. Until then every policy link falls to the /dashboard/* catch-all
+// (Home), and the member acknowledges on the web.
+describe('policy links land on a screen that exists', () => {
   const ID = '77777777-7777-4777-8777-777777777777';
+  const APP = path.join(__dirname, '../../app');
+  const LINKS = [
+    `/dashboard/policies/${ID}`,
+    `/dashboard/policies/${ID}?version=2`,
+    '/dashboard/policies',
+    '/dashboard/policies?from=banner',
+  ];
 
-  it('a policy: /dashboard/policies/<uuid> -> /policies/<uuid>', () => {
-    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
+  // Review 8-web M1. Mutation caught: either row added back while
+  // app/policies does not exist (the link answers /policies...).
+  it('no app/policies screen yet: every policy link opens Home, never a dead route', () => {
+    if (existsSync(path.join(APP, 'policies'))) return; // the phone job's own test takes over
+    for (const link of LINKS) expect(rewriteWebPath(link)).toBe('/');
   });
 
-  it('the ?version= query is dropped: the current text', () => {
-    expect(rewriteWebPath(`/dashboard/policies/${ID}?version=2`)).toBe(`/policies/${ID}`);
+  // For the phone job: once the screens exist, a link that leaves Home must
+  // land on a file under app/ (static index or the [id] screen).
+  it('a policy link that does not open Home lands on a screen file', () => {
+    for (const link of LINKS) {
+      const to = rewriteWebPath(link);
+      if (to === '/') continue;
+      const rel = to.replace(/^\//, '');
+      const candidates = [
+        path.join(APP, `${rel}.tsx`),
+        path.join(APP, rel, 'index.tsx'),
+        path.join(APP, path.dirname(rel), '[id].tsx'),
+      ];
+      expect(candidates.some((c) => existsSync(c)), `${link} -> ${to}`).toBe(true);
+    }
   });
 
-  it('the list, with or without a query: -> /policies', () => {
-    expect(rewriteWebPath('/dashboard/policies')).toBe('/policies');
-    expect(rewriteWebPath('/dashboard/policies?from=banner')).toBe('/policies');
-  });
-
-  // Mutation caught: the rows below the catch-all (both open home), or the
-  // list row matching a policy first.
-  it('ORDERING: both rows sit above the catch-all, and a policy is never read as the list', () => {
-    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).not.toBe('/');
-    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).not.toBe('/policies');
-    expect(rewriteWebPath('/dashboard/policies')).not.toBe('/');
-  });
-
-  it('a malformed id and the admin pages are not a member policy: home', () => {
+  it('the admin pages and a malformed id are not a member policy: home', () => {
     expect(rewriteWebPath('/dashboard/policies/not-an-id')).toBe('/');
     expect(rewriteWebPath('/dashboard/settings/policies')).toBe('/');
     expect(rewriteWebPath(`/dashboard/settings/policies/${ID}`)).toBe('/');
-  });
-
-  it('the stockpilot:// form of the link resolves the same way', () => {
-    expect(rewriteWebPath(`stockpilot:///dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
   });
 });
 
