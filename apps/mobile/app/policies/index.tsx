@@ -33,7 +33,7 @@ import {
   readFailureWords,
   type PolicyListItem,
 } from '@/lib/policy-view';
-import { FONT } from '@/lib/theme';
+import { FONT, capTo } from '@/lib/theme';
 import { useOfflineRef } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
 import { useWorkspace } from '@/lib/use-workspace';
@@ -63,7 +63,7 @@ export default function PoliciesScreen() {
   const { c } = useTheme();
   const router = useRouter();
   const { user } = useAuth();
-  const { activeOrgId, loading: workspaceLoading } = useWorkspace();
+  const { activeOrgId, activeOrgName, loading: workspaceLoading } = useWorkspace();
   const offlineRef = useOfflineRef();
   const userId = user?.id ?? null;
   const who = userId && activeOrgId ? `${userId}|${activeOrgId}` : null;
@@ -131,7 +131,8 @@ export default function PoliciesScreen() {
         contentContainerStyle={[styles.list, { paddingBottom: 32 + insets.bottom }]}
         ListHeaderComponent={
           <View style={styles.head}>
-            <Eyebrow>{POLICY_PAGE_COPY.adminLinkTitle.toUpperCase()}</Eyebrow>
+            {/* The workspace these policies belong to (they are per workspace). */}
+            <Eyebrow>{(activeOrgName ?? POLICY_PAGE_COPY.adminLinkTitle).toUpperCase()}</Eyebrow>
             <Display size={30} accessibilityRole="header" style={{ marginTop: 10 }}>
               {POLICY_MEMBER_COPY.pageTitle}
             </Display>
@@ -165,7 +166,13 @@ export default function PoliciesScreen() {
         renderItem={({ item }) => {
           if (item.kind === 'heading') {
             return (
-              <Display size={18} accessibilityRole="header" style={styles.groupHeading}>
+              // 34 pt ceiling: "acknowledgement" stays whole at the largest text size.
+              <Display
+                size={18}
+                accessibilityRole="header"
+                maxFontSizeMultiplier={capTo(18, 34)}
+                style={styles.groupHeading}
+              >
                 {item.text}
               </Display>
             );
