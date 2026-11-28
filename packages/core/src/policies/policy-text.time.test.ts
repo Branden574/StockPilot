@@ -82,7 +82,9 @@ function perCall(fn: (s: string) => unknown, text: string, calls: number): numbe
   for (let i = 0; i < calls; i += 1) fn(text);
   const wall = performance.now() - wall0;
   const cpu = cpuMs() - cpu0;
-  return Math.min(wall, cpu) / calls;
+  // A CPU clock that only moves at scheduler ticks can read 0 for a short run. A 0 says nothing,
+  // so the wall time stands then; it is never under the real time, so no slow function passes by it.
+  return (cpu > 0 ? Math.min(wall, cpu) : wall) / calls;
 }
 
 /** How many calls of `fn` on `text` last SAMPLE_MS or more (the doubling warms it up too). */
