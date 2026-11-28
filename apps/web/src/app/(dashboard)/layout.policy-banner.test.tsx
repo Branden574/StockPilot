@@ -4,13 +4,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * Policy sign-off (part 8): the dashboard layout draws the owed-policy banner
  * for a signed-in member, with the person and the organization its kept
- * answer is scoped to (review 8-web S3), and never for a platform admin: an
- * act-as (support) session is only ever a platform admin's, and the banner's
- * read must never run for one. A signed-out request never reaches it (the
+ * answer is scoped to (review 8-web S3), and never on a support (act-as)
+ * seat in this organization; a platform admin who is an ordinary member here
+ * sees it like any member (round 2, S1). A signed-out request never reaches it (the
  * context redirects first). The mocks are layout.prefs.test.tsx's.
  */
 
-const who = vi.hoisted(() => ({ platformAdmin: false, signedOut: false }));
+const who = vi.hoisted(() => ({
+  platformAdmin: false,
+  signedOut: false,
+  seat: 'member' as 'member' | 'support' | 'unknown',
+  seatThrows: false,
+  seatReads: 0,
+}));
 
 const jar = vi.hoisted(() => ({ cookies: {} as Record<string, string> }));
 
@@ -69,6 +75,17 @@ vi.mock('@/lib/onboarding/tour-state-cache', () => ({ forgetTourState: vi.fn() }
 
 vi.mock('@/lib/auth/platform-admin', () => ({
   currentUserIsPlatformAdminFromRequestHeader: async () => who.platformAdmin,
+}));
+vi.mock('@/server/services/policies', () => ({
+  PolicyMemberService: {
+    forCurrentUser: async () => ({
+      seat: async () => {
+        who.seatReads += 1;
+        if (who.seatThrows) throw new Error('could not read');
+        return who.seat;
+      },
+    }),
+  },
 }));
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContextForLayout: async () => {
@@ -142,6 +159,9 @@ beforeEach(() => {
   jar.cookies = {};
   who.platformAdmin = false;
   who.signedOut = false;
+  who.seat = 'member';
+  who.seatThrows = false;
+  who.seatReads = 0;
 });
 
 describe('the owed-policy banner in the dashboard layout', () => {
@@ -152,10 +172,33 @@ describe('the owed-policy banner in the dashboard layout', () => {
     expect(banners[0]!.props).toEqual({ organizationId: 'org-1', userId: 'u1' });
   });
 
-  it('a platform admin (the only kind of account an act-as session belongs to): not drawn, nothing read', async () => {
+  it('an ordinary member: the seat is never read', async () => {
+    await DashboardLayout({ children: <p>page</p> });
+    expect(who.seatReads).toBe(0);
+  });
+
+  it('a platform admin who is an ordinary member of this organization: drawn like any member', async () => {
     who.platformAdmin = true;
+    who.seat = 'member';
+    const tree = await DashboardLayout({ children: <p>page</p> });
+    const banners = allByTypeName(tree, 'PolicyOwedBanner');
+    expect(banners).toHaveLength(1);
+    expect(banners[0]!.props).toEqual({ organizationId: 'org-1', userId: 'u1' });
+    expect(who.seatReads).toBe(1);
+  });
+
+  it('a platform admin on a support (act-as) seat here: not drawn', async () => {
+    who.platformAdmin = true;
+    who.seat = 'support';
     const tree = await DashboardLayout({ children: <p>page</p> });
     expect(allByTypeName(tree, 'PolicyOwedBanner')).toHaveLength(0);
+  });
+
+  it('a platform admin whose seat could not be read: drawn (the seat gates refuse every write)', async () => {
+    who.platformAdmin = true;
+    who.seatThrows = true;
+    const tree = await DashboardLayout({ children: <p>page</p> });
+    expect(allByTypeName(tree, 'PolicyOwedBanner')).toHaveLength(1);
   });
 
   it('signed out: the layout never renders, so neither does the banner', async () => {

@@ -2837,7 +2837,7 @@ WEB_TESTS=(
   # says it drew every character, and 'web' (with the website's rule) for a
   # browser's cookie session; idempotent, rate limited. Publish and Remind now
   # write the audit row (counts only, never a person) before any notice. The
-  # banner reads nothing once hidden and never for a platform admin (act-as).
+  # banner reads nothing once hidden and never on a support (act-as) seat.
   # The daily job fails closed without its secret, claims (stamps) before it
   # sends and sends a claimed batch in full; the record's CSV guards formulas.
   src/server/services/policies.test.ts

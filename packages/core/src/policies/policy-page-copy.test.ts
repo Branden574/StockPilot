@@ -76,10 +76,10 @@ describe('the page words', () => {
       'Published. Notices are still being sent.',
     );
     expect(policyPublishOutcomeLine({ asked: 300, sent: 298, failed: 2, pending: 0 })).toBe(
-      'Published. Some notices could not be sent: the daily reminder will ask them.',
+      'Published. Some notices could not be sent. Anyone who has not read the policy is reminded from the third day.',
     );
     expect(policyPublishOutcomeLine({ asked: 300, sent: 60, failed: 4, pending: 236 })).toBe(
-      'Published. Notices are still being sent. Some notices could not be sent: the daily reminder will ask them.',
+      'Published. Notices are still being sent. Some notices could not be sent. Anyone who has not read the policy is reminded from the third day.',
     );
   });
 

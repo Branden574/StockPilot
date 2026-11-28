@@ -250,7 +250,7 @@ export function policyPublishOutcomeLine(input: {
   if (input.pending <= 0 && input.failed <= 0) return policyPublishedNoticeLine(input.sent, input.asked);
   const parts = ['Published.'];
   if (input.pending > 0) parts.push('Notices are still being sent.');
-  if (input.failed > 0) parts.push('Some notices could not be sent: the daily reminder will ask them.');
+  if (input.failed > 0) parts.push('Some notices could not be sent. Anyone who has not read the policy is reminded from the third day.');
   return parts.join(' ');
 }
 

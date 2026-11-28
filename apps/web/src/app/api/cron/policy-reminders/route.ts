@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 
 import { NextResponse } from 'next/server';
 
@@ -9,6 +8,7 @@ import { reportError } from '@/lib/error-reporter';
 import { POLICY_NOTICE_TYPES, policyMemberPath } from '@/lib/policies/policy-links';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mapWithConcurrency } from '@/lib/supabase/in-filter';
+import { secretsEqual } from '@/server/services/lib/system-context';
 import { createNotification } from '@/server/services/notifications';
 import { policyCorrectionNoticeFor } from '@/server/services/policies';
 
@@ -25,13 +25,6 @@ const CLAIM_LIMIT = 200;
 const MAX_CLAIMS = 25;
 /** Notices written at once. */
 const SEND_CONCURRENCY = 8;
-
-function secretsEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
-  return timingSafeEqual(ab, bb);
-}
 
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
