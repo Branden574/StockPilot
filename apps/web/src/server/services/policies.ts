@@ -413,7 +413,18 @@ export function policyRefusalOf(error: RpcError): ServiceError | null {
   return null;
 }
 
+/**
+ * The functions already reported missing by this server instance. Until 0482
+ * is live every page load's banner read finds its function missing: one
+ * warning per function per instance says so, not one per page load.
+ */
+const reportedMissing = new Set<string>();
+
 function report(fn: string, code: string | null, organizationId: string, level: 'error' | 'warning'): void {
+  if (MISSING_FUNCTION_CODES.has(code ?? '')) {
+    if (reportedMissing.has(fn)) return;
+    reportedMissing.add(fn);
+  }
   void reportError(new Error(`${fn} failed (${code || 'no code'})`), {
     tag: 'policies',
     organizationId,
