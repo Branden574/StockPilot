@@ -112,7 +112,7 @@ describe('signInAction: a device that has signed in before', () => {
     expect(res.ok).toBe(true);
     const id = deviceIdOf(value);
     expect(checkRateLimit).toHaveBeenNthCalledWith(1, `signin-device:${DIGEST}:${id}`, 5, 60_000, 'closed');
-    expect(checkRateLimit).toHaveBeenNthCalledWith(2, `signin-devices:${DIGEST}`, 20, 60_000, 'closed');
+    expect(checkRateLimit).toHaveBeenNthCalledWith(2, `signin-devices:${DIGEST}`, 10, 60_000, 'closed');
     expect(checkRateLimit).toHaveBeenNthCalledWith(3, 'signin-ip:203.0.113.7', 30, 60_000, 'closed');
     expect(keysCalled()).not.toContain(`signin:${EMAIL}`);
   });

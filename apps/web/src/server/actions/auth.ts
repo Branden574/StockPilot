@@ -112,7 +112,7 @@ export async function signUpAction(
 /** Attempts a minute for one device that has signed in before. */
 const SIGN_IN_DEVICE_LIMIT = 5;
 /** Attempts a minute across all such devices of one address. */
-const SIGN_IN_DEVICES_CEILING = 20;
+const SIGN_IN_DEVICES_CEILING = 10;
 
 export async function signInAction(input: SignInInput): Promise<ActionResult<{ next: string }>> {
   const parsed = signInSchema.safeParse(input);
