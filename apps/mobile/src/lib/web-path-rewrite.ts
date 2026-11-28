@@ -190,13 +190,6 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   // The admin pages (/dashboard/settings/policies...) have no twin: Home.
   { re: new RegExp(`/dashboard/policies/${UUID}`), to: (m) => `/policies/${m[1]}` },
   { re: /\/dashboard\/policies(\?.*)?$/, to: () => '/policies' },
-  // Vendor risk (security tools part 7): a later web release reminds
-  // organization admins of a supplier review with /dashboard/suppliers/risk.
-  // The phone has no risk page; it opens the Suppliers screen (the drawer's,
-  // app/(drawer)/suppliers.tsx) instead of Home. The query is dropped. Only
-  // this path: other supplier pages keep falling to Home. The cold-start shim
-  // is app/dashboard/suppliers/risk.tsx.
-  { re: /\/dashboard\/suppliers\/risk(\?.*)?$/, to: () => '/suppliers' },
   { re: /^\/dashboard(\/.*)?$/, to: () => '/' },
 ];
 
