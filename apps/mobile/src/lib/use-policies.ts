@@ -62,6 +62,8 @@ export function usePolicyPrompt(): {
     if (userId && orgId) hidePolicyPrompt(userId, orgId);
   }, [userId, orgId]);
 
-  const prompt = promptHidden(s, userId, orgId) ? null : policyPromptFor(lastListFor(s, userId, orgId), orgId);
+  // Hidden for now, or stepping aside while the side menu is open.
+  const prompt =
+    s.drawerOpen || promptHidden(s, userId, orgId) ? null : policyPromptFor(lastListFor(s, userId, orgId), orgId);
   return { prompt, hide };
 }

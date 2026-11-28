@@ -7,6 +7,7 @@ import {
   hidePolicyPrompt,
   lastListFor,
   loadPoliciesMenu,
+  noteDrawerOpen,
   noteListRead,
   notePoliciesChanged,
   policiesInMenu,
@@ -14,6 +15,7 @@ import {
   policiesSnapshot,
   promptHidden,
   resetPoliciesStateForTests,
+  subscribePolicies,
   type PoliciesStorage,
 } from './policies-state';
 
@@ -89,5 +91,21 @@ describe('the prompt\'s state', () => {
     const before = policiesSnapshot().changes;
     notePoliciesChanged();
     expect(policiesSnapshot().changes).toBe(before + 1);
+  });
+  // Found on the simulator walk (iPad): the prompt, drawn over the whole app,
+  // sat over the open side menu and its Sign out. Mutation caught: a menu
+  // state that never reaches the store, or one that stays open after the
+  // menu goes away.
+  it('knows when the side menu is open, and only tells its listeners on a change', () => {
+    const heard = vi.fn();
+    subscribePolicies(heard);
+    expect(policiesSnapshot().drawerOpen).toBe(false);
+    noteDrawerOpen(true);
+    expect(policiesSnapshot().drawerOpen).toBe(true);
+    noteDrawerOpen(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    noteDrawerOpen(false);
+    expect(policiesSnapshot().drawerOpen).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

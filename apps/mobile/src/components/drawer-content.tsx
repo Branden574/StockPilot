@@ -28,6 +28,7 @@ import { useEnabledModules } from '@/lib/enabled-modules';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
 import { usePermissionsRealtime } from '@/lib/use-permissions-realtime';
+import { noteDrawerOpen } from '@/lib/policies-state';
 import { usePoliciesInMenu } from '@/lib/use-policies-menu';
 import { useRole } from '@/lib/use-role';
 import { useWorkspace } from '@/lib/use-workspace';
@@ -130,6 +131,12 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   // WORKSPACE, once this member has had a policy in this workspace
   // (drawer-nav.ts withPoliciesItem, policies-state.ts).
   const showPolicies = usePoliciesInMenu();
+  // The policy prompt is drawn over the whole app: it steps aside while this
+  // menu is open, and comes back when it closes or goes away.
+  React.useEffect(() => {
+    noteDrawerOpen(drawerOpen);
+  }, [drawerOpen]);
+  React.useEffect(() => () => noteDrawerOpen(false), []);
   const sections = React.useMemo(
     () => withPoliciesItem(registrySections, showPolicies, POLICY_MEMBER_COPY.pageTitle),
     [registrySections, showPolicies],

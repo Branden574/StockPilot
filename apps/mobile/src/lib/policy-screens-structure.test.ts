@@ -158,6 +158,16 @@ describe('the prompt after sign-in', () => {
     }
   });
 
+  // Found on the simulator walk (iPad): the prompt sat over the open side
+  // menu and its Sign out. The menu's content reports open and closed (and
+  // closed when it goes away); the prompt draws nothing while it is open.
+  it('steps aside while the side menu is open', () => {
+    const drawer = code('src/components/drawer-content.tsx');
+    expect(drawer).toMatch(/React\.useEffect\(\(\) => \{\s*noteDrawerOpen\(drawerOpen\);\s*\}, \[drawerOpen\]\);/);
+    expect(drawer).toContain('React.useEffect(() => () => noteDrawerOpen(false), []);');
+    expect(code('src/lib/use-policies.ts')).toMatch(/s\.drawerOpen \|\| promptHidden\(s, userId, orgId\) \? null :/);
+  });
+
   // The root Stack's list is pinned by phone-shell-structure.test.ts (a
   // redesign pin, 25 screens): the two policy routes are not listed and take
   // the Stack's defaults (a card push), as expo-router adds any child route.

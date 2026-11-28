@@ -18,7 +18,10 @@ import type { MobilePolicyList } from './policies-api';
  *     keeps the row: the member has had a policy here, and the list then says
  *     "Your organization has not published any policies."
  *   - a change count: an acknowledgement on the policy screen bumps it, and
- *     the prompt reads the list again.
+ *     the prompt reads the list again;
+ *   - whether the side menu is open: the prompt is drawn over the whole app,
+ *     so it steps aside while the menu is open (the menu's own rows and Sign
+ *     out stay in reach). The menu's content reports it (drawer-content.tsx).
  *
  * Nothing here touches queued offline work, the sync or any cache: it holds
  * words for two pieces of chrome. No react-native import (node runs it); the
@@ -43,9 +46,17 @@ interface State {
   menu: readonly string[];
   changes: number;
   menuLoaded: boolean;
+  drawerOpen: boolean;
 }
 
-let state: State = { lists: new Map(), hidden: new Set(), menu: [], changes: 0, menuLoaded: false };
+let state: State = {
+  lists: new Map(),
+  hidden: new Set(),
+  menu: [],
+  changes: 0,
+  menuLoaded: false,
+  drawerOpen: false,
+};
 const listeners = new Set<() => void>();
 let storage: PoliciesStorage | null = null;
 let loading: Promise<void> | null = null;
@@ -138,9 +149,15 @@ export function notePoliciesChanged(): void {
   publish({ changes: state.changes + 1 });
 }
 
+/** The side menu opened or closed (drawer-content.tsx); closed again when the menu goes away. */
+export function noteDrawerOpen(open: boolean): void {
+  if (state.drawerOpen === open) return;
+  publish({ drawerOpen: open });
+}
+
 /** Test seam: back to a fresh run of the app. */
 export function resetPoliciesStateForTests(): void {
-  state = { lists: new Map(), hidden: new Set(), menu: [], changes: 0, menuLoaded: false };
+  state = { lists: new Map(), hidden: new Set(), menu: [], changes: 0, menuLoaded: false, drawerOpen: false };
   storage = null;
   loading = null;
   listeners.clear();
