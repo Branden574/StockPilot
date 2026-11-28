@@ -856,15 +856,13 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   // Held files (part 6, stage 6b): the console's Release and Remove, and the
   // services they call. Each press claims, closes or gives up one held file
-  // (the platform's evidence store, read only by the console) and writes the
-  // organization's audit line of a release or a removal. (The reading sees
+  // (the platform's evidence store, read only by the console); nothing is
+  // written where an organization reads it (review MF2). (The reading sees
   // both closes in each, through the one call helper.)
   'server/actions/platform/held-uploads.ts#releaseHeldUploadAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
     writes: [
-      'audit_logs.insert',
-      'audit_logs.upsert',
       'rpc:held_upload_abandon',
       'rpc:held_upload_claim',
       'rpc:held_upload_mark_released',
@@ -875,8 +873,6 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
     writes: [
-      'audit_logs.insert',
-      'audit_logs.upsert',
       'rpc:held_upload_abandon',
       'rpc:held_upload_claim',
       'rpc:held_upload_mark_released',
@@ -887,8 +883,6 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason: PLATFORM_SERVICE,
     writes: [
-      'audit_logs.insert',
-      'audit_logs.upsert',
       'rpc:held_upload_abandon',
       'rpc:held_upload_claim',
       'rpc:held_upload_mark_released',
@@ -899,8 +893,6 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason: PLATFORM_SERVICE,
     writes: [
-      'audit_logs.insert',
-      'audit_logs.upsert',
       'rpc:held_upload_abandon',
       'rpc:held_upload_claim',
       'rpc:held_upload_mark_released',

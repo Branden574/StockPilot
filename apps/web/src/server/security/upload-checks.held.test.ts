@@ -3,15 +3,21 @@ import { createHash, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
-// Security invariant (part 6, stage 6b): HELD, NOT DELETED. A stored object
-// the upload check refuses with one of its four verdicts is held for the
-// console, in THE ORDER of the contract: the whole object read, the hold
-// recorded, the original removed, then the held copy written with upsert
-// false. Every other answer (a cap, another file at a held place, a refusal
-// word, an error, no answer in time, a surface that is not held, a removal
-// that is not a verdict) removes the object exactly as 6a did. Nothing of the
-// file's name, the uploader's path (outside its strict form) or its content
-// is ever sent to the database or a report. Tiny made-up files only.
+// Security invariant (part 6, stage 6b): HELD, NOT DELETED. The stored file
+// the upload check JUDGED and refused with one of its four verdicts is held
+// for the console, in this order (the review's fix round): its whole bytes
+// read (under the read's own shorter deadline when not already in hand); the
+// original and any companion deleted as 6a deletes them (once more when the
+// judged file is not listed gone); the hold recorded only once the original
+// is gone; then the held copy written with upsert false. A companion is never
+// held. The hold never costs the delete: a read that does not finish in time
+// means no hold, and the person's sentence is today's. Every other answer (a
+// cap, another file at a held place, a refusal word, an error, no answer in
+// time, a surface that is not held, a removal that is not a verdict, no slot)
+// removes the objects exactly as 6a did, and the organization's audit line is
+// 6a's. Nothing of the file's name, the uploader's path (outside its strict
+// form) or its content is ever sent to the database or a report. Tiny
+// made-up files only.
 // ---------------------------------------------------------------------------
 
 const h = vi.hoisted(() => ({
@@ -43,16 +49,27 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-import { STORAGE_STEP_LIMIT_MS, withStorageDeadline } from '@/lib/storage-steps';
+import {
+  STORAGE_STEP_LIMIT_MS,
+  UPLOAD_CHECK_BUDGET_MS,
+  withStorageDeadline,
+} from '@/lib/storage-steps';
 import { audit } from '@/server/services/audit';
 import { BucketDouble, rpcAnswer, StorageDouble } from '@/test/storage-double';
 
 import {
   checkStoredUpload,
-  holdOrRemoveRefused,
+  HOLD_ANSWER_MARGIN_MS,
+  HOLD_CAP_MEMO_MS,
   HOLD_MIN_TIME_LEFT_MS,
-  resetHeldReportsForTests,
+  HOLD_READ_LIMIT_MS,
+  HOLD_READS_AT_ONCE,
+  HOLD_RESERVE_MS,
+  holdOrRemoveRefused,
+  resetHeldMemoryForTests,
+  type HeldBytesInHand,
   type StoredUploadBucket,
+  type StoredUploadInput,
   type UploadRemovedBy,
 } from './upload-checks';
 
@@ -77,6 +94,13 @@ const ascii = (s: string): Uint8Array => Uint8Array.from([...s].map((c) => c.cha
 const PDF_SCRIPT = ascii('%PDF-1.7\n1 0 obj\n<< /S /JavaScript >>\nendobj\n%%EOF\n');
 const HTML = ascii('<!DOCTYPE html><p>not a picture</p>');
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
+/** The judged file with its whole bytes in hand, or (bytes null) one the hold must read. */
+const inHand = (path: string, bytes: Uint8Array): HeldBytesInHand => ({
+  path,
+  size: bytes.byteLength,
+  bytes,
+});
+const toRead = (path: string, size: number): HeldBytesInHand => ({ path, size, bytes: null });
 
 let storage: StorageDouble;
 let po: BucketDouble;
@@ -121,7 +145,7 @@ function recordCalls(): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetHeldReportsForTests();
+  resetHeldMemoryForTests();
   h.adminThrows = false;
   storage = new StorageDouble();
   po = storage.bucket('po-attachments');
@@ -153,8 +177,28 @@ function onlyAuditLine() {
   return payload as { event: string; extra: Record<string, unknown> };
 }
 
-describe('THE ORDER: read whole, record, remove the original, then write the held copy', () => {
-  it('a refused PO attachment is held: one record, the original gone, the copy at the row id, octet-stream, upsert false', async () => {
+/** An item photo's finalize input: the photo and its thumbnail are removed together on a refusal. */
+const photoInput = (over: Partial<StoredUploadInput> = {}): StoredUploadInput => ({
+  surface: 'item_photo',
+  organizationId: ORG,
+  accept: ['png', 'jpeg', 'webp'],
+  maxBytes: 10 * 1024 * 1024,
+  removeOnRefusal: [PHOTO_KEY, THUMB_KEY],
+  stillNamed: async () => false,
+  removedBy: BY,
+  unreadableMessage: 'This photo could not be read.',
+  ...over,
+});
+
+/** A web page longer than the check's first window, so the hold has to read it whole. */
+function pageLongerThanTheWindow(): Uint8Array {
+  const bytes = new Uint8Array(5000).fill(0x20);
+  bytes.set(HTML);
+  return bytes;
+}
+
+describe('the order: read whole, delete as before, record, then write the held copy', () => {
+  it('a refused PO attachment is held: deleted first, then one record, then the copy at the row id, octet-stream, upsert false', async () => {
     po.put(STRICT, PDF_SCRIPT);
     const out = await holdOrRemoveRefused(
       po as unknown as StoredUploadBucket,
@@ -162,11 +206,7 @@ describe('THE ORDER: read whole, record, remove the original, then write the hel
       'po_attachment',
       'active_content',
       BY,
-      {
-        path: STRICT,
-        size: PDF_SCRIPT.byteLength,
-        bytes: PDF_SCRIPT,
-      },
+      inHand(STRICT, PDF_SCRIPT),
     );
     expect(out).toEqual({ done: 'removed', objects: 1 });
     expect(po.objects.has(STRICT)).toBe(false);
@@ -188,24 +228,21 @@ describe('THE ORDER: read whole, record, remove the original, then write the hel
       contentType: 'application/octet-stream',
       upsert: false,
     });
-    // The record, then the removal, then the held write.
-    const recordAt = h.db.mock.invocationCallOrder[0]!;
+    // The removal, then the record, then the held write (S4: never a hold
+    // recorded while the original is still where it was uploaded).
     const removeAt = po.remove.mock.invocationCallOrder[0]!;
+    const recordAt = h.db.mock.invocationCallOrder[0]!;
     const writeAt = held.upload.mock.invocationCallOrder[0]!;
-    expect(recordAt).toBeLessThan(removeAt);
-    expect(removeAt).toBeLessThan(writeAt);
+    expect(removeAt).toBeLessThan(recordAt);
+    expect(recordAt).toBeLessThan(writeAt);
     // No link to a held copy, ever.
     expect(held.createSignedUrl).not.toHaveBeenCalled();
     expect(held.getPublicUrl).not.toHaveBeenCalled();
 
+    // The organization's line is 6a's, with nothing about the hold (MF2).
     const line = onlyAuditLine();
     expect(line.event).toBe('security.upload_refused_removed');
-    expect(line.extra).toEqual({
-      surface: 'po_attachment',
-      why: 'active_content',
-      objects: 1,
-      held: 1,
-    });
+    expect(line.extra).toEqual({ surface: 'po_attachment', why: 'active_content', objects: 1 });
     expect(h.report).not.toHaveBeenCalled();
   });
 
@@ -217,66 +254,155 @@ describe('THE ORDER: read whole, record, remove the original, then write the hel
       'po_attachment',
       'active_content',
       BY,
+      toRead(TYPED, PDF_SCRIPT.byteLength),
     );
     const [args] = recordCalls();
     expect(args!.p_original_key).toBeNull();
     expect(args!.p_object_ref).toBe(sha(`po-attachments/${TYPED}`));
     expect(JSON.stringify(h.db.mock.calls)).not.toContain(NAME);
     expect(JSON.stringify(h.db.mock.calls)).not.toContain(PO_ID);
-    // Read whole from storage first (no bytes were in hand).
-    expect(po.info).toHaveBeenCalledWith(TYPED);
+    // Read whole from storage first, by the size the check already has.
+    expect(po.info).not.toHaveBeenCalled();
     expect(h.fetchObjectWhole).toHaveBeenCalledWith(po, TYPED, PDF_SCRIPT.byteLength);
+    expect(h.fetchObjectWhole.mock.invocationCallOrder[0]!).toBeLessThan(
+      po.remove.mock.invocationCallOrder[0]!,
+    );
     expect(held.objects.size).toBe(1);
   });
 
-  it('through the finalize check: an item photo and its thumbnail, refused, are two holds of their own surfaces', async () => {
+  it('through the finalize check: only the judged photo is held; its thumbnail, never judged, is deleted as before (Q4)', async () => {
     const thumb = ascii('<html>also not a picture</html>');
     images.put(PHOTO_KEY, HTML);
     images.put(THUMB_KEY, thumb);
-    const out = await checkStoredUpload(images as unknown as StoredUploadBucket, PHOTO_KEY, {
-      surface: 'item_photo',
-      organizationId: ORG,
-      accept: ['png', 'jpeg', 'webp'],
-      maxBytes: 10 * 1024 * 1024,
-      removeOnRefusal: [PHOTO_KEY, THUMB_KEY],
-      stillNamed: async () => false,
-      removedBy: BY,
-      unreadableMessage: 'This photo could not be read.',
-    });
+    const out = await checkStoredUpload(
+      images as unknown as StoredUploadBucket,
+      PHOTO_KEY,
+      photoInput(),
+    );
     expect(out).toMatchObject({ ok: false, family: 'wrong_type' });
     const calls = recordCalls();
     expect(calls.map((c) => [c.p_surface, c.p_original_key, c.p_reason])).toEqual([
       ['item_photo', PHOTO_KEY, 'upload_wrong_type'],
-      ['item_photo_thumb', THUMB_KEY, 'upload_wrong_type'],
     ]);
-    expect(calls.map((c) => c.p_object_ref)).toEqual([
-      sha(`item-images/${PHOTO_KEY}`),
-      sha(`item-images/${THUMB_KEY}`),
-    ]);
+    expect(calls[0]!.p_object_ref).toBe(sha(`item-images/${PHOTO_KEY}`));
     expect(images.objects.size).toBe(0);
-    expect(held.objects.size).toBe(2);
-    expect(onlyAuditLine().extra).toMatchObject({ objects: 2, held: 2 });
+    expect([...held.objects.values()].map((o) => o.bytes)).toEqual([HTML]);
+    expect(onlyAuditLine().extra).toEqual({ surface: 'item_photo', why: 'wrong_type', objects: 2 });
   });
 
   it('a record still naming the object: kept, nothing read, recorded or held (6a unchanged)', async () => {
     images.put(PHOTO_KEY, HTML);
-    await checkStoredUpload(images as unknown as StoredUploadBucket, PHOTO_KEY, {
-      surface: 'item_photo',
-      organizationId: ORG,
-      accept: ['png'],
-      maxBytes: 10 * 1024 * 1024,
-      removeOnRefusal: [PHOTO_KEY],
-      stillNamed: async () => true,
-      removedBy: BY,
-      unreadableMessage: 'This photo could not be read.',
-    });
+    await checkStoredUpload(
+      images as unknown as StoredUploadBucket,
+      PHOTO_KEY,
+      photoInput({ accept: ['png'], removeOnRefusal: [PHOTO_KEY], stillNamed: async () => true }),
+    );
     expect(h.db).not.toHaveBeenCalled();
     expect(images.objects.has(PHOTO_KEY)).toBe(true);
     expect(held.objects.size).toBe(0);
     expect(onlyAuditLine().event).toBe('security.upload_refused_kept');
   });
+});
 
-  it('the original removal fails: the held copy is still written (the row exists), and the line says removal_failed and held', async () => {
+describe('the hold never costs the delete (MF1)', () => {
+  it('the numbers: the reserve is the delete and the record (8 s each), the least write and the answer margin; the read limit is the link and the whole read', async () => {
+    expect(HOLD_RESERVE_MS).toBe(2 * STORAGE_STEP_LIMIT_MS + 5_000 + HOLD_ANSWER_MARGIN_MS);
+    expect(HOLD_RESERVE_MS).toBe(24_000);
+    expect(HOLD_MIN_TIME_LEFT_MS).toBe(HOLD_RESERVE_MS);
+    const actual = await vi.importActual<typeof import('@/lib/storage-object-prefix')>(
+      '@/lib/storage-object-prefix',
+    );
+    expect(HOLD_READ_LIMIT_MS).toBe(STORAGE_STEP_LIMIT_MS + actual.STORAGE_WHOLE_READ_LIMIT_MS);
+  });
+
+  it('a hold read that hangs: dropped at its own deadline, well inside the check; the photo and its thumbnail are deleted, and the person gets the same sentence as today', async () => {
+    vi.useFakeTimers();
+    const page = pageLongerThanTheWindow();
+    images.put(PHOTO_KEY, page);
+    images.put(THUMB_KEY, ascii('<html>a thumbnail</html>'));
+    h.fetchObjectWhole.mockImplementation(() => new Promise(() => undefined));
+    let settled = false;
+    const pending = checkStoredUpload(
+      images as unknown as StoredUploadBucket,
+      PHOTO_KEY,
+      photoInput(),
+    ).then((answer) => {
+      settled = true;
+      return answer;
+    });
+    // The read has what is left above the reserve: 45 - 24 = 21 s here.
+    const readDeadline = UPLOAD_CHECK_BUDGET_MS - HOLD_RESERVE_MS;
+    await vi.advanceTimersByTimeAsync(readDeadline - 1_000);
+    expect(settled).toBe(false);
+    expect(images.objects.size).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(settled).toBe(true);
+    const withHold = await pending;
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(1);
+    expect(images.objects.size).toBe(0);
+    expect(h.db).not.toHaveBeenCalled();
+    expect(held.objects.size).toBe(0);
+    expect(onlyAuditLine()).toMatchObject({
+      event: 'security.upload_refused_removed',
+      extra: { surface: 'item_photo', why: 'wrong_type', objects: 2 },
+    });
+
+    // Today's answer: the same upload with holds out of the picture entirely.
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    h.adminThrows = true;
+    images.put(PHOTO_KEY, page);
+    images.put(THUMB_KEY, ascii('<html>a thumbnail</html>'));
+    const today = await checkStoredUpload(
+      images as unknown as StoredUploadBucket,
+      PHOTO_KEY,
+      photoInput(),
+    );
+    expect(withHold).toEqual(today);
+    expect(withHold).toMatchObject({ ok: false, family: 'wrong_type' });
+    expect(images.objects.size).toBe(0);
+  });
+
+  it('no report is awaited before the delete: a report that never answers holds nothing up', async () => {
+    h.report.mockImplementation(() => new Promise(() => undefined));
+    h.db.mockImplementation(async () => refusedAnswer('not_a_kind'));
+    po.put(STRICT, PDF_SCRIPT);
+    const out = await holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [STRICT],
+      'po_attachment',
+      'active_content',
+      BY,
+      inHand(STRICT, PDF_SCRIPT),
+    );
+    expect(out).toEqual({ done: 'removed', objects: 1 });
+    expect(h.report).toHaveBeenCalledTimes(1);
+  });
+
+  it('less than the reserve left of the deadline: removed as before, nothing read or recorded', async () => {
+    po.put(STRICT, PDF_SCRIPT);
+    const out = await withStorageDeadline(
+      HOLD_MIN_TIME_LEFT_MS - 1_000,
+      () =>
+        holdOrRemoveRefused(
+          po as unknown as StoredUploadBucket,
+          [STRICT],
+          'po_attachment',
+          'active_content',
+          BY,
+          toRead(STRICT, PDF_SCRIPT.byteLength),
+        ),
+      () => ({ done: 'removal_failed', objects: 0, code: 'spent' }) as const,
+    );
+    expect(out).toEqual({ done: 'removed', objects: 1 });
+    expect(h.db).not.toHaveBeenCalled();
+    expect(h.fetchObjectWhole).not.toHaveBeenCalled();
+    expect(po.objects.size).toBe(0);
+  });
+});
+
+describe('the original is deleted before anything is recorded (S4)', () => {
+  it('the first delete fails and the second works: held, recorded only after the second', async () => {
     po.put(STRICT, PDF_SCRIPT);
     po.failNext.set('remove', 1);
     const out = await holdOrRemoveRefused(
@@ -285,13 +411,88 @@ describe('THE ORDER: read whole, record, remove the original, then write the hel
       'po_attachment',
       'active_content',
       BY,
+      inHand(STRICT, PDF_SCRIPT),
     );
-    expect(out).toMatchObject({ done: 'removal_failed' });
+    expect(out).toEqual({ done: 'removed', objects: 1 });
+    expect(po.remove).toHaveBeenCalledTimes(2);
+    expect(po.objects.has(STRICT)).toBe(false);
+    expect(h.db.mock.invocationCallOrder[0]!).toBeGreaterThan(
+      po.remove.mock.invocationCallOrder[1]!,
+    );
     expect(held.objects.size).toBe(1);
+    expect(onlyAuditLine().event).toBe('security.upload_refused_removed');
+  });
+
+  it('both deletes fail: nothing recorded or written, so the console never lists a file that is still live; the line is 6a\'s "could not remove"', async () => {
+    po.put(STRICT, PDF_SCRIPT);
+    po.failNext.set('remove', 2);
+    const out = await holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [STRICT],
+      'po_attachment',
+      'active_content',
+      BY,
+      inHand(STRICT, PDF_SCRIPT),
+    );
+    expect(out).toEqual({ done: 'removal_failed', objects: 1, code: '500' });
+    expect(po.remove).toHaveBeenCalledTimes(2);
+    expect(po.objects.has(STRICT)).toBe(true);
+    expect(h.db).not.toHaveBeenCalled();
+    expect(held.upload).not.toHaveBeenCalled();
     expect(onlyAuditLine()).toMatchObject({
       event: 'security.upload_refused_removal_failed',
-      extra: { held: 1 },
+      extra: { surface: 'po_attachment', why: 'active_content', objects: 1, code: '500' },
     });
+  });
+
+  it('a delete that lists only the companion as gone: the judged file is asked once more; still not listed, it is not held', async () => {
+    images.put(PHOTO_KEY, HTML);
+    images.put(THUMB_KEY, ascii('<html>t</html>'));
+    images.remove.mockImplementation(async (keys: string[]) => {
+      const gone = keys.filter((k) => k === THUMB_KEY && images.objects.delete(k));
+      return {
+        data: gone.map((name) => ({ name, id: `id-${name}`, bucket_id: 'item-images' })),
+        error: null,
+      };
+    });
+    const out = await holdOrRemoveRefused(
+      images as unknown as StoredUploadBucket,
+      [PHOTO_KEY, THUMB_KEY],
+      'item_photo',
+      'wrong_type',
+      BY,
+      inHand(PHOTO_KEY, HTML),
+    );
+    expect(out).toEqual({ done: 'removed', objects: 1 });
+    expect(images.remove).toHaveBeenCalledTimes(2);
+    expect(h.db).not.toHaveBeenCalled();
+    expect(held.objects.size).toBe(0);
+  });
+
+  it('no time left for the second try: not tried, nothing recorded', async () => {
+    po.put(STRICT, PDF_SCRIPT);
+    po.remove.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      return { data: null, error: { statusCode: '500', name: 'StorageApiError' } };
+    });
+    vi.useFakeTimers();
+    const pending = withStorageDeadline(
+      HOLD_MIN_TIME_LEFT_MS + 1_000,
+      () =>
+        holdOrRemoveRefused(
+          po as unknown as StoredUploadBucket,
+          [STRICT],
+          'po_attachment',
+          'active_content',
+          BY,
+          inHand(STRICT, PDF_SCRIPT),
+        ),
+      () => ({ done: 'removal_failed', objects: 0, code: 'spent' }) as const,
+    );
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(await pending).toMatchObject({ done: 'removal_failed', objects: 1 });
+    expect(po.remove).toHaveBeenCalledTimes(1);
+    expect(h.db).not.toHaveBeenCalled();
   });
 });
 
@@ -304,6 +505,7 @@ describe('every other answer removes the object exactly as before', () => {
       'po_attachment',
       'active_content',
       BY,
+      inHand(STRICT, PDF_SCRIPT),
     );
   }
   function removedAsBefore() {
@@ -360,7 +562,7 @@ describe('every other answer removes the object exactly as before', () => {
     expect(JSON.stringify(h.report.mock.calls)).not.toContain(PO_ID);
   });
 
-  it('a record that never answers: at the step limit, removed as before', async () => {
+  it('a record that never answers: at the step limit, the original already gone, nothing written', async () => {
     vi.useFakeTimers();
     h.db.mockImplementation(() => new Promise(() => undefined));
     po.put(STRICT, PDF_SCRIPT);
@@ -370,6 +572,7 @@ describe('every other answer removes the object exactly as before', () => {
       'po_attachment',
       'active_content',
       BY,
+      inHand(STRICT, PDF_SCRIPT),
     );
     await vi.advanceTimersByTimeAsync(STORAGE_STEP_LIMIT_MS + 1);
     expect(await pending).toEqual({ done: 'removed', objects: 1 });
@@ -394,7 +597,21 @@ describe('every other answer removes the object exactly as before', () => {
     removedAsBefore();
   });
 
-  it('a whole read that fails: that object is not held, and is removed', async () => {
+  it('no judged file named: removed as before, nothing read or recorded', async () => {
+    po.put(STRICT, PDF_SCRIPT);
+    await holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [STRICT],
+      'po_attachment',
+      'active_content',
+      BY,
+    );
+    expect(h.fetchObjectWhole).not.toHaveBeenCalled();
+    expect(h.db).not.toHaveBeenCalled();
+    removedAsBefore();
+  });
+
+  it('a whole read that fails: not held, and removed', async () => {
     po.put(TYPED, PDF_SCRIPT);
     h.fetchObjectWhole.mockResolvedValueOnce(null);
     await holdOrRemoveRefused(
@@ -403,30 +620,11 @@ describe('every other answer removes the object exactly as before', () => {
       'po_attachment',
       'active_content',
       BY,
+      toRead(TYPED, PDF_SCRIPT.byteLength),
     );
     expect(h.db).not.toHaveBeenCalled();
     expect(po.objects.size).toBe(0);
     expect(held.objects.size).toBe(0);
-  });
-
-  it('less than the hold needs left of the finalize deadline: removed as before, nothing read or recorded', async () => {
-    po.put(STRICT, PDF_SCRIPT);
-    const out = await withStorageDeadline(
-      HOLD_MIN_TIME_LEFT_MS - 1_000,
-      () =>
-        holdOrRemoveRefused(
-          po as unknown as StoredUploadBucket,
-          [STRICT],
-          'po_attachment',
-          'active_content',
-          BY,
-        ),
-      () => ({ done: 'removal_failed', objects: 0, code: 'spent' }) as const,
-    );
-    expect(out).toEqual({ done: 'removed', objects: 1 });
-    expect(h.db).not.toHaveBeenCalled();
-    expect(po.info).not.toHaveBeenCalled();
-    removedAsBefore();
   });
 
   it.each(['too_large', 'empty', 'path_refusal'] as const)(
@@ -439,6 +637,7 @@ describe('every other answer removes the object exactly as before', () => {
         'po_attachment',
         why,
         BY,
+        inHand(STRICT, PDF_SCRIPT),
       );
       expect(h.db).not.toHaveBeenCalled();
       expect(po.objects.size).toBe(0);
@@ -456,6 +655,7 @@ describe('every other answer removes the object exactly as before', () => {
         surface,
         'active_content',
         BY,
+        inHand(STRICT, PDF_SCRIPT),
       );
       expect(h.db).not.toHaveBeenCalled();
       expect(held.objects.size).toBe(0);
@@ -463,8 +663,132 @@ describe('every other answer removes the object exactly as before', () => {
   );
 });
 
+describe("the instance's own brakes (S1)", () => {
+  const refuseRead = (path: string, by: UploadRemovedBy = BY) => {
+    po.put(path, PDF_SCRIPT);
+    return holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [path],
+      'po_attachment',
+      'active_content',
+      by,
+      toRead(path, PDF_SCRIPT.byteLength),
+    );
+  };
+  const OTHER_USER = '77777777-7777-4777-8777-777777777777';
+  const OTHER_ORG = '88888888-8888-4888-8888-888888888888';
+
+  it('an uploader cap is remembered: that uploader costs no read and no record for five minutes, another uploader still does', async () => {
+    vi.useFakeTimers();
+    h.db.mockImplementation(async () => refusedAnswer('uploader_cap'));
+    await refuseRead(STRICT);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(1);
+    expect(recordCalls()).toHaveLength(1);
+
+    await refuseRead(STRICT);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(1);
+    expect(recordCalls()).toHaveLength(1);
+    expect(po.objects.size).toBe(0);
+
+    await refuseRead(STRICT, { organizationId: ORG, userId: OTHER_USER });
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(HOLD_CAP_MEMO_MS + 1);
+    await refuseRead(STRICT);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(3);
+  });
+
+  it('an organization cap covers its other uploaders, not another organization; a global cap covers everyone', async () => {
+    h.db.mockImplementation(async () => refusedAnswer('organization_cap'));
+    await refuseRead(STRICT);
+    await refuseRead(STRICT, { organizationId: ORG, userId: OTHER_USER });
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(1);
+    h.db.mockImplementation(async () => refusedAnswer('global_cap'));
+    await refuseRead(STRICT, { organizationId: OTHER_ORG, userId: OTHER_USER });
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(2);
+    await refuseRead(STRICT, { organizationId: OTHER_ORG, userId: USER });
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(2);
+  });
+
+  it(`at most ${HOLD_READS_AT_ONCE} hold reads at once: one more is deleted as before with no read, and the others are held`, async () => {
+    const waiting: Array<() => void> = [];
+    h.fetchObjectWhole.mockImplementation(
+      (store: BucketDouble, key: string) =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve(store.objects.get(key)?.bytes ?? null));
+        }),
+    );
+    const keys = Array.from(
+      { length: HOLD_READS_AT_ONCE + 1 },
+      () => `${ORG}/${PO_ID}/${randomUUID()}.pdf`,
+    );
+    const running = keys.map((key) => refuseRead(key));
+    await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE));
+    // The one past the slots is already deleted, unread and unrecorded.
+    const last = await running[HOLD_READS_AT_ONCE]!;
+    expect(last).toEqual({ done: 'removed', objects: 1 });
+    expect(po.objects.has(keys[HOLD_READS_AT_ONCE]!)).toBe(false);
+    expect(recordCalls()).toHaveLength(0);
+    for (const go of waiting) go();
+    await Promise.all(running);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(HOLD_READS_AT_ONCE);
+    expect(recordCalls()).toHaveLength(HOLD_READS_AT_ONCE);
+    expect(held.objects.size).toBe(HOLD_READS_AT_ONCE);
+    expect(po.objects.size).toBe(0);
+    // The slots are free again: the next read gets one (and answers at once).
+    const after = refuseRead(STRICT);
+    await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE + 1));
+    waiting[HOLD_READS_AT_ONCE]!();
+    await after;
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(HOLD_READS_AT_ONCE + 1);
+    expect(held.objects.size).toBe(HOLD_READS_AT_ONCE + 1);
+  });
+
+  it('a read that gives nothing frees its slot at once, before the delete', async () => {
+    vi.useFakeTimers();
+    h.fetchObjectWhole.mockResolvedValue(null);
+    po.hang.add('remove');
+    const first = Array.from({ length: HOLD_READS_AT_ONCE }, () =>
+      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`),
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    // Four deletes still waiting; their slots are already free.
+    const fifth = refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(HOLD_READS_AT_ONCE + 1);
+    await vi.advanceTimersByTimeAsync(STORAGE_STEP_LIMIT_MS + 1);
+    await Promise.all([...first, fifth]);
+  });
+
+  it('a file whose bytes the check already read takes no slot', async () => {
+    const waiting: Array<() => void> = [];
+    h.fetchObjectWhole.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve(null));
+        }),
+    );
+    const running = Array.from({ length: HOLD_READS_AT_ONCE }, () =>
+      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`),
+    );
+    await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE));
+    po.put(STRICT, PDF_SCRIPT);
+    await holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [STRICT],
+      'po_attachment',
+      'active_content',
+      BY,
+      inHand(STRICT, PDF_SCRIPT),
+    );
+    expect(recordCalls()).toHaveLength(1);
+    for (const go of waiting) go();
+    await Promise.all(running);
+  });
+});
+
 describe('the same hold, and a place already taken', () => {
-  it('the same hold again (already_held) finding its copy there: done, counted as held, nothing overwritten', async () => {
+  it('the same hold again (already_held) finding its copy there: done, nothing overwritten', async () => {
     const heldKey = randomUUID();
     held.put(heldKey, PDF_SCRIPT);
     h.db.mockImplementation(async () => heldAnswer({ held_key: heldKey, already_held: true }));
@@ -475,10 +799,11 @@ describe('the same hold, and a place already taken', () => {
       'po_attachment',
       'active_content',
       BY,
+      inHand(STRICT, PDF_SCRIPT),
     );
     expect(held.upload).toHaveBeenCalledTimes(1);
     expect(held.objects.get(heldKey)?.bytes).toEqual(PDF_SCRIPT);
-    expect(onlyAuditLine().extra).toMatchObject({ held: 1 });
+    expect(onlyAuditLine().extra).not.toHaveProperty('held');
     expect(h.report).not.toHaveBeenCalled();
   });
 
@@ -494,6 +819,7 @@ describe('the same hold, and a place already taken', () => {
       'po_attachment',
       'active_content',
       BY,
+      inHand(STRICT, PDF_SCRIPT),
     );
     expect(held.objects.get(heldKey)?.bytes).toEqual(before);
     expect(po.objects.size).toBe(0);
@@ -505,25 +831,43 @@ describe('the same hold, and a place already taken', () => {
     expect(context.extra).toEqual({ surface: 'po_attachment', code: 'already_exists' });
   });
 
-  it('a held write that never answers: the original is gone, the line has no held count', async () => {
+  it('a held write that never answers: the original is gone, and the write ends inside the time the check has left', async () => {
     vi.useFakeTimers();
     held.hang.add('upload');
-    po.put(STRICT, PDF_SCRIPT);
-    const pending = holdOrRemoveRefused(
-      po as unknown as StoredUploadBucket,
-      [STRICT],
-      'po_attachment',
-      'active_content',
-      BY,
+    // A record that takes 5 s leaves the write less than its own 20 s.
+    h.db.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(heldAnswer()), 5_000)),
     );
-    await vi.advanceTimersByTimeAsync(25_000);
+    po.put(STRICT, PDF_SCRIPT);
+    let settled = false;
+    const pending = withStorageDeadline(
+      HOLD_MIN_TIME_LEFT_MS,
+      () =>
+        holdOrRemoveRefused(
+          po as unknown as StoredUploadBucket,
+          [STRICT],
+          'po_attachment',
+          'active_content',
+          BY,
+          inHand(STRICT, PDF_SCRIPT),
+        ),
+      () => ({ done: 'removal_failed', objects: 0, code: 'spent' }) as const,
+    ).then((answer) => {
+      settled = true;
+      return answer;
+    });
+    // It answers at the deadline less the margin the check keeps for its answer.
+    await vi.advanceTimersByTimeAsync(HOLD_MIN_TIME_LEFT_MS - HOLD_ANSWER_MARGIN_MS - 100);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(settled).toBe(true);
     expect(await pending).toEqual({ done: 'removed', objects: 1 });
     expect(onlyAuditLine().extra).not.toHaveProperty('held');
   });
 });
 
 describe('an object too large to hold', () => {
-  it('is recorded by its size alone (kind unknown, never read); the database answers too_large and it is removed', async () => {
+  it('is recorded by its size alone after the delete (kind unknown, never read); the database answers too_large', async () => {
     const size = 26 * 1024 * 1024;
     h.db.mockImplementation(async () => refusedAnswer('too_large'));
     po.put(STRICT, ascii('stand-in'));
@@ -557,6 +901,7 @@ describe('reports are throttled: a refusal flood is not a report flood', () => {
         'po_attachment',
         'active_content',
         BY,
+        inHand(STRICT, PDF_SCRIPT),
       );
     }
     expect(h.report).toHaveBeenCalledTimes(1);

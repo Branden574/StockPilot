@@ -47,7 +47,8 @@ import {
  *   2. The input, then the typed word (REMOVE or RELEASE), compared exactly.
  *   3. The press (server/services/platform/held-uploads.ts), whose answer is
  *      one outcome word and its sentence. The press is recorded in the held
- *      file's history by the database and in the organization's audit log.
+ *      file's history by the database, and nowhere an organization reads
+ *      (review MF2).
  */
 
 const CURSOR =

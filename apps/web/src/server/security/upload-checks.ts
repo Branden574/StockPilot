@@ -498,19 +498,44 @@ async function removeObjects(
   store: { remove(paths: string[]): Promise<unknown> },
   paths: readonly string[],
 ): Promise<UploadRemovalOutcome> {
+  return (await removeObjectsListed(store, paths)).outcome;
+}
+
+/**
+ * The removal, and the keys storage listed as deleted (a hold needs to know
+ * that the file it judged is gone, not only that something was).
+ */
+async function removeObjectsListed(
+  store: { remove(paths: string[]): Promise<unknown> },
+  paths: readonly string[],
+): Promise<{ outcome: UploadRemovalOutcome; gone: ReadonlySet<string> }> {
+  const none = new Set<string>();
   const removal = await settleInTime(STORAGE_STEP_LIMIT_MS, () => store.remove([...paths]));
-  if (readTimedOut(removal)) return { done: 'removal_failed', objects: paths.length, code: 'timed_out' };
+  if (readTimedOut(removal)) {
+    return { outcome: { done: 'removal_failed', objects: paths.length, code: 'timed_out' }, gone: none };
+  }
   if (!removal.answered) {
-    return { done: 'removal_failed', objects: paths.length, code: storageErrorCode(removal.error) };
+    return {
+      outcome: { done: 'removal_failed', objects: paths.length, code: storageErrorCode(removal.error) },
+      gone: none,
+    };
   }
   const answered = removal.value as { data?: unknown; error?: unknown } | null | undefined;
   if (answered?.error) {
-    return { done: 'removal_failed', objects: paths.length, code: storageErrorCode(answered.error) };
+    return {
+      outcome: { done: 'removal_failed', objects: paths.length, code: storageErrorCode(answered.error) },
+      gone: none,
+    };
   }
   if (Array.isArray(answered?.data) && answered.data.length > 0) {
-    return { done: 'removed', objects: answered.data.length };
+    const gone = new Set<string>();
+    for (const entry of answered.data) {
+      const name = (entry as { name?: unknown } | null)?.name;
+      if (typeof name === 'string') gone.add(name);
+    }
+    return { outcome: { done: 'removed', objects: answered.data.length }, gone };
   }
-  return { done: 'removal_failed', objects: paths.length, code: 'nothing_removed' };
+  return { outcome: { done: 'removal_failed', objects: paths.length, code: 'nothing_removed' }, gone: none };
 }
 
 /**
@@ -576,26 +601,24 @@ export async function removeUnlessNamed(
 /**
  * The one audit line of what was done with a refused upload's objects: the
  * surface, the kind of refusal, how many objects, and why they were kept or
- * the storage error's code; and, when any was held (stage 6b), how many held
- * copies were written. Never a path or a name.
+ * the storage error's code. Never a path or a name. A hold (stage 6b) adds
+ * nothing to it: an organization sees a refused upload exactly as before.
  */
 export async function auditRemoval(
   surface: UploadSurface,
   why: UploadRemovalWhy,
   outcome: UploadRemovalOutcome,
   by: UploadRemovedBy,
-  held = 0,
 ): Promise<void> {
   try {
     const ctx = { organizationId: by.organizationId, userId: by.userId } as ServiceContext;
-    const heldExtra = held > 0 ? { held } : {};
     if (outcome.done === 'removed') {
       await audit(
         {
           event: 'security.upload_refused_removed',
           entityType: 'upload',
           entityId: null,
-          extra: { surface, why, objects: outcome.objects, ...heldExtra },
+          extra: { surface, why, objects: outcome.objects },
         },
         ctx,
       );
@@ -615,7 +638,7 @@ export async function auditRemoval(
           event: 'security.upload_refused_removal_failed',
           entityType: 'upload',
           entityId: null,
-          extra: { surface, why, objects: outcome.objects, code: outcome.code, ...heldExtra },
+          extra: { surface, why, objects: outcome.objects, code: outcome.code },
         },
         ctx,
       );
@@ -767,17 +790,58 @@ export interface HeldBytesInHand {
 }
 
 /**
- * The least time a hold must have left of the finalize's one deadline to
- * start (its record, the removal and the held write are each a step of their
- * own limit). With less, the objects are removed as before and nothing is held.
+ * THE HOLD NEVER COSTS THE DELETE (review MF1). A hold runs inside the
+ * finalize check's one deadline, after the check's own reads and its look,
+ * and the refused objects are deleted whatever the hold does. So before
+ * anything of its own the hold keeps back, of the time the check has left:
+ *   - the delete, one step (STORAGE_STEP_LIMIT_MS),
+ *   - the record, one step (STORAGE_STEP_LIMIT_MS),
+ *   - the least time a held write is started with (HOLD_WRITE_MIN_MS),
+ *   - what the check needs after the hold for the refusal's event and its
+ *     answer (HOLD_ANSWER_MARGIN_MS).
+ * That is HOLD_RESERVE_MS, 24 s. A hold starts only with at least that left
+ * (else the objects are deleted as before and nothing is held), and the whole
+ * read of a file not already in hand runs under its own shorter deadline:
+ * what is left above the reserve, at most the signed link's and the whole
+ * read's own limits (28 s). A read that has not finished by then is dropped:
+ * no hold, the objects deleted as before. No report is awaited on the way.
  */
-export const HOLD_MIN_TIME_LEFT_MS = 15_000;
+export const HOLD_ANSWER_MARGIN_MS = 3_000;
+export const HOLD_WRITE_MIN_MS = 5_000;
+export const HOLD_RESERVE_MS = 2 * STORAGE_STEP_LIMIT_MS + HOLD_WRITE_MIN_MS + HOLD_ANSWER_MARGIN_MS;
+export const HOLD_MIN_TIME_LEFT_MS = HOLD_RESERVE_MS;
+/** The signed link's step (8 s) and the whole read's own limit (STORAGE_WHOLE_READ_LIMIT_MS, 20 s); pinned by a test. */
+export const HOLD_READ_LIMIT_MS = 28_000;
 
 /** One held write or put-back: at most 25 MiB to a bucket of the same project. */
 export const HELD_WRITE_LIMIT_MS = 20_000;
 
 /** The sweep leaves an object younger than this alone (CONTRACT W1). */
 export const HELD_SWEEP_MIN_AGE_MS = 15 * 60_000;
+
+/**
+ * THE INSTANCE'S OWN BRAKES (review S1). A refusal flood must not become a
+ * flood of whole-file reads:
+ *   - a cap answer (uploader_cap, organization_cap, global_cap) is remembered
+ *     for HOLD_CAP_MEMO_MS for that uploader, that organization or everyone:
+ *     while it stands, a refusal it covers is deleted as before with no read
+ *     and no record (the database's refusal counts miss those; the cap itself
+ *     is what they would have shown). Five minutes: a cap clears only when
+ *     the console releases or removes held files or retention purges them, so
+ *     a short wait costs nothing, and a capped uploader sending one refused
+ *     file a second costs one read in three hundred instead of every one.
+ *     At most HOLD_CAP_MEMO_MAX entries (the oldest goes first).
+ *   - at most HOLD_READS_AT_ONCE whole reads for holds at once in one
+ *     instance; a refusal past that is deleted as before. Four: each holds at
+ *     most 25 MiB until its held write ends, so 100 MiB at worst on top of
+ *     the checks' own reads, well inside a function's memory, while four
+ *     refused files at the same moment in one instance is already far past
+ *     anything an organization does by mistake. A file whose whole bytes the
+ *     check already read takes no slot: nothing more is read.
+ */
+export const HOLD_CAP_MEMO_MS = 5 * 60_000;
+export const HOLD_CAP_MEMO_MAX = 1_000;
+export const HOLD_READS_AT_ONCE = 4;
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 type AdminBucket = ReturnType<AdminClient['storage']['from']>;
@@ -832,22 +896,75 @@ function databaseCode(error: unknown): string {
   return typeof code === 'string' && /^[A-Za-z0-9_]{1,16}$/.test(code) ? code : 'no_code';
 }
 
-/** At most one report a while per kind of trouble: a refusal flood must not become a report flood. */
+/**
+ * At most one report a while per kind of trouble: a refusal flood must not
+ * become a report flood. Sent, never awaited: no report stands between a
+ * refused file and its delete (MF1).
+ */
 const HOLD_REPORT_GAP_MS = 10 * 60_000;
 const lastHoldReport = new Map<string, number>();
-async function reportHoldTrouble(what: string, extra: Record<string, string>): Promise<void> {
+function reportHoldTrouble(what: string, extra: Record<string, string>): void {
   const now = Date.now();
   if (now - (lastHoldReport.get(what) ?? 0) < HOLD_REPORT_GAP_MS) return;
   lastHoldReport.set(what, now);
-  await reportError(new Error(`held files: ${what}`), { tag: 'upload-checks.held', level: 'warning', extra });
+  try {
+    void reportError(new Error(`held files: ${what}`), { tag: 'upload-checks.held', level: 'warning', extra }).catch(
+      () => undefined,
+    );
+  } catch {
+    // A report that cannot be sent changes nothing here.
+  }
 }
 
-/** For tests: forget when trouble was last reported. */
-export function resetHeldReportsForTests(): void {
+/** Cap answers this instance remembers: key -> until when (ms since the epoch). */
+const capsSeen = new Map<string, number>();
+const CAP_KEY_OF: Record<string, (by: UploadRemovedBy) => string> = {
+  uploader_cap: (by) => `uploader:${by.userId}`,
+  organization_cap: (by) => `organization:${by.organizationId}`,
+  global_cap: () => 'global',
+};
+
+function rememberCap(word: string, by: UploadRemovedBy): void {
+  const keyOf = CAP_KEY_OF[word];
+  if (!keyOf) return;
+  const key = keyOf(by);
+  const now = Date.now();
+  capsSeen.delete(key);
+  if (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+    for (const [k, until] of capsSeen) if (until <= now) capsSeen.delete(k);
+    while (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+      const oldest = capsSeen.keys().next().value;
+      if (oldest === undefined) break;
+      capsSeen.delete(oldest);
+    }
+  }
+  capsSeen.set(key, now + HOLD_CAP_MEMO_MS);
+}
+
+/** True while a remembered cap covers this uploader, this organization or everyone. */
+function capRemembered(by: UploadRemovedBy): boolean {
+  const now = Date.now();
+  for (const keyOf of Object.values(CAP_KEY_OF)) {
+    const key = keyOf(by);
+    const until = capsSeen.get(key);
+    if (until === undefined) continue;
+    if (until > now) return true;
+    capsSeen.delete(key);
+  }
+  return false;
+}
+
+/** Whole reads for holds running now in this instance. */
+let holdReadsRunning = 0;
+
+/** For tests: forget reports, remembered caps and running reads. */
+export function resetHeldMemoryForTests(): void {
   lastHoldReport.clear();
+  capsSeen.clear();
+  holdReadsRunning = 0;
 }
 
-/** One object of a refused upload, ready for its record: its bytes (null over the held limit) and its size. */
+/** The judged object, ready for its record: its bytes (null over the held limit) and its size. */
 interface HeldCandidate {
   path: string;
   surface: HeldUploadSurface;
@@ -855,45 +972,13 @@ interface HeldCandidate {
   bytes: Uint8Array | null;
 }
 
-/**
- * The whole of one refused object, read BEFORE anything is held (THE ORDER):
- * the bytes in hand when they are the whole object, else its size from
- * storage and one bounded whole read. Over the held limit: its size only (the
- * record answers too_large, which is counted; nothing is read). A read that
- * fails or is short: null, and this object is not held.
- */
-async function heldCandidate(
-  store: StoredUploadBucket,
-  path: string,
-  surface: HeldUploadSurface,
-  inHand: HeldBytesInHand | null,
-): Promise<HeldCandidate | null> {
-  const objectSurface = heldSurfaceOfObject(surface, path);
-  let size: number | null;
-  if (inHand && inHand.path === path) {
-    if (inHand.bytes && inHand.size > 0 && inHand.bytes.byteLength === inHand.size) {
-      return { path, surface: objectSurface, size: inHand.size, bytes: inHand.bytes };
-    }
-    size = inHand.size;
-  } else {
-    const info = await settleInTime(STORAGE_STEP_LIMIT_MS, () => store.info(path));
-    if (readTimedOut(info) || !info.answered) return null;
-    const stated = info.value?.error ? null : info.value?.data?.size;
-    size = typeof stated === 'number' && Number.isSafeInteger(stated) ? stated : null;
-  }
-  if (size === null || size < 1) return null;
-  if (size > HELD_UPLOAD_LIMITS.maxObjectBytes) return { path, surface: objectSurface, size, bytes: null };
-  const whole = await fetchObjectWhole(store, path, size);
-  if (!(whole instanceof Uint8Array) || whole.byteLength !== size) return null;
-  return { path, surface: objectSurface, size, bytes: whole };
-}
-
-type HoldAnswer = { held: true; heldKey: string; alreadyHeld: boolean } | { held: false };
+type HoldAnswer = { held: true; heldKey: string; alreadyHeld: boolean } | { held: false; refused?: string };
 
 /**
- * held_upload_record for one object (CONTRACT section 3). Held only when the
- * answer says held with a held key of the bucket's form; a refusal word, an
- * answer of another shape, an error or no answer in time is "not held".
+ * held_upload_record for the judged object (CONTRACT section 3). Held only
+ * when the answer says held with a held key of the bucket's form; a refusal
+ * word, an answer of another shape, an error or no answer in time is "not
+ * held". A cap is remembered (S1).
  */
 async function recordHold(
   admin: AdminClient,
@@ -919,12 +1004,12 @@ async function recordHold(
       .abortSignal(signal),
   );
   if (readTimedOut(answer)) {
-    await reportHoldTrouble('a hold was not recorded in time', { surface: candidate.surface });
+    reportHoldTrouble('a hold was not recorded in time', { surface: candidate.surface });
     return { held: false };
   }
   if (!answer.answered || (answer.value as { error?: unknown } | null)?.error) {
     const error = answer.answered ? (answer.value as { error?: unknown }).error : answer.error;
-    await reportHoldTrouble('a hold could not be recorded', { surface: candidate.surface, code: databaseCode(error) });
+    reportHoldTrouble('a hold could not be recorded', { surface: candidate.surface, code: databaseCode(error) });
     return { held: false };
   }
   const data = (answer.value as { data?: unknown } | null)?.data as Record<string, unknown> | null | undefined;
@@ -937,21 +1022,23 @@ async function recordHold(
     return { held: true, heldKey: data.held_key, alreadyHeld: data.already_held };
   }
   const refused = typeof data?.refused === 'string' && /^[a-z_]{1,32}$/.test(data.refused) ? data.refused : 'no_word';
+  rememberCap(refused, by);
   // A cap, too large or another file at a held path is counted by the
   // database and expected; any other answer is this code's mistake.
   if (!/^(uploader_cap|organization_cap|global_cap|too_large|held_other)$/.test(refused)) {
-    await reportHoldTrouble('a hold was refused', { surface: candidate.surface, refused });
+    reportHoldTrouble('a hold was refused', { surface: candidate.surface, refused });
   }
-  return { held: false };
+  return { held: false, refused };
 }
 
 /**
- * The held copy, written AFTER the original is gone: the bytes, declared
- * application/octet-stream, never overwriting (upsert false). "Already
- * exists" is done only for the same hold again (already_held); for a new
- * hold nothing can be there, so whatever is there is left and the write
- * counts as failed (the evidence is lost, as 6a lost it; the row stays for
- * the console and retention to close).
+ * The held copy, written AFTER the original is gone and the hold recorded:
+ * the bytes, declared application/octet-stream, never overwriting (upsert
+ * false), in what the check has left above its answer margin. "Already
+ * exists" is done only for the same hold again (already_held); for a new hold
+ * nothing can be there, so whatever is there is left and the write counts as
+ * failed (the evidence is lost, as 6a lost it; the row stays for the console
+ * and retention to close).
  */
 async function writeHeldCopy(
   admin: AdminClient,
@@ -959,36 +1046,89 @@ async function writeHeldCopy(
   bytes: Uint8Array,
   alreadyHeld: boolean,
   surface: HeldUploadSurface,
+  limitMs: number,
 ): Promise<boolean> {
-  const out = await settleInTime(HELD_WRITE_LIMIT_MS, () =>
-    heldBucket(admin).upload(heldKey, bytes, { contentType: HELD_UPLOAD_CONTENT_TYPE, upsert: false }),
-  );
-  if (!readTimedOut(out) && out.answered) {
+  const out =
+    limitMs > 0
+      ? await settleInTime(limitMs, () =>
+          heldBucket(admin).upload(heldKey, bytes, { contentType: HELD_UPLOAD_CONTENT_TYPE, upsert: false }),
+        )
+      : null;
+  if (out && !readTimedOut(out) && out.answered) {
     const error = (out.value as { error?: unknown } | null)?.error;
     if (!error) return true;
     if (isAlreadyExists(error) && alreadyHeld) return true;
-    await reportHoldTrouble('a held copy was not written', {
+    reportHoldTrouble('a held copy was not written', {
       surface,
       code: isAlreadyExists(error) ? 'already_exists' : storageErrorCode(error),
     });
     return false;
   }
-  await reportHoldTrouble('a held copy was not written', { surface, code: readTimedOut(out) ? 'timed_out' : 'threw' });
+  reportHoldTrouble('a held copy was not written', { surface, code: out && !readTimedOut(out) ? 'threw' : 'timed_out' });
   return false;
 }
 
 /**
+ * The whole of the judged object, under the read's own deadline (MF1), in
+ * one of HOLD_READS_AT_ONCE slots (S1). Null when there is no slot, the read
+ * fails or is short, or it has not finished by its deadline: nothing is held,
+ * and the slot is free again at once. With bytes, the slot stays taken
+ * (`slotTaken`) until the caller's held write is done: the slots bound the
+ * bytes held in memory, not only the reads.
+ */
+async function readJudgedWhole(
+  store: StoredUploadBucket,
+  path: string,
+  size: number,
+  budgetMs: number,
+  surface: HeldUploadSurface,
+): Promise<{ bytes: Uint8Array | null; slotTaken: boolean }> {
+  if (!(budgetMs > 0)) return { bytes: null, slotTaken: false };
+  if (holdReadsRunning >= HOLD_READS_AT_ONCE) {
+    reportHoldTrouble('too many held reads at once', { surface });
+    return { bytes: null, slotTaken: false };
+  }
+  holdReadsRunning += 1;
+  let whole: Uint8Array | null | StorageReadTimedOut = null;
+  try {
+    whole = await withStorageDeadline<Uint8Array | null | StorageReadTimedOut>(
+      Math.min(budgetMs, HOLD_READ_LIMIT_MS),
+      () => fetchObjectWhole(store, path, size),
+      () => ({ timedOut: true }),
+    );
+  } catch {
+    whole = null;
+  }
+  if (whole instanceof Uint8Array && whole.byteLength === size) return { bytes: whole, slotTaken: true };
+  holdReadsRunning -= 1;
+  // Not finished by its deadline, failed or short: not held, deleted as before.
+  if (readTimedOut(whole)) reportHoldTrouble('a held read did not finish in time', { surface });
+  return { bytes: null, slotTaken: false };
+}
+
+/**
  * What is done with a refused upload's objects once the look has cleared
- * them (no record names any): held where the contract holds them, else
- * removed exactly as 6a removes them (removeAndAudit). Used by the stored
+ * them (no record names any): the file the check JUDGED is held where the
+ * contract holds it, and every object (the judged file and any companion: a
+ * thumbnail, a poster) is deleted exactly as 6a deletes it. Used by the stored
  * finalize checks above and by the PO import's parse (its own look first).
  *
  * Held only for one of the four verdict families, on one of the twelve
- * stored surfaces, with the service client at hand and enough of the
- * deadline left. Then THE ORDER: every object read whole first; each
- * recorded; the originals removed in one call as before; the held copies
- * written; one audit line saying how many were held. Any object whose read
- * or record does not end in "held" is simply removed with the rest.
+ * stored surfaces, with the judged file named (`judged`), the service client
+ * at hand, no remembered cap covering it (S1) and the reserve left of the
+ * deadline (MF1). Then, in this order:
+ *   1. the judged file's whole bytes: those the check already has, else one
+ *      read under its own shorter deadline in one of the instance's slots;
+ *   2. every object deleted, in one call, as before; when the judged file is
+ *      not among those storage lists as deleted, ONE more try (S4), and when
+ *      it is still not, nothing is recorded or written: the line says what the
+ *      removal came to, as 6a's does;
+ *   3. the hold recorded: never while the original is live, so the console
+ *      never lists as held a file that is still where it was uploaded;
+ *   4. the held copy written.
+ * A companion is never held: it was never judged (Q4). Anything short of
+ * "held" on the way leaves the objects deleted exactly as before. The one
+ * audit line is 6a's, with nothing about the hold in it (MF2).
  */
 export async function holdOrRemoveRefused(
   store: StoredUploadBucket,
@@ -996,40 +1136,73 @@ export async function holdOrRemoveRefused(
   surface: UploadSurface,
   why: UploadRemovalWhy,
   by: UploadRemovedBy,
-  inHand: HeldBytesInHand | null = null,
+  judged: HeldBytesInHand | null = null,
   pdfHeader: UploadInspectOptions['pdfHeader'] = 'at_start',
 ): Promise<UploadRemovalOutcome> {
   const paths = [...new Set(objects)];
   const asBefore = () => removeAndAudit(store, paths, surface, why, by);
   if (paths.length === 0 || !isHeldUploadFamily(why) || !isHeldUploadSurface(surface)) return asBefore();
-  if (stepTimeLimit(Number.POSITIVE_INFINITY) < HOLD_MIN_TIME_LEFT_MS) return asBefore();
+  if (!judged || !paths.includes(judged.path) || !(judged.size > 0)) return asBefore();
+  // Never an Infinity budget: outside a check, the hold has one check's worth.
+  const left = Math.min(stepTimeLimit(Number.POSITIVE_INFINITY), UPLOAD_CHECK_BUDGET_MS);
+  if (!(left >= HOLD_MIN_TIME_LEFT_MS)) return asBefore();
+  if (capRemembered(by)) return asBefore();
   const admin = heldClient();
   if (!admin) return asBefore();
 
-  // 1. The whole of each object, before anything is held.
-  const candidates: HeldCandidate[] = [];
-  for (const path of paths) {
-    const candidate = await heldCandidate(store, path, surface, inHand);
-    if (candidate) candidates.push(candidate);
+  const deadlineAt = Date.now() + left;
+  const timeLeft = () => deadlineAt - Date.now();
+  const heldSurface = heldSurfaceOfObject(surface, judged.path);
+
+  // 1. The judged file's whole bytes, before anything is deleted.
+  let candidate: HeldCandidate | null = null;
+  let slotTaken = false;
+  if (judged.bytes && judged.bytes.byteLength === judged.size) {
+    candidate = { path: judged.path, surface: heldSurface, size: judged.size, bytes: judged.bytes };
+  } else if (judged.size > HELD_UPLOAD_LIMITS.maxObjectBytes) {
+    // Too large to hold: recorded by its size alone (the database counts it).
+    candidate = { path: judged.path, surface: heldSurface, size: judged.size, bytes: null };
+  } else {
+    const read = await readJudgedWhole(store, judged.path, judged.size, timeLeft() - HOLD_RESERVE_MS, heldSurface);
+    slotTaken = read.slotTaken;
+    if (read.bytes) candidate = { path: judged.path, surface: heldSurface, size: judged.size, bytes: read.bytes };
   }
-  // 2. One record each, while the deadline leaves room for the rest.
-  const holds: Array<{ heldKey: string; alreadyHeld: boolean; bytes: Uint8Array; surface: HeldUploadSurface }> = [];
-  for (const candidate of candidates) {
-    if (stepTimeLimit(Number.POSITIVE_INFINITY) < HOLD_MIN_TIME_LEFT_MS) break;
-    const answer = await recordHold(admin, candidate, why, by, pdfHeader);
-    if (!answer.held) continue;
-    if (candidate.bytes) holds.push({ ...answer, bytes: candidate.bytes, surface: candidate.surface });
-    else await reportHoldTrouble('held without its bytes', { surface: candidate.surface });
+  try {
+    // 2. Every object deleted, as before; one more try when the judged file is not listed gone.
+    const first = await removeObjectsListed(store, paths);
+    let outcome = first.outcome;
+    let judgedGone = first.gone.has(judged.path);
+    if (candidate && !judgedGone && timeLeft() >= HOLD_RESERVE_MS) {
+      const again = await removeObjectsListed(store, paths);
+      judgedGone = again.gone.has(judged.path);
+      if (again.outcome.done === 'removed') {
+        outcome =
+          outcome.done === 'removed'
+            ? { done: 'removed', objects: outcome.objects + again.outcome.objects }
+            : { done: 'removed', objects: again.outcome.objects };
+      }
+    }
+    // 3 and 4. Recorded, then written, only once the original is gone.
+    if (candidate && judgedGone && timeLeft() >= STORAGE_STEP_LIMIT_MS + HOLD_WRITE_MIN_MS + HOLD_ANSWER_MARGIN_MS) {
+      const answer = await recordHold(admin, candidate, why, by, pdfHeader);
+      if (answer.held && candidate.bytes) {
+        await writeHeldCopy(
+          admin,
+          answer.heldKey,
+          candidate.bytes,
+          answer.alreadyHeld,
+          candidate.surface,
+          Math.min(HELD_WRITE_LIMIT_MS, timeLeft() - HOLD_ANSWER_MARGIN_MS),
+        );
+      } else if (answer.held) {
+        reportHoldTrouble('held without its bytes', { surface: candidate.surface });
+      }
+    }
+    await auditRemoval(surface, why, outcome, by);
+    return outcome;
+  } finally {
+    if (slotTaken) holdReadsRunning -= 1;
   }
-  // 3. The originals go first, as 6a removes them.
-  const outcome = await removeObjects(store, paths);
-  // 4. Then the held copies.
-  let written = 0;
-  for (const hold of holds) {
-    if (await writeHeldCopy(admin, hold.heldKey, hold.bytes, hold.alreadyHeld, hold.surface)) written += 1;
-  }
-  await auditRemoval(surface, why, outcome, by, written);
-  return outcome;
 }
 
 // ── Release's bytes (CONTRACT section 4), and the held bucket's own steps ──
@@ -1137,8 +1310,10 @@ export type TakeBackOutcome = 'taken_back' | 'left_alone' | 'storage_error';
 /**
  * A release that lost its claim takes back what IT put back (CONTRACT
  * section 4, step 5), but only while the object at the key is still exactly
- * those bytes (W4): anything else there (a newer upload) is left alone, and
- * so is an object storage cannot compare. The held copy is never touched.
+ * those bytes (W4): anything else there (a newer upload) is left alone. An
+ * object storage cannot compare is left where it is too, but answered as
+ * storage_error: what was put back may still be there (review S5). The held
+ * copy is never touched.
  */
 export async function takeBackPutBack(
   surface: HeldUploadSurface,
@@ -1148,7 +1323,9 @@ export async function takeBackPutBack(
 ): Promise<TakeBackOutcome> {
   const place = originalPlace(surface, organizationId, key);
   if (!place) return 'storage_error';
-  if ((await sameObjectAt(place.store, key, bytes)) !== true) return 'left_alone';
+  const same = await sameObjectAt(place.store, key, bytes);
+  if (same === null) return 'storage_error';
+  if (!same) return 'left_alone';
   const removed = await removeObjects(place.store, [key]);
   return removed.done === 'removed' ? 'taken_back' : 'storage_error';
 }

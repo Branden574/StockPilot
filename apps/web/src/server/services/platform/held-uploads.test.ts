@@ -15,7 +15,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 //   when it is the same bytes (W3); closed; only then the held copy deleted.
 //   A close that answers claim_lost takes back what THIS attempt put back,
 //   only while the object there is still those bytes (W4), and keeps the
-//   held copy. A close with no answer takes nothing back.
+//   held copy. A close with no answer takes nothing back and says the file
+//   may already be back (S5). Nothing of a press reaches the organization's
+//   audit log (MF2).
 //   REMOVE: claim; the held copy deleted (or confirmed not there); closed.
 //   RETENTION: claim, delete, confirm ONLY what storage confirmed gone; the
 //   sweep lists every page in a stable order before it deletes (W2), skips
@@ -32,6 +34,7 @@ const h = vi.hoisted(() => ({
   admin: null as unknown,
   imports: [] as Array<Record<string, unknown>>,
   importsError: null as unknown,
+  importsOrder: [] as Array<[string, unknown]>,
   names: vi.fn(async (_ids: readonly string[]) => [] as Array<Record<string, unknown>>),
 }));
 vi.mock('@/lib/storage-object-prefix', () => ({
@@ -136,11 +139,15 @@ function calls(name: string): Array<Record<string, unknown>> {
   return h.db.mock.calls.filter((c) => c[0] === name).map((c) => c[1] as Record<string, unknown>);
 }
 
-/** admin.from('po_imports').select(...).eq(...).eq(...).limit(1).abortSignal(...) */
+/** admin.from('po_imports').select(...).eq(...).eq(...).order(...).order(...).limit(1).abortSignal(...) */
 function fromDouble(table: string) {
   const chain = {
     select: () => chain,
     eq: () => chain,
+    order: (column: string, options: unknown) => {
+      h.importsOrder.push([column, options]);
+      return chain;
+    },
     limit: () => chain,
     abortSignal: () =>
       Promise.resolve(
@@ -160,6 +167,7 @@ beforeEach(() => {
   answers = { held_upload_abandon: [abandoned] };
   h.imports = [{ id: randomUUID(), source_type: 'csv', status: 'parsed' }];
   h.importsError = null;
+  h.importsOrder = [];
   h.db.mockImplementation(async (name: string, args: unknown) => answerFor(name, args));
   h.admin = {
     rpc: (name: string, args?: unknown, options?: unknown) => {
@@ -177,7 +185,7 @@ beforeEach(() => {
 });
 
 describe('Release (a PO import file only)', () => {
-  it('passes again: put back at its key with upsert false, closed, then the held copy deleted, one audit line', async () => {
+  it('passes again: put back at its key with upsert false, closed, then the held copy deleted; no organization audit row', async () => {
     held.put(ID, CSV);
     answers.held_upload_claim = [claimAnswer()];
     answers.held_upload_mark_released = [closed];
@@ -202,21 +210,13 @@ describe('Release (a PO import file only)', () => {
     // Read back on the server, never by a link.
     expect(held.download).toHaveBeenCalledTimes(1);
     expect(held.createSignedUrl).not.toHaveBeenCalled();
-    expect(auditMock).toHaveBeenCalledTimes(1);
-    const [payload, ctx] = auditMock.mock.calls[0]!;
-    expect(payload).toEqual({
-      event: 'security.held_file_released',
-      entityType: 'held_upload',
-      entityId: ID,
-      extra: {
-        surface: 'po_import_file',
-        kind: 'text',
-        size_bytes: CSV.byteLength,
-        by_platform_admin: true,
-      },
-    });
-    expect(ctx).toMatchObject({ organizationId: ORG, userId: ACTOR.userId });
-    expect(JSON.stringify(payload)).not.toContain(IMPORT_FILE);
+    // The press is in the held file's own history only (MF2).
+    expect(auditMock).not.toHaveBeenCalled();
+    // The import it checks against is chosen in a fixed order (S10).
+    expect(h.importsOrder).toEqual([
+      ['created_at', { ascending: false }],
+      ['id', { ascending: false }],
+    ]);
   });
 
   it('still fails the check the parse runs: nothing put back, given up as check_refused, still held', async () => {
@@ -304,17 +304,34 @@ describe('Release (a PO import file only)', () => {
     expect(poImports.objects.get(KEY)?.bytes).toEqual(CSV);
   });
 
-  it('a close with no answer may have landed: nothing is taken back, the claim given up, the held copy kept', async () => {
+  it('a close with no answer may have landed: nothing is taken back, the claim given up, the held copy kept, and it says so (S5)', async () => {
     held.put(ID, CSV);
     answers.held_upload_claim = [claimAnswer()];
     answers.held_upload_mark_released = [
       { data: null, error: { code: '57014', message: 'canceling statement' } },
     ];
-    expect(await releaseHeldUpload(ACTOR, ID)).toBe('failed');
+    expect(await releaseHeldUpload(ACTOR, ID)).toBe('unconfirmed');
     expect(poImports.objects.get(KEY)?.bytes).toEqual(CSV);
     expect(held.objects.has(ID)).toBe(true);
     expect(calls('held_upload_abandon')[0]).toMatchObject({ p_why: 'cancelled' });
   });
+
+  it.each([
+    ['claim_lost', false],
+    ['not_releasable', true],
+  ])(
+    'a close refused (%s) whose take-back storage does not finish: unconfirmed, never "nothing was changed" (S5)',
+    async (word, givenUp) => {
+      held.put(ID, CSV);
+      answers.held_upload_claim = [claimAnswer()];
+      answers.held_upload_mark_released = [closeRefused(word)];
+      poImports.failNext.set('remove', 1);
+      expect(await releaseHeldUpload(ACTOR, ID)).toBe('unconfirmed');
+      expect(poImports.objects.get(KEY)?.bytes).toEqual(CSV);
+      expect(held.objects.get(ID)?.bytes).toEqual(CSV);
+      expect(calls('held_upload_abandon').length > 0).toBe(givenUp);
+    },
+  );
 
   it('a close that says an earlier call released it: nothing taken back', async () => {
     held.put(ID, CSV);
@@ -410,7 +427,7 @@ describe('Remove', () => {
     closed_at: '2026-11-28T12:01:00.000Z',
   });
 
-  it('deletes the held copy, then closes as removed, one audit line', async () => {
+  it('deletes the held copy, then closes as removed; no organization audit row', async () => {
     held.put(ID, CSV);
     answers.held_upload_claim = [removeClaim()];
     answers.held_upload_mark_removed = [removed];
@@ -422,10 +439,7 @@ describe('Remove', () => {
     expect(calls('held_upload_claim')).toEqual([
       { p_id: ID, p_action: 'remove', p_actor_user_id: ACTOR.userId },
     ]);
-    expect(auditMock.mock.calls[0]![0]).toMatchObject({
-      event: 'security.held_file_removed',
-      entityId: ID,
-    });
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it('a held copy already gone (confirmed by a listing) still closes as removed', async () => {
@@ -700,6 +714,26 @@ describe('retention: the sweep of the held bucket (W1, W2)', () => {
       offset: 0,
       sortBy: { column: 'name', order: 'asc' },
     });
+    // The folder entry is reported (S7): one warning with the count, no name.
+    const folderReports = h.report.mock.calls.filter((c) =>
+      String((c[0] as Error).message).includes('folder entries'),
+    );
+    expect(folderReports).toHaveLength(1);
+    expect(folderReports[0]![1]).toEqual({
+      tag: 'cron.security-events-retention',
+      level: 'warning',
+      extra: { table: 'held_uploads', folders: 1 },
+    });
+    expect(JSON.stringify(folderReports)).not.toContain('nested');
+  });
+
+  it('no folder entry: no folder report', async () => {
+    held.put(randomUUID(), CSV, minutesAgo(60));
+    answers.held_upload_unheld = [ok({ refused: null, checked: 1, unheld: [] })];
+    await runHeldUploadsRetention();
+    expect(
+      h.report.mock.calls.some((c) => String((c[0] as Error).message).includes('folder entries')),
+    ).toBe(false);
   });
 
   it('lists every page with a moving offset before anything is deleted', async () => {

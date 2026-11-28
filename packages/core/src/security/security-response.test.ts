@@ -275,10 +275,17 @@ describe('the upload cards (part 6)', () => {
       const did = securityResponseCard(id).alreadyDid.join(' ');
       expect(did, id).toMatch(/^Blocked: the file was refused/);
       expect(did, id).toMatch(/A copy that had already reached storage was deleted or held, unless/);
-      // Stage 6b: a held copy is said to be listed only in the console, unopenable, and removed there or by the job.
+      // Stage 6b: a held copy is read only by the server and listed only in
+      // the console, with no preview or download in the app; it is removed
+      // there or by the job, or (a PO import file) put back once it passes
+      // again (review S6).
       expect(did, id).toMatch(
-        /only the platform console lists, under Held files, where nobody can open it, until it is removed there or by the retention job\./,
+        /only the server reads and only the platform console lists, under Held files, with no preview or download in the app\./,
       );
+      expect(did, id).toMatch(
+        /until it is removed there or by the retention job, or, for a purchase-order import file, until it is put back because it passes the checks again\./,
+      );
+      expect(did, id).not.toMatch(/nobody can open|anywhere else/);
     }
   });
 

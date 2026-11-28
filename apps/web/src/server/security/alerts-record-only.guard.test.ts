@@ -393,8 +393,6 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/po-imports/file-check',
     '@/lib/supabase/admin',
     '@/server/security/upload-checks',
-    '@/server/services/audit',
-    '@/server/services/context',
     '@/server/services/lib/fetch-by-ids',
     '@stockpilot/core',
   ],

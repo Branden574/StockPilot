@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -15,22 +16,60 @@ import {
 } from './held-uploads';
 
 /**
- * The core and migration 0483 hold the same rules (the 0482 parity pattern):
- * read the migration and compare. A change to one side only fails here.
+ * The core and the database hold the same rules (the 0482 parity pattern):
+ * read the migrations and compare. A change to one side only fails here.
+ *
+ * Each function is read as the database has it now (review S9): its NEWEST
+ * definition across every migration in order (0483 first defines them; a
+ * later migration that replaces one is the one read), and a function a later
+ * migration drops without defining it again fails.
  */
-const SQL = readFileSync(
-  fileURLToPath(new URL('../../../../supabase/migrations/0483_held_uploads.sql', import.meta.url)),
-  'utf8',
-);
+const MIGRATIONS = fileURLToPath(new URL('../../../../supabase/migrations/', import.meta.url));
+const SQL_FILES = readdirSync(MIGRATIONS)
+  .filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
+  .sort()
+  // Whole-line comments out: a migration's commented rollback names its drops.
+  .map((f) => ({
+    file: f,
+    sql: readFileSync(join(MIGRATIONS, f), 'utf8').replace(/^\s*--.*$/gm, ''),
+  }));
+
+/** The body of the newest definition of public.<name>, and the file it is in. */
+function newestDefinition(
+  name: string,
+  files: ReadonlyArray<{ file: string; sql: string }> = SQL_FILES,
+): { file: string; body: string } | null {
+  const define = new RegExp(
+    `create\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${name}\\(`,
+    'gi',
+  );
+  const drop = new RegExp(`drop\\s+function\\s+(?:if\\s+exists\\s+)?public\\.${name}\\b`, 'gi');
+  let found: { file: string; body: string } | null = null;
+  for (const { file, sql } of files) {
+    const steps = [
+      ...[...sql.matchAll(define)].map((m) => ({ at: m.index!, defines: true })),
+      ...[...sql.matchAll(drop)].map((m) => ({ at: m.index!, defines: false })),
+    ].sort((a, b) => a.at - b.at);
+    for (const step of steps) {
+      if (!step.defines) {
+        found = null;
+        continue;
+      }
+      const open = sql.indexOf('$$', step.at);
+      const close = sql.indexOf('$$', open + 2);
+      found = { file, body: sql.slice(open + 2, close) };
+    }
+  }
+  return found;
+}
+
 const fnBody = (name: string) => {
-  const start = SQL.indexOf(`create function public.${name}(`);
-  expect(start, name).toBeGreaterThan(-1);
-  const open = SQL.indexOf('$$', start);
-  const close = SQL.indexOf('$$', open + 2);
-  return SQL.slice(open + 2, close);
+  const found = newestDefinition(name);
+  expect(found, name).not.toBeNull();
+  return found!.body;
 };
 
-describe('core and migration 0483 agree', () => {
+describe('core and the newest definition of each function agree', () => {
   it('the twelve surfaces and their buckets (_held_upload_bucket_of)', () => {
     const body = fnBody('_held_upload_bucket_of');
     const pairs = [...body.matchAll(/when '([a-z_]+)'\s+then '([a-z-]+)'/g)].map((m) => [
@@ -77,6 +116,28 @@ describe('core and migration 0483 agree', () => {
       claim_minutes: HELD_UPLOAD_LIMITS.claimMinutes,
       refusal_days: HELD_UPLOAD_LIMITS.refusalDays,
     });
+  });
+
+  it('reads every migration in order, and finds 0483 for a function no later one replaces', () => {
+    expect(SQL_FILES.length).toBeGreaterThan(400);
+    expect(SQL_FILES.some((f) => f.file === '0483_held_uploads.sql')).toBe(true);
+    expect(newestDefinition('_held_upload_limits')?.file).toMatch(/^\d{4}_/);
+    expect(newestDefinition('held_upload_no_such_function')).toBeNull();
+    // A later migration that replaces a function is the one read; a later drop leaves none.
+    const planted = [
+      { file: '0483_a.sql', sql: 'create function public.f(x int) returns int as $$ old $$;' },
+      {
+        file: '0490_b.sql',
+        sql: 'create or replace function public.f(x int) returns int as $$ new $$;',
+      },
+    ];
+    expect(newestDefinition('f', planted)).toEqual({ file: '0490_b.sql', body: ' new ' });
+    expect(
+      newestDefinition('f', [
+        ...planted,
+        { file: '0491_c.sql', sql: 'drop function if exists public.f(int);' },
+      ]),
+    ).toBeNull();
   });
 
   it('the kinds and the reasons held_upload_record takes, and the bucket it names', () => {

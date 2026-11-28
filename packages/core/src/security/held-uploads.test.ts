@@ -6,6 +6,7 @@ import {
   HELD_UPLOAD_KEY_FORMS,
   HELD_UPLOAD_RELEASE_SURFACES,
   HELD_UPLOAD_SURFACES,
+  HELD_UPLOADS_WORDS,
   heldDaysLeft,
   heldHistoryLine,
   heldSizeLabel,
@@ -264,5 +265,22 @@ describe('the console words', () => {
       ...Object.values(HELD_REMOVE_SENTENCE),
     ].join(' ');
     expect(all).not.toMatch(/preview|download|open the file|link/i);
+  });
+
+  it('a Release that could not be confirmed says the file may already be back, never that nothing changed (S5)', () => {
+    expect(HELD_RELEASE_SENTENCE.unconfirmed).toBe(
+      'This could not be confirmed: the file may already be back where it was uploaded. Check the list again.',
+    );
+    expect(HELD_RELEASE_SENTENCE.unconfirmed).not.toMatch(/Nothing was changed/);
+  });
+
+  it('the subline and the note under a press claim only what holds (S6, MF2)', () => {
+    expect(HELD_UPLOADS_WORDS.subline).toMatch(/removes each one within about 30 days\./);
+    expect(HELD_UPLOADS_WORDS.subline).toMatch(
+      /Only the server reads them and only this console lists them: the app has no preview or download for a held file\./,
+    );
+    expect(HELD_UPLOADS_WORDS.subline).not.toMatch(/at most|anywhere else|Nobody/);
+    // The organization's audit log has nothing of a press (MF2).
+    expect(HELD_UPLOADS_WORDS.recorded).toBe('Recorded in the file’s history.');
   });
 });

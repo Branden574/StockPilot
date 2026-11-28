@@ -231,7 +231,11 @@ export interface PoImportLineRow {
  * file, not a fault. Carries the check's sentence, which is stored as it is.
  */
 class RefusedImportFileError extends Error {
-  constructor(readonly sentence: string) {
+  constructor(
+    readonly sentence: string,
+    /** True once the import row already says failed with this sentence (review S8). */
+    readonly marked: boolean,
+  ) {
     super('refused by the upload check');
     this.name = 'RefusedImportFileError';
   }
@@ -1424,6 +1428,19 @@ export class PoImportsService {
         const firstParse =
           header.status === 'uploaded' &&
           ((header.source_type as string) === 'csv' || (header.source_type as string) === 'pdf');
+        // Failed FIRST, with the check's sentence (review S8): the hold below
+        // can take tens of seconds, and a run cut off during it must never
+        // leave the import in 'parsing'.
+        let marked = false;
+        try {
+          const { error: markErr } = await this.ctx.supabase
+            .from('po_imports')
+            .update({ status: 'failed', parse_error: checked.message })
+            .eq('id', id);
+          marked = !markErr;
+        } catch {
+          // Not marked: the catch below writes it, as before.
+        }
         if (firstParse) {
           // An empty file has no family: it is removed as empty, as a
           // stored upload's empty object is (lab walk 6, W6-F1).
@@ -1435,7 +1452,7 @@ export class PoImportsService {
             fileBytes,
           );
         }
-        throw new RefusedImportFileError(checked.message);
+        throw new RefusedImportFileError(checked.message, marked);
       }
       const parsed = await parsePoFile(buffer, sourceType);
       canonical = parsed;
@@ -1458,10 +1475,12 @@ export class PoImportsService {
           extra: { importId: id, sourceType },
         });
       }
-      await this.ctx.supabase
-        .from('po_imports')
-        .update({ status: 'failed', parse_error: msg })
-        .eq('id', id);
+      if (!(refused && e.marked)) {
+        await this.ctx.supabase
+          .from('po_imports')
+          .update({ status: 'failed', parse_error: msg })
+          .eq('id', id);
+      }
       await audit(
         {
           event: 'po_import.failed',

@@ -13,8 +13,6 @@ import {
   recheckHeldBytes,
   takeBackPutBack,
 } from '@/server/security/upload-checks';
-import { audit } from '@/server/services/audit';
-import type { ServiceContext } from '@/server/services/context';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 
 import {
@@ -58,13 +56,12 @@ import {
  * THE RECORD OF A PRESS. The platform audit (platform_admin_audit) takes a
  * fixed list of action words, held by a CHECK in the database, and none of
  * them is a held file's release or removal; no word is invented here and no
- * migration added (part-6b-web/QUESTIONS.md Q1). Each press is recorded
- * twice without one: by the database itself, in the held file's own history
- * (held_upload_events: released, removed or abandoned, with the acting
- * admin's id), in the same transaction as the close; and in the
- * organization's audit log (audit_logs, whose event is free text), one row
- * per release or removal, with the acting admin as its user and no name,
- * path or content of the file.
+ * migration added (part-6b-web/QUESTIONS.md Q1). Each press is recorded by
+ * the database itself, in the held file's own history (held_upload_events:
+ * released, removed or abandoned, with the acting admin's id), in the same
+ * transaction as the close. Nothing is written to the organization's audit
+ * log (review MF2): an organization sees a refused upload exactly as before,
+ * and nothing of the console's presses.
  */
 
 /** How long one console read may take. */
@@ -415,38 +412,11 @@ async function giveUp(
   });
 }
 
-/** The organization's audit line of a press (see THE RECORD OF A PRESS above). Never a path or a name. */
-async function auditPress(
-  event: 'security.held_file_released' | 'security.held_file_removed',
-  id: string,
-  c: Claim,
-  actor: HeldUploadActor,
-): Promise<void> {
-  try {
-    const ctx = {
-      organizationId: c.organizationId,
-      userId: actor.userId,
-    } as unknown as ServiceContext;
-    await audit(
-      {
-        event,
-        entityType: 'held_upload',
-        entityId: id,
-        extra: {
-          surface: c.surface,
-          kind: c.kind,
-          size_bytes: c.sizeBytes,
-          by_platform_admin: true,
-        },
-      },
-      ctx,
-    );
-  } catch {
-    // audit() never rejects; the held file's own history has the press either way.
-  }
-}
-
-/** The import that names a PO import file's key, if one still does and can still be parsed again. */
+/**
+ * The import that names a PO import file's key, if one still does and can
+ * still be parsed again. When more than one does (a key is unique to its
+ * upload, so only by a mistake), the newest decides (review S10).
+ */
 async function importNaming(
   admin: AdminClient,
   organizationId: string,
@@ -458,6 +428,8 @@ async function importNaming(
       .select('id, source_type, status')
       .eq('organization_id', organizationId)
       .eq('storage_path', key)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(1)
       .abortSignal(AbortSignal.timeout(ACTION_CALL_LIMIT_MS))) as unknown as Answer;
     if (error || !Array.isArray(data)) return 'failed';
@@ -481,6 +453,9 @@ async function importNaming(
  * that answers claim_lost or not_releasable takes back what THIS attempt put
  * back, only while the object there is still those bytes (W4), and never
  * touches the held copy. Every other stop gives the claim up with its why.
+ * Once the file was put back, an end that cannot say where it is (a close
+ * with no answer, a take-back storage did not finish) is 'unconfirmed', never
+ * "nothing was changed" (review S5).
  */
 export async function releaseHeldUpload(
   actor: HeldUploadActor,
@@ -539,15 +514,15 @@ export async function releaseHeldUpload(
     p_actor_user_id: actor.userId,
   });
   if (closed === null) {
-    // No answer: the close may have landed. Nothing is taken back (that
-    // could remove a released file); the claim is given up (refused if it
-    // did land), and a retry finds this file already there and closes (W3).
-    return stop('cancelled', 'failed');
+    // No answer: the close may have landed, and the file is back at its key
+    // either way. Nothing is taken back (that could remove a released file);
+    // the claim is given up (refused if it did land), the person is told the
+    // file may already be back, and a retry finds it there and closes (W3).
+    return stop('cancelled', 'unconfirmed');
   }
   if (closed.closed === true) {
     // Only now the held copy goes: once more on a failure, then the sweep's.
     if ((await deleteHeldCopy(c.heldKey)) === 'failed') await deleteHeldCopy(c.heldKey);
-    await auditPress('security.held_file_released', id, c, actor);
     return 'released';
   }
   // An earlier attempt closed it; this one found the file already there.
@@ -555,10 +530,15 @@ export async function releaseHeldUpload(
   // Refused: take back what THIS attempt put back, while it is still those
   // bytes (W4); never the held copy, and never what an earlier attempt put
   // there (W3's "already there").
-  if (put === 'put_back')
-    await takeBackPutBack(c.surface, c.organizationId, c.originalKey, copy.bytes);
+  const takenBack =
+    put === 'put_back'
+      ? await takeBackPutBack(c.surface, c.organizationId, c.originalKey, copy.bytes)
+      : 'left_alone';
+  // A take-back storage did not finish: the file may still be at its key.
+  const unsure = takenBack === 'storage_error';
   // Someone else holds the row now: their claim, not this one, decides.
-  if (closed.refused === 'claim_lost') return 'claim_lost';
+  if (closed.refused === 'claim_lost') return unsure ? 'unconfirmed' : 'claim_lost';
+  if (unsure) return stop('cancelled', 'unconfirmed');
   // Otherwise the claim is given up, so the purge (an organization deleted
   // since the claim) or a retry need not wait for it to lapse.
   return stop('cancelled', closed.refused === 'not_releasable' ? 'not_releasable' : 'failed');
@@ -592,10 +572,7 @@ export async function removeHeldUpload(
     p_claim_id: c.claimId,
     p_actor_user_id: actor.userId,
   });
-  if (closed?.closed === true) {
-    await auditPress('security.held_file_removed', id, c, actor);
-    return 'removed';
-  }
+  if (closed?.closed === true) return 'removed';
   if (closed?.refused === 'claim_lost') return 'claim_lost';
   if (closed?.refused === 'not_held') return 'not_held';
   await giveUp(admin, id, c, actor, 'cancelled');
@@ -868,6 +845,16 @@ export async function runHeldUploadsRetention(): Promise<HeldUploadsRetention | 
         }
         out.sweep.deleted += gone.length;
       }
+    }
+    // W2: a folder entry is skipped, and reported (review S7): only the
+    // service role writes this bucket, so one should never exist, and objects
+    // under it would block 0483's rollback. A count only, never a name.
+    if (out.sweep.folders > 0) {
+      await reportError(new Error('Held files retention: folder entries in the held bucket'), {
+        tag: 'cron.security-events-retention',
+        level: 'warning',
+        extra: { table: 'held_uploads', folders: out.sweep.folders },
+      });
     }
   } catch (err) {
     if (err instanceof MissingFunction) {

@@ -155,7 +155,7 @@ const NOTHING_STOPPED = { text: 'Nothing: this was stopped.' } as const;
  * picture the server fetched itself records nothing: nobody sent it.)
  */
 const UPLOAD_COPY_DELETED =
-  'A copy that had already reached storage was deleted or held, unless another record still uses the same file or that could not be confirmed. A held copy sits in a private place that only the platform console lists, under Held files, where nobody can open it, until it is removed there or by the retention job. A delete that storage refuses leaves the copy where it was, unused.';
+  'A copy that had already reached storage was deleted or held, unless another record still uses the same file or that could not be confirmed. A held copy sits in a private place that only the server reads and only the platform console lists, under Held files, with no preview or download in the app. It stays there until it is removed there or by the retention job, or, for a purchase-order import file, until it is put back because it passes the checks again. A delete that storage refuses leaves the copy where it was, unused.';
 const UPLOAD_TOLD_AND_RECORDED =
   'The person who sent it was told in a plain sentence that it was refused. The record keeps the kind of refusal, the organization when there is one, the place it came from and the time, never the file, its name or what was in it.';
 

@@ -3,7 +3,8 @@
  *
  * A stored upload the app's own file checks refused is kept for a while in a
  * private bucket only the server can read (`held-uploads`, migration 0483),
- * listed for the platform owner in the console, and removed after 30 days.
+ * listed for the platform owner in the console, and removed by the
+ * retention job within about 30 days.
  * This module holds what the website and its tests share and what does no
  * I/O: the twelve stored surfaces and their buckets, the strict form an
  * original key must have to be kept (a copy of 0483's _held_upload_key_ok,
@@ -301,7 +302,7 @@ export function heldPersonName(
 export const HELD_UPLOADS_WORDS = {
   title: 'Held files',
   subline:
-    'Stored files the upload checks refused. Each is kept here for at most 30 days, then removed by the retention job. Nobody can open, preview or download them, here or anywhere else.',
+    'Stored files the upload checks refused. The retention job removes each one within about 30 days. Only the server reads them and only this console lists them: the app has no preview or download for a held file.',
   loading: 'Loading held files...',
   readFailed: 'Held files could not be loaded just now. Refresh to try again.',
   empty: 'No held files.',
@@ -314,7 +315,7 @@ export const HELD_UPLOADS_WORDS = {
   releaseOnly:
     'Release is offered for a PO import file only: it checks the file again and puts it back only if it now passes.',
   stepUp: 'Needs a fresh authenticator code.',
-  recorded: 'Recorded in the file’s history and the organization’s audit log.',
+  recorded: 'Recorded in the file’s history.',
   notAuthorized: 'Only a platform admin can do this.',
   stepUpAgain: 'Enter a fresh authenticator code to do this.',
   invalid: 'Something in the request was not right. Refresh and try again.',
@@ -364,6 +365,8 @@ export const HELD_RELEASE_SENTENCE = {
   not_found: 'This file is not in the list any more.',
   claim_lost:
     'This took too long and someone else took the file over. What was put back has been taken away again, and the file stays held.',
+  unconfirmed:
+    'This could not be confirmed: the file may already be back where it was uploaded. Check the list again.',
   failed: 'That could not be done just now. Nothing was changed. Try again.',
 } as const;
 export type HeldReleaseOutcome = keyof typeof HELD_RELEASE_SENTENCE;

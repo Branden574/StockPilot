@@ -26,7 +26,15 @@ import { describe, expect, it } from 'vitest';
  *      and could be one of them, fails.
  *   2. THE BUCKET. Its name (the literal 'held-uploads', or core's
  *      HELD_UPLOADS_BUCKET) is named in the upload check only: every read,
- *      write, delete and listing of a held copy is that module's.
+ *      write, delete and listing of a held copy is that module's. Inside it
+ *      (review S2), the name is used only by heldBucket() itself and in an
+ *      equality test of a database answer (never the literal), and every
+ *      heldBucket(...) is at once the receiver of .upload, .remove,
+ *      .download or .list, or handed to removeObjects(: never kept in a
+ *      variable, never handed to anything that could sign a link. Anywhere
+ *      under src, no shared fetch helper (fetchObjectWindow, fetchObjectWhole,
+ *      fetchObjectPrefix, each of which signs a link to read) and no link
+ *      mint is handed the held bucket or its name.
  *   3. NO WAY OUT. The modules of held files never mint a signed or public
  *      link (createSignedUrl, createSignedUrls, getPublicUrl,
  *      createSignedUploadUrl), never copy or move an object, and every
@@ -294,6 +302,111 @@ function showsAFile(name: string, text: string): string[] {
   return problems;
 }
 
+/** What may be done with heldBucket(...) at once: these methods on it, or removeObjects( of it. */
+const HELD_BUCKET_METHODS = new Set(['upload', 'remove', 'download', 'list']);
+const isNamed = (e: ts.Node, id: string) => ts.isIdentifier(e) && e.text === id;
+
+/** In the upload check: every use of heldBucket( and of HELD_UPLOADS_BUCKET is one it may make (S2). */
+function heldBucketUses(name: string, text: string): string[] {
+  const problems: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && isNamed(node.expression, 'heldBucket')) {
+      const up = node.parent;
+      const asReceiver =
+        ts.isPropertyAccessExpression(up) &&
+        up.expression === node &&
+        HELD_BUCKET_METHODS.has(up.name.text) &&
+        ts.isCallExpression(up.parent) &&
+        up.parent.expression === up;
+      const toRemoveObjects =
+        ts.isCallExpression(up) &&
+        isNamed(up.expression, 'removeObjects') &&
+        up.arguments.some((a) => a === node);
+      if (!asReceiver && !toRemoveObjects) {
+        problems.push(
+          `${name}: heldBucket( used other than at once by .upload/.remove/.download/.list or removeObjects(`,
+        );
+      }
+    }
+    if (isNamed(node, 'HELD_UPLOADS_BUCKET')) {
+      const up = node.parent;
+      const imported = ts.isImportSpecifier(up);
+      const compared =
+        ts.isBinaryExpression(up) &&
+        (up.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+          up.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken);
+      let inHeldBucket = false;
+      for (let at: ts.Node | undefined = up; at; at = at.parent) {
+        if (ts.isFunctionDeclaration(at) && at.name?.text === 'heldBucket') inHeldBucket = true;
+      }
+      const opened =
+        inHeldBucket &&
+        ts.isCallExpression(up) &&
+        ts.isPropertyAccessExpression(up.expression) &&
+        up.expression.name.text === 'from' &&
+        up.arguments.length === 1;
+      if (!imported && !compared && !opened) {
+        problems.push(
+          `${name}: HELD_UPLOADS_BUCKET used other than in heldBucket() or an equality test`,
+        );
+      }
+    }
+    if (
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      node.text === 'held-uploads'
+    ) {
+      problems.push(
+        `${name}: the held bucket's name written out (only core's constant, in heldBucket())`,
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(name, text));
+  return problems;
+}
+
+/** The calls that sign a link to read an object, or mint one. */
+const SIGNS_A_LINK = new Set([
+  'fetchObjectWindow',
+  'fetchObjectWhole',
+  'fetchObjectPrefix',
+  ...LINK_MINTS,
+]);
+
+/** Anywhere: a fetch helper or a link mint handed the held bucket, heldBucket(...) or the bucket's name (S2). */
+function heldBucketToALink(files: Array<{ name: string; text: string }>): string[] {
+  const problems: string[] = [];
+  for (const { name, text } of files) {
+    if (![...SIGNS_A_LINK].some((fn) => text.includes(fn))) continue;
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node)) {
+        const c = node.expression;
+        const fn = ts.isIdentifier(c)
+          ? c.text
+          : ts.isPropertyAccessExpression(c)
+            ? c.name.text
+            : null;
+        if (fn !== null && SIGNS_A_LINK.has(fn)) {
+          const touched = [
+            ...node.arguments,
+            ...(ts.isPropertyAccessExpression(c) ? [c.expression] : []),
+          ];
+          const namesHeld = (n: ts.Node): boolean =>
+            (ts.isCallExpression(n) && isNamed(n.expression, 'heldBucket')) ||
+            isNamed(n, 'HELD_UPLOADS_BUCKET') ||
+            ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) &&
+              n.text === 'held-uploads') ||
+            (ts.forEachChild(n, (child) => (namesHeld(child) ? true : undefined)) ?? false);
+          if (touched.some(namesHeld)) problems.push(`${name}: ${fn}( handed the held bucket`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parse(name, text));
+  }
+  return problems;
+}
+
 const readSrc = (file: string) => readFileSync(path.join(WEB_SRC, file), 'utf8');
 const allFiles = () =>
   sourceFiles(WEB_SRC).map((file) => ({ name: rel(file), text: readFileSync(file, 'utf8') }));
@@ -309,6 +422,14 @@ describe('held files have two doors (part 6, stage 6b)', () => {
 
   it('the held bucket is named by the upload check only', () => {
     expect(bucketNamers(allFiles())).toEqual([UPLOAD_CHECK]);
+  });
+
+  it('inside the upload check, the held bucket is opened only by heldBucket() and used only at once (S2)', () => {
+    expect(heldBucketUses(UPLOAD_CHECK, readSrc(UPLOAD_CHECK))).toEqual([]);
+  });
+
+  it('anywhere under src, no fetch helper or link mint is handed the held bucket (S2)', () => {
+    expect(heldBucketToALink(allFiles())).toEqual([]);
   });
 
   it.each(HELD_MODULES)(
@@ -380,6 +501,61 @@ describe('the guard reads what it says it reads', () => {
         },
       ]),
     ).toEqual(['server/a.ts', 'server/b.ts', 'server/c.ts']);
+  });
+
+  it('a held bucket kept, handed to a fetch helper, signed or written out is found; the allowed shapes are not (S2)', () => {
+    const allowed = [
+      "import { HELD_UPLOADS_BUCKET } from '@stockpilot/core';",
+      'function heldBucket(admin: A) {',
+      '  return admin.storage.from(HELD_UPLOADS_BUCKET);',
+      '}',
+      "await heldBucket(admin).upload(k, b, { contentType: 'x', upsert: false });",
+      'await settleInTime(1, () => heldBucket(admin).remove([k]));',
+      'await heldBucket(admin).download(k, undefined, { signal });',
+      "await heldBucket(admin).list('', { limit: 1 });",
+      'await removeObjects(heldBucket(admin), [k]);',
+      'const ok = data.held_bucket === HELD_UPLOADS_BUCKET;',
+    ].join('\n');
+    expect(heldBucketUses('server/x.ts', allowed)).toEqual([]);
+    expect(heldBucketToALink([{ name: 'server/x.ts', text: allowed }])).toEqual([]);
+
+    const kept = heldBucketUses(
+      'server/x.ts',
+      'const b = heldBucket(admin);\nawait fetchObjectWhole(b, k, n);',
+    );
+    expect(kept).toHaveLength(1);
+    expect(
+      heldBucketUses('server/x.ts', 'await heldBucket(admin).createSignedUrl(k, 60);'),
+    ).toHaveLength(1);
+    expect(
+      heldBucketUses('server/x.ts', 'const b = admin.storage.from(HELD_UPLOADS_BUCKET);'),
+    ).toHaveLength(1);
+    expect(
+      heldBucketUses('server/x.ts', "admin.storage.from('held-uploads').list();"),
+    ).toHaveLength(1);
+
+    const handed = heldBucketToALink([
+      { name: 'server/a.ts', text: 'await fetchObjectWhole(heldBucket(admin), k, n);' },
+      {
+        name: 'server/b.ts',
+        text: 'await fetchObjectWindow(admin.storage.from(HELD_UPLOADS_BUCKET), k, fetch, {});',
+      },
+      {
+        name: 'server/c.ts',
+        text: "await fetchObjectPrefix(admin.storage.from('held-uploads'), k);",
+      },
+      {
+        name: 'server/d.ts',
+        text: "await admin.storage.from('held-uploads').createSignedUrl(k, 60);",
+      },
+      { name: 'server/e.ts', text: 'await fetchObjectWhole(store, k, n);' },
+    ]);
+    expect(handed.map((p) => p.slice(0, p.indexOf(':')))).toEqual([
+      'server/a.ts',
+      'server/b.ts',
+      'server/c.ts',
+      'server/d.ts',
+    ]);
   });
 
   it('a link, a copy, a move and an overwriting or unplain write are found', () => {
