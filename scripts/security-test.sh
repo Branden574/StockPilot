@@ -1239,11 +1239,16 @@ PGTAP_TESTS=(
   # and epoch; every refusal a fixed word) and the guards refuse an on, a
   # released all-off and a cleared trip written any other way, also by the
   # tables' owner with the flag raised by hand. Pressing all-off, lowering, an
-  # undo and a decision of a kind that is off never wait on a decision. The
-  # live caps count actions only, the shadow tally the decisions that would
-  # not act; a kind's hour trips the kind, a pool's hour the pool's kinds that
-  # are on, never another pool, a kind off or in record only, or a
-  # preservation; the per-target cap is per kind. The in-force read: a
+  # undo and a decision of a kind that is off never wait on a decision;
+  # lowering a preservation needs a fresh code. The live caps count actions
+  # only, the shadow tally the decisions that would not act; a source or
+  # people kind's hour trips the kind, a pool's hour the pool's kinds that are
+  # on, never another pool or a kind off or in record only. The two "not me"
+  # kinds are in no pool and never trip: a full hour (their runaway bound)
+  # stops one decision and flags the kind. A preservation's hour is one
+  # organization's, its runaway bound across organizations stops new ones and
+  # flags; nothing trips one. The per-target cap is per kind; an undo and an
+  # applied of one decision never cross. The in-force read: a
   # restriction is not in force once undone or expired, its kind not on,
   # all-off pressed, decided before the last release, on the admin or when the
   # list cannot be read; a preservation until it is undone with a fresh code

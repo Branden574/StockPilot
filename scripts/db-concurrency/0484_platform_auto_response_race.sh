@@ -12,10 +12,11 @@
 #
 #   1. A decision that waits behind another (still open) gives up with 55P03
 #      after about 2 s, and neither stores anything.
-#   2. Record only, one slot of a kind's hour left: twenty sessions decide at
-#      once on twenty targets; exactly one takes the slot (would_have,
-#      record_only) and nineteen find the shadow tally full
-#      (shadow_cap_kind_hour) without a slot; nothing is tripped.
+#   2. Record only, one slot of a kind's hour left (end_unexplained_session:
+#      a preservation's hour is one organization's, so it is not the kind for
+#      this): twenty sessions decide at once on twenty targets; exactly one
+#      takes the slot (would_have, record_only) and nineteen find the shadow
+#      tally full (shadow_cap_kind_hour) without a slot; nothing is tripped.
 #   3. A session's account cannot be read (another session holds
 #      auth.sessions locked): the decision gives up that read after about
 #      2 s and is skipped, cannot_tell; the same ask once the lock is gone is
@@ -29,7 +30,8 @@
 #      pool full and trips the people kinds that are on, eighteen find it
 #      tripped. Only that kind is tripped (the source kind keeps its own trip
 #      of check 4); a people kind in record only records shadow_cap_pool and
-#      is not tripped; a preservation that is on still acts.
+#      is not tripped; the member's own "not me" kind (in no pool) and a
+#      preservation, both on, still act.
 #   6. Break-glass never waits: while another session holds the decisions'
 #      lock (as a slow or stuck decision would), a decision of a kind that is
 #      off, an undo, lowering a cap, lowering a mode, pressing all-off, the
@@ -37,6 +39,16 @@
 #      of a kind that is not off and a cap raised give up after about 2 s
 #      (55P03). While another session holds the sweep's lock, the sweep and
 #      the purge answer busy at once.
+#   7. A preservation's hour is one organization's: keep_restore_point on,
+#      its hour lowered to 1 (a preservation lowered needs a fresh code) and
+#      its 24 hours raised to 2; twenty mass mutations of one organization at
+#      once, and one of another organization among them: the flooding
+#      organization gets one restore point and nineteen cap_kind_hour, the
+#      other organization's is decided and acts; nothing trips or flags.
+#   8. An undo and an applied of one decision: while one session's undo is
+#      open, another's applied waits for it and is then refused
+#      (already_undone); while one session's applied is open, another's undo
+#      waits for it and then lands after it. Never an applied after an undo.
 #
 # LOCAL stack only (docker container supabase_db_stockpilot by default;
 # CONTAINER=<name> for another local stack, the migration scratch stack is
@@ -86,6 +98,7 @@ EMAILS="array['admin@example.test']"
 
 ask_pause()   { printf '{"kind": "pause_auto_delete", "signal_reason": "mass_mutation", "signal_ref": "%s", "target_org_id": "%s", "params": {}, "life_seconds": 604800}' "$(SIG "$1")" "$(ORG "$1")"; }
 ask_keep()    { printf '{"kind": "keep_restore_point", "signal_reason": "mass_mutation", "signal_ref": "%s", "target_org_id": "%s", "target_object_id": "%s", "params": {}, "life_seconds": 2592000}' "$(SIG "$1")" "$(ORG "$1")" "$(OBJ "$1")"; }
+ask_place()   { printf '{"kind": "prove_again_new_place", "signal_reason": "sign_in_new_device", "signal_ref": "%s", "target_user_id": "%s", "target_session_id": "%s", "params": {}, "life_seconds": 86400}' "$(SIG "$1")" "$(USR "$1")" "$(SES "$1")"; }
 ask_end()     { printf '{"kind": "end_unexplained_session", "signal_reason": "passkey_unexplained_sign_in", "signal_ref": "%s", "target_user_id": "%s", "target_session_id": "%s", "params": {}, "life_seconds": 0}' "$(SIG "$1")" "$(USR "$1")" "$(SES "$1")"; }
 ask_export()  { printf '{"kind": "prove_again_export_burst", "signal_reason": "security.export_rate_limited", "signal_ref": "%s", "target_user_id": "%s", "params": {}, "life_seconds": 3600}' "$(SIG "$1")" "$(USR "$1")"; }
 ask_code()    { printf '{"kind": "require_code_after_not_me", "signal_reason": "sign_in_not_me", "signal_ref": "%s", "target_user_id": "%s", "params": {}, "life_seconds": 604800}' "$(SIG "$1")" "$(USR "$1")"; }
@@ -185,10 +198,10 @@ cleanup_rows
 q "$(owner_sql "update public.platform_auto_response_kinds
                    set mode = 'off', mode_changed_at = null, mode_changed_by = null, mode_change_id = null,
                        mode_signature = null, mode_epoch = null, review_ref = null, record_only_since = null,
-                       tripped_at = null, tripped_cap = null;
+                       tripped_at = null, tripped_cap = null, runaway_at = null;
                 update public.platform_auto_response_state
                    set all_off = false, all_off_at = null, all_off_by = null, all_off_via = null, all_off_released_at = null,
-                       caps = '{\"org_people_per_day\": 10, \"people_per_hour\": 20, \"source_per_hour\": 250}';")" > /dev/null
+                       caps = '{\"org_people_per_day\": 10, \"people_per_hour\": 20, \"preserve_runaway_per_hour\": 100, \"source_per_hour\": 250}';")" > /dev/null
 q "insert into auth.users (id, email, raw_user_meta_data)
      select '$ACTOR'::uuid, 'race-console-0484@example.test', '{}'::jsonb
      union all
@@ -203,7 +216,7 @@ if [ "$BUSY" != "0" ]; then
   echo "the stack already has $BUSY decisions with a slot in the last hour: run on a fresh stack"
   exit 1
 fi
-for k in pause_auto_delete end_unexplained_session; do
+for k in pause_auto_delete end_unexplained_session prove_again_new_place; do
   R="$(q "$(setter_sql "'mode', '$k', '\"record_only\"'")" | grep -v '^SET$')"
   [ "$R" = "changed" ] || { echo "could not set $k to record only: $R"; exit 1; }
 done
@@ -235,16 +248,16 @@ else
 fi
 
 # ── 2. Record only, the last slot of a kind's hour: the shadow tally ───────
-for n in 3 4; do q "$(decide_sql "$(ask_pause "$n")")" > /dev/null; done
+for n in 3 4; do q "$(decide_sql "$(ask_end "$n")")" > /dev/null; done
 PIDS=()
 for i in $(seq 1 20); do
-  ( q "$(decide_sql "$(ask_pause $((10 + i)))")" > "$TMP/2.$i" ) &
+  ( q "$(decide_sql "$(ask_end $((10 + i)))")" > "$TMP/2.$i" ) &
   PIDS+=($!)
 done
 for p in "${PIDS[@]}"; do wait "$p"; done
 T2="$(tally 2)"
 ROWS="$(q "select count(*) filter (where took_slot) || ':' || count(*) || ':' || (select count(*) from public.platform_auto_response_kinds where tripped_at is not null)
-            from public.platform_auto_responses where kind = 'pause_auto_delete' and $MINE")"
+            from public.platform_auto_responses where kind = 'end_unexplained_session' and $MINE")"
 if [ "$T2" = "would_have/record_only/true/-=1 would_have/shadow_cap_kind_hour/false/-=19" ] && [ "$ROWS" = "3:22:0" ]; then
   ok "2: record only, one slot left of 3: twenty at once, one took it, nineteen found the shadow tally full; 3 slots, 22 rows, nothing tripped"
 else
@@ -260,11 +273,11 @@ if ! wait_sleeping auto-response-holder-3; then
   wait "$H3"
 else
   T0="$(now_ms)"
-  OUT="$(q "$(decide_sql "$(ask_end 2)")" | grep -v '^SET$')"
+  OUT="$(q "$(decide_sql "$(ask_place 2)")" | grep -v '^SET$')"
   T1="$(now_ms)"
   wait "$H3"
-  AFTER="$(q "$(decide_sql "$(ask_end 2)")" | grep -v '^SET$')"
-  OTHER="$(q "$(decide_sql "$(ask_end 1)")" | grep -v '^SET$')"
+  AFTER="$(q "$(decide_sql "$(ask_place 2)")" | grep -v '^SET$')"
+  OTHER="$(q "$(decide_sql "$(ask_place 1)")" | grep -v '^SET$')"
   if [ "$OUT" = "skipped/cannot_tell/false/-" ] && [ $((T1 - T0)) -ge 1800 ] && [ $((T1 - T0)) -le 3500 ] \
      && [ "$AFTER" = "would_have/record_only/true/-" ] && [ "$OTHER" = "would_have/record_only/true/-" ]; then
     ok "3: with auth.sessions locked the decision gave up the read after $((T1 - T0)) ms: skipped, cannot_tell; once free the same ask and another were clear (record_only)"
@@ -297,7 +310,7 @@ else
 fi
 
 # ── 5. The people's pool: its hour trips its kinds that are on, only ───────
-if ! turn_on prove_again_export_burst || ! turn_on keep_restore_point || ! record_only require_code_after_not_me; then
+if ! turn_on prove_again_export_burst || ! turn_on keep_restore_point || ! turn_on require_code_after_not_me; then
   bad "5: could not set the kinds up"
 else
   R="$(q "$(setter_sql "'people_per_hour', null, '3'")" | grep -v '^SET$')"
@@ -309,16 +322,17 @@ else
   done
   for p in "${PIDS[@]}"; do wait "$p"; done
   T5="$(tally 5)"
+  SHADOW="$(q "$(decide_sql "$(ask_place 39)")" | grep -v '^SET$')"
   CODE="$(q "$(decide_sql "$(ask_code 40)")" | grep -v '^SET$')"
   KEEP="$(q "$(decide_sql "$(ask_keep 41)")" | grep -v '^SET$')"
   ROWS="$(q "select count(*) filter (where outcome = 'acted') || ':' || count(*) from public.platform_auto_responses where kind = 'prove_again_export_burst' and $MINE")"
   KINDS="$(q "select string_agg(kind || '=' || mode || '/' || tripped_cap, ',' order by kind) from public.platform_auto_response_kinds where tripped_at is not null")"
   if [ "$R" = "changed" ] && [ "$T5" = "acted/-/true/-=1 would_have/cap_pool/false/pool=1 would_have/kind_tripped/false/-=18" ] \
-     && [ "$CODE" = "would_have/shadow_cap_pool/false/-" ] && [ "$KEEP" = "acted/-/true/-" ] && [ "$ROWS" = "3:22" ] \
-     && [ "$KINDS" = "prove_again_export_burst=on/cap_pool,slow_public_source=on/cap_kind_hour" ]; then
-    ok "5: people, one slot left of the pool's 3: twenty at once, one acted, one tripped the pool, eighteen kind_tripped; a people kind in record only recorded shadow_cap_pool untripped; a preservation acted; only the export kind newly tripped"
+     && [ "$SHADOW" = "would_have/shadow_cap_pool/false/-" ] && [ "$CODE" = "acted/-/true/-" ] && [ "$KEEP" = "acted/-/true/-" ] \
+     && [ "$ROWS" = "3:22" ] && [ "$KINDS" = "prove_again_export_burst=on/cap_pool,slow_public_source=on/cap_kind_hour" ]; then
+    ok "5: people, one slot left of the pool's 3: twenty at once, one acted, one tripped the pool, eighteen kind_tripped; a people kind in record only recorded shadow_cap_pool untripped; the not-me code requirement (in no pool) and a preservation acted; only the export kind newly tripped"
   else
-    bad "5: lowered: $R; answers $T5; record only: $CODE; preservation: $KEEP; acted:rows $ROWS (expected 3:22); tripped $KINDS"
+    bad "5: lowered: $R; answers $T5; record only: $SHADOW; not me: $CODE; preservation: $KEEP; acted:rows $ROWS (expected 3:22); tripped $KINDS"
   fi
 fi
 
@@ -354,7 +368,7 @@ else
   done
   if [ "$FAST" = "1" ] && [ "$ANS" = "skipped/kind_off/false/-,undone:1,changed,changed,t,false,false,changed" ] \
      && [ "$WAITED" = "1" ] && [ "$STATE" = "true/console" ]; then
-    ok "6: with the decisions' lock held elsewhere: an off kind's decision, an undo, a cap lowered, a mode lowered, the reads, the sweep, the purge and the all-off press answered in ${A_OFF%%|*}, ${A_UNDO%%|*}, ${A_CAP%%|*}, ${A_MODE%%|*}, ${A_READS%%|*}, ${A_SWEEP%%|*}, ${A_PURGE%%|*}, ${A_PRESS%%|*} ms; a decision of a kind in record only and a cap raised gave up after ${W_DECIDE%%|*} and ${W_RAISE%%|*} ms (55P03)"
+    ok "6: with the decisions' lock held elsewhere: an off kind's decision, an undo, a cap lowered, a mode lowered, the reads, the sweep, the purge and the all-off press answered in ${A_OFF%%|*}, ${A_UNDO%%|*}, ${A_CAP%%|*}, ${A_MODE%%|*}, ${A_READS%%|*}, ${A_SWEEP%%|*}, ${A_PURGE%%|*}, ${A_PRESS%%|*} ms; a decision of a kind that is on and a cap raised gave up after ${W_DECIDE%%|*} and ${W_RAISE%%|*} ms (55P03)"
   else
     bad "6: fast answers $ANS (expected skipped/kind_off/false/-,undone:1,changed,changed,t,false,false,changed) in ms ${A_OFF%%|*},${A_UNDO%%|*},${A_CAP%%|*},${A_MODE%%|*},${A_READS%%|*},${A_SWEEP%%|*},${A_PURGE%%|*},${A_PRESS%%|*}; waiting: '$W_DECIDE' '$W_RAISE'; state $STATE"
   fi
@@ -373,6 +387,63 @@ else
     ok "6: with the sweep's lock held elsewhere, the sweep and the purge answered busy in ${B_SWEEP%%|*} and ${B_PURGE%%|*} ms and did nothing"
   else
     bad "6: sweep '$B_SWEEP', purge '$B_PURGE' (expected true/0 each, under 500 ms)"
+  fi
+fi
+
+# ── 7. A preservation's hour is one organization's ─────────────────────────
+ask_keep_obj() { printf '{"kind": "keep_restore_point", "signal_reason": "mass_mutation", "signal_ref": "%s", "target_org_id": "%s", "target_object_id": "%s", "params": {}, "life_seconds": 2592000}' "$(SIG "$3")" "$(ORG "$1")" "$(OBJ "$2")"; }
+REL="$(q "$(setter_sql "'all_off', null, 'false', null, now()")" | grep -v '^SET$')"
+LOWER_NO_CODE="$(q "$(setter_sql "'per_hour', 'keep_restore_point', '1'")" | grep -v '^SET$')"
+LOWER="$(q "$(setter_sql "'per_hour', 'keep_restore_point', '1', null, now()")" | grep -v '^SET$')"
+RAISE="$(q "$(setter_sql "'per_target_day', 'keep_restore_point', '2', null, now()")" | grep -v '^SET$')"
+PIDS=()
+for i in $(seq 1 20); do
+  ( q "$(decide_sql "$(ask_keep_obj 70 $((700 + i)) $((700 + i)))")" > "$TMP/7.$i" ) &
+  PIDS+=($!)
+  if [ "$i" = "10" ]; then
+    ( T0="$(now_ms)"; OUT="$(q "$(decide_sql "$(ask_keep_obj 71 799 799)")" | grep -v '^SET$')"; T1="$(now_ms)"
+      printf '%s|%s' "$((T1 - T0))" "$OUT" > "$TMP/7v.out" ) &
+    PIDS+=($!)
+  fi
+done
+for p in "${PIDS[@]}"; do wait "$p"; done
+T7="$(tally 7)"
+VICTIM="$(cat "$TMP/7v.out")"
+FLAGS="$(q "select coalesce(string_agg(kind, ','), 'none') from public.platform_auto_response_kinds where kind in ('keep_restore_point', 'pause_auto_delete') and (tripped_at is not null or runaway_at is not null)")"
+INFORCE="$(q "set role service_role; select (public.platform_auto_response_in_force('keep_restore_point', '{\"organization_id\": \"$(ORG 71)\"}'::jsonb, $EMAILS) ->> 'in_force');" | grep -v '^SET$')"
+if [ "$REL" = "changed" ] && [ "$LOWER_NO_CODE" = "refused:step_up_stale" ] && [ "$LOWER" = "changed" ] && [ "$RAISE" = "changed" ] \
+   && [ "$T7" = "acted/-/true/-=1 would_have/cap_kind_hour/false/-=19" ] && [ "${VICTIM#*|}" = "acted/-/true/-" ] \
+   && [ "${VICTIM%%|*}" -lt 1800 ] && [ "$FLAGS" = "none" ] && [ "$INFORCE" = "true" ]; then
+  ok "7: one organization's twenty mass mutations at once: one restore point and nineteen cap_kind_hour (its own hour, 1); another organization's, decided among them, acted in ${VICTIM%%|*} ms and is in force; nothing tripped or flagged; lowering the preservation's hour needed a fresh code"
+else
+  bad "7: release $REL; lower without code $LOWER_NO_CODE, with $LOWER; raise $RAISE; flood $T7 (expected one acted, nineteen cap_kind_hour); other organization '$VICTIM'; flags $FLAGS; in force $INFORCE"
+fi
+
+# ── 8. An undo and an applied of one decision never cross ──────────────────
+IDS="$(q "select string_agg(x.id::text, ' ' order by x.decided_at, x.id) from (select r.id, r.decided_at from public.platform_auto_responses r where r.kind = 'prove_again_export_burst' and r.outcome = 'acted' and $MINE and not exists (select 1 from public.platform_auto_response_followups f where f.response_id = r.id) order by r.decided_at, r.id limit 2) x")"
+read -r ID_A ID_B <<< "$IDS"
+if [ -z "${ID_A:-}" ] || [ -z "${ID_B:-}" ]; then
+  bad "8: two acted decisions with no follow-up were not found: '$IDS'"
+else
+  printf "set application_name = 'auto-response-holder-8a';\nbegin;\nset role service_role;\nselect public.platform_auto_response_undo('%s', '%s');\nreset role;\nselect pg_sleep(1);\ncommit;\n" "$ACTOR" "$ID_A" \
+    | "${PSQL[@]}" > "$TMP/8a.h.out" 2>&1 &
+  H8A=$!
+  wait_sleeping auto-response-holder-8a || bad "8: the undo's holder never reached pg_sleep"
+  APPLIED="$(timed "set role service_role; select coalesce('refused:' || (v ->> 'refused'), 'recorded') from public.platform_auto_response_followup('$ID_A', 'applied') v;")"
+  wait "$H8A"
+  printf "set application_name = 'auto-response-holder-8b';\nbegin;\nset role service_role;\nselect public.platform_auto_response_followup('%s', 'applied');\nreset role;\nselect pg_sleep(1);\ncommit;\n" "$ID_B" \
+    | "${PSQL[@]}" > "$TMP/8b.h.out" 2>&1 &
+  H8B=$!
+  wait_sleeping auto-response-holder-8b || bad "8: the applied's holder never reached pg_sleep"
+  UNDONE="$(timed "set role service_role; select coalesce('refused:' || (v ->> 'refused'), 'undone:' || (v ->> 'undone')) from public.platform_auto_response_undo('$ACTOR', '$ID_B') v;")"
+  wait "$H8B"
+  STEPS="$(q "select string_agg(x.s, ' ' order by x.n) from (select 1 as n, coalesce(string_agg(f.step, ',' order by f.at, f.step), '-') as s from public.platform_auto_response_followups f where f.response_id = '$ID_A' union all select 2, coalesce(string_agg(f.step, ',' order by f.at, f.step), '-') from public.platform_auto_response_followups f where f.response_id = '$ID_B') x")"
+  if [ "${APPLIED#*|}" = "refused:already_undone" ] && [ "${APPLIED%%|*}" -ge 500 ] && [ "${APPLIED%%|*}" -lt 1900 ] \
+     && [ "${UNDONE#*|}" = "undone:1" ] && [ "${UNDONE%%|*}" -ge 500 ] && [ "${UNDONE%%|*}" -lt 1900 ] \
+     && [ "$STEPS" = "undone applied,undone" ]; then
+    ok "8: an applied behind an open undo waited ${APPLIED%%|*} ms and was refused (already_undone); an undo behind an open applied waited ${UNDONE%%|*} ms and landed after it; steps: $STEPS"
+  else
+    bad "8: applied behind an undo '$APPLIED' (expected refused:already_undone after about 1 s); undo behind an applied '$UNDONE' (expected undone:1 after about 1 s); steps '$STEPS' (expected 'undone applied,undone')"
   fi
 fi
 
