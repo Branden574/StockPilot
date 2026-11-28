@@ -2757,9 +2757,13 @@ WEB_TESTS=(
   # raw size and runs of marks before anything normalises it. A read that
   # could not be checked is never shown as nothing. The words are drawn from
   # core's parsed blocks as text only (no HTML, no link from the text). The
-  # phone's acknowledgement is method phone, idempotent, rate limited; the
-  # daily job fails closed without its secret, claims (stamps) before it sends
-  # and sends a claimed batch in full; the record's CSV guards formulas.
+  # API's acknowledgement is recorded 'phone' only for a Bearer session that
+  # says it drew every character, and 'web' (with the website's rule) for a
+  # browser's cookie session; idempotent, rate limited. Publish and Remind now
+  # write the audit row (counts only, never a person) before any notice. The
+  # banner reads nothing once hidden and never for a platform admin (act-as).
+  # The daily job fails closed without its secret, claims (stamps) before it
+  # sends and sends a claimed batch in full; the record's CSV guards formulas.
   src/server/services/policies.test.ts
   src/server/actions/policies.test.ts
   src/lib/policies/policy-record-csv.test.ts
@@ -2772,6 +2776,9 @@ WEB_TESTS=(
   'src/app/(dashboard)/dashboard/policies/[id]/page.test.tsx'
   'src/app/(dashboard)/dashboard/settings/policies/page.test.tsx'
   'src/app/(dashboard)/dashboard/settings/policies/[id]/page.test.tsx'
+  src/components/policies/acknowledge-button.test.tsx
+  src/components/policies/policy-owed-banner.test.tsx
+  'src/app/(dashboard)/layout.policy-banner.test.tsx'
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
