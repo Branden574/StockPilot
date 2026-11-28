@@ -67,6 +67,7 @@ import {
   subscribeSetUpHold,
   type SetUpHold,
 } from './set-up-hold';
+import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
 import {
   endSession,
@@ -743,6 +744,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // The authenticator policy inputs held this run go first, so
             // nothing saves them back after the keys are removed.
             await forgetSetUpInputs();
+            forgetPoliciesState();
             const keys = accountScopedStorageKeys(await AsyncStorage.getAllKeys());
             if (keys.length > 0) await AsyncStorage.multiRemove(keys);
           },

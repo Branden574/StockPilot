@@ -30,6 +30,7 @@ import { rejectAllPending } from './queue';
 import { getRememberedIdentity } from './remembered-identity';
 import { abortAllInFlight } from './request-cancellation';
 import { lastSeenSessionUserId } from './session-scope';
+import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
 import { readDeviceAuthSession, supabase } from './supabase';
 
@@ -302,6 +303,7 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
           // The authenticator policy inputs held this run go first, so
           // nothing saves them back after the keys are removed.
           await forgetSetUpInputs();
+          forgetPoliciesState();
           const keys = accountScopedStorageKeys(await AsyncStorage.getAllKeys());
           if (keys.length > 0) await AsyncStorage.multiRemove(keys);
         },
