@@ -347,9 +347,16 @@ select is(
   -- org_policy_versions.published_by>user_profiles:n,
   -- org_policy_acknowledgements.user_id>user_profiles:n and
   -- org_policy_reminders.user_id>user_profiles:c:NN (the local census through
-  -- 0481 gave 3fbbfbad...|146; with 0482 applied it gives this).
-  '2de375f5f11c5cfeb7159c7ef28ede9b|149|0/0',
-  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log, 0418''s appearance, 0474''s sign-in alerts and countries, 0475''s passkeys, bridge and challenges, 0481''s reviewer, item owner, item changer, item acceptor and history actor and 0482''s policy publisher, acknowledgement person and reminders (149 keys), and no key to a person is composite or names SET NULL columns');
+  -- 0481 gave 3fbbfbad...|146; with 0482 applied it gave 2de375f5...|149).
+  -- 0483 (held files) adds three that SET NULL, so a held file and its
+  -- history stay (each tracks an object in storage) when the account is
+  -- deleted: the uploader and the admin who closed it,
+  -- held_uploads.uploaded_by>user_profiles:n and
+  -- held_uploads.closed_by>user_profiles:n, and the person of a history row,
+  -- held_upload_events.actor_user_id>user_profiles:n (the local census
+  -- through 0482 gave 2de375f5...|149; with 0483 applied it gives this).
+  '889b8a4b7303a399d9be98cb70143483|152|0/0',
+  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log, 0418''s appearance, 0474''s sign-in alerts and countries, 0475''s passkeys, bridge and challenges, 0481''s reviewer, item owner, item changer, item acceptor and history actor, 0482''s policy publisher, acknowledgement person and reminders and 0483''s held file uploader, closer and history person (152 keys), and no key to a person is composite or names SET NULL columns');
 select is(
   (select coalesce(string_agg(c.conrelid::regclass::text || '.' || c.conname || ':' || c.confdeltype::text, ',' order by 1), '')
      from pg_constraint c
