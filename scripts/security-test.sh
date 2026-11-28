@@ -1230,22 +1230,27 @@ PGTAP_TESTS=(
   # helpers and trigger functions, PUBLIC nothing; no body names a gate word,
   # so INV-25 names every one if EXECUTE reached authenticated, and the second
   # lock still refuses a member and a signed-out caller. The eight kinds start
-  # off and the in-force read is false for every target until one is on. The
-  # decision answers acted only when every condition holds (armed, the
-  # signature, the kind on, all-off not pressed, not tripped, every cap with
-  # room, the admin checks clear), one at a time each; its body writes neither
-  # all_off nor a mode. A kind goes on only through the setter (7 days of
-  # record only, a review, one kind in 72 hours, a fresh step-up, a well-formed
-  # signature with its change id and time; every refusal a fixed word) and the
-  # guards refuse an on, a released all-off and a cleared trip written any
-  # other way, also by the tables' owner with the flag raised by hand. The
-  # caps are counted under the lock with the would-have rows; a full hour
-  # trips the kind, the global caps every kind, until a resume. The admin's
-  # exemption: an allowlisted account, a session of another account, a noted
-  # network, an empty or unreadable list, a failed read: never acted. The
-  # record holds no email, address, path or typed words; the flood ceiling
-  # counts the rest; follow-ups once per step; the source hash cleared 24
-  # hours after expiry; the purge 400 days. The two-session checks are
+  # off. The decision answers acted only when every condition holds (armed,
+  # the signature, the kind on under the database's current epoch, all-off
+  # not pressed, not tripped, every cap with room, the admin checks clear);
+  # its body writes neither all_off nor a mode. A kind goes on only through
+  # the setter (7 days of record only, a REVIEW-nnnn reference, one kind in 72
+  # hours, a fresh step-up, a well-formed signature with its change id, time
+  # and epoch; every refusal a fixed word) and the guards refuse an on, a
+  # released all-off and a cleared trip written any other way, also by the
+  # tables' owner with the flag raised by hand. Pressing all-off, lowering, an
+  # undo and a decision of a kind that is off never wait on a decision. The
+  # live caps count actions only, the shadow tally the decisions that would
+  # not act; a kind's hour trips the kind, a pool's hour the pool's kinds that
+  # are on, never another pool, a kind off or in record only, or a
+  # preservation; the per-target cap is per kind. The in-force read: a
+  # restriction is not in force once undone or expired, its kind not on,
+  # all-off pressed, decided before the last release, on the admin or when the
+  # list cannot be read; a preservation until it is undone with a fresh code
+  # or expires. The record holds no email, address, name, path, long number or
+  # typed words; follow-ups once per step, apply_failed at most 10; the source
+  # hash cleared 24 hours after expiry; the purge 400 days for an action, 90
+  # for the rest. The two-session checks are
   # scripts/db-concurrency/0484_platform_auto_response_race.sh.
   supabase/tests/0484_platform_auto_response.test.sql
   # The request context reads the caller's own rows by index (0471): the same

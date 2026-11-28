@@ -8,34 +8,49 @@
 --   public.platform_auto_response_overflow    the flood ceiling's counts
 --   public.platform_auto_response_changes     the change history
 --   public.platform_admin_networks            the admin's daily source hashes
---   ten functions for service_role, two private helpers, seven trigger functions
+--   ten functions for service_role, three private helpers, seven trigger functions
 --
--- WHAT IS PINNED (the brief's points by number)
+-- WHAT IS PINNED (the brief's points by number, and the fix round after
+-- the attacker-minded review: M1 to M6, S1 to S12)
 --   1. The decision answers acted only when every condition holds: on a
 --      fresh database every kind is skipped (kind_off) and nothing is
 --      written; with one kind on, taking away any one condition takes the
---      action away. Its definition writes neither all_off nor any mode.
+--      action away (also an on set under another database epoch). Its
+--      definition writes neither all_off nor any mode.
 --   2. A kind goes on, and all-off is released, only through the setter:
 --      direct writes by the tables' owner are refused, also with the
 --      setter's flag raised by hand; every refusal word of an on; the
---      signature is stored and its shape checked, never its value.
---   3. The caps: the kind's hour trips the kind, the global caps every
---      kind, until a resume; would-have rows count against the caps; the
---      target and organization caps skip without a trip; raising a cap
---      needs a fresh step-up and stays in its range.
+--      signature is stored and its shape checked, never its value; the
+--      on keeps the database's epoch, and the signed text carries it.
+--   3. The caps (M3, M5, M6): the kind's hour trips the kind, a pool's hour
+--      the pool's kinds that are on, until a resume; a kind off or in
+--      record only, a preservation and another pool never trip; the live
+--      caps count actions only and the shadow tally judges the decisions
+--      that would not act anyway; the per-target cap is per kind; raising
+--      a cap needs a fresh step-up and stays in its range.
 --   4. The admin's exemption, the database's half: an allowlisted
 --      account, another account's session, a noted network, an empty or
---      broken list, a target that cannot be read: never acted.
---   5. The record: its checks refuse an email, an address, a path or typed
---      words in every text column; the flood ceiling; follow-ups once per
---      step; the source hash cleared 24 hours after the decision ends; the
---      purge.
---   6. The in-force read: false when undone, expired, the kind not on, or
---      all-off pressed (a preservation stays in force under all-off).
+--      broken list, a target that cannot be read: never acted. A
+--      preservation does not depend on it (M4).
+--   5. The record: its checks refuse an email, an address, a name, a path,
+--      a long number or typed words in every text column (S9); the flood
+--      ceiling; follow-ups once per step, apply_failed at most 10 (S3),
+--      applied never after an undo or the end (S12); the source hash
+--      cleared 24 hours after the decision ends; the purge (actions 400
+--      days, the rest 90: S7).
+--   6. The in-force read (M1, M4, S5, S6): a restriction is false when
+--      undone, expired, its kind not on, all-off pressed, decided before
+--      the last release of all-off, set under another epoch, on the admin,
+--      or when the admin list cannot be read; a preservation stays in
+--      force until it expires or is undone with a fresh code, whatever
+--      happens to its kind, all-off or the list.
 --   7. Privileges for anon, authenticated, service_role and PUBLIC.
 --   8. Tier A: nothing outside the file depends on its objects; the
 --      rollback refuses while an action is in force.
---   (9. Two sessions: scripts/db-concurrency/0484_platform_auto_response_race.sh.)
+--   (9. Two sessions, M2 and M5 among them:
+--       scripts/db-concurrency/0484_platform_auto_response_race.sh.)
+--   The reviewer's probes P1 to P5 and P11, with the fixed behaviour, are
+--   section 12.
 --
 -- now() is fixed for the whole transaction and the functions use it. A time
 -- that must pass is made by moving a row's own time back as the tables'
@@ -46,7 +61,7 @@
 
 begin;
 
-select plan(128);
+select plan(142);
 
 -- Every time below is compared as text; the functions write UTC whatever
 -- the session says, and so does this file.
@@ -150,11 +165,15 @@ create function pg_temp.const_json(p_fn regprocedure, p_name text) returns jsonb
   select (regexp_match(p.prosrc, '\m' || p_name || '\s+constant\s+jsonb\s+:=\s+''([^'']*)'''))[1]::jsonb
     from pg_proc p where p.oid = p_fn;
 $$;
--- This transaction's advisory locks on this file's key.
+-- This transaction's advisory locks on this file's keys: the decisions'
+-- (4840001) and, when held, the sweep's and the purge's (4840002).
 create function pg_temp.locks() returns text language sql as $$
-  select 'auto:' || count(*)
+  select 'auto:' || count(*) filter (where l.objid = 4840001)
+         || case when count(*) filter (where l.objid = 4840002) > 0
+                 then ',try:' || count(*) filter (where l.objid = 4840002) else '' end
     from pg_locks l
-   where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.classid = 0 and l.objid = 4840001 and l.objsubid = 1;
+   where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.classid = 0 and l.objid in (4840001, 4840002)
+     and l.objsubid = 1;
 $$;
 -- Each call in its own savepoint; the locks this transaction holds after it.
 create function pg_temp.locks_after(p_sql text) returns text language plpgsql as $$
@@ -223,6 +242,15 @@ create function pg_temp.act(p_kind text) returns text language sql immutable as 
                      when 'keep_restore_point' then 'keep_restore_point' when 'pause_auto_delete' then 'pause_auto_delete'
                      when 'hold_invites_after_not_me' then 'hold_invites' else 'require_code_7d' end;
 $$;
+-- The fixed word that fires each kind (the first, where it has more).
+create function pg_temp.reason(p_kind text) returns text language sql immutable as $$
+  select case p_kind when 'end_unexplained_session' then 'passkey_unexplained_sign_in'
+                     when 'slow_public_source' then 'public_order_paused'
+                     when 'prove_again_new_place' then 'sign_in_new_device'
+                     when 'prove_again_export_burst' then 'security.export_rate_limited'
+                     when 'keep_restore_point' then 'mass_mutation' when 'pause_auto_delete' then 'mass_mutation'
+                     else 'sign_in_not_me' end;
+$$;
 -- A refusal dated to the minute, as reason|YYYY-MM-DDTHH:MMZ (UTC).
 create function pg_temp.mref(p_reason text, p_at timestamptz default now()) returns text language sql stable as $$
   select p_reason || '|' || to_char(date_trunc('minute', p_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI"Z"');
@@ -232,7 +260,7 @@ $$;
 create function pg_temp.ask(p_kind text, p_n integer, p_org uuid default null) returns jsonb language sql stable as $$
   select jsonb_strip_nulls(jsonb_build_object(
     'kind', p_kind,
-    'signal_reason', case when p_kind = 'slow_public_source' then 'public_order_paused' else 'sign_in_not_me' end,
+    'signal_reason', pg_temp.reason(p_kind),
     'signal_ref', case when p_kind = 'slow_public_source' then pg_temp.mref('public_order_paused') else pg_temp.e(p_n)::text end,
     'target_user_id', case when p_kind in ('end_unexplained_session', 'prove_again_new_place', 'prove_again_export_burst',
                                            'hold_invites_after_not_me', 'require_code_after_not_me') then pg_temp.u(p_n) end,
@@ -304,13 +332,14 @@ begin
   return v;
 end;
 $$;
-create function pg_temp.inf(p_kind text, p_target jsonb) returns jsonb language plpgsql as $$
+create function pg_temp.inf(p_kind text, p_target jsonb, p_emails text[] default array['admin@example.test'])
+returns jsonb language plpgsql as $$
 declare
   v jsonb;
 begin
   begin
     set local role service_role;
-    v := public.platform_auto_response_in_force(p_kind, p_target);
+    v := public.platform_auto_response_in_force(p_kind, p_target, p_emails);
     reset role;
   exception when others then
     v := jsonb_build_object('raised', sqlstate, 'message', sqlerrm);
@@ -491,6 +520,24 @@ begin
     'update public.platform_auto_response_kinds set caps = caps || %L::jsonb where kind = %L', p_caps, p_kind));
 end;
 $$;
+-- The last release of all-off moved back (time passing after it in one
+-- transaction, where now() stands still).
+create function pg_temp.age_release(p_by interval) returns text language plpgsql as $$
+begin
+  perform pg_temp.owner_do(format(
+    'update public.platform_auto_response_state set all_off_released_at = all_off_released_at - %L::interval', p_by));
+  return 'aged';
+end;
+$$;
+-- The epoch an on was set under, changed (as a restore into another
+-- cluster would leave it).
+create function pg_temp.restored(p_kind text) returns text language plpgsql as $$
+begin
+  perform pg_temp.owner_do(format(
+    'update public.platform_auto_response_kinds set mode_epoch = ''1:1'' where kind = %L', p_kind));
+  return 'restored';
+end;
+$$;
 -- A kind record only for 8 days (through the setter, then its time moved back).
 create function pg_temp.ready(p_kind text) returns text language plpgsql as $$
 declare
@@ -508,7 +555,7 @@ begin
 end;
 $$;
 -- The setter's on, with everything it asks for unless a test says otherwise.
-create function pg_temp.set_on(p_kind text, p_step_up timestamptz default now(), p_review text default 'review-0484',
+create function pg_temp.set_on(p_kind text, p_step_up timestamptz default now(), p_review text default 'REVIEW-0484',
                                p_sig text default repeat('a', 64), p_change uuid default gen_random_uuid(),
                                p_changed_at timestamptz default date_trunc('milliseconds', now()),
                                p_expected jsonb default null)
@@ -599,7 +646,7 @@ insert into ours values
   (1, 'public.platform_auto_response_decide(jsonb, text[], jsonb)', 'select public.platform_auto_response_decide(null, null, null)'),
   (2, 'public.platform_auto_response_followup(uuid, text, jsonb)', 'select public.platform_auto_response_followup(null, null)'),
   (3, 'public.platform_auto_response_undo(uuid, uuid, timestamptz)', 'select public.platform_auto_response_undo(null, null)'),
-  (4, 'public.platform_auto_response_in_force(text, jsonb)', 'select public.platform_auto_response_in_force(null, null)'),
+  (4, 'public.platform_auto_response_in_force(text, jsonb, text[])', 'select public.platform_auto_response_in_force(null, null, null)'),
   (5, 'public.platform_auto_response_kinds_read()', 'select public.platform_auto_response_kinds_read()'),
   (6, 'public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz)', 'select public.platform_auto_response_set(null, null, null, null)'),
   (7, 'public.platform_auto_response_list(integer, text, text, integer)', 'select public.platform_auto_response_list()'),
@@ -629,16 +676,17 @@ update auth.users set deleted_at = now() where id = pg_temp.u(90);
 select is(
   (select array_agg(regexp_replace(x, ':''\{.*$', ':<caps>')) from unnest(pg_temp.columns_of('public.platform_auto_response_state')) x),
   array['id:boolean:true:true', 'all_off:boolean:true:false', 'all_off_at:timestamp with time zone:false:-',
-        'all_off_by:uuid:false:-', 'all_off_via:text:false:-', 'caps:jsonb:true:<caps>',
+        'all_off_by:uuid:false:-', 'all_off_via:text:false:-', 'all_off_released_at:timestamp with time zone:false:-',
+        'caps:jsonb:true:<caps>',
         'last_sweep_at:timestamp with time zone:false:-', 'last_sweep:jsonb:false:-'],
-  '0484/8: the state table has exactly its designed columns (all_off false by default)');
+  '0484/8: the state table has exactly its designed columns (all_off false by default; the time of its last release)');
 select is(
   pg_temp.columns_of('public.platform_auto_response_kinds'),
   array['kind:text:true:-', 'mode:text:true:''off''::text', 'mode_changed_at:timestamp with time zone:false:-',
         'mode_changed_by:uuid:false:-', 'mode_change_id:uuid:false:-', 'mode_signature:text:false:-',
-        'review_ref:text:false:-', 'record_only_since:timestamp with time zone:false:-',
+        'mode_epoch:text:false:-', 'review_ref:text:false:-', 'record_only_since:timestamp with time zone:false:-',
         'tripped_at:timestamp with time zone:false:-', 'tripped_cap:text:false:-', 'caps:jsonb:true:-'],
-  '0484/9: the kinds table has exactly its designed columns (mode off by default)');
+  '0484/9: the kinds table has exactly its designed columns (mode off by default; the epoch an on was set under)');
 select is(
   pg_temp.columns_of('public.platform_auto_responses'),
   array['id:uuid:true:gen_random_uuid()', 'decided_at:timestamp with time zone:true:now()',
@@ -773,22 +821,22 @@ select is(
 select is(
   (select to_jsonb(s) from public.platform_auto_response_state s),
   '{"id": true, "all_off": false, "all_off_at": null, "all_off_by": null, "all_off_via": null,
-    "caps": {"account_per_day": 2, "global_per_hour": 100, "org_people_per_day": 10, "people_per_hour": 20,
-             "record_rows_per_kind_hour": 500},
+    "all_off_released_at": null,
+    "caps": {"org_people_per_day": 10, "people_per_hour": 20, "source_per_hour": 250},
     "last_sweep_at": null, "last_sweep": null}'::jsonb,
-  '0484/19: the migration made the one state row: all-off not pressed, the default caps, no sweep yet');
+  '0484/19: the migration made the one state row: all-off not pressed and never released, the pools'' default caps (no cap across pools), no sweep yet');
 select is(
   (select jsonb_agg(jsonb_strip_nulls(to_jsonb(k)) order by array_position(pg_temp.kinds(), k.kind))
      from public.platform_auto_response_kinds k),
-  '[{"kind": "end_unexplained_session",   "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 0}},
-    {"kind": "slow_public_source",        "mode": "off", "caps": {"per_hour": 100, "per_target_day": 3, "life_seconds": 900}},
-    {"kind": "prove_again_new_place",     "mode": "off", "caps": {"per_hour": 50,  "per_target_day": 3, "life_seconds": 86400}},
-    {"kind": "prove_again_export_burst",  "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 2, "life_seconds": 3600}},
-    {"kind": "keep_restore_point",        "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 2592000}},
-    {"kind": "pause_auto_delete",         "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 604800}},
-    {"kind": "hold_invites_after_not_me", "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 1, "life_seconds": 604800}},
-    {"kind": "require_code_after_not_me", "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 1, "life_seconds": 604800}}]'::jsonb,
-  '0484/20: the eight kinds, each off with nothing else set (no signature, no review, no trip) and its default caps and longest life');
+  '[{"kind": "end_unexplained_session",   "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 0,       "rows_per_hour": 200}},
+    {"kind": "slow_public_source",        "mode": "off", "caps": {"per_hour": 100, "per_target_day": 3, "life_seconds": 900,     "rows_per_hour": 60}},
+    {"kind": "prove_again_new_place",     "mode": "off", "caps": {"per_hour": 50,  "per_target_day": 3, "life_seconds": 86400,   "rows_per_hour": 200}},
+    {"kind": "prove_again_export_burst",  "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 2, "life_seconds": 3600,    "rows_per_hour": 200}},
+    {"kind": "keep_restore_point",        "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 2592000, "rows_per_hour": 200}},
+    {"kind": "pause_auto_delete",         "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}},
+    {"kind": "hold_invites_after_not_me", "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}},
+    {"kind": "require_code_after_not_me", "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}}]'::jsonb,
+  '0484/20: the eight kinds, each off with nothing else set (no signature, epoch, review or trip), its default caps, longest life and flood ceiling (the source kind''s 60 rows an hour, the others'' 200: S7)');
 
 -- ── 2. Privileges (point 7) ─────────────────────────────────────────────────
 select table_privs_are('public', c.relname, r.role, array[]::text[],
@@ -819,11 +867,11 @@ select is(
                     order by p.proname collate "C")
      from pg_proc p where pg_temp.is_private(p.oid)),
   array['_platform_auto_response_by_setter::false:false:false', '_platform_auto_response_changes_guard::false:false:false',
-        '_platform_auto_response_followups_guard::false:false:false', '_platform_auto_response_kinds_guard::false:false:false',
+        '_platform_auto_response_cluster_epoch::false:false:false', '_platform_auto_response_followups_guard::false:false:false', '_platform_auto_response_kinds_guard::false:false:false',
         '_platform_auto_response_live::false:false:false', '_platform_auto_response_overflow_guard::false:false:false',
         '_platform_auto_response_refuse_truncate::false:false:false', '_platform_auto_response_state_guard::false:false:false',
         '_platform_auto_responses_guard::false:false:false'],
-  '0484/25: the two helpers and the seven trigger functions are granted to no one, not even service_role');
+  '0484/25: the three helpers and the seven trigger functions are granted to no one, not even service_role');
 select is(
   (select array_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || ') ' || pg_get_function_result(p.oid)
                     order by p.proname collate "C")
@@ -831,7 +879,7 @@ select is(
   array['platform_admin_network_note(p_source_hash text) jsonb',
         'platform_auto_response_decide(p_ask jsonb, p_admin_emails text[], p_web jsonb) jsonb',
         'platform_auto_response_followup(p_response_id uuid, p_step text, p_detail jsonb DEFAULT NULL::jsonb) jsonb',
-        'platform_auto_response_in_force(p_kind text, p_target jsonb) jsonb',
+        'platform_auto_response_in_force(p_kind text, p_target jsonb, p_admin_emails text[]) jsonb',
         'platform_auto_response_kinds_read() jsonb',
         'platform_auto_response_list(p_limit integer DEFAULT NULL::integer, p_kind text DEFAULT NULL::text, p_outcome text DEFAULT NULL::text, p_changes integer DEFAULT NULL::integer) jsonb',
         'platform_auto_response_purge() jsonb',
@@ -843,27 +891,32 @@ select is(
   (select array_agg(p.proname || ':' || l.lanname || ':' || p.prosecdef::text || ':' || p.provolatile::text || ':'
                     || array_to_string(p.proconfig, ',') order by p.proname collate "C")
      from pg_proc p join pg_language l on l.oid = p.prolang where pg_temp.is_ours(p.oid)),
-  array['platform_admin_network_note:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_decide:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_followup:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_in_force:plpgsql:true:s:search_path="",statement_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_kinds_read:plpgsql:true:s:search_path="",statement_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_list:plpgsql:true:s:search_path="",statement_timeout=5s,TimeZone=UTC',
-        'platform_auto_response_purge:plpgsql:true:v:search_path="",lock_timeout=2s',
-        'platform_auto_response_set:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_sweep:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC',
-        'platform_auto_response_undo:plpgsql:true:v:search_path="",lock_timeout=2s,TimeZone=UTC'],
-  '0484/27: all ten plpgsql SECURITY DEFINER with an empty search_path; the three reads STABLE; every write gives up a lock wait after 2 s');
+  array['platform_admin_network_note:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_decide:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_followup:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_in_force:plpgsql:true:s:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_kinds_read:plpgsql:true:s:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_list:plpgsql:true:s:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_purge:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s',
+        'platform_auto_response_set:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_sweep:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC',
+        'platform_auto_response_undo:plpgsql:true:v:search_path=pg_catalog, pg_temp,lock_timeout=2s,TimeZone=UTC'],
+  '0484/27: all ten plpgsql SECURITY DEFINER with search_path pg_catalog, pg_temp (S11); the three reads STABLE; every one gives up a lock wait after 2 s (a lock_timeout, never a statement_timeout, which would not bound the call: S1)');
 select is(
   (select array_agg(p.proname || ':' || p.prosecdef::text || ':' || p.provolatile::text || ':'
                     || array_to_string(p.proconfig, ',') order by p.proname collate "C")
      from pg_proc p where pg_temp.is_private(p.oid)),
-  array['_platform_auto_response_by_setter:false:v:search_path=""', '_platform_auto_response_changes_guard:false:v:search_path=""',
-        '_platform_auto_response_followups_guard:false:v:search_path=""', '_platform_auto_response_kinds_guard:false:v:search_path=""',
-        '_platform_auto_response_live:false:s:search_path=""', '_platform_auto_response_overflow_guard:false:v:search_path=""',
-        '_platform_auto_response_refuse_truncate:false:v:search_path=""', '_platform_auto_response_state_guard:false:v:search_path=""',
-        '_platform_auto_responses_guard:false:v:search_path=""'],
-  '0484/28: the helpers and the trigger functions run with the caller''s rights (SECURITY INVOKER) and an empty search_path');
+  array['_platform_auto_response_by_setter:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_changes_guard:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_cluster_epoch:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_followups_guard:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_kinds_guard:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_live:false:s:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_overflow_guard:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_refuse_truncate:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_response_state_guard:false:v:search_path=pg_catalog, pg_temp',
+        '_platform_auto_responses_guard:false:v:search_path=pg_catalog, pg_temp'],
+  '0484/28: the helpers and the trigger functions run with the caller''s rights (SECURITY INVOKER) and search_path pg_catalog, pg_temp');
 select is(
   (select count(*)::int from pg_proc p
     where (pg_temp.is_ours(p.oid) or pg_temp.is_private(p.oid))
@@ -952,91 +1005,100 @@ reset role;
 
 -- ── 3. The locks ────────────────────────────────────────────────────────────
 select is(
-  (select array_agg(p.proname || ':' || regexp_count(p.prosrc, 'pg_advisory_xact_lock\(4840001\)') order by p.proname collate "C")
+  (select array_agg(p.proname || ':' || regexp_count(p.prosrc, 'pg_advisory_xact_lock\(4840001\)')
+                    || ':' || regexp_count(p.prosrc, 'pg_try_advisory_xact_lock\(4840002\)') order by p.proname collate "C")
      from pg_proc p where pg_temp.is_ours(p.oid) or pg_temp.is_private(p.oid)),
-  array['_platform_auto_response_by_setter:0', '_platform_auto_response_changes_guard:0',
-        '_platform_auto_response_followups_guard:0', '_platform_auto_response_kinds_guard:0', '_platform_auto_response_live:0',
-        '_platform_auto_response_overflow_guard:0', '_platform_auto_response_refuse_truncate:0',
-        '_platform_auto_response_state_guard:0', '_platform_auto_responses_guard:0', 'platform_admin_network_note:0',
-        'platform_auto_response_decide:1', 'platform_auto_response_followup:1', 'platform_auto_response_in_force:0',
-        'platform_auto_response_kinds_read:0', 'platform_auto_response_list:0', 'platform_auto_response_purge:1',
-        'platform_auto_response_set:1', 'platform_auto_response_sweep:1', 'platform_auto_response_undo:1'],
-  '0484/38: the decision, the follow-up, the undo, the setter, the sweep and the purge take this file''s lock once; the reads, the network note and the helpers none');
+  array['_platform_auto_response_by_setter:0:0', '_platform_auto_response_changes_guard:0:0',
+        '_platform_auto_response_cluster_epoch:0:0', '_platform_auto_response_followups_guard:0:0',
+        '_platform_auto_response_kinds_guard:0:0', '_platform_auto_response_live:0:0',
+        '_platform_auto_response_overflow_guard:0:0', '_platform_auto_response_refuse_truncate:0:0',
+        '_platform_auto_response_state_guard:0:0', '_platform_auto_responses_guard:0:0', 'platform_admin_network_note:0:0',
+        'platform_auto_response_decide:1:0', 'platform_auto_response_followup:0:0', 'platform_auto_response_in_force:0:0',
+        'platform_auto_response_kinds_read:0:0', 'platform_auto_response_list:0:0', 'platform_auto_response_purge:0:1',
+        'platform_auto_response_set:1:0', 'platform_auto_response_sweep:0:1', 'platform_auto_response_undo:0:0'],
+  '0484/38: only the decision and the setter name the decisions'' lock (4840001), once each; the sweep and the purge only try their own (4840002); the follow-up, the undo, the reads, the network note and the helpers take neither (M2)');
 select is(
   (select array_agg(p.oid::regprocedure::text order by p.oid::regprocedure::text collate "C")
-     from pg_proc p where p.prosrc like '%4840001%' and p.pronamespace::regnamespace::text not like 'pg\_temp%'),
-  array['platform_auto_response_decide(jsonb,text[],jsonb)', 'platform_auto_response_followup(uuid,text,jsonb)',
-        'platform_auto_response_purge()',
+     from pg_proc p where p.prosrc ~ '484000[12]' and p.pronamespace::regnamespace::text not like 'pg\_temp%'),
+  array['platform_auto_response_decide(jsonb,text[],jsonb)', 'platform_auto_response_purge()',
         'platform_auto_response_set(uuid,text,text,jsonb,jsonb,timestamp with time zone,text,text,uuid,timestamp with time zone)',
-        'platform_auto_response_sweep()', 'platform_auto_response_undo(uuid,uuid,timestamp with time zone)'],
-  '0484/39: no other function in the database names this file''s lock key');
+        'platform_auto_response_sweep()'],
+  '0484/39: no other function in the database names this file''s lock keys');
 select is(
   (select array_agg(p.proname || ':' || (p.prosrc ~* '\m(insert|update|delete|merge|truncate)\M')::text order by p.proname collate "C")
      from pg_proc p where pg_temp.is_ours(p.oid) and p.provolatile = 's'),
   array['platform_auto_response_in_force:false', 'platform_auto_response_kinds_read:false', 'platform_auto_response_list:false'],
   '0484/40: the three reads hold no write statement (none of the five write verbs appears as a word)');
--- The lock comes first: in each writer the advisory lock is taken before the
--- first statement that reads or writes one of the seven tables, so a
--- duplicate, every cap and the flood ceiling are counted under it, in the
--- same transaction as the row (two decisions would otherwise both see the
--- last free slot).
+-- Before the decisions' lock the decision reads only its kind's mode (a
+-- kind that is off answers there), and the setter only the state and the
+-- kind (which way the change goes); the record, the overflow and the
+-- networks are read under it, so a duplicate, every cap and the flood
+-- ceiling are counted in the same transaction as the row (two decisions
+-- would otherwise both see the last free slot).
 select is(
   (select array_agg(p.proname || ':'
-                    || (strpos(p.prosrc, 'pg_catalog.pg_advisory_xact_lock(4840001)') > 0
-                        and strpos(p.prosrc, 'pg_catalog.pg_advisory_xact_lock(4840001)')
-                            < regexp_instr(p.prosrc, '\m(from|update|into|join)\s+public\.(platform_auto_respons|platform_admin_network)'))::text
+                    || coalesce((select string_agg(distinct m[2], ',' order by m[2])
+                                   from regexp_matches(left(p.prosrc, strpos(p.prosrc, 'pg_catalog.pg_advisory_xact_lock(4840001)')),
+                                                       '\m(from|update|into|join)\s+public\.(platform_auto_respons\w*|platform_admin_network\w*)', 'g') m), '-')
+                    || ':' || (strpos(p.prosrc, 'pg_catalog.pg_advisory_xact_lock(4840001)') > 0)::text
                     order by p.proname collate "C")
-     from pg_proc p where pg_temp.is_ours(p.oid) and p.provolatile = 'v' and p.proname <> 'platform_admin_network_note'),
-  array['platform_auto_response_decide:true', 'platform_auto_response_followup:true', 'platform_auto_response_purge:true',
-        'platform_auto_response_set:true', 'platform_auto_response_sweep:true', 'platform_auto_response_undo:true'],
-  '0484/41: every writer takes the lock before its first read or write of the seven tables');
+     from pg_proc p where pg_temp.is_ours(p.oid) and p.proname in ('platform_auto_response_decide', 'platform_auto_response_set')),
+  array['platform_auto_response_decide:platform_auto_response_kinds:true',
+        'platform_auto_response_set:platform_auto_response_kinds,platform_auto_response_state:true'],
+  '0484/41: before the decisions'' lock the decision reads only its kind and the setter only the state and the kind; everything a cap counts is read under it');
 select is(
   array[pg_temp.locks(),
         pg_temp.locks_after($$ select pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3)) $$),
+        pg_temp.locks_after($$ select pg_temp.owner_do($q$update public.platform_auto_response_kinds set mode = 'record_only', record_only_since = now() where kind = 'prove_again_export_burst'$q$), pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3)) $$),
         pg_temp.locks_after($$ select pg_temp.dec('[]') $$),
         pg_temp.locks_after($$ select pg_temp.fup(gen_random_uuid(), 'applied') $$),
         pg_temp.locks_after($$ select pg_temp.undo(pg_temp.u(1), gen_random_uuid()) $$),
-        pg_temp.locks_after($$ select pg_temp.undo(pg_temp.u(999), gen_random_uuid()) $$),
+        pg_temp.locks_after($$ select pg_temp.undo(pg_temp.u(1), null, now()) $$),
         pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true') $$),
+        pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(1), 'per_hour', 'prove_again_export_burst', '5') $$),
+        pg_temp.locks_after($$ select pg_temp.owner_do($q$update public.platform_auto_response_kinds set mode = 'record_only', record_only_since = now() where kind = 'prove_again_export_burst'$q$), pg_temp.setv(pg_temp.u(1), 'mode', 'prove_again_export_burst', '"off"') $$),
+        pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(1), 'per_hour', 'prove_again_export_burst', '20', null, now()) $$),
+        pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(1), 'mode', 'prove_again_export_burst', '"record_only"') $$),
+        pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now()) $$),
         pg_temp.locks_after($$ select pg_temp.setv(pg_temp.u(999), 'all_off', null, 'true') $$),
         pg_temp.locks_after($$ select pg_temp.sweep() $$),
         pg_temp.locks_after($$ select pg_temp.purge() $$),
         pg_temp.locks_after($$ select pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 3)), pg_temp.kread(), pg_temp.lst() $$),
         pg_temp.locks_after($$ select pg_temp.note(pg_temp.h(3)) $$)],
-  array['auto:0', 'auto:1', 'auto:0', 'auto:1', 'auto:1', 'auto:0', 'auto:1', 'auto:0', 'auto:1', 'auto:1', 'auto:0', 'auto:0'],
-  '0484/42: the writers hold this file''s lock (4840001) to the end of their transaction; one refused before the lock (an ask that is not one, an unknown actor) takes none; the reads and the network note take none');
+  array['auto:0', 'auto:0', 'auto:1', 'auto:0', 'auto:0', 'auto:0', 'auto:0', 'auto:0', 'auto:0', 'auto:0', 'auto:1', 'auto:1',
+        'auto:1', 'auto:0', 'auto:0,try:1', 'auto:0,try:1', 'auto:0', 'auto:0'],
+  '0484/42: held to the end of their transaction: a decision of a kind that is not off and the setter''s other directions (a raise, a release) take the decisions'' lock; a decision of a kind that is off, a follow-up, an undo (one or all), pressing all-off, lowering a cap or a mode, a refusal before the lock, the reads and the network note take none; the sweep and the purge only their own (M2)');
 select is(
   pg_temp.const_json('public.platform_auto_response_decide(jsonb, text[], jsonb)', 'c_kinds'),
-  '{"end_unexplained_session":   {"action": "end_session",        "target": "session",       "max_life": 0},
-    "slow_public_source":        {"action": "slow_public_source", "target": "source",        "max_life": 900},
-    "prove_again_new_place":     {"action": "prove_again",        "target": "session",       "max_life": 86400},
-    "prove_again_export_burst":  {"action": "prove_again",        "target": "account",       "max_life": 3600},
-    "keep_restore_point":        {"action": "keep_restore_point", "target": "restore_point", "max_life": 2592000},
-    "pause_auto_delete":         {"action": "pause_auto_delete",  "target": "organization",  "max_life": 604800},
-    "hold_invites_after_not_me": {"action": "hold_invites",       "target": "invite_set",    "max_life": 604800},
-    "require_code_after_not_me": {"action": "require_code_7d",    "target": "account",       "max_life": 604800}}'::jsonb,
-  '0484/43: the eight kinds as the design gives them after the integrator''s decisions: each kind''s action, target and longest life');
+  '{"end_unexplained_session":   {"action": "end_session",        "target": "session",       "max_life": 0,       "pool": "people",   "reasons": ["passkey_unexplained_sign_in"]},
+    "slow_public_source":        {"action": "slow_public_source", "target": "source",        "max_life": 900,     "pool": "source",   "reasons": ["public_order_paused", "public_return_paused", "public_catalog_paused", "share_link_paused", "unsubscribe_paused", "support_paused", "isbn_lookup_paused"]},
+    "prove_again_new_place":     {"action": "prove_again",        "target": "session",       "max_life": 86400,   "pool": "people",   "reasons": ["sign_in_new_device", "sign_in_new_country"]},
+    "prove_again_export_burst":  {"action": "prove_again",        "target": "account",       "max_life": 3600,    "pool": "people",   "reasons": ["security.export_rate_limited"]},
+    "keep_restore_point":        {"action": "keep_restore_point", "target": "restore_point", "max_life": 2592000, "pool": "preserve", "reasons": ["mass_mutation"]},
+    "pause_auto_delete":         {"action": "pause_auto_delete",  "target": "organization",  "max_life": 604800,  "pool": "preserve", "reasons": ["mass_mutation"]},
+    "hold_invites_after_not_me": {"action": "hold_invites",       "target": "invite_set",    "max_life": 604800,  "pool": "people",   "reasons": ["sign_in_not_me"]},
+    "require_code_after_not_me": {"action": "require_code_7d",    "target": "account",       "max_life": 604800,  "pool": "people",   "reasons": ["sign_in_not_me"]}}'::jsonb,
+  '0484/43: the eight kinds as the design gives them after the integrator''s decisions: each kind''s action, target, longest life, pool (M5) and the fixed words that fire it (S9; no password reset or sign-in alert among a source''s: S4)');
 select is(
   array[pg_temp.const_json('public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz)', 'c_kind_ranges'),
         pg_temp.const_json('public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz)', 'c_state_ranges')],
-  array['{"end_unexplained_session":   {"per_hour": [0, 10],  "per_target_day": [0, 3], "life_seconds": [0, 0]},
-          "slow_public_source":        {"per_hour": [0, 500], "per_target_day": [0, 3], "life_seconds": [60, 900]},
-          "prove_again_new_place":     {"per_hour": [0, 200], "per_target_day": [0, 5], "life_seconds": [600, 86400]},
-          "prove_again_export_burst":  {"per_hour": [0, 50],  "per_target_day": [0, 5], "life_seconds": [300, 3600]},
-          "keep_restore_point":        {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 2592000]},
-          "pause_auto_delete":         {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 604800]},
-          "hold_invites_after_not_me": {"per_hour": [0, 50],  "per_target_day": [0, 2], "life_seconds": [3600, 604800]},
-          "require_code_after_not_me": {"per_hour": [0, 50],  "per_target_day": [0, 2], "life_seconds": [3600, 604800]}}'::jsonb,
-        '{"account_per_day": [0, 5], "global_per_hour": [0, 500], "org_people_per_day": [0, 50], "people_per_hour": [0, 100],
-          "record_rows_per_kind_hour": [10, 5000]}'::jsonb],
-  '0484/44: the written ranges of every cap: the setter keeps each change inside them');
+  array['{"end_unexplained_session":   {"per_hour": [0, 10],  "per_target_day": [0, 3], "life_seconds": [0, 0],           "rows_per_hour": [10, 1000]},
+          "slow_public_source":        {"per_hour": [0, 200], "per_target_day": [0, 3], "life_seconds": [60, 900],        "rows_per_hour": [10, 1000]},
+          "prove_again_new_place":     {"per_hour": [0, 200], "per_target_day": [0, 5], "life_seconds": [600, 86400],     "rows_per_hour": [10, 1000]},
+          "prove_again_export_burst":  {"per_hour": [0, 50],  "per_target_day": [0, 5], "life_seconds": [300, 3600],      "rows_per_hour": [10, 1000]},
+          "keep_restore_point":        {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 2592000], "rows_per_hour": [10, 1000]},
+          "pause_auto_delete":         {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 604800],  "rows_per_hour": [10, 1000]},
+          "hold_invites_after_not_me": {"per_hour": [0, 50],  "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]},
+          "require_code_after_not_me": {"per_hour": [0, 50],  "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]}}'::jsonb,
+        '{"org_people_per_day": [0, 50], "people_per_hour": [0, 100], "source_per_hour": [250, 1000]}'::jsonb],
+  '0484/44: the written ranges of every cap: the setter keeps each change inside them; a kind''s flood ceiling at most 1,000 rows an hour (S7); the source pool''s hour never below slow_public_source''s most, 200 (M5)');
 with c as (
   select pg_temp.const_json('public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz)', 'c_kind_ranges') as kr,
          pg_temp.const_json('public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz)', 'c_state_ranges') as sr,
          pg_temp.const_json('public.platform_auto_response_decide(jsonb, text[], jsonb)', 'c_kinds') as ks)
 select is(
   (select coalesce(array_agg(k.kind || '.' || n.name order by k.kind, n.name), '{}'::text[])
-     from c, public.platform_auto_response_kinds k, unnest(array['per_hour', 'per_target_day', 'life_seconds']) n(name)
+     from c, public.platform_auto_response_kinds k, unnest(array['per_hour', 'per_target_day', 'life_seconds', 'rows_per_hour']) n(name)
     where not ((k.caps ->> n.name)::int between (c.kr -> k.kind -> n.name ->> 0)::int and (c.kr -> k.kind -> n.name ->> 1)::int)
        or (c.kr -> k.kind -> 'life_seconds' ->> 1)::int <> (c.ks -> k.kind ->> 'max_life')::int)
   || (select coalesce(array_agg('state.' || e.key order by e.key), '{}'::text[])
@@ -1084,9 +1146,10 @@ select is(
         (d.def ~* '\m(update|into)\s+public\.platform_auto_response_(state|changes)')::text,
         (d.def ~ '\mall_off\s*:?=')::text,
         (select string_agg(m[1], ',') from regexp_matches(d.def, '\m((public|auth)\.\w+)\(', 'g') m)],
-  array['tripped_at = v_now, tripped_cap = case when v_trip = ''kind'' then ''cap_kind_hour'' else ''cap_global'' end',
-        'false', 'false', 'false', 'public.platform_auto_response_decide'],
-  '0484/47: its one write of a kind sets the trip and nothing else (never a mode); it never writes all_off, the state or a change row, never raises a flag and calls no function that could')
+  array['tripped_at = v_now, tripped_cap = case when v_trip = ''kind'' then ''cap_kind_hour'' else ''cap_pool'' end',
+        'false', 'false', 'false',
+        'public.platform_auto_response_decide,public._platform_auto_response_cluster_epoch,public._platform_auto_response_live'],
+  '0484/47: its one write of a kind sets the trip and nothing else (never a mode); it never writes all_off, the state or a change row, never raises a flag, and the only functions it calls are this file''s two read-only helpers')
 from d;
 select is(
   (select array_agg(pg_temp.oc(pg_temp.dec(pg_temp.ask(k.kind, 3))) || ':' || (pg_temp.dec(pg_temp.ask(k.kind, 3)) ->> 'written')
@@ -1097,25 +1160,28 @@ select is(
            pg_temp.q('select count(*) from public.platform_auto_response_overflow'),
            pg_temp.q('select count(*) from public.platform_auto_response_kinds where tripped_at is not null')],
   array_fill('skipped/kind_off:false'::text, array[8])
-  || array['expires_at,mode,outcome,overflow,refused,response_id,took_slot,tripped,why_not,written', '0', '0', '0'],
+  || array['expires_at,mode,outcome,overflow,refused,response_id,shadow,took_slot,tripped,why_not,written', '0', '0', '0'],
   '0484/48: on a fresh database every kind is off: the best ask of each (armed, the signature checked, the admin clear) is skipped (kind_off) and nothing is written');
 select is(
   (select jsonb_build_object(
             'refused', r -> 'refused', 'all_off', r #> '{state,all_off}',
             'kinds', (select jsonb_agg(x ->> 'kind') from jsonb_array_elements(r -> 'kinds') x),
             'modes', (select jsonb_agg(x ->> 'mode') from jsonb_array_elements(r -> 'kinds') x),
-            'payloads', (select jsonb_agg(x -> 'signed_payload') from jsonb_array_elements(r -> 'kinds') x))
+            'payloads', (select jsonb_agg(x -> 'signed_payload') from jsonb_array_elements(r -> 'kinds') x),
+            'epoch', (r ->> 'cluster_epoch') ~ '^[0-9]{1,20}:[0-9]{1,10}$'
+                     and r ->> 'cluster_epoch' = public._platform_auto_response_cluster_epoch())
      from (select pg_temp.kread() as r) q),
   jsonb_build_object('refused', null, 'all_off', false, 'kinds', to_jsonb(pg_temp.kinds()),
-                     'modes', to_jsonb(array_fill('off'::text, array[8])), 'payloads', '[null, null, null, null, null, null, null, null]'::jsonb),
-  '0484/49: the decision module reads the eight kinds in the design''s order, all off, none with a signed payload');
+                     'modes', to_jsonb(array_fill('off'::text, array[8])), 'payloads', '[null, null, null, null, null, null, null, null]'::jsonb,
+                     'epoch', true),
+  '0484/49: the decision module reads the eight kinds in the design''s order, all off, none with a signed payload, and the database''s epoch now (system identifier:timeline)');
 select count(*) as acted_rows_written_directly from (select pg_temp.raw(k, 50) from unnest(pg_temp.kinds()) k) x;
 select is(
   (select array_agg(pg_temp.oi(pg_temp.inf(k.kind, pg_temp.tgt(k.kind, 50))) order by k.n)
      from unnest(pg_temp.kinds()) with ordinality k(kind, n)),
-  array['false/single_act', 'false/kind_not_on', 'false/kind_not_on', 'false/kind_not_on', 'false/kind_not_on',
-        'false/kind_not_on', 'false/kind_not_on', 'false/kind_not_on'],
-  '0484/50: the in-force read is false for every kind until it is on, even with an acted row on the target in the record');
+  array['false/single_act', 'false/kind_not_on', 'false/kind_not_on', 'false/kind_not_on', 'true:1', 'true:1',
+        'false/kind_not_on', 'false/kind_not_on'],
+  '0484/50: with an acted row on the target in the record (written directly), the in-force read is false for every restriction until its kind is on; a preservation acted is in force whatever its kind''s mode (M4: only a decision of a kind that is on ever writes one)');
 
 -- One kind on, every condition held, then each one taken away in turn.
 create function pg_temp.vary(p_case text) returns text language plpgsql as $$
@@ -1137,6 +1203,7 @@ begin
     when 'all' then null;
     when 'not_armed' then v_web := v_web || '{"armed": false}';
     when 'signature_not_ok' then v_web := v_web || '{"signature_ok": false}';
+    when 'epoch' then perform pg_temp.restored(v_kind);
     when 'admin_not_clear' then v_web := v_web || '{"admin_clear": false}';
     when 'all_off' then v_set := pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true');
     when 'tripped' then
@@ -1144,10 +1211,8 @@ begin
     when 'record_only' then v_set := pg_temp.setv(pg_temp.u(1), 'mode', v_kind, '"record_only"');
     when 'off' then v_set := pg_temp.setv(pg_temp.u(1), 'mode', v_kind, '"off"');
     when 'kind_hour_full' then v_set := pg_temp.setv(pg_temp.u(1), 'per_hour', v_kind, '0');
-    when 'global_full' then v_set := pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '0');
-    when 'people_full' then v_set := pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '0');
+    when 'pool_full' then v_set := pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '0');
     when 'target_full' then v_set := pg_temp.setv(pg_temp.u(1), 'per_target_day', v_kind, '0');
-    when 'account_full' then v_set := pg_temp.setv(pg_temp.u(1), 'account_per_day', null, '0');
     when 'org_full' then v_set := pg_temp.setv(pg_temp.u(1), 'org_people_per_day', null, '0');
     when 'admin_target' then v_ask := pg_temp.ask(v_kind, 1);
     when 'no_list' then v_emails := '{}'::text[];
@@ -1165,21 +1230,21 @@ end;
 $$;
 select is(
   (select array_agg(c.c || '=' || pg_temp.vary(c.c) order by c.n)
-     from unnest(array['all', 'not_armed', 'signature_not_ok', 'admin_not_clear', 'all_off', 'tripped', 'record_only', 'off',
-                       'kind_hour_full', 'global_full', 'people_full', 'target_full', 'account_full', 'org_full',
+     from unnest(array['all', 'not_armed', 'signature_not_ok', 'epoch', 'admin_not_clear', 'all_off', 'tripped', 'record_only',
+                       'off', 'kind_hour_full', 'pool_full', 'target_full', 'org_full',
                        'admin_target', 'no_list', 'no_second_factor', 'not_eligible', 'duplicate', 'unknown_account'])
           with ordinality as c(c, n)),
   array['all=acted/-|acted:1', 'not_armed=would_have/not_armed|acted:0',
-        'signature_not_ok=would_have/signature_invalid|acted:0', 'admin_not_clear=skipped/cannot_tell|acted:0',
+        'signature_not_ok=would_have/signature_invalid|acted:0', 'epoch=would_have/signature_invalid|acted:0',
+        'admin_not_clear=skipped/cannot_tell|acted:0',
         'all_off=would_have/all_off|acted:0', 'tripped=would_have/kind_tripped|acted:0',
         'record_only=would_have/record_only|acted:0', 'off=skipped/kind_off|acted:0',
-        'kind_hour_full=would_have/cap_kind_hour|acted:0', 'global_full=would_have/cap_global|acted:0',
-        'people_full=would_have/cap_global|acted:0', 'target_full=skipped/cap_target|acted:0',
-        'account_full=skipped/cap_target|acted:0', 'org_full=skipped/cap_org|acted:0',
+        'kind_hour_full=would_have/cap_kind_hour|acted:0', 'pool_full=would_have/cap_pool|acted:0',
+        'target_full=skipped/cap_target|acted:0', 'org_full=skipped/cap_org|acted:0',
         'admin_target=skipped/admin_target|acted:0', 'no_list=skipped/cannot_tell|acted:0',
         'no_second_factor=skipped/no_second_factor|acted:0', 'not_eligible=skipped/not_eligible|acted:0',
         'duplicate=skipped/duplicate|acted:1', 'unknown_account=skipped/cannot_tell|acted:0'],
-  '0484/51: with the kind on and every condition held the decision acts; take away any one (armed, the signature, the admin clear, all-off, the trip, the mode, each cap, the admin target, the list, the web''s skip, a duplicate, a known account) and it does not');
+  '0484/51: with the kind on and every condition held the decision acts; take away any one (armed, the signature, the on''s epoch (a restore: S6), the admin clear, all-off, the trip, the mode, each cap, the admin target, the list, the web''s skip, a duplicate, a known account) and it does not');
 
 -- ── 5. The locks on a mode and on all-off (point 2) ─────────────────────────
 select pg_temp.fresh();
@@ -1190,7 +1255,9 @@ select is(
         pg_temp.refusal($$ update public.platform_auto_response_kinds set review_ref = 'review-0484' where kind = 'prove_again_export_burst' $$),
         pg_temp.refusal($$ insert into public.platform_auto_response_kinds (kind, caps) values ('slow_public_source', '{"per_hour": 1, "per_target_day": 1, "life_seconds": 60}') $$),
         pg_temp.refusal($$ delete from public.platform_auto_response_kinds where kind = 'slow_public_source' $$),
-        pg_temp.refusal($$ update public.platform_auto_response_state set caps = caps || '{"global_per_hour": 500}' $$),
+        pg_temp.refusal($$ update public.platform_auto_response_state set caps = caps || '{"people_per_hour": 100}' $$),
+        pg_temp.refusal($$ update public.platform_auto_response_state set all_off_released_at = now() $$),
+        pg_temp.refusal($$ update public.platform_auto_response_kinds set mode_epoch = '1:1' where kind = 'prove_again_export_burst' $$),
         pg_temp.refusal($$ insert into public.platform_auto_response_state (id) values (true) $$),
         pg_temp.refusal($$ delete from public.platform_auto_response_state $$),
         pg_temp.refusal($$ truncate public.platform_auto_response_state $$),
@@ -1202,15 +1269,16 @@ select is(
   array['55000|auto_response_on_refused', '55000|auto_response_kind_changed_wrongly',
         '55000|auto_response_kind_changed_wrongly', '55000|auto_response_kind_changed_wrongly',
         '55000|auto_response_kept', '55000|auto_response_kept', '55000|auto_response_state_changed_wrongly',
+        '55000|auto_response_state_changed_wrongly', '55000|auto_response_kind_changed_wrongly',
         '55000|auto_response_kept', '55000|auto_response_kept', '55000|auto_response_truncate_refused',
         '55000|auto_response_truncate_refused', '55000|auto_response_truncate_refused',
         '55000|auto_response_truncate_refused', '55000|auto_response_truncate_refused',
         '55000|auto_response_truncate_refused'],
-  '0484/52: written directly by the tables'' owner, a kind cannot be set on (even with everything an on carries), raised to record only, or have its caps or review changed; a kind or the state cannot be added or removed; the caps of all kinds cannot change; none of the six is truncated');
+  '0484/52: written directly by the tables'' owner, a kind cannot be set on (even with everything an on carries), raised to record only, or have its caps, review or epoch changed; a kind or the state cannot be added or removed; the pools'' caps and the time of the last release cannot change; none of the six is truncated');
 select is(
   array[pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_kinds set mode = 'on', mode_changed_at = now(), mode_changed_by = 'b0484000-0000-4000-8000-000000000001', mode_change_id = gen_random_uuid(), mode_signature = repeat('a', 64), review_ref = 'review-0484', record_only_since = now() - interval '8 days' where kind = 'prove_again_export_burst' $$),
         pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_kinds set mode = 'record_only', record_only_since = now() where kind = 'prove_again_export_burst' $$),
-        pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_state set caps = caps || '{"global_per_hour": 500}' $$)],
+        pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_state set caps = caps || '{"people_per_hour": 100}' $$)],
   array['55000|auto_response_on_refused', '55000|auto_response_kind_changed_wrongly', '55000|auto_response_state_changed_wrongly'],
   '0484/53: the setter''s flag raised by hand lets nothing through: only the setter''s own statement, run by the setter, may raise a mode');
 update public.platform_auto_response_state set all_off = true;
@@ -1240,24 +1308,34 @@ select is(
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now() - interval '16 minutes')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now())),
         pg_temp.q($$ select s.all_off || ':' || s.all_off_via || ':' || (s.all_off_by = 'b0484000-0000-4000-8000-000000000001') from public.platform_auto_response_state s $$),
-        pg_temp.q($$ select c.name || ':' || c.old_value || ':' || c.new_value || ':' || (c.step_up_at = now()) from public.platform_auto_response_changes c where c.via = 'console' $$)],
-  array['refused:step_up_stale', 'refused:step_up_stale', 'changed', 'false:console:true', 'all_off:true:false:true'],
-  '0484/56: the setter releases all-off only with a step-up no older than 15 minutes, and its change row keeps the step-up time');
+        pg_temp.q($$ select c.name || ':' || c.old_value || ':' || c.new_value || ':' || (c.step_up_at = now()) from public.platform_auto_response_changes c where c.via = 'console' $$),
+        pg_temp.q($$ select (s.all_off_released_at = now())::text from public.platform_auto_response_state s $$)],
+  array['refused:step_up_stale', 'refused:step_up_stale', 'changed', 'false:console:true', 'all_off:true:false:true', 'true'],
+  '0484/56: the setter releases all-off only with a step-up no older than 15 minutes; its change row keeps the step-up time, and the state the time of the release (M1)');
 
 select pg_temp.turn_on('prove_again_export_burst');
 select is(
   array[pg_temp.refusal($$ update public.platform_auto_response_kinds set mode = 'off' where kind = 'prove_again_export_burst' $$),
-        pg_temp.q($$ select k.mode || ':' || (k.mode_changed_at = now()) || ':' || coalesce(k.mode_changed_by::text, '-') || ':' || coalesce(k.mode_signature, '-') || ':' || coalesce(k.mode_change_id::text, '-') || ':' || coalesce(k.review_ref, '-') || ':' || coalesce(k.record_only_since::text, '-') from public.platform_auto_response_kinds k where k.kind = 'prove_again_export_burst' $$),
+        pg_temp.q($$ select k.mode || ':' || (k.mode_changed_at = now()) || ':' || coalesce(k.mode_changed_by::text, '-') || ':' || coalesce(k.mode_signature, '-') || ':' || coalesce(k.mode_epoch, '-') || ':' || coalesce(k.mode_change_id::text, '-') || ':' || coalesce(k.review_ref, '-') || ':' || coalesce(k.record_only_since::text, '-') from public.platform_auto_response_kinds k where k.kind = 'prove_again_export_burst' $$),
         pg_temp.q($$ select c.via || ':' || c.old_value || ':' || c.new_value || ':' || coalesce(c.actor_user_id::text, '-') from public.platform_auto_response_changes c where c.via = 'database' and c.name = 'mode' $$)],
-  array['no error', 'off:true:-:-:-:-:-', 'database:"on":"off":-'],
+  array['no error', 'off:true:-:-:-:-:-:-', 'database:"on":"off":-'],
   '0484/57: a kind can be lowered to off directly (the safe direction): what belonged to the on goes with it, and the change is recorded as made in the database');
 select is(
   array[pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_at = now(), tripped_cap = 'cap_kind_hour' where kind = 'prove_again_export_burst' $$),
+        pg_temp.turn_on('prove_again_export_burst'),
+        pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_at = now(), tripped_cap = 'cap_kind_hour' where kind = 'prove_again_export_burst' $$),
         pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_at = null, tripped_cap = null where kind = 'prove_again_export_burst' $$),
-        pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_cap = 'cap_global' where kind = 'prove_again_export_burst' $$),
-        pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_kinds set tripped_at = null, tripped_cap = null where kind = 'prove_again_export_burst' $$)],
-  array['no error', '55000|auto_response_resume_refused', '55000|auto_response_resume_refused', '55000|auto_response_resume_refused'],
-  '0484/58: a trip may be added directly; it is never cleared or changed but by the setter''s resume');
+        pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_cap = 'cap_pool' where kind = 'prove_again_export_burst' $$),
+        pg_temp.refusal($$ select set_config('stockpilot.auto_response_set', pg_current_xact_id()::text, true); update public.platform_auto_response_kinds set tripped_at = null, tripped_cap = null where kind = 'prove_again_export_burst' $$),
+        pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_at = now(), tripped_cap = 'cap_kind_hour' where kind = 'keep_restore_point' $$),
+        pg_temp.refusal($$ update public.platform_auto_response_kinds set mode = 'off' where kind = 'prove_again_export_burst' $$),
+        pg_temp.q($$ select k.mode || ':' || coalesce(k.tripped_cap, '-') from public.platform_auto_response_kinds k where k.kind = 'prove_again_export_burst' $$)],
+  array['23514|new row for relation "platform_auto_response_kinds" violates check constraint "platform_auto_response_kinds_tripped"',
+        'on', 'no error', '55000|auto_response_resume_refused', '55000|auto_response_resume_refused',
+        '55000|auto_response_resume_refused',
+        '23514|new row for relation "platform_auto_response_kinds" violates check constraint "platform_auto_response_kinds_tripped"',
+        'no error', 'off:-'],
+  '0484/58: a trip may be added directly, to a kind that is on and not a preservation only; it is never cleared or changed but by the setter''s resume, or by lowering the kind to off, which ends it');
 
 select pg_temp.fresh();
 select pg_temp.ready('prove_again_export_burst');
@@ -1268,44 +1346,45 @@ select is(
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now() + interval '2 minutes')),
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), null)),
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'a review')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', null)),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', '')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', 'abc')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('A', 64))),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 63))),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), null)),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484')),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484-1234')),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484 person@example.test')),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', null)),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', '')),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', 'abc')),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('A', 64))),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 63))),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), null)),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64),
                                    (select c.id from public.platform_auto_response_changes c order by c.changed_at limit 1))),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), gen_random_uuid(), null)),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), gen_random_uuid(),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), gen_random_uuid(), null)),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), gen_random_uuid(),
                                    date_trunc('milliseconds', now()) - interval '1 microsecond')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), gen_random_uuid(),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), gen_random_uuid(),
                                    date_trunc('milliseconds', now()) - interval '2 minutes')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), gen_random_uuid(),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), gen_random_uuid(),
                                    date_trunc('milliseconds', now()) + interval '10 seconds')),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484', repeat('a', 64), gen_random_uuid(),
+        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484', repeat('a', 64), gen_random_uuid(),
                                    date_trunc('milliseconds', now()), '"off"')),
         pg_temp.oc2(pg_temp.set_on('require_code_after_not_me')),
         pg_temp.oc2(pg_temp.set_on('hold_invites_after_not_me')),
         pg_temp.q($$ select string_agg(k.kind || ':' || k.mode, ',' order by k.kind collate "C") from public.platform_auto_response_kinds k where k.mode <> 'off' $$)],
   array['refused:step_up_stale', 'refused:step_up_stale', 'refused:step_up_stale', 'refused:no_review', 'refused:no_review',
-        'refused:no_signature', 'refused:no_signature', 'refused:not_a_signature', 'refused:not_a_signature',
+        'refused:no_review', 'refused:no_review', 'refused:no_review', 'refused:no_signature', 'refused:no_signature', 'refused:not_a_signature', 'refused:not_a_signature',
         'refused:not_a_signature', 'refused:not_a_change', 'refused:not_a_change', 'refused:not_a_change',
         'refused:not_a_change', 'refused:not_a_change', 'refused:not_a_change', 'refused:changed_by_someone_else',
         'refused:record_only_too_short', 'refused:record_only_too_short',
         'prove_again_export_burst:record_only,require_code_after_not_me:record_only'],
-  '0484/59: the setter refuses an on with a fixed word: a step-up missing, stale or ahead of the clock (step_up_stale); no review; a signature empty or not 64 lowercase hex digits; a change id missing or used before, a signed time missing, not whole milliseconds, a minute old or ahead of the clock (not_a_change); a stale view (changed_by_someone_else); record only for less than 7 days, or never (record_only_too_short); nothing changes');
+  '0484/59: the setter refuses an on with a fixed word: a step-up missing, stale or ahead of the clock (step_up_stale); no review, or one not of the form REVIEW-nnnn (S9); a signature empty or not 64 lowercase hex digits; a change id missing or used before, a signed time missing, not whole milliseconds, a minute old or ahead of the clock (not_a_change); a stale view (changed_by_someone_else); record only for less than 7 days, or never (record_only_too_short); nothing changes');
 select is(
   array[pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true')),
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now())),
-        pg_temp.refusal($$ update public.platform_auto_response_kinds set tripped_at = now(), tripped_cap = 'cap_kind_hour' where kind = 'prove_again_export_burst' $$),
-        pg_temp.oc2(pg_temp.set_on('prove_again_export_burst')),
-        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'resume', 'prove_again_export_burst', null, null, now()))],
-  array['changed', 'refused:all_off', 'changed', 'no error', 'refused:tripped', 'changed'],
-  '0484/60: and while all-off is pressed (all_off) or the kind is tripped (tripped)');
+        pg_temp.q($$ select k.mode from public.platform_auto_response_kinds k where k.kind = 'prove_again_export_burst' $$)],
+  array['changed', 'refused:all_off', 'changed', 'record_only'],
+  '0484/60: and while all-off is pressed (all_off); a kind in record only is never tripped (the table''s check), so an on never meets a trip');
 select is(
-  pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'review-0484.a',
+  pg_temp.oc2(pg_temp.set_on('prove_again_export_burst', now(), 'REVIEW-0484-1',
                              '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
                              'f0484000-0000-4000-8000-000000000001', date_trunc('milliseconds', now()) - interval '30 seconds')),
   'changed',
@@ -1314,23 +1393,26 @@ select is(
   (select jsonb_build_object('mode', k.mode, 'sig', k.mode_signature, 'change', k.mode_change_id,
                              'at', k.mode_changed_at = date_trunc('milliseconds', now()) - interval '30 seconds',
                              'by', k.mode_changed_by = pg_temp.u(1), 'review', k.review_ref,
-                             'since_kept', k.record_only_since = now() - interval '8 days')
+                             'since_kept', k.record_only_since = now() - interval '8 days',
+                             'epoch', k.mode_epoch = public._platform_auto_response_cluster_epoch())
      from public.platform_auto_response_kinds k where k.kind = 'prove_again_export_burst')
   || (select jsonb_build_object('change_row', jsonb_build_object('via', c.via, 'name', c.name, 'old', c.old_value, 'new', c.new_value,
                                                                  'review', c.review_ref, 'sig', c.mode_signature,
                                                                  'step_up', c.step_up_at = now(), 'at', c.changed_at = now()))
         from public.platform_auto_response_changes c where c.id = 'f0484000-0000-4000-8000-000000000001'),
   '{"mode": "on", "sig": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "change": "f0484000-0000-4000-8000-000000000001", "at": true, "by": true, "review": "review-0484.a", "since_kept": true,
-    "change_row": {"via": "console", "name": "mode", "old": "record_only", "new": "on", "review": "review-0484.a",
+    "change": "f0484000-0000-4000-8000-000000000001", "at": true, "by": true, "review": "REVIEW-0484-1", "since_kept": true,
+    "epoch": true,
+    "change_row": {"via": "console", "name": "mode", "old": "record_only", "new": "on", "review": "REVIEW-0484-1",
                    "sig": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "step_up": true, "at": true}}'::jsonb,
-  '0484/62: the on is stored as given: the signature is kept, its shape checked and its value not (the web checks it), with the change id and the signed time; the change row, made by the same call, keeps the review, the signature and the step-up time');
+  '0484/62: the on is stored as given: the signature is kept, its shape checked and its value not (the web checks it), with the change id, the signed time and the database''s epoch now (S6); the change row, made by the same call, keeps the review, the signature and the step-up time');
 select is(
   (select x ->> 'signed_payload' from jsonb_array_elements(pg_temp.kread() -> 'kinds') x where x ->> 'kind' = 'prove_again_export_burst'),
-  'auto-response/mode/v1|prove_again_export_burst|on|'
+  'auto-response/mode/v2|prove_again_export_burst|on|'
   || to_char((date_trunc('milliseconds', now()) - interval '30 seconds') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-  || '|b0484000-0000-4000-8000-000000000001|f0484000-0000-4000-8000-000000000001',
-  '0484/63: the decision module reads the text the signature covers, word for word: auto-response/mode/v1|kind|on|changed_at|actor|change_id');
+  || '|b0484000-0000-4000-8000-000000000001|f0484000-0000-4000-8000-000000000001|'
+  || public._platform_auto_response_cluster_epoch(),
+  '0484/63: the decision module reads the text the signature covers, word for word: auto-response/mode/v2|kind|on|changed_at|actor|change_id|epoch, the epoch the database''s now, which a restore cannot bring back (S6)');
 select is(
   array[coalesce(current_setting('stockpilot.auto_response_set', true), ''),
         array_to_string(pg_temp.keys_of(pg_temp.setv(pg_temp.u(1), 'per_hour', 'prove_again_export_burst', '9')), ',')],
@@ -1357,29 +1439,39 @@ select is(
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '"3"')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '-1')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'resume', 'slow_public_source', 'true')),
-        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '501', null, now())),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '100')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'account_per_day', null, '1')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'rows_per_hour', null, '100')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'source_per_hour', 'slow_public_source', '300')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '201', null, now())),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'life_seconds', 'slow_public_source', '901', null, now())),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'life_seconds', 'slow_public_source', '59')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'life_seconds', 'end_unexplained_session', '1', null, now())),
-        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '501', null, now())),
-        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'record_rows_per_kind_hour', null, '9')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '101', null, now())),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'source_per_hour', null, '249')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'source_per_hour', null, '1001', null, now())),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'rows_per_hour', 'slow_public_source', '9')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'rows_per_hour', 'slow_public_source', '1001', null, now())),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'resume', 'slow_public_source', null, null, now())),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '101')),
-        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '101', null, now() - interval '16 minutes')),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '21', null, now() - interval '16 minutes')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '101', null, now())),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '50')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '50')),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'per_hour', 'slow_public_source', '49', '100'))],
   array['refused:no_actor', 'refused:unknown_actor', 'refused:unknown_actor', 'refused:not_a_name', 'refused:not_a_kind',
         'refused:not_a_kind', 'refused:not_a_kind', 'refused:not_a_value', 'refused:not_a_value', 'refused:not_a_value',
-        'refused:not_a_value', 'refused:not_a_value', 'refused:not_a_value', 'refused:out_of_range', 'refused:out_of_range',
-        'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range', 'refused:unchanged',
+        'refused:not_a_value', 'refused:not_a_value', 'refused:not_a_value',
+        'refused:not_a_name', 'refused:not_a_name', 'refused:not_a_kind', 'refused:not_a_kind',
+        'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range',
+        'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range', 'refused:out_of_range',
+        'refused:out_of_range', 'refused:unchanged',
         'refused:not_tripped', 'refused:step_up_stale', 'refused:step_up_stale', 'changed', 'changed', 'refused:unchanged',
         'refused:changed_by_someone_else'],
-  '0484/66: every other refusal of the setter is a fixed word, never raised: no actor, an unknown or deleted actor, a name, a kind or a value that is not one, a cap outside its written range, no change, a resume of a kind not tripped, a cap raised without a fresh step-up (lowering needs none), a stale view');
+  '0484/66: every other refusal of the setter is a fixed word, never raised: no actor, an unknown or deleted actor, a name (the old global and account caps are none: M5, M6), a kind or a value that is not one, a cap outside its written range (a source''s hour past 200, the source pool below 250, a flood ceiling below 10 or past 1,000), no change, a resume of a kind not tripped, a cap raised without a fresh step-up (lowering needs none), a stale view');
 
--- ── 6. The caps (point 3) ───────────────────────────────────────────────────
+-- ── 6. The caps (point 3; M3, M5, M6) ───────────────────────────────────────
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
 select pg_temp.setv(pg_temp.u(1), 'per_hour', 'prove_again_export_burst', '2') ->> 'changed';
@@ -1412,39 +1504,50 @@ select is(
   (select array_agg(pg_temp.oc(d) || ':' || coalesce(d ->> 'tripped', '-') || ':' || (d ->> 'took_slot') order by g)
      from generate_series(21, 23) g, lateral (select pg_temp.dec(pg_temp.ask('prove_again_export_burst', g)) as d) x)
   || array[pg_temp.q('select count(*) from public.platform_auto_response_kinds where tripped_at is not null')],
-  array['would_have/record_only:-:true', 'would_have/record_only:-:true', 'would_have/cap_kind_hour:-:false', '0'],
-  '0484/70: in record only the would-have rows take the slots of the cap (a shadow cap): the third finds the hour full, and nothing trips');
-select pg_temp.fresh();
-select pg_temp.turn_on('prove_again_export_burst');
-select pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '3') ->> 'changed';
-select is(
-  (select array_agg(pg_temp.oc(d) || ':' || coalesce(d ->> 'tripped', '-') order by g)
-     from generate_series(21, 25) g, lateral (select pg_temp.dec(pg_temp.ask('prove_again_export_burst', g)) as d) x)
-  || array[pg_temp.q($$ select string_agg(distinct coalesce(tripped_cap, '-'), ',') || ':' || count(*) from public.platform_auto_response_kinds $$)],
-  array['acted/-:-', 'acted/-:-', 'acted/-:-', 'would_have/cap_global:all', 'would_have/kind_tripped:-', 'cap_global:8'],
-  '0484/71: the global cap: past it every kind trips, also the kinds that are off');
-select pg_temp.fresh();
-select pg_temp.ready('require_code_after_not_me');
-select pg_temp.turn_on('prove_again_export_burst');
-select pg_temp.setv(pg_temp.u(1), 'global_per_hour', null, '2') ->> 'changed';
-select is(
-  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 30))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 31))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 32)))],
-  array['would_have/record_only', 'would_have/record_only', 'would_have/cap_global'],
-  '0484/72: would-have rows of a kind in record only count against the global cap as acted rows do');
+  array['would_have/record_only:-:true', 'would_have/record_only:-:true', 'would_have/shadow_cap_kind_hour:-:false', '0'],
+  '0484/70: in record only the would-have rows fill the shadow tally: the third finds it full (shadow_cap_kind_hour: where record only would have tripped) and nothing trips (M3)');
 select pg_temp.fresh();
 select pg_temp.note(pg_temp.h(99)) ->> 'noted';
 select pg_temp.turn_on('slow_public_source');
+select pg_temp.turn_on('keep_restore_point');
 select pg_temp.turn_on('prove_again_export_burst');
-select pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '1') ->> 'changed';
+select pg_temp.ready('require_code_after_not_me');
+select pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '3') ->> 'changed';
 select is(
-  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 1))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 2))),
+  (select array_agg(pg_temp.oc(d) || ':' || coalesce(d ->> 'tripped', '-') order by g)
+     from generate_series(21, 25) g, lateral (select pg_temp.dec(pg_temp.ask('prove_again_export_burst', g)) as d) x)
+  || array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 26))),
+           pg_temp.oc(pg_temp.dec(pg_temp.ask('keep_restore_point', 27))),
+           pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 28))),
+           pg_temp.q($$ select string_agg(k.kind || ':' || k.tripped_cap, ',' order by k.kind) from public.platform_auto_response_kinds k where k.tripped_at is not null $$)],
+  array['acted/-:-', 'acted/-:-', 'acted/-:-', 'would_have/cap_pool:pool', 'would_have/kind_tripped:-',
+        'would_have/shadow_cap_pool', 'acted/-', 'acted/-', 'prove_again_export_burst:cap_pool'],
+  '0484/71: the people''s hour: past it the people kinds that are on trip (pool); a people kind in record only records that it would have (shadow_cap_pool) and is not tripped; a preservation and a source are not touched and act (M5)');
+select pg_temp.fresh();
+select pg_temp.ready('require_code_after_not_me');
+select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.setv(pg_temp.u(1), 'people_per_hour', null, '2') ->> 'changed';
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 30))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 31))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 32))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 33))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 34)))],
-  array['acted/-', 'acted/-', 'acted/-', 'would_have/cap_global'],
-  '0484/73: the hour''s cap on people counts the kinds that act on a person only: the sources do not use it');
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 34))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 35))),
+        pg_temp.q($$ select string_agg(k.kind || ':' || k.tripped_cap, ',' order by k.kind) from public.platform_auto_response_kinds k where k.tripped_at is not null $$)],
+  array['would_have/record_only', 'would_have/record_only', 'acted/-', 'acted/-', 'would_have/shadow_cap_pool',
+        'would_have/cap_pool', 'prove_again_export_burst:cap_pool'],
+  '0484/72: would-have rows never count against a live cap: two of a kind in record only leave the people''s hour (2) to the kind that acts; the shadow tally counts both kinds and shows where record only would have tripped (M3)');
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_export_burst');
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 36), pg_temp.web() || '{"armed": false}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 36), pg_temp.web() || '{"armed": false}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 36))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 36))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 36)))],
+  array['would_have/not_armed', 'skipped/duplicate', 'acted/-', 'skipped/duplicate', 'true:1'],
+  '0484/73: a real action dedupes only against actions in force: a would-have row on the target (the host not armed) does not stop it; decisions that would not act dedupe among themselves (M3)');
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
 select is(
@@ -1459,16 +1562,24 @@ select is(
   '0484/74: the target cap: the same kind on the same account at most per_target_day times in 24 hours, undone actions counted; past it the decision is skipped and nothing trips');
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.turn_on('hold_invites_after_not_me');
 select pg_temp.turn_on('require_code_after_not_me');
-select pg_temp.setv(pg_temp.u(1), 'account_per_day', null, '1') ->> 'changed';
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 41)) ->> 'response_id')::uuid);
+select pg_temp.age_row((select id from rid where n = 1), '2 hours');
+insert into rid values (2, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 41)) ->> 'response_id')::uuid);
 select is(
-  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 41))),
+  array[pg_temp.q($$ select string_agg(r.outcome, ',' order by x.n) from rid x join public.platform_auto_responses r on r.id = x.id $$),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 41))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 41))),
+        pg_temp.age_row((select id from rid where n = 2), '2 hours'),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 41))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 42)))],
-  array['acted/-', 'skipped/cap_target', 'acted/-'],
-  '0484/75: one account: at most account_per_day actions of any kind in 24 hours');
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 41)))],
+  array['acted,acted', 'acted/-', 'acted/-', 'aged', 'skipped/cap_target', 'skipped/duplicate'],
+  '0484/75: the per-target cap is per kind: two export prompts on an account use up that kind only, and the account''s own "not me" code requirement and invite hold still act (M6)');
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.turn_on('require_code_after_not_me');
 select pg_temp.setv(pg_temp.u(1), 'org_people_per_day', null, '2') ->> 'changed';
 select is(
   array[pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 50, pg_temp.o(5)))),
@@ -1476,18 +1587,20 @@ select is(
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 52, pg_temp.o(5)))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 53, pg_temp.o(6)))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 54))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 55, pg_temp.o(5)))),
         pg_temp.q('select count(*) from public.platform_auto_response_kinds where tripped_at is not null')],
-  array['acted/-', 'acted/-', 'skipped/cap_org', 'acted/-', 'acted/-', '0'],
-  '0484/76: one organization''s people: past org_people_per_day the decision is skipped (cap_org) and the kind does not trip');
+  array['acted/-', 'acted/-', 'skipped/cap_org', 'acted/-', 'acted/-', 'acted/-', '0'],
+  '0484/76: one organization''s prove-again actions: past org_people_per_day the decision is skipped (cap_org) and nothing trips; the "not me" kinds are not counted or held by it (M6)');
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
 select pg_temp.setv(pg_temp.u(1), 'per_hour', 'prove_again_export_burst', '3') ->> 'changed';
 insert into public.platform_auto_response_overflow (kind, hour, decisions, slots, why_not_counts)
 values ('prove_again_export_burst', date_trunc('hour', now()) - interval '1 hour', 4, 3, '{"record_only": 3, "not_eligible": 1}');
 select is(
-  pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 60))),
-  'would_have/cap_kind_hour',
-  '0484/77: the slots counted past the flood ceiling still count against the kind''s hour');
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 60))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 61), pg_temp.web() || '{"armed": false}'))],
+  array['acted/-', 'would_have/shadow_cap_kind_hour'],
+  '0484/77: the slots counted past the flood ceiling are shadow slots: a real decision does not count them, a decision that would not act does (M3)');
 
 -- ── 7. The admin's exemption, the database's half (point 4) ─────────────────
 select pg_temp.fresh();
@@ -1535,6 +1648,13 @@ select is(
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 57)))],
   array['skipped/cannot_tell', 'acted/-'],
   '0484/81: a read that fails (the admin networks unreadable) is cannot_tell, never acted; readable again, the next source acts');
+select pg_temp.turn_on('pause_auto_delete');
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('pause_auto_delete', 58), pg_temp.web() || '{"admin_clear": false}', '{}'::text[])),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('pause_auto_delete', 59), pg_temp.web(), null)),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('pause_auto_delete', 60), pg_temp.web() || '{"armed": false}', null))],
+  array['acted/-', 'acted/-', 'would_have/not_armed'],
+  '0484/82: a preservation targets an organization and only preserves: it does not depend on the admin exemption (an empty or missing list, the web''s admin_clear false), only on everything else an action needs (M4)');
 
 -- ── 8. The record (point 5) ─────────────────────────────────────────────────
 select pg_temp.fresh();
@@ -1564,27 +1684,41 @@ select is(
         pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"mode": "record_only"}') $$),
         pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"armed": false}') $$),
         pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"outcome": "would_have", "why_not": "record_only", "took_slot": true}') $$),
-        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"signal_reason": "public_return_paused", "signal_ref": "public_return_paused|2026-01-01T00:00Z"}') $$)],
-  array['ok', '23514', '23514', '23514', '23514', '23514', '23514', '23514', '23514', '23514', '23514', '23514', '23514',
-        '23514', '23514', '23514', '23514', '23514', '23514', 'ok', '23514', '23514', '23514', '23514', '23514', '23514'],
-  '0484/82: the record''s own checks: no text column takes an email, an address, a path or typed words (each a fixed word, a row id or reason|minute, or a 32-digit hash); params are words, whole numbers and booleans, never nested; an outcome agrees with its why_not, its slot and the mode it was decided in; a source is slowed on its own family''s refusals');
+        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"signal_reason": "public_return_paused", "signal_ref": "public_return_paused|2026-01-01T00:00Z"}') $$),
+        pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"signal_reason": "sign_in_not_me"}') $$),
+        pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"signal_ref": "sign_in_not_me|2026-01-01T00:00Z"}') $$),
+        pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"signal_ref": "4155550100"}') $$),
+        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"family": "password_reset", "signal_reason": "password_reset_paused", "signal_ref": "password_reset_paused|2026-01-01T00:00Z"}') $$),
+        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"family": "sign_in_alert", "signal_reason": "sign_in_alert_paused", "signal_ref": "sign_in_alert_paused|2026-01-01T00:00Z"}') $$),
+        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"params": {"step": 2, "minutes": 10}}') $$),
+        pg_temp.try($$ select pg_temp.raw('slow_public_source', 80, '{"params": {"step": 1, "minutes": 10}}') $$),
+        pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"signal_ref": "security.export_rate_limited|2026-01-01T00:00Z"}') $$),
+        pg_temp.try($$ select pg_temp.raw('pause_auto_delete', 80, '{"outcome": "would_have", "why_not": "shadow_cap_pool", "took_slot": false}') $$),
+        pg_temp.try($$ select pg_temp.raw('prove_again_export_burst', 80, '{"outcome": "would_have", "why_not": "cap_pool", "took_slot": false, "mode": "record_only"}') $$)],
+  array['ok'] || array_fill('23514'::text, array[30]) || array['ok', '23514', 'ok', '23514', '23514'],
+  '0484/83: the record''s own checks (S9): no text column takes an email, an address, a path, a long number or typed words (each a fixed word, a row id or reason|minute of its own reason, or a 32-digit hash); a kind takes only its own signal words; params are a source''s step of its chain and nothing else; no source is slowed on password reset or the sign-in alert (S4); an outcome agrees with its why_not, its slot and the mode it was decided in; no pool cap on a preservation');
 select pg_temp.raw('prove_again_export_burst', 81) is not null as a_decision_to_follow_up;
 select is(
   array[pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, old_value, new_value) values ('console', 'b0484000-0000-4000-8000-000000000001', 'person@example.test', '1', '2') $$),
         pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, kind, old_value, new_value, step_up_at, review_ref, mode_signature) values ('console', 'b0484000-0000-4000-8000-000000000001', 'mode', 'prove_again_export_burst', '"record_only"', '"on"', now(), 'person@example.test', repeat('a', 64)) $$),
-        pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, kind, old_value, new_value, review_ref, mode_signature) values ('console', 'b0484000-0000-4000-8000-000000000001', 'mode', 'prove_again_export_burst', '"record_only"', '"on"', 'review-0484', repeat('a', 64)) $$),
+        pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, kind, old_value, new_value, review_ref, mode_signature) values ('console', 'b0484000-0000-4000-8000-000000000001', 'mode', 'prove_again_export_burst', '"record_only"', '"on"', 'REVIEW-0484', repeat('a', 64)) $$),
         pg_temp.try($$ insert into public.platform_auto_response_changes (via, name, old_value, new_value) values ('database', 'all_off', 'true', 'false') $$),
         pg_temp.try($$ insert into public.platform_auto_response_changes (via, name, old_value, new_value) values ('database', 'all_off', 'false', 'true') $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'applied', '{"note": "person@example.test"}' from public.platform_auto_responses limit 1 $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'applied', '{"path": "/home/someone"}' from public.platform_auto_responses limit 1 $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, actor_user_id) select id, 'applied', 'b0484000-0000-4000-8000-000000000001' from public.platform_auto_responses limit 1 $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step) select id, 'person@example.test' from public.platform_auto_responses limit 1 $$),
-        pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'applied', '{"took_ms": 12, "via": "web"}' from public.platform_auto_responses limit 1 $$),
+        pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'applied', '{"took_ms": 12, "reason": "timeout", "retried": true}' from public.platform_auto_responses limit 1 $$),
         pg_temp.try($$ insert into public.platform_auto_response_overflow (kind, hour, decisions) values ('prove_again_export_burst', date_trunc('hour', now()) + interval '1 minute', 1) $$),
         pg_temp.try($$ insert into public.platform_auto_response_overflow (kind, hour, decisions, why_not_counts) values ('prove_again_export_burst', date_trunc('hour', now()), 1, '{"person@example.test": 1}') $$),
-        pg_temp.try($$ insert into public.platform_admin_networks (source_hash, day) values ('203.0.113.7', current_date) $$)],
-  array['23514', '23514', '23514', '23514', 'ok', '23514', '23514', '23514', '23514', 'ok', '23514', '23514', '23514'],
-  '0484/83: the other tables'' checks: a change''s name and review are fixed forms, an on without its step-up time is refused, the database may only press all-off; a follow-up''s step and detail are fixed words and numbers, its actor an undo''s only; an overflow hour is a clock hour with known words; a network is a hash, never an address');
+        pg_temp.try($$ insert into public.platform_admin_networks (source_hash, day) values ('203.0.113.7', current_date) $$),
+        pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'apply_failed', '{"code": 4155550100}' from public.platform_auto_responses limit 1 $$),
+        pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, detail) select id, 'apply_failed', '{"name": "Jordan"}' from public.platform_auto_responses limit 1 $$),
+        pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, kind, old_value, new_value, step_up_at, review_ref, mode_signature) values ('console', 'b0484000-0000-4000-8000-000000000001', 'mode', 'prove_again_export_burst', '"record_only"', '"on"', now(), 'review-0484', repeat('a', 64)) $$),
+        pg_temp.try($$ insert into public.platform_auto_response_changes (via, actor_user_id, name, kind, old_value, new_value, step_up_at, review_ref, mode_signature) values ('console', 'b0484000-0000-4000-8000-000000000001', 'mode', 'prove_again_export_burst', '"record_only"', '"on"', now(), 'REVIEW-0484-1', repeat('a', 64)) $$)],
+  array['23514', '23514', '23514', '23514', 'ok', '23514', '23514', '23514', '23514', 'ok', '23514', '23514', '23514',
+        '23514', '23514', '23514', 'ok'],
+  '0484/84: the other tables'' checks (S9): a change''s name and review are fixed forms (REVIEW-nnnn), an on without its step-up time is refused, the database may only press all-off; a follow-up''s step and detail are fixed words and numbers up to 100,000 (no phone number, no name), its actor an undo''s only; an overflow hour is a clock hour with known words; a network is a hash, never an address');
 with c as (select pg_temp.const_json('public.platform_auto_response_decide(jsonb, text[], jsonb)', 'c_kinds') as ks)
 select is(
   (select array_agg(pg_temp.try(format('select pg_temp.raw(%L, 82, %L)', k.kind, jsonb_build_object('life', (c.ks -> k.kind ->> 'max_life')::int)))
@@ -1594,17 +1728,17 @@ select is(
                     order by k.n)
      from c, unnest(pg_temp.kinds()) with ordinality k(kind, n)),
   array_fill('ok/23514/ok/23514'::text, array[8]),
-  '0484/84: no decision of a kind lives past the kind''s longest life, and no kind''s caps can name a longer one: the checks hold the decision''s own constant')
+  '0484/85: no decision of a kind lives past the kind''s longest life, and no kind''s caps can name a longer one: the checks hold the decision''s own constant')
 from (select 1) one;
 select pg_temp.fresh();
 select pg_temp.ready('prove_again_export_burst');
-select pg_temp.setv(pg_temp.u(1), 'record_rows_per_kind_hour', null, '10') ->> 'changed';
+select pg_temp.setv(pg_temp.u(1), 'rows_per_hour', 'prove_again_export_burst', '10') ->> 'changed';
 select is(
   (select array_agg((d ->> 'written') || ':' || (d ->> 'overflow') || ':' || pg_temp.oc(d) order by g)
      from generate_series(101, 112) g,
           lateral (select pg_temp.dec(pg_temp.ask('prove_again_export_burst', g), pg_temp.web() || '{"skip": "not_eligible"}') as d) x),
   array_fill('true:false:skipped/not_eligible'::text, array[10]) || array_fill('false:true:skipped/not_eligible'::text, array[2]),
-  '0484/85: the flood ceiling: past record_rows_per_kind_hour rows of a kind in a clock hour a decision that did not act is counted, not written');
+  '0484/86: the flood ceiling: past the kind''s rows_per_hour rows in a clock hour a decision that did not act is counted, not written');
 select is(
   array[(select pg_temp.oc(d) || ':' || (d ->> 'written') from (select pg_temp.dec(pg_temp.ask('prove_again_export_burst', 113)) as d) x),
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst')),
@@ -1613,7 +1747,7 @@ select is(
         pg_temp.q('select decisions || '':'' || slots || '':'' || why_not_counts::text from public.platform_auto_response_overflow')],
   array['would_have/record_only:false', 'changed', 'acted/-:true', '11',
         '3:1:{"record_only": 1, "not_eligible": 2}'],
-  '0484/86: past the ceiling a would-have decision is counted with its slot; one that acted is always a row');
+  '0484/87: past the ceiling a would-have decision is counted with its slot; one that acted is always a row');
 select pg_temp.fresh();
 select pg_temp.turn_on('prove_again_export_burst');
 truncate rid;
@@ -1637,13 +1771,37 @@ select is(
   array['recorded', 'refused:already_applied', 'refused:already_applied', 'recorded', 'recorded', 'recorded',
         'refused:not_a_step', 'refused:not_detail', 'refused:not_a_response', 'refused:not_a_response', 'refused:not_acted',
         'undone:1', 'refused:already_undone'],
-  '0484/87: the follow-ups: applied once, apply_failed as often as it fails, undone once; every refusal a fixed word');
+  '0484/88: the follow-ups: applied once, apply_failed as often as it fails, undone once; every refusal a fixed word');
 select is(
   array[pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step) select id, 'applied' from rid where n = 81 $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step, actor_user_id) select id, 'undone', 'b0484000-0000-4000-8000-000000000001' from rid where n = 81 $$),
         pg_temp.try($$ insert into public.platform_auto_response_followups (response_id, step) select id, 'apply_failed' from rid where n = 81 $$)],
   array['23505', '23505', 'ok'],
-  '0484/88: and the table holds it too: a second applied or undone of one decision is refused whoever writes it');
+  '0484/89: and the table holds it too: a second applied or undone of one decision is refused whoever writes it');
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.turn_on('end_unexplained_session');
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 120)) ->> 'response_id')::uuid);
+insert into rid values (2, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 121)) ->> 'response_id')::uuid);
+insert into rid values (3, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 122)) ->> 'response_id')::uuid);
+insert into rid values (4, (pg_temp.dec(pg_temp.ask('end_unexplained_session', 123)) ->> 'response_id')::uuid);
+insert into rid values (5, (pg_temp.dec(pg_temp.ask('end_unexplained_session', 124)) ->> 'response_id')::uuid);
+select is(
+  array[(select count(*)::text from generate_series(1, 200) g
+          where pg_temp.oc2(pg_temp.fup((select id from rid where n = 1), 'apply_failed', '{"reason": "timeout"}')) = 'recorded'),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 1), 'apply_failed')),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 1), 'applied')),
+        pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 2))),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 2), 'applied')),
+        pg_temp.age_row((select id from rid where n = 3), '2 hours'),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 3), 'applied')),
+        pg_temp.age_row((select id from rid where n = 4), '2 hours'),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 4), 'applied')),
+        pg_temp.oc2(pg_temp.fup((select id from rid where n = 5), 'applied'))],
+  array['10', 'refused:too_many_failures', 'recorded', 'undone:1', 'refused:already_undone', 'aged', 'refused:expired',
+        'aged', 'refused:expired', 'recorded'],
+  '0484/90: a decision keeps at most 10 apply_failed follow-ups (of 200 tries: S3); applied is refused for a decision undone or expired, and for a single act more than an hour after its decision (S12)');
 select pg_temp.fresh();
 select pg_temp.note(pg_temp.h(99)) ->> 'noted';
 select pg_temp.turn_on('slow_public_source');
@@ -1655,9 +1813,9 @@ select pg_temp.age_row((select id from rid where n = 2), '1 day');
 insert into public.platform_admin_networks (source_hash, day) values (pg_temp.h(60), current_date - 3), (pg_temp.h(61), current_date - 2);
 select is(
   array[(pg_temp.sweep() - 'swept_at')::text, (pg_temp.sweep() - 'swept_at')::text],
-  array['{"more": false, "lapsed": 2, "hashes_cleared": 1, "networks_purged": 1}',
-        '{"more": false, "lapsed": 0, "hashes_cleared": 0, "networks_purged": 0}'],
-  '0484/89: the sweep: both expired actions lapse, the hash of the one that ended more than 24 hours ago is cleared, the admin''s networks of more than 2 days back go; run again it finds nothing');
+  array['{"busy": false, "more": false, "lapsed": 2, "hashes_cleared": 1, "networks_purged": 1}',
+        '{"busy": false, "more": false, "lapsed": 0, "hashes_cleared": 0, "networks_purged": 0}'],
+  '0484/91: the sweep: both expired actions lapse, the hash of the one that ended more than 24 hours ago is cleared, the admin''s networks of more than 2 days back go; run again it finds nothing');
 select is(
   array[(select (r.target_source_hash is null)::text from public.platform_auto_responses r where r.id = (select id from rid where n = 1)),
         (select (r.target_source_hash = pg_temp.h(2))::text from public.platform_auto_responses r where r.id = (select id from rid where n = 2)),
@@ -1667,7 +1825,7 @@ select is(
         (select (s.last_sweep_at = now())::text || ' ' || s.last_sweep::text from public.platform_auto_response_state s)],
   array['true', 'true', 'hash_cleared,lapsed', 'lapsed', (current_date - 2)::text || ',' || current_date::text,
         'true {"lapsed": 0, "hashes_cleared": 0, "networks_purged": 0}'],
-  '0484/90: the source hash is cleared 24 hours after the decision ends (with a follow-up saying so) and kept until then; the heartbeat is on the state row');
+  '0484/92: the source hash is cleared 24 hours after the decision ends (with a follow-up saying so) and kept until then; the heartbeat is on the state row');
 insert into public.platform_auto_response_overflow (kind, hour, decisions, slots) values ('prove_again_export_burst', date_trunc('hour', now()), 5, 1);
 select is(
   array[pg_temp.refusal($$ update public.platform_auto_responses set params = '{"step": 2, "minutes": 10}' where id = (select id from rid where n = 2) $$),
@@ -1688,7 +1846,7 @@ select is(
         '55000|auto_response_record_append_only', '55000|auto_response_record_append_only',
         '55000|auto_response_overflow_changed_wrongly', '55000|auto_response_overflow_changed_wrongly',
         '55000|auto_response_overflow_changed_wrongly', 'no error'],
-  '0484/91: written directly by the tables'' owner, a decision is never changed (its hash not cleared early) or deleted early, a follow-up never changed or deleted while its decision is kept, a change row never touched, an overflow count only goes up');
+  '0484/93: written directly by the tables'' owner, a decision is never changed (its hash not cleared early) or deleted early, a follow-up never changed or deleted while its decision is kept, a change row never touched, an overflow count only goes up');
 select pg_temp.age_row((select id from rid where n = 1), '401 days');
 insert into public.platform_auto_response_overflow (kind, hour, decisions) values ('slow_public_source', date_trunc('hour', now()) - interval '401 days', 1);
 select is(
@@ -1698,16 +1856,38 @@ select is(
         pg_temp.q($$ select count(*) from public.platform_auto_responses where id = (select id from rid where n = 2) $$),
         pg_temp.q($$ select (count(*) > 0)::text from public.platform_auto_response_changes $$),
         pg_temp.q($$ select count(*) from public.platform_auto_response_overflow $$)],
-  array['{"deleted": 1, "overflow_deleted": 1}', '0', '0', '1', 'true', '1'],
-  '0484/92: the purge removes a decision 400 days old with its follow-ups, and an overflow hour as old; the rest, and every change row, stay');
+  array['{"busy": false, "more": false, "deleted": 1, "overflow_deleted": 1}', '0', '0', '1', 'true', '1'],
+  '0484/94: the purge removes an action 400 days old with its follow-ups, and an old overflow hour; the rest, and every change row, stay');
+select pg_temp.fresh();
+truncate rid;
+insert into rid values (1, pg_temp.raw('prove_again_export_burst', 90, jsonb_build_object('decided_at', now() - interval '91 days')));
+insert into rid values (2, pg_temp.raw('prove_again_export_burst', 91, jsonb_build_object('decided_at', now() - interval '91 days', 'outcome', 'would_have', 'why_not', 'record_only', 'took_slot', true, 'mode', 'record_only')));
+insert into rid values (3, pg_temp.raw('prove_again_export_burst', 92, jsonb_build_object('decided_at', now() - interval '89 days', 'outcome', 'skipped', 'why_not', 'cap_target')));
+insert into rid values (4, pg_temp.raw('prove_again_export_burst', 93, jsonb_build_object('decided_at', now() - interval '401 days')));
+insert into public.platform_auto_response_overflow (kind, hour, decisions) values ('prove_again_export_burst', date_trunc('hour', now()) - interval '91 days', 1),
+                                                                                   ('prove_again_export_burst', date_trunc('hour', now()) - interval '89 days', 1);
+select is(
+  array[pg_temp.refusal($$ delete from public.platform_auto_responses where id = (select id from rid where n = 1) $$),
+        pg_temp.try($$ delete from public.platform_auto_responses where id = (select id from rid where n = 2) $$),
+        pg_temp.refusal($$ delete from public.platform_auto_responses where id = (select id from rid where n = 3) $$),
+        pg_temp.refusal($$ delete from public.platform_auto_response_overflow where hour > now() - interval '90 days' $$),
+        (pg_temp.purge())::text,
+        pg_temp.q($$ select string_agg(x.n::text, ',' order by x.n) from rid x join public.platform_auto_responses r on r.id = x.id $$),
+        pg_temp.q($$ select count(*) from public.platform_auto_response_overflow $$)],
+  array['55000|auto_response_record_append_only', 'ok', '55000|auto_response_record_append_only',
+        '55000|auto_response_overflow_changed_wrongly',
+        '{"busy": false, "more": false, "deleted": 2, "overflow_deleted": 1}', '1,3', '1'],
+  '0484/95: an action is kept 400 days; a decision that did not act, and an overflow count, 90 (S7): the guard and the purge hold the same two numbers');
 
--- ── 9. The in-force read (point 6) ──────────────────────────────────────────
+-- ── 9. The in-force read (point 6; M1, M4, S5, S6) ──────────────────────────
 select pg_temp.fresh();
 select pg_temp.note(pg_temp.h(99)) ->> 'noted';
 select pg_temp.turn_on('prove_again_export_burst');
 select pg_temp.turn_on('slow_public_source');
 select pg_temp.turn_on('pause_auto_delete');
 select pg_temp.turn_on('keep_restore_point');
+-- Each on an hour old: only all-off and its release decide below.
+select pg_temp.age_kind(k, '1 hour') from unnest(array['prove_again_export_burst', 'slow_public_source', 'pause_auto_delete', 'keep_restore_point']) k;
 truncate rid;
 insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 87)) ->> 'response_id')::uuid);
 insert into rid values (2, (pg_temp.dec(pg_temp.ask('slow_public_source', 87)) ->> 'response_id')::uuid);
@@ -1723,18 +1903,23 @@ select is(
         pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 88))),
         pg_temp.oi(pg_temp.inf('hold_invites_after_not_me', pg_temp.tgt('hold_invites_after_not_me', 87)))],
   array['true:1', 'true:1', 'true:1', 'true:1', 'true:1', 'false/none', 'false/none', 'false/kind_not_on'],
-  '0484/93: with the kind on, an acted decision is in force on its target (a restore point by its organization, or by its organization and object) and on no other');
+  '0484/96: with the kind on, an acted decision is in force on its target (a restore point by its organization, or by its organization and object) and on no other');
 select is(
   (select jsonb_build_object('keys', array_to_string(pg_temp.keys_of(i), ','),
                              'row_keys', array_to_string(pg_temp.keys_of(i -> 'rows' -> 0), ','),
                              'the_row', (i #>> '{rows,0,response_id}')::uuid = (select id from rid where n = 1),
                              'preservation', i -> 'preservation',
-                             'change_named', (i ->> 'kind_mode_change_id') is not null)
+                             'change_named', (i ->> 'kind_mode_change_id') is not null,
+                             'signature', i ->> 'kind_mode_signature' = repeat('a', 64),
+                             'payload', i ->> 'kind_signed_payload'
+                                        = (select x ->> 'signed_payload' from jsonb_array_elements(pg_temp.kread() -> 'kinds') x
+                                            where x ->> 'kind' = 'prove_again_export_burst'),
+                             'preservation_payload', pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87)) -> 'kind_signed_payload')
      from (select pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87)) as i) q),
-  '{"keys": "in_force,kind,kind_mode_change_id,preservation,refused,rows,why_not",
+  '{"keys": "in_force,kind,kind_mode_change_id,kind_mode_signature,kind_signed_payload,preservation,refused,rows,why_not",
     "row_keys": "decided_at,expires_at,object_id,params,response_id", "the_row": true, "preservation": false,
-    "change_named": true}'::jsonb,
-  '0484/94: the answer names the decision, says whether the kind is a preservation and names the on the web must have verified');
+    "change_named": true, "signature": true, "payload": true, "preservation_payload": null}'::jsonb,
+  '0484/97: the answer names the decision, says whether the kind is a preservation, and for a restriction gives the on''s signature and the text it covers, which the web checks at this read (the same text the decision module reads); a preservation has none to check');
 select pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true') ->> 'changed';
 select is(
   array[pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87))),
@@ -1742,19 +1927,42 @@ select is(
         pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87))),
         pg_temp.oi(pg_temp.inf('keep_restore_point', pg_temp.tgt('keep_restore_point', 87)))],
   array['false/all_off', 'false/all_off', 'true:1', 'true:1'],
-  '0484/95: all-off pressed: no restriction is in force; the two preservations stay in force (the integrator''s decision on Q2)');
+  '0484/98: all-off pressed: no restriction is in force; the two preservations stay in force (the integrator''s decision on Q2)');
 select pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now()) ->> 'changed';
+-- Time passes after the release (now() stands still in one transaction):
+-- the release a second back, the four decisions two.
+select pg_temp.age_release('1 second');
+select pg_temp.age_row(r.id, '2 seconds') from rid r;
 select is(
-  array[pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 1))),
-        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87))),
-        pg_temp.age_row((select id from rid where n = 2), '1 hour'),
+  array[pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87))),
         pg_temp.oi(pg_temp.inf('slow_public_source', pg_temp.tgt('slow_public_source', 87))),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87))),
+        pg_temp.oi(pg_temp.inf('keep_restore_point', pg_temp.tgt('keep_restore_point', 87))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 87))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87)))],
+  array['false/none', 'false/none', 'true:1', 'true:1', 'acted/-', 'true:1'],
+  '0484/99: releasing all-off revives nothing: a restriction decided before the release is never in force again and is not a duplicate (the next decision acts and is in force); the preservations stayed in force throughout (M1)');
+insert into rid values (5, (select r.id from public.platform_auto_responses r where r.kind = 'prove_again_export_burst' and r.decided_at = now()));
+select is(
+  array[pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 5))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 87))),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'mode', 'pause_auto_delete', '"record_only"')),
         pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87))),
         pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'mode', 'keep_restore_point', '"off"')),
+        pg_temp.oi(pg_temp.inf('keep_restore_point', pg_temp.tgt('keep_restore_point', 87))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true')),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87), null)),
+        pg_temp.oi(pg_temp.inf('keep_restore_point', pg_temp.tgt('keep_restore_point', 87), '{}'::text[])),
+        pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 3))),
+        pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 3), now())),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 87))),
+        pg_temp.age_row((select id from rid where n = 4), '31 days'),
         pg_temp.oi(pg_temp.inf('keep_restore_point', pg_temp.tgt('keep_restore_point', 87)))],
-  array['undone:1', 'false/none', 'aged', 'false/none', 'changed', 'false/kind_not_on', 'changed', 'false/kind_not_on'],
-  '0484/96: not in force once undone, once expired, or once its kind is not on (a preservation too)');
+  array['undone:1', 'false/none', 'changed', 'true:1', 'changed', 'true:1', 'changed', 'true:1', 'true:1',
+        'refused:step_up_stale', 'undone:1', 'false/none', 'aged', 'false/none'],
+  '0484/100: undone, a restriction is not in force; a preservation stays in force when its kind is lowered or turned off, all-off is pressed or the list is missing, until it is undone with a fresh code or expires; lowering a kind neither releases nor revives it (M4)');
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_export_burst');
 truncate rid;
 insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 89)) ->> 'response_id')::uuid);
 select is(
@@ -1766,7 +1974,7 @@ select is(
         pg_temp.oc2(pg_temp.set_on('prove_again_export_burst')),
         pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 89)))],
   array['aged', 'aged', 'true:1', 'changed', 'ready', 'changed', 'false/none'],
-  '0484/97: a restriction decided under an earlier on does not come back when the kind is set on again');
+  '0484/101: a restriction decided under an earlier on does not come back when the kind is set on again');
 select is(
   array[pg_temp.oi(pg_temp.inf('not_a_kind', '{}')),
         pg_temp.oi(pg_temp.inf(null, '{}')),
@@ -1782,7 +1990,47 @@ select is(
   array['refused:not_a_kind', 'refused:not_a_kind', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target',
         'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target',
         'refused:not_a_target', 'false/single_act'],
-  '0484/98: the read refuses a kind or a target that is not one; a single act (ending a session) is never in force');
+  '0484/102: the read refuses a kind or a target that is not one; a single act (ending a session) is never in force');
+select pg_temp.fresh();
+select pg_temp.note(pg_temp.h(99)) ->> 'noted';
+select pg_temp.note(pg_temp.h(97)) ->> 'noted';
+select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.turn_on('slow_public_source');
+select pg_temp.turn_on('pause_auto_delete');
+-- Actions written directly (the decision would never take them): on the
+-- admin's account, on an account that does not exist, on a source the
+-- admin was noted on; and two ordinary ones.
+select count(*) as acted_rows_written_directly
+  from (select pg_temp.raw('prove_again_export_burst', 1) union all select pg_temp.raw('prove_again_export_burst', 999)
+        union all select pg_temp.raw('prove_again_export_burst', 96) union all select pg_temp.raw('slow_public_source', 97)
+        union all select pg_temp.raw('pause_auto_delete', 96)) x;
+select is(
+  array[pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 1))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 1), array['  ADMIN@Example.TEST '])),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 1), array['someone@example.test'])),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 999))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96))),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96), '{}'::text[])),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96), null)),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96), array['admin@example.test', 'not an address'])),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96), array_fill('a@example.test'::text, array[21]))),
+        pg_temp.oi(pg_temp.inf('slow_public_source', pg_temp.tgt('slow_public_source', 97))),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 96), null))],
+  array['false/admin_target', 'false/admin_target', 'true:1', 'false/cannot_tell', 'true:1', 'false/cannot_tell',
+        'false/cannot_tell', 'false/cannot_tell', 'false/cannot_tell', 'false/admin_target', 'true:1'],
+  '0484/103: the in-force read takes the admin list at every read: a restriction on an account on the list (spaces and capitals folded), or on a source the admin was noted on, is not in force; an account that cannot be read, or a list that is empty, missing, too long or holds a non-address, is cannot_tell; a preservation does not read it (S5)');
+select is(
+  array[pg_temp.restored('prove_again_export_burst'),
+        pg_temp.oi(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96))),
+        coalesce(pg_temp.inf('prove_again_export_burst', pg_temp.tgt('prove_again_export_burst', 96)) ->> 'kind_signed_payload', 'none'),
+        pg_temp.lst() #>> '{kinds,3,in_force}',
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 95))),
+        pg_temp.oi(pg_temp.inf('slow_public_source', pg_temp.tgt('slow_public_source', 99))),
+        pg_temp.restored('pause_auto_delete'),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 96)))],
+  array['restored', 'false/epoch_changed', 'none', '0', 'would_have/signature_invalid', 'false/none', 'restored', 'true:1'],
+  '0484/104: an on kept under another database epoch (a restore into another cluster, a point-in-time recovery) is not on: its restrictions are not in force and its decisions do not act, until it is set on again; a preservation stays in force (S6)');
+
 
 -- ── 10. The undo, the decision''s refusals, the console''s read, the network note
 select pg_temp.fresh();
@@ -1807,7 +2055,7 @@ select is(
   array['refused:no_actor', 'refused:unknown_actor', 'refused:unknown_actor', 'refused:not_a_response', 'refused:not_acted',
         'refused:step_up_stale', 'refused:step_up_stale', 'undone:1', 'refused:already_undone', 'undone:1',
         'undone:true:{"was_in_force": true},undone:true:{"was_in_force": true}'],
-  '0484/99: the undo: a restriction needs no code, a preservation a fresh step-up; each refusal a fixed word; the follow-up keeps who undid it and whether it was in force');
+  '0484/105: the undo: a restriction needs no code, a preservation a fresh step-up; each refusal a fixed word; the follow-up keeps who undid it and whether it was in force');
 truncate rid;
 insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 95)) ->> 'response_id')::uuid);
 insert into rid values (2, (pg_temp.dec(pg_temp.ask('pause_auto_delete', 95)) ->> 'response_id')::uuid);
@@ -1817,7 +2065,7 @@ select is(
         pg_temp.oc2(pg_temp.undo(pg_temp.u(1), null, now())),
         pg_temp.q($$ select count(*) from public.platform_auto_response_followups where step = 'undone' and detail = '{"all": true}' $$)],
   array['refused:step_up_stale', 'undone:2', 'undone:0', '2'],
-  '0484/100: undo everything in force needs a fresh step-up and undoes each action once');
+  '0484/106: undo everything in force needs a fresh step-up and undoes each action once');
 select pg_temp.fresh();
 select is(
   array[pg_temp.oc(pg_temp.dec(null)),
@@ -1825,21 +2073,24 @@ select is(
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"note": "x"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"kind": "everything"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_reason": "Free Text"}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_reason": "sign_in_not_me"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_ref": "person@example.test"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || jsonb_build_object('signal_ref', pg_temp.mref('other_reason')))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || jsonb_build_object('signal_ref', pg_temp.mref('sign_in_not_me', now() + interval '1 hour')))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_ref": "sign_in_not_me|2026-13-01T00:00Z"}')),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_ref": "sign_in_not_me|2026-02-30T00:00Z"}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || jsonb_build_object('signal_ref', pg_temp.mref('security.export_rate_limited', now() + interval '1 hour')))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_ref": "security.export_rate_limited|2026-13-01T00:00Z"}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"signal_ref": "security.export_rate_limited|2026-02-30T00:00Z"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_new_place', 3) - 'target_session_id')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || jsonb_build_object('target_session_id', pg_temp.s(3)))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"target_user_id": "not-a-uuid"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"target_user_id": 7}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) - 'family')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || '{"family": "public_api"}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || '{"family": "password_reset"}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || jsonb_build_object('target_source_hash', upper(pg_temp.h(3))))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('keep_restore_point', 3) - 'target_object_id')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || jsonb_build_object('signal_reason', 'public_return_paused', 'signal_ref', pg_temp.mref('public_return_paused')))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || jsonb_build_object('signal_ref', pg_temp.e(3)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || jsonb_build_object('family', 'password_reset', 'signal_reason', 'password_reset_paused', 'signal_ref', pg_temp.mref('password_reset_paused')))),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"params": {"n": {"a": 1}}}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"params": {"note": "person@example.test"}}')),
         pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 3) || '{"params": {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1, "g": 1, "h": 1, "i": 1}}')),
@@ -1859,15 +2110,15 @@ select is(
         pg_temp.q('select count(*) from public.platform_auto_responses')],
   array['refused:not_an_ask', 'refused:not_an_ask', 'refused:not_an_ask', 'refused:not_a_kind',
         'refused:not_a_signal', 'refused:not_a_signal', 'refused:not_a_signal', 'refused:not_a_signal',
-        'refused:not_a_signal', 'refused:not_a_signal',
+        'refused:not_a_signal', 'refused:not_a_signal', 'refused:not_a_signal',
         'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target',
-        'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target',
-        'refused:not_a_signal', 'refused:not_a_signal',
+        'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target', 'refused:not_a_target',
+        'refused:not_a_signal', 'refused:not_a_signal', 'refused:not_a_signal',
         'refused:not_params', 'refused:not_params', 'refused:not_params', 'refused:not_params', 'refused:not_params',
         'refused:not_a_life', 'refused:not_a_life', 'refused:not_a_life', 'refused:not_a_life', 'refused:not_a_life',
         'refused:not_web', 'refused:not_web', 'refused:not_web', 'refused:not_web', 'refused:not_web', 'refused:not_web',
         '0'],
-  '0484/101: the decision refuses with a fixed word, never raised and writing nothing, an ask, a kind, a signal (a minute ahead of the clock or not a date), a target, params, a life or a web view that is not one');
+  '0484/107: the decision refuses with a fixed word, never raised and writing nothing, an ask, a kind, a signal (another kind''s word, a minute ahead of the clock or not a date), a target (a source on password reset: S4), params, a life or a web view that is not one');
 select pg_temp.turn_on('slow_public_source');
 select is(
   array[pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 3) || jsonb_build_object('signal_ref', pg_temp.mref('public_order_paused', date_trunc('day', now()) - interval '1 minute')),
@@ -1876,7 +2127,7 @@ select is(
         pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 4), pg_temp.web() || jsonb_build_object('admin_networks', jsonb_build_array(pg_temp.h(99))))),
         pg_temp.q($$ select (expires_at = least(now() + interval '300 seconds', date_trunc('day', now()) + interval '1 day'))::text from public.platform_auto_responses where target_source_hash = md5('0484 source 4') $$)],
   array['skipped/not_eligible', 'true', 'acted/-', 'true'],
-  '0484/102: a source is never slowed past the end of its hash''s UTC day: a refusal of a day that has ended is not_eligible');
+  '0484/108: a source is never slowed past the end of its hash''s UTC day: a refusal of a day that has ended is not_eligible');
 select pg_temp.fresh();
 select pg_temp.note(pg_temp.h(99)) ->> 'noted';
 select pg_temp.turn_on('slow_public_source');
@@ -1890,20 +2141,23 @@ select is(
             'kind_keys', array_to_string(pg_temp.keys_of(l -> 'kinds' -> 1), ','),
             'source_in_force', l #> '{kinds,1,in_force}',
             'source_evidence', (l -> 'evidence' -> 1) - 'busiest_hour' - 'first_cap_at',
+            'epoch', l ->> 'cluster_epoch' = public._platform_auto_response_cluster_epoch(),
             'latest', (select jsonb_agg(x ->> 'name') from jsonb_array_elements(l -> 'latest_changes') x),
             'change_keys', array_to_string(pg_temp.keys_of(l -> 'changes' -> 0), ','))
      from (select pg_temp.lst() as l) q),
   jsonb_build_object(
-    'keys', 'changes,changes_truncated,evidence,generated_at,kinds,latest_changes,refused,responses,responses_truncated,state',
+    'keys', 'changes,changes_truncated,cluster_epoch,evidence,generated_at,kinds,latest_changes,refused,responses,responses_truncated,state',
     'sources', (select jsonb_agg(left(pg_temp.h(g), 6) order by left(pg_temp.h(g), 6)) from generate_series(100, 101) g),
     'any_hash', false,
-    'kind_keys', 'caps,in_force,kind,mode,mode_changed_at,mode_changed_by,record_only_days,record_only_since,review_ref,tripped_at,tripped_cap',
+    'kind_keys', 'caps,in_force,kind,mode,mode_changed_at,mode_changed_by,mode_epoch,record_only_days,record_only_since,review_ref,tripped_at,tripped_cap',
     'source_in_force', 1,
     'source_evidence', '{"kind": "slow_public_source", "rows": 2, "acted": 1, "would_have": 1, "skipped": 0,
-                         "by_why_not": {"not_armed": 1}, "targets": 2, "people": 0, "overflow_decisions": 0}'::jsonb,
+                         "by_why_not": {"not_armed": 1}, "targets": 2, "people": 0, "overflow_decisions": 0,
+                         "would_have_tripped_at": null}'::jsonb,
+    'epoch', true,
     'latest', '["mode"]'::jsonb,
     'change_keys', 'actor_user_id,changed_at,id,kind,name,new_value,old_value,review_ref,step_up_at,via'),
-  '0484/103: the console''s read: a source as the first 6 characters of its hash, never the hash; a kind''s mode without its signature; the evidence of 7 days; the latest change of each setting');
+  '0484/109: the console''s read: a source as the first 6 characters of its hash, never the hash; a kind''s mode without its signature; the evidence of 7 days; the latest change of each setting');
 select is(
   array[pg_temp.lst(null, 'everything') ->> 'refused',
         pg_temp.lst(null, null, 'maybe') ->> 'refused',
@@ -1915,7 +2169,7 @@ select is(
         jsonb_array_length(pg_temp.lst(null, null, null, 1) -> 'changes')::text,
         pg_temp.lst(null, null, null, 1) ->> 'changes_truncated'],
   array['not_a_kind', 'not_an_outcome', '1', 'true', '2', '1', '0', '1', 'true'],
-  '0484/104: the read refuses a kind or an outcome that is not one, keeps its limits between 1 and 200 and says when it cut the list');
+  '0484/110: the read refuses a kind or an outcome that is not one, keeps its limits between 1 and 200 and says when it cut the list');
 select is(
   array[pg_temp.oc2(pg_temp.note('203.0.113.7')),
         pg_temp.oc2(pg_temp.note(null)),
@@ -1925,7 +2179,7 @@ select is(
         pg_temp.note(pg_temp.h(111)) ->> 'day',
         pg_temp.q($$ select count(*) from public.platform_admin_networks where source_hash = md5('0484 source 111') $$)],
   array['refused:not_a_hash', 'refused:not_a_hash', 'refused:not_a_hash', 'true', 'false', current_date::text, '1'],
-  '0484/105: the network note takes a daily hash only, never an address, and keeps one row per hash and UTC day');
+  '0484/111: the network note takes a daily hash only, never an address, and keeps one row per hash and UTC day');
 
 -- ── 11. Tier A and the rollback (point 8) ───────────────────────────────────
 select is(
@@ -1946,7 +2200,7 @@ select is(
       and not (d.classid = 'pg_type'::regclass
                and exists (select 1 from pg_type y where y.oid = d.objid and y.typrelid in (select t.rel from tabs t)))),
   '{}'::text[],
-  '0484/106: nothing outside this file depends on its tables or functions (no view, policy, key, trigger or function of another table names them): the file changes nothing that exists');
+  '0484/112: nothing outside this file depends on its tables or functions (no view, policy, key, trigger or function of another table names them): the file changes nothing that exists');
 
 -- The rollback block's refusal, word for word as the migration's comment
 -- gives it, and its drops (run in a savepoint here and undone).
@@ -1978,7 +2232,7 @@ begin
   drop function if exists public.platform_auto_response_list(integer, text, text, integer);
   drop function if exists public.platform_auto_response_set(uuid, text, text, jsonb, jsonb, timestamptz, text, text, uuid, timestamptz);
   drop function if exists public.platform_auto_response_kinds_read();
-  drop function if exists public.platform_auto_response_in_force(text, jsonb);
+  drop function if exists public.platform_auto_response_in_force(text, jsonb, text[]);
   drop function if exists public.platform_auto_response_undo(uuid, uuid, timestamptz);
   drop function if exists public.platform_auto_response_followup(uuid, text, jsonb);
   drop function if exists public.platform_auto_response_decide(jsonb, text[], jsonb);
@@ -1996,6 +2250,7 @@ begin
   drop function if exists public._platform_auto_responses_guard();
   drop function if exists public._platform_auto_response_kinds_guard();
   drop function if exists public._platform_auto_response_state_guard();
+  drop function if exists public._platform_auto_response_cluster_epoch();
   drop function if exists public._platform_auto_response_live(uuid);
   drop function if exists public._platform_auto_response_by_setter(text, text, text);
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
@@ -2018,13 +2273,134 @@ select is(
         pg_temp.try($$ select set_config('platform_auto_response.rollback_drops_record', 'yes, drop the automatic response record', true); select pg_temp.rollback_refusal(); select pg_temp.rollback_drops() $$)],
   array['55000|platform_auto_response_rollback_refused: an action is in force; undo it first', 'undone:1',
         '55000|platform_auto_response_rollback_refused: the record holds decisions and this block would delete them', 'ok'],
-  '0484/107: the rollback refuses while an action is in force (undo it first), then while the record holds decisions unless a person says to drop it; then it drops every object of this file and nothing else');
+  '0484/113: the rollback refuses while an action is in force (undo it first), then while the record holds decisions unless a person says to drop it; then it drops every object of this file and nothing else');
 select is(
   array[to_regclass('public.platform_auto_responses') is not null,
         to_regprocedure('public.platform_auto_response_decide(jsonb, text[], jsonb)') is not null,
         coalesce(current_setting('platform_auto_response.rollback_drops_record', true), '') = ''],
   array[true, true, true],
-  '0484/108: (that rollback was undone: every object is back, and the setting is gone)');
+  '0484/114: (that rollback was undone: every object is back, and the setting is gone)');
+
+-- ── 12. The attacker-minded review's probes, as fixed ──────────────────────
+-- REVIEW-0484 ran these against the first version and each showed a must-fix
+-- finding; here each shows the fixed behaviour.
+-- P1 (M1): a restriction decided before all-off was pressed is not in force
+-- again when it is released.
+select pg_temp.fresh();
+select pg_temp.turn_on('require_code_after_not_me');
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('require_code_after_not_me', 10)) ->> 'response_id')::uuid);
+select pg_temp.age_kind('require_code_after_not_me', '2 hours');
+select pg_temp.age_row((select id from rid where n = 1), '1 hour');
+select is(
+  array[pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 10))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true')),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 10))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now())),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 10))),
+        pg_temp.age_release('1 minute'),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 10)))],
+  array['true:1', 'changed', 'false/all_off', 'changed', 'false/none', 'aged', 'false/none'],
+  '0484/115: probe P1: a restriction in force, all-off pressed and released: it is not in force again, then or later (M1)');
+-- P2 (M4): a preservation is not released by lowering its kind, and an
+-- undo of it needs a fresh code.
+select pg_temp.fresh();
+select pg_temp.turn_on('pause_auto_delete');
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('pause_auto_delete', 20)) ->> 'response_id')::uuid);
+select is(
+  array[pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 1), null)),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'mode', 'pause_auto_delete', '"record_only"')),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 20))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'mode', 'pause_auto_delete', '"off"')),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 20))),
+        pg_temp.age_row((select id from rid where n = 1), '1 hour'),
+        pg_temp.ready('pause_auto_delete'),
+        pg_temp.oc2(pg_temp.set_on('pause_auto_delete')),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 20))),
+        pg_temp.oc2(pg_temp.undo(pg_temp.u(1), (select id from rid where n = 1), now())),
+        pg_temp.oi(pg_temp.inf('pause_auto_delete', pg_temp.tgt('pause_auto_delete', 20)))],
+  array['refused:step_up_stale', 'changed', 'true:1', 'changed', 'true:1', 'aged', 'ready', 'changed', 'true:1', 'undone:1',
+        'false/none'],
+  '0484/116: probe P2: lowering a preservation''s kind (to record only, to off) releases nothing and setting it on again revives nothing: it stays in force until it is undone with a fresh code (M4)');
+-- P3 (M3): would-have rows (record only, all-off) never block the real
+-- action later.
+select pg_temp.fresh();
+select pg_temp.ready('require_code_after_not_me');
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('require_code_after_not_me', 30)) ->> 'response_id')::uuid);
+select pg_temp.age_row((select id from rid where n = 1), '25 hours');
+select is(
+  array[pg_temp.q($$ select r.outcome || '/' || r.why_not from public.platform_auto_responses r where r.id = (select id from rid where n = 1) $$),
+        pg_temp.oc2(pg_temp.set_on('require_code_after_not_me')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 30))),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 30))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'true')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 31))),
+        pg_temp.oc2(pg_temp.setv(pg_temp.u(1), 'all_off', null, 'false', null, now())),
+        pg_temp.age_release('1 second'),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 31))),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 31)))],
+  array['would_have/record_only', 'changed', 'acted/-', 'true:1', 'changed', 'would_have/all_off', 'changed', 'aged',
+        'acted/-', 'true:1'],
+  '0484/117: probe P3: a would-have row of record only, or of all-off, is evidence only: the real action on the same account acts and is in force (M3)');
+-- P4 (M5): no outsider's volume and no record-only shadow trips another
+-- pool, and nothing trips a preservation.
+select pg_temp.fresh();
+select pg_temp.turn_on('slow_public_source');
+select pg_temp.turn_on('keep_restore_point');
+select count(pg_temp.raw('slow_public_source', g)) as source_actions_this_hour from generate_series(1001, 1100) g;
+select count(pg_temp.raw('pause_auto_delete', 900)) as one_other_decision;
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('slow_public_source', 5000),
+                               pg_temp.web() || '{"admin_networks": ["00000000000000000000000000000000"]}')),
+        pg_temp.q($$ select string_agg(k.kind || ':' || k.tripped_cap, ',' order by k.kind) from public.platform_auto_response_kinds k where k.tripped_at is not null $$),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('keep_restore_point', 60)))],
+  array['would_have/cap_kind_hour', 'slow_public_source:cap_kind_hour', 'acted/-'],
+  '0484/118: probe P4a: a hundred source slow-downs in an hour trip the source kind only; a preservation still acts (M5)');
+select pg_temp.fresh();
+select pg_temp.ready('slow_public_source');
+select pg_temp.turn_on('require_code_after_not_me');
+select count(pg_temp.raw('slow_public_source', g, '{"outcome": "would_have", "why_not": "record_only", "took_slot": true, "mode": "record_only"}'))
+       as source_would_haves_this_hour
+  from generate_series(2001, 2100) g;
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 70))),
+        pg_temp.q('select count(*) from public.platform_auto_response_kinds where tripped_at is not null')],
+  array['acted/-', '0'],
+  '0484/119: probe P4b: a hundred would-have source rows of record only fill no live cap and trip nothing: the "not me" code requirement acts (M3, M5)');
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_new_place');
+select pg_temp.turn_on('pause_auto_delete');
+select count(pg_temp.raw('prove_again_new_place', g)) as people_actions_this_hour from generate_series(101, 120) g;
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_new_place', 121))),
+        pg_temp.q($$ select string_agg(k.kind || ':' || k.tripped_cap, ',' order by k.kind) from public.platform_auto_response_kinds k where k.tripped_at is not null $$),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('pause_auto_delete', 61)))],
+  array['would_have/cap_pool', 'prove_again_new_place:cap_pool', 'acted/-'],
+  '0484/120: probe P4c: twenty actions on people in an hour trip the people kinds that are on only; a preservation still acts (M5)');
+-- P5 (M6): two export prompts do not use up the account's own "not me"
+-- protection.
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.turn_on('require_code_after_not_me');
+truncate rid;
+insert into rid values (1, (pg_temp.dec(pg_temp.ask('prove_again_export_burst', 40)) ->> 'response_id')::uuid);
+select pg_temp.age_row((select id from rid where n = 1), '2 hours');
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('prove_again_export_burst', 40))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 40)))],
+  array['acted/-', 'acted/-'],
+  '0484/121: probe P5: after two export prompts on an account, the account''s own "not me" code requirement still acts (M6)');
+-- P11 (S3): apply_failed is bounded per decision (also the follow-up test in section 8).
+select pg_temp.fresh();
+select pg_temp.turn_on('prove_again_export_burst');
+select pg_temp.dec(pg_temp.ask('prove_again_export_burst', 50)) ->> 'outcome';
+select is(
+  (select count(*)::int from generate_series(1, 200) g
+    where pg_temp.oc2(pg_temp.fup((select r.id from public.platform_auto_responses r where r.target_user_id = pg_temp.u(50)), 'apply_failed')) = 'recorded'),
+  10,
+  '0484/122: probe P11: of 200 apply_failed follow-ups of one decision, 10 are kept (S3)');
 
 select * from finish();
 rollback;
