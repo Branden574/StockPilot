@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   POLICY_ADMIN_COPY,
@@ -34,15 +34,25 @@ const h = vi.hoisted(() => ({
   report: vi.fn(async (..._a: unknown[]) => undefined),
   audit: vi.fn(async (..._a: unknown[]) => undefined),
   notify: vi.fn(async (..._a: unknown[]) => 'notice-id' as string | null),
+  /** Work handed to defer() (after the answer): kept here, run by the test. */
+  deferred: [] as Array<() => Promise<unknown>>,
 }));
 
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 vi.mock('./audit', () => ({ audit: (...a: unknown[]) => h.audit(...a) }));
 vi.mock('./notifications', () => ({ createNotification: (...a: unknown[]) => h.notify(...a) }));
+vi.mock('./lib/defer', () => ({
+  defer: (fn: () => Promise<unknown>) => {
+    h.deferred.push(fn);
+  },
+  keepAlive: () => undefined,
+}));
 
 import {
   assertMayManagePolicies,
   POLICY_MISSING_REPORT_EVERY_MS,
+  POLICY_NOTICE_AFTER_BUDGET_MS,
+  POLICY_NOTICE_BUDGET_MS,
   PolicyAdminService,
   PolicyMemberService,
   policyCorrectionNoticeFor,
@@ -193,6 +203,7 @@ beforeEach(() => {
   h.audit.mockClear();
   h.notify.mockReset();
   h.notify.mockResolvedValue('notice-id');
+  h.deferred.length = 0;
 });
 
 /* ───────────────────────────── the admin gates ───────────────────────────── */
@@ -1173,7 +1184,15 @@ describe('publish: notices and audit', () => {
       asked_user_ids: [AVERY, BLAKE],
     });
     const res = await run(db);
-    expect(res).toEqual({ policyId: POLICY, versionNumber: 2, change: 'new_version', asked: 2, noticesSent: 2 });
+    expect(res).toEqual({
+      policyId: POLICY,
+      versionNumber: 2,
+      change: 'new_version',
+      asked: 2,
+      noticesSent: 2,
+      noticesFailed: 0,
+      noticesPending: 0,
+    });
     expect(db.rpc).toHaveBeenCalledWith('org_policy_publish', {
       p_policy_id: POLICY,
       p_change: 'new_version',
@@ -1202,7 +1221,7 @@ describe('publish: notices and audit', () => {
     const db = publishDb({ version_number: 2, asked_user_ids: [AVERY, AVERY, BLAKE, 42, ''] });
     const res = await run(db);
     expect(h.notify).toHaveBeenCalledTimes(2);
-    expect(res).toMatchObject({ noticesSent: 1 });
+    expect(res).toMatchObject({ noticesSent: 1, noticesFailed: 1, noticesPending: 0 });
   });
 
   it('the notice title is the title the database answered, else the policy\'s own', async () => {
@@ -1230,7 +1249,7 @@ describe('publish: notices and audit', () => {
       event: 'policy.published',
       entityType: 'policy',
       entityId: POLICY,
-      extra: { version_number: 1, change: 'new_version', asked: 0, notices_sent: 0 },
+      extra: { version_number: 1, change: 'new_version', asked: 0 },
     });
   });
 
@@ -1238,7 +1257,7 @@ describe('publish: notices and audit', () => {
     await run(publishDb({ version_number: 3, asked_user_ids: [AVERY] }));
     expect(h.audit.mock.calls[0]![0]).toMatchObject({
       event: 'policy.new_version',
-      extra: { version_number: 3, asked: 1, notices_sent: 1 },
+      extra: { version_number: 3, asked: 1 },
     });
   });
 
@@ -1271,6 +1290,139 @@ describe('publish: notices and audit', () => {
     await expect(run(db)).rejects.toMatchObject({ code: 'conflict' });
     expect(h.notify).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+});
+
+/* ─────────────── the order of a publish and of Remind now (review 8-web S2) ─────────────── */
+
+// The database write, then the audit row, then the notices in bounded batches
+// within their own time; whatever the time cut off goes on after the answer
+// (defer), and the answer says how many were sent, failed or are still going.
+// Members a cut-off send missed are asked by the daily reminder (0482: the
+// claim asks every current member with no acknowledgement in the round, from
+// day 3, whatever the first notice did). No person is ever in an audit row.
+describe('publish and Remind now: database, audit row, then notices', () => {
+  const people = (n: number) =>
+    Array.from({ length: n }, (_, i) => `d0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`);
+  let clock = 0;
+  let nowSpy: { mockRestore: () => void } | null = null;
+
+  beforeEach(() => {
+    clock = 1_800_000_000_000;
+    nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+  });
+  afterEach(() => {
+    nowSpy?.mockRestore();
+  });
+
+  /** Each notice takes this long on the fake clock. */
+  const slowNotices = (ms: number) =>
+    h.notify.mockImplementation(async () => {
+      clock += ms;
+      return 'notice-id';
+    });
+
+  const publishDb = (asked: unknown[]) =>
+    makeDb({
+      org_policy_draft: okAnswer(draftPayload()),
+      org_policy_publish: okAnswer({ version_number: 2, version_id: V2, title: 'Example Use Policy', asked_user_ids: asked }),
+    });
+  const remindDb = (recipients: unknown[]) =>
+    makeDb({
+      org_policy_draft: okAnswer(draftPayload()),
+      org_policy_remind_now: okAnswer({ reminded: true, recipients, version_id: V2, version_number: 2, title: 'Example Use Policy' }),
+    });
+
+  it('publish: the audit row is written before the first notice, and names no person', async () => {
+    await admin(publishDb([AVERY, BLAKE])).publish({ policyId: POLICY, change: 'new_version', textHash: HASH });
+    expect(h.audit).toHaveBeenCalledTimes(1);
+    expect(h.notify).toHaveBeenCalledTimes(2);
+    expect(h.audit.mock.invocationCallOrder[0]!).toBeLessThan(h.notify.mock.invocationCallOrder[0]!);
+    const audited = JSON.stringify(h.audit.mock.calls.map((c) => c[0]));
+    for (const person of [AVERY, BLAKE, 'Avery Example', 'avery@example.test']) expect(audited).not.toContain(person);
+    expect(h.audit.mock.calls[0]![0]).toEqual({
+      event: 'policy.new_version',
+      entityType: 'policy',
+      entityId: POLICY,
+      extra: { version_number: 2, change: 'new_version', kind: null, title: 'Example Use Policy', asked: 2 },
+    });
+  });
+
+  it('Remind now: the audit row is written before the first reminder, and names no person', async () => {
+    await admin(remindDb([AVERY, BLAKE])).remindNow(POLICY);
+    expect(h.audit.mock.invocationCallOrder[0]!).toBeLessThan(h.notify.mock.invocationCallOrder[0]!);
+    const audited = JSON.stringify(h.audit.mock.calls.map((c) => c[0]));
+    for (const person of [AVERY, BLAKE, 'Avery Example']) expect(audited).not.toContain(person);
+    expect(h.audit.mock.calls[0]![0]).toEqual({
+      event: 'policy.reminded',
+      entityType: 'policy',
+      entityId: POLICY,
+      extra: { title: 'Example Use Policy', version_number: 2, recipients: 2 },
+    });
+  });
+
+  it('publish: the notices stop at their time budget, the rest go on after the answer, and the answer says so', async () => {
+    const asked = people(20);
+    // 8 at a time; one batch takes past the budget.
+    slowNotices(POLICY_NOTICE_BUDGET_MS);
+    const res = await admin(publishDb(asked)).publish({ policyId: POLICY, change: 'new_version', textHash: HASH });
+    expect(res).toMatchObject({ asked: 20, noticesSent: 8, noticesFailed: 0, noticesPending: 12 });
+    expect(h.notify).toHaveBeenCalledTimes(8);
+    expect(h.audit).toHaveBeenCalledTimes(1);
+    // After the answer: the rest, each once, nobody twice.
+    expect(h.deferred).toHaveLength(1);
+    slowNotices(1);
+    await h.deferred[0]!();
+    const sentTo = h.notify.mock.calls.map((c) => (c[0] as { userId: string }).userId);
+    expect(sentTo).toHaveLength(20);
+    expect(new Set(sentTo)).toEqual(new Set(asked));
+    expect(h.audit).toHaveBeenCalledTimes(1);
+  });
+
+  it('publish: within the budget nothing is left for after the answer', async () => {
+    slowNotices(10);
+    const res = await admin(publishDb(people(20))).publish({ policyId: POLICY, change: 'new_version', textHash: HASH });
+    expect(res).toMatchObject({ noticesSent: 20, noticesFailed: 0, noticesPending: 0 });
+    expect(h.deferred).toHaveLength(0);
+  });
+
+  it('after the answer the sends have their own budget; what they could not send is reported, never retried', async () => {
+    slowNotices(POLICY_NOTICE_BUDGET_MS);
+    await admin(publishDb(people(40))).publish({ policyId: POLICY, change: 'new_version', textHash: HASH });
+    expect(h.notify).toHaveBeenCalledTimes(8);
+    // Each batch of 8 after the answer takes past that budget too: one batch, then stop.
+    slowNotices(POLICY_NOTICE_AFTER_BUDGET_MS);
+    h.report.mockClear();
+    await h.deferred[0]!();
+    expect(h.notify).toHaveBeenCalledTimes(16);
+    expect(h.report).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'policies', level: 'warning', extra: expect.objectContaining({ notSent: 24 }) }),
+    );
+    expect(JSON.stringify(h.report.mock.calls)).not.toContain(people(40)[30]!);
+  });
+
+  it('a notice that writes nothing or throws is counted as failed, and the others are still sent', async () => {
+    const asked = people(5);
+    h.notify.mockImplementation(async (...a: unknown[]) => {
+      const id = (a[0] as { userId: string }).userId;
+      if (id === asked[0]) return null;
+      if (id === asked[1]) throw new Error('lost');
+      return 'notice-id';
+    });
+    const res = await admin(publishDb(asked)).publish({ policyId: POLICY, change: 'new_version', textHash: HASH });
+    expect(res).toMatchObject({ noticesSent: 3, noticesFailed: 2, noticesPending: 0 });
+    expect(h.notify).toHaveBeenCalledTimes(5);
+  });
+
+  it('Remind now: cut off by the budget, the rest go on after the answer', async () => {
+    slowNotices(POLICY_NOTICE_BUDGET_MS);
+    const res = await admin(remindDb(people(12))).remindNow(POLICY);
+    expect(res).toMatchObject({ reminded: true, recipients: 12, sent: 8, failed: 0, pending: 4 });
+    expect(h.deferred).toHaveLength(1);
+    slowNotices(1);
+    await h.deferred[0]!();
+    expect(h.notify).toHaveBeenCalledTimes(12);
   });
 });
 
@@ -1333,7 +1485,14 @@ describe('remindNow', () => {
       next_allowed_at: '2026-11-24T08:00:00Z',
     });
     const res = await admin(db).remindNow(POLICY);
-    expect(res).toEqual({ reminded: true, recipients: 2, sent: 2, nextAllowedAt: '2026-11-24T08:00:00Z' });
+    expect(res).toEqual({
+      reminded: true,
+      recipients: 2,
+      sent: 2,
+      failed: 0,
+      pending: 0,
+      nextAllowedAt: '2026-11-24T08:00:00Z',
+    });
     expect(h.notify).toHaveBeenCalledTimes(2);
     const words = policyNotice('Example Use Policy', 'reminder');
     expect(h.notify).toHaveBeenCalledWith(
@@ -1351,7 +1510,7 @@ describe('remindNow', () => {
       event: 'policy.reminded',
       entityType: 'policy',
       entityId: POLICY,
-      extra: { title: 'Example Use Policy', version_number: 2, recipients: 2, sent: 2 },
+      extra: { title: 'Example Use Policy', version_number: 2, recipients: 2 },
     });
     expect(JSON.stringify(h.audit.mock.calls)).not.toContain(BODY_SECRET);
   });
@@ -1359,9 +1518,9 @@ describe('remindNow', () => {
   it('a failed send is lost, never repeated: sent counts only the notices written', async () => {
     h.notify.mockResolvedValueOnce(null).mockResolvedValue('notice-id');
     const db = remindDb({ reminded: true, recipients: [AVERY, BLAKE], version_number: 2 });
-    await expect(admin(db).remindNow(POLICY)).resolves.toMatchObject({ recipients: 2, sent: 1 });
+    await expect(admin(db).remindNow(POLICY)).resolves.toMatchObject({ recipients: 2, sent: 1, failed: 1, pending: 0 });
     expect(h.notify).toHaveBeenCalledTimes(2);
-    expect(h.audit.mock.calls[0]![0]).toMatchObject({ extra: { recipients: 2, sent: 1 } });
+    expect(h.audit.mock.calls[0]![0]).toMatchObject({ extra: { recipients: 2 } });
   });
 
   it('too_soon: no notice, no audit row, and the next time is passed on', async () => {

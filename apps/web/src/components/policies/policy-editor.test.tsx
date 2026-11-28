@@ -10,7 +10,7 @@ import {
   POLICY_TEXT_PROBLEM_COPY,
   policyBodyCounter,
   policyLineCount,
-  policyPublishedNoticeLine,
+  policyPublishOutcomeLine,
   policyPublishWho,
   policyTextLength,
   policyTitleCounter,
@@ -185,12 +185,15 @@ describe('saving', () => {
     expect(h.refresh).not.toHaveBeenCalled();
   });
 
-  it('a request that never got an answer says nothing was saved', async () => {
+  // Review 8-web S2: the save may have landed before the answer was lost.
+  it('a request that never got an answer says it cannot tell, never that nothing was saved', async () => {
     h.save.mockRejectedValue(new Error('network'));
     setup();
     typeTitle('Another');
     fireEvent.click(saveBtn());
-    expect(await screen.findByRole('alert')).toHaveTextContent(POLICY_PAGE_COPY.nothingSaved);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(POLICY_PAGE_COPY.answerLost);
+    expect(alert).not.toHaveTextContent(POLICY_PAGE_COPY.nothingSaved);
   });
 
   it('aal2_required asks for the step-up, then sends the same save again', async () => {
@@ -220,7 +223,10 @@ describe('saving', () => {
 
 describe('publishing', () => {
   it('a policy never published: Publish opens a confirm that says who is asked, then publishes the saved hash', async () => {
-    h.publish.mockResolvedValue({ ok: true, data: { policyId: ID, versionNumber: 1, change: 'new_version', asked: 12, noticesSent: 11 } });
+    h.publish.mockResolvedValue({
+      ok: true,
+      data: { policyId: ID, versionNumber: 1, change: 'new_version', asked: 12, noticesSent: 11, noticesFailed: 1, noticesPending: 0 },
+    });
     setup();
     fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
     const dialog = await screen.findByRole('dialog');
@@ -228,9 +234,35 @@ describe('publishing', () => {
     expect(h.publish).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
     await waitFor(() => expect(h.publish).toHaveBeenCalledWith({ policyId: ID, change: 'new_version', textHash: 'hash-1' }));
-    expect(await screen.findByText(policyPublishedNoticeLine(11, 12))).toBeInTheDocument();
+    expect(
+      await screen.findByText(policyPublishOutcomeLine({ asked: 12, sent: 11, failed: 1, pending: 0 })),
+    ).toBeInTheDocument();
     expect(h.refresh).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  // Review 8-web S2: the answer is truthful in every case.
+  it('notices still being sent after the answer: says so', async () => {
+    h.publish.mockResolvedValue({
+      ok: true,
+      data: { policyId: ID, versionNumber: 1, change: 'new_version', asked: 300, noticesSent: 64, noticesFailed: 0, noticesPending: 236 },
+    });
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
+    expect(await screen.findByText('Published. Notices are still being sent.')).toBeInTheDocument();
+  });
+
+  it('a publish whose answer never arrived says it cannot tell, never that nothing was saved', async () => {
+    h.publish.mockRejectedValue(new Error('network'));
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(POLICY_PAGE_COPY.answerLost);
+    expect(alert).not.toHaveTextContent(POLICY_PAGE_COPY.nothingSaved);
   });
 
   it('Cancel in the confirm publishes nothing', async () => {
@@ -262,7 +294,10 @@ describe('publishing', () => {
   });
 
   it('a new version asks every member again (the confirm says so)', async () => {
-    h.publish.mockResolvedValue({ ok: true, data: { policyId: ID, versionNumber: 4, change: 'new_version', asked: 12, noticesSent: 12 } });
+    h.publish.mockResolvedValue({
+      ok: true,
+      data: { policyId: ID, versionNumber: 4, change: 'new_version', asked: 12, noticesSent: 12, noticesFailed: 0, noticesPending: 0 },
+    });
     setup({ published: true, currentTitle: FIELDS.title, currentKind: FIELDS.kind });
     fireEvent.click(screen.getByRole('button', { name: POLICY_CHANGE_LABELS.new_version.label }));
     const dialog = await screen.findByRole('dialog');
@@ -272,7 +307,10 @@ describe('publishing', () => {
   });
 
   it('a correction asks nobody again (the confirm says so) and sends change correction', async () => {
-    h.publish.mockResolvedValue({ ok: true, data: { policyId: ID, versionNumber: 4, change: 'correction', asked: 0, noticesSent: 9 } });
+    h.publish.mockResolvedValue({
+      ok: true,
+      data: { policyId: ID, versionNumber: 4, change: 'correction', asked: 0, noticesSent: 0, noticesFailed: 0, noticesPending: 0 },
+    });
     setup({ published: true, currentTitle: FIELDS.title, currentKind: FIELDS.kind });
     fireEvent.click(screen.getByRole('button', { name: POLICY_CHANGE_LABELS.correction.label }));
     const dialog = await screen.findByRole('dialog');
@@ -281,7 +319,9 @@ describe('publishing', () => {
     expect(words).not.toBe(policyPublishWho({ change: 'new_version', ...COUNTS }));
     fireEvent.click(within(dialog).getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
     await waitFor(() => expect(h.publish).toHaveBeenCalledWith({ policyId: ID, change: 'correction', textHash: 'hash-1' }));
-    expect(await screen.findByText(policyPublishedNoticeLine(9, 0))).toBeInTheDocument();
+    expect(
+      await screen.findByText(policyPublishOutcomeLine({ asked: 0, sent: 0, failed: 0, pending: 0 })),
+    ).toBeInTheDocument();
   });
 
   it('a correction is not offered while there are unsaved changes (a new version waits too)', () => {
@@ -310,12 +350,17 @@ describe('publishing', () => {
   it('aal2_required asks for the step-up, then sends the same publish again', async () => {
     h.publish
       .mockResolvedValueOnce(AAL2)
-      .mockResolvedValueOnce({ ok: true, data: { policyId: ID, versionNumber: 1, change: 'new_version', asked: 3, noticesSent: 3 } });
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { policyId: ID, versionNumber: 1, change: 'new_version', asked: 3, noticesSent: 3, noticesFailed: 0, noticesPending: 0 },
+      });
     setup();
     fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
-    expect(await screen.findByText(policyPublishedNoticeLine(3, 3))).toBeInTheDocument();
+    expect(
+      await screen.findByText(policyPublishOutcomeLine({ asked: 3, sent: 3, failed: 0, pending: 0 })),
+    ).toBeInTheDocument();
     expect(h.ensure).toHaveBeenCalledTimes(1);
     expect(h.publish).toHaveBeenCalledTimes(2);
   });

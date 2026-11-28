@@ -13,7 +13,7 @@ import {
   policyBodyCounter,
   policyBodyHasStarterNote,
   policyLineCount,
-  policyPublishedNoticeLine,
+  policyPublishOutcomeLine,
   policyPublishWho,
   policyTextLength,
   policyTextProblemWords,
@@ -158,7 +158,8 @@ export function PolicyEditor({
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) throw e;
-      setError(POLICY_PAGE_COPY.nothingSaved);
+      // The answer never arrived: it may have been saved (review 8-web S2).
+      setError(POLICY_PAGE_COPY.answerLost);
     } finally {
       setBusy(null);
     }
@@ -176,13 +177,21 @@ export function PolicyEditor({
         return;
       }
       setPublishing(null);
-      setNotice(policyPublishedNoticeLine(r.data.noticesSent, r.data.asked));
+      setNotice(
+        policyPublishOutcomeLine({
+          asked: r.data.asked,
+          sent: r.data.noticesSent,
+          failed: r.data.noticesFailed,
+          pending: r.data.noticesPending,
+        }),
+      );
       setSavedFields(null);
       setHash(null);
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) throw e;
-      setError(POLICY_PAGE_COPY.nothingSaved);
+      // The answer never arrived: it may have been saved (review 8-web S2).
+      setError(POLICY_PAGE_COPY.answerLost);
     } finally {
       setBusy(null);
     }
@@ -209,7 +218,8 @@ export function PolicyEditor({
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) throw e;
-      setError(POLICY_PAGE_COPY.nothingSaved);
+      // The answer never arrived: it may have been saved (review 8-web S2).
+      setError(POLICY_PAGE_COPY.answerLost);
     } finally {
       setBusy(null);
     }

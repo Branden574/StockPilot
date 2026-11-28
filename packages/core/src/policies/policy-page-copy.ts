@@ -36,6 +36,12 @@ export const POLICY_PAGE_COPY = {
   couldNotCheck: 'Policies could not be checked just now. Try again in a minute.',
   /** A write that could not reach the database: nothing happened. */
   nothingSaved: 'Policies could not be reached just now. Nothing was saved. Try again in a minute.',
+  /**
+   * A write whose answer never reached the page (the connection dropped, the
+   * request was cut off): it may have been saved, so the page never says
+   * "nothing was saved" for it (review 8-web S2).
+   */
+  answerLost: 'The answer did not arrive, so this page cannot tell whether it was saved. Reload the page to see.',
   /** The caller's own membership could not be read before a write. */
   seatUnknown:
     'We could not check whether this session may change policies. Nothing was saved. Try again in a minute.',
@@ -224,4 +230,42 @@ export function policyPublishedNoticeLine(sent: number, asked: number): string {
 /** After Remind now: how many of the recipients the reminder reached (the count the server knows). */
 export function policyRemindedNowLine(sent: number, recipients: number): string {
   return `${grouped(sent)} of ${count(recipients, 'member was', 'members were')} sent a reminder.`;
+}
+
+/**
+ * The answer after a publish (review 8-web S2), from the counts the server
+ * knows when it answers: notices written, notices that wrote nothing (a send
+ * that failed, or someone no longer a member), and notices still going out
+ * after the answer (the publish's time for sending ran out). A member a
+ * notice missed still owes the policy, and the daily reminder asks every
+ * current member who owes it (from day 3 after the publish).
+ */
+export function policyPublishOutcomeLine(input: {
+  asked: number;
+  sent: number;
+  failed: number;
+  pending: number;
+}): string {
+  if (input.asked <= 0) return 'Published.';
+  if (input.pending <= 0 && input.failed <= 0) return policyPublishedNoticeLine(input.sent, input.asked);
+  const parts = ['Published.'];
+  if (input.pending > 0) parts.push('Notices are still being sent.');
+  if (input.failed > 0) parts.push('Some notices could not be sent: the daily reminder will ask them.');
+  return parts.join(' ');
+}
+
+/**
+ * The answer after Remind now (review 8-web S2), from the counts the server
+ * knows. A reminder that could not be sent is lost, never repeated (0482): it
+ * claims no more than that.
+ */
+export function policyRemindOutcomeLine(input: {
+  recipients: number;
+  sent: number;
+  failed: number;
+  pending: number;
+}): string {
+  const first =
+    input.pending > 0 ? 'Reminders are still being sent.' : policyRemindedNowLine(input.sent, input.recipients);
+  return input.failed > 0 ? `${first} Some reminders could not be sent.` : first;
 }

@@ -7,8 +7,8 @@ import * as React from 'react';
 import {
   POLICY_ADMIN_COPY,
   POLICY_PAGE_COPY,
-  policyRemindedNowLine,
   policyRemindNowTooSoon,
+  policyRemindOutcomeLine,
   type ActionResult,
 } from '@stockpilot/core';
 
@@ -45,8 +45,9 @@ function saveFile(text: string, name: string): void {
 /**
  * Remind now, with the reason it cannot be pressed when it cannot (the daily
  * limit is used: when the next one is allowed; nobody is owed one). The
- * server stamps first and says how many the reminder reached; nothing here
- * claims more than that. Not rendered for a support session.
+ * server stamps first and says how many the reminder reached, how many could
+ * not be sent and whether some are still going out; nothing here claims more
+ * than that. Not rendered for a support session.
  */
 export function RemindNowButton({
   policyId,
@@ -80,7 +81,7 @@ export function RemindNowButton({
       const a = r.data;
       setMessage({
         words: a.reminded
-          ? policyRemindedNowLine(a.sent, a.recipients)
+          ? policyRemindOutcomeLine({ recipients: a.recipients, sent: a.sent, failed: a.failed, pending: a.pending })
           : a.reason === 'nobody_owed'
             ? POLICY_ADMIN_COPY.remindNowNobody
             : policyRemindNowTooSoon(
@@ -91,7 +92,8 @@ export function RemindNowButton({
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) throw e;
-      setMessage({ words: POLICY_PAGE_COPY.nothingSaved, error: true });
+      // The answer never arrived: the reminders may have gone out (review 8-web S2).
+      setMessage({ words: POLICY_PAGE_COPY.answerLost, error: true });
     } finally {
       setBusy(false);
     }
@@ -149,7 +151,8 @@ export function RetirePolicyButton({ policyId }: { policyId: string }) {
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) throw e;
-      setError(POLICY_PAGE_COPY.nothingSaved);
+      // The answer never arrived: it may have been retired (review 8-web S2).
+      setError(POLICY_PAGE_COPY.answerLost);
     } finally {
       setBusy(false);
     }

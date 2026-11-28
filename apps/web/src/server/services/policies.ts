@@ -24,10 +24,10 @@ import {
 
 import { reportError } from '@/lib/error-reporter';
 import { POLICY_NOTICE_TYPES, policyMemberPath } from '@/lib/policies/policy-links';
-import { mapWithConcurrency } from '@/lib/supabase/in-filter';
 
 import { audit } from './audit';
 import { mfaGateError, ServiceError, withContext, type ServiceContext } from './context';
+import { defer } from './lib/defer';
 import { createNotification } from './notifications';
 
 /**
@@ -91,10 +91,24 @@ import { createNotification } from './notifications';
  * nothing for anyone who is not a current member. The automatic reminders and
  * the one notice per correction are the daily job's.
  *
+ * THE ORDER OF A PUBLISH AND OF REMIND NOW (review 8-web S2): the database
+ * write, then the audit row (awaited: its first try is written before any
+ * notice), then the notices in batches of NOTICE_CONCURRENCY with their own
+ * time (POLICY_NOTICE_BUDGET_MS). What that time leaves goes on after the
+ * answer (defer), with a time of its own (POLICY_NOTICE_AFTER_BUDGET_MS);
+ * what is left after that is reported, never retried. The answer says how
+ * many were sent, how many wrote nothing and how many are still going, so the
+ * admin is never told less or more than happened. A member a cut-off send
+ * missed still owes the policy: the daily reminder (0482
+ * org_policy_reminders_claim) asks every current member with no
+ * acknowledgement in the round, from day 3, whether or not the first notice
+ * reached them.
+ *
  * THE AUDIT LOG gets publish (first version), a new version, a correction,
- * retire and Remind now: ids, numbers, the title and counts, never the body.
- * The acknowledgement is its own evidence (org_policy_acknowledgements) and is
- * not copied into the audit log.
+ * retire and Remind now: ids, numbers, the title and counts, never the body
+ * and never a person (no name, email or user id, no list of who was asked or
+ * who has acknowledged). The acknowledgement is its own evidence
+ * (org_policy_acknowledgements) and is not copied into the audit log.
  */
 
 /* ─────────────────────────────── shapes ─────────────────────────────── */
@@ -311,11 +325,23 @@ export interface PolicyPublishResult {
   versionNumber: number;
   change: PolicyChange;
   asked: number;
+  /** Notices written before the answer. */
   noticesSent: number;
+  /** Notices that wrote nothing (a failed send, or someone no longer a member). */
+  noticesFailed: number;
+  /** Notices still going out after the answer (the publish's time for sending ran out). */
+  noticesPending: number;
 }
 
 export type PolicyRemindResult =
-  | { reminded: true; recipients: number; sent: number; nextAllowedAt: string | null }
+  | {
+      reminded: true;
+      recipients: number;
+      sent: number;
+      failed: number;
+      pending: number;
+      nextAllowedAt: string | null;
+    }
   | { reminded: false; reason: 'too_soon'; nextAllowedAt: string | null }
   | { reminded: false; reason: 'nobody_owed' };
 
@@ -743,35 +769,89 @@ function recordRowOf(r: Record<string, unknown>): PolicyRecordRow | null {
 
 /* ─────────────────────────────── shared calls ─────────────────────────────── */
 
+/** Notices written at once (one batch). */
 const NOTICE_CONCURRENCY = 8;
+/** How long a publish or Remind now sends notices before it answers. */
+export const POLICY_NOTICE_BUDGET_MS = 8_000;
+/** How long the sends that time left may go on after the answer. */
+export const POLICY_NOTICE_AFTER_BUDGET_MS = 45_000;
 
-/**
- * One notice to each person, at most NOTICE_CONCURRENCY at a time. Returns
- * how many were written (createNotification writes nothing, and answers null,
- * for anyone who is not a current member, and never throws).
- */
-async function sendPolicyNotices(input: {
+interface PolicyNotice {
   organizationId: string;
-  userIds: readonly string[];
   type: string;
   title: string;
   body: string;
   link: string;
   metadata: Record<string, unknown>;
-}): Promise<number> {
-  const ids = [...new Set(input.userIds.filter((u) => typeof u === 'string' && u.length > 0))];
-  const written = await mapWithConcurrency(ids, NOTICE_CONCURRENCY, (userId) =>
-    createNotification({
-      organizationId: input.organizationId,
-      userId,
-      type: input.type,
-      title: input.title,
-      body: input.body,
-      link: input.link,
-      metadata: input.metadata,
-    }),
-  );
-  return written.filter((id) => typeof id === 'string').length;
+}
+
+interface NoticeRun {
+  sent: number;
+  failed: number;
+  /** Not tried: the time ran out first. */
+  rest: string[];
+}
+
+/**
+ * One notice to each person, in batches of NOTICE_CONCURRENCY, while the time
+ * lasts: the clock is read before each batch, and a batch that started is
+ * sent in full. createNotification answers null, and writes nothing, for
+ * anyone who is not a current member or when its write failed; a throw counts
+ * the same (it never throws by contract).
+ */
+async function sendPolicyNoticesWithin(
+  notice: PolicyNotice,
+  userIds: readonly string[],
+  budgetMs: number,
+): Promise<NoticeRun> {
+  const deadline = Date.now() + budgetMs;
+  const run: NoticeRun = { sent: 0, failed: 0, rest: [] };
+  for (let i = 0; i < userIds.length; i += NOTICE_CONCURRENCY) {
+    if (Date.now() >= deadline) {
+      run.rest = userIds.slice(i);
+      break;
+    }
+    const written = await Promise.all(
+      userIds.slice(i, i + NOTICE_CONCURRENCY).map((userId) =>
+        createNotification({ ...notice, userId }).catch(() => null),
+      ),
+    );
+    for (const id of written) {
+      if (typeof id === 'string') run.sent += 1;
+      else run.failed += 1;
+    }
+  }
+  return run;
+}
+
+/**
+ * The notices of a publish or of Remind now: within POLICY_NOTICE_BUDGET_MS
+ * before the answer, the rest after it (defer, within
+ * POLICY_NOTICE_AFTER_BUDGET_MS). What is still left then is reported (counts
+ * only), never retried: the daily reminder asks whoever still owes the policy.
+ */
+async function sendPolicyNotices(
+  notice: PolicyNotice,
+  userIds: readonly string[],
+  what: 'publish' | 'remind_now',
+): Promise<{ sent: number; failed: number; pending: number }> {
+  const ids = [...new Set(userIds.filter((u) => typeof u === 'string' && u.length > 0))];
+  const now = await sendPolicyNoticesWithin(notice, ids, POLICY_NOTICE_BUDGET_MS);
+  if (now.rest.length > 0) {
+    const rest = now.rest;
+    defer(async () => {
+      const later = await sendPolicyNoticesWithin(notice, rest, POLICY_NOTICE_AFTER_BUDGET_MS);
+      if (later.failed > 0 || later.rest.length > 0) {
+        void reportError(new Error(`Policy notices not all sent (${what})`), {
+          tag: 'policies',
+          organizationId: notice.organizationId,
+          level: 'warning',
+          extra: { what, afterAnswer: rest.length, sent: later.sent, failed: later.failed, notSent: later.rest.length },
+        });
+      }
+    });
+  }
+  return { sent: now.sent, failed: now.failed, pending: now.rest.length };
 }
 
 /** The answer of a call: refusals thrown, everything else the caller's to settle. */
@@ -1217,8 +1297,9 @@ export class PolicyAdminService {
 
   /**
    * Publishes the reviewed draft (its hash) as a new version or a correction,
-   * then sends the publish notice to the members the database answers (a new
-   * version only), then writes the audit row.
+   * then writes the audit row, then sends the publish notice to the members
+   * the database answers (a new version only), within its time; the rest go
+   * on after the answer (review 8-web S2).
    */
   async publish(input: { policyId: string; change: string; textHash: string }): Promise<PolicyPublishResult> {
     assertMayManagePolicies(this.ctx);
@@ -1252,20 +1333,9 @@ export class PolicyAdminService {
     const asked = Array.isArray(data.asked_user_ids)
       ? [...new Set(data.asked_user_ids.filter((u): u is string => typeof u === 'string' && u.length > 0))]
       : [];
-    let noticesSent = 0;
-    if (change === 'new_version' && asked.length > 0) {
-      const words = policyNotice(title, 'published');
-      noticesSent = await sendPolicyNotices({
-        organizationId: org,
-        userIds: asked,
-        type: POLICY_NOTICE_TYPES.published,
-        title: words.title,
-        body: words.body,
-        link: policyMemberPath(input.policyId),
-        metadata: { policy_id: input.policyId, version_id: text(data.version_id), version_number: versionNumber },
-      });
-    }
-    void audit(
+    // The audit row before any notice: a send cut off later never leaves the
+    // publish without its row. Counts only, never a person.
+    await audit(
       {
         event:
           change === 'correction'
@@ -1281,12 +1351,35 @@ export class PolicyAdminService {
           kind: str(data.kind),
           title,
           asked: asked.length,
-          notices_sent: noticesSent,
         },
       },
       this.ctx,
     );
-    return { policyId: input.policyId, versionNumber, change, asked: asked.length, noticesSent };
+    let notices = { sent: 0, failed: 0, pending: 0 };
+    if (change === 'new_version' && asked.length > 0) {
+      const words = policyNotice(title, 'published');
+      notices = await sendPolicyNotices(
+        {
+          organizationId: org,
+          type: POLICY_NOTICE_TYPES.published,
+          title: words.title,
+          body: words.body,
+          link: policyMemberPath(input.policyId),
+          metadata: { policy_id: input.policyId, version_id: text(data.version_id), version_number: versionNumber },
+        },
+        asked,
+        'publish',
+      );
+    }
+    return {
+      policyId: input.policyId,
+      versionNumber,
+      change,
+      asked: asked.length,
+      noticesSent: notices.sent,
+      noticesFailed: notices.failed,
+      noticesPending: notices.pending,
+    };
   }
 
   /** Retires a published policy for good; a second retire answers the first. */
@@ -1318,8 +1411,9 @@ export class PolicyAdminService {
   }
 
   /**
-   * Remind now: the database stamps first and answers who; then one notice
-   * each. A failed send is lost, never repeated.
+   * Remind now: the database stamps first and answers who; then the audit
+   * row; then one notice each, within its time, the rest after the answer
+   * (review 8-web S2). A failed send is lost, never repeated.
    */
   async remindNow(policyId: string): Promise<PolicyRemindResult> {
     assertMayManagePolicies(this.ctx);
@@ -1341,30 +1435,42 @@ export class PolicyAdminService {
       if (data.reason === 'nobody_owed') return { reminded: false, reason: 'nobody_owed' };
       return { reminded: false, reason: 'too_soon', nextAllowedAt: text(data.next_allowed_at) };
     }
+    // Each person once: the count the page shows is the people reminded.
     const recipients = Array.isArray(data.recipients)
-      ? data.recipients.filter((u): u is string => typeof u === 'string')
+      ? [...new Set(data.recipients.filter((u): u is string => typeof u === 'string' && u.length > 0))]
       : [];
     const title = str(data.title) ?? before.title;
-    const words = policyNotice(title, 'reminder');
-    const sent = await sendPolicyNotices({
-      organizationId: org,
-      userIds: recipients,
-      type: POLICY_NOTICE_TYPES.reminder,
-      title: words.title,
-      body: words.body,
-      link: policyMemberPath(policyId),
-      metadata: { policy_id: policyId, version_id: text(data.version_id), remind_now: true },
-    });
-    void audit(
+    // The audit row before any reminder. Counts only, never a person.
+    await audit(
       {
         event: 'policy.reminded',
         entityType: 'policy',
         entityId: policyId,
-        extra: { title, version_number: intOf(data.version_number), recipients: recipients.length, sent },
+        extra: { title, version_number: intOf(data.version_number), recipients: recipients.length },
       },
       this.ctx,
     );
-    return { reminded: true, recipients: recipients.length, sent, nextAllowedAt: text(data.next_allowed_at) };
+    const words = policyNotice(title, 'reminder');
+    const notices = await sendPolicyNotices(
+      {
+        organizationId: org,
+        type: POLICY_NOTICE_TYPES.reminder,
+        title: words.title,
+        body: words.body,
+        link: policyMemberPath(policyId),
+        metadata: { policy_id: policyId, version_id: text(data.version_id), remind_now: true },
+      },
+      recipients,
+      'remind_now',
+    );
+    return {
+      reminded: true,
+      recipients: recipients.length,
+      sent: notices.sent,
+      failed: notices.failed,
+      pending: notices.pending,
+      nextAllowedAt: text(data.next_allowed_at),
+    };
   }
 }
 

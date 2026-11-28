@@ -59,11 +59,13 @@ export type AuditEvent =
   /**
    * Part 8 (policy sign-off, migration 0482; server/services/policies.ts),
    * written by an owner or admin. entity_type 'policy', entity_id the policy.
-   * metadata: version_number, change, kind, title, asked and notices_sent
-   * (publish); title, version_number (retire); title, version_number,
-   * recipients, sent (Remind now). Never the policy's text. An
-   * acknowledgement is its own evidence (org_policy_acknowledgements) and has
-   * no audit row.
+   * metadata: version_number, change, kind, title, asked (publish); title,
+   * version_number (retire); title, version_number, recipients (Remind now).
+   * Counts only: never a person (no name, email or user id, no list of who
+   * was asked or who acknowledged) and never the policy's text. Written
+   * before any notice is sent (review 8-web S2), so it holds no sent count.
+   * An acknowledgement is its own evidence (org_policy_acknowledgements) and
+   * has no audit row.
    */
   | 'policy.published'
   | 'policy.new_version'

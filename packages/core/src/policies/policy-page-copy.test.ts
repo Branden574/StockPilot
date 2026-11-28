@@ -8,8 +8,10 @@ import {
   policyCorrectedOnLine,
   policyPublishedLine,
   policyPublishedNoticeLine,
+  policyPublishOutcomeLine,
   policyPublishWho,
   policyRemindedNowLine,
+  policyRemindOutcomeLine,
   policyTitleCounter,
   policyYouAcknowledgedVersion,
 } from './policy-page-copy';
@@ -34,6 +36,14 @@ function everyWord(): string[] {
     policyPublishedNoticeLine(0, 0),
     policyRemindedNowLine(1, 1),
   );
+  for (const n of [0, 1, 3]) {
+    out.push(
+      policyPublishOutcomeLine({ asked: 3, sent: 3 - n, failed: n, pending: 0 }),
+      policyPublishOutcomeLine({ asked: 3, sent: 0, failed: 0, pending: n }),
+      policyRemindOutcomeLine({ recipients: 3, sent: 3 - n, failed: n, pending: 0 }),
+      policyRemindOutcomeLine({ recipients: 3, sent: 0, failed: n, pending: n }),
+    );
+  }
   return out;
 }
 
@@ -52,6 +62,47 @@ describe('the page words', () => {
     expect(policyPublishedNoticeLine(1, 1)).toBe('Published. 1 of 1 member was sent a notice.');
     expect(policyPublishedNoticeLine(0, 0)).toBe('Published.');
     expect(policyRemindedNowLine(0, 2)).toBe('0 of 2 members were sent a reminder.');
+  });
+
+  // Review 8-web S2: the answer after a publish or Remind now is truthful in
+  // every case: everything sent, some still being sent after the answer, some
+  // that could not be sent.
+  it('say what happened to the notices of a publish', () => {
+    expect(policyPublishOutcomeLine({ asked: 4, sent: 4, failed: 0, pending: 0 })).toBe(
+      'Published. 4 of 4 members were sent a notice.',
+    );
+    expect(policyPublishOutcomeLine({ asked: 0, sent: 0, failed: 0, pending: 0 })).toBe('Published.');
+    expect(policyPublishOutcomeLine({ asked: 300, sent: 64, failed: 0, pending: 236 })).toBe(
+      'Published. Notices are still being sent.',
+    );
+    expect(policyPublishOutcomeLine({ asked: 300, sent: 298, failed: 2, pending: 0 })).toBe(
+      'Published. Some notices could not be sent: the daily reminder will ask them.',
+    );
+    expect(policyPublishOutcomeLine({ asked: 300, sent: 60, failed: 4, pending: 236 })).toBe(
+      'Published. Notices are still being sent. Some notices could not be sent: the daily reminder will ask them.',
+    );
+  });
+
+  it('say what happened to the reminders of Remind now', () => {
+    expect(policyRemindOutcomeLine({ recipients: 2, sent: 2, failed: 0, pending: 0 })).toBe(
+      '2 of 2 members were sent a reminder.',
+    );
+    expect(policyRemindOutcomeLine({ recipients: 40, sent: 8, failed: 0, pending: 32 })).toBe(
+      'Reminders are still being sent.',
+    );
+    expect(policyRemindOutcomeLine({ recipients: 5, sent: 3, failed: 2, pending: 0 })).toBe(
+      '3 of 5 members were sent a reminder. Some reminders could not be sent.',
+    );
+    expect(policyRemindOutcomeLine({ recipients: 40, sent: 6, failed: 2, pending: 32 })).toBe(
+      'Reminders are still being sent. Some reminders could not be sent.',
+    );
+  });
+
+  it('a write whose answer never arrived says it cannot tell, never "nothing was saved"', () => {
+    expect(POLICY_PAGE_COPY.answerLost).toBe(
+      'The answer did not arrive, so this page cannot tell whether it was saved. Reload the page to see.',
+    );
+    expect(POLICY_PAGE_COPY.answerLost).not.toMatch(/Nothing was saved/);
   });
 
   it('say who a publish asks, before it is pressed', () => {

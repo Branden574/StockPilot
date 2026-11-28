@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   POLICY_ADMIN_COPY,
   POLICY_PAGE_COPY,
-  policyRemindedNowLine,
   policyRemindNowTooSoon,
+  policyRemindOutcomeLine,
 } from '@stockpilot/core';
 
 const h = vi.hoisted(() => ({
@@ -57,11 +57,16 @@ describe('RemindNowButton', () => {
   });
 
   it('allowed: enabled, explains itself, and says how many the reminder reached', async () => {
-    h.remind.mockResolvedValue({ ok: true, data: { reminded: true, recipients: 4, sent: 3, nextAllowedAt: null } });
+    h.remind.mockResolvedValue({
+      ok: true,
+      data: { reminded: true, recipients: 4, sent: 3, failed: 1, pending: 0, nextAllowedAt: null },
+    });
     render(<RemindNowButton policyId={ID} blockedReason={null} timeZone="America/Los_Angeles" />);
     expect(screen.getByText(POLICY_ADMIN_COPY.remindNowExplain)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.remindNow }));
-    expect(await screen.findByText(policyRemindedNowLine(3, 4))).toBeInTheDocument();
+    expect(
+      await screen.findByText(policyRemindOutcomeLine({ recipients: 4, sent: 3, failed: 1, pending: 0 })),
+    ).toBeInTheDocument();
     expect(h.remind).toHaveBeenCalledWith({ policyId: ID });
     expect(h.refresh).toHaveBeenCalled();
   });
@@ -99,10 +104,15 @@ describe('RemindNowButton', () => {
   it('a step-up answer asks for the code, then sends the same request again', async () => {
     h.remind
       .mockResolvedValueOnce(AAL2)
-      .mockResolvedValueOnce({ ok: true, data: { reminded: true, recipients: 1, sent: 1, nextAllowedAt: null } });
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { reminded: true, recipients: 1, sent: 1, failed: 0, pending: 0, nextAllowedAt: null },
+      });
     render(<RemindNowButton policyId={ID} blockedReason={null} timeZone="America/Los_Angeles" />);
     fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.remindNow }));
-    expect(await screen.findByText(policyRemindedNowLine(1, 1))).toBeInTheDocument();
+    expect(
+      await screen.findByText(policyRemindOutcomeLine({ recipients: 1, sent: 1, failed: 0, pending: 0 })),
+    ).toBeInTheDocument();
     expect(h.ensure).toHaveBeenCalledTimes(1);
     expect(h.remind).toHaveBeenCalledTimes(2);
   });
@@ -117,11 +127,24 @@ describe('RemindNowButton', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('a request that never got an answer says nothing was saved', async () => {
+  // Review 8-web S2: the reminders may have gone out before the answer was lost.
+  it('a request that never got an answer says it cannot tell, never that nothing was saved', async () => {
     h.remind.mockRejectedValue(new Error('network'));
     render(<RemindNowButton policyId={ID} blockedReason={null} timeZone="America/Los_Angeles" />);
     fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.remindNow }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(POLICY_PAGE_COPY.nothingSaved);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(POLICY_PAGE_COPY.answerLost);
+    expect(alert).not.toHaveTextContent(POLICY_PAGE_COPY.nothingSaved);
+  });
+
+  it('reminders still being sent after the answer: says so', async () => {
+    h.remind.mockResolvedValue({
+      ok: true,
+      data: { reminded: true, recipients: 40, sent: 8, failed: 0, pending: 32, nextAllowedAt: null },
+    });
+    render(<RemindNowButton policyId={ID} blockedReason={null} timeZone="America/Los_Angeles" />);
+    fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.remindNow }));
+    expect(await screen.findByText('Reminders are still being sent.')).toBeInTheDocument();
   });
 });
 
@@ -157,6 +180,15 @@ describe('RetirePolicyButton', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: POLICY_PAGE_COPY.retireConfirmButton }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Already retired.');
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a retire whose answer never arrived says it cannot tell, never that nothing was saved', async () => {
+    h.retire.mockRejectedValue(new Error('network'));
+    render(<RetirePolicyButton policyId={ID} />);
+    fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.retire }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: POLICY_PAGE_COPY.retireConfirmButton }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(POLICY_PAGE_COPY.answerLost);
   });
 
   it('a step-up answer asks for the code, then retires', async () => {
