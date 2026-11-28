@@ -167,7 +167,9 @@ export const RELEASES: Release[] = [
     // checks release below is dated 2026-11-28T06:57:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-vendor-risk (2026-11-28; was: '2026-11-28T06:57:00Z'): the vendor
     // risk reviews release below is dated 2026-11-28T11:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T11:30:00Z',
+    // Moved again by docs/whats-new-policy-signoff (2026-11-28; was: '2026-11-28T11:30:00Z'): the policy
+    // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-28T16:20:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -252,6 +254,55 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'policy-sign-off-2026-11',
+    revision: 1,
+    // Policy sign-off, web only (part 8 of the security tools). Owners and Super Admins write, publish and
+    // follow policies; every member is asked to read and agree. publishedAt is the whole minute the release
+    // went live. The phone screens ship later and get their own release then: nothing here mentions them.
+    // Left out on purpose: how a text is checked or stored, the authenticator step and the audit log.
+    // Who is told: the member entry reaches every role (its page checks only the session); the admin entry
+    // owners and admins, the pages' own rule. No claim that anything was emailed: the notices are in-app.
+    status: 'published',
+    title: 'Policies to publish, read and agree to',
+    summary:
+      'Owners and Super Admins can now write a policy, such as acceptable use or data handling, and publish it. Every member is asked on the website to read it and press "I have read and agree", with a banner until they do. StockPilot keeps a record of who agreed to which version, and when.',
+    publishedAt: '2026-11-28T16:20:00Z',
+    entries: [
+      {
+        id: 'policies-members',
+        category: 'new',
+        area: 'Policies',
+        title: "Read and agree to your organization's policies",
+        whatChanged:
+          'When your organization publishes a policy, a banner at the top of the website says "A policy needs your acknowledgement" and has a Read the policy button. Open the policy, read it, press "I have read and agree" and confirm. The page then shows which version you agreed to and when. Settings, Security, View your policies lists every policy, and the ones you agreed to stay there to read.',
+        whyItMatters:
+          'Your organization can show which version of a policy each person agreed to, and when, without paper forms or email threads.',
+        howItAffectsYou:
+          'You can keep working before you agree, and "Hide for now" hides the banner for the rest of your browser session. A new version asks everyone again. A correction, such as a typo fix, does not: if you had agreed, you get a notice that it was corrected, and you can read both the corrected text and the text you agreed to. Members who have not agreed are reminded on the third and seventh day, then once a week, up to six reminders in all.',
+        whatToDo:
+          'When a policy is waiting for you, open it, read it, press "I have read and agree" and confirm. This records that you agreed while signed in as yourself. It is a record that a person agreed, not a signature and not legal advice.',
+        link: { href: '/dashboard/policies', label: 'Open your policies' },
+        audience: { roles: ['owner', 'admin', 'manager', 'staff', 'viewer'] },
+      },
+      {
+        id: 'policies-admins',
+        category: 'new',
+        area: 'Settings',
+        title: 'Write, publish and follow policies',
+        whatChanged:
+          'Owners and Super Admins can open Settings, Security, Manage policies, press New policy, and write a policy in plain text or Start from an example. Save draft keeps your work, and Publish asks whether it is a new version, which asks everyone again, or a correction, which asks nobody again. A policy page shows who has agreed to which version and when, who has not, and invited people apart. Download the record (CSV) saves the record, and Remind now reminds everyone who has not agreed, once a day for each policy.',
+        whyItMatters:
+          'The record shows who agreed to which version of a policy, and when, so you do not have to chase paper forms or email replies.',
+        howItAffectsYou:
+          'Nothing reaches members until you publish, and the step says who will be asked. Reminders also go out by themselves, on the third and seventh day and then weekly, up to six. Retire this policy stops them and keeps every version and every agreement on record. The examples are marked "A starting point, not legal advice": edit them to fit your organization. The record shows that a person pressed "I have read and agree", not that they read or understood the policy.',
+        whatToDo:
+          'No action needed. To publish a policy, open Settings, Security, Manage policies, then New policy.',
+        link: { href: '/dashboard/settings/policies', label: 'Open Policies' },
+        audience: { roles: ['owner', 'admin'] },
       },
     ],
   },
