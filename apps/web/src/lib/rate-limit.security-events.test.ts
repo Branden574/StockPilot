@@ -131,6 +131,8 @@ describe('the map', () => {
     for (const prefix of [
       'signin:',
       'signin-ip:',
+      'signin-device:',
+      'signin-devices:',
       'mfa-code:',
       'mfa-code-account:',
       'mfa-recovery:',

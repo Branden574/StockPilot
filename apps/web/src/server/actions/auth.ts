@@ -5,6 +5,13 @@ import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 
 import { loadAccountStatus, noteDisabledAccountBlocked } from '@/lib/auth/account-status';
+import {
+  addressDigest,
+  issueKnownDeviceValue,
+  KNOWN_DEVICE_COOKIE,
+  knownDeviceCookieOptions,
+  readKnownDeviceValue,
+} from '@/lib/auth/known-device';
 import { noteLoginDevice } from '@/lib/auth/login-device';
 import {
   checkMfaCode,
@@ -102,6 +109,11 @@ export async function signUpAction(
   );
 }
 
+/** Attempts a minute for one device that has signed in before. */
+const SIGN_IN_DEVICE_LIMIT = 5;
+/** Attempts a minute across all such devices of one address. */
+const SIGN_IN_DEVICES_CEILING = 10;
+
 export async function signInAction(input: SignInInput): Promise<ActionResult<{ next: string }>> {
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) {
@@ -122,16 +134,42 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
   const ip = clientIpFromHeaders(requestHeaders);
   // A refusal by either limiter is a security event; a limiter that could not
   // count (`failed`, closed mode) is not one.
-  const emailRl = await checkRateLimit(`signin:${emailKey}`, 5, 60_000, 'closed');
-  if (!emailRl.allowed) {
-    if (!emailRl.failed) recordSignInBlocked('sign_in_paused', emailKey, requestHeaders);
+  //
+  // A device that has signed in before (a cookie that checks out for this
+  // address, lib/auth/known-device.ts) has its own allowance, with a ceiling
+  // across all such devices of the address. Every other attempt is counted on
+  // the allowance shared by the address, as it always was.
+  const cookieStore = await cookies();
+  const knownDevice = readKnownDeviceValue(
+    cookieStore.get(KNOWN_DEVICE_COOKIE)?.value,
+    emailKey,
+  );
+  const refuse = (rl: { failed?: true }) => {
+    if (!rl.failed) recordSignInBlocked('sign_in_paused', emailKey, requestHeaders);
     return err('rate_limited', 'Too many sign-in attempts. Try again in a minute.');
+  };
+  if (knownDevice) {
+    const addressKey = addressDigest(emailKey);
+    const deviceRl = await checkRateLimit(
+      `signin-device:${addressKey}:${knownDevice.deviceId}`,
+      SIGN_IN_DEVICE_LIMIT,
+      60_000,
+      'closed',
+    );
+    if (!deviceRl.allowed) return refuse(deviceRl);
+    const devicesRl = await checkRateLimit(
+      `signin-devices:${addressKey}`,
+      SIGN_IN_DEVICES_CEILING,
+      60_000,
+      'closed',
+    );
+    if (!devicesRl.allowed) return refuse(devicesRl);
+  } else {
+    const emailRl = await checkRateLimit(`signin:${emailKey}`, 5, 60_000, 'closed');
+    if (!emailRl.allowed) return refuse(emailRl);
   }
   const ipRl = await checkRateLimit(`signin-ip:${ip}`, 30, 60_000, 'closed');
-  if (!ipRl.allowed) {
-    if (!ipRl.failed) recordSignInBlocked('sign_in_paused', emailKey, requestHeaders);
-    return err('rate_limited', 'Too many sign-in attempts. Try again in a minute.');
-  }
+  if (!ipRl.allowed) return refuse(ipRl);
 
   const supabase = await createClient({ rememberSession: parsed.data.rememberMe });
   const { data: signInData, error } = await supabase.auth.signInWithPassword({
@@ -216,12 +254,19 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
     return err('unauthenticated', 'Invalid email or password');
   }
 
-  const cookieStore = await cookies();
   cookieStore.set(
     REMEMBER_SESSION_COOKIE,
     parsed.data.rememberMe ? '1' : '0',
     rememberPreferenceOptions(parsed.data.rememberMe),
   );
+
+  // The password was right: this device is now one that has signed in before
+  // (also when a second step follows). The same device id is kept, with a new
+  // issue time, when the cookie that came checked out.
+  const knownDeviceValue = issueKnownDeviceValue(emailKey, { deviceId: knownDevice?.deviceId });
+  if (knownDeviceValue) {
+    cookieStore.set(KNOWN_DEVICE_COOKIE, knownDeviceValue, knownDeviceCookieOptions());
+  }
 
   // If the user has any verified MFA factors, the password sign-in only
   // brings them to AAL1. They must complete the TOTP challenge to reach
