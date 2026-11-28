@@ -232,6 +232,45 @@ describe('locations deep links', () => {
   });
 });
 
+// Policy sign-off (security tools part 8): the notices link
+// /dashboard/policies/<id>; the web's banner and the Security page link the
+// list. The native screens are the phone job's (app/policies/index.tsx and
+// app/policies/[id].tsx); until they ship, no OTA may carry these rows.
+describe('policy deep links', () => {
+  const ID = '77777777-7777-4777-8777-777777777777';
+
+  it('a policy: /dashboard/policies/<uuid> -> /policies/<uuid>', () => {
+    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
+  });
+
+  it('the ?version= query is dropped: the current text', () => {
+    expect(rewriteWebPath(`/dashboard/policies/${ID}?version=2`)).toBe(`/policies/${ID}`);
+  });
+
+  it('the list, with or without a query: -> /policies', () => {
+    expect(rewriteWebPath('/dashboard/policies')).toBe('/policies');
+    expect(rewriteWebPath('/dashboard/policies?from=banner')).toBe('/policies');
+  });
+
+  // Mutation caught: the rows below the catch-all (both open home), or the
+  // list row matching a policy first.
+  it('ORDERING: both rows sit above the catch-all, and a policy is never read as the list', () => {
+    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).not.toBe('/');
+    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).not.toBe('/policies');
+    expect(rewriteWebPath('/dashboard/policies')).not.toBe('/');
+  });
+
+  it('a malformed id and the admin pages are not a member policy: home', () => {
+    expect(rewriteWebPath('/dashboard/policies/not-an-id')).toBe('/');
+    expect(rewriteWebPath('/dashboard/settings/policies')).toBe('/');
+    expect(rewriteWebPath(`/dashboard/settings/policies/${ID}`)).toBe('/');
+  });
+
+  it('the stockpilot:// form of the link resolves the same way', () => {
+    expect(rewriteWebPath(`stockpilot:///dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
+  });
+});
+
 // Phone ordering PO-4: the web storefront's path (and the web's "Start an
 // order" links) open the native storefront, never home and never the order
 // screen with id "new" (audit D9). The cold-start shim is pinned beside it.

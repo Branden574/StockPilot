@@ -173,6 +173,16 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   // app/dashboard/reports/book-order-totals.tsx.
   { re: /\/dashboard\/reports\/book-order-totals(\?.*)?$/, to: (m) => bookReportNativePath(m[1]) },
   { re: /\/dashboard\/reports(\?.*)?$/, to: () => '/reports' },
+  // Policy sign-off (security tools part 8): the reminder, publish and
+  // correction notices link /dashboard/policies/<id>, and the web's banner the
+  // list. The native screens are app/policies/index.tsx and
+  // app/policies/[id].tsx (the phone job's; PHONE-BRIEF.md). UNTIL THEY SHIP,
+  // an OTA must not carry these two rows (expo-router answers an unknown
+  // route with "Unmatched Route"); an older phone opens home through the
+  // catch-all. Detail before the bare list so a policy id is never read as
+  // the list; the query (?version=) is dropped -> the current text.
+  { re: new RegExp(`/dashboard/policies/${UUID}`), to: (m) => `/policies/${m[1]}` },
+  { re: /\/dashboard\/policies(\?.*)?$/, to: () => '/policies' },
   { re: /^\/dashboard(\/.*)?$/, to: () => '/' },
 ];
 
