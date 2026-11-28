@@ -318,10 +318,13 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         {accessUnchecked && <AccessUncheckedBanner />}
         {moduleStateUnknown && <ModulesUnreadBanner />}
         {/* Policy sign-off (part 8): a quiet strip when a policy is owed. It reads
-            after the page draws; a member who must set up an authenticator first
-            is asked nothing else until then. */}
-        {!setUpOwed && !setUpPanel && !uncheckedPanel && (
-          <PolicyOwedBanner organizationId={ctx.organizationId} />
+            after the page draws (its answer kept a few minutes for this person
+            in this organization); a member who must set up an authenticator
+            first is asked nothing else until then. Never for a platform admin:
+            an act-as (support) session is only ever a platform admin's, and
+            the read must never run for one (review 8-web S3). */}
+        {!setUpOwed && !setUpPanel && !uncheckedPanel && !platformAdmin && (
+          <PolicyOwedBanner organizationId={ctx.organizationId} userId={ctx.userId} />
         )}
         {setUpPanel ? (
           <AuthenticatorSetUpPanel />
