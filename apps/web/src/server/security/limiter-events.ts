@@ -232,6 +232,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'order-transition:': SIGNED_IN,
   'orders:returns:': SIGNED_IN,
   'po-imports:write:': SIGNED_IN,
+  'policy-ack:': SIGNED_IN,
   'portal-return-read:user:': SIGNED_IN,
   'portal-return:user:': SIGNED_IN,
   'return-request-': SIGNED_IN,
