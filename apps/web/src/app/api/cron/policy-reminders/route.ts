@@ -214,5 +214,7 @@ export async function GET(req: Request) {
     }
   }
   const failed = reminders.stoppedBy === 'claim_failed' || corrections.stoppedBy === 'claim_failed';
-  return NextResponse.json({ ok: !failed, reminders, corrections }, { status: failed ? 500 : 200 });
+  // A run that ended before the database ran out of due rows is partial (as supplier-risk-reminders).
+  const partial = [reminders, corrections].some((c) => c.stoppedBy === 'deadline' || c.stoppedBy === 'claims');
+  return NextResponse.json({ ok: !failed, partial, reminders, corrections }, { status: failed ? 500 : 200 });
 }

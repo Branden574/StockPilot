@@ -146,7 +146,7 @@ export default async function PoliciesSettingsPage() {
             <TableBody>
               {list.value.map((row) => (
                 <TableRow key={row.policyId}>
-                  <TableCell>
+                  <TableCell className="max-w-[22rem] whitespace-normal [overflow-wrap:anywhere]">
                     <Link
                       href={policyAdminPath(row.policyId)}
                       prefetch={false}

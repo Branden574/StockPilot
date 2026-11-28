@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   POLICY_ADMIN_COPY,
+  POLICY_BODY_RAW_MAX,
   POLICY_CHANGE_LABELS,
   POLICY_KIND_LABELS,
   POLICY_PAGE_COPY,
@@ -12,6 +13,7 @@ import {
   policyLineCount,
   policyPublishOutcomeLine,
   policyPublishWho,
+  policyRawTooLongCounter,
   policyTextLength,
   policyTitleCounter,
 } from '@stockpilot/core';
@@ -162,8 +164,29 @@ describe('saving', () => {
     setup({ policyId: null, initial: { kind: 'data_handling', title: 'Data', body: 'Text.' }, saved: null, savedHash: null });
     expect(screen.queryByRole('button', { name: POLICY_ADMIN_COPY.publish })).toBeNull();
     fireEvent.click(saveBtn());
-    await waitFor(() => expect(h.push).toHaveBeenCalledWith(policyAdminPath(ID)));
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith(`${policyAdminPath(ID)}?saved=1`));
     expect(h.save).toHaveBeenCalledWith({ policyId: null, kind: 'data_handling', title: 'Data', body: 'Text.' });
+  });
+
+  it('the page a first save opens says "Draft saved."', () => {
+    setup({ justSaved: true });
+    expect(screen.getByRole('status')).toHaveTextContent(POLICY_PAGE_COPY.saved);
+  });
+
+  it('a body over the raw limit says which limit, not "of 30,000 characters"', () => {
+    setup();
+    typeBody('a'.repeat(100_001));
+    expect(screen.getByText(policyRawTooLongCounter(100_001, POLICY_BODY_RAW_MAX))).toBeInTheDocument();
+    expect(screen.queryByText(/of 30,000 characters/)).toBeNull();
+  });
+
+  it('Save draft is off while the text holds a forbidden character, with the same words as the server', () => {
+    setup();
+    typeBody('Keep it locked.\u202E');
+    expect(saveBtn()).toBeDisabled();
+    expect(screen.getByText(POLICY_TEXT_PROBLEM_COPY.forbidden_character)).toBeInTheDocument();
+    typeBody('Keep it locked.');
+    expect(saveBtn()).toBeEnabled();
   });
 
   it('an existing policy: saves, says so, refreshes, and Publish becomes possible for the new hash', async () => {

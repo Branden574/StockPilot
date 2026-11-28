@@ -211,6 +211,8 @@ export interface PolicyVersionView {
   acknowledgementRound: number;
   publishedAt: string | null;
   publishedByName: string | null;
+  /** The publisher's account was deleted (0482 empties published_by and keeps the name). */
+  publishedByDeleted: boolean;
 }
 
 export interface PolicyDraftView {
@@ -641,6 +643,7 @@ function versionOf(raw: unknown): PolicyVersionView | null {
     acknowledgementRound: intOf(r.acknowledgement_round) ?? versionNumber,
     publishedAt: text(r.published_at),
     publishedByName: text(r.published_by_name),
+    publishedByDeleted: text(r.published_at) !== null && text(r.published_by) === null,
   };
 }
 

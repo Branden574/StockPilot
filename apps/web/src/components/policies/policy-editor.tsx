@@ -10,11 +10,14 @@ import {
   POLICY_KINDS,
   POLICY_KIND_LABELS,
   POLICY_PAGE_COPY,
+  POLICY_BODY_RAW_MAX,
+  POLICY_TITLE_RAW_MAX,
   policyBodyCounter,
   policyBodyHasStarterNote,
   policyLineCount,
   policyPublishOutcomeLine,
   policyPublishWho,
+  policyRawTooLongCounter,
   policyTextLength,
   policyTextProblemWords,
   policyTitleCounter,
@@ -78,6 +81,7 @@ export function PolicyEditor({
   initial,
   saved,
   savedHash,
+  justSaved = false,
   published,
   currentTitle,
   currentKind,
@@ -88,6 +92,8 @@ export function PolicyEditor({
   /** What the saved draft holds (null: nothing saved yet). */
   saved: Fields | null;
   savedHash: string | null;
+  /** The page was opened by a first save: say so ("Draft saved."). */
+  justSaved?: boolean;
   /** The policy has a published version (corrections are possible). */
   published: boolean;
   currentTitle: string | null;
@@ -103,7 +109,7 @@ export function PolicyEditor({
   const [busy, setBusy] = React.useState<null | 'save' | 'publish' | 'discard'>(null);
   const [fieldError, setFieldError] = React.useState<{ field: 'title' | 'body'; words: string } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(justSaved ? POLICY_PAGE_COPY.saved : null);
   const [publishing, setPublishing] = React.useState<PolicyChange | null>(null);
   const [discarding, setDiscarding] = React.useState(false);
 
@@ -147,7 +153,7 @@ export function PolicyEditor({
         return;
       }
       if (!policyId) {
-        router.push(policyAdminPath(r.data.policyId));
+        router.push(`${policyAdminPath(r.data.policyId)}?saved=1`);
         return;
       }
       // What was saved is the normal form; the editor keeps showing what was typed,
@@ -246,7 +252,9 @@ export function PolicyEditor({
           />
           <p id="policy-title-count" className="text-muted-foreground text-[12px]">
             {/* What is saved (the normal form), unless the raw text is refused first (review 8-web S4). */}
-            {policyTitleCounter(policyTextLength(titleCheck.title))}
+            {fields.title.length > POLICY_TITLE_RAW_MAX
+              ? policyRawTooLongCounter(fields.title.length, POLICY_TITLE_RAW_MAX)
+              : policyTitleCounter(policyTextLength(titleCheck.title))}
           </p>
           <p id="policy-title-problem" className="text-destructive text-[12.5px]" role={fieldError?.field === 'title' ? 'alert' : undefined}>
             {fieldError?.field === 'title'
@@ -296,7 +304,9 @@ export function PolicyEditor({
             className="font-mono text-[13px]"
           />
           <p id="policy-body-count" className="text-muted-foreground text-[12px]">
-            {policyBodyCounter(policyTextLength(bodyCheck.body), policyLineCount(bodyCheck.body))}
+            {fields.body.length > POLICY_BODY_RAW_MAX
+              ? policyRawTooLongCounter(fields.body.length, POLICY_BODY_RAW_MAX)
+              : policyBodyCounter(policyTextLength(bodyCheck.body), policyLineCount(bodyCheck.body))}
           </p>
           <p id="policy-body-problem" className="text-destructive text-[12.5px]" role={fieldError?.field === 'body' ? 'alert' : undefined}>
             {fieldError?.field === 'body'
@@ -340,7 +350,12 @@ export function PolicyEditor({
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={() => void save()} disabled={busy !== null || !unsaved} aria-busy={busy === 'save' || undefined}>
+        <Button
+          type="button"
+          onClick={() => void save()}
+          disabled={busy !== null || !unsaved || titleProblem !== null || bodyProblem !== null}
+          aria-busy={busy === 'save' || undefined}
+        >
           {busy === 'save' && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden />}
           {POLICY_ADMIN_COPY.saveDraft}
         </Button>

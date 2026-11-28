@@ -206,6 +206,16 @@ describe('policy reminders cron: reminders', () => {
     expect(h.notify).not.toHaveBeenCalled();
   });
 
+  it('says partial: true when the run stopped early, partial: false when it finished', async () => {
+    queue(REM, answer([reminder(1)]));
+    const done = await (await GET(req())).json();
+    expect(done.partial).toBe(false);
+    for (let i = 0; i < 30; i++) queue(REM, answer([reminder(i + 1)], true));
+    const early = await (await GET(req())).json();
+    expect(early.reminders.stoppedBy).toBe('claims');
+    expect(early.partial).toBe(true);
+  });
+
   it('busy on reminders does not stop the correction notices', async () => {
     queue(REM, answer([], false, true));
     queue(COR, answer([correction(1)]));
