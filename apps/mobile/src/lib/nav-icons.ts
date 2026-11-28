@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Cog,
+  FileCheck,
   FileLock,
   Handshake,
   Home,
@@ -81,6 +82,9 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   Wrench,
   // Returns (RX-1): same icon name the web sidebar placement uses.
   Undo2,
+  // Policies (security tools part 8): the phone-only drawer row
+  // (drawer-nav.ts withPoliciesItem), not a registry placement.
+  FileCheck,
   // Zendesk uses a custom react-native-svg mark (not in lucide); cast to
   // LucideIcon since it accepts the same { size, color } prop shape the
   // drawer renders with.
