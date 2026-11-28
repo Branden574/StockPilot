@@ -99,6 +99,8 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   // Their call sites record the event themselves.
   'signin:': RECORDED_AT_CALL_SITE,
   'signin-ip:': RECORDED_AT_CALL_SITE,
+  'signin-device:': RECORDED_AT_CALL_SITE,
+  'signin-devices:': RECORDED_AT_CALL_SITE,
   'mfa-code:': RECORDED_AT_CALL_SITE,
   'mfa-code-account:': RECORDED_AT_CALL_SITE,
   'mfa-recovery:': RECOVERY_RECORDED_AT_CALL_SITE,
