@@ -65,7 +65,9 @@
  * So nothing here normalises a run of more than POLICY_MARK_RUN_MAX marks or
  * an oversized text:
  *   - the writers' side checks the raw text FIRST, without normalising it: more
- *     than POLICY_TITLE_RAW_MAX or POLICY_BODY_RAW_MAX code points is too_long,
+ *     than POLICY_TITLE_RAW_MAX or POLICY_BODY_RAW_MAX UTF-16 code units is
+ *     too_long (bounds on the work only; the real limits apply to the normal
+ *     form),
  *     a run of more than 30 marks is too_many_marks (preparePolicyTitle,
  *     preparePolicyBody; normalizePolicyTitle and normalizePolicyBody return
  *     such a text unchanged, and the Problem functions refuse it);
@@ -83,8 +85,13 @@
  * normaliser have (policy-text.marks.test.ts checks this engine, code point by
  * code point). The database counts its list only: a run of more than 30 code
  * points that only the engine counts (unassigned in Unicode 17.0) is refused
- * here and accepted there, so a stored text holds one only when it was written
- * around the website's check, and the reader shows it as one U+FFFD.
+ * here and accepted there, and the reader shows it as one U+FFFD. A stored text
+ * holds such a run when it was written around the website's check, and also
+ * (review round 3, S2) when it is honest and the reading engine knows an older
+ * Unicode than the server's: letters added later are unassigned (\p{Cn}) there
+ * and count as marks. So a screen calls findPolicyMarkRun on the stored title
+ * and body on the device that renders them, and offers no "I have read and
+ * agree" when it reports a run (the words would not be the words hashed).
  *
  * PURE: no I/O, no clock, no platform imports.
  */
@@ -118,13 +125,18 @@ export const POLICY_BODY_MAX_LINES = 600;
 /** The most combining marks in a row a title or a body may hold (the database's too_many_marks). */
 export const POLICY_MARK_RUN_MAX = 30;
 /**
- * The most code points a posted title or body may have BEFORE it is normalised:
- * the limit and a margin (a title's runs of spaces; a body's CR LF line ends,
- * spaces at line ends, decomposed accents). Longer is refused as too_long
- * without normalising it.
+ * The most UTF-16 code units a posted title or body may have BEFORE it is
+ * normalised. They only bound the work normalising does: a text pasted in
+ * decomposed form (NFD, three code points for a Korean syllable, up to three
+ * for a Vietnamese letter) or with CR LF line ends and spaces at line ends is
+ * longer before normalising than after, and the real limits (POLICY_TITLE_MAX,
+ * POLICY_BODY_MAX, POLICY_BODY_MAX_LINES) apply to the normal form (review
+ * 2026-11-27 round 3, S1: at 32,000 code points, honest Korean was refused
+ * from about 15,600 characters). Longer is refused as too_long without
+ * normalising it; the words for too_long cite the real limits.
  */
-export const POLICY_TITLE_RAW_MAX = 240;
-export const POLICY_BODY_RAW_MAX = 32000;
+export const POLICY_TITLE_RAW_MAX = 480;
+export const POLICY_BODY_RAW_MAX = 100000;
 
 export function isPolicyKind(value: unknown): value is PolicyKind {
   return typeof value === 'string' && (POLICY_KINDS as readonly string[]).includes(value);
@@ -341,6 +353,19 @@ export function findPolicyMarkRun(text: string): { index: number; length: number
   return run > POLICY_MARK_RUN_MAX ? { index: start, length: run } : null;
 }
 
+/**
+ * Whether THIS engine's reader would show part of the stored title or body as
+ * one U+FFFD (a run of more than POLICY_MARK_RUN_MAX code points it counts as
+ * marks). Review round 3, S2: an engine that knows an older Unicode than the
+ * server's counts letters added later as unassigned, so an honest text can
+ * hold such a run there. A screen calls this on the device that renders the
+ * words (the web: the server, where parsePolicyText makes the text nodes; the
+ * phone: the phone) and offers no "I have read and agree" when it is true.
+ */
+export function policyCannotShowEveryCharacter(title: string, body: string): boolean {
+  return findPolicyMarkRun(title) !== null || findPolicyMarkRun(body) !== null;
+}
+
 /** `text` with each run of more than POLICY_MARK_RUN_MAX marks shown as one U+FFFD (the reader's guard). One pass. */
 function showLongMarkRunsAsReplacement(text: string): string {
   const parts: string[] = [];
@@ -379,9 +404,9 @@ function longerThan(text: string, max: number): boolean {
   return policyTextLength(text) > max;
 }
 
-/** Why a raw text is refused before it may be normalised, or null. */
+/** Why a raw text is refused before it may be normalised, or null. The raw limit counts UTF-16 code units. */
 function rawProblem(raw: string, rawMax: number): 'too_long' | 'too_many_marks' | null {
-  if (longerThan(raw, rawMax)) return 'too_long';
+  if (raw.length > rawMax) return 'too_long';
   if (findPolicyMarkRun(raw)) return 'too_many_marks';
   return null;
 }
@@ -418,7 +443,7 @@ function titleSteps(s: string): string {
 
 /**
  * The normal form of a body (steps 1 to 7 in the header). A raw body over
- * POLICY_BODY_RAW_MAX code points, or with a run of more than
+ * POLICY_BODY_RAW_MAX code units, or with a run of more than
  * POLICY_MARK_RUN_MAX marks, is returned as it came, never normalised
  * (policyBodyProblem then refuses it).
  */
@@ -428,7 +453,7 @@ export function normalizePolicyBody(raw: string): string {
 
 /**
  * The normal form of a title: one line, single spaces, trimmed. A raw title
- * over POLICY_TITLE_RAW_MAX code points, or with a run of more than
+ * over POLICY_TITLE_RAW_MAX code units, or with a run of more than
  * POLICY_MARK_RUN_MAX marks, is returned as it came, never normalised.
  */
 export function normalizePolicyTitle(raw: string): string {

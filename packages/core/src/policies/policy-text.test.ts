@@ -18,6 +18,7 @@ import {
   normalizePolicyBody,
   normalizePolicyTitle,
   parsePolicyText,
+  policyCannotShowEveryCharacter,
   policyBlocksToText,
   policyBodyProblem,
   policyLineCount,
@@ -26,6 +27,8 @@ import {
   preparePolicyBody,
   preparePolicyTitle,
 } from './policy-text';
+import { policyTextProblemWords } from './policy-copy';
+import { policyTextHash } from './policy-hash';
 
 /** A small deterministic generator, so a failure is the same on every run. */
 function rng(seed: number) {
@@ -366,18 +369,166 @@ describe('runs of combining marks (review round 2, M2)', () => {
   });
 });
 
+/**
+ * Review round 3, S1: a text pasted in decomposed form (NFD: macOS file
+ * names, some keyboards and converters) was held to the raw limit before it
+ * was normalised, so honest Korean was refused from about 15,600 characters
+ * and Vietnamese from about 24,900, with words that cite 30,000. The real
+ * limits apply to the normal form.
+ */
+describe('a decomposed text is held to the real limits once normalised', () => {
+  /** Korean syllables (composed), each with a final consonant: three jamo once decomposed. */
+  function korean(chars: number): string {
+    const next = rng(82);
+    let out = '';
+    let line = 0;
+    while ([...out].length < chars) {
+      const left = chars - [...out].length;
+      if (line >= 70 && left >= 2) {
+        out += '\n';
+        line = 0;
+        continue;
+      }
+      if (line > 0 && line % 6 === 5 && left >= 2) {
+        out += ' ';
+      } else {
+        // initial 0..18, vowel 0..20, final 1..27 (never 0: always three jamo)
+        const l = Math.floor(next() * 19);
+        const v = Math.floor(next() * 21);
+        const t = 1 + Math.floor(next() * 27);
+        out += String.fromCodePoint(0xac00 + (l * 21 + v) * 28 + t);
+      }
+      line += 1;
+    }
+    return out;
+  }
+
+  const VIETNAMESE_WORDS = [
+    'người', 'dùng', 'phải', 'bảo', 'vệ', 'dữ', 'liệu', 'của', 'công', 'ty', 'không',
+    'được', 'chia', 'sẻ', 'mật', 'khẩu', 'với', 'bất', 'kỳ', 'ai', 'trong', 'tổ', 'chức',
+    'thông', 'tin', 'khách', 'hàng', 'luôn', 'giữ', 'bí', 'đọc', 'kỹ', 'chính', 'sách',
+    'này', 'và', 'đồng', 'ý', 'tuân', 'thủ', 'quy', 'định', 'thiết', 'bị', 'nhiệm', 'vụ',
+  ];
+
+  /** Vietnamese sentences (composed), a paragraph every few lines. */
+  function vietnamese(chars: number): string {
+    const next = rng(83);
+    const lines: string[] = [];
+    let total = 0;
+    let line = '';
+    for (;;) {
+      const word = VIETNAMESE_WORDS[Math.floor(next() * VIETNAMESE_WORDS.length)]!;
+      const add = line === '' ? word : ' ' + word;
+      if (total + [...line].length + [...add].length + 1 > chars) break;
+      if ([...line].length + [...add].length > 90) {
+        lines.push(line);
+        total += [...line].length + 1;
+        line = word;
+      } else {
+        line += add;
+      }
+    }
+    lines.push(line);
+    return lines.join('\n');
+  }
+
+  it('a 20,000-character Korean body pasted decomposed is accepted and hashes as its composed form', () => {
+    const composed = korean(20000);
+    expect(policyTextLength(composed)).toBe(20000);
+    expect(composed.normalize('NFC')).toBe(composed);
+    const decomposed = composed.normalize('NFD');
+    expect(decomposed.length).toBeGreaterThan(50000); // over the old raw limit (32,000)
+    expect(preparePolicyBody(composed)).toEqual({ body: composed, problem: null });
+    expect(preparePolicyBody(decomposed)).toEqual({ body: composed, problem: null });
+    expect(normalizePolicyBody(decomposed)).toBe(composed);
+    expect(policyTextHash('정책', preparePolicyBody(decomposed).body)).toBe(
+      policyTextHash('정책', composed),
+    );
+  });
+
+  it('a Vietnamese body of 29,000 characters pasted decomposed is accepted and hashes as its composed form', () => {
+    const composed = vietnamese(29000);
+    expect(policyTextLength(composed)).toBeGreaterThan(28900);
+    expect(policyTextLength(composed)).toBeLessThanOrEqual(29000);
+    expect(composed.normalize('NFC')).toBe(composed);
+    const decomposed = composed.normalize('NFD');
+    expect(decomposed.length).toBeGreaterThan(32000); // over the old raw limit
+    expect(preparePolicyBody(decomposed)).toEqual({ body: composed, problem: null });
+    expect(policyTextHash('Chính sách', preparePolicyBody(decomposed).body)).toBe(
+      policyTextHash('Chính sách', composed),
+    );
+  });
+
+  it('a 120-character Korean title pasted decomposed is accepted', () => {
+    const composed = korean(120).replace(/\n/g, ' ');
+    expect(policyTextLength(composed)).toBe(120);
+    const decomposed = composed.normalize('NFD');
+    expect(decomposed.length).toBeGreaterThan(240); // over the old raw limit
+    expect(preparePolicyTitle(decomposed)).toEqual({ title: composed, problem: null });
+    expect(normalizePolicyTitle(decomposed)).toBe(composed);
+  });
+
+  it('a decomposed text over the real limit once normalised is too long, in words that cite the real limits', () => {
+    const composed = korean(30001);
+    const { problem } = preparePolicyBody(composed.normalize('NFD'));
+    expect(problem).toBe('too_long');
+    const words = policyTextProblemWords(problem, 'body');
+    expect(words).toContain('30,000');
+    expect(words).not.toMatch(/32,000|100,000|480|240/);
+    expect(policyTextProblemWords('too_long', 'title')).toContain('120');
+  });
+});
+
+/**
+ * Review round 3, S2: an engine that knows an older Unicode than the server's
+ * counts letters added later as unassigned (\p{Cn}), so an honest run of 31 of
+ * them reads as one U+FFFD on that device while the hash covers the letters.
+ * A screen asks this on the device that renders, before offering the button.
+ */
+describe('policyCannotShowEveryCharacter', () => {
+  const UNASSIGNED = '\u0378'; // unassigned: what a letter added later is to an older engine
+
+  it('is true when the title or the body holds a run this reader shows as one U+FFFD', () => {
+    expect(policyCannotShowEveryCharacter('Title', 'x' + UNASSIGNED.repeat(31))).toBe(true);
+    expect(policyCannotShowEveryCharacter('T' + UNASSIGNED.repeat(31), 'Body')).toBe(true);
+    expect(parsePolicyText('x' + UNASSIGNED.repeat(31))).toEqual([
+      { kind: 'paragraph', lines: ['x\uFFFD'] },
+    ]);
+  });
+
+  it('is false for every text the reader shows in full', () => {
+    expect(policyCannotShowEveryCharacter('Title', 'x' + UNASSIGNED.repeat(30))).toBe(false);
+    expect(policyCannotShowEveryCharacter('정책', '# 제목\n\n- 항목\nNgười dùng phải bảo vệ dữ liệu.')).toBe(false);
+    expect(policyCannotShowEveryCharacter('', '')).toBe(false);
+  });
+});
+
 describe('the writers check the raw text before normalising it', () => {
   it('refuse a raw text over the raw limit as too long, and return it unnormalised', () => {
-    expect(POLICY_BODY_RAW_MAX).toBe(32000);
-    expect(POLICY_TITLE_RAW_MAX).toBe(240);
-    const big = 'e\u0301'.repeat(16001); // 32,002 code points, NFD
+    // Review round 3, S1: the raw limits only bound the work (100,000 and 480
+    // UTF-16 code units); the real limits apply to the normal form.
+    expect(POLICY_BODY_RAW_MAX).toBe(100000);
+    expect(POLICY_TITLE_RAW_MAX).toBe(480);
+    const big = 'e\u0301'.repeat(50001); // 100,002 code units, NFD
     expect(normalizePolicyBody(big)).toBe(big);
     expect(preparePolicyBody(big)).toEqual({ body: big, problem: 'too_long' });
-    expect(preparePolicyTitle('t'.repeat(241))).toEqual({
-      title: 't'.repeat(241),
+    expect(preparePolicyTitle('t'.repeat(481))).toEqual({
+      title: 't'.repeat(481),
       problem: 'too_long',
     });
-    expect(normalizePolicyTitle(' '.repeat(241))).toBe(' '.repeat(241));
+    expect(normalizePolicyTitle(' '.repeat(481))).toBe(' '.repeat(481));
+    // At the raw limit the text is normalised, then held to the real limit.
+    const atRaw = 'e\u0301'.repeat(50000); // 100,000 code units: 50,000 characters once composed
+    expect(normalizePolicyBody(atRaw)).toBe('\u00e9'.repeat(50000));
+    expect(preparePolicyBody(atRaw)).toEqual({ body: '\u00e9'.repeat(50000), problem: 'too_long' });
+    expect(preparePolicyTitle('e\u0301'.repeat(240))).toEqual({
+      title: '\u00e9'.repeat(240),
+      problem: 'too_long',
+    });
+    // Code units, not code points: 25,000 emoji are 50,000 units (25,000 code
+    // points), so this is 100,002 units (75,002 code points): refused unnormalised.
+    const astral = '\u{1F600}'.repeat(25000) + 'e\u0301'.repeat(25001);
+    expect(preparePolicyBody(astral)).toEqual({ body: astral, problem: 'too_long' });
     // Within the raw limit the text is normalised, then held to 30,000.
     expect(preparePolicyBody('b'.repeat(31000)).problem).toBe('too_long');
     const spaced = ('b'.repeat(45) + '    \r\n').repeat(590) + 'end';
