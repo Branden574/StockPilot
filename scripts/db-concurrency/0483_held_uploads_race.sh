@@ -22,6 +22,10 @@
 #      transaction that is always rolled back: it refuses while a file is held,
 #      and while an object is in the bucket with nothing held; with neither,
 #      it drops everything and the bucket row.
+#   7. A hold for an organization whose deletion is in progress waits for it
+#      BEFORE the cap lock: a hold for another organization meanwhile answers
+#      at once. When the deletion is undone the waiting hold is held; when it
+#      commits, the waiting hold is answered unknown_organization (no 23503).
 #
 # LOCAL stack only (docker container supabase_db_stockpilot by default;
 # CONTAINER=<name> for another local stack, the migration scratch stack is
@@ -56,9 +60,22 @@ wait_for() { # <application_name> <wait_event>
   done
   return 1
 }
+waits_on_lock() { # <application_name>: is that session waiting for a lock now?
+  [ "$(q "select count(*) from pg_stat_activity where application_name = '$1' and wait_event_type = 'Lock'")" = "1" ]
+}
+wait_lock() { # <application_name>
+  local _
+  for _ in $(seq 1 50); do
+    waits_on_lock "$1" && return 0
+    sleep 0.05
+  done
+  return 1
+}
 SVC="set local role service_role;"
 
 ORG=a0483900-0000-0000-0000-0000000000a1
+ORG2=a0483900-0000-0000-0000-0000000000a2
+ORG3=a0483900-0000-0000-0000-0000000000a3
 UP1=a0483900-0000-0000-0000-0000000000d1
 UP2=a0483900-0000-0000-0000-0000000000d2
 UP3=a0483900-0000-0000-0000-0000000000d3
@@ -82,7 +99,7 @@ cleanup() {
      alter table public.held_uploads enable trigger held_uploads_guard;
      alter table public.held_upload_events enable trigger held_upload_events_guard;
      commit;
-     delete from public.organizations where id = '$ORG';
+     delete from public.organizations where id::text like 'a0483900-%';
      delete from auth.users where id::text like 'a0483900-%';" >/dev/null
   rm -rf "$TMP"
 }
@@ -110,13 +127,20 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('$UP2', 'held-race-two@test.local', '{\"full_name\": \"Held Race Two\"}'::jsonb),
   ('$UP3', 'held-race-three@test.local', '{\"full_name\": \"Held Race Three\"}'::jsonb),
   ('$ADM', 'held-race-admin@test.local', '{\"full_name\": \"Held Race Admin\"}'::jsonb);
-insert into public.organizations (id, name, slug) values ('$ORG', 'Held Race Org', 'a0483900-race');" >/dev/null
+insert into public.organizations (id, name, slug) values
+  ('$ORG', 'Held Race Org', 'a0483900-race'),
+  ('$ORG2', 'Held Race Org Two', 'a0483900-race-two'),
+  ('$ORG3', 'Held Race Org Three', 'a0483900-race-three');" >/dev/null
 
 hold() { # <uploader> <object_ref> [key] -> the SQL of one hold as service_role
   local key="null"
   [ -n "${3:-}" ] && key="'$3'"
   printf "begin; %s select public.held_upload_record('%s', 'po_attachment', 'pdf', 1000, 'upload_wrong_type', '%s', '%s', %s); commit;" \
     "$SVC" "$ORG" "$1" "$2" "$key"
+}
+hold_in() { # <organization> <uploader> <object_ref> -> the same, in another organization, with no key
+  printf "begin; %s select public.held_upload_record('%s', 'po_attachment', 'pdf', 1000, 'upload_wrong_type', '%s', '%s', null); commit;" \
+    "$SVC" "$1" "$2" "$3"
 }
 
 # ── 1. Twenty holds of one object at once. ──
@@ -371,10 +395,73 @@ else
   fi
 fi
 
+# ── 7. A hold for an organization being deleted waits before the cap lock. ──
+# (The deletion holds its row 1.5 s, under the hold's own 2 s lock wait.)
+qa held_orgdel_a "begin; delete from public.organizations where id = '$ORG2'; select pg_sleep(1.5); rollback;" > "$TMP/orgdel.a" &
+A=$!
+if wait_for held_orgdel_a PgSleep; then
+  t0="$(now_ms)"
+  qa held_orgwait_b "$(hold_in "$ORG2" "$UP2" "$(ref 'race-object-org-two')")" > "$TMP/orgwait.b" &
+  B=$!
+  if wait_lock held_orgwait_b; then
+    t1="$(now_ms)"
+    qa held_free_c "$(hold "$UP3" "$(ref 'race-object-free')")" > "$TMP/free.c"
+    t2="$(now_ms)"
+    if waits_on_lock held_orgwait_b; then still=waiting; else still=done; fi
+    wait "$B"
+    t3="$(now_ms)"
+    wait "$A"
+    r="$(python3 - "$TMP" <<'PY'
+import json, sys
+d = sys.argv[1]
+b = json.loads(open(d + '/orgwait.b').read().strip())
+c = json.loads(open(d + '/free.c').read().strip())
+print(b.get('held'), b.get('refused'), c.get('held'), c.get('refused'))
+PY
+)"
+    if [ "$r" = "True None True None" ] && [ "$still" = "waiting" ] && [ $((t2 - t1)) -lt 1000 ] && [ $((t3 - t0)) -ge 900 ]; then
+      ok "7a. a hold for an organization being deleted waits ($((t3 - t0)) ms) before the cap lock; a hold elsewhere meanwhile answered in $((t2 - t1)) ms; the deletion undone, the waiting hold is held"
+    else
+      bad "7a. hold during an organization's deletion: '$r' (want 'True None True None'), other hold $((t2 - t1)) ms while the first was $still, the first took $((t3 - t0)) ms"
+    fi
+  else
+    bad "7a. the hold for the organization being deleted never waited for its row"
+    wait "$B"
+    wait "$A"
+  fi
+else
+  bad "7a. the organization's deletion never reached its sleep"
+  wait "$A"
+fi
+qa held_orgdel_d "begin; delete from public.organizations where id = '$ORG3'; select pg_sleep(1); commit;" > "$TMP/orgdel.d" &
+A=$!
+if wait_for held_orgdel_d PgSleep; then
+  qa held_orgwait_e "$(hold_in "$ORG3" "$UP2" "$(ref 'race-object-org-three')")" > "$TMP/orgwait.e"
+  wait "$A"
+  r="$(python3 - "$TMP" <<'PY'
+import json, sys
+try:
+    e = json.loads(open(sys.argv[1] + '/orgwait.e').read().strip())
+    print(e.get('held'), e.get('refused'))
+except Exception:
+    print('error:', open(sys.argv[1] + '/orgwait.e').read().strip().replace('\n', ' ')[:200])
+PY
+)"
+  if [ "$r" = "False unknown_organization" ]; then
+    ok "7b. a hold that waited for an organization's deletion that then committed is answered unknown_organization (no 23503)"
+  else
+    bad "7b. hold after a committed organization deletion: '$r' (want 'False unknown_organization')"
+  fi
+else
+  bad "7b. the organization's deletion never reached its sleep"
+  wait "$A"
+fi
+
 cleanup
 TMP="$(mktemp -d)"
-left="$(q "select (select count(*) from public.held_uploads where organization_id = '$ORG' or uploaded_by::text like 'a0483900-%')
-             + (select count(*) from public.held_upload_refusals where organization_id = '$ORG')
+left="$(q "select (select count(*) from public.held_uploads where organization_id::text like 'a0483900-%' or uploaded_by::text like 'a0483900-%')
+             + (select count(*) from public.held_upload_refusals where organization_id::text like 'a0483900-%')
+             + (select count(*) from public.organizations where id::text like 'a0483900-%')
              + (select count(*) from auth.users where id::text like 'a0483900-%')")"
 if [ "$left" = "0" ]; then ok "the made-up rows are gone"; else bad "$left made-up rows are left"; fi
 

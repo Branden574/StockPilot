@@ -1728,7 +1728,10 @@ migration; INV-16 fails if that is forgotten.
   outbound email), 12 with a size cap. Read scoping of `user-avatars` to the
   owning user's folder is proven end-to-end against `storage.objects` in
   `0322_quantity_guards_avatar_scope_override_clears.test.sql`, not merely as
-  policy text.
+  policy text. INV-42 (control INV-42b, from 0483) keeps every permissive
+  `storage.objects` policy limited to one named bucket, no policy naming
+  `held-uploads` and none on `storage.buckets`, so a private bucket with no
+  policy of its own stays out of reach of anon and authenticated.
 
 ---
 

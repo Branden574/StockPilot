@@ -15,7 +15,7 @@
 --
 -- WHAT IT ADDS (tier A: three new tables with their keys, checks and indexes,
 -- three trigger functions and their triggers on the new tables, seven private
--- helpers, ten functions for service_role and their grants, and ONE ROW in the
+-- helpers, eleven functions for service_role and their grants, and ONE ROW in the
 -- existing table storage.buckets: the private bucket 'held-uploads'. No
 -- existing table, column, function, policy, trigger or grant changes, and no
 -- existing row changes. Two existing tables gain the internal triggers of the
@@ -38,8 +38,9 @@
 --      object reference (object_ref: SHA-256 of "<bucket>/<key>", computed by
 --      the server: the same object is held once, and the reference cannot be
 --      read back as a name); the original bucket; the original key ONLY in a
---      strict form that cannot carry a name (SURFACES below), else none and
---      the file can only be removed; the state (held, released, removed,
+--      strict form that cannot carry a file name or typed text (SURFACES
+--      below), else none and the file can only be removed; the state (held,
+--      released, removed,
 --      expired); who closed it (released or removed) and when, and why it
 --      expired; and a claim (CLAIMS below). The held object's key in the
 --      bucket is the row's id as text: the server makes it, never the
@@ -47,17 +48,21 @@
 --   3. public.held_upload_events: the history, APPEND ONLY. One row for every
 --      hold, release, removal and expiry, and for every release or removal a
 --      person started and gave up (abandoned, with why): who (a person's id,
---      or none for the server's own steps), when, what. A trigger refuses
---      every change and delete but an account deletion's SET NULL of the
---      person, and TRUNCATE (the 0481 and 0482 form).
+--      or none for the server's own steps), when, what. A guard trigger
+--      refuses every change and delete but an account deletion's SET NULL of
+--      the person, and TRUNCATE (the 0481 and 0482 form), whoever writes while
+--      the guards are on. It is a guard, not a guarantee: the tables' owner
+--      (or a role that may ALTER them) can switch a trigger off.
 --   4. public.held_upload_refusals: how many holds were refused, by
 --      organization, day (UTC) and reason (uploader_cap, organization_cap,
---      global_cap, too_large). One row per organization, day and reason, so a
---      flood of refused uploads adds no rows. Kept 90 days.
+--      global_cap, too_large, held_other). One row per organization, day and
+--      reason, so a flood of refused uploads adds no rows. Kept 90 days.
 --   5. The functions, all SECURITY DEFINER, empty search_path, EXECUTE to
 --      service_role only (CONTRACT in the notes says who calls which):
---        held_upload_record          the finalize records a hold (idempotent
---                                    on the object), or is told why not;
+--        held_upload_record          the finalize records a hold (a retry of
+--                                    the same hold answers its row; another
+--                                    file at a held path is refused), or is
+--                                    told why not;
 --        held_upload_list            the console's list, newest first, a page
 --                                    at a time, with an exact cursor;
 --        held_upload_counts          the console's summary;
@@ -74,7 +79,10 @@
 --        held_upload_purge_claim     the retention job's first step: due
 --                                    rows, claimed, in bounded batches;
 --        held_upload_purge_confirm   its second step: the rows whose objects
---                                    the job saw gone become expired.
+--                                    the job saw gone become expired;
+--        held_upload_unheld          the job's sweep: which of the bucket's
+--                                    keys no held row leads to (orphans to
+--                                    delete).
 --
 -- SURFACES (6a's UploadSurface; only the twelve whose refused object is
 -- STORED can be held: a cover the server fetched, a PO scan, a cycle-count
@@ -88,9 +96,11 @@
 -- taken from the file's own name, and the phone uses a 12-character name of
 -- its own choosing, so a key outside the strict form can carry what an
 -- uploader typed or named: it is never stored, and the row can only be
--- removed. Three surfaces never keep a key: an avatar and a logo (the person
--- saves the picture again; nothing would name a put-back object, and both
--- buckets are public) and a support screenshot (the ticket was not sent).
+-- removed. (A client that means to can still choose the hex digits of the
+-- uuid-shaped segments, about 48 bytes of hex: never a file name or text.)
+-- Three surfaces never keep a key: an avatar and a logo (the person saves the
+-- picture again; nothing would name a put-back object, and both buckets are
+-- public) and a support screenshot (the ticket was not sent).
 --   item_photo          item-images          {org}/items/{uuid}/{uuid}.(png|jpg|jpeg|webp|avif|heic|heif)
 --   item_photo_thumb    item-images          {org}/items/{uuid}/{uuid}-thumb.(webp|jpg|png)
 --   maintenance_photo   maintenance-photos   {org}/{uuid}/{uuid}.(jpg|jpeg|png|webp)
@@ -115,12 +125,20 @@
 -- When a cap is reached the record answers held false with the cap's name
 -- (uploader_cap, organization_cap, global_cap, too_large), adds one to the
 -- day's refusal count, and writes nothing else: the caller deletes the object
--- as 6a does. A held file keeps its place until it is closed (30 days, or a
--- Release or Remove), so uploading bad files in a loop fills at most the
--- caller's 20 places, and then every further refusal is deleted as before.
+-- as 6a does. ONE HOLD PER PATH: object_ref names the path, not the bytes. A
+-- second call for a path already held answers that row (already_held) only
+-- when it is the same hold (size, kind, verdict, surface, organization and
+-- uploader all equal), which adds nothing; any other file there is refused
+-- (held_other, counted like a cap) and the caller deletes it as 6a does; the
+-- held copy is never overwritten (the web half writes it with upsert false).
+-- The too-large check comes before that answer and the caps after it, so no
+-- path to "already held" skips either, and the counted bytes stay exact. A
+-- held file keeps its place until it is closed (30 days, or a Release or
+-- Remove), so uploading bad files in a loop fills at most the caller's 20
+-- places, and then every further refusal is deleted as before.
 -- WORST CASE for an outsider with one member account: 20 held files and
 -- 100 MiB, kept at most 30 days; on a day when nobody closes any, 20 rows here,
--- 20 history rows, and at most four refusal rows for each organization the
+-- 20 history rows, and at most five refusal rows for each organization the
 -- account uploads in (one per reason and day). Organizations are made only by
 -- platform admins, so one account cannot multiply the organization cap. The
 -- whole platform holds at most 2,000 files and 5 GiB, whatever happens; past
@@ -128,15 +146,20 @@
 --
 -- CLAIMS. Every step that touches a held object first claims its row (a claim
 -- id, the action and when), and closes it only with that claim id after the
--- storage work: release (check again, put back, then delete the held copy),
--- remove (delete the held copy) and the retention job's purge (delete the
--- held copies). A claim lasts 15 minutes; a live claim answers busy to every
--- other claim, and one that has lasted longer can be taken over (the late
--- holder's close answers claim_lost). So a release and a removal never cross,
--- the purge never deletes a file being released, and a crash at any point
--- leaves the row held with its object still tracked: a held object has its
--- row from before it is written (the record comes first) until after it is
--- gone (the close comes last).
+-- storage work: release (check again, put back, close, then delete the held
+-- copy, so a release that lost its claim has deleted nothing it did not put
+-- back), remove (delete the held copy, then close) and the retention job's
+-- purge (delete the held copies, then close). A claim lasts 15 minutes; a
+-- live claim answers busy to every other claim, and one that has lasted
+-- longer can be taken over (the late holder's close answers claim_lost). So
+-- a release and a removal never cross, the purge never deletes a file being
+-- released, and a crash at any point leaves the row held with its object
+-- still tracked: a held object has its row from before it is written (the
+-- record comes first) until it is closed. An object left without a held row
+-- (a copy that landed after its row closed, or a released file's held copy
+-- whose delete failed) is an orphan: the retention job lists the bucket and
+-- deletes the keys held_upload_unheld names (the ROLLBACK's refusal relies on
+-- that sweep to empty the bucket).
 --
 -- DELETIONS.
 --   An organization deleted: organization_id is a key with ON DELETE SET NULL,
@@ -157,11 +180,11 @@
 --
 -- WHO CAN READ AND WRITE
 --   - RLS is on with NO policy on the three tables, and anon, authenticated and
---     service_role hold no privilege on any of them: the ten functions are the
+--     service_role hold no privilege on any of them: the eleven functions are the
 --     only way in (service_role bypasses row security, so the missing grant is
 --     what keeps it out). No policy is created anywhere, so this file takes
 --     none of the locks a CREATE POLICY takes (0418's note).
---   - service_role may EXECUTE the ten functions and nothing else. The grant
+--   - service_role may EXECUTE the eleven functions and nothing else. The grant
 --     is the gate (0477 to 0480): no body names auth.uid, has_org_role,
 --     has_permission or is_org_member, so if EXECUTE ever reached
 --     authenticated, security_invariants INV-25 would name the function. A
@@ -179,7 +202,10 @@
 -- ERRORS. Every function answers a fixed word (refused) for an argument or a
 -- state it will not take; none raises for one. Raised: 42501
 -- held_uploads_not_allowed (the second lock); 55P03 (a lock wait past the
--- function's own 2 s); 55000 held_upload_changed_wrongly, held_upload_kept,
+-- function's own 2 s; the hold waits so for the organization's and the
+-- account's rows, which it locks KEY SHARE before its cap lock, so neither
+-- can be deleted under it and no 23503 follows); 55000
+-- held_upload_changed_wrongly, held_upload_kept,
 -- held_upload_event_append_only, held_upload_truncate_refused (the triggers:
 -- only a direct write by the tables' owner reaches them); 23514 (a CHECK: the
 -- same). No function raises 40001 or 40P01 (PostgREST retries those forever;
@@ -205,9 +231,10 @@
 -- auth, storage and realtime tables; the function bodies are plpgsql or SQL
 -- that Postgres does not run when it creates them (the CHECK helpers read no
 -- table). The preflight reads the catalogs and storage.buckets (ACCESS SHARE).
--- lock_timeout 900ms bounds anything unforeseen; it is not reset at the end of
--- the file, so the push's own last write, made in the same transaction, has
--- the same limit.
+-- lock_timeout 900ms bounds anything unforeseen in this file. It is a session
+-- setting (the CLI batch is not a transaction block, so SET LOCAL would not
+-- hold), and the file's last statement resets it, so it does not carry into
+-- a later file of the same push.
 set lock_timeout = '900ms';
 
 -- ── Preflight ────────────────────────────────────────────────────────────────
@@ -378,7 +405,8 @@ $$;
 
 -- Is this the strict form of an original key of the surface (SURFACES in the
 -- header): lowercase uuids and fixed words, an extension from a fixed list,
--- nothing an uploader could have typed or named. False for anything else, and
+-- never a file name or text an uploader typed (a client can still choose the
+-- hex digits of its uuid-shaped segments). False for anything else, and
 -- always for avatar, org_logo and support_screenshot. The caller also holds
 -- the first folder to the row's organization. NEVER CHANGE IN PLACE once a row
 -- is stored: the CHECK runs again at every update.
@@ -468,7 +496,7 @@ comment on function public._held_upload_limits() is
 comment on function public._held_upload_bucket_of(text) is
   'Private (0483). The storage bucket of each of the twelve stored upload surfaces, or null. Used by the CHECK of held_uploads; never change it in place. No API role may execute it.';
 comment on function public._held_upload_key_ok(text, text) is
-  'Private (0483). True when the key is its surface''s strict form: lowercase uuids and fixed words, an extension from a fixed list (see the migration''s SURFACES), so it cannot carry anything an uploader typed or named. Always false for avatar, org_logo and support_screenshot. Used by the CHECK of held_uploads; never change it in place. No API role may execute it.';
+  'Private (0483). True when the key is its surface''s strict form: lowercase uuids and fixed words, an extension from a fixed list (see the migration''s SURFACES), so it cannot carry a file name or text an uploader typed (only hex digits a client chose in its uuid-shaped segments). Always false for avatar, org_logo and support_screenshot. Used by the CHECK of held_uploads; never change it in place. No API role may execute it.';
 comment on function public._held_upload_purge_why(timestamptz, uuid, uuid, text, timestamptz) is
   'Private (0483). Why the retention job takes a held file now: organization_deleted, account_deleted (an avatar or support screenshot whose uploader''s account was deleted), retention (held keep_days ago or more), or null. No API role may execute it.';
 comment on function public._held_upload_event_detail_ok(text, jsonb) is
@@ -570,9 +598,13 @@ create index held_uploads_uploaded_by_idx
 create index held_uploads_closed_by_idx
   on public.held_uploads (closed_by)
   where closed_by is not null;
+-- The summary's closes of the last 30 days (closed rows are kept).
+create index held_uploads_closed_at_idx
+  on public.held_uploads (closed_at)
+  where state <> 'held';
 
 comment on table public.held_uploads is
-  'Held files (0483, security tools part 6 stage 6b): one row per stored upload that the app''s own file checks refused and the server moved into the private bucket held-uploads, at the key id::text. The organization (empty only after its deletion), the surface (6a''s UploadSurface, stored surfaces only), the kind from the bytes, the size, the verdict (6a''s reason code), the uploader (empty only after the account''s deletion), when held, object_ref (SHA-256 of bucket/key, computed by the server: one held row per object), the original bucket, the original key only in its surface''s strict form (else null: remove only), the state (held, released, removed, expired), who closed it and when, why it expired, and a claim (id, action, time; 15 minutes) that every release, removal and purge takes first. Never a byte of the file, never a file name. RLS on, no policy, no privilege to any API role: the held_upload_* functions (service_role) are the only way in. Never deleted (trigger); TRUNCATE refused.';
+  'Held files (0483, security tools part 6 stage 6b): one row per stored upload that the app''s own file checks refused and the server moved into the private bucket held-uploads, at the key id::text. The organization (empty only after its deletion), the surface (6a''s UploadSurface, stored surfaces only), the kind from the bytes, the size, the verdict (6a''s reason code), the uploader (empty only after the account''s deletion), when held, object_ref (SHA-256 of bucket/key, computed by the server: one held row per object), the original bucket, the original key only in its surface''s strict form (else null: remove only), the state (held, released, removed, expired), who closed it and when, why it expired, and a claim (id, action, time; 15 minutes) that every release, removal and purge takes first. Never a byte of the file, never a file name. RLS on, no policy, no privilege to any API role: the held_upload_* functions (service_role) are the only way in. A guard trigger refuses a delete and TRUNCATE is refused, whoever writes while the guards are on (a guard, not a guarantee: the owner can switch a trigger off).';
 comment on column public.held_uploads.object_ref is
   'SHA-256 (64 lower-case hex digits) of the UTF-8 bytes of "<original bucket>/<original key>", computed by the server from the stored object''s bucket and key. Identifies the object (one held row per object) and cannot be read back as a name. Held to original_bucket and original_key when the key is kept.';
 comment on column public.held_uploads.original_key is
@@ -605,7 +637,7 @@ create index held_upload_events_actor_idx
   where actor_user_id is not null;
 
 comment on table public.held_upload_events is
-  'The history of the held files (0483), append only: held (the server), released, removed, abandoned (a release or removal a person started and gave up: {action, why}) and expired (the retention job: {why}). Who (actor_user_id: the platform admin who acted, emptied only by an account deletion; none for the server''s own steps), when, what. Written by the held_upload_* functions in the same transaction as the change. A trigger refuses every update but an account deletion''s SET NULL and every delete; TRUNCATE refused. RLS on, no policy, no privilege to any API role: read through held_upload_history.';
+  'The history of the held files (0483), append only: held (the server), released, removed, abandoned (a release or removal a person started and gave up: {action, why}) and expired (the retention job: {why}). Who (actor_user_id: the platform admin who acted, emptied only by an account deletion; none for the server''s own steps), when, what. Written by the held_upload_* functions in the same transaction as the change. A guard trigger refuses every update but an account deletion''s SET NULL and every delete, and TRUNCATE is refused, whoever writes while the guards are on (a guard, not a guarantee: the owner can switch a trigger off). RLS on, no policy, no privilege to any API role: read through held_upload_history.';
 
 -- ── 3. The refusal counts ────────────────────────────────────────────────────
 create table public.held_upload_refusals (
@@ -616,7 +648,7 @@ create table public.held_upload_refusals (
   last_refused_at  timestamptz not null,
   constraint held_upload_refusals_pkey primary key (organization_id, day, reason),
   constraint held_upload_refusals_reason
-    check (reason in ('uploader_cap', 'organization_cap', 'global_cap', 'too_large')),
+    check (reason in ('uploader_cap', 'organization_cap', 'global_cap', 'too_large', 'held_other')),
   constraint held_upload_refusals_refused
     check (refused >= 1)
 );
@@ -626,7 +658,7 @@ create index held_upload_refusals_day_idx
   on public.held_upload_refusals (day);
 
 comment on table public.held_upload_refusals is
-  'How many holds of refused files were refused (0483), one row per organization, UTC day and reason (uploader_cap, organization_cap, global_cap, too_large): the caller deleted those files as 6a does. A flood adds one to a count, never a row. Written by held_upload_record; kept 90 days (held_upload_purge_claim deletes older rows); goes with its organization. RLS on, no policy, no privilege to any API role.';
+  'How many holds of refused files were refused (0483), one row per organization, UTC day and reason (uploader_cap, organization_cap, global_cap, too_large, held_other: another file at a path already held): the caller deleted those files as 6a does. A flood adds one to a count, never a row. Written by held_upload_record; kept 90 days (held_upload_purge_claim deletes older rows); goes with its organization. RLS on, no policy, no privilege to any API role.';
 
 -- ── Row security and privileges ──────────────────────────────────────────────
 -- RLS on and no policy, and no table privilege for any API role. Supabase's
@@ -650,7 +682,7 @@ revoke all on table public.held_upload_refusals from public, anon, authenticated
 -- happen, whoever writes.
 
 -- A held file: recorded held, with its organization and uploader, unclaimed;
--- never deleted. An update may only: empty the organization after its
+-- a delete is refused. An update may only: empty the organization after its
 -- deletion (and then the original key too: the put-back place went with it);
 -- empty the uploader or the closer after the account's deletion; take, take
 -- over or drop a claim of a held file; close a held file (released or removed
@@ -713,7 +745,7 @@ $$;
 
 -- A history row: inserted with a person exactly for a release, a removal or
 -- a step given up; never changed but for an account deletion's SET NULL of
--- that person; never deleted.
+-- that person; a delete is refused.
 create function public._held_upload_events_guard()
 returns trigger
 language plpgsql
@@ -772,9 +804,9 @@ create trigger held_upload_events_no_truncate
   for each statement execute function public._held_upload_refuse_truncate();
 
 comment on function public._held_uploads_guard() is
-  'held_uploads_guard (0483): a held file is inserted held, with its organization and uploader, unclaimed; never deleted (55000 held_upload_kept). An update may only empty the organization after its deletion (emptying original_key with it), empty uploaded_by or closed_by after the account''s deletion, take, take over or drop a claim of a held file, or close a held file once (released or removed with a person, expired without one, the claim dropped); anything else raises 55000 held_upload_changed_wrongly. No API role may execute it.';
+  'held_uploads_guard (0483): a held file is inserted held, with its organization and uploader, unclaimed; a delete is refused (55000 held_upload_kept). An update may only empty the organization after its deletion (emptying original_key with it), empty uploaded_by or closed_by after the account''s deletion, take, take over or drop a claim of a held file, or close a held file once (released or removed with a person, expired without one, the claim dropped); anything else raises 55000 held_upload_changed_wrongly. No API role may execute it.';
 comment on function public._held_upload_events_guard() is
-  'held_upload_events_guard (0483): a history row names a person exactly for released, removed and abandoned; it is never changed except that an account deletion empties actor_user_id, and never deleted (55000 held_upload_event_append_only). No API role may execute it.';
+  'held_upload_events_guard (0483): a history row names a person exactly for released, removed and abandoned; any change but an account deletion emptying actor_user_id, and any delete, is refused (55000 held_upload_event_append_only). No API role may execute it.';
 comment on function public._held_upload_refuse_truncate() is
   'Refuses TRUNCATE of held_uploads and held_upload_events (0483): 55000 held_upload_truncate_refused. No API role may execute it.';
 
@@ -822,12 +854,23 @@ comment on function public._held_upload_view(public.held_uploads, timestamptz) i
 
 -- ── 4. The hold (the finalize, service_role) ─────────────────────────────────
 -- Called by the server when a STORED upload is refused with a verdict (one of
--- 6a's four reason codes), BEFORE it moves the object: on held true it writes
--- the object to held-uploads at held_key (declared application/octet-stream)
--- and then deletes the original; on held false it deletes the original as 6a
--- does. The same object (object_ref) already held answers that row
--- (already_held true), so a retried or doubled finalize holds it once. The
--- caps are counted under the advisory lock 4830001, so they are exact.
+-- 6a's four reason codes), BEFORE it moves the object: on held true it
+-- deletes the original and writes the bytes to held-uploads at held_key
+-- (declared application/octet-stream, never overwriting: upsert false); on
+-- held false, or any error raised, it deletes the original as 6a does.
+-- The order of the checks is the point:
+--   1. the arguments (a fixed word each; nothing written);
+--   2. the organization's and the account's rows, locked KEY SHARE: neither
+--      can be deleted under this hold, so the insert below never waits for
+--      one and never fails 23503, and a deletion in progress makes this hold
+--      wait here (2 s at most), before the cap lock, not while holding it, so
+--      one slow hold cannot stall every other;
+--   3. too large (counted), before any other answer;
+--   4. under the advisory lock 4830001 (one hold at a time, so all that
+--      follows is exact): a path already held is answered by its row only for
+--      the same hold (size, kind, verdict, surface, organization and uploader
+--      all equal: a retried or doubled finalize, which adds nothing); any
+--      other file there is refused held_other (counted); then the caps.
 create function public.held_upload_record(
   p_organization_id uuid,
   p_surface         text,
@@ -903,36 +946,42 @@ begin
       return v_answer || pg_catalog.jsonb_build_object('refused', 'not_an_object_ref');
     end if;
   end if;
-  if not exists (select 1 from public.organizations o where o.id = p_organization_id) then
+  -- 2. The organization and the account, locked before the cap lock.
+  perform 1 from public.organizations o where o.id = p_organization_id for key share;
+  if not found then
     return v_answer || pg_catalog.jsonb_build_object('refused', 'unknown_organization');
   end if;
-  if not exists (select 1 from public.user_profiles up where up.id = p_uploaded_by) then
+  perform 1 from public.user_profiles up where up.id = p_uploaded_by for key share;
+  if not found then
     return v_answer || pg_catalog.jsonb_build_object('refused', 'unknown_uploader');
   end if;
 
-  -- Already held: the same object is answered by its row.
-  select h.* into v_row from public.held_uploads h where h.object_ref = p_object_ref and h.state = 'held';
-  if found then
-    return pg_catalog.jsonb_build_object(
-      'held', true, 'already_held', true, 'refused', null, 'id', v_row.id, 'held_bucket', 'held-uploads',
-      'held_key', v_row.id::text, 'original_bucket', v_row.original_bucket,
-      'releasable', v_row.original_key is not null and v_row.organization_id is not null, 'held_at', v_row.held_at);
-  end if;
-
+  -- 3. Too large, before any other answer.
   if p_size_bytes > (v_limits ->> 'max_object_bytes')::bigint then
     v_refused := 'too_large';
   else
-    -- The caps, exact: one record at a time.
+    -- 4. One record at a time from here: what follows is exact.
     perform pg_catalog.pg_advisory_xact_lock(4830001);
 
+    -- One hold per path: the same hold again is answered by its row (it adds
+    -- nothing); another file at a held path is refused, and its copy is
+    -- never written over the held one.
     select h.* into v_row from public.held_uploads h where h.object_ref = p_object_ref and h.state = 'held';
     if found then
-      return pg_catalog.jsonb_build_object(
-        'held', true, 'already_held', true, 'refused', null, 'id', v_row.id, 'held_bucket', 'held-uploads',
-        'held_key', v_row.id::text, 'original_bucket', v_row.original_bucket,
-        'releasable', v_row.original_key is not null and v_row.organization_id is not null, 'held_at', v_row.held_at);
+      if v_row.size_bytes = p_size_bytes and v_row.kind = p_kind and v_row.reason = p_reason
+         and v_row.surface = p_surface
+         and v_row.organization_id is not distinct from p_organization_id
+         and v_row.uploaded_by is not distinct from p_uploaded_by then
+        return pg_catalog.jsonb_build_object(
+          'held', true, 'already_held', true, 'refused', null, 'id', v_row.id, 'held_bucket', 'held-uploads',
+          'held_key', v_row.id::text, 'original_bucket', v_row.original_bucket,
+          'releasable', v_row.original_key is not null and v_row.organization_id is not null, 'held_at', v_row.held_at);
+      end if;
+      v_refused := 'held_other';
     end if;
+  end if;
 
+  if v_refused is null then
     select pg_catalog.count(*) filter (where h.uploaded_by = p_uploaded_by),
            coalesce(pg_catalog.sum(h.size_bytes) filter (where h.uploaded_by = p_uploaded_by), 0),
            pg_catalog.count(*) filter (where h.organization_id = p_organization_id),
@@ -984,7 +1033,7 @@ revoke all on function public.held_upload_record(uuid, text, text, bigint, text,
 grant execute on function public.held_upload_record(uuid, text, text, bigint, text, uuid, text, text) to service_role;
 
 comment on function public.held_upload_record(uuid, text, text, bigint, text, uuid, text, text) is
-  'For an upload finalize (0483): records that a refused STORED object is held, before the server moves it. Arguments: the organization, the surface (one of the twelve stored surfaces), the kind from the bytes (png, jpeg, webp, avif, heic, pdf, mp4, quicktime, webm, docx, xlsx, text, unknown), the size in bytes, the verdict (upload_wrong_type, upload_active_content, upload_hidden_file, upload_could_not_check), the uploader, object_ref (SHA-256 hex of "<bucket>/<key>") and the original key only when it is its surface''s strict form. Answers {held, already_held, refused, id, held_bucket, held_key, original_bucket, releasable, held_at}: held true with held_key (write the object there, declared application/octet-stream, then delete the original); already_held true for an object already held (its row); held false with refused: no_organization, not_a_surface, not_a_kind, not_a_reason, not_a_size, not_an_object_ref, no_uploader, not_a_key, unknown_organization, unknown_uploader (nothing written), or too_large (over 25 MiB), uploader_cap (20 files or 100 MiB of one account), organization_cap (100 files or 500 MiB), global_cap (2,000 files or 5 GiB): counted in held_upload_refusals; delete the object as before. The caps are counted under advisory lock 4830001 (a wait of 2 s ends with 55P03). service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'For an upload finalize (0483): records that a refused STORED object is held, before the server moves it. Arguments: the organization, the surface (one of the twelve stored surfaces), the kind from the bytes (png, jpeg, webp, avif, heic, pdf, mp4, quicktime, webm, docx, xlsx, text, unknown), the size in bytes, the verdict (upload_wrong_type, upload_active_content, upload_hidden_file, upload_could_not_check), the uploader, object_ref (SHA-256 hex of "<bucket>/<key>") and the original key only when it is its surface''s strict form. Answers {held, already_held, refused, id, held_bucket, held_key, original_bucket, releasable, held_at}: held true with held_key (delete the original, then write the bytes there, declared application/octet-stream, never overwriting: upsert false); already_held true only for the same hold again (same path, size, kind, verdict, surface, organization and uploader: a retry; it adds nothing, and an existing copy means done); held false with refused: no_organization, not_a_surface, not_a_kind, not_a_reason, not_a_size, not_an_object_ref, no_uploader, not_a_key, unknown_organization, unknown_uploader (nothing written), or too_large (over 25 MiB, checked before any other answer), held_other (another file at a path already held), uploader_cap (20 files or 100 MiB of one account), organization_cap (100 files or 500 MiB), global_cap (2,000 files or 5 GiB): counted in held_upload_refusals; delete the object as before. Any error raised means not held too: delete as before. The organization''s and the account''s rows are locked KEY SHARE first (a wait of 2 s ends with 55P03), then the same-path rule and the caps are decided under advisory lock 4830001. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- ── 5. The console's reads (service_role) ────────────────────────────────────
 -- The list: newest first (held_at, then id), a page of p_limit (default 50, 1
@@ -1001,7 +1050,6 @@ language plpgsql
 stable
 security definer
 set search_path = ''
-set statement_timeout = '5s'
 set timezone = 'UTC'
 as $$
 declare
@@ -1082,7 +1130,6 @@ language plpgsql
 stable
 security definer
 set search_path = ''
-set statement_timeout = '5s'
 set timezone = 'UTC'
 as $$
 declare
@@ -1136,13 +1183,15 @@ begin
                                'uploader_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'uploader_cap'), 0),
                                'organization_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'organization_cap'), 0),
                                'global_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'global_cap'), 0),
-                               'too_large', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'too_large'), 0))
+                               'too_large', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'too_large'), 0),
+                               'held_other', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'held_other'), 0))
                         from public.held_upload_refusals f where f.day = v_today),
     'refused_last_7_days', (select pg_catalog.jsonb_build_object(
                                      'uploader_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'uploader_cap'), 0),
                                      'organization_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'organization_cap'), 0),
                                      'global_cap', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'global_cap'), 0),
-                                     'too_large', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'too_large'), 0))
+                                     'too_large', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'too_large'), 0),
+                                     'held_other', coalesce(pg_catalog.sum(f.refused) filter (where f.reason = 'held_other'), 0))
                               from public.held_upload_refusals f where f.day > v_today - 7),
     'limits', v_limits,
     'at_limit', pg_catalog.jsonb_build_object(
@@ -1167,7 +1216,7 @@ revoke all on function public.held_upload_counts() from public, anon, authentica
 grant execute on function public.held_upload_counts() to service_role;
 
 comment on function public.held_upload_counts() is
-  'For the platform console''s summary of held files (0483). Answers {generated_at, held {rows, bytes, oldest_held_at, organizations, releasable, purge_due, busy, expiring_within_7_days, by_surface, by_reason}, closed_last_30_days {released, removed, expired}, refused_today and refused_last_7_days {uploader_cap, organization_cap, global_cap, too_large} (UTC days), limits (_held_upload_limits()), at_limit {global (boolean), organizations, uploaders (how many are at their limit)}}. Read-only. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'For the platform console''s summary of held files (0483). Answers {generated_at, held {rows, bytes, oldest_held_at, organizations, releasable, purge_due, busy, expiring_within_7_days, by_surface, by_reason}, closed_last_30_days {released, removed, expired}, refused_today and refused_last_7_days {uploader_cap, organization_cap, global_cap, too_large, held_other} (UTC days), limits (_held_upload_limits()), at_limit {global (boolean), organizations, uploaders (how many are at their limit)}}. Read-only. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- One held file's history, newest first (at most 200 rows).
 create function public.held_upload_history(p_id uuid)
@@ -1176,7 +1225,6 @@ language plpgsql
 stable
 security definer
 set search_path = ''
-set statement_timeout = '5s'
 as $$
 declare
   c_most constant integer := 200;
@@ -1291,9 +1339,10 @@ comment on function public.held_upload_claim(uuid, text, uuid) is
   'For the platform console (0483): starts a release (p_action release) or a removal (remove) of a held file for the acting platform admin, by claiming its row for 15 minutes. Answers {claimed, refused, id, action, claim_id, claim_expires_at, state, busy_action, held_bucket, held_key, original_bucket and original_key (a release only), surface, kind, size_bytes, organization_id}; refused no_actor, not_an_action, unknown_actor (no live account), not_found, not_held (state given), busy (a live claim: busy_action, claim_expires_at), not_releasable (no kept key, or the organization was deleted). A claim older than 15 minutes is taken over. Close it with held_upload_mark_released, held_upload_mark_removed or held_upload_abandon and the claim_id. A lock wait ends after 2 s (55P03). service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- Closes a held file with its claim: released (after the object is back at
--- its original key and the held copy is deleted) or removed (after the held
--- copy is deleted). One body for both, private; the two names below are what
--- the console calls.
+-- its original key; the held copy is deleted after this answers, and one
+-- whose delete fails is the sweep's) or removed (after the held copy is
+-- deleted). One body for both, private; the two names below are what the
+-- console calls.
 create function public._held_upload_close(p_id uuid, p_claim_id uuid, p_actor_user_id uuid, p_action text)
 returns jsonb
 language plpgsql
@@ -1373,7 +1422,7 @@ revoke all on function public.held_upload_mark_released(uuid, uuid, uuid) from p
 grant execute on function public.held_upload_mark_released(uuid, uuid, uuid) to service_role;
 
 comment on function public.held_upload_mark_released(uuid, uuid, uuid) is
-  'For the platform console (0483): a release is done (the object is back at its original key and the held copy deleted): the held file becomes released, closed_by the acting admin, with a history row. Needs the release claim''s id. Answers {closed, refused, id, state, closed_at}; refused no_actor, unknown_actor, not_found, not_held (the state given: released means an earlier call did it), claim_lost (no claim, or another took it over), wrong_claim (a removal or purge claim), not_releasable (the organization was deleted since the claim: take back what was put back). A lock wait ends after 2 s (55P03). service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'For the platform console (0483): a release is done (the object is back at its original key; delete the held copy once this answers closed, and the retention job''s sweep takes a copy whose delete failed): the held file becomes released, closed_by the acting admin, with a history row. Needs the release claim''s id. Answers {closed, refused, id, state, closed_at}; refused no_actor, unknown_actor, not_found, not_held (the state given: released means an earlier call did it), claim_lost (no claim, or another took it over), wrong_claim (a removal or purge claim), not_releasable (the organization was deleted since the claim). On claim_lost or not_releasable take back what this release put back and keep the held copy. A lock wait ends after 2 s (55P03). service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 create function public.held_upload_mark_removed(p_id uuid, p_claim_id uuid, p_actor_user_id uuid)
 returns jsonb
@@ -1471,12 +1520,15 @@ comment on function public.held_upload_abandon(uuid, uuid, uuid, text) is
 -- support screenshot), oldest first, at most p_limit (1 to 500, default 100),
 -- not claimed by anyone in the last 15 minutes, each claimed for the purge
 -- with ONE claim id for the batch; rows another session holds locked are
--- skipped. Under the try-only advisory lock 4830002: a second run at the same
--- time is answered busy and claims nothing. It also deletes refusal counts
--- older than 90 days. Then the job deletes each held copy and confirms the
--- ones storage says are gone (held_upload_purge_confirm); a row never
--- confirmed stays held, and its claim lapses after 15 minutes, so the next run
--- takes it again.
+-- skipped. The try-only advisory lock 4830002 answers busy to a claim made
+-- while another claim's transaction is still open (milliseconds); two runs
+-- that overlap for longer are kept apart by the claims themselves, since each
+-- skips the rows another has claimed. more is true when the batch was full
+-- (there may be more to claim now), false when it was not. It also deletes
+-- refusal counts older than 90 days. Then the job deletes each held copy and
+-- confirms the ones storage says are gone (held_upload_purge_confirm); a row
+-- never confirmed stays held, and its claim lapses after 15 minutes, so the
+-- next run takes it again.
 create function public.held_upload_purge_claim(p_limit integer default 100)
 returns jsonb
 language plpgsql
@@ -1493,7 +1545,6 @@ declare
   v_limit    integer := least(greatest(coalesce(p_limit, 100), 1), 500);
   v_claim    uuid := pg_catalog.gen_random_uuid();
   v_claimed  jsonb;
-  v_due      bigint;
   v_counts   integer;
 begin
   -- The grant is the gate: service_role only (the second lock, as above).
@@ -1508,12 +1559,6 @@ begin
   delete from public.held_upload_refusals f
    where f.day < (v_now at time zone 'UTC')::date - (v_limits ->> 'refusal_days')::integer;
   get diagnostics v_counts = row_count;
-
-  select pg_catalog.count(*) into v_due
-    from public.held_uploads h
-   where h.state = 'held'
-     and (h.claim_id is null or h.claimed_at <= v_now - v_lease)
-     and public._held_upload_purge_why(h.held_at, h.organization_id, h.uploaded_by, h.surface, v_now) is not null;
 
   with picked as (
     select h.id, h.held_at,
@@ -1543,7 +1588,7 @@ begin
     'busy', false,
     'claim_id', case when pg_catalog.jsonb_array_length(v_claimed) > 0 then v_claim end,
     'claimed', v_claimed,
-    'more', v_due > pg_catalog.jsonb_array_length(v_claimed),
+    'more', pg_catalog.jsonb_array_length(v_claimed) = v_limit,
     'claimed_at', v_now,
     'refusal_rows_deleted', v_counts);
 end;
@@ -1553,7 +1598,7 @@ revoke all on function public.held_upload_purge_claim(integer) from public, anon
 grant execute on function public.held_upload_purge_claim(integer) to service_role;
 
 comment on function public.held_upload_purge_claim(integer) is
-  'For the retention job (0483), step one of two: claims the held files due (held 30 days ago or more; at once after the organization''s deletion, or after the account''s deletion for an avatar or a support screenshot), oldest first, at most p_limit (1 to 500, default 100), skipping a live claim of anyone else (15 minutes) and rows locked by another session, with one claim id for the batch; deletes refusal counts older than 90 days. Answers {busy, claim_id (null when nothing was claimed), claimed [{id, held_key, why}], more, claimed_at, refusal_rows_deleted}; busy true (nothing claimed) when another run holds the try-only advisory lock 4830002. Then delete each held copy from held-uploads and confirm with held_upload_purge_confirm(claim_id, the ids storage says are gone); an unconfirmed row stays held and is claimed again after 15 minutes. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'For the retention job (0483), step one of two: claims the held files due (held 30 days ago or more; at once after the organization''s deletion, or after the account''s deletion for an avatar or a support screenshot), oldest first, at most p_limit (1 to 500, default 100), skipping a live claim of anyone else (15 minutes) and rows locked by another session, with one claim id for the batch; deletes refusal counts older than 90 days. Answers {busy, claim_id (null when nothing was claimed), claimed [{id, held_key, why}], more (the batch was full: call again), claimed_at, refusal_rows_deleted}; busy true (nothing claimed) when another claim''s transaction holds the try-only advisory lock 4830002 (two overlapping runs are otherwise kept apart by the claims). Then delete each held copy from held-uploads and confirm with held_upload_purge_confirm(claim_id, the ids storage says are gone); an unconfirmed row stays held and is claimed again after 15 minutes. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- Step two: the rows of this batch whose objects the job saw gone become
 -- expired (with why), each with a history row. Ids not in the batch, or
@@ -1617,6 +1662,60 @@ grant execute on function public.held_upload_purge_confirm(uuid, uuid[]) to serv
 comment on function public.held_upload_purge_confirm(uuid, uuid[]) is
   'For the retention job (0483), step two of two: the held files of the purge claim p_claim_id among p_ids (at most 500 distinct ids) whose held copies storage confirmed gone become expired (expired_why: retention, organization_deleted or account_deleted), each with a history row. An id not in the batch, closed, or whose claim was taken over is left as it is. Never confirm an id whose delete failed or did not answer. Answers {expired, refused (null, no_claim, too_many_ids), not_expired}. A lock wait ends after 2 s (55P03). service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
+-- The sweep: of the keys the job found in the bucket (at most 1000, one
+-- storage list page), the ones no held row leads to. A held object's key is
+-- its row's id, and the row is recorded before the object is written, so
+-- every object that should stay has a held row; a key with none is an
+-- orphan: a copy that landed after its row closed (a removal, or a purge
+-- after an organization's or an account's deletion, between the record and
+-- the write), a released file's held copy (a release closes its row, then
+-- deletes the copy, and that delete can fail), or anything a bug wrote. The
+-- job deletes those. No age guard is needed: a key names a row id, and a
+-- closed row never becomes held again. A key that is not a lower-case uuid
+-- is never a held row's key. Reads only; nothing is written. The ROLLBACK's
+-- refusal (objects in the bucket) relies on this sweep to empty the bucket.
+create function public.held_upload_unheld(p_keys text[])
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  c_most constant integer := 1000;
+  v_asked integer;
+  v_unheld jsonb;
+begin
+  -- The grant is the gate: service_role only (the second lock, as above).
+  if coalesce(pg_catalog.current_setting('role', true), 'none') in ('authenticated', 'anon') then
+    raise exception 'held_uploads_not_allowed' using errcode = '42501', hint = 'held_uploads_not_allowed';
+  end if;
+
+  if coalesce(pg_catalog.cardinality(p_keys), 0) > c_most then
+    return pg_catalog.jsonb_build_object('refused', 'too_many_keys', 'checked', 0,
+                                         'unheld', pg_catalog.jsonb_build_array());
+  end if;
+  select pg_catalog.count(*)::integer,
+         coalesce(pg_catalog.jsonb_agg(k.key order by k.key collate "C")
+                    filter (where not exists (
+                      select 1 from public.held_uploads h
+                       where h.state = 'held'
+                         and h.id = case when k.key ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                         then k.key::uuid end)),
+                  pg_catalog.jsonb_build_array())
+    into v_asked, v_unheld
+    from (select distinct x as key from pg_catalog.unnest(p_keys) x where x is not null) k;
+
+  return pg_catalog.jsonb_build_object('refused', null, 'checked', v_asked, 'unheld', v_unheld);
+end;
+$$;
+
+revoke all on function public.held_upload_unheld(text[]) from public, anon, authenticated, service_role;
+grant execute on function public.held_upload_unheld(text[]) to service_role;
+
+comment on function public.held_upload_unheld(text[]) is
+  'For the retention job''s sweep (0483): of p_keys (object keys found in the bucket held-uploads, at most 1000), the ones no row in state held leads to: orphans to delete (a copy that landed after its row closed, a held copy whose delete failed after a release, anything a bug wrote). A key that is not a lower-case uuid is never a held row''s key. Answers {refused (null, too_many_keys), checked (distinct keys), unheld [keys]}. Reads only. The ROLLBACK''s refusal relies on this sweep to empty the bucket. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+
 -- ── 8. The bucket (one row in storage.buckets) ───────────────────────────────
 -- Private, 25 MiB per object, declared type application/octet-stream only. No
 -- storage policy is created: anon and authenticated reach none of its objects
@@ -1626,13 +1725,18 @@ comment on function public.held_upload_purge_confirm(uuid, uuid[]) is
 insert into storage.buckets (id, name, public, allowed_mime_types, file_size_limit)
 values ('held-uploads', 'held-uploads', false, array['application/octet-stream'], 26214400);
 
+-- The session's lock_timeout back to the default, so it does not carry into a
+-- later file of the same push.
+reset lock_timeout;
+
 -- ── ROLLBACK ─────────────────────────────────────────────────────────────────
 -- Nothing depends on these objects but the web half that follows this
 -- migration. Leave them in place. Dropping them while a file is held would
 -- leave objects in the bucket that nothing tracks, so the block below refuses
 -- (55000, hint held_uploads_rollback_refused) while any row is in state held
 -- or any object is in the bucket; there is no way past it. First let the
--- console remove every held file (or the retention job expire them), then
+-- console remove every held file (or the retention job expire them), let the
+-- job's sweep (held_upload_unheld) delete any orphan left in the bucket, then
 -- check the bucket is empty. Each drop table that names public.organizations
 -- or public.user_profiles also removes its foreign key's triggers there, which
 -- takes ACCESS EXCLUSIVE on that table until commit: every signed-in request
@@ -1660,6 +1764,7 @@ values ('held-uploads', 'held-uploads', false, array['application/octet-stream']
 --     end if;
 --   end
 --   $refuse$;
+--   drop function if exists public.held_upload_unheld(text[]);
 --   drop function if exists public.held_upload_purge_confirm(uuid, uuid[]);
 --   drop function if exists public.held_upload_purge_claim(integer);
 --   drop function if exists public.held_upload_abandon(uuid, uuid, uuid, text);
