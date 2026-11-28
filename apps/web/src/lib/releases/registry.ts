@@ -170,8 +170,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-policy-signoff (2026-11-28; was: '2026-11-28T11:30:00Z'): the policy
     // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
-    // policy sign-off release below is dated 2026-11-28T19:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T19:30:00Z',
+    // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-28T17:25:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -276,7 +276,7 @@ export const RELEASES: Release[] = [
     title: "Read and agree to your organization's policies in the mobile app",
     summary:
       'In the mobile app, after the latest update, the menu has a Policies row and a Policies screen that lists your organization\'s policies. Open one, read it and press "I have read and agree". While a policy is waiting for you, a card on the main screens offers Read the policy or Hide for now. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
-    publishedAt: '2026-11-28T19:30:00Z',
+    publishedAt: '2026-11-28T17:25:00Z',
     entries: [
       {
         id: 'app-policies',

@@ -10,7 +10,7 @@ import { RELEASES } from './registry';
  */
 const ID = 'policy-sign-off-phone-2026-11';
 const WEB_ID = 'policy-sign-off-2026-11';
-const AT = '2026-11-28T19:30:00Z';
+const AT = '2026-11-28T17:25:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the policy sign-off in the phone app release', () => {

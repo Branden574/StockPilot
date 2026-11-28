@@ -91,8 +91,8 @@ const policyPhoneRead = {
   release_id: POLICY_PHONE_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-28T19:31:00Z',
-  read_at: '2026-11-28T19:31:00Z',
+  opened_at: '2026-11-28T17:26:00Z',
+  read_at: '2026-11-28T17:26:00Z',
 };
 const vendorRead = {
   release_id: VENDOR_ID,
@@ -114,7 +114,7 @@ const PHONE_SET_UP_ID = 'phone-authenticator-set-up-2026-11';
 // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: BLOCKED_CURRENT_AT = '2026-11-22T05:42:00Z'): the Liquid Glass draft placeholder is now the minute of the sign-in alerts release, published later, above the Blocked activity current password and set-up code release.
 // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: SIGNIN_AT = '2026-11-22T06:08:00Z'): the Liquid Glass draft placeholder is now the minute of the phone large text release, published later, above this one.
 // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: VENDOR_AT = '2026-11-28T11:30:00Z'): the Liquid Glass draft placeholder is now the minute of the policy sign-off release, published later, above this one.
-const POLICY_PHONE_AT = '2026-11-28T19:30:00Z';
+const POLICY_PHONE_AT = '2026-11-28T17:25:00Z';
 const phoneSetUpRead = {
   release_id: PHONE_SET_UP_ID,
   revision: 1,

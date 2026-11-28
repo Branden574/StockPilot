@@ -156,8 +156,8 @@ const policyPhoneRead = {
   release_id: POLICY_PHONE_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-28T19:31:00Z',
-  read_at: '2026-11-28T19:31:00Z',
+  opened_at: '2026-11-28T17:26:00Z',
+  read_at: '2026-11-28T17:26:00Z',
 };
 const vendorRead = {
   release_id: VENDOR_ID,
