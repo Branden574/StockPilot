@@ -34,6 +34,7 @@ import {
   type PolicyListItem,
 } from '@/lib/policy-view';
 import { FONT, capTo } from '@/lib/theme';
+import { NOT_SYNCED_YET } from '@/lib/screen-access';
 import { useOfflineRef } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
 import { useWorkspace } from '@/lib/use-workspace';
@@ -149,7 +150,7 @@ export default function PoliciesScreen() {
         }
         ListEmptyComponent={
           noWorkspace ? (
-            <StatePanel kind="failed" words={readFailureWords('could_not_check', 'list')} />
+            <StatePanel kind="failed" words={NOT_SYNCED_YET} />
           ) : result === null ? (
             <ActivityIndicator
               color={c.ink}

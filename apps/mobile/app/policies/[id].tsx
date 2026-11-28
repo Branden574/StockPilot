@@ -42,6 +42,7 @@ import {
   type PolicyNote,
   type PolicyTextItem,
 } from '@/lib/policy-view';
+import { NOT_SYNCED_YET } from '@/lib/screen-access';
 import { useOfflineRef } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
 import { useWorkspace } from '@/lib/use-workspace';
@@ -206,7 +207,7 @@ export default function PolicyScreen() {
         <View style={styles.panel}>
           <TriangleAlert size={32} color={c.warnText} strokeWidth={1.3} />
           <Body style={{ marginTop: 12, textAlign: 'center', maxWidth: 340 }} accessibilityRole="alert">
-            {readFailureWords('could_not_check', 'policy')}
+            {NOT_SYNCED_YET}
           </Body>
         </View>
       ) : result === null ? (

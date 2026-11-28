@@ -192,4 +192,14 @@ describe('the policy screen with no workspace', () => {
     expect(src.indexOf(') : noWorkspace ? (')).toBeGreaterThan(-1);
     expect(src.indexOf(') : noWorkspace ? (')).toBeLessThan(src.indexOf(') : result === null ? ('));
   });
+
+  it('uses the not-synced words (waiting a minute will not help), on the screen and the list', () => {
+    for (const file of [DETAIL, LIST]) {
+      const src = code(file);
+      expect(src).toContain("import { NOT_SYNCED_YET } from '@/lib/screen-access';");
+      expect(src).toContain('NOT_SYNCED_YET');
+    }
+    const after = code(DETAIL).slice(code(DETAIL).indexOf(') : noWorkspace ? ('));
+    expect(after.slice(0, after.indexOf(') : result === null ? ('))).not.toContain('readFailureWords');
+  });
 });
