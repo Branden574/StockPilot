@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Body, Display } from '@/components/ui/text';
 import { tabBarFootprint } from '@/lib/appearance/tab-bar';
 import { capTo } from '@/lib/theme';
-import { policyPromptFootGap } from '@/lib/policy-view';
+import { policyPromptFootGap, policyPromptShownOn } from '@/lib/policy-view';
 import { usePolicyPrompt } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
 
@@ -26,7 +26,8 @@ import { useTheme } from '@/lib/use-theme';
  * 401, 403, 503 or no answer draws nothing. It never touches queued offline
  * work, the sync or any cache.
  *
- * Hidden while a policy screen is on top (the member is already there). On a
+ * Drawn only on the side-menu screens (policy-view.ts policyPromptShownOn),
+ * never over a pushed screen (its pinned footer) or a policy screen. On a
  * screen of the bottom tab bar it sits above the bar (policyPromptFootGap).
  */
 export function PolicyPrompt({ segments }: { segments: readonly string[] }) {
@@ -44,8 +45,9 @@ export function PolicyPrompt({ segments }: { segments: readonly string[] }) {
   // At the largest text sizes the words scroll inside the card and the two
   // buttons stay in reach under them: the card is at most 60% of the window.
   const { height } = useWindowDimensions();
-  const away = segments[0] === 'policies' || segments[0] === '(auth)';
-  const visible = prompt !== null && !away;
+  // Only on the side-menu screens (policyPromptShownOn): never over a pushed
+  // screen's pinned footer, and never on the policy screens themselves.
+  const visible = prompt !== null && policyPromptShownOn(segments);
   const announced = React.useRef<string | null>(null);
 
   React.useEffect(() => {

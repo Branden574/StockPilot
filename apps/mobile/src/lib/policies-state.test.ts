@@ -4,6 +4,7 @@ import { listEntry, ORG, POL2, USER } from './__fixtures__/policy-fixtures';
 import { accountScopedStorageKeys } from './account-eviction';
 import { parsePolicyList } from './policies-api';
 import {
+  forgetPoliciesState,
   hidePolicyPrompt,
   lastListFor,
   loadPoliciesMenu,
@@ -11,6 +12,7 @@ import {
   noteListRead,
   notePoliciesChanged,
   policiesInMenu,
+  policiesReadGuard,
   POLICIES_MENU_STORAGE_KEY,
   policiesSnapshot,
   promptHidden,
@@ -107,5 +109,65 @@ describe('the prompt\'s state', () => {
     noteDrawerOpen(false);
     expect(policiesSnapshot().drawerOpen).toBe(false);
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+});
+
+// S3 of the review: a sign-out's wipe must not be undone by the module's own memory.
+describe('signing out forgets the account', () => {
+  const USER_B = '88888888-8888-4888-8888-888888888888';
+  const ORG_B = '99999999-9999-4999-8999-999999999999';
+
+  it('the saved pairs of the signed-out account are not written back by the next read', async () => {
+    const storage = memoryStorage();
+    await loadPoliciesMenu(storage);
+    noteListRead(USER, ORG, list(1));
+    expect(JSON.parse(storage.data[POLICIES_MENU_STORAGE_KEY]!)).toEqual([`${USER}|${ORG}`]);
+    // The sign-out: memory first, then the wipe of the saved keys.
+    forgetPoliciesState();
+    delete storage.data[POLICIES_MENU_STORAGE_KEY];
+    noteListRead(USER_B, ORG_B, list(1, ORG_B));
+    expect(JSON.parse(storage.data[POLICIES_MENU_STORAGE_KEY]!)).toEqual([`${USER_B}|${ORG_B}`]);
+    expect(policiesInMenu(policiesSnapshot(), USER, ORG)).toBe(false);
+  });
+
+  it('the old account\'s lists, hidden flags and change count go too', () => {
+    noteListRead(USER, ORG, list(1));
+    hidePolicyPrompt(USER, ORG);
+    notePoliciesChanged();
+    forgetPoliciesState();
+    expect(lastListFor(policiesSnapshot(), USER, ORG)).toBeNull();
+    expect(promptHidden(policiesSnapshot(), USER, ORG)).toBe(false);
+    expect(policiesSnapshot().changes).toBe(0);
+  });
+
+  it('a menu read that was still out at the sign-out brings nothing back', async () => {
+    let release!: (v: string | null) => void;
+    const slow: PoliciesStorage = {
+      getItem: () => new Promise((r) => (release = r)),
+      setItem: async () => undefined,
+    };
+    const loading = loadPoliciesMenu(slow);
+    forgetPoliciesState();
+    release(JSON.stringify([`${USER}|${ORG}`]));
+    await loading;
+    expect(policiesSnapshot().menu).toEqual([]);
+  });
+
+  it('a late list answer for the previous account or workspace writes nothing', () => {
+    let current = `${USER}|${ORG}`;
+    const guard = policiesReadGuard(() => current === `${USER}|${ORG}`);
+    current = `${USER_B}|${ORG_B}`;
+    noteListRead(USER, ORG, list(1), guard);
+    expect(lastListFor(policiesSnapshot(), USER, ORG)).toBeNull();
+    // and one that started before a sign-out
+    current = `${USER}|${ORG}`;
+    const early = policiesReadGuard(() => current === `${USER}|${ORG}`);
+    forgetPoliciesState();
+    noteListRead(USER, ORG, list(1), early);
+    expect(lastListFor(policiesSnapshot(), USER, ORG)).toBeNull();
+    // a read that is still current writes
+    const now = policiesReadGuard(() => true);
+    noteListRead(USER, ORG, list(1), now);
+    expect(lastListFor(policiesSnapshot(), USER, ORG)).not.toBeNull();
   });
 });

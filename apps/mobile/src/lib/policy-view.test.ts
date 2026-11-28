@@ -22,6 +22,7 @@ import {
   policyNotes,
   policyPromptFootGap,
   policyPromptFor,
+  policyPromptShownOn,
   policyRowBadges,
   policyRowState,
   policyScreenPath,
@@ -324,5 +325,50 @@ describe('what the screens say', () => {
   it('the native paths', () => {
     expect(policyScreenPath(POL)).toBe(`/policies/${POL}`);
     expect(policyScreenPath(POL, 2)).toBe(`/policies/${POL}?version=2`);
+  });
+});
+
+// S1 of the review: the prompt is drawn only over the side-menu screens, never
+// over a pushed screen's pinned footer, and a route nobody listed is not shown on.
+describe('where the prompt is drawn', () => {
+  it('the bottom tabs and the menu\'s own screens: yes', () => {
+    for (const segs of [
+      ['(drawer)', '(tabs)'],
+      ['(drawer)', '(tabs)', 'index'],
+      ['(drawer)', '(tabs)', 'inventory'],
+      ['(drawer)', '(tabs)', 'receive'],
+      ['(drawer)', 'settings'],
+      ['(drawer)', 'orders'],
+      ['(drawer)', 'notifications'],
+      ['(drawer)', 'team'],
+    ]) {
+      expect(policyPromptShownOn(segs), segs.join('/')).toBe(true);
+    }
+  });
+
+  it('pushed screens with a pinned footer, the policy screens, sign-in and anything unknown: no', () => {
+    for (const segs of [
+      [],
+      ['po', '[id]'],
+      ['cycle-count', '[id]'],
+      ['ai', 'chat'],
+      ['policies'],
+      ['policies', '[id]'],
+      ['(auth)', 'sign-in'],
+      ['item', 'new'],
+      ['(drawer)'],
+      ['(drawer)', '(tabs)', 'scan'],
+      ['(drawer)', 'settings', 'appearance'],
+      ['(drawer)', 'admin', 'users'],
+      ['(drawer)', 'some-new-screen'],
+      ['some-new-root-route'],
+    ]) {
+      expect(policyPromptShownOn(segs), segs.join('/')).toBe(false);
+    }
+  });
+
+  it('the list route\'s 404 reads "could not check", not the single policy\'s words', () => {
+    expect(readFailureWords('not_found', 'list')).toBe(POLICY_PAGE_COPY.couldNotCheck);
+    expect(readFailureWords('not_found', 'policy')).toBe(POLICY_PAGE_COPY.notFound);
   });
 });

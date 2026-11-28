@@ -29,9 +29,8 @@ import {
   type PolicyTextResult,
 } from '@/lib/policies-api';
 import { notePoliciesChanged } from '@/lib/policies-state';
+import { AGREE_START, agreeReducer, COULD_NOT_REFRESH, readAgain, sendAgreement } from '@/lib/policy-agree';
 import {
-  acknowledgeBody,
-  acknowledgeOutcomeWords,
   policyAgreeOffer,
   policyConfirmWords,
   policyMetaLine,
@@ -83,7 +82,7 @@ export default function PolicyScreen() {
   const policyId = typeof params.id === 'string' ? params.id : '';
   const version = policyVersionParam(params.version);
   const { user } = useAuth();
-  const { activeOrgId } = useWorkspace();
+  const { activeOrgId, loading: workspaceLoading } = useWorkspace();
   const offlineRef = useOfflineRef();
   const userId = user?.id ?? null;
   const who = userId && activeOrgId ? `${userId}|${activeOrgId}|${policyId}|${version ?? ''}` : null;
@@ -101,18 +100,28 @@ export default function PolicyScreen() {
   const followEnd = React.useRef(false);
   const listHeight = React.useRef(0);
 
-  const load = React.useCallback(async () => {
-    if (!userId || !activeOrgId) return;
-    const seq = ++seqRef.current;
-    const result = await readPolicy(policyId, version, { offline: () => offlineRef.current });
-    if (seq !== seqRef.current) return;
-    const key = `${userId}|${activeOrgId}|${policyId}|${version ?? ''}`;
-    if (result.state === 'ok' && result.value.organizationId !== activeOrgId) {
-      setShown({ who: key, result: { state: 'could_not_check' } });
-      return;
-    }
-    setShown({ who: key, result });
-  }, [userId, activeOrgId, policyId, version, offlineRef]);
+  // Reads the policy and puts the answer on screen. `keepOnFail`: after a save,
+  // a read that fails leaves the words and the confirmed state as they are.
+  // Answers whether the read answered and is on screen (a read overtaken by a
+  // newer one counts as answered: the newer one decides what is shown).
+  const load = React.useCallback(
+    async (keepOnFail = false): Promise<boolean> => {
+      if (!userId || !activeOrgId) return false;
+      const seq = ++seqRef.current;
+      const result = await readPolicy(policyId, version, { offline: () => offlineRef.current });
+      if (seq !== seqRef.current) return true;
+      const key = `${userId}|${activeOrgId}|${policyId}|${version ?? ''}`;
+      const answered = result.state === 'ok' && result.value.organizationId === activeOrgId;
+      if (!answered && keepOnFail) return false;
+      if (result.state === 'ok' && !answered) {
+        setShown({ who: key, result: { state: 'could_not_check' } });
+        return false;
+      }
+      setShown({ who: key, result });
+      return result.state === 'ok';
+    },
+    [userId, activeOrgId, policyId, version, offlineRef],
+  );
 
   React.useEffect(() => {
     void load();
@@ -137,6 +146,9 @@ export default function PolicyScreen() {
   const toList = () => router.dismissTo('/policies' as Href);
 
   const result = shown && shown.who === who ? shown.result : null;
+  // With no workspace known the screen says so; it never spins for good
+  // (no-workspace-screens.test.ts), like the list screen.
+  const noWorkspace = !activeOrgId && !workspaceLoading;
   const read = result?.state === 'ok' ? result.value : null;
   const items: PolicyTextItem[] = React.useMemo(() => (read ? policyTextItems(read.policy.body) : []), [read]);
 
@@ -180,7 +192,7 @@ export default function PolicyScreen() {
               read={read}
               userId={userId!}
               offlineRef={offlineRef}
-              reload={load}
+              reload={(keepOnFail) => load(keepOnFail)}
               onConfirmOpen={() => {
                 followEnd.current = true;
               }}
@@ -190,6 +202,13 @@ export default function PolicyScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.ink} />
           }
         />
+      ) : noWorkspace ? (
+        <View style={styles.panel}>
+          <TriangleAlert size={32} color={c.warnText} strokeWidth={1.3} />
+          <Body style={{ marginTop: 12, textAlign: 'center', maxWidth: 340 }} accessibilityRole="alert">
+            {readFailureWords('could_not_check', 'policy')}
+          </Body>
+        </View>
       ) : result === null ? (
         <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} accessibilityLabel="Loading the policy" />
       ) : (
@@ -267,13 +286,6 @@ function NoteCard({ note, onOpenVersion }: { note: PolicyNote; onOpenVersion: (v
   );
 }
 
-type Ack =
-  | { phase: 'idle' }
-  | { phase: 'confirm' }
-  | { phase: 'sending' }
-  | { phase: 'failed'; words: string; next: 'reload' | 'check' | 'again' | null }
-  | { phase: 'saved' };
-
 /**
  * Re-reads the signed-in user, so a session that owes its second step is
  * held at the code screen (mfa-reconcile.ts); the member then presses again.
@@ -296,53 +308,38 @@ function AgreeSection({
   read: MobilePolicyRead;
   userId: string;
   offlineRef: React.MutableRefObject<boolean>;
-  reload: () => Promise<void>;
+  /** keepOnFail: a read that fails leaves the screen as it is (after a save). */
+  reload: (keepOnFail: boolean) => Promise<boolean>;
   onConfirmOpen: () => void;
 }) {
   const { c } = useTheme();
   const p = read.policy;
   const offer = policyAgreeOffer(p);
-  const [ack, setAck] = React.useState<Ack>({ phase: 'idle' });
+  const [state, dispatch] = React.useReducer(agreeReducer, AGREE_START);
+  const ack = state.ack;
   const busy = React.useRef(false);
   const confirm = policyConfirmWords(p);
 
-  async function send() {
-    if (busy.current) return;
-    // The device's own check, again, at the moment of sending: no body, no request.
-    const body = acknowledgeBody(p);
-    if (!body) {
-      setAck({ phase: 'idle' });
-      return;
-    }
-    busy.current = true;
-    setAck({ phase: 'sending' });
-    try {
-      const outcome = await acknowledgePolicy(p.policyId, read.organizationId, body, {
-        offline: () => offlineRef.current,
-        userId,
-      });
-      if (outcome.kind === 'saved') {
-        notePoliciesChanged();
-        setAck({ phase: 'saved' });
-        AccessibilityInfo.announceForAccessibility(POLICY_PAGE_COPY.confirmDone);
-        await reload();
-        return;
-      }
-      const said = acknowledgeOutcomeWords(outcome);
-      if (said.stepUp) rereadFactors();
-      // It may have been saved: the prompt and the list read again.
-      if (outcome.kind === 'answer_lost') notePoliciesChanged();
-      setAck({ phase: 'failed', words: said.words, next: said.next });
-      AccessibilityInfo.announceForAccessibility(said.words);
-    } finally {
-      busy.current = false;
-    }
-  }
+  // The logic is policy-agree.ts (run by policy-agree.test.ts).
+  const send = () =>
+    sendAgreement({
+      policy: p,
+      busy,
+      dispatch,
+      acknowledge: (body) =>
+        acknowledgePolicy(p.policyId, read.organizationId, body, {
+          offline: () => offlineRef.current,
+          userId,
+        }),
+      reload: () => reload(true),
+      notifyChanged: notePoliciesChanged,
+      announce: (words) => AccessibilityInfo.announceForAccessibility(words),
+      stepUp: rereadFactors,
+    });
 
   /** Read the policy again: the new words after a change, or whether a lost answer was saved. */
-  function readAgain() {
-    setAck({ phase: 'idle' });
-    void reload();
+  function readCurrent() {
+    void readAgain({ dispatch, reload: () => reload(false) });
   }
 
   if (offer.kind === 'acknowledged') {
@@ -378,6 +375,24 @@ function AgreeSection({
   }
   if (offer.kind === 'none') return <View style={styles.agree} />;
 
+  // Saved, and the re-read has not shown it yet (or could not): the server's
+  // own confirming answer, with its date, and no button.
+  if (ack.phase === 'saved' && state.confirmed !== null) {
+    return (
+      <View style={styles.agree}>
+        <Body size={15} accessibilityRole="alert" style={{ fontWeight: '600' }}>
+          {POLICY_PAGE_COPY.confirmDone}
+        </Body>
+        <Body size={15}>{state.confirmed}</Body>
+        {state.refreshFailed ? (
+          <Body muted size={13.5}>
+            {COULD_NOT_REFRESH}
+          </Body>
+        ) : null}
+      </View>
+    );
+  }
+
   const failed = ack.phase === 'failed' ? ack : null;
   return (
     <View style={styles.agree}>
@@ -391,7 +406,7 @@ function AgreeSection({
               variant="outline"
               size="sm"
               wrap
-              onPress={readAgain}
+              onPress={readCurrent}
               style={{ alignSelf: 'flex-start', marginTop: 4 }}
             >
               {failed.next === 'reload' ? POLICY_PAGE_COPY.readCurrent : POLICY_PHONE_COPY.checkAgain}
@@ -425,7 +440,7 @@ function AgreeSection({
               wrap
               variant="outline"
               disabled={ack.phase === 'sending'}
-              onPress={() => setAck({ phase: 'idle' })}
+              onPress={() => dispatch({ type: 'cancel' })}
             >
               {POLICY_PAGE_COPY.confirmCancel}
             </Button>
@@ -440,7 +455,7 @@ function AgreeSection({
             block
             wrap
             onPress={() => {
-              setAck({ phase: 'confirm' });
+              dispatch({ type: 'open_confirm' });
               onConfirmOpen();
               AccessibilityInfo.announceForAccessibility(`${confirm.title}. ${confirm.line}`);
             }}

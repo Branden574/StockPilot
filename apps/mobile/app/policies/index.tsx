@@ -22,7 +22,7 @@ import { Body, Display, Eyebrow } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { readPolicyList, type MobilePolicyListEntry, type PolicyListResult } from '@/lib/policies-api';
-import { noteListRead } from '@/lib/policies-state';
+import { noteListRead, policiesReadGuard } from '@/lib/policies-state';
 import {
   policyListItems,
   policyRowBadges,
@@ -70,6 +70,10 @@ export default function PoliciesScreen() {
   const [shown, setShown] = React.useState<{ who: string; result: PolicyListResult } | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
   const seqRef = React.useRef(0);
+  const pairNow = React.useRef(who);
+  React.useEffect(() => {
+    pairNow.current = who;
+  }, [who]);
   // A live text-size change remounts the list so each row is measured at it
   // (the DataListScreen rule, docket B10).
   const { fontScale } = useWindowDimensions();
@@ -78,6 +82,8 @@ export default function PoliciesScreen() {
   const load = React.useCallback(async () => {
     if (!userId || !activeOrgId) return;
     const seq = ++seqRef.current;
+    const pair = `${userId}|${activeOrgId}`;
+    const stillCurrent = policiesReadGuard(() => pairNow.current === pair);
     const result = await readPolicyList({ offline: () => offlineRef.current });
     if (seq !== seqRef.current) return;
     if (result.state === 'ok') {
@@ -86,7 +92,7 @@ export default function PoliciesScreen() {
         setShown({ who: `${userId}|${activeOrgId}`, result: { state: 'could_not_check' } });
         return;
       }
-      noteListRead(userId, activeOrgId, result.value);
+      noteListRead(userId, activeOrgId, result.value, stillCurrent);
     }
     setShown({ who: `${userId}|${activeOrgId}`, result });
   }, [userId, activeOrgId, offlineRef]);

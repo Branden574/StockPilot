@@ -236,8 +236,10 @@ function passkeyOnly(session: SessionLike): boolean {
 
 /**
  * The policy prompt (components/policy-prompt.tsx), required when the
- * signed-in shell first draws it, like the set-up screen: never on the
- * launch path.
+ * signed-in shell first draws it, like the set-up screen. Unlike the
+ * set-up screen it is needed on every signed-in launch (its list read starts
+ * at the shell's first draw), so this only keeps the module out of the
+ * startup bundle's first evaluation; it is not off the launch path.
  */
 function policyPrompt(segments: readonly string[]): React.ReactElement {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded once the signed-in shell is drawn, off the launch path

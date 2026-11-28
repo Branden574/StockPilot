@@ -15,6 +15,7 @@ import {
   POLICY_PAGE_COPY,
   POLICY_PHONE_COPY,
   POLICY_STATUS_LABELS,
+  type PolicyAckMethod,
   type PolicyBlock,
 } from '@stockpilot/core';
 
@@ -242,6 +243,25 @@ export type PolicyAgreeOffer =
   | { kind: 'not_current'; words: string }
   | { kind: 'none' };
 
+// The device's check walks the whole body (up to 30,000 characters): once per
+// words on screen, not once per render.
+let lastShowCheck: { title: string; body: string; cannot: boolean } | null = null;
+function cannotShowEveryCharacter(title: string, body: string): boolean {
+  if (lastShowCheck && lastShowCheck.title === title && lastShowCheck.body === body) return lastShowCheck.cannot;
+  const cannot = policyCannotShowEveryCharacter(title, body);
+  lastShowCheck = { title, body, cannot };
+  return cannot;
+}
+
+/** "You acknowledged this on <date> ..." from an acknowledgement the server returned. */
+export function policyAcknowledgedLineFor(a: {
+  acknowledgedAt: string;
+  method: PolicyAckMethod;
+  versionNumber: number;
+}): string {
+  return `${policyAcknowledgedLine(policyDayLabel(a.acknowledgedAt), a.method)} ${policyYouAcknowledgedVersion(a.versionNumber)}`;
+}
+
 export function policyAgreeOffer(p: MobilePolicyText): PolicyAgreeOffer {
   const mine = p.myAcknowledgementOfThisVersion;
   if (p.acknowledgedInCurrentRound || mine) {
@@ -253,7 +273,7 @@ export function policyAgreeOffer(p: MobilePolicyText): PolicyAgreeOffer {
   }
   if (p.canAcknowledge && p.owed && p.isCurrent && p.status === 'published') {
     // ON THIS DEVICE, on the strings exactly as served.
-    if (policyCannotShowEveryCharacter(p.title, p.body)) {
+    if (cannotShowEveryCharacter(p.title, p.body)) {
       return { kind: 'cannot_show_all', words: POLICY_PAGE_COPY.cannotShowAllPhone };
     }
     return { kind: 'button' };
@@ -272,9 +292,9 @@ export function policyAgreeOffer(p: MobilePolicyText): PolicyAgreeOffer {
  */
 export function acknowledgeBody(p: MobilePolicyText): PolicyAcknowledgeBody | null {
   if (policyAgreeOffer(p).kind !== 'button') return null;
-  const cannotShowEveryCharacter = policyCannotShowEveryCharacter(p.title, p.body);
-  if (cannotShowEveryCharacter) return null;
-  return { versionId: p.versionId, textHash: p.textHash, cannotShowEveryCharacter };
+  const cannot = cannotShowEveryCharacter(p.title, p.body);
+  if (cannot) return null;
+  return { versionId: p.versionId, textHash: p.textHash, cannotShowEveryCharacter: cannot };
 }
 
 /** The confirm step's words: its title, which version of what, and what the record is. */
@@ -348,7 +368,8 @@ export function readFailureWords(state: PolicyReadFailure['state'], subject: 'li
     case 'offline':
       return subject === 'list' ? POLICY_PHONE_COPY.offlineList : POLICY_PHONE_COPY.offlinePolicy;
     case 'not_found':
-      return POLICY_PAGE_COPY.notFound;
+      // The list route missing (an old server) is not "this policy is not available".
+      return subject === 'list' ? POLICY_PAGE_COPY.couldNotCheck : POLICY_PAGE_COPY.notFound;
     case 'signed_out':
       return POLICY_PHONE_COPY.sessionEnded;
     case 'authenticator':
@@ -399,4 +420,48 @@ export function policyPromptFootGap(
 ): number {
   const onTabs = segments[0] === '(drawer)' && segments[1] === '(tabs)';
   return onTabs ? tabBarHeight + 8 : Math.max(bottomInset, 12) + 8;
+}
+
+/**
+ * The side-menu (top-level) screens the prompt may be drawn over: the bottom
+ * tabs (except Scan, which has a pinned control at the foot) and the menu's
+ * own screens listed here. Every other route is a pushed screen, often with a
+ * pinned action footer (Post receipt, the count's Post, the AI composer): the
+ * prompt would cover it. A route this function does not know is NOT shown on.
+ */
+const PROMPT_DRAWER_SCREENS: ReadonlySet<string> = new Set([
+  'ai',
+  'bundles',
+  'categories',
+  'customers',
+  'exceptions',
+  'locations',
+  'maintenance',
+  'movements',
+  'notifications',
+  'orders',
+  'po-imports',
+  'procedures',
+  'purchase-orders',
+  'recurring-pos',
+  'rentals',
+  'reports',
+  'returns',
+  'schedule',
+  'settings',
+  'staging',
+  'suppliers',
+  'support',
+  'tags',
+  'team',
+  'zendesk',
+]);
+
+export function policyPromptShownOn(segments: readonly string[]): boolean {
+  if (segments[0] !== '(drawer)') return false;
+  const second = segments[1];
+  if (second === '(tabs)') return segments[2] !== 'scan' && segments.length <= 3;
+  if (second === undefined) return false;
+  // A menu screen itself, not a screen pushed from it (settings/appearance, admin/users...).
+  return PROMPT_DRAWER_SCREENS.has(second) && (segments.length === 2 || (segments.length === 3 && segments[2] === 'index'));
 }

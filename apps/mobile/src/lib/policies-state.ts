@@ -60,6 +60,8 @@ let state: State = {
 const listeners = new Set<() => void>();
 let storage: PoliciesStorage | null = null;
 let loading: Promise<void> | null = null;
+/** Bumped by forgetPoliciesState: a read or a load that started earlier brings nothing back. */
+let epoch = 0;
 
 function publish(next: Partial<State>): void {
   state = { ...state, ...next };
@@ -82,6 +84,7 @@ export function policiesSnapshot(): State {
 export function loadPoliciesMenu(s: PoliciesStorage): Promise<void> {
   storage = s;
   if (loading) return loading;
+  const startedAt = epoch;
   loading = (async () => {
     let saved: string[] = [];
     try {
@@ -91,6 +94,8 @@ export function loadPoliciesMenu(s: PoliciesStorage): Promise<void> {
     } catch {
       saved = [];
     }
+    // A sign-out wiped the keys while this read was out: nothing comes back.
+    if (startedAt !== epoch) return;
     // Keys noted before the read finished stay (a list read can answer first).
     const merged = [...saved.filter((k) => !state.menu.includes(k)), ...state.menu].slice(-POLICIES_MENU_MAX);
     publish({ menu: merged, menuLoaded: true });
@@ -108,8 +113,15 @@ function saveMenu(menu: readonly string[]): void {
  * A list read that answered, for this account and workspace. It is kept for
  * the prompt, and a list with any policy in it puts Policies in the menu.
  */
-export function noteListRead(userId: string, orgId: string, list: MobilePolicyList): void {
+export function noteListRead(
+  userId: string,
+  orgId: string,
+  list: MobilePolicyList,
+  stillCurrent?: () => boolean,
+): void {
   if (list.organizationId !== orgId) return;
+  // A late answer for a previous account or workspace writes nothing.
+  if (stillCurrent && !stillCurrent()) return;
   const key = policiesKey(userId, orgId);
   const lists = new Map(state.lists);
   lists.set(key, list);
@@ -120,6 +132,36 @@ export function noteListRead(userId: string, orgId: string, list: MobilePolicyLi
     return;
   }
   publish({ lists });
+}
+
+/**
+ * Taken when a list read STARTS: later true only while no sign-out or eviction
+ * has forgotten the state since AND the account and workspace the read was for
+ * (`isPairCurrent`, the screen's or hook's latest pair) are still the current
+ * ones. Handed to noteListRead.
+ */
+export function policiesReadGuard(isPairCurrent: () => boolean): () => boolean {
+  const startedAt = epoch;
+  return () => startedAt === epoch && isPairCurrent();
+}
+
+/**
+ * The account is signed out or evicted: everything held for it goes, in
+ * memory, BEFORE the saved `workspace.` keys are wiped (auth-context.tsx and
+ * use-account-gate.ts, like forgetSetUpInputs), so nothing saves the old
+ * account's pairs back. The next account starts with nothing.
+ */
+export function forgetPoliciesState(): void {
+  epoch += 1;
+  loading = Promise.resolve();
+  publish({
+    lists: new Map(),
+    hidden: new Set(),
+    menu: [],
+    changes: 0,
+    menuLoaded: true,
+    drawerOpen: false,
+  });
 }
 
 /** The last list read that answered for this account and workspace, or null. */
@@ -160,5 +202,6 @@ export function resetPoliciesStateForTests(): void {
   state = { lists: new Map(), hidden: new Set(), menu: [], changes: 0, menuLoaded: false, drawerOpen: false };
   storage = null;
   loading = null;
+  epoch = 0;
   listeners.clear();
 }

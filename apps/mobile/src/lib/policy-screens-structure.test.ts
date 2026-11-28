@@ -98,16 +98,20 @@ describe('"I have read and agree" on the policy screen', () => {
     const src = code(DETAIL);
     expect(src).toContain('const offer = policyAgreeOffer(p);');
     expect(src).toContain("if (offer.kind === 'cannot_show_all') {");
-    // The send asks acknowledgeBody (the device's check) and sends nothing without a body.
-    expect(src).toMatch(/const body = acknowledgeBody\(p\);\s*if \(!body\) \{/);
-    expect(src.indexOf('acknowledgeBody(p)')).toBeLessThan(src.indexOf('acknowledgePolicy('));
+    // The send is policy-agree.ts sendAgreement (RUN by policy-agree.test.ts): it asks
+    // acknowledgeBody (the device's check) and sends nothing without a body.
+    expect(src).toContain('sendAgreement({');
+    const agree = code('src/lib/policy-agree.ts');
+    expect(agree).toMatch(/const body = acknowledgeBody\(d\.policy\);\s*if \(!body\) \{/);
+    expect(agree.indexOf('acknowledgeBody(d.policy)')).toBeLessThan(agree.indexOf('d.acknowledge(body)'));
+    expect(src).toContain('acknowledgePolicy(p.policyId, read.organizationId, body,');
     // No screen spells the boolean itself: only policy-view.ts and policies-api.ts do.
     for (const f of [DETAIL, LIST, PROMPT]) expect(code(f), f).not.toContain('cannotShowEveryCharacter');
   });
 
   it('has a confirm step with core\'s words before anything is sent', () => {
     const src = code(DETAIL);
-    expect(src).toContain("setAck({ phase: 'confirm' });");
+    expect(src).toContain("dispatch({ type: 'open_confirm' });");
     expect(src).toContain('{confirm.title}');
     expect(src).toContain('{confirm.line}');
     expect(src).toContain('{confirm.records}');
@@ -165,6 +169,7 @@ describe('the prompt after sign-in', () => {
     const drawer = code('src/components/drawer-content.tsx');
     expect(drawer).toMatch(/React\.useEffect\(\(\) => \{\s*noteDrawerOpen\(drawerOpen\);\s*\}, \[drawerOpen\]\);/);
     expect(drawer).toContain('React.useEffect(() => () => noteDrawerOpen(false), []);');
+    expect(code(PROMPT)).toContain('policyPromptShownOn(segments)');
     expect(code('src/lib/use-policies.ts')).toMatch(/s\.drawerOpen \|\| promptHidden\(s, userId, orgId\) \? null :/);
   });
 
@@ -175,5 +180,16 @@ describe('the prompt after sign-in', () => {
     expect(layout).not.toMatch(/<Stack\.Screen name="policies/);
     expect(source(LIST)).toMatch(/export default function PoliciesScreen\(\)/);
     expect(source(DETAIL)).toMatch(/export default function PolicyScreen\(\)/);
+  });
+});
+
+// S4 of the review: with no workspace the policy screen says so, as the list does
+// (no-workspace-screens.test.ts: a screen never spins for good).
+describe('the policy screen with no workspace', () => {
+  it('says so before it would show the spinner', () => {
+    const src = code(DETAIL);
+    expect(src).toContain('const noWorkspace = !activeOrgId && !workspaceLoading;');
+    expect(src.indexOf(') : noWorkspace ? (')).toBeGreaterThan(-1);
+    expect(src.indexOf(') : noWorkspace ? (')).toBeLessThan(src.indexOf(') : result === null ? ('));
   });
 });

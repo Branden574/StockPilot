@@ -3,7 +3,14 @@ import { useNetworkState } from 'expo-network';
 import * as React from 'react';
 
 import { readPolicyList } from './policies-api';
-import { hidePolicyPrompt, lastListFor, loadPoliciesMenu, noteListRead, promptHidden } from './policies-state';
+import {
+  hidePolicyPrompt,
+  lastListFor,
+  loadPoliciesMenu,
+  noteListRead,
+  policiesReadGuard,
+  promptHidden,
+} from './policies-state';
 import { networkSaysOffline, policyPromptFor } from './policy-view';
 import { usePoliciesState, useWho } from './use-policies-menu';
 
@@ -36,6 +43,10 @@ export function usePolicyPrompt(): {
   const { userId, orgId } = useWho();
   const offlineRef = useOfflineRef();
   const readFor = React.useRef<string | null>(null);
+  const pairNow = React.useRef(`${userId}|${orgId}`);
+  React.useEffect(() => {
+    pairNow.current = `${userId}|${orgId}`;
+  }, [userId, orgId]);
 
   React.useEffect(() => {
     void loadPoliciesMenu(AsyncStorage);
@@ -47,9 +58,11 @@ export function usePolicyPrompt(): {
     if (readFor.current === key) return;
     readFor.current = key;
     let cancelled = false;
+    const pair = `${userId}|${orgId}`;
+    const stillCurrent = policiesReadGuard(() => pairNow.current === pair);
     void readPolicyList({ offline: () => offlineRef.current }).then((r) => {
       if (cancelled || r.state !== 'ok') return;
-      noteListRead(userId, orgId, r.value);
+      noteListRead(userId, orgId, r.value, stillCurrent);
     });
     return () => {
       cancelled = true;
