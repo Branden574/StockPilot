@@ -2748,6 +2748,30 @@ WEB_TESTS=(
   src/components/platform/platform-security-map-section.test.tsx
   src/components/platform/security-map/security-map-client.test.tsx
   'src/app/(platform)/platform/security/map/page.test.tsx'
+  # Policy sign-off (security tools part 8, migration 0482). The owners' and
+  # admins' steps are asked in the order authenticator step, role, support
+  # seat (read-only), database; a member acknowledges only the version and
+  # text hash they were shown, never from a support seat, and never on the
+  # website for words the server's reader would show as a replacement
+  # character (review round 3, S2). A posted title or body is checked for its
+  # raw size and runs of marks before anything normalises it. A read that
+  # could not be checked is never shown as nothing. The words are drawn from
+  # core's parsed blocks as text only (no HTML, no link from the text). The
+  # phone's acknowledgement is method phone, idempotent, rate limited; the
+  # daily job fails closed without its secret, claims (stamps) before it sends
+  # and sends a claimed batch in full; the record's CSV guards formulas.
+  src/server/services/policies.test.ts
+  src/server/actions/policies.test.ts
+  src/lib/policies/policy-record-csv.test.ts
+  src/components/policies/policy-blocks.test.tsx
+  src/components/policies/admin-page-gate.test.ts
+  src/app/api/v1/policies/route.test.ts
+  'src/app/api/v1/policies/[id]/route.test.ts'
+  'src/app/api/v1/policies/[id]/acknowledge/route.test.ts'
+  src/app/api/cron/policy-reminders/route.test.ts
+  'src/app/(dashboard)/dashboard/policies/[id]/page.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/policies/page.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/policies/[id]/page.test.tsx'
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
