@@ -1224,6 +1224,34 @@ PGTAP_TESTS=(
   # holds at most 600 lines. The two-session checks are
   # scripts/db-concurrency/0482_org_policies_race.sh.
   supabase/tests/0482_org_policies.test.sql
+  # Held files (0483): three tables, ten functions and the private bucket
+  # held-uploads. RLS on with no policy and no privilege to any API role on
+  # the tables; EXECUTE to service_role only on the ten, nobody on the
+  # helpers and trigger functions, PUBLIC nothing; a grant that slipped to
+  # authenticated or anon is refused in each body, and INV-25 would name
+  # every one. The bucket is private, 25 MiB, application/octet-stream only,
+  # with no storage policy: a member and anon neither see nor write an object
+  # in it, even under their own folder. A hold refuses every argument it will
+  # not take and writes nothing then; it keeps an original key only in its
+  # surface's strict form (lowercase uuids, fixed words, a listed extension,
+  # its own organization) and never for an avatar, a logo or a support
+  # screenshot; the same object is held once, again only after it was closed;
+  # the caps (an account 20 files and 100 MiB, an organization 100 and
+  # 500 MiB, all 2,000 and 5 GiB, 25 MiB a file) are exact and counted per
+  # organization, day and reason. The list's cursor never skips or repeats
+  # rows that share a microsecond. A release or a removal claims the row
+  # first (busy for 15 minutes, then taken over, the late close lost, the
+  # wrong claim refused) and can be given up; retention claims due files in
+  # bounded batches and expires only the confirmed rows of its own claim, and
+  # a crash after the claim loses nothing. Rows and history are never
+  # deleted, changed but by design, or truncated, by any API role or the
+  # owner. An organization's deletion keeps its held files (no organization,
+  # no put-back place) and the purge takes them at once; an account's
+  # deletion empties the person, and its own avatar and screenshot go at the
+  # next purge. The preflight, replayed, refuses every name taken and any
+  # storage policy that could reach a new bucket. The two-session checks are
+  # scripts/db-concurrency/0483_held_uploads_race.sh.
+  supabase/tests/0483_held_uploads.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as

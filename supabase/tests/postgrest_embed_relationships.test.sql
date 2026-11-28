@@ -45,7 +45,7 @@ create temporary table expected_junctions (junction text, a text, b text, a_fk t
 create temporary table expected_pairs (a text, b text, relationships text) on commit drop;
 
 -- BEGIN GENERATED: scripts/gen-postgrest-embed-snapshot.mjs from scripts/postgrest-embeds/relationships.snapshot.json. Do not edit by hand.
--- 427 foreign keys, 9 junctions, 36 ambiguous pairs.
+-- 433 foreign keys, 9 junctions, 37 ambiguous pairs.
 insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('activity_logs', 'activity_logs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('activity_logs', 'activity_logs_user_id_fkey', 'user_profiles', 'user_id', 'id'),
@@ -140,6 +140,12 @@ insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('exception_occurrences', 'exception_occurrences_warehouse_id_fkey', 'warehouses', 'warehouse_id', 'id'),
   ('exception_sync_state', 'exception_sync_state_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('export_presets', 'export_presets_organization_id_fkey', 'organizations', 'organization_id', 'id'),
+  ('held_upload_events', 'held_upload_events_actor_user_id_fkey', 'user_profiles', 'actor_user_id', 'id'),
+  ('held_upload_events', 'held_upload_events_held_upload_id_fkey', 'held_uploads', 'held_upload_id', 'id'),
+  ('held_upload_refusals', 'held_upload_refusals_organization_id_fkey', 'organizations', 'organization_id', 'id'),
+  ('held_uploads', 'held_uploads_closed_by_fkey', 'user_profiles', 'closed_by', 'id'),
+  ('held_uploads', 'held_uploads_organization_id_fkey', 'organizations', 'organization_id', 'id'),
+  ('held_uploads', 'held_uploads_uploaded_by_fkey', 'user_profiles', 'uploaded_by', 'id'),
   ('idempotency_keys', 'idempotency_keys_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('import_job_errors', 'import_job_errors_import_job_id_fkey', 'import_jobs', 'import_job_id', 'id'),
   ('import_jobs', 'import_jobs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
@@ -494,6 +500,7 @@ insert into expected_pairs (a, b, relationships) values
   ('cycle_counts', 'user_profiles', 'cycle_counts_assigned_to_fkey,cycle_counts_assignment_claimed_by_fkey,cycle_counts_canceled_by_fkey,cycle_counts_completed_by_fkey,cycle_counts_started_by_fkey'),
   ('exception_evidence', 'user_profiles', 'exception_evidence_removed_by_fkey,exception_evidence_uploaded_by_fkey'),
   ('exception_occurrences', 'user_profiles', 'exception_occurrences_acknowledged_by_fkey,exception_occurrences_confirmed_by_fkey,exception_occurrences_escalated_by_fkey,exception_occurrences_escalation_claimed_by_fkey'),
+  ('held_uploads', 'user_profiles', 'held_uploads_closed_by_fkey,held_uploads_uploaded_by_fkey'),
   ('inventory_items', 'po_import_lines', 'po_import_lines_item_id_fkey,po_import_lines_suggested_item_id_fkey'),
   ('inventory_items', 'return_decisions', 'return_decisions_item_id_fkey,return_decisions_previous_item_id_fkey'),
   ('inventory_items', 'return_exchange_lines', 'return_exchange_lines_approved_item_id_fkey,return_exchange_lines_requested_item_id_fkey'),
