@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { POLICY_MEMBER_COPY, POLICY_PAGE_COPY, POLICY_PHONE_COPY } from '@stockpilot/core';
 
@@ -92,6 +92,14 @@ export default function PolicyScreen() {
   const seqRef = React.useRef(0);
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
+  const insets = useSafeAreaInsets();
+  // When the confirm step opens under the words, the list follows it to the
+  // end once it has grown, so the whole card (and Cancel) is in view.
+  // (FlatList's own scrollToEnd measures the footer as it was before it grew,
+  // so the offset comes from the new content height and the list's height.)
+  const listRef = React.useRef<FlatList<PolicyTextItem>>(null);
+  const followEnd = React.useRef(false);
+  const listHeight = React.useRef(0);
 
   const load = React.useCallback(async () => {
     if (!userId || !activeOrgId) return;
@@ -137,10 +145,19 @@ export default function PolicyScreen() {
       </SafeAreaView>
       {read ? (
         <FlatList
+          ref={listRef}
           key={`policy-${scaleKey}`}
           data={items}
           keyExtractor={(item) => item.key}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: 40 + insets.bottom }]}
+          onLayout={(e) => {
+            listHeight.current = e.nativeEvent.layout.height;
+          }}
+          onContentSizeChange={(_w, h) => {
+            if (!followEnd.current) return;
+            followEnd.current = false;
+            listRef.current?.scrollToOffset({ offset: Math.max(0, h - listHeight.current), animated: true });
+          }}
           initialNumToRender={12}
           ListHeaderComponent={
             <PolicyHead
@@ -160,6 +177,9 @@ export default function PolicyScreen() {
               userId={userId!}
               offlineRef={offlineRef}
               reload={load}
+              onConfirmOpen={() => {
+                followEnd.current = true;
+              }}
             />
           }
           refreshControl={
@@ -267,11 +287,13 @@ function AgreeSection({
   userId,
   offlineRef,
   reload,
+  onConfirmOpen,
 }: {
   read: MobilePolicyRead;
   userId: string;
   offlineRef: React.MutableRefObject<boolean>;
   reload: () => Promise<void>;
+  onConfirmOpen: () => void;
 }) {
   const { c } = useTheme();
   const p = read.policy;
@@ -415,6 +437,7 @@ function AgreeSection({
             wrap
             onPress={() => {
               setAck({ phase: 'confirm' });
+              onConfirmOpen();
               AccessibilityInfo.announceForAccessibility(`${confirm.title}. ${confirm.line}`);
             }}
           >

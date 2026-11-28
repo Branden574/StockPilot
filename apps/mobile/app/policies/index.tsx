@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { POLICY_MEMBER_COPY, POLICY_PAGE_COPY, POLICY_PHONE_COPY } from '@stockpilot/core';
 
@@ -115,6 +115,7 @@ export default function PoliciesScreen() {
   const result = shown && shown.who === who ? shown.result : null;
   const noWorkspace = !activeOrgId && !workspaceLoading;
   const items: PolicyListItem[] = result?.state === 'ok' ? policyListItems(result.value) : [];
+  const insets = useSafeAreaInsets();
 
   return (
     <View style={[styles.root, { backgroundColor: c.paper }]}>
@@ -127,7 +128,7 @@ export default function PoliciesScreen() {
         key={`policies-${scaleKey}`}
         data={items}
         keyExtractor={(item) => item.key}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: 32 + insets.bottom }]}
         ListHeaderComponent={
           <View style={styles.head}>
             <Eyebrow>{POLICY_PAGE_COPY.adminLinkTitle.toUpperCase()}</Eyebrow>
