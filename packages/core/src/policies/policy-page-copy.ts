@@ -161,36 +161,50 @@ export function policyTitleCounter(characters: number): string {
   return `${grouped(characters)} of ${grouped(POLICY_TITLE_MAX)} characters.`;
 }
 
+/** A count the page could not read: said without a number (review 8-web M2). */
+export type PolicyCount = number | 'unknown';
+
 /**
  * Who a publish asks, said in the confirm step before it is pressed.
  * New version (and the first publish): every current member, invited people
  * once they join. A correction: nobody again; those who acknowledged an
  * earlier text get one notice that it was corrected.
+ *
+ * A count the page could not read is passed as 'unknown' and said without a
+ * number (never as 0: the status of a policy never published answers 0, and
+ * the publish then asks every current member).
  */
 export function policyPublishWho(input: {
   change: 'new_version' | 'correction';
-  members: number;
-  invited: number;
-  acknowledged: number;
+  members: PolicyCount;
+  invited: PolicyCount;
+  acknowledged: PolicyCount;
 }): string {
   if (input.change === 'correction') {
+    if (input.acknowledged === 'unknown') {
+      return 'Nobody is asked to acknowledge it again. Those who have acknowledged it each get one notice that it was corrected.';
+    }
     if (input.acknowledged <= 0) return 'Nobody is asked to acknowledge it again.';
     return input.acknowledged === 1
       ? 'Nobody is asked to acknowledge it again. The 1 member who has acknowledged it gets one notice that it was corrected.'
       : `Nobody is asked to acknowledge it again. The ${grouped(input.acknowledged)} members who have acknowledged it each get one notice that it was corrected.`;
   }
   const asked =
-    input.members <= 0
-      ? 'No current member is asked yet.'
-      : input.members === 1
-        ? 'The 1 current member is asked to read it and press “I have read and agree”, and gets a notice now.'
-        : `All ${grouped(input.members)} current members are asked to read it and press “I have read and agree”, and each gets a notice now.`;
+    input.members === 'unknown'
+      ? 'Every current member of the organization will be asked. Each gets a notice now to read it and press “I have read and agree”.'
+      : input.members <= 0
+        ? 'No current member is asked yet.'
+        : input.members === 1
+          ? 'The 1 current member is asked to read it and press “I have read and agree”, and gets a notice now.'
+          : `All ${grouped(input.members)} current members are asked to read it and press “I have read and agree”, and each gets a notice now.`;
   const invited =
-    input.invited <= 0
-      ? ''
-      : input.invited === 1
-        ? ' The 1 invited person is asked once they join.'
-        : ` The ${grouped(input.invited)} invited people are asked once they join.`;
+    input.invited === 'unknown'
+      ? ' Invited people are asked once they join.'
+      : input.invited <= 0
+        ? ''
+        : input.invited === 1
+          ? ' The 1 invited person is asked once they join.'
+          : ` The ${grouped(input.invited)} invited people are asked once they join.`;
   return `${asked}${invited}`;
 }
 

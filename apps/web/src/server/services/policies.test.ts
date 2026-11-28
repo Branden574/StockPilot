@@ -1401,6 +1401,39 @@ describe('detail and record', () => {
     expect(db.rpc).toHaveBeenCalledWith('org_policy_acknowledgement_record', { p_policy_id: POLICY });
   });
 
+  // Review 8-web M2: the first publish's confirm count is the admin list's
+  // count of current members, never 0 and never a guess.
+  describe('membersAskedByPublish', () => {
+    const OTHER = 'b0000000-0000-4000-8000-000000000002';
+    const row = (policy_id: string, members: unknown) => ({
+      policy_id,
+      kind: 'other',
+      status: 'draft',
+      title: 'Example draft',
+      members,
+      acknowledged: 0,
+      not_acknowledged: 0,
+    });
+
+    it('the admin list\'s count for this policy', async () => {
+      const db = makeDb({ org_policies_for_admin: okAnswer([row(OTHER, 99), row(POLICY, 12)]) });
+      await expect(admin(db).membersAskedByPublish(POLICY)).resolves.toBe(12);
+      expect(db.rpc).toHaveBeenCalledWith('org_policies_for_admin', { p_organization_id: ORG });
+    });
+
+    it.each([
+      ['a count of 0', okAnswer([row(POLICY, 0)])],
+      ['no count at all', okAnswer([row(POLICY, null)])],
+      ['the policy is not in the list', okAnswer([row(OTHER, 12)])],
+      ['the list could not be read', failure('XX000')],
+      ['the function is missing', failure('PGRST202')],
+      ['a refusal', failure('42501', 'aal2_required')],
+    ])('%s: unknown, never a number', async (_label, answer) => {
+      const db = makeDb({ org_policies_for_admin: answer });
+      await expect(admin(db).membersAskedByPublish(POLICY)).resolves.toBe('unknown');
+    });
+  });
+
   it('versionText is the member text read of a given version, gated for admins', async () => {
     const db = makeDb({ org_policy_text: okAnswer(textPayload({ version_number: 1, is_current: false })) });
     const res = await admin(db).versionText(POLICY, 1);

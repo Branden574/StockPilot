@@ -20,6 +20,7 @@ function everyWord(): string[] {
     for (const n of [0, 1, 2, 1234]) {
       out.push(policyPublishWho({ change, members: n, invited: n, acknowledged: n }));
     }
+    out.push(policyPublishWho({ change, members: 'unknown', invited: 'unknown', acknowledged: 'unknown' }));
   }
   out.push(
     policyConfirmLine('T', 2),
@@ -71,6 +72,31 @@ describe('the page words', () => {
     );
     expect(policyPublishWho({ change: 'correction', members: 9, invited: 0, acknowledged: 0 })).toBe(
       'Nobody is asked to acknowledge it again.',
+    );
+  });
+
+  // Review 8-web M2: a first publish whose count is not known never says that
+  // nobody is asked (the publish then asks and notifies every current member).
+  it('a count that is not known: every current member, and no number', () => {
+    const unknownAll = policyPublishWho({
+      change: 'new_version',
+      members: 'unknown',
+      invited: 'unknown',
+      acknowledged: 'unknown',
+    });
+    expect(unknownAll).toBe(
+      'Every current member of the organization will be asked. Each gets a notice now to read it and press “I have read and agree”. Invited people are asked once they join.',
+    );
+    expect(unknownAll).not.toMatch(/[0-9]/);
+    expect(unknownAll).not.toMatch(/No current member/);
+    expect(policyPublishWho({ change: 'new_version', members: 'unknown', invited: 2, acknowledged: 0 })).toBe(
+      'Every current member of the organization will be asked. Each gets a notice now to read it and press “I have read and agree”. The 2 invited people are asked once they join.',
+    );
+    expect(policyPublishWho({ change: 'new_version', members: 7, invited: 'unknown', acknowledged: 'unknown' })).toBe(
+      'All 7 current members are asked to read it and press “I have read and agree”, and each gets a notice now. Invited people are asked once they join.',
+    );
+    expect(policyPublishWho({ change: 'correction', members: 'unknown', invited: 'unknown', acknowledged: 'unknown' })).toBe(
+      'Nobody is asked to acknowledge it again. Those who have acknowledged it each get one notice that it was corrected.',
     );
   });
 

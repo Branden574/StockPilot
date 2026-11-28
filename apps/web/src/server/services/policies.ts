@@ -1021,6 +1021,29 @@ export class PolicyAdminService {
     return { state: 'ok', value: list.map(adminRowOf).filter((r): r is AdminPolicyRow => r !== null) };
   }
 
+  /**
+   * How many current members a publish of a new version would ask, for the
+   * confirm step of a policy never published (review 8-web M2): the admin
+   * list's `members`, the count of current members by
+   * _notify_is_current_member, the very rule org_policy_publish asks by
+   * (0482). The status of a policy never published answers 0 instead (its
+   * lists are built once a version exists), which must never reach the
+   * confirm step. 'unknown' when the list could not be read, the row is not
+   * there, or it says 0 (the owner or admin publishing is a current member,
+   * so 0 is never the answer). A count read now: someone who joins or leaves
+   * before the publish changes it by one.
+   */
+  async membersAskedByPublish(policyId: string): Promise<number | 'unknown'> {
+    try {
+      const list = await this.list();
+      if (list.state !== 'ok') return 'unknown';
+      const row = list.value.find((r) => r.policyId === policyId);
+      return row && row.members > 0 ? row.members : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
   /** The draft, the current version and the history; "not found" for another organization's policy. */
   async draft(policyId: string): Promise<PolicyRead<PolicyDraftView>> {
     assertMayManagePolicies(this.ctx);

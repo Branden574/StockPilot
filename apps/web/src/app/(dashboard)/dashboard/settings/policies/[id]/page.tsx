@@ -16,6 +16,7 @@ import {
   policyRemindNowTooSoon,
   policyVersionLabel,
   resolveOrgTimezone,
+  type PolicyCount,
 } from '@stockpilot/core';
 
 import { TryAgainButton } from '@/components/dashboard/try-again-button';
@@ -143,14 +144,26 @@ export default async function PolicyAdminPage({
   const currentText = version === null && shown?.state === 'ok' ? shown.value : null;
   const versionView = version !== null && shown?.state === 'ok' ? shown.value : null;
 
-  const counts =
-    status.state === 'ok'
-      ? {
-          members: status.value.counts.members,
-          invited: status.value.counts.invited,
-          acknowledged: status.value.counts.acknowledged,
-        }
-      : { members: 0, invited: 0, acknowledged: 0 };
+  // The confirm step's counts (review 8-web M2): a count that is not known is
+  // 'unknown' and said without a number, never 0. For a policy never published
+  // the status answers members 0 (its lists are built once a version exists),
+  // so the first publish takes the admin list's count of current members (the
+  // rule the publish asks by), read only when the editor is drawn.
+  const statusCounts = status.state === 'ok' ? status.value.counts : null;
+  const editorShown = mayWrite && draft.status !== 'retired';
+  const members: PolicyCount =
+    current === null
+      ? editorShown
+        ? await svc.membersAskedByPublish(id)
+        : 'unknown'
+      : statusCounts && statusCounts.members > 0
+        ? statusCounts.members
+        : 'unknown';
+  const counts = {
+    members,
+    invited: statusCounts ? statusCounts.invited : ('unknown' as const),
+    acknowledged: current === null ? 0 : statusCounts ? statusCounts.acknowledged : ('unknown' as const),
+  };
 
   const editorInitial = draft.draft
     ? { kind: draft.draft.kind, title: draft.draft.title, body: draft.draft.body }
@@ -207,7 +220,7 @@ export default async function PolicyAdminPage({
         </SettingsPanel>
       )}
 
-      {mayWrite && draft.status !== 'retired' && editorInitial && (
+      {editorShown && editorInitial && (
         <SettingsPanel
           title={draft.draft ? POLICY_PAGE_COPY.draftBadge : POLICY_ADMIN_COPY.saveDraft}
           description={POLICY_ADMIN_COPY.whatItRecords}
@@ -224,7 +237,7 @@ export default async function PolicyAdminPage({
           />
         </SettingsPanel>
       )}
-      {mayWrite && draft.status !== 'retired' && !editorInitial && (
+      {editorShown && !editorInitial && (
         <div role="alert" className="border-border bg-card space-y-3 rounded-lg border p-4 text-[14px]">
           <p>{POLICY_PAGE_COPY.couldNotCheck}</p>
           <TryAgainButton size="sm">{POLICY_PAGE_COPY.tryAgain}</TryAgainButton>

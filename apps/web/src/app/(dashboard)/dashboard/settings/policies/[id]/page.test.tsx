@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -10,6 +10,7 @@ import {
   policyAcknowledgedVersionLine,
   policyJoinedLine,
   policyPersonLabel,
+  policyPublishWho,
   policyRemindedLine,
   policyRemindNowTooSoon,
   policyVersionLabel,
@@ -36,6 +37,7 @@ const h = vi.hoisted(() => ({
   seat: 'member' as 'member' | 'support' | 'unknown',
   detail: vi.fn(),
   versionText: vi.fn(),
+  membersAsked: vi.fn(),
   constructed: vi.fn(),
 }));
 
@@ -98,6 +100,9 @@ vi.mock('@/server/services/policies', async (importOriginal) => {
       }
       versionText(id: string, v: number) {
         return h.versionText(id, v);
+      }
+      membersAskedByPublish(id: string) {
+        return h.membersAsked(id);
       }
       async seat() {
         return h.seat;
@@ -309,6 +314,8 @@ beforeEach(() => {
   h.detail.mockResolvedValue(okDetail());
   h.versionText.mockReset();
   h.versionText.mockResolvedValue(okText());
+  h.membersAsked.mockReset();
+  h.membersAsked.mockResolvedValue('unknown');
   h.constructed.mockReset();
 });
 
@@ -804,5 +811,85 @@ describe('the editor on this page', () => {
     render(await PolicyAdminPage(props()));
     expect(h.versionText).toHaveBeenCalledWith(ID, 3);
     expect((screen.getByLabelText('Policy text') as HTMLTextAreaElement).value).toBe('# Laptops\n\nKeep them locked.');
+  });
+});
+
+// Review 8-web M2: the confirm step is the control before a notice to every
+// member. For a policy never published the status answers counts of 0 (its
+// lists are built only once a version exists), so the confirm must not take
+// its member count from there: it says the count of current members the
+// admin list gives (the publish's own rule), or that every current member is
+// asked, and never "No current member is asked yet".
+describe('the first publish\'s confirm step says who is asked', () => {
+  const NEVER_PUBLISHED: Partial<PolicyDraftView> = {
+    status: 'draft',
+    current: null,
+    versions: [],
+    draft: { versionId: 'd', kind: 'other', title: 'Fresh', body: 'Hi.', textHash: 'dh', updatedAt: null },
+  };
+  // What org_policy_status answers for a policy never published.
+  const ZERO_STATUS: PolicyStatusView = {
+    ...STATUS,
+    currentVersionNumber: null,
+    counts: { members: 0, acknowledged: 0, notAcknowledged: 0, invited: 2 },
+    acknowledged: [],
+    notAcknowledged: [],
+  };
+
+  async function openPublish() {
+    fireEvent.click(screen.getByRole('button', { name: POLICY_ADMIN_COPY.publish }));
+    return within(await screen.findByRole('dialog'));
+  }
+
+  it('the admin list\'s count of current members, never the status\'s 0', async () => {
+    h.detail.mockResolvedValue(okDetail(detailOf({ status: { state: 'ok', value: ZERO_STATUS } }, NEVER_PUBLISHED)));
+    h.membersAsked.mockResolvedValue(12);
+    render(await PolicyAdminPage(props()));
+    const dialog = await openPublish();
+    expect(h.membersAsked).toHaveBeenCalledWith(ID);
+    expect(
+      dialog.getByText(policyPublishWho({ change: 'new_version', members: 12, invited: 2, acknowledged: 0 })),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('No current member');
+  });
+
+  it('no count known: every current member of the organization, and no number', async () => {
+    h.detail.mockResolvedValue(okDetail(detailOf({ status: { state: 'ok', value: ZERO_STATUS } }, NEVER_PUBLISHED)));
+    h.membersAsked.mockResolvedValue('unknown');
+    render(await PolicyAdminPage(props()));
+    const dialog = await openPublish();
+    expect(
+      dialog.getByText(policyPublishWho({ change: 'new_version', members: 'unknown', invited: 2, acknowledged: 0 })),
+    ).toBeInTheDocument();
+    expect(document.body).toHaveTextContent('Every current member of the organization will be asked.');
+    expect(document.body).not.toHaveTextContent('No current member');
+  });
+
+  it('a status that could not be read: no number for a later version either', async () => {
+    h.detail.mockResolvedValue(
+      okDetail(
+        detailOf(
+          { status: { state: 'could_not_check' } },
+          { draft: { versionId: 'd', kind: 'acceptable_use', title: 'Laptop rules', body: 'New words.', textHash: 'dh', updatedAt: null } },
+        ),
+      ),
+    );
+    render(await PolicyAdminPage(props()));
+    fireEvent.click(screen.getByRole('button', { name: POLICY_CHANGE_LABELS.new_version.label }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(
+      dialog.getByText(policyPublishWho({ change: 'new_version', members: 'unknown', invited: 'unknown', acknowledged: 'unknown' })),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('No current member');
+    // a published policy never asks the admin list for the first publish's count
+    expect(h.membersAsked).not.toHaveBeenCalled();
+  });
+
+  it('a support seat sees no editor, and the admin list is not read for it', async () => {
+    h.seat = 'support';
+    h.detail.mockResolvedValue(okDetail(detailOf({ status: { state: 'ok', value: ZERO_STATUS } }, NEVER_PUBLISHED)));
+    render(await PolicyAdminPage(props()));
+    expect(screen.queryByRole('button', { name: POLICY_ADMIN_COPY.publish })).toBeNull();
+    expect(h.membersAsked).not.toHaveBeenCalled();
   });
 });

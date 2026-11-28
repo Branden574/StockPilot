@@ -22,6 +22,7 @@ import {
   preparePolicyTitle,
   type ActionResult,
   type PolicyChange,
+  type PolicyCount,
   type PolicyKind,
 } from '@stockpilot/core';
 
@@ -91,7 +92,8 @@ export function PolicyEditor({
   published: boolean;
   currentTitle: string | null;
   currentKind: PolicyKind | null;
-  counts: { members: number; invited: number; acknowledged: number };
+  /** The confirm step's counts; a count the page could not read is 'unknown' (said without a number). */
+  counts: { members: PolicyCount; invited: PolicyCount; acknowledged: PolicyCount };
 }) {
   const router = useRouter();
   const stepUp = useStepUp();
