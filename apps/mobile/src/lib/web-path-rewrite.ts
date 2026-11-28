@@ -187,7 +187,7 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   // app/dashboard/policies/. Detail before the list so a policy id is never
   // read as the list; both above the catch-all. The query is dropped (a
   // notice opens the current text; ?version= is the phone screen's own link).
-  // The admin pages (/dashboard/settings/policies...) have no twin: Home.
+  // The admin policy pages have no twin: Home.
   { re: new RegExp(`/dashboard/policies/${UUID}`), to: (m) => `/policies/${m[1]}` },
   { re: /\/dashboard\/policies(\?.*)?$/, to: () => '/policies' },
   { re: /^\/dashboard(\/.*)?$/, to: () => '/' },
