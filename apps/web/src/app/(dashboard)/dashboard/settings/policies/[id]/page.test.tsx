@@ -664,7 +664,7 @@ describe('the versions and the full record', () => {
     expect(rows[0]![2]).toHaveTextContent(policyWhen('2026-11-11T09:05:00Z', TZ));
     expect(rows[0]![3]).toHaveTextContent(POLICY_ACK_METHOD_LABELS.web);
     expect(rows[0]![4]).toHaveTextContent(POLICY_PAGE_COPY.sinceUnchanged);
-    expect(rows[1]![1].querySelector('bdi')).toHaveTextContent('Older title');
+    expect(rows[1]![1]!.querySelector('bdi')).toHaveTextContent('Older title');
     expect(rows[1]![3]).toHaveTextContent(POLICY_ACK_METHOD_LABELS.phone);
     expect(rows[1]![4]).toHaveTextContent(policyAcknowledgedVersionLine(2, 3, true));
     expect(rows[2]![3]).toHaveTextContent('—');

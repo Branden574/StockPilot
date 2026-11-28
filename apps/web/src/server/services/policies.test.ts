@@ -716,9 +716,12 @@ describe('refusals through the service', () => {
     const db = makeDb({ org_policy_save_draft: failure('XX000') });
     const err = await admin(db)
       .saveDraft({ policyId: null, kind: 'other', title: 'Example', body: 'Text.' })
-      .catch((e: unknown) => e as Error);
+      .then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
     expect(err).toMatchObject({ code: 'internal_error' });
-    expect(err.message).not.toContain('raw database text');
+    expect(err?.message).not.toContain('raw database text');
     expect(h.report).toHaveBeenCalled();
   });
 
@@ -746,7 +749,30 @@ describe('a function that is missing (0482 not applied)', () => {
     await expect(admin(db).detail(POLICY)).resolves.toEqual({ state: 'could_not_check' });
     await expect(member(db).list()).resolves.toEqual({ state: 'could_not_check' });
     await expect(member(db).text(POLICY)).resolves.toEqual({ state: 'could_not_check' });
-    expect(h.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: 'warning' }));
+    // Reported as a warning the first time this server instance meets it (the next test).
+    if (code === 'PGRST202') {
+      expect(h.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: 'warning' }));
+    }
+  });
+
+  it('a missing function is reported at most once per function per server instance (the banner reads on every page)', async () => {
+    const db = makeDb({ org_policies_for_member: failure('PGRST202') });
+    for (let i = 0; i < 5; i += 1) {
+      await expect(member(db).list()).resolves.toEqual({ state: 'could_not_check' });
+    }
+    const calls = h.report.mock.calls.filter(
+      (c) => (c[1] as { extra?: { fn?: string } } | undefined)?.extra?.fn === 'org_policies_for_member',
+    );
+    expect(calls.length).toBeLessThanOrEqual(1);
+    // Another failure of the same function is still reported every time, as an error.
+    const broken = makeDb({ org_policies_for_member: failure('57014') });
+    await member(broken).list();
+    await member(broken).list();
+    expect(
+      h.report.mock.calls.filter(
+        (c) => (c[1] as { extra?: { code?: string } } | undefined)?.extra?.code === '57014',
+      ),
+    ).toHaveLength(2);
   });
 
   it('a read that fails for another reason, throws, or answers a non-list is could_not_check too', async () => {
