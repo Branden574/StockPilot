@@ -402,6 +402,27 @@ describe('saveDraft: the posted text goes through core first', () => {
     expect(db.from).not.toHaveBeenCalled();
   });
 
+  it('a raw text over the raw limit is never normalised: not by the service, not by core', async () => {
+    const db = makeDb({});
+    const body = 'é'.repeat(50_001); // 100,002 code units, decomposed
+    const title = 'é'.repeat(241); // 482 code units
+    const seen: string[] = [];
+    const real = String.prototype.normalize;
+    const spy = vi.spyOn(String.prototype, 'normalize').mockImplementation(function (this: string, form?: string) {
+      seen.push(String(this));
+      return real.call(this, form);
+    });
+    try {
+      await expect(save(admin(db), { body })).rejects.toMatchObject({ details: { problem: 'too_long' } });
+      await expect(save(admin(db), { title })).rejects.toMatchObject({ details: { problem: 'too_long' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(seen).not.toContain(body);
+    expect(seen).not.toContain(title);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
   it('exactly 100,000 code units is not refused for its raw size (it is refused later for its real length)', async () => {
     const db = makeDb({});
     await expect(save(admin(db), { body: 'a'.repeat(100_000) })).rejects.toMatchObject({

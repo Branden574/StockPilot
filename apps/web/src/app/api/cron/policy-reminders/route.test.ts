@@ -99,6 +99,13 @@ describe('policy reminders cron: the secret', () => {
     h.env.CRON_SECRET = undefined;
     const res = await GET(req());
     expect(res.status).toBe(401);
+    // Fail closed: with no secret set, no header can match, not even the
+    // words an unset secret would make in a template.
+    for (const authorization of ['Bearer undefined', 'Bearer ', 'Bearer null']) {
+      expect((await GET(req({ authorization }))).status).toBe(401);
+    }
+    h.env.CRON_SECRET = '';
+    expect((await GET(req({ authorization: 'Bearer ' }))).status).toBe(401);
     expect(h.rpc).not.toHaveBeenCalled();
     expect(h.notify).not.toHaveBeenCalled();
   });
