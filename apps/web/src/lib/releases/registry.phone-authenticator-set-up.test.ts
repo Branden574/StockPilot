@@ -79,7 +79,7 @@ const VENDOR_ID = 'vendor-risk-reviews-2026-11';
 // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: BLOCKED_CURRENT_AT = '2026-11-22T05:42:00Z'): the Liquid Glass draft placeholder is now the minute of the sign-in alerts release, published later, above the Blocked activity current password and set-up code release.
 // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: SIGNIN_AT = '2026-11-22T06:08:00Z'): the Liquid Glass draft placeholder is now the minute of the phone large text release, published later, above this one.
 // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: VENDOR_AT = '2026-11-28T11:30:00Z'): the Liquid Glass draft placeholder is now the minute of the policy sign-off release, published later, above this one.
-const POLICY_AT = '2026-11-28T18:30:00Z';
+const POLICY_AT = '2026-11-28T16:20:00Z';
 const EXPORT_RECEIPT_ACCESS_ID = 'export-receipt-access-fixes-2026-11';
 const RECEIVING_ID = 'receiving-shown-to-managers-2026-11';
 /** #604 (which carries #598 and #599), the last of this update's phone changes, merged at this instant. */
@@ -427,8 +427,8 @@ const policyRead = {
   release_id: POLICY_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-28T18:31:00Z',
-  read_at: '2026-11-28T18:31:00Z',
+  opened_at: '2026-11-28T16:26:00Z',
+  read_at: '2026-11-28T16:26:00Z',
 };
 const vendorRead = {
   release_id: VENDOR_ID,

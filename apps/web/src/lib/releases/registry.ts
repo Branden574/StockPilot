@@ -168,8 +168,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-vendor-risk (2026-11-28; was: '2026-11-28T06:57:00Z'): the vendor
     // risk reviews release below is dated 2026-11-28T11:30:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-policy-signoff (2026-11-28; was: '2026-11-28T11:30:00Z'): the policy
-    // sign-off release below is dated 2026-11-28T18:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T18:30:00Z',
+    // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-28T16:20:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -270,7 +270,7 @@ export const RELEASES: Release[] = [
     title: 'Policies to publish, read and agree to',
     summary:
       'Owners and Super Admins can now write a policy, such as acceptable use or data handling, and publish it. Every member is asked on the website to read it and press "I have read and agree", with a banner until they do. StockPilot keeps a record of who agreed to which version, and when.',
-    publishedAt: '2026-11-28T18:30:00Z',
+    publishedAt: '2026-11-28T16:20:00Z',
     entries: [
       {
         id: 'policies-members',

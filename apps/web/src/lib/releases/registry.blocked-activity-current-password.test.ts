@@ -57,8 +57,8 @@ const policyRead = {
   release_id: POLICY_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-28T18:31:00Z',
-  read_at: '2026-11-28T18:31:00Z',
+  opened_at: '2026-11-28T16:26:00Z',
+  read_at: '2026-11-28T16:26:00Z',
 };
 const vendorRead = {
   release_id: VENDOR_ID,
