@@ -43,9 +43,16 @@ const K = new Uint32Array([
 /**
  * The UTF-8 bytes of a string. A lone surrogate is written as U+FFFD, as
  * TextEncoder does (a policy text never holds one: policy-text.ts refuses it).
+ *
+ * The bytes are written into one typed array of three bytes per UTF-16 unit
+ * (the most any unit takes: a pair of surrogates is four bytes for two units)
+ * and the part written is copied out. A growing array of numbers, as before,
+ * costs eight bytes a byte and, past about 16,000 bytes, a fresh large-object
+ * allocation at each regrowth: twice the time a byte (policy-text.time.test.ts).
  */
 export function utf8Bytes(text: string): Uint8Array {
-  const out: number[] = [];
+  const out = new Uint8Array(text.length * 3);
+  let n = 0;
   for (let i = 0; i < text.length; i += 1) {
     let cp = text.charCodeAt(i);
     if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < text.length) {
@@ -60,21 +67,22 @@ export function utf8Bytes(text: string): Uint8Array {
       cp = 0xfffd;
     }
     if (cp < 0x80) {
-      out.push(cp);
+      out[n++] = cp;
     } else if (cp < 0x800) {
-      out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      out[n++] = 0xc0 | (cp >> 6);
+      out[n++] = 0x80 | (cp & 0x3f);
     } else if (cp < 0x10000) {
-      out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      out[n++] = 0xe0 | (cp >> 12);
+      out[n++] = 0x80 | ((cp >> 6) & 0x3f);
+      out[n++] = 0x80 | (cp & 0x3f);
     } else {
-      out.push(
-        0xf0 | (cp >> 18),
-        0x80 | ((cp >> 12) & 0x3f),
-        0x80 | ((cp >> 6) & 0x3f),
-        0x80 | (cp & 0x3f),
-      );
+      out[n++] = 0xf0 | (cp >> 18);
+      out[n++] = 0x80 | ((cp >> 12) & 0x3f);
+      out[n++] = 0x80 | ((cp >> 6) & 0x3f);
+      out[n++] = 0x80 | (cp & 0x3f);
     }
   }
-  return Uint8Array.from(out);
+  return out.slice(0, n);
 }
 
 function rotr(x: number, n: number): number {

@@ -377,15 +377,22 @@ describe('runs of combining marks (review round 2, M2)', () => {
  * limits apply to the normal form.
  */
 describe('a decomposed text is held to the real limits once normalised', () => {
-  /** Korean syllables (composed), each with a final consonant: three jamo once decomposed. */
+  /**
+   * Korean syllables (composed), each with a final consonant: three jamo once
+   * decomposed. Each step adds one code point, so it counts them as it goes:
+   * counting the whole text again at every step made this generator quadratic
+   * (seconds at 30,000 characters, over vitest's 5 s limit on a busy runner).
+   */
   function korean(chars: number): string {
     const next = rng(82);
     let out = '';
+    let count = 0;
     let line = 0;
-    while ([...out].length < chars) {
-      const left = chars - [...out].length;
+    while (count < chars) {
+      const left = chars - count;
       if (line >= 70 && left >= 2) {
         out += '\n';
+        count += 1;
         line = 0;
         continue;
       }
@@ -398,6 +405,7 @@ describe('a decomposed text is held to the real limits once normalised', () => {
         const t = 1 + Math.floor(next() * 27);
         out += String.fromCodePoint(0xac00 + (l * 21 + v) * 28 + t);
       }
+      count += 1;
       line += 1;
     }
     return out;

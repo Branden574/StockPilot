@@ -141,6 +141,7 @@ const DRAFT: PolicyDraftView = {
     acknowledgementRound: 2,
     publishedAt: '2026-11-10T18:00:00Z',
     publishedByName: 'Avery Example',
+    publishedByDeleted: false,
   },
   versions: [
     {
@@ -153,6 +154,7 @@ const DRAFT: PolicyDraftView = {
       acknowledgementRound: 2,
       publishedAt: '2026-11-10T18:00:00Z',
       publishedByName: 'Avery Example',
+      publishedByDeleted: false,
     },
     {
       versionId: 'v2',
@@ -164,6 +166,7 @@ const DRAFT: PolicyDraftView = {
       acknowledgementRound: 2,
       publishedAt: '2026-10-20T18:00:00Z',
       publishedByName: null,
+      publishedByDeleted: false,
     },
   ],
 };
@@ -647,6 +650,29 @@ describe('the versions and the full record', () => {
     expect(item).toHaveTextContent(policyVersionLabel(2, true));
     expect(item).toHaveTextContent(POLICY_ADMIN_COPY.noName);
     expect(screen.getByText('Avery Example', { selector: 'li bdi' })).toBeInTheDocument();
+  });
+
+  it('marks a publisher whose account was deleted, keeping the name', async () => {
+    const d = detailOf();
+    h.detail.mockResolvedValue(
+      okDetail({
+        ...d,
+        draft: {
+          ...d.draft,
+          versions: d.draft.versions.map((v) =>
+            v.versionNumber === 2 ? { ...v, publishedByName: 'Former Person', publishedByDeleted: true } : v,
+          ),
+        },
+      }),
+    );
+    render(await PolicyAdminPage(props()));
+    const item = screen.getByRole('link', { name: 'Laptop rules (old)' }).closest('li')!;
+    expect(item).toHaveTextContent('Former Person (Deleted user)');
+  });
+
+  it('titles the editor panel with words true with or without a draft', async () => {
+    render(await PolicyAdminPage(props()));
+    expect(screen.getByRole('heading', { name: POLICY_ADMIN_COPY.editPolicy })).toBeInTheDocument();
   });
 
   it('record rows: version and title in a bdi, when, where, and what has happened since', async () => {

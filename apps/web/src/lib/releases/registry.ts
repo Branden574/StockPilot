@@ -163,7 +163,11 @@ export const RELEASES: Release[] = [
     // large text release below is dated 2026-11-23T06:00:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-recovery-code (2026-11-23; was: '2026-11-23T06:00:00Z'): the recovery
     // code release below is dated 2026-11-23T06:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-23T06:30:00Z',
+    // Moved again by docs/whats-new-upload-checks (2026-11-28; was: '2026-11-23T06:30:00Z'): the upload
+    // checks release below is dated 2026-11-28T06:57:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-vendor-risk (2026-11-28; was: '2026-11-28T06:57:00Z'): the vendor
+    // risk reviews release below is dated 2026-11-28T11:30:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-28T11:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -248,6 +252,104 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'vendor-risk-reviews-2026-11',
+    revision: 1,
+    // Vendor risk reviews (part 7 of the security tools; PR #662 with migration 0481). Owners and
+    // admins only, on the Suppliers page and its Vendor risk register. publishedAt is the whole
+    // minute the release went live.
+    // Left out on purpose: how the result is worked out beyond "from the answers", the exact
+    // questions and limits, and anything the review does not check.
+    // Who is told: both entries owners and admins with the suppliers module, the pages' own rule.
+    // No claim that anything was emailed: the reminder is an in-app notice.
+    status: 'published',
+    title: 'Vendor risk reviews for owners and admins',
+    summary:
+      'Owners and admins can now review each supplier as a vendor: what they hold of your data, what they have shown you, a result with its reasons, follow-up items with an owner and a due date, and a reminder when the next review is due. The Suppliers page has a Risk column, and a Vendor risk register lists every supplier in one place.',
+    publishedAt: '2026-11-28T11:30:00Z',
+    entries: [
+      {
+        id: 'vendor-risk-reviews',
+        category: 'new',
+        area: 'Suppliers',
+        title: 'Review a supplier as a vendor',
+        whatChanged:
+          'The Suppliers page has a Risk column and a Review link for each supplier, and a Vendor risk register lists every supplier with its result, the risk left, its open items and when its next review is due, overdue first. A review asks what the supplier holds of your data, then questions in four groups, each answered Yes, No or Not shown to us. The result is worked out from the answers, with every reason shown. Each gap becomes an item with an owner, a due date and a status.',
+        whyItMatters:
+          'You can see in one place which suppliers hold staff or student data, what they have shown you and what is still to follow up. Earlier reviews are kept, and a History section on each review shows who finished it, set its result, changed an item or accepted a risk, and when.',
+        howItAffectsYou:
+          'Answer Yes only for something you have seen: a supplier saying so is not enough, and Not shown to us counts as a gap. A security report or proof of insurance needs the date on it, and one more than 12 months old counts as Not shown to us. An admin can set a different result than the rules give, with a written reason, and it then shows as set by an admin wherever the result appears. An item can be marked as an accepted risk, with a reason. The register can be downloaded as a CSV. StockPilot does not check a supplier, read their documents or give legal advice.',
+        whatToDo:
+          'Open the Vendor risk register and start with the suppliers that hold your data. Where a review shows gaps, ask the supplier for what is missing.',
+        link: { href: '/dashboard/suppliers/risk', label: 'Open the Vendor risk register' },
+        audience: { roles: ['owner', 'admin'], modules: ['suppliers'] },
+      },
+      {
+        id: 'vendor-risk-review-reminders',
+        category: 'new',
+        area: 'Suppliers',
+        title: 'A reminder when a vendor review is due',
+        whatChanged:
+          'Owners and admins get a notification 30 days before a vendor review is due, and again on the day it is due or once it is overdue. It opens the Vendor risk register.',
+        whyItMatters: 'A review that is not repeated on time no longer goes unnoticed.',
+        howItAffectsYou:
+          'The next review date is 12 months after a review, or 6 months when the supplier holds student data, unless you choose another date. The reminder is a notice in StockPilot, not an email.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/suppliers/risk', label: 'Open the Vendor risk register' },
+        audience: { roles: ['owner', 'admin'], modules: ['suppliers'] },
+      },
+    ],
+  },
+  {
+    id: 'upload-checks-2026-11',
+    revision: 1,
+    // Upload checks (part 6 of the security tools; PR #655, live 2026-11-28T06:57:01Z, so
+    // publishedAt is the whole minute 06:57). No phone app update: the phone uses the same
+    // server paths.
+    // Left out on purpose: what a check looks for, the kinds of file and the limits, and
+    // anything the checks do not catch.
+    // Who is told: entry 1 every member (no link, no audience), because members on the
+    // website and on the phone upload files through the same server paths; entry 2
+    // owners and admins, the page's own rule. The phone has no Blocked activity page of
+    // its own (Settings, Security opens the website's page).
+    status: 'published',
+    title: 'Uploaded files are checked in more places, and Blocked activity lists a refused file',
+    summary:
+      'StockPilot now checks files in more places before it stores them: item photos, profile pictures and logos, attachments, support screenshots, maintenance and evidence photos, procedure videos, purchase order imports and scans, and the order signature. A file that fails is refused with a plain sentence and is not stored. Owners and admins can see each refused file in Settings, Security, Blocked activity. These are our own checks, not an antivirus, and no file is sent to an outside service.',
+    publishedAt: '2026-11-28T06:57:00Z',
+    entries: [
+      {
+        id: 'upload-checks-more-places',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Uploaded files are checked in more places',
+        whatChanged:
+          'StockPilot now checks files in more places before it stores them: item photos, profile pictures and logos, attachments, support screenshots, maintenance and evidence photos, procedure videos, purchase order imports and scans, and the order signature. A file that fails the check is refused with a plain sentence and is not stored.',
+        whyItMatters:
+          'A file is checked as it arrives, so a file that fails the check is never stored for someone to open later.',
+        howItAffectsYou:
+          "A file that passes is stored as before. These are StockPilot's own structure checks, not an antivirus. No file is sent to an outside service. This applies to uploads from the website and from the mobile app.",
+        whatToDo:
+          'No action needed. If a file you trust is refused, save a fresh copy of it and upload that.',
+      },
+      {
+        id: 'blocked-activity-refused-file',
+        category: 'new',
+        area: 'Security',
+        title: 'Blocked activity lists a refused file',
+        whatChanged:
+          'When StockPilot refuses a file uploaded in your organization, Settings, Security, Blocked activity now shows a new kind of row, Refused file, with a plain reason.',
+        whyItMatters:
+          'One refused file is often an honest mistake. Several in a short time can mean someone is sending files on purpose.',
+        howItAffectsYou:
+          'The row shows when it happened, where it came from and how many times. It never shows a file name.',
+        whatToDo:
+          'No action needed. If you see several in a short time, ask your team whether they know where the files came from.',
+        link: { href: '/dashboard/settings/security/activity', label: 'Open Blocked activity' },
+        audience: { roles: ['owner', 'admin'] },
       },
     ],
   },

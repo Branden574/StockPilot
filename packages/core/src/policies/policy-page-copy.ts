@@ -174,6 +174,15 @@ export function policyTitleCounter(characters: number): string {
   return `${grouped(characters)} of ${grouped(POLICY_TITLE_MAX)} characters.`;
 }
 
+/**
+ * The counter for a text over the size the website will even check (the raw
+ * limit, before tidying): says which limit it is, in plain words, instead of
+ * "100,001 of 30,000 characters".
+ */
+export function policyRawTooLongCounter(typed: number, rawLimit: number): string {
+  return `${grouped(typed)} characters typed, more than the ${grouped(rawLimit)} the page can check at once. Shorten the text.`;
+}
+
 /** A count the page could not read: said without a number (review 8-web M2). */
 export type PolicyCount = number | 'unknown';
 
@@ -250,7 +259,7 @@ export function policyPublishOutcomeLine(input: {
   if (input.pending <= 0 && input.failed <= 0) return policyPublishedNoticeLine(input.sent, input.asked);
   const parts = ['Published.'];
   if (input.pending > 0) parts.push('Notices are still being sent.');
-  if (input.failed > 0) parts.push('Some notices could not be sent: the daily reminder will ask them.');
+  if (input.failed > 0) parts.push('Some notices could not be sent. Anyone who has not read the policy is reminded from the third day.');
   return parts.join(' ');
 }
 

@@ -40,13 +40,13 @@ export function PolicyBlocks({
 function PolicyBlockView({ block, headingLevel }: { block: PolicyBlock; headingLevel: 2 | 3 }) {
   if (block.kind === 'heading') {
     const Heading = headingLevel === 2 ? 'h2' : 'h3';
-    return <Heading className="text-foreground pt-2 text-[15.5px] font-semibold">{block.text}</Heading>;
+    return <Heading className="text-foreground pt-2 text-[15.5px] font-semibold [overflow-wrap:anywhere]">{block.text}</Heading>;
   }
   if (block.kind === 'bullets') {
     return (
       <ul className="list-disc space-y-1 pl-5">
         {block.items.map((item, i) => (
-          <li key={i} className="break-words">
+          <li key={i} className="[overflow-wrap:anywhere]">
             {item}
           </li>
         ))}
@@ -54,7 +54,7 @@ function PolicyBlockView({ block, headingLevel }: { block: PolicyBlock; headingL
     );
   }
   return (
-    <p className="break-words">
+    <p className="overflow-hidden leading-[1.9] [overflow-wrap:anywhere]">
       {block.lines.map((line, i) => (
         <React.Fragment key={i}>
           {i > 0 && <br />}

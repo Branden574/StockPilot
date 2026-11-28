@@ -17,6 +17,16 @@ const HOSTILE = [
   'https://example.com/plain-address',
 ].join('\n');
 
+describe('PolicyBlocks: long words and marks', () => {
+  it('breaks a long heading and paragraph anywhere and keeps a paragraph from painting over its neighbours', () => {
+    const { container } = render(<PolicyBlocks body={`# ${'H'.repeat(300)}\n\n${'p'.repeat(300)}`} />);
+    expect(container.querySelector('h2')?.className).toContain('overflow-wrap:anywhere');
+    const p = container.querySelector('p');
+    expect(p?.className).toContain('overflow-wrap:anywhere');
+    expect(p?.className).toContain('overflow-hidden');
+  });
+});
+
 describe('PolicyBlocks: text only', () => {
   it('shows hostile characters literally and draws no a, script or img', () => {
     const { container } = render(<PolicyBlocks body={HOSTILE} />);

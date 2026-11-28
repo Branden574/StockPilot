@@ -92,7 +92,9 @@ export default async function PolicyAdminPage({
   } catch (e) {
     sendAwayFromPolicyAdmin(e, here, '/dashboard/settings');
   }
-  const version = versionOf((await searchParams).version);
+  const query = await searchParams;
+  const version = versionOf(query.version);
+  const justSaved = query.saved === '1';
   const svc = new PolicyAdminService(ctx);
 
   let detail: PolicyRead<PolicyAdminDetail>;
@@ -222,7 +224,7 @@ export default async function PolicyAdminPage({
 
       {editorShown && editorInitial && (
         <SettingsPanel
-          title={draft.draft ? POLICY_PAGE_COPY.draftBadge : POLICY_ADMIN_COPY.saveDraft}
+          title={POLICY_ADMIN_COPY.editPolicy}
           description={POLICY_ADMIN_COPY.whatItRecords}
         >
           <PolicyEditor
@@ -230,6 +232,7 @@ export default async function PolicyAdminPage({
             initial={editorInitial}
             saved={draft.draft ? { kind: draft.draft.kind, title: draft.draft.title, body: draft.draft.body } : null}
             savedHash={draft.draft?.textHash ?? null}
+            justSaved={justSaved}
             published={current !== null}
             currentTitle={current?.title ?? null}
             currentKind={current?.kind ?? null}
@@ -269,7 +272,7 @@ export default async function PolicyAdminPage({
               <li key={v.versionId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] py-2.5 text-[13px]">
                 <span className="font-medium">{policyVersionLabel(v.versionNumber, v.needsAcknowledgement)}</span>
                 <span className="text-muted-foreground">
-                  {policyWhen(v.publishedAt, timeZone)} · <bdi>{v.publishedByName ?? POLICY_ADMIN_COPY.noName}</bdi>
+                  {policyWhen(v.publishedAt, timeZone)} · <bdi>{policyPersonLabel({ name: v.publishedByName, accountDeleted: v.publishedByDeleted })}</bdi>
                 </span>
                 <Link href={`${here}?version=${v.versionNumber}`} className="underline underline-offset-2">
                   <bdi>{v.title}</bdi>
