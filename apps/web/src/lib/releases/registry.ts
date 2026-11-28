@@ -169,7 +169,9 @@ export const RELEASES: Release[] = [
     // risk reviews release below is dated 2026-11-28T11:30:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-policy-signoff (2026-11-28; was: '2026-11-28T11:30:00Z'): the policy
     // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T16:20:00Z',
+    // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
+    // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-28T17:25:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -254,6 +256,41 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'policy-sign-off-phone-2026-11',
+    revision: 1,
+    // Policy sign-off in the phone app (part 8 of the security tools; PR #667), an over-the-air update.
+    // The website half is 'policy-sign-off-2026-11': nothing here repeats it. publishedAt is the whole
+    // minute the update was out on phones, a stand-in until the integrator sets the real minute.
+    // Claims checked against feat/policy-signoff-phone: the Policies screen and its title
+    // (app/policies/index.tsx, POLICY_MEMBER_COPY.pageTitle), the menu row (lib/drawer-nav.ts, shown once a
+    // policy applies to the member in this workspace), the policy screen and "I have read and agree"
+    // (app/policies/[id].tsx), the card and its two buttons (components/policy-prompt.tsx, policyOwedBanner),
+    // and the record's "In the phone app" (POLICY_ACK_METHOD_LABELS).
+    // Left out on purpose: how a text is checked or stored, the sign-in steps and the audit log.
+    // No links, no audience: every member can read their own policies. Platform: the mobile app.
+    status: 'published',
+    title: "Read and agree to your organization's policies in the mobile app",
+    summary:
+      'In the mobile app, after the latest update, the menu has a Policies row and a Policies screen that lists your organization\'s policies. Open one, read it and press "I have read and agree". While a policy is waiting for you, a card on the main screens offers Read the policy or Hide for now. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-28T17:25:00Z',
+    entries: [
+      {
+        id: 'app-policies',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'Policies in the mobile app: read, agree, and a card when one is waiting',
+        whatChanged:
+          'In the mobile app, after the latest update, the menu has a Policies row once your organization has published a policy for you. The Policies screen lists your organization\'s policies, with the ones that need you first. Open one to read it and press "I have read and agree". While a policy is waiting for you, a card on the main screens says "A policy needs your acknowledgement" and has Read the policy and Hide for now.',
+        whyItMatters:
+          'You can agree on your phone, and the record on the website shows that it was done in the phone app.',
+        howItAffectsYou:
+          'You can keep working before you agree. Hide for now puts the card away until the app is started again.',
+        whatToDo:
+          'When the card appears, tap Read the policy, read it and press "I have read and agree". To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
       },
     ],
   },
