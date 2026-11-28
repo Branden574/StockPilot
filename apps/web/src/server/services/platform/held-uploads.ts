@@ -537,7 +537,10 @@ export async function releaseHeldUpload(
   // A take-back storage did not finish: the file may still be at its key.
   const unsure = takenBack === 'storage_error';
   // Someone else holds the row now: their claim, not this one, decides.
-  if (closed.refused === 'claim_lost') return unsure ? 'unconfirmed' : 'claim_lost';
+  if (closed.refused === 'claim_lost') {
+    if (unsure) return 'unconfirmed';
+    return takenBack === 'taken_back' ? 'claim_lost' : 'claim_lost_nothing_taken';
+  }
   if (unsure) return stop('cancelled', 'unconfirmed');
   // Otherwise the claim is given up, so the purge (an organization deleted
   // since the claim) or a retry need not wait for it to lapse.

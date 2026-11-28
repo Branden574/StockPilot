@@ -290,7 +290,7 @@ describe('Release (a PO import file only)', () => {
         return closeRefused('claim_lost');
       },
     ];
-    expect(await releaseHeldUpload(ACTOR, ID)).toBe('claim_lost');
+    expect(await releaseHeldUpload(ACTOR, ID)).toBe('claim_lost_nothing_taken');
     expect(poImports.objects.get(KEY)?.bytes).toEqual(newer);
     expect(poImports.remove).not.toHaveBeenCalled();
   });
@@ -300,7 +300,7 @@ describe('Release (a PO import file only)', () => {
     poImports.put(KEY, CSV);
     answers.held_upload_claim = [claimAnswer()];
     answers.held_upload_mark_released = [closeRefused('claim_lost')];
-    expect(await releaseHeldUpload(ACTOR, ID)).toBe('claim_lost');
+    expect(await releaseHeldUpload(ACTOR, ID)).toBe('claim_lost_nothing_taken');
     expect(poImports.objects.get(KEY)?.bytes).toEqual(CSV);
   });
 

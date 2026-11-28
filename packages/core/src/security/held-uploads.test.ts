@@ -274,6 +274,13 @@ describe('the console words', () => {
     expect(HELD_RELEASE_SENTENCE.unconfirmed).not.toMatch(/Nothing was changed/);
   });
 
+  it('a lost claim says a put-back was taken away only when one was; otherwise it says nothing was taken away (R2-4)', () => {
+    expect(HELD_RELEASE_SENTENCE.claim_lost).toMatch(/has been taken away again/);
+    expect(HELD_RELEASE_SENTENCE.claim_lost_nothing_taken).not.toMatch(/taken away again|put back/);
+    expect(HELD_RELEASE_SENTENCE.claim_lost_nothing_taken).toMatch(/Nothing of this try was taken away/);
+    expect(HELD_RELEASE_SENTENCE.claim_lost_nothing_taken).toMatch(/stays held/);
+  });
+
   it('the subline and the note under a press claim only what holds (S6, MF2)', () => {
     expect(HELD_UPLOADS_WORDS.subline).toMatch(/removes each one within about 30 days\./);
     expect(HELD_UPLOADS_WORDS.subline).toMatch(

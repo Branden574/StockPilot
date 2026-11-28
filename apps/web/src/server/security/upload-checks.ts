@@ -798,15 +798,17 @@ export interface HeldBytesInHand {
  *   - the record, one step (STORAGE_STEP_LIMIT_MS),
  *   - the least time a held write is started with (HOLD_WRITE_MIN_MS),
  *   - what the check needs after the hold for the refusal's event and its
- *     answer (HOLD_ANSWER_MARGIN_MS).
- * That is HOLD_RESERVE_MS, 24 s. A hold starts only with at least that left
+ *     answer (HOLD_ANSWER_MARGIN_MS, 6 s: longer than one try of the audit
+ *     insert, 5 s, so a slow database cannot turn a finished refusal into
+ *     "could not be checked").
+ * That is HOLD_RESERVE_MS, 27 s. A hold starts only with at least that left
  * (else the objects are deleted as before and nothing is held), and the whole
  * read of a file not already in hand runs under its own shorter deadline:
  * what is left above the reserve, at most the signed link's and the whole
  * read's own limits (28 s). A read that has not finished by then is dropped:
  * no hold, the objects deleted as before. No report is awaited on the way.
  */
-export const HOLD_ANSWER_MARGIN_MS = 3_000;
+export const HOLD_ANSWER_MARGIN_MS = 6_000;
 export const HOLD_WRITE_MIN_MS = 5_000;
 export const HOLD_RESERVE_MS = 2 * STORAGE_STEP_LIMIT_MS + HOLD_WRITE_MIN_MS + HOLD_ANSWER_MARGIN_MS;
 export const HOLD_MIN_TIME_LEFT_MS = HOLD_RESERVE_MS;
@@ -956,12 +958,15 @@ function capRemembered(by: UploadRemovedBy): boolean {
 
 /** Whole reads for holds running now in this instance. */
 let holdReadsRunning = 0;
+/** The uploaders with a hold read running now: at most one read each (R2-2). */
+const holdReadUploaders = new Set<string>();
 
 /** For tests: forget reports, remembered caps and running reads. */
 export function resetHeldMemoryForTests(): void {
   lastHoldReport.clear();
   capsSeen.clear();
   holdReadsRunning = 0;
+  holdReadUploaders.clear();
 }
 
 /** The judged object, ready for its record: its bytes (null over the held limit) and its size. */
@@ -1070,7 +1075,7 @@ async function writeHeldCopy(
 
 /**
  * The whole of the judged object, under the read's own deadline (MF1), in
- * one of HOLD_READS_AT_ONCE slots (S1). Null when there is no slot, the read
+ * one of HOLD_READS_AT_ONCE slots, at most one per uploader (S1, R2-2). Null when there is no slot, the read
  * fails or is short, or it has not finished by its deadline: nothing is held,
  * and the slot is free again at once. With bytes, the slot stays taken
  * (`slotTaken`) until the caller's held write is done: the slots bound the
@@ -1082,13 +1087,17 @@ async function readJudgedWhole(
   size: number,
   budgetMs: number,
   surface: HeldUploadSurface,
+  uploaderId: string,
 ): Promise<{ bytes: Uint8Array | null; slotTaken: boolean }> {
   if (!(budgetMs > 0)) return { bytes: null, slotTaken: false };
+  // One read slot per uploader: one member cannot take the instance's slots from everyone else (R2-2).
+  if (holdReadUploaders.has(uploaderId)) return { bytes: null, slotTaken: false };
   if (holdReadsRunning >= HOLD_READS_AT_ONCE) {
     reportHoldTrouble('too many held reads at once', { surface });
     return { bytes: null, slotTaken: false };
   }
   holdReadsRunning += 1;
+  holdReadUploaders.add(uploaderId);
   let whole: Uint8Array | null | StorageReadTimedOut = null;
   try {
     whole = await withStorageDeadline<Uint8Array | null | StorageReadTimedOut>(
@@ -1101,6 +1110,7 @@ async function readJudgedWhole(
   }
   if (whole instanceof Uint8Array && whole.byteLength === size) return { bytes: whole, slotTaken: true };
   holdReadsRunning -= 1;
+  holdReadUploaders.delete(uploaderId);
   // Not finished by its deadline, failed or short: not held, deleted as before.
   if (readTimedOut(whole)) reportHoldTrouble('a held read did not finish in time', { surface });
   return { bytes: null, slotTaken: false };
@@ -1163,7 +1173,7 @@ export async function holdOrRemoveRefused(
     // Too large to hold: recorded by its size alone (the database counts it).
     candidate = { path: judged.path, surface: heldSurface, size: judged.size, bytes: null };
   } else {
-    const read = await readJudgedWhole(store, judged.path, judged.size, timeLeft() - HOLD_RESERVE_MS, heldSurface);
+    const read = await readJudgedWhole(store, judged.path, judged.size, timeLeft() - HOLD_RESERVE_MS, heldSurface, by.userId);
     slotTaken = read.slotTaken;
     if (read.bytes) candidate = { path: judged.path, surface: heldSurface, size: judged.size, bytes: read.bytes };
   }
@@ -1175,6 +1185,13 @@ export async function holdOrRemoveRefused(
     if (candidate && !judgedGone && timeLeft() >= HOLD_RESERVE_MS) {
       const again = await removeObjectsListed(store, paths);
       judgedGone = again.gone.has(judged.path);
+      // Storage said it removed something yet never named the judged file, twice: its answer may have changed shape (R2-1).
+      if (!judgedGone && (outcome.done === 'removed' || again.outcome.done === 'removed')) {
+        reportHoldTrouble('deleted, but storage did not name the judged file', {
+          surface: heldSurface,
+          removed: String(again.outcome.done === 'removed' ? again.outcome.objects : outcome.done === 'removed' ? outcome.objects : 0),
+        });
+      }
       if (again.outcome.done === 'removed') {
         outcome =
           outcome.done === 'removed'
@@ -1201,7 +1218,10 @@ export async function holdOrRemoveRefused(
     await auditRemoval(surface, why, outcome, by);
     return outcome;
   } finally {
-    if (slotTaken) holdReadsRunning -= 1;
+    if (slotTaken) {
+      holdReadsRunning -= 1;
+      holdReadUploaders.delete(by.userId);
+    }
   }
 }
 

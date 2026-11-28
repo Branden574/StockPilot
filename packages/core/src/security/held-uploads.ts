@@ -364,7 +364,9 @@ export const HELD_RELEASE_SENTENCE = {
   not_held: 'This file is no longer held.',
   not_found: 'This file is not in the list any more.',
   claim_lost:
-    'This took too long and someone else took the file over. What was put back has been taken away again, and the file stays held.',
+    'This took too long and someone else took the file over. What this try put back has been taken away again, and the file stays held.',
+  claim_lost_nothing_taken:
+    'This took too long and someone else took the file over. Nothing of this try was taken away, and the file stays held.',
   unconfirmed:
     'This could not be confirmed: the file may already be back where it was uploaded. Check the list again.',
   failed: 'That could not be done just now. Nothing was changed. Try again.',

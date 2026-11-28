@@ -307,7 +307,9 @@ describe('the order: read whole, delete as before, record, then write the held c
 describe('the hold never costs the delete (MF1)', () => {
   it('the numbers: the reserve is the delete and the record (8 s each), the least write and the answer margin; the read limit is the link and the whole read', async () => {
     expect(HOLD_RESERVE_MS).toBe(2 * STORAGE_STEP_LIMIT_MS + 5_000 + HOLD_ANSWER_MARGIN_MS);
-    expect(HOLD_RESERVE_MS).toBe(24_000);
+    // delete 8 + record 8 + least write 5 + answer margin 6 (longer than one 5 s audit insert try).
+    expect(HOLD_ANSWER_MARGIN_MS).toBe(6_000);
+    expect(HOLD_RESERVE_MS).toBe(27_000);
     expect(HOLD_MIN_TIME_LEFT_MS).toBe(HOLD_RESERVE_MS);
     const actual = await vi.importActual<typeof import('@/lib/storage-object-prefix')>(
       '@/lib/storage-object-prefix',
@@ -330,7 +332,7 @@ describe('the hold never costs the delete (MF1)', () => {
       settled = true;
       return answer;
     });
-    // The read has what is left above the reserve: 45 - 24 = 21 s here.
+    // The read has what is left above the reserve: 45 - 27 = 18 s here.
     const readDeadline = UPLOAD_CHECK_BUDGET_MS - HOLD_RESERVE_MS;
     await vi.advanceTimersByTimeAsync(readDeadline - 1_000);
     expect(settled).toBe(false);
@@ -467,6 +469,51 @@ describe('the original is deleted before anything is recorded (S4)', () => {
     expect(images.remove).toHaveBeenCalledTimes(2);
     expect(h.db).not.toHaveBeenCalled();
     expect(held.objects.size).toBe(0);
+    // Storage said it removed something but never named the judged file: one report, fixed words and a count only (R2-1).
+    expect(h.report).toHaveBeenCalledTimes(1);
+    const [error, context] = h.report.mock.calls[0]! as unknown as [
+      Error,
+      { tag: string; extra: Record<string, string> },
+    ];
+    expect(context.tag).toBe('upload-checks.held');
+    expect(context.extra).toEqual({ surface: 'item_photo', removed: '1' });
+    const text = JSON.stringify([error.message, context]);
+    expect(text).not.toContain(PHOTO);
+    expect(text).not.toContain(ORG);
+  });
+
+  it('that report is throttled: a second such refusal on the instance sends none', async () => {
+    for (let i = 0; i < 2; i += 1) {
+      const photo = `${ORG}/items/${ITEM}/${randomUUID()}.png`;
+      images.put(photo, HTML);
+      images.remove.mockImplementation(async () => ({
+        data: [{ name: 'somewhere/else', id: 'x', bucket_id: 'item-images' }],
+        error: null,
+      }));
+      await holdOrRemoveRefused(
+        images as unknown as StoredUploadBucket,
+        [photo],
+        'item_photo',
+        'wrong_type',
+        BY,
+        inHand(photo, HTML),
+      );
+    }
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.db).not.toHaveBeenCalled();
+  });
+
+  it('a delete that names the judged file reports nothing about naming', async () => {
+    po.put(STRICT, PDF_SCRIPT);
+    await holdOrRemoveRefused(
+      po as unknown as StoredUploadBucket,
+      [STRICT],
+      'po_attachment',
+      'active_content',
+      BY,
+      inHand(STRICT, PDF_SCRIPT),
+    );
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it('no time left for the second try: not tried, nothing recorded', async () => {
@@ -676,6 +723,7 @@ describe("the instance's own brakes (S1)", () => {
     );
   };
   const OTHER_USER = '77777777-7777-4777-8777-777777777777';
+  const anUploader = (): UploadRemovedBy => ({ organizationId: ORG, userId: randomUUID() });
   const OTHER_ORG = '88888888-8888-4888-8888-888888888888';
 
   it('an uploader cap is remembered: that uploader costs no read and no record for five minutes, another uploader still does', async () => {
@@ -722,7 +770,7 @@ describe("the instance's own brakes (S1)", () => {
       { length: HOLD_READS_AT_ONCE + 1 },
       () => `${ORG}/${PO_ID}/${randomUUID()}.pdf`,
     );
-    const running = keys.map((key) => refuseRead(key));
+    const running = keys.map((key) => refuseRead(key, anUploader()));
     await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE));
     // The one past the slots is already deleted, unread and unrecorded.
     const last = await running[HOLD_READS_AT_ONCE]!;
@@ -736,7 +784,7 @@ describe("the instance's own brakes (S1)", () => {
     expect(held.objects.size).toBe(HOLD_READS_AT_ONCE);
     expect(po.objects.size).toBe(0);
     // The slots are free again: the next read gets one (and answers at once).
-    const after = refuseRead(STRICT);
+    const after = refuseRead(STRICT, anUploader());
     await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE + 1));
     waiting[HOLD_READS_AT_ONCE]!();
     await after;
@@ -744,16 +792,48 @@ describe("the instance's own brakes (S1)", () => {
     expect(held.objects.size).toBe(HOLD_READS_AT_ONCE + 1);
   });
 
+  it('one uploader holds at most one read slot at a time: a second at once is deleted as before, another uploader still reads, and the slot comes back (R2-2)', async () => {
+    const waiting: Array<() => void> = [];
+    h.fetchObjectWhole.mockImplementation(
+      (store: BucketDouble, key: string) =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve(store.objects.get(key)?.bytes ?? null));
+        }),
+    );
+    const k1 = `${ORG}/${PO_ID}/${randomUUID()}.pdf`;
+    const k2 = `${ORG}/${PO_ID}/${randomUUID()}.pdf`;
+    const k3 = `${ORG}/${PO_ID}/${randomUUID()}.pdf`;
+    const first = refuseRead(k1, BY);
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    // The same uploader again: no read, no record, deleted as before.
+    expect(await refuseRead(k2, BY)).toEqual({ done: 'removed', objects: 1 });
+    expect(po.objects.has(k2)).toBe(false);
+    expect(h.fetchObjectWhole).toHaveBeenCalledTimes(1);
+    expect(recordCalls()).toHaveLength(0);
+    // Someone else still gets one of the instance's slots.
+    const other = refuseRead(k3, { organizationId: ORG, userId: OTHER_USER });
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    for (const go of waiting) go();
+    await Promise.all([first, other]);
+    expect(recordCalls()).toHaveLength(2);
+    // Finished: the first uploader's slot is free again.
+    const again = refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`, BY);
+    await vi.waitFor(() => expect(waiting).toHaveLength(3));
+    waiting[2]!();
+    await again;
+    expect(recordCalls()).toHaveLength(3);
+  });
+
   it('a read that gives nothing frees its slot at once, before the delete', async () => {
     vi.useFakeTimers();
     h.fetchObjectWhole.mockResolvedValue(null);
     po.hang.add('remove');
     const first = Array.from({ length: HOLD_READS_AT_ONCE }, () =>
-      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`),
+      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`, anUploader()),
     );
     await vi.advanceTimersByTimeAsync(10);
     // Four deletes still waiting; their slots are already free.
-    const fifth = refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`);
+    const fifth = refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`, anUploader());
     await vi.advanceTimersByTimeAsync(10);
     expect(h.fetchObjectWhole).toHaveBeenCalledTimes(HOLD_READS_AT_ONCE + 1);
     await vi.advanceTimersByTimeAsync(STORAGE_STEP_LIMIT_MS + 1);
@@ -769,7 +849,7 @@ describe("the instance's own brakes (S1)", () => {
         }),
     );
     const running = Array.from({ length: HOLD_READS_AT_ONCE }, () =>
-      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`),
+      refuseRead(`${ORG}/${PO_ID}/${randomUUID()}.pdf`, anUploader()),
     );
     await vi.waitFor(() => expect(waiting).toHaveLength(HOLD_READS_AT_ONCE));
     po.put(STRICT, PDF_SCRIPT);
