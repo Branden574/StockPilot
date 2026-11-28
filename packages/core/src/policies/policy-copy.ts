@@ -107,6 +107,7 @@ export const POLICY_ADMIN_COPY = {
   newPolicy: 'New policy',
   startFromStarter: 'Start from an example',
   saveDraft: 'Save draft',
+  editPolicy: 'Edit the policy',
   discardDraft: 'Discard draft',
   deletePolicy: 'Delete this draft policy',
   publish: 'Publish',

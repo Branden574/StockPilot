@@ -179,6 +179,12 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   { re: /\/dashboard\/suppliers\/risk(\?.*)?$/, to: () => '/suppliers' },
   { re: /\/dashboard\/reports\/book-order-totals(\?.*)?$/, to: (m) => bookReportNativePath(m[1]) },
   { re: /\/dashboard\/reports(\?.*)?$/, to: () => '/reports' },
+  // Policy sign-off (security tools part 8) has NO rows here yet: its links
+  // (/dashboard/policies and /dashboard/policies/<id>) fall to the catch-all
+  // below (Home). The rows ship in the same phone update as the screens
+  // (app/policies/index.tsx, app/policies/[id].tsx and the cold-start shims):
+  // a row whose target does not exist opens "Unmatched Route"
+  // (web-path-rewrite.test.ts, "policy links land on a screen that exists").
   { re: /^\/dashboard(\/.*)?$/, to: () => '/' },
 ];
 

@@ -234,6 +234,14 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Scheduled purge of sign-in alerts older than 90 days, of every account; no active organization.',
   ],
+  'app/api/cron/policy-reminders/route.ts::org_policy_reminders_claim': [
+    'not_org_data',
+    'The daily policy reminder job (service role): claims the reminders due in every organization; no active organization.',
+  ],
+  'app/api/cron/policy-reminders/route.ts::org_policy_correction_notices_claim': [
+    'not_org_data',
+    'The daily policy reminder job (service role): claims the correction notices due in every organization; no active organization.',
+  ],
   'app/api/cron/security-events-retention/route.ts::purge_security_event_samples': [
     'not_org_data',
     'Scheduled purge of request samples whose hour began more than 90 days ago; no active organization.',
@@ -457,6 +465,44 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/security-events.ts::security_events_for_organization': [
     'takes_org',
     'Passes the active organization.',
+  ],
+  // Policy sign-off (security tools part 8, migration 0482).
+  'server/services/policies.ts::org_policies_for_member': ['takes_org', 'Passes the active organization.'],
+  'server/services/policies.ts::org_policies_for_admin': ['takes_org', 'Passes the active organization.'],
+  'server/services/policies.ts::org_policy_save_draft': [
+    'takes_org',
+    'Passes the active organization; an existing draft must be a policy of it (the function refuses another).',
+  ],
+  'server/services/policies.ts::org_policy_text': RO(
+    'Reads one version; the service refuses an answer of another organization as not found.',
+  ),
+  'server/services/policies.ts::org_policy_draft': RO(
+    'Reads the draft and history; the service refuses an answer of another organization as not found.',
+  ),
+  'server/services/policies.ts::org_policy_status': RO('Reads who has and has not acknowledged.'),
+  'server/services/policies.ts::org_policy_acknowledgement_record': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_acknowledge': [
+    'read_first:get',
+    'The policy is read in the organization (get) first, and the version shown must be its current one.',
+  ],
+  'server/services/policies.ts::org_policy_discard_draft': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_publish': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_retire': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_remind_now': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
   ],
   'server/services/sign-in-alerts.ts::my_sign_in_alerts': RO("The caller's own sign-in alerts."),
   'server/services/sign-in-alerts.ts::sign_in_alerts_for_organization': [

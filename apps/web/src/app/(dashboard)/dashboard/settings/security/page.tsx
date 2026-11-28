@@ -1,6 +1,8 @@
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 
+import { POLICY_PAGE_COPY } from '@stockpilot/core';
+
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { ActiveSessions } from '@/components/settings/active-sessions';
 import { ChangePasswordForm } from '@/components/settings/change-password-form';
@@ -16,6 +18,7 @@ import { enforcedMfaPolicy } from '@/lib/auth/mfa-policy';
 import { readPasskeyBridge, withoutPasskeyBridge } from '@/lib/auth/passkey-bridge';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getVerifiedSessionClaimsForRequest } from '@/lib/auth/verified-claims';
+import { POLICY_ADMIN_PATH, POLICY_MEMBER_PATH } from '@/lib/policies/policy-links';
 import { createClient } from '@/lib/supabase/server';
 import { getMfaRecoveryCodeStatus } from '@/server/actions/mfa-recovery';
 import { passkeysPanelFor } from '@/server/security/passkeys';
@@ -251,6 +254,26 @@ export default async function SecuritySettingsPage({
           </Button>
         </SettingsPanel>
       )}
+
+      {/* Policy sign-off (part 8): every member reads their own list; owners and
+          admins also manage the policies. */}
+      <SettingsPanel
+        title={POLICY_PAGE_COPY.adminLinkTitle}
+        description={
+          isAdmin ? POLICY_PAGE_COPY.adminLinkDescription : POLICY_PAGE_COPY.memberLinkDescription
+        }
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link href={POLICY_MEMBER_PATH}>{POLICY_PAGE_COPY.memberLinkButton}</Link>
+          </Button>
+          {isAdmin && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={POLICY_ADMIN_PATH}>{POLICY_PAGE_COPY.adminLinkButton}</Link>
+            </Button>
+          )}
+        </div>
+      </SettingsPanel>
     </SettingsPage>
   );
 }

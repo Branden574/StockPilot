@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { policyBodyHasStarterNote } from './policy-copy';
 import { policyTextHash, utf8Bytes } from './policy-hash';
 import {
+  POLICY_BODY_RAW_MAX,
+  POLICY_TITLE_RAW_MAX,
   findForbiddenPolicyCharacter,
   findPolicyMarkRun,
   normalizePolicyBody,
@@ -80,7 +82,9 @@ function perCall(fn: (s: string) => unknown, text: string, calls: number): numbe
   for (let i = 0; i < calls; i += 1) fn(text);
   const wall = performance.now() - wall0;
   const cpu = cpuMs() - cpu0;
-  return Math.min(wall, cpu) / calls;
+  // A CPU clock that only moves at scheduler ticks can read 0 for a short run. A 0 says nothing,
+  // so the wall time stands then; it is never under the real time, so no slow function passes by it.
+  return (cpu > 0 ? Math.min(wall, cpu) : wall) / calls;
 }
 
 /** How many calls of `fn` on `text` last SAMPLE_MS or more (the doubling warms it up too). */
@@ -233,6 +237,45 @@ describe('the text functions run in linear time', () => {
         }
       }
       expect(slow).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  // Review round 3, S1: the raw limits were raised to 100,000 and 480 UTF-16
+  // code units so that a decomposed text is normalised before the real limits
+  // apply. At the raw limit the writers normalise the whole text; each shape,
+  // as long as the raw limit allows, is held to the same ceiling.
+  it(
+    `the writers answer each shape at the raw limit (${POLICY_BODY_RAW_MAX.toLocaleString('en')} code units) within ${BIG_CEILING_MS} ms`,
+    () => {
+      const atLimit = (make: (n: number) => string, max: number): string => {
+        for (let n = max; n >= 2; n = Math.floor(n / 2)) {
+          const text = make(n);
+          if (text.length <= max) return text;
+        }
+        return make(2);
+      };
+      const writers: ReadonlyArray<[string, (s: string) => unknown, number]> = [
+        ['normalizePolicyBody', normalizePolicyBody, POLICY_BODY_RAW_MAX],
+        ['preparePolicyBody', preparePolicyBody, POLICY_BODY_RAW_MAX],
+        ['parsePolicyText', parsePolicyText, POLICY_BODY_RAW_MAX],
+        ['normalizePolicyTitle', normalizePolicyTitle, POLICY_TITLE_RAW_MAX],
+        ['preparePolicyTitle', preparePolicyTitle, POLICY_TITLE_RAW_MAX],
+      ];
+      const slow: string[] = [];
+      let normalised = 0;
+      for (const [shape, make] of SHAPES) {
+        for (const [name, fn, max] of writers) {
+          const text = atLimit(make, max);
+          if (text.length > max / 2 && normalizePolicyBody(text) !== text) normalised += 1;
+          fn(text);
+          const ms = Math.min(perCall(fn, text, 1), perCall(fn, text, 1));
+          if (ms >= BIG_CEILING_MS) slow.push(`${name}: ${shape}: ${ms.toFixed(0)} ms`);
+        }
+      }
+      expect(slow).toEqual([]);
+      // The writers did normalise at this size (the raw limit did not refuse every shape).
+      expect(normalised).toBeGreaterThan(10);
     },
     TEST_TIMEOUT_MS,
   );
