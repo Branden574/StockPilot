@@ -234,6 +234,17 @@ function passkeyOnly(session: SessionLike): boolean {
   return passkeyOnlySession(session);
 }
 
+/**
+ * The policy prompt (components/policy-prompt.tsx), required when the
+ * signed-in shell first draws it, like the set-up screen: never on the
+ * launch path.
+ */
+function policyPrompt(segments: readonly string[]): React.ReactElement {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded once the signed-in shell is drawn, off the launch path
+  const { PolicyPrompt } = require('@/components/policy-prompt') as typeof import('@/components/policy-prompt');
+  return <PolicyPrompt segments={segments} />;
+}
+
 function RootGate() {
   const { session, loading, locked, mfaRequired, setUpHold } = useAuth();
   const segments = useSegments();
@@ -429,7 +440,18 @@ function RootGate() {
         <Stack.Screen name="schedule/new" options={{ presentation: 'card' }} />
         <Stack.Screen name="ai/chat" options={{ presentation: 'card' }} />
         <Stack.Screen name="zendesk/web" options={{ presentation: 'card' }} />
+        {/* Policy sign-off (security tools part 8): policies/index and
+            policies/[id] are not listed here; expo-router adds them with the
+            Stack's defaults (a card pushed over whatever opened them: the
+            side menu, the prompt below, a notice). */}
       </Stack>
+      {/* The quiet policy prompt (security tools part 8): over the Stack, never
+          in its place, and only here, after every gate above (disabled
+          account, passkey notice, code screen, Face ID lock, authenticator
+          set-up hold), so it never comes before the sign-in checks. Not a
+          lock: dismissible, and the app works under it. Required here, not
+          imported at the top: off the launch path, as the set-up screen is. */}
+      {session && !loading && !mfaRequired && !locked ? policyPrompt(segments) : null}
       {/* Global What's New — one mount above every authed route (drawer, tabs,
           and cold deep-links into pushed card screens). MFA/lock states early-
           return above, so this only renders in the normal authed shell. */}
