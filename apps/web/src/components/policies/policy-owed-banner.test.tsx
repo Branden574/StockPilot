@@ -27,6 +27,25 @@ function answer(body: unknown, status = 200) {
 
 const fetchMock = vi.fn();
 
+/**
+ * A browser that keeps nothing: every write to sessionStorage throws, reads
+ * and removals still work. A spy on Storage.prototype.setItem does not reach
+ * jsdom's sessionStorage here (its writes went through), so the getter is
+ * replaced instead. Returns the restore.
+ */
+function blockStorageWrites(): () => void {
+  const real = window.sessionStorage;
+  const blocked = {
+    getItem: (k: string) => real.getItem(k),
+    removeItem: (k: string) => real.removeItem(k),
+    setItem: () => {
+      throw new Error('blocked');
+    },
+  };
+  const spy = vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(blocked as unknown as Storage);
+  return () => spy.mockRestore();
+}
+
 beforeEach(() => {
   h.pathname = '/dashboard';
   fetchMock.mockReset();
@@ -201,17 +220,17 @@ describe('PolicyOwedBanner: Hide for now', () => {
     fetchMock.mockResolvedValue(answer({ policies: [{ policyId: ID_A, owed: true }] }));
     render(<PolicyOwedBanner organizationId="org-1" userId="user-1" />);
     await screen.findByRole('status');
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
+    const restore = blockStorageWrites();
     try {
       fireEvent.click(screen.getByRole('button', { name: POLICY_PAGE_COPY.hideBanner }));
       await act(async () => {
         window.dispatchEvent(new Event(POLICIES_CHANGED_EVENT));
       });
     } finally {
-      spy.mockRestore();
+      restore();
     }
+    // The hide was not kept by the browser, and still nothing was read.
+    expect(window.sessionStorage.getItem('stockpilot.policies-banner-hidden:org-1')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -229,14 +248,13 @@ describe('PolicyOwedBanner: Hide for now', () => {
     fetchMock.mockResolvedValue(answer({ policies: [{ policyId: ID_A, owed: true }] }));
     render(<PolicyOwedBanner organizationId="org-1" userId="user-1" />);
     await screen.findByRole('status');
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
+    const restore = blockStorageWrites();
     try {
       fireEvent.click(screen.getByRole('button', { name: POLICY_PAGE_COPY.hideBanner }));
     } finally {
-      spy.mockRestore();
+      restore();
     }
+    expect(window.sessionStorage.getItem('stockpilot.policies-banner-hidden:org-1')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });
