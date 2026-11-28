@@ -14,6 +14,7 @@ import {
 
 import { useStepUp } from '@/components/auth/step-up-modal';
 import { Button } from '@/components/ui/button';
+import { policyWhen } from '@/lib/policies/policy-dates';
 import {
   Dialog,
   DialogContent,
@@ -50,10 +51,13 @@ function saveFile(text: string, name: string): void {
 export function RemindNowButton({
   policyId,
   blockedReason,
+  timeZone,
 }: {
   policyId: string;
   /** Why it cannot be pressed now (core's words), or null. */
   blockedReason: string | null;
+  /** The organization's time zone, so "too soon" names the same time as the page. */
+  timeZone: string;
 }) {
   const router = useRouter();
   const stepUp = useStepUp();
@@ -80,7 +84,7 @@ export function RemindNowButton({
           : a.reason === 'nobody_owed'
             ? POLICY_ADMIN_COPY.remindNowNobody
             : policyRemindNowTooSoon(
-                a.nextAllowedAt ? new Date(a.nextAllowedAt).toLocaleString() : '24 hours after the last one',
+                a.nextAllowedAt ? policyWhen(a.nextAllowedAt, timeZone) : '24 hours after the last one',
               ),
         error: false,
       });

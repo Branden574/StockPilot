@@ -1182,8 +1182,9 @@ export class PolicyAdminService {
     }
     const change: PolicyChange = input.change;
     const title = str(data.title) ?? before.title;
+    // Each person once: the count the page shows is the people asked.
     const asked = Array.isArray(data.asked_user_ids)
-      ? data.asked_user_ids.filter((u): u is string => typeof u === 'string')
+      ? [...new Set(data.asked_user_ids.filter((u): u is string => typeof u === 'string' && u.length > 0))]
       : [];
     let noticesSent = 0;
     if (change === 'new_version' && asked.length > 0) {

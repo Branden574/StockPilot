@@ -78,6 +78,12 @@ export function policyRecordCsv(title: string, rows: readonly PolicyRecordCsvRow
 /** "policy-record-acceptable-use-2026-11-27.csv" (letters and digits of the title only). */
 export function policyRecordFilename(title: string): string {
   // No normalising (a title is people's text): anything but ASCII letters and digits is a hyphen.
-  const slug = title.slice(0, 120).replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40);
+  // A title with no such letter (Korean, say) is named "policy".
+  const slug = title
+    .slice(0, 120)
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+/, '')
+    .replace(/-+$/, '');
   return csvFilename(`policy-record-${slug || 'policy'}`);
 }

@@ -378,7 +378,7 @@ function StatusPanel({
       <SettingsPanel
         title={POLICY_ADMIN_COPY.notAcknowledgedHeading}
         description={retired ? undefined : POLICY_ADMIN_COPY.automaticReminders}
-        aside={mayWrite && !retired ? <RemindNowButton policyId={policyId} blockedReason={blockedReason} /> : undefined}
+        aside={mayWrite && !retired ? <RemindNowButton policyId={policyId} blockedReason={blockedReason} timeZone={timeZone} /> : undefined}
         flush
       >
         {s.notAcknowledged.length === 0 ? (
