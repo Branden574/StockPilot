@@ -2767,6 +2767,11 @@ WEB_TESTS=(
   # invariant" marker.
   src/server/security/account-events.test.ts
   src/server/actions/auth.sign-in.security-events.test.ts
+  # A device that has signed in before has its own sign-in attempt allowance;
+  # every other attempt is still counted on the allowance shared by the address.
+  # Both files carry the "Security invariant" marker.
+  src/server/actions/auth.sign-in.known-device.test.ts
+  src/lib/auth/known-device.test.ts
   src/lib/auth/verify-password.security-events.test.ts
   src/server/actions/mfa.set-up.security-events.test.ts
   # Passkeys (stage 4): the ceremonies run the real WebAuthn library against
