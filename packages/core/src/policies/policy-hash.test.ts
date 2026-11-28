@@ -55,6 +55,67 @@ describe('UTF-8', () => {
       expect(Array.from(utf8Bytes(s)), JSON.stringify(s)).toEqual(Array.from(enc.encode(s)));
     }
   });
+
+  it('writes what TextEncoder writes for 20,000 seeded strings of every kind of UTF-16 unit, in an array of its own of exact length', () => {
+    const enc = new TextEncoder();
+    let seed = 20261128;
+    // A linear congruential generator; its high bits (its low bits repeat every few calls).
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return Math.floor((seed / 0x100000000) * n);
+    };
+    // Each edge of a UTF-8 length, of the surrogates and of Unicode.
+    const edges = [
+      '\u0000',
+      '\u007f',
+      '\u0080',
+      '߿',
+      'ࠀ',
+      '퟿',
+      '\ud800',
+      '\udbff',
+      '\udc00',
+      '\udfff',
+      '',
+      '￿',
+      '\u{10000}',
+      '\u{10ffff}',
+    ];
+    const unit = () => {
+      switch (next(8)) {
+        case 6:
+          return edges[next(edges.length)]!;
+        case 0:
+          return String.fromCharCode(next(0x80));
+        case 1:
+          return String.fromCharCode(0x80 + next(0x780));
+        case 2:
+          return String.fromCharCode(0x800 + next(0xd000)); // up to U+D7FF
+        case 3:
+          return String.fromCharCode(0xe000 + next(0x2000));
+        case 4:
+          return String.fromCodePoint(0x10000 + next(0x100000));
+        case 5:
+          return String.fromCharCode(0xd800 + next(0x800)); // a surrogate on its own, high or low
+        default:
+          return 'é\n';
+      }
+    };
+    const differ: string[] = [];
+    for (let i = 0; i < 20_000; i += 1) {
+      let s = '';
+      for (let j = next(24); j > 0; j -= 1) s += unit();
+      const bytes = utf8Bytes(s);
+      const want = enc.encode(s);
+      const same =
+        bytes.length === want.length &&
+        bytes.every((b, k) => b === want[k]) &&
+        bytes.byteOffset === 0 &&
+        bytes.buffer.byteLength === bytes.length;
+      if (!same) differ.push(JSON.stringify(s));
+    }
+    expect(differ).toEqual([]);
+  });
 });
 
 describe('the hash of a version', () => {
