@@ -70,7 +70,9 @@
 --      - platform_auto_response_decide(ask, admin_emails, web): the one door
 --        a decision goes through. A kind that is off answers at once and
 --        writes nothing. Otherwise, under this file's advisory lock: re-reads
---        the state and the kind, re-runs the admin checks, skips a
+--        the state and the kind, re-runs the admin checks (and, for the two
+--        "not me" kinds, that the organization named is one the account
+--        belongs to), skips a
 --        duplicate, counts the caps, writes the row (or, past the flood
 --        ceiling, the count), and answers. It answers acted only when the
 --        web said armed and the signature checked, the kind is on under the
@@ -109,9 +111,15 @@
 --     follow a member's own "this was not me"): no pool, never tripped. Each
 --     kind's hour is counted per organization of the reporting account (no
 --     organization is a bucket of its own): when it is full only that one
---     decision does not act (cap_kind_hour). Across organizations each kind
---     has a runaway flag (200 actions an hour): it sets runaway_at for the
---     console to alert on and refuses nothing (round 3's R3-D1).
+--     decision does not act (cap_kind_hour). The organization is the one the
+--     web names only when the account currently belongs to it (an accepted
+--     membership that is not an act-as seat); otherwise the decision is
+--     skipped (org_mismatch), so the caller never picks the bucket. Across
+--     organizations each kind has a runaway flag (200 actions an hour: it
+--     still acts, and sets runaway_at for the console to alert on) and a
+--     hard ceiling (1,000 an hour: past it no decision of the kind acts that
+--     hour, cap_runaway, no trip; it acts again by itself as the hour
+--     passes) (round 3's R3-D1 and its hardening).
 --   - preservations (keep_restore_point, pause_auto_delete): never tripped.
 --     Each kind's hour is counted per organization (a full one only stops
 --     that decision); across organizations each kind has a high runaway
@@ -207,7 +215,9 @@
 -- on this file's tables only; the rows go into new tables; every function
 -- body is plpgsql, which Postgres does not resolve when it is created, so
 -- creating them reads and locks no table the bodies name; no policy is
--- created. The preflight reads the catalogs only. lock_timeout 900ms bounds
+-- created (decide's read of public.organization_members, like its reads of
+-- auth.users and auth.sessions, happens only when it runs). The preflight
+-- reads the catalogs only. lock_timeout 900ms bounds
 -- anything unforeseen; it is not reset at the end of the file, so the push's
 -- own last write, made in the same transaction, has the same limit.
 -- ROLLBACK: the block at the end of the file; it refuses while any action is
@@ -257,7 +267,11 @@ begin
         ('auth.users', 'id', 'uuid'), ('auth.users', 'email', 'character varying'),
         ('auth.users', 'deleted_at', 'timestamp with time zone'),
         ('auth.sessions', 'id', 'uuid'), ('auth.sessions', 'user_id', 'uuid'),
-        ('public.organizations', 'id', 'uuid'), ('public.organizations', 'name', 'text')
+        ('public.organizations', 'id', 'uuid'), ('public.organizations', 'name', 'text'),
+        ('public.organization_members', 'organization_id', 'uuid'),
+        ('public.organization_members', 'user_id', 'uuid'),
+        ('public.organization_members', 'accepted_at', 'timestamp with time zone'),
+        ('public.organization_members', 'impersonation_expires_at', 'timestamp with time zone')
       ) v(tbl, col, typ)
      where not exists (select 1 from pg_catalog.pg_attribute a
                         where a.attrelid = pg_catalog.to_regclass(v.tbl) and a.attname = v.col
@@ -268,21 +282,24 @@ begin
   end loop;
 
   if pg_catalog.to_regclass('auth.users') is not null and pg_catalog.to_regclass('auth.sessions') is not null
-     and pg_catalog.to_regclass('public.organizations') is not null then
+     and pg_catalog.to_regclass('public.organizations') is not null
+     and pg_catalog.to_regclass('public.organization_members') is not null then
     if not pg_catalog.has_table_privilege('auth.users', 'select')
        or not pg_catalog.has_table_privilege('auth.sessions', 'select')
-       or not pg_catalog.has_table_privilege('public.organizations', 'select') then
-      v_bad := v_bad || ' this role may not read auth.users, auth.sessions or public.organizations;';
+       or not pg_catalog.has_table_privilege('public.organizations', 'select')
+       or not pg_catalog.has_table_privilege('public.organization_members', 'select') then
+      v_bad := v_bad || ' this role may not read auth.users, auth.sessions, public.organizations or public.organization_members;';
     end if;
     -- Row security: the table's owner reads every row unless it is forced
     -- on the owner too; any other role needs to be exempt from it.
     if not (select r2.rolsuper or r2.rolbypassrls from pg_catalog.pg_roles r2 where r2.rolname = current_user)
        and exists (select 1 from pg_catalog.pg_class c
-                    where c.oid in ('auth.users'::regclass, 'auth.sessions'::regclass, 'public.organizations'::regclass)
+                    where c.oid in ('auth.users'::regclass, 'auth.sessions'::regclass, 'public.organizations'::regclass,
+                                    'public.organization_members'::regclass)
                       and c.relrowsecurity
                       and (c.relforcerowsecurity
                            or c.relowner <> (select r2.oid from pg_catalog.pg_roles r2 where r2.rolname = current_user))) then
-      v_bad := v_bad || ' row security would hide auth.users, auth.sessions or public.organizations from this role;';
+      v_bad := v_bad || ' row security would hide auth.users, auth.sessions, public.organizations or public.organization_members from this role;';
     end if;
   end if;
 
@@ -387,8 +404,9 @@ create table public.platform_auto_response_kinds (
   tripped_cap        text,
   -- The kinds that are never tripped (the two own-report kinds and the two
   -- preservations): the last time a decision of the kind met its runaway
-  -- bound (an own-report kind's acts; a preservation's does not:
-  -- cap_runaway), to within 5 minutes. A flag for the console to alert on;
+  -- bound or flag (an own-report kind's flag at 200 an hour acts; a
+  -- runaway bound does not: cap_runaway), to within 5 minutes. A flag for
+  -- the console to alert on;
   -- it changes nothing else, only moves forward and never past now.
   runaway_at         timestamptz,
   -- The kind's own caps: acted decisions in an hour, on one target in 24
@@ -577,7 +595,7 @@ create table public.platform_auto_responses (
                                          'cap_kind_hour', 'cap_pool', 'cap_runaway', 'shadow_cap_kind_hour',
                                          'shadow_cap_pool', 'shadow_cap_runaway')
       when 'skipped' then why_not in ('admin_target', 'cannot_tell', 'duplicate', 'cap_target', 'cap_org',
-                                      'no_second_factor', 'not_eligible')
+                                      'no_second_factor', 'not_eligible', 'org_mismatch')
       else false end),
   constraint platform_auto_responses_took_slot check (
     took_slot = (outcome = 'acted' or coalesce(why_not in ('record_only', 'all_off', 'not_armed', 'signature_invalid'), false))),
@@ -586,8 +604,9 @@ create table public.platform_auto_responses (
   -- and signature_invalid only with the kind on, not_armed only unarmed; a
   -- trip and the live caps only with the kind on. And of the pools: a trip
   -- and a pool cap only for the sources and the people; a runaway bound
-  -- that stops a decision only for the preservations (an own-report kind's
-  -- only flags).
+  -- only for the preservations and the own-report kinds. An organization the
+  -- account does not belong to only for an own-report kind that names one
+  -- (decide reads the membership; a check cannot).
   constraint platform_auto_responses_mode check (
     mode_at_decision in ('record_only', 'on')
     and (outcome <> 'acted' or (mode_at_decision = 'on' and armed_at_decision))
@@ -599,7 +618,9 @@ create table public.platform_auto_responses (
     and (coalesce(why_not not in ('kind_tripped', 'cap_pool', 'shadow_cap_pool'), true)
          or kind in ('end_unexplained_session', 'slow_public_source', 'prove_again_new_place', 'prove_again_export_burst'))
     and (coalesce(why_not not in ('cap_runaway', 'shadow_cap_runaway'), true)
-         or kind in ('keep_restore_point', 'pause_auto_delete'))),
+         or kind in ('keep_restore_point', 'pause_auto_delete', 'hold_invites_after_not_me', 'require_code_after_not_me'))
+    and (why_not is distinct from 'org_mismatch'
+         or (kind in ('hold_invites_after_not_me', 'require_code_after_not_me') and target_org_id is not null))),
   -- The longest life of each kind, in seconds (the decide function's
   -- constant); the end of a single act is its decision.
   constraint platform_auto_responses_life check (
@@ -706,7 +727,7 @@ create table public.platform_auto_response_overflow (
                                 'cap_kind_hour', 'cap_pool', 'cap_runaway', 'shadow_cap_kind_hour',
                                 'shadow_cap_pool', 'shadow_cap_runaway',
                                 'admin_target', 'cannot_tell', 'duplicate', 'cap_target', 'cap_org',
-                                'no_second_factor', 'not_eligible']) = '{}'::jsonb
+                                'no_second_factor', 'not_eligible', 'org_mismatch']) = '{}'::jsonb
     and not pg_catalog.jsonb_path_exists(why_not_counts, 'strict $.* ? (@.type() != "number" || @ < 0 || @.floor() != @)'))
 );
 
@@ -1325,6 +1346,12 @@ declare
   -- nothing: accounts elsewhere never stop a member's own report (round
   -- 3's R3-D1).
   c_own_flag     constant bigint   := 200;
+  -- And its hard ceiling: from this many in an hour across every
+  -- organization no decision of the kind acts (cap_runaway) until the hour
+  -- has passed. With 50 an hour per organization and one a day per account
+  -- it takes twenty organizations at full tilt at once: a runaway fault,
+  -- not a crowd of outsiders.
+  c_own_ceiling  constant bigint   := 1000;
   c_uuid         constant text     := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   v_now      timestamptz := pg_catalog.now();
   v_answer   jsonb := pg_catalog.jsonb_build_object('refused', null, 'response_id', null, 'outcome', null, 'why_not', null,
@@ -1616,6 +1643,20 @@ begin
           v_admin := 'admin_target';
         end if;
       end if;
+      -- A "not me" kind's hour is counted by its organization, so the
+      -- organization the web names must be one the account belongs to now
+      -- (an accepted membership that is not an act-as seat), or none; any
+      -- other is skipped (org_mismatch) and counted nowhere. A plain read,
+      -- made only for these kinds with an organization named: no row lock,
+      -- and only a table lock no API role can take makes it wait (2 s, then
+      -- cannot_tell below).
+      if v_admin = 'clear' and v_pool = 'own' and v_org is not null then
+        if not exists (select 1 from public.organization_members m
+                        where m.organization_id = v_org and m.user_id = v_user
+                          and m.accepted_at is not null and m.impersonation_expires_at is null) then
+          v_admin := 'org_mismatch';
+        end if;
+      end if;
       if v_admin = 'clear' and v_target = 'source' then
         if v_hash = any (v_backstop)
            or exists (select 1 from public.platform_admin_networks n where n.source_hash = v_hash) then
@@ -1636,8 +1677,9 @@ begin
   -- not eligible, a source whose day has ended, a duplicate, a target or
   -- organization past its cap. Would have: a tripped kind, a cap of the
   -- kind or of its pool full (with the kind acting, for the sources and the
-  -- people that trips it, or the pool's kinds that are on), a
-  -- preservation kind's runaway bound met (this decision only),
+  -- people that trips it, or the pool's kinds that are on), a runaway
+  -- bound met (a preservation kind's or an own-report kind's ceiling: this
+  -- decision only), an own-report kind's organization not the account's,
   -- all-off pressed, record only, not armed, the signature. Acted: none of
   -- these.
   if v_admin <> 'clear' then
@@ -1788,12 +1830,13 @@ begin
           v_why := 'shadow_cap_pool';
         end if;
       end if;
-    elsif v_preserve then
-      -- The preservation kind's runaway bound: its actions in every
-      -- organization in the last hour (shadow: its slots and overflow
-      -- counts). Past it no new preservation of the kind acts this hour and
-      -- runaway_at tells the console; nothing in force is touched, nothing
-      -- trips.
+    else
+      -- A preservation kind's runaway bound, or an own-report kind's hard
+      -- ceiling: its actions in every organization in the last hour
+      -- (shadow: its slots and overflow counts). Past it no new decision of
+      -- the kind acts this hour and runaway_at tells the console; nothing in
+      -- force is touched, nothing trips. An own-report kind's flag (200)
+      -- marks a decision that still acts.
       if v_real then
         select pg_catalog.count(*) into v_count
           from public.platform_auto_responses r
@@ -1805,19 +1848,14 @@ begin
                             where o.kind = v_kind and o.hour >= v_hour - c_hour), 0)
           into v_count;
       end if;
-      if v_count >= (v_state.caps ->> 'preserve_runaway_per_hour')::bigint then
+      if v_count >= (case when v_preserve then (v_state.caps ->> 'preserve_runaway_per_hour')::bigint
+                          else c_own_ceiling end) then
         v_outcome := 'would_have';
         v_why := case when v_real then 'cap_runaway' else 'shadow_cap_runaway' end;
         v_runaway := v_real;
+      elsif v_real and not v_preserve and v_count >= c_own_flag then
+        v_runaway := true;
       end if;
-    elsif v_pool = 'own' and v_real then
-      -- An own-report kind's runaway flag: its actions in every
-      -- organization in the last hour. It marks the answer and the kind's
-      -- runaway_at; the decision still acts.
-      select pg_catalog.count(*) into v_count
-        from public.platform_auto_responses r
-       where r.kind = v_kind and r.outcome = 'acted' and r.decided_at > v_now - c_hour;
-      v_runaway := v_count >= c_own_flag;
     end if;
     if v_outcome is null then
       if v_real then
@@ -1839,9 +1877,9 @@ begin
   if v_trip is not null then
     update public.platform_auto_response_kinds as k set tripped_at = v_now, tripped_cap = case when v_trip = 'kind' then 'cap_kind_hour' else 'cap_pool' end where k.tripped_at is null and k.mode = 'on' and (k.kind = v_kind or (v_trip = 'pool' and k.kind = any (case when v_pool = 'source' then c_source_kinds else c_people_kinds end)));
   end if;
-  -- A runaway bound met by a real decision (a preservation's did not act,
-  -- an own-report kind's did): the kind's flag for the console (at most
-  -- one write in 5 minutes). It writes
+  -- A runaway bound or flag met by a real decision (at a bound it did not
+  -- act; at an own-report kind's flag it did): the kind's flag for the
+  -- console (at most one write in 5 minutes). It writes
   -- runaway_at only: never a trip, a mode or all_off.
   if v_runaway then
     update public.platform_auto_response_kinds as k set runaway_at = v_now where k.kind = v_kind and (k.runaway_at is null or k.runaway_at < v_now - c_runaway_note);
@@ -1890,7 +1928,7 @@ revoke all on function public.platform_auto_response_decide(jsonb, text[], jsonb
 grant execute on function public.platform_auto_response_decide(jsonb, text[], jsonb) to service_role;
 
 comment on function public.platform_auto_response_decide(jsonb, text[], jsonb) is
-  'The one door an automatic response decision goes through (0484). p_ask {kind, signal_reason (one of the kind''s fixed words), signal_ref, the kind''s target fields (target_user_id, target_session_id, target_org_id, target_object_id; a source''s target_source_hash and family), params (a source''s {step, minutes}; any other kind {}), life_seconds}; p_admin_emails, the platform admin allowlist; p_web {armed, signature_ok, admin_clear, skip?, admin_networks?}. A kind that is off answers at once (skipped, kind_off), takes no lock and writes nothing. Otherwise under its own advisory lock (4840001; a wait of 2 s ends with 55P03): the admin checks for every kind but a preservation (the web''s admin_clear false, any read that fails and any empty list: skipped, cannot_tell), a duplicate, the caps (per target and kind, per organization for the two prove-again kinds, the kind''s hour (a preservation''s and an own-report kind''s in its organization only), the pool''s hour for the sources and the people, and the runaway bound of a preservation kind across organizations), then the row, or past the kind''s flood ceiling the count. A decision that would act is judged against actions only (in force for the duplicate, acted for the caps); a full cap of a source or people kind trips it (a pool''s: the pool''s kinds that are on), while the two own-report kinds and the preservations are never tripped: a full organization hour only stops that decision (cap_kind_hour), a preservation kind''s runaway bound across organizations stops new ones (cap_runaway), and an own-report kind''s (200 actions an hour across organizations) stops nothing; a runaway bound met sets the kind''s runaway_at. One that would not act anyway (record_only, all_off, not_armed, signature_invalid) is judged against the shadow tally (acted and would-have together: shadow_cap_kind_hour, shadow_cap_pool, shadow_cap_runaway) and never trips or flags anything. Answers {refused, response_id, outcome, why_not, expires_at, took_slot, tripped (kind or pool), runaway (this decision met a runaway bound), written, overflow, mode, shadow}; refused (nothing written): not_an_ask, not_a_kind, not_a_signal, not_a_target, not_params, not_a_life, not_web, no_state, no_kind. outcome acted only when the web said armed and signature_ok, the kind is on with a signature of its shape set under the database''s current epoch, all_off is not pressed, the kind is not tripped, every cap has room and the admin checks are clear. It writes the record, an overflow count, a trip and a kind''s runaway_at, never all_off or a mode. Never raises for an argument. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'The one door an automatic response decision goes through (0484). p_ask {kind, signal_reason (one of the kind''s fixed words), signal_ref, the kind''s target fields (target_user_id, target_session_id, target_org_id, target_object_id; a source''s target_source_hash and family), params (a source''s {step, minutes}; any other kind {}), life_seconds}; p_admin_emails, the platform admin allowlist; p_web {armed, signature_ok, admin_clear, skip?, admin_networks?}. A kind that is off answers at once (skipped, kind_off), takes no lock and writes nothing. Otherwise under its own advisory lock (4840001; a wait of 2 s ends with 55P03): the admin checks for every kind but a preservation (the web''s admin_clear false, any read that fails and any empty list: skipped, cannot_tell), for the two own-report kinds that the organization named is null or one the target account belongs to now (an accepted membership that is not an act-as seat; else skipped, org_mismatch), a duplicate, the caps (per target and kind, per organization for the two prove-again kinds, the kind''s hour (a preservation''s and an own-report kind''s in its organization only), the pool''s hour for the sources and the people, and the runaway bound of a preservation kind, or the hard ceiling of an own-report kind (1,000 an hour), across organizations), then the row, or past the kind''s flood ceiling the count. A decision that would act is judged against actions only (in force for the duplicate, acted for the caps); a full cap of a source or people kind trips it (a pool''s: the pool''s kinds that are on), while the two own-report kinds and the preservations are never tripped: a full organization hour only stops that decision (cap_kind_hour), a preservation kind''s runaway bound or an own-report kind''s ceiling across organizations stops new ones for the hour (cap_runaway), and an own-report kind''s flag (200 actions an hour across organizations) stops nothing; a bound or the flag met sets the kind''s runaway_at. One that would not act anyway (record_only, all_off, not_armed, signature_invalid) is judged against the shadow tally (acted and would-have together: shadow_cap_kind_hour, shadow_cap_pool, shadow_cap_runaway) and never trips or flags anything. Answers {refused, response_id, outcome, why_not, expires_at, took_slot, tripped (kind or pool), runaway (this decision met a runaway bound), written, overflow, mode, shadow}; refused (nothing written): not_an_ask, not_a_kind, not_a_signal, not_a_target, not_params, not_a_life, not_web, no_state, no_kind. outcome acted only when the web said armed and signature_ok, the kind is on with a signature of its shape set under the database''s current epoch, all_off is not pressed, the kind is not tripped, every cap has room and the admin checks are clear. It writes the record, an overflow count, a trip and a kind''s runaway_at, never all_off or a mode. Never raises for an argument. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- ── 9. A follow-up of an action ──────────────────────────────────────────────
 -- Takes no lock of the decisions: it locks the one decision's row (FOR NO

@@ -49,6 +49,12 @@
 #      open, another's applied waits for it and is then refused
 #      (already_undone); while one session's applied is open, another's undo
 #      waits for it and then lands after it. Never an applied after an undo.
+#   9. The membership read of a "not me" decision that names an
+#      organization: while another session holds the account's membership
+#      row locked (as an open change of the member's role would), the
+#      decision answers at once and acts; only a table lock no API role can
+#      take (ACCESS EXCLUSIVE on organization_members) makes it wait, and it
+#      gives up after about 2 s: skipped, cannot_tell.
 #
 # LOCAL stack only (docker container supabase_db_stockpilot by default;
 # CONTAINER=<name> for another local stack, the migration scratch stack is
@@ -172,11 +178,13 @@ case "$SAVED_STATE$SAVED_KINDS" in
 esac
 MINE="(target_org_id::text like 'f048499%' or target_user_id::text like 'f048499%'
        or target_source_hash in (select md5('race-0484-' || g) from generate_series(1, 100) g))"
+RACE_ORG='f0484996-0000-4000-8000-000000000001' 
 cleanup_rows() {
   q "$(owner_sql "delete from public.platform_auto_responses where $MINE;
                   delete from public.platform_auto_response_changes where actor_user_id = '$ACTOR';
                   delete from public.platform_auto_response_overflow where hour >= date_trunc('hour', now()) - interval '2 hours';")" > /dev/null
   q "delete from auth.users where id::text like 'f048499%'" > /dev/null
+  q "delete from public.organizations where id = '$RACE_ORG'" > /dev/null
 }
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 cleanup() {
@@ -445,6 +453,33 @@ else
   else
     bad "8: applied behind an undo '$APPLIED' (expected refused:already_undone after about 1 s); undo behind an applied '$UNDONE' (expected undone:1 after about 1 s); steps '$STEPS' (expected 'undone applied,undone')"
   fi
+fi
+
+# ── 9. The membership read waits on no row lock ────────────────────────────
+ask_code_org() { printf '{"kind": "require_code_after_not_me", "signal_reason": "sign_in_not_me", "signal_ref": "%s", "target_user_id": "%s", "target_org_id": "%s", "params": {}, "life_seconds": 604800}' "$(SIG "$1")" "$(USR "$1")" "$RACE_ORG"; }
+q "insert into public.organizations (id, name, slug, mfa_policy) values ('$RACE_ORG', 'Race org 0484', 'f0484996-race-org', 'optional');
+   insert into public.organization_members (organization_id, user_id, role, accepted_at)
+     select '$RACE_ORG', ('f0484993-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'staff', now() - interval '10 days'
+       from generate_series(56, 58) g;" > /dev/null
+printf "set application_name = 'auto-response-holder-9a';\nbegin;\nupdate public.organization_members set role = 'manager' where organization_id = '%s' and user_id = '%s';\nselect pg_sleep(3);\nrollback;\n" "$RACE_ORG" "$(USR 56)" \
+  | "${PSQL[@]}" > "$TMP/9a.h.out" 2>&1 &
+H9A=$!
+wait_sleeping auto-response-holder-9a || bad "9: the row lock's holder never reached pg_sleep"
+ROWLOCK="$(timed "$(decide_sql "$(ask_code_org 56)")")"
+wait "$H9A"
+printf "set application_name = 'auto-response-holder-9b';\nbegin;\nlock table public.organization_members in access exclusive mode;\nselect pg_sleep(4);\nrollback;\n" \
+  | "${PSQL[@]}" > "$TMP/9b.h.out" 2>&1 &
+H9B=$!
+wait_sleeping auto-response-holder-9b || bad "9: the table lock's holder never reached pg_sleep"
+TABLELOCK="$(timed "$(decide_sql "$(ask_code_org 57)")")"
+NOORG="$(timed "$(decide_sql "$(ask_code 58)")")"
+wait "$H9B"
+if [ "${ROWLOCK#*|}" = "acted/-/true/-" ] && [ "${ROWLOCK%%|*}" -lt 500 ] \
+   && [ "${TABLELOCK#*|}" = "skipped/cannot_tell/false/-" ] && [ "${TABLELOCK%%|*}" -ge 1800 ] && [ "${TABLELOCK%%|*}" -le 3500 ] \
+   && [ "${NOORG#*|}" = "acted/-/true/-" ] && [ "${NOORG%%|*}" -lt 500 ]; then
+  ok "9: with the member's row locked the decision acted in ${ROWLOCK%%|*} ms; with organization_members locked whole (the owner's lock only) it gave up the read after ${TABLELOCK%%|*} ms (skipped, cannot_tell) and one naming no organization acted in ${NOORG%%|*} ms"
+else
+  bad "9: row locked '$ROWLOCK' (expected acted at once); table locked '$TABLELOCK' (expected skipped/cannot_tell after about 2 s); no organization '$NOORG' (expected acted at once)"
 fi
 
 if [ "$FAILS" -eq 0 ]; then

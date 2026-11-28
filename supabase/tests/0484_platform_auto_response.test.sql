@@ -61,7 +61,7 @@
 
 begin;
 
-select plan(151);
+select plan(154);
 
 -- Every time below is compared as text; the functions write UTC whatever
 -- the session says, and so does this file.
@@ -672,6 +672,19 @@ select pg_temp.u(g),
 insert into auth.sessions (id, user_id, created_at, updated_at)
 select pg_temp.s(g), pg_temp.u(g), now(), now() from generate_series(1, 130) g;
 update auth.users set deleted_at = now() where id = pg_temp.u(90);
+-- Made-up organizations and the memberships a "not me" decision that names
+-- an organization is checked against: an accepted membership counts; u(81)
+-- has an invitation not accepted and u(82) an act-as seat, neither counts.
+insert into public.organizations (id, name, slug, mfa_policy)
+select pg_temp.o(g), 'Auto response org ' || g, 'a0484000-org-' || g, 'optional'
+  from unnest(array[5, 6, 8, 9, 59, 60]) g;
+insert into public.organization_members (organization_id, user_id, role, accepted_at, impersonation_expires_at)
+select pg_temp.o(m.org), pg_temp.u(m.usr), case when m.how = 'act_as' then 'owner' else 'staff' end,
+       case when m.how = 'invited' then null else now() - interval '10 days' end,
+       case when m.how = 'act_as' then now() + interval '1 hour' end
+  from (values (5, 55, 'member'), (5, 70, 'member'), (6, 71, 'member'), (5, 73, 'member'), (5, 74, 'member'),
+               (5, 75, 'member'), (59, 59, 'member'), (60, 60, 'member'), (60, 61, 'member'), (8, 80, 'member'),
+               (8, 81, 'invited'), (8, 82, 'act_as'), (8, 83, 'member'), (8, 86, 'member')) m(org, usr, how);
 
 -- ── 1. Shape ────────────────────────────────────────────────────────────────
 select is(
@@ -2557,12 +2570,16 @@ select is(
         pg_temp.why($$ select pg_temp.raw('keep_restore_point', 5, '{"outcome": "would_have", "why_not": "kind_tripped", "took_slot": false}') $$),
         pg_temp.why($$ select pg_temp.raw('prove_again_new_place', 5, '{"outcome": "would_have", "why_not": "cap_runaway", "took_slot": false}') $$),
         pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 6, '{"outcome": "would_have", "why_not": "cap_runaway", "took_slot": false}') $$),
-        pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 7, '{"outcome": "would_have", "why_not": "cap_kind_hour", "took_slot": false}') $$)],
+        pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 7, '{"outcome": "would_have", "why_not": "cap_kind_hour", "took_slot": false}') $$),
+        pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 8, '{"outcome": "skipped", "why_not": "org_mismatch", "took_slot": false}') $$),
+        pg_temp.why(format($$ select pg_temp.raw('require_code_after_not_me', 9, '{"outcome": "skipped", "why_not": "org_mismatch", "took_slot": false, "target_org_id": "%s"}') $$, pg_temp.o(9))),
+        pg_temp.why(format($$ select pg_temp.raw('prove_again_export_burst', 10, '{"outcome": "skipped", "why_not": "org_mismatch", "took_slot": false, "target_org_id": "%s"}') $$, pg_temp.o(9)))],
   array['no error', '55000|auto_response_kind_changed_wrongly', '55000|auto_response_kind_changed_wrongly',
         '55000|auto_response_kind_changed_wrongly',
         'platform_auto_response_kinds_runaway', 'platform_auto_response_kinds_tripped', 'platform_auto_responses_mode',
-        'platform_auto_responses_mode', 'platform_auto_responses_mode', 'platform_auto_responses_mode', 'no error'],
-  '0484/130: directly, runaway_at only moves forward, never past now (R3-S1), and only on a kind that is never tripped; a "not me" kind is never tripped; the record''s check keeps each pool''s words (no pool cap for a "not me" kind, no trip for a preservation, no runaway bound for a people kind, none that stops a "not me" decision, whose hour is one organization''s: R3-D1)');
+        'platform_auto_responses_mode', 'platform_auto_responses_mode', 'no error', 'no error',
+        'platform_auto_responses_mode', 'no error', 'platform_auto_responses_mode'],
+  '0484/130: directly, runaway_at only moves forward, never past now (R3-S1), and only on a kind that is never tripped; a "not me" kind is never tripped; the record''s check keeps each pool''s words (no pool cap for a "not me" kind, no trip for a preservation, no runaway bound for a people kind; a "not me" kind''s hour one organization''s, its ceiling cap_runaway: R3-D1; org_mismatch only for a "not me" kind that names an organization)');
 -- R3-D1, the reviewer's case: two hundred "not me" actions on accounts of
 -- other organizations in an hour, then a member of another organization
 -- still gets the code requirement and the invite hold. Two hundred an hour
@@ -2591,6 +2608,57 @@ select is(
   array['acted/-:false', 'none', 'acted/-:true:-', 'acted/-:true:-', 'true:1', 'true:1', 'none',
         'hold_invites_after_not_me:on:true,require_code_after_not_me:on:true', 'true', 'true'],
   '0484/131: the reviewer''s case (R3-D1): two hundred "not me" actions on accounts of other organizations in an hour, then a member of another organization still gets the code requirement and the invite hold, in force; two hundred an hour across organizations only flags (the answer''s runaway, runaway_at in the row, kinds_read and list) and one fewer does not; nothing trips');
+-- The organization a "not me" decision names is checked: the caller never
+-- chooses the bucket its hour is counted in.
+select pg_temp.fresh();
+select pg_temp.turn_on('require_code_after_not_me');
+select pg_temp.turn_on('hold_invites_after_not_me');
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 80, pg_temp.o(8)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 81, pg_temp.o(8)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 82, pg_temp.o(8)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 83, pg_temp.o(9)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 83, pg_temp.o(8)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 84))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 85, pg_temp.o(8)), pg_temp.web() || '{"armed": false}')),
+        pg_temp.q($$ select count(*) || ':' || bool_and(not r.took_slot)::text from public.platform_auto_responses r where r.why_not = 'org_mismatch' $$)],
+  array['acted/-', 'skipped/org_mismatch', 'skipped/org_mismatch', 'skipped/org_mismatch', 'acted/-', 'acted/-',
+        'skipped/org_mismatch', '4:true'],
+  '0484/132: a "not me" decision that names an organization acts only when the account belongs to it now (an accepted membership, not an invitation or an act-as seat); naming another organization''s id is skipped (org_mismatch), takes no slot and is counted nowhere (the same account then acts in its own); no organization acts; a shadow is checked the same way');
+-- A failed read of the memberships: skipped, cannot_tell, never acted; a
+-- decision that names no organization does not read them.
+select pg_temp.fresh();
+select pg_temp.turn_on('require_code_after_not_me');
+alter table public.organization_members rename to organization_members_0484_away;
+select is(
+  array[pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 86, pg_temp.o(8)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 87)))],
+  array['skipped/cannot_tell', 'acted/-'],
+  '0484/133: when the memberships cannot be read, a "not me" decision that names an organization is skipped (cannot_tell), never acted; one that names none does not read them and acts');
+alter table public.organization_members_0484_away rename to organization_members;
+-- The hard ceiling: a thousand of a "not me" kind in an hour across
+-- organizations stops the next for the hour (cap_runaway) and flags it,
+-- trips nothing, leaves the other kind alone; a shadow meets it as
+-- shadow_cap_runaway; once the hour has passed the kind acts again.
+select pg_temp.fresh();
+select pg_temp.turn_on('require_code_after_not_me');
+select pg_temp.turn_on('hold_invites_after_not_me');
+select count(pg_temp.raw('require_code_after_not_me', g, jsonb_build_object('target_org_id', pg_temp.o(1 + g % 25))))
+  as outsider_code_requirements_this_hour from generate_series(2001, 3000) g;
+select is(
+  array[(select pg_temp.oc(d) || ':' || (d ->> 'runaway') || ':' || coalesce(d ->> 'tripped', '-')
+           from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 60, pg_temp.o(60))) as d) x),
+        pg_temp.q($$ select string_agg(k.kind || ':' || k.mode || ':' || (k.runaway_at = now())::text, ',' order by k.kind) from public.platform_auto_response_kinds k where k.runaway_at is not null $$),
+        coalesce(pg_temp.q('select string_agg(kind, '','') from public.platform_auto_response_kinds where tripped_at is not null'), 'none'),
+        (select pg_temp.oc(d) || ':' || (d ->> 'runaway')
+           from (select pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 60, pg_temp.o(60))) as d) x),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 61, pg_temp.o(60)), pg_temp.web() || '{"armed": false}')),
+        (select 'aged ' || count(*) from (select pg_temp.owner_do($$ update public.platform_auto_responses set decided_at = decided_at - interval '1 hour', expires_at = expires_at - interval '1 hour' where kind = 'require_code_after_not_me' $$)) x),
+        (select pg_temp.oc(d) || ':' || (d ->> 'runaway')
+           from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 60, pg_temp.o(60))) as d) x)],
+  array['would_have/cap_runaway:true:-', 'require_code_after_not_me:on:true', 'none', 'acted/-:false',
+        'would_have/shadow_cap_runaway', 'aged 1', 'acted/-:false'],
+  '0484/134: a "not me" kind''s hard ceiling (1,000 an hour across organizations) stops the next decision for the hour (cap_runaway) and flags the kind; nothing trips, the other "not me" kind acts, a shadow meets it as shadow_cap_runaway, and once the hour has passed the kind acts again by itself (R3-D1 hardening)');
 
 select * from finish();
 rollback;

@@ -1244,9 +1244,10 @@ PGTAP_TESTS=(
   # only, the shadow tally the decisions that would not act; a source or
   # people kind's hour trips the kind, a pool's hour the pool's kinds that are
   # on, never another pool or a kind off or in record only. The two "not me"
-  # kinds are in no pool and never trip: their hour is one organization's (a
-  # full one stops one decision), and across organizations they only flag
-  # the kind, never refusing anyone. A preservation's hour is one
+  # kinds are in no pool and never trip: their hour is one organization's,
+  # the account's own as its memberships say (a full one stops one decision);
+  # across organizations 200 an hour flags the kind and 1,000 stops it for
+  # the hour. A preservation's hour is one
   # organization's, its runaway bound across organizations stops new ones and
   # flags; nothing trips one. The per-target cap is per kind; an undo and an
   # applied of one decision never cross. The in-force read: a
