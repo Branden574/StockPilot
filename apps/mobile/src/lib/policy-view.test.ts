@@ -20,6 +20,7 @@ import {
   policyListItems,
   policyMetaLine,
   policyNotes,
+  policyPromptFootGap,
   policyPromptFor,
   policyRowBadges,
   policyRowState,
@@ -259,6 +260,16 @@ describe('the prompt after sign-in', () => {
     expect(policyPromptFor(list(0), ORG)).toBeNull();
     expect(policyPromptFor(list(1), POL2)).toBeNull();
     expect(policyPromptFor(null, ORG)).toBeNull();
+  });
+
+  // Found on the simulator walk: the card sat over the bottom tab bar, so a
+  // member could not change tab until they hid it. Mutation caught: a gap that
+  // ignores the bar on a tabs screen.
+  it('sits above the bottom tab bar on a tabs screen, and clears the home indicator elsewhere', () => {
+    expect(policyPromptFootGap(['(drawer)', '(tabs)'], 84, 34)).toBe(92);
+    expect(policyPromptFootGap(['(drawer)', '(tabs)', 'inventory'], 86, 34)).toBe(94);
+    expect(policyPromptFootGap(['(drawer)', 'suppliers'], 84, 34)).toBe(42);
+    expect(policyPromptFootGap(['item', '[id]'], 84, 0)).toBe(20);
   });
 });
 

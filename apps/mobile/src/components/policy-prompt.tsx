@@ -1,10 +1,12 @@
 import { type Href, useRouter } from 'expo-router';
 import * as React from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
 import { Body, Display } from '@/components/ui/text';
+import { tabBarFootprint } from '@/lib/appearance/tab-bar';
+import { policyPromptFootGap } from '@/lib/policy-view';
 import { usePolicyPrompt } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
 
@@ -23,13 +25,21 @@ import { useTheme } from '@/lib/use-theme';
  * 401, 403, 503 or no answer draws nothing. It never touches queued offline
  * work, the sync or any cache.
  *
- * Hidden while a policy screen is on top (the member is already there).
+ * Hidden while a policy screen is on top (the member is already there). On a
+ * screen of the bottom tab bar it sits above the bar (policyPromptFootGap).
  */
 export function PolicyPrompt({ segments }: { segments: readonly string[] }) {
   const { prompt, hide } = usePolicyPrompt();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { c } = useTheme();
+  const { c, style } = useTheme();
+  // On a screen of the bottom tab bar the card sits above the bar, so every
+  // tab stays in reach while the prompt is up.
+  const footGap = policyPromptFootGap(
+    segments,
+    tabBarFootprint({ style, os: Platform.OS, bottomInset: insets.bottom }),
+    insets.bottom,
+  );
   // At the largest text sizes the words scroll inside the card and the two
   // buttons stay in reach under them: the card is at most 60% of the window.
   const { height } = useWindowDimensions();
@@ -48,7 +58,7 @@ export function PolicyPrompt({ segments }: { segments: readonly string[] }) {
   if (!visible || !prompt) return null;
   return (
     <View pointerEvents="box-none" style={styles.layer}>
-      <View pointerEvents="box-none" style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+      <View pointerEvents="box-none" style={[styles.foot, { paddingBottom: footGap }]}>
         <View style={[
             styles.card,
             { backgroundColor: c.card, borderColor: c.hair2, shadowColor: '#000', maxHeight: Math.round(height * 0.6) },

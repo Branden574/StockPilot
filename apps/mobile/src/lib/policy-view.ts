@@ -384,3 +384,19 @@ export function policyPromptFor(
   const href = count === 1 && owed.length === 1 ? policyScreenPath(owed[0]!.policyId) : '/policies';
   return { ...words, hide: POLICY_PAGE_COPY.hideBanner, href };
 }
+
+/**
+ * How far above the bottom edge the prompt's card sits. On a screen of the
+ * bottom tab bar (the (drawer)/(tabs) group) the card sits ABOVE the bar, so
+ * every tab stays in reach while the prompt is up (it never blocks); the bar's
+ * height is the footprint it reports (lib/appearance/tab-bar.ts). Elsewhere it
+ * clears the home indicator.
+ */
+export function policyPromptFootGap(
+  segments: readonly string[],
+  tabBarHeight: number,
+  bottomInset: number,
+): number {
+  const onTabs = segments[0] === '(drawer)' && segments[1] === '(tabs)';
+  return onTabs ? tabBarHeight + 8 : Math.max(bottomInset, 12) + 8;
+}
