@@ -28,55 +28,105 @@ import {
  * Unicode normalisation of a run of combining marks out of order took 651 ms
  * at 30,000 characters and 41.6 s at 240,000.
  *
- * For each hostile shape and each function: one call at N and one at 2N
- * characters, in turn, SAMPLES times each, after a warm-up. The median call at
- * 2N (what a caller waits) is held to a hard ceiling. The ratio of the fastest
- * call at 2N to the fastest at N is held well under the 4 that a quadratic time
- * gives (linear is 2): a busy machine (the other test files, run in parallel)
- * can only make a call slower, and a longer call more often, so the fastest call
- * is the function's own cost; while the ratio is over the bound, up to ROUNDS
- * rounds of samples are added (a quadratic function is over it in every round).
- * N and 2N are both within the raw limits, so the writers do their whole work at
- * both sizes; the writers at the raw limit (100,000 code units) and every
- * function at 240,000 characters are held to a ceiling.
+ * HOW IT IS MEASURED. For each hostile shape and each function, the shape is
+ * made at each of SIZES: 32 times from the smallest to the largest, all within
+ * the raw limits, so the writers do their whole work at every size.
+ *   - A sample is a run of calls on one size that lasts SAMPLE_MS or more,
+ *     divided by the number of calls: every sample, short text or long, is
+ *     about as long as the others, so a busy machine has the same chance to
+ *     disturb each, and the garbage collector's work is shared out over calls.
+ *   - A sample's time is the smaller of the wall clock and this process's CPU
+ *     time (process.cpuUsage). Each is at least the time this thread spent: the
+ *     wall clock grows only while the thread waits for a turn, the process's
+ *     CPU time only with other threads of this process (the collector's
+ *     helpers). process.threadCpuUsage is not used: on Linux it moves only at
+ *     the scheduler's tick (1 to 4 ms), so most short samples read 0.
+ *   - The sizes take turns, SAMPLES samples each, and each size keeps its
+ *     lowest: a slow spell can only make a sample slower.
+ *   - The growth exponent is the least-squares slope of log(time) on
+ *     log(length): 1 for linear time, 2 for quadratic. It must be under
+ *     EXPONENT_MAX; while it is not, up to ROUNDS rounds of samples are added
+ *     (a quadratic function is over it in every round).
+ *   - One call at the largest size is held to a ceiling.
+ * Measured where this was written (Node 24, a Mac and a 2-CPU Linux container,
+ * quiet and with three busy loops beside it): every function and shape 1.17 or
+ * less; a deliberately quadratic version of one of these functions 1.68 to 2.11.
+ * Every function is also held to a ceiling at 240,000 characters.
+ *
+ * It replaced a ratio of the fastest single call at 30,000 to the fastest at
+ * 15,000 characters (wall clock, held under 3: linear 2, quadratic 4), which
+ * failed on CI's runners at 3.0 to 4.7 for functions that are linear: a call of
+ * a third of a millisecond is disturbed by chance, one size more often than the
+ * other, and a step in the cost per character between the two sizes (once the
+ * UTF-8 writer's, see policy-hash.ts) moved the ratio as much as a square would.
  */
-const N = 15_000;
-const SAMPLES = 15;
-const ROUNDS = 3;
-const RATIO_MAX = 3;
-const RATIO_FLOOR_MS = 0.2;
+const SIZES = [900, 3_600, 14_400, 28_800];
+const SAMPLE_MS = 0.5;
+const SAMPLES = 3;
+const ROUNDS = 4;
+const EXPONENT_MAX = 1.5;
 const CEILING_MS = 150;
 const BIG = 240_000;
 const BIG_CEILING_MS = 300;
+const TEST_TIMEOUT_MS = 60_000;
 
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+const cpuMs = () => {
+  const used = process.cpuUsage();
+  return (used.user + used.system) / 1000;
+};
 
-/** Times `fn` on `one` and `two` in turn: the median call of each, and the fastest at `two` over the fastest at `one`. */
-function timePair(
+/** The time of one call of `fn` on `text`, from a run of `calls` calls (see the header). */
+function perCall(fn: (s: string) => unknown, text: string, calls: number): number {
+  const cpu0 = cpuMs();
+  const wall0 = performance.now();
+  for (let i = 0; i < calls; i += 1) fn(text);
+  const wall = performance.now() - wall0;
+  const cpu = cpuMs() - cpu0;
+  return Math.min(wall, cpu) / calls;
+}
+
+/** How many calls of `fn` on `text` last SAMPLE_MS or more (the doubling warms it up too). */
+function callsFor(fn: (s: string) => unknown, text: string): number {
+  fn(text);
+  let calls = 1;
+  while (calls < 1 << 16 && perCall(fn, text, calls) * calls < SAMPLE_MS) calls *= 2;
+  return calls;
+}
+
+/** The least-squares slope of log(time) on log(size). */
+function growthExponent(sizes: readonly number[], times: readonly number[]): number {
+  const xs = sizes.map(Math.log);
+  const ys = times.map((t) => Math.log(Math.max(t, 1e-9)));
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+  let num = 0;
+  let den = 0;
+  xs.forEach((x, i) => {
+    num += (x - mx) * (ys[i]! - my);
+    den += (x - mx) ** 2;
+  });
+  return num / den;
+}
+
+/** The lowest time of one call at each size, and the growth exponent (see the header). */
+function measureGrowth(
   fn: (s: string) => unknown,
-  one: string,
-  two: string,
-): { one: number; two: number; ratio: number } {
-  fn(one);
-  fn(two);
-  fn(one);
-  fn(two);
-  const ones: number[] = [];
-  const twos: number[] = [];
-  const call = (s: string, into: number[]) => {
-    const t0 = performance.now();
-    fn(s);
-    into.push(performance.now() - t0);
-  };
-  let ratio = Infinity;
-  for (let round = 0; round < ROUNDS && ratio >= RATIO_MAX; round += 1) {
-    for (let i = 0; i < SAMPLES; i += 1) {
-      call(one, ones);
-      call(two, twos);
+  texts: readonly string[],
+): { times: number[]; exponent: number } {
+  const calls = texts.map((text) => callsFor(fn, text));
+  const times = texts.map(() => Infinity);
+  let exponent = Infinity;
+  for (let round = 0; round < ROUNDS && exponent >= EXPONENT_MAX; round += 1) {
+    for (let s = 0; s < SAMPLES; s += 1) {
+      texts.forEach((text, i) => {
+        times[i] = Math.min(times[i]!, perCall(fn, text, calls[i]!));
+      });
     }
-    ratio = Math.min(...twos) / Math.max(Math.min(...ones), 0.000001);
+    exponent = growthExponent(SIZES, times);
+    // Past the ceiling the test fails whatever the exponent; more rounds would only take longer.
+    if (times.at(-1)! >= CEILING_MS) break;
   }
-  return { one: median(ones), two: median(twos), ratio };
+  return { times, exponent };
 }
 
 /** `s` repeated to about `n` code points. */
@@ -151,71 +201,82 @@ const FNS: ReadonlyArray<[string, (s: string) => unknown]> = [
 describe('the text functions run in linear time', () => {
   for (const [shape, make] of SHAPES) {
     for (const [name, fn] of FNS) {
-      it(`${name}: ${shape}`, () => {
-        const { one, two, ratio } = timePair(fn, make(N), make(2 * N));
-        expect(two, `${name} took ${two.toFixed(2)} ms at ${2 * N}`).toBeLessThan(CEILING_MS);
-        // Below a fifth of a millisecond a call is the collector's and the clock's; the ceiling decides.
-        if (one >= RATIO_FLOOR_MS) {
+      it(
+        `${name}: ${shape}`,
+        () => {
+          const { times, exponent } = measureGrowth(
+            fn,
+            SIZES.map((n) => make(n)),
+          );
+          const each = SIZES.map((n, i) => `${n}: ${times[i]!.toFixed(4)} ms`).join(', ');
           expect(
-            ratio,
-            `${name}: ${one.toFixed(3)} ms then ${two.toFixed(3)} ms (fastest calls: ratio ${ratio.toFixed(2)})`,
-          ).toBeLessThan(RATIO_MAX);
-        }
-      });
+            exponent,
+            `${name}: growth exponent ${exponent.toFixed(2)} (${each})`,
+          ).toBeLessThan(EXPONENT_MAX);
+          expect(times.at(-1)!, `${name}: one call at ${SIZES.at(-1)} (${each})`).toBeLessThan(
+            CEILING_MS,
+          );
+        },
+        TEST_TIMEOUT_MS,
+      );
     }
   }
 
-  it(`every function answers each shape of ${BIG.toLocaleString('en')} characters within ${BIG_CEILING_MS} ms`, () => {
-    const slow: string[] = [];
-    for (const [shape, make] of SHAPES) {
-      const text = make(BIG);
-      for (const [name, fn] of FNS) {
-        fn(text);
-        const t0 = performance.now();
-        fn(text);
-        const ms = performance.now() - t0;
-        if (ms >= BIG_CEILING_MS) slow.push(`${name}: ${shape}: ${ms.toFixed(0)} ms`);
+  it(
+    `every function answers each shape of ${BIG.toLocaleString('en')} characters within ${BIG_CEILING_MS} ms`,
+    () => {
+      const slow: string[] = [];
+      for (const [shape, make] of SHAPES) {
+        const text = make(BIG);
+        for (const [name, fn] of FNS) {
+          fn(text);
+          const ms = Math.min(perCall(fn, text, 1), perCall(fn, text, 1));
+          if (ms >= BIG_CEILING_MS) slow.push(`${name}: ${shape}: ${ms.toFixed(0)} ms`);
+        }
       }
-    }
-    expect(slow).toEqual([]);
-  });
+      expect(slow).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
 
   // Review round 3, S1: the raw limits were raised to 100,000 and 480 UTF-16
   // code units so that a decomposed text is normalised before the real limits
   // apply. At the raw limit the writers normalise the whole text; each shape,
   // as long as the raw limit allows, is held to the same ceiling.
-  it(`the writers answer each shape at the raw limit (${POLICY_BODY_RAW_MAX.toLocaleString('en')} code units) within ${BIG_CEILING_MS} ms`, () => {
-    const atLimit = (make: (n: number) => string, max: number): string => {
-      for (let n = max; n >= 2; n = Math.floor(n / 2)) {
-        const text = make(n);
-        if (text.length <= max) return text;
+  it(
+    `the writers answer each shape at the raw limit (${POLICY_BODY_RAW_MAX.toLocaleString('en')} code units) within ${BIG_CEILING_MS} ms`,
+    () => {
+      const atLimit = (make: (n: number) => string, max: number): string => {
+        for (let n = max; n >= 2; n = Math.floor(n / 2)) {
+          const text = make(n);
+          if (text.length <= max) return text;
+        }
+        return make(2);
+      };
+      const writers: ReadonlyArray<[string, (s: string) => unknown, number]> = [
+        ['normalizePolicyBody', normalizePolicyBody, POLICY_BODY_RAW_MAX],
+        ['preparePolicyBody', preparePolicyBody, POLICY_BODY_RAW_MAX],
+        ['parsePolicyText', parsePolicyText, POLICY_BODY_RAW_MAX],
+        ['normalizePolicyTitle', normalizePolicyTitle, POLICY_TITLE_RAW_MAX],
+        ['preparePolicyTitle', preparePolicyTitle, POLICY_TITLE_RAW_MAX],
+      ];
+      const slow: string[] = [];
+      let normalised = 0;
+      for (const [shape, make] of SHAPES) {
+        for (const [name, fn, max] of writers) {
+          const text = atLimit(make, max);
+          if (text.length > max / 2 && normalizePolicyBody(text) !== text) normalised += 1;
+          fn(text);
+          const ms = Math.min(perCall(fn, text, 1), perCall(fn, text, 1));
+          if (ms >= BIG_CEILING_MS) slow.push(`${name}: ${shape}: ${ms.toFixed(0)} ms`);
+        }
       }
-      return make(2);
-    };
-    const writers: ReadonlyArray<[string, (s: string) => unknown, number]> = [
-      ['normalizePolicyBody', normalizePolicyBody, POLICY_BODY_RAW_MAX],
-      ['preparePolicyBody', preparePolicyBody, POLICY_BODY_RAW_MAX],
-      ['parsePolicyText', parsePolicyText, POLICY_BODY_RAW_MAX],
-      ['normalizePolicyTitle', normalizePolicyTitle, POLICY_TITLE_RAW_MAX],
-      ['preparePolicyTitle', preparePolicyTitle, POLICY_TITLE_RAW_MAX],
-    ];
-    const slow: string[] = [];
-    let normalised = 0;
-    for (const [shape, make] of SHAPES) {
-      for (const [name, fn, max] of writers) {
-        const text = atLimit(make, max);
-        if (text.length > max / 2 && normalizePolicyBody(text) !== text) normalised += 1;
-        fn(text);
-        const t0 = performance.now();
-        fn(text);
-        const ms = performance.now() - t0;
-        if (ms >= BIG_CEILING_MS) slow.push(`${name}: ${shape}: ${ms.toFixed(0)} ms`);
-      }
-    }
-    expect(slow).toEqual([]);
-    // The writers did normalise at this size (the raw limit did not refuse every shape).
-    expect(normalised).toBeGreaterThan(10);
-  });
+      expect(slow).toEqual([]);
+      // The writers did normalise at this size (the raw limit did not refuse every shape).
+      expect(normalised).toBeGreaterThan(10);
+    },
+    TEST_TIMEOUT_MS,
+  );
 
   it('a body of 1,000,000 spaces then a letter is parsed in well under a second, and refused before normalising', () => {
     const big = ' '.repeat(999_999) + 'x';
