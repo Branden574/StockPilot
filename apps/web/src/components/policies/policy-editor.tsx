@@ -245,7 +245,8 @@ export function PolicyEditor({
             aria-describedby="policy-title-count policy-title-problem"
           />
           <p id="policy-title-count" className="text-muted-foreground text-[12px]">
-            {policyTitleCounter(policyTextLength(fields.title))}
+            {/* What is saved (the normal form), unless the raw text is refused first (review 8-web S4). */}
+            {policyTitleCounter(policyTextLength(titleCheck.title))}
           </p>
           <p id="policy-title-problem" className="text-destructive text-[12.5px]" role={fieldError?.field === 'title' ? 'alert' : undefined}>
             {fieldError?.field === 'title'
@@ -295,7 +296,7 @@ export function PolicyEditor({
             className="font-mono text-[13px]"
           />
           <p id="policy-body-count" className="text-muted-foreground text-[12px]">
-            {policyBodyCounter(policyTextLength(fields.body), policyLineCount(fields.body))}
+            {policyBodyCounter(policyTextLength(bodyCheck.body), policyLineCount(bodyCheck.body))}
           </p>
           <p id="policy-body-problem" className="text-destructive text-[12.5px]" role={fieldError?.field === 'body' ? 'alert' : undefined}>
             {fieldError?.field === 'body'

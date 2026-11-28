@@ -110,6 +110,20 @@ describe('the counters and the live problem words', () => {
     expect(screen.getByText(policyBodyCounter(policyTextLength('One\n\nTwo'), policyLineCount('One\n\nTwo')))).toBeInTheDocument();
   });
 
+  // Review 8-web S4: the counter counts what is saved (the normal form), so a
+  // body pasted decomposed (Korean jamo: three code points per syllable) is
+  // not said to be over the limit while it saves.
+  it('a text pasted decomposed is counted as it is saved, not as typed', () => {
+    setup({ policyId: null, initial: { kind: 'other', title: '', body: '' }, saved: null, savedHash: null });
+    const syllable = '\u1112\u1161\u11ab'; // decomposed; saved as one character
+    typeTitle(syllable.repeat(50));
+    typeBody(syllable.repeat(12_000));
+    expect(screen.getByText(policyTitleCounter(50))).toBeInTheDocument();
+    expect(screen.getByText(policyBodyCounter(12_000, 1))).toBeInTheDocument();
+    expect(screen.queryByText(policyBodyCounter(36_000, 1))).toBeNull();
+    expect(body().getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('a title that is too long gets core\'s words, live, and the field is marked invalid', () => {
     setup({ policyId: null, initial: { kind: 'other', title: '', body: '' }, saved: null, savedHash: null });
     expect(title().getAttribute('aria-invalid')).toBeNull();
