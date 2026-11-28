@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(65);
+select plan(67);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -1129,6 +1129,66 @@ select cmp_ok(
   '>',
   0,
   'INV-21 control: storage.buckets is visible and non-empty from the test session'
+);
+
+-- INV-42. No storage policy reaches a bucket it does not name (0483). A
+-- private bucket with no policy of its own (held-uploads: the server alone
+-- reads and writes it) is out of reach of anon and authenticated only while
+-- every permissive storage.objects policy is limited to one named bucket:
+-- its USING and its WITH CHECK each "(bucket_id = '<one bucket>'::text)"
+-- alone or as the first term of an AND, the form 0483's preflight requires.
+-- Also: no storage.objects policy names held-uploads, storage.buckets has no
+-- policy, and row security is on for both. A policy over every bucket at
+-- once is refused here, whatever its other terms. Offenders are named.
+create temporary table _sec_inv_storage_scoped (re text not null);
+insert into _sec_inv_storage_scoped (re) values
+  ('^\(bucket_id = ''[a-z0-9_-]+''::text\)$|^\(\(bucket_id = ''[a-z0-9_-]+''::text\) AND ');
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select 'storage.buckets policy ' || p.policyname as x
+         from pg_policies p
+        where p.schemaname = 'storage' and p.tablename = 'buckets'
+       union all
+       select 'storage.objects policy ' || p.policyname || ' names held-uploads'
+         from pg_policies p
+        where p.schemaname = 'storage' and p.tablename = 'objects'
+          and strpos(coalesce(p.qual, '') || coalesce(p.with_check, ''), 'held-uploads') > 0
+       union all
+       select 'storage.objects policy ' || p.policyname || ' is not limited to one named bucket'
+         from pg_policies p, _sec_inv_storage_scoped r
+        where p.schemaname = 'storage' and p.tablename = 'objects'
+          and p.permissive = 'PERMISSIVE'
+          and (coalesce(p.qual, p.with_check) is null
+               or (p.cmd = 'INSERT' and p.with_check is null)
+               or (p.qual is not null and p.qual !~ r.re)
+               or (p.with_check is not null and p.with_check !~ r.re))
+       union all
+       select 'row security is off on ' || c.oid::regclass::text
+         from pg_class c
+        where c.oid in ('storage.buckets'::regclass, 'storage.objects'::regclass)
+          and not c.relrowsecurity
+     ) v),
+  '',
+  'INV-42: every permissive storage.objects policy is limited to one named bucket, none names held-uploads, storage.buckets has no policy, and row security is on for both'
+);
+
+-- INV-42b. VACUITY + MUTATION CONTROL for INV-42: there are storage.objects
+-- policies to judge, the scoped form is read as scoped (alone, and as the
+-- first term of an AND), and four unscoped forms are refused: a bucket list,
+-- a top-level OR, a folder test alone, and a literal true.
+select ok(
+  (select count(*) from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects') > 0
+  and (select bool_and(t.form ~ r.re) from _sec_inv_storage_scoped r,
+         (values ('(bucket_id = ''item-images''::text)'),
+                 ('((bucket_id = ''item-images''::text) AND is_org_member(x))')) t(form))
+  and (select bool_and(t.form !~ r.re) from _sec_inv_storage_scoped r,
+         (values ('(bucket_id = ANY (ARRAY[''a''::text, ''b''::text]))'),
+                 ('((bucket_id = ''a''::text) OR (bucket_id = ''b''::text))'),
+                 ('((storage.foldername(name))[1] = (auth.uid())::text)'),
+                 ('true')) t(form)),
+  'INV-42b control: storage.objects has policies to judge, and the scoped form tells a one-bucket policy from four that are not'
 );
 
 
