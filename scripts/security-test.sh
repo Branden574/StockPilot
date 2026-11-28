@@ -1224,6 +1224,30 @@ PGTAP_TESTS=(
   # holds at most 600 lines. The two-session checks are
   # scripts/db-concurrency/0482_org_policies_race.sh.
   supabase/tests/0482_org_policies.test.sql
+  # Automatic response, the foundation (0484): nothing acts. Seven tables, RLS
+  # on with no policy, no privilege for anon, authenticated or service_role;
+  # service_role EXECUTE on the ten functions and nothing else, nobody on the
+  # helpers and trigger functions, PUBLIC nothing; no body names a gate word,
+  # so INV-25 names every one if EXECUTE reached authenticated, and the second
+  # lock still refuses a member and a signed-out caller. The eight kinds start
+  # off and the in-force read is false for every target until one is on. The
+  # decision answers acted only when every condition holds (armed, the
+  # signature, the kind on, all-off not pressed, not tripped, every cap with
+  # room, the admin checks clear), one at a time each; its body writes neither
+  # all_off nor a mode. A kind goes on only through the setter (7 days of
+  # record only, a review, one kind in 72 hours, a fresh step-up, a well-formed
+  # signature with its change id and time; every refusal a fixed word) and the
+  # guards refuse an on, a released all-off and a cleared trip written any
+  # other way, also by the tables' owner with the flag raised by hand. The
+  # caps are counted under the lock with the would-have rows; a full hour
+  # trips the kind, the global caps every kind, until a resume. The admin's
+  # exemption: an allowlisted account, a session of another account, a noted
+  # network, an empty or unreadable list, a failed read: never acted. The
+  # record holds no email, address, path or typed words; the flood ceiling
+  # counts the rest; follow-ups once per step; the source hash cleared 24
+  # hours after expiry; the purge 400 days. The two-session checks are
+  # scripts/db-concurrency/0484_platform_auto_response_race.sh.
+  supabase/tests/0484_platform_auto_response.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as
