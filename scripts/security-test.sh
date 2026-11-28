@@ -1387,6 +1387,24 @@ WEB_TESTS=(
   # deadline (review round 3).
   src/server/security/upload-checks.seam.test.ts
   src/lib/storage-steps.test.ts
+  # Held, not deleted (part 6, stage 6b): a stored object refused with one of
+  # the four verdicts is held for the console in the contract's order (read
+  # whole, record, remove the original, write the held copy with upsert
+  # false); a cap, another file at a held place, a refusal word, an error, no
+  # answer in time, a surface that is not held or a removal that is not a
+  # verdict removes it exactly as 6a did; nothing of the file's name, the
+  # uploader's path or its content reaches the database or a report. The
+  # console's Release (a PO import file only: checked again as the parse
+  # checks it, put back never overwriting, W3 and W4) and Remove, gated by a
+  # fresh step-up and a typed word; the retention job's two-step purge and
+  # its sweep (W1, W2). The guard holds the two modules that call the held
+  # files' functions, the one module that names the held bucket, and that
+  # nothing mints a link to, copies or shows a held file.
+  src/server/security/upload-checks.held.test.ts
+  src/server/security/held-uploads.guard.test.ts
+  src/server/services/platform/held-uploads.test.ts
+  src/server/actions/platform/held-uploads.test.ts
+  src/components/platform/held-uploads-panel.test.tsx
   src/app/api/orders/sign/route.test.ts
   src/server/services/security-events.test.ts
 
@@ -3397,6 +3415,13 @@ CORE_TESTS=(
   # database's own time, never this machine's clock, every serious flag
   # first; and the console's words, none of which says anything was sent.
   src/security/security-alerts.test.ts
+  # Held files (part 6, stage 6b): the strict key forms, the limits, the
+  # kinds and reasons held equal to migration 0483 (the parity test reads the
+  # migration), the kept key never anything outside its strict form, Release
+  # offered for a PO import file only, strict readers of every answer, and no
+  # word that offers a preview or a download.
+  src/security/held-uploads.test.ts
+  src/security/held-uploads.parity.test.ts
   # Policy sign-off's text (web and phone): the normal form the database
   # stores, the refused invisible and direction-changing characters, and a
   # parser that knows headings, bullets and paragraphs only, so the words are

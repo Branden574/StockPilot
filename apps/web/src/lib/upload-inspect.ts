@@ -403,6 +403,33 @@ function kindOf(
   return null;
 }
 
+/** Every kind the checks know, in the order kindOf tries them. */
+const ALL_UPLOAD_KINDS: readonly UploadKind[] = Object.keys(MIME_FOR_UPLOAD_KIND) as UploadKind[];
+
+/**
+ * What a file's bytes are, among every kind the checks know, or null: for a
+ * held file's record (part 6, stage 6b), which names the kind the bytes are
+ * even when the path refused it for being another. No verdict, no scan.
+ */
+export function sniffUploadKind(
+  data: Uint8Array,
+  pdfHeader: 'at_start' | 'in_first_kilobyte' = 'at_start',
+): UploadKind | null {
+  try {
+    const kind = kindOf(data, ALL_UPLOAD_KINDS, pdfHeader)?.kind ?? null;
+    if (kind !== 'docx') return kind;
+    // Every ZIP is tried as Word first: name it by the main part it has, and
+    // none for a ZIP that is neither.
+    for (const office of ['docx', 'xlsx'] as const) {
+      const found = inspectOfficeContainer(data, office);
+      if (found.ok || found.code !== 'office_wrong_parts') return office;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The kind of a file's LEADING bytes, for the cheap first look a finalize
  * takes before it reads an object whole: images (as lib/storage-object-prefix

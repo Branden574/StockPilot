@@ -242,6 +242,26 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Ends the caller's own temporary membership; currentUserIsPlatformAdmin refuses an allowlisted account that owes its code.",
   },
+  'server/actions/platform/held-uploads.ts#readHeldUploadsAction': {
+    kind: 'platform',
+    reason:
+      "Held files' next page, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/held-uploads.ts#readHeldUploadHistoryAction': {
+    kind: 'platform',
+    reason:
+      "A held file's history, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/held-uploads.ts#releaseHeldUploadAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word RELEASE.',
+  },
+  'server/actions/platform/held-uploads.ts#removeHeldUploadAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word REMOVE.',
+  },
   'server/actions/platform/passkeys.ts#setNewPasskeysSwitchAction': {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',

@@ -30,6 +30,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * whether or not an earlier loop failed, with the samples' tolerance for a
  * missing function; its counts are answered under securityAlerts.
  *
+ * Part 6, stage 6b (held files): runHeldUploadsRetention() starts with the
+ * run, beside the loops, and is awaited before the answer; its counts are
+ * answered under heldUploads, its functions missing is still 200, and a
+ * failed step (null) answers 500.
+ *
  * The harness answers each function by its name: h.rpc is
  * purge_security_events, h.alerts is purge_sign_in_alerts, h.samples is
  * purge_security_event_samples, h.secAlerts is platform_security_alert_purge
@@ -42,11 +47,18 @@ const h = vi.hoisted(() => ({
   alerts: vi.fn(),
   samples: vi.fn(),
   secAlerts: vi.fn(),
+  held: vi.fn(),
   report: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/env', () => ({ env: h.env }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
+// The held files' step (part 6, stage 6b) has its own tests
+// (server/services/platform/held-uploads.retention.test.ts); here only its
+// place in the run and in the answer.
+vi.mock('@/server/services/platform/held-uploads', () => ({
+  runHeldUploadsRetention: () => h.held(),
+}));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     rpc: (fn: string, ...rest: unknown[]) =>
@@ -70,6 +82,20 @@ const counts = (deleted: number, hashes_cleared: number) => ({
   data: { deleted, hashes_cleared },
   error: null,
 });
+/** The held files' step with nothing to do. */
+const HELD_DONE = {
+  ok: true,
+  missing: false,
+  rounds: 1,
+  claimed: 0,
+  deleted: 0,
+  expired: 0,
+  notExpired: 0,
+  refusalRowsDeleted: 0,
+  sweep: { pages: 1, listed: 0, folders: 0, young: 0, checked: 0, unheld: 0, deleted: 0 },
+  partial: false,
+  stop: null,
+};
 const busy = {
   data: null,
   error: { code: '55P03', message: 'canceling statement due to lock timeout' },
@@ -84,6 +110,8 @@ beforeEach(() => {
   h.samples.mockResolvedValue({ data: { deleted: 0 }, error: null });
   h.secAlerts.mockReset();
   h.secAlerts.mockResolvedValue({ data: { deleted: 0 }, error: null });
+  h.held.mockReset();
+  h.held.mockResolvedValue(HELD_DONE);
   h.report.mockClear();
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
   vi.useFakeTimers();
@@ -115,6 +143,7 @@ describe('the secret', () => {
     expect(h.alerts).not.toHaveBeenCalled();
     expect(h.samples).not.toHaveBeenCalled();
     expect(h.secAlerts).not.toHaveBeenCalled();
+    expect(h.held).not.toHaveBeenCalled();
   });
 
   it('exports GET only (a Vercel Cron job), with a 120 s limit', () => {
@@ -153,6 +182,7 @@ describe('the loop', () => {
           stop: null,
           missing: false,
         },
+        heldUploads: HELD_DONE,
       },
     });
     expect(h.rpc).toHaveBeenCalledWith('purge_security_events');
@@ -188,6 +218,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
   });
 
@@ -217,6 +248,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
     expect(h.rpc).toHaveBeenCalledTimes(40);
     // The purge was outrun: more is left than one run takes. Once, as a warning, counts only.
@@ -294,6 +326,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
     expect(h.report).not.toHaveBeenCalled();
   });
@@ -330,6 +363,7 @@ describe('the loop', () => {
           stop: null,
           missing: false,
         },
+        heldUploads: HELD_DONE,
       },
     });
     expect(h.rpc).toHaveBeenCalledTimes(4);
@@ -507,6 +541,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
     expect(h.samples).toHaveBeenCalledWith('purge_security_event_samples');
     expect(h.alerts.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -558,6 +593,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
     expect(h.report).toHaveBeenCalledTimes(1);
     expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
@@ -630,6 +666,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
             stop: null,
             missing: false,
           },
+          heldUploads: HELD_DONE,
         },
       });
       // One call: a missing function is not tried again in the same run.
@@ -731,10 +768,12 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
     h.samples.mockRejectedValueOnce(new Error('fetch failed'));
     expect((await run()).status).toBe(500);
     const lines = vi.mocked(console.info).mock.calls.map((c) => String(c[1]));
-    // The events, the sign-in alerts, then (part 5, stage 4) the security alerts after it.
-    expect(lines).toHaveLength(3);
+    // The events, the sign-in alerts, then (part 5, stage 4) the security
+    // alerts after it, then (part 6, stage 6b) the held files.
+    expect(lines).toHaveLength(4);
     expect(lines[1]).toContain('"table":"sign_in_alerts"');
     expect(lines[2]).toContain('"table":"platform_security_alerts"');
+    expect(lines[3]).toContain('"table":"held_uploads"');
   });
 
   it('the four budgets and a call in flight for each stay inside maxDuration', () => {
@@ -774,6 +813,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
         stop: null,
         missing: false,
       },
+      heldUploads: HELD_DONE,
     });
     expect(h.secAlerts).toHaveBeenCalledWith('platform_security_alert_purge');
     expect(h.samples.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -846,6 +886,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
           stop: null,
           missing: true,
         },
+        heldUploads: HELD_DONE,
       });
       expect(h.secAlerts).toHaveBeenCalledTimes(1);
       expect(h.report).toHaveBeenCalledTimes(1);
@@ -883,6 +924,59 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
     h.secAlerts.mockResolvedValueOnce(removed(1));
     expect((await run()).status).toBe(500);
     expect(h.secAlerts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('held files (part 6, stage 6b): beside the loops, in the answer', () => {
+  it('starts with the run, before the loops end, and is answered under heldUploads', async () => {
+    let heldStartedAt = -1;
+    h.held.mockImplementation(async () => {
+      heldStartedAt = h.rpc.mock.calls.length;
+      return { ...HELD_DONE, claimed: 3, deleted: 3, expired: 3 };
+    });
+    h.rpc.mockResolvedValueOnce(counts(1, 1));
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(h.held).toHaveBeenCalledTimes(1);
+    // Started before the first loop's first call: beside the loops, not after them.
+    expect(heldStartedAt).toBe(0);
+    expect(body.heldUploads).toEqual({ ...HELD_DONE, claimed: 3, deleted: 3, expired: 3 });
+    expect(console.info).toHaveBeenCalledWith(
+      '[cron.security-events-retention]',
+      JSON.stringify({ table: 'held_uploads', ...HELD_DONE, claimed: 3, deleted: 3, expired: 3 }),
+    );
+  });
+
+  it('a step that stopped early is still 200, with partial in its counts', async () => {
+    h.rpc.mockResolvedValueOnce(counts(0, 0));
+    const partial = { ...HELD_DONE, partial: true, stop: 'time_limit' };
+    h.held.mockResolvedValueOnce(partial);
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body.heldUploads).toEqual(partial);
+  });
+
+  it('its functions missing is 200, said in its answer; the other purges stand', async () => {
+    h.rpc.mockResolvedValueOnce(counts(2, 3));
+    const missing = { ...HELD_DONE, ok: false, missing: true, partial: true, stop: 'missing' };
+    h.held.mockResolvedValueOnce(missing);
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ ok: true, deleted: 2, heldUploads: missing });
+  });
+
+  it('a failed step (null) answers 500, and the loops still ran', async () => {
+    h.rpc.mockResolvedValueOnce(counts(1, 1));
+    h.held.mockResolvedValueOnce(null);
+    expect(await run()).toEqual({ status: 500, body: { error: 'internal_error' } });
+    expect(h.rpc).toHaveBeenCalledTimes(1);
+    expect(h.secAlerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed loop still waits for the step and answers 500', async () => {
+    h.rpc.mockRejectedValueOnce(new Error('fetch failed'));
+    expect((await run()).status).toBe(500);
+    expect(h.held).toHaveBeenCalledTimes(1);
   });
 });
 

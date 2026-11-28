@@ -44,7 +44,7 @@ import {
   type TrackingProfileCache,
 } from './sports-profiles';
 import { buildPoCharges } from '@/lib/po-imports/charges';
-import type { UploadKind } from '@/lib/upload-inspect';
+import { PO_IMPORT_PDF_HEADER, PO_SCAN_KINDS, poImportFileCheck } from '@/lib/po-imports/file-check';
 import {
   isAllowedPoImportUploadMime,
   PO_IMPORT_SCAN_MIME_TYPES,
@@ -59,7 +59,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import {
   auditRemoval,
   checkUploadBytes,
-  removeAndAudit,
+  holdOrRemoveRefused,
   type UploadRemovalWhy,
 } from '@/server/security/upload-checks';
 import {
@@ -237,9 +237,6 @@ class RefusedImportFileError extends Error {
   }
 }
 
-/** The kinds a PO scan frame may be (PO_IMPORT_SCAN_MIME_TYPES; HEIF sniffs as HEIC). */
-const PO_SCAN_KINDS: readonly UploadKind[] = ['jpeg', 'png', 'webp', 'heic', 'pdf'];
-
 /**
  * A refused import file is removed with the service role (its path was
  * shape-checked when the row was recorded), UNLESS another import in the
@@ -249,12 +246,18 @@ const PO_SCAN_KINDS: readonly UploadKind[] = ['jpeg', 'png', 'webp', 'heic', 'pd
  * is kept when that look fails too. Each leaves one audit line: removed (as
  * storage answered), or kept and why.
  * Best-effort: the refusal stands either way, and nothing serves this bucket.
+ *
+ * Stage 6b: once that look clears it, a file the check refused (one of its
+ * four verdicts) is held rather than only deleted (holdOrRemoveRefused, with
+ * the whole file already in hand from the parse's download); its import row
+ * still names the key, so the console may Release it back for a retry.
  */
 async function removeRefusedImportFile(
   ctx: Pick<ServiceContext, 'organizationId' | 'userId'>,
   importId: string,
   path: string,
   why: UploadRemovalWhy,
+  bytes: Uint8Array,
 ): Promise<void> {
   try {
     const admin = createAdminClient();
@@ -274,7 +277,15 @@ async function removeRefusedImportFile(
       await auditRemoval('po_import_file', why, { done: 'kept', objects: 1, because: 'still_named' }, by);
       return;
     }
-    await removeAndAudit(admin.storage.from('po-imports'), [path], 'po_import_file', why, by);
+    await holdOrRemoveRefused(
+      admin.storage.from('po-imports'),
+      [path],
+      'po_import_file',
+      why,
+      by,
+      { path, size: bytes.byteLength, bytes },
+      PO_IMPORT_PDF_HEADER,
+    );
   } catch {
     // Deliberately swallowed.
   }
@@ -1394,10 +1405,12 @@ export class PoImportsService {
       // scan reaches the parser exactly as before rather than being called
       // the wrong type.
       const isScan = (header.source_type as string) === 'scan';
-      const checked = await checkUploadBytes(new Uint8Array(buffer), {
+      const fileBytes = new Uint8Array(buffer);
+      const fileCheck = poImportFileCheck(header.source_type as string);
+      const checked = await checkUploadBytes(fileBytes, {
         surface: 'po_import_file',
-        accept: isScan ? PO_SCAN_KINDS : sourceType === 'pdf' ? ['pdf'] : ['text'],
-        pdfHeader: 'in_first_kilobyte',
+        accept: fileCheck.accept,
+        pdfHeader: fileCheck.pdfHeader,
         organizationId: this.ctx.organizationId,
         wrongTypeMessage: isScan
           ? 'This file is not a picture or PDF we can read as a purchase order.'
@@ -1414,7 +1427,13 @@ export class PoImportsService {
         if (firstParse) {
           // An empty file has no family: it is removed as empty, as a
           // stored upload's empty object is (lab walk 6, W6-F1).
-          await removeRefusedImportFile(this.ctx, id, header.storage_path as string, checked.family ?? 'empty');
+          await removeRefusedImportFile(
+            this.ctx,
+            id,
+            header.storage_path as string,
+            checked.family ?? 'empty',
+            fileBytes,
+          );
         }
         throw new RefusedImportFileError(checked.message);
       }

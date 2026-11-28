@@ -184,6 +184,8 @@ const MODULES: Record<string, ModuleRule> = {
       '@/lib/error-reporter': ['reportError'],
       '@/lib/supabase/admin': ['createAdminClient'],
       '@/server/security/passkey-maintenance': ['runPasskeyMaintenance'],
+      // Part 6, stage 6b: the held files' retention step, run beside the purges.
+      '@/server/services/platform/held-uploads': ['runHeldUploadsRetention'],
       '@/server/services/lib/system-context': ['secretsEqual'],
     },
     rpc: [
@@ -381,6 +383,20 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/error-reporter',
     '@/lib/supabase/admin',
     './passkey-state',
+  ],
+  // Part 6, stage 6b: the held files' module (the retention route runs its
+  // retention step). It calls only held_upload_* functions and the upload
+  // check's storage steps (held-uploads.guard.test.ts holds its callers).
+  'server/services/platform/held-uploads.ts': [
+    'server-only',
+    '@/lib/error-reporter',
+    '@/lib/po-imports/file-check',
+    '@/lib/supabase/admin',
+    '@/server/security/upload-checks',
+    '@/server/services/audit',
+    '@/server/services/context',
+    '@/server/services/lib/fetch-by-ids',
+    '@stockpilot/core',
   ],
   'server/services/lib/fetch-by-ids.ts': [
     'server-only',

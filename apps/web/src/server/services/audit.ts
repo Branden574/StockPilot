@@ -54,12 +54,26 @@ export type AuditEvent =
    * names one, or that look failed: extra.because), or a removal storage did
    * not confirm (extra.code, the storage error's own code). One row each, no
    * entity; extra {surface, why (the refusal's family, too_large or
-   * path_refusal), objects (how many)}. Never a path or a file name. user_id
-   * is the person whose finalize it was.
+   * path_refusal), objects (how many), and held (how many held copies were
+   * written, stage 6b) when any}. Never a path or a file name. user_id is the
+   * person whose finalize it was.
    */
   | 'security.upload_refused_removed'
   | 'security.upload_refused_kept'
   | 'security.upload_refused_removal_failed'
+  /**
+   * Part 6, stage 6b: a platform admin released a held file back to its
+   * place, or removed it, from the console's Held files
+   * (server/services/platform/held-uploads.ts). Written in the held file's
+   * organization (none once it was deleted), user_id the acting platform
+   * admin; entity held_upload and its id; extra {surface, kind, size_bytes,
+   * by_platform_admin: true}. Never a path, a name or a byte. Here because the
+   * platform audit's action words are a fixed list in the database and none
+   * fits (part-6b-web/QUESTIONS.md Q1); the held file's own history
+   * (held_upload_events) records the same press in the database.
+   */
+  | 'security.held_file_released'
+  | 'security.held_file_removed'
   /**
    * Part 3 (sign-in alerts): a member said a sign-in alert was not them
    * (server/services/sign-in-alert-report.ts). One row per organization the
