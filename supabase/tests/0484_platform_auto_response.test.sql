@@ -61,7 +61,7 @@
 
 begin;
 
-select plan(150);
+select plan(151);
 
 -- Every time below is compared as text; the functions write UTC whatever
 -- the session says, and so does this file.
@@ -598,7 +598,8 @@ begin
     (v_at, coalesce(p ->> 'origin', 'automatic'), p_kind,
      coalesce(p ->> 'signal_reason', v_ask ->> 'signal_reason'), coalesce(p ->> 'signal_ref', v_ask ->> 'signal_ref'),
      coalesce(p ->> 'target_kind', pg_temp.tk(p_kind)),
-     (v_ask ->> 'target_user_id')::uuid, (v_ask ->> 'target_session_id')::uuid, (v_ask ->> 'target_org_id')::uuid,
+     (v_ask ->> 'target_user_id')::uuid, (v_ask ->> 'target_session_id')::uuid,
+     coalesce((p ->> 'target_org_id')::uuid, (v_ask ->> 'target_org_id')::uuid),
      (v_ask ->> 'target_object_id')::uuid,
      case when p ? 'target_source_hash' then p ->> 'target_source_hash' else v_ask ->> 'target_source_hash' end,
      coalesce(p ->> 'family', v_ask ->> 'family'), coalesce(p ->> 'action', pg_temp.act(p_kind)),
@@ -836,9 +837,9 @@ select is(
     {"kind": "prove_again_export_burst",  "mode": "off", "caps": {"per_hour": 10,  "per_target_day": 2, "life_seconds": 3600,    "rows_per_hour": 200}},
     {"kind": "keep_restore_point",        "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 2592000, "rows_per_hour": 200}},
     {"kind": "pause_auto_delete",         "mode": "off", "caps": {"per_hour": 3,   "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}},
-    {"kind": "hold_invites_after_not_me", "mode": "off", "caps": {"per_hour": 200, "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}},
-    {"kind": "require_code_after_not_me", "mode": "off", "caps": {"per_hour": 200, "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}}]'::jsonb,
-  '0484/20: the eight kinds, each off with nothing else set (no signature, epoch, review, trip or runaway flag), its default caps, longest life and flood ceiling (the source kind''s 60 rows an hour, the others'' 200: S7; the new-place hour the people pool''s: R2-S5; the own-report hour at the top of its range: R2-S1)');
+    {"kind": "hold_invites_after_not_me", "mode": "off", "caps": {"per_hour": 50,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}},
+    {"kind": "require_code_after_not_me", "mode": "off", "caps": {"per_hour": 50,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}}]'::jsonb,
+  '0484/20: the eight kinds, each off with nothing else set (no signature, epoch, review, trip or runaway flag), its default caps, longest life and flood ceiling (the source kind''s 60 rows an hour, the others'' 200: S7; the new-place hour the people pool''s: R2-S5; an own-report kind''s hour one organization''s, 50: R3-D1)');
 
 -- ── 2. Privileges (point 7) ─────────────────────────────────────────────────
 select table_privs_are('public', c.relname, r.role, array[]::text[],
@@ -1090,8 +1091,8 @@ select is(
           "prove_again_export_burst":  {"per_hour": [0, 50],  "per_target_day": [0, 5], "life_seconds": [300, 3600],      "rows_per_hour": [10, 1000]},
           "keep_restore_point":        {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 2592000], "rows_per_hour": [10, 1000]},
           "pause_auto_delete":         {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 604800],  "rows_per_hour": [10, 1000]},
-          "hold_invites_after_not_me": {"per_hour": [0, 200], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]},
-          "require_code_after_not_me": {"per_hour": [0, 200], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]}}'::jsonb,
+          "hold_invites_after_not_me": {"per_hour": [0, 100], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]},
+          "require_code_after_not_me": {"per_hour": [0, 100], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]}}'::jsonb,
         '{"org_people_per_day": [0, 50], "people_per_hour": [0, 100], "preserve_runaway_per_hour": [50, 200], "source_per_hour": [250, 1000]}'::jsonb],
   '0484/44: the written ranges of every cap: the setter keeps each change inside them; a kind''s flood ceiling at most 1,000 rows an hour (S7); the source pool''s hour never below slow_public_source''s most, 200 (M5); a preservation kind''s runaway bound across organizations 50 to 200 (R2-M2)');
 with c as (
@@ -2433,28 +2434,31 @@ select is(
         pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 72)))],
   array['acted/-', 'would_have/cap_kind_hour', 'prove_again_new_place:cap_kind_hour', 'acted/-', 'acted/-'],
   '0484/123: probe R2-C1: twenty "prove again" actions on outsider accounts in an hour neither refuse nor trip the account holder''s own "not me" kinds; the flood trips prove_again_new_place alone, by its own hour (R2-M1, R2-S5)');
--- R2-C2 (R2-S1): a full own-report hour stops that one decision; the kind
--- stays on and untripped, and the console is told.
+-- R2-C2 (R2-S1), as round 3's R3-D1 settles it: a "not me" kind's hour is
+-- one organization's (no organization is a bucket of its own); a full one
+-- stops that one decision; the kind stays on and untripped.
 select pg_temp.fresh();
 select pg_temp.turn_on('require_code_after_not_me');
 select pg_temp.turn_on('hold_invites_after_not_me');
 select pg_temp.set_kind_caps('require_code_after_not_me', '{"per_hour": 10}');
 truncate rid;
-insert into rid select g, pg_temp.raw('require_code_after_not_me', g) from generate_series(101, 110) g;
+insert into rid select g, pg_temp.raw('require_code_after_not_me', g, jsonb_build_object('target_org_id', pg_temp.o(5)))
+  from generate_series(101, 110) g;
+insert into rid select g, pg_temp.raw('require_code_after_not_me', g) from generate_series(111, 119) g;
 select is(
   array[(select pg_temp.oc(d) || ':' || (d ->> 'runaway') || ':' || coalesce(d ->> 'tripped', '-')
-           from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 70)) as d) x),
-        coalesce(pg_temp.q('select string_agg(kind, '','') from public.platform_auto_response_kinds where tripped_at is not null'), 'none'),
-        pg_temp.q($$ select string_agg(k.kind || ':' || k.mode || ':' || (k.runaway_at = now())::text, ',' order by k.kind) from public.platform_auto_response_kinds k where k.runaway_at is not null $$),
-        ((pg_temp.kread() #>> '{kinds,7,runaway_at}')::timestamptz = now())::text,
-        ((pg_temp.lst() #>> '{kinds,7,runaway_at}')::timestamptz = now())::text,
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 71))),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 72), pg_temp.web() || '{"armed": false}')),
+           from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 70, pg_temp.o(5))) as d) x),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 71, pg_temp.o(6)))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 72))),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 76))),
+        coalesce(pg_temp.q('select string_agg(kind, '','') from public.platform_auto_response_kinds where tripped_at is not null or runaway_at is not null'), 'none'),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 73, pg_temp.o(5)), pg_temp.web() || '{"armed": false}')),
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 74, pg_temp.o(5)))),
         pg_temp.q($$ select count(pg_temp.age_row(r.id, '1 hour'))::text from rid r $$),
-        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 73)))],
-  array['would_have/cap_runaway:true:-', 'none', 'require_code_after_not_me:on:true', 'true', 'true', 'acted/-',
-        'would_have/shadow_cap_runaway', '10', 'acted/-'],
-  '0484/124: probe R2-C2, fixed: a full hour of a "not me" kind (its runaway bound) stops only that decision (cap_runaway); the kind stays on, nothing trips, runaway_at tells the console (kinds_read, list); a shadow meets it as shadow_cap_runaway; the other "not me" kind acts, and so does this one once the hour has passed (R2-S1)');
+        pg_temp.oc(pg_temp.dec(pg_temp.ask('require_code_after_not_me', 75, pg_temp.o(5))))],
+  array['would_have/cap_kind_hour:false:-', 'acted/-', 'acted/-', 'would_have/cap_kind_hour', 'none',
+        'would_have/shadow_cap_kind_hour', 'acted/-', '19', 'acted/-'],
+  '0484/124: a "not me" kind''s hour is one organization''s: a full one stops only that organization''s next decision (cap_kind_hour), another organization''s acts, an account with no organization is counted in a bucket of its own (never with all), nothing trips or flags; a shadow meets it as shadow_cap_kind_hour; the other "not me" kind acts, and so does this one once the hour has passed (R2-S1, R3-D1)');
 -- R2-C3 (R2-M2): restore points kept for outsider organizations never use
 -- up the victim organization's.
 select pg_temp.fresh();
@@ -2544,17 +2548,49 @@ select pg_temp.fresh();
 select pg_temp.turn_on('require_code_after_not_me');
 select is(
   array[pg_temp.why($$ update public.platform_auto_response_kinds set runaway_at = now() where kind = 'require_code_after_not_me' $$),
+        pg_temp.why($$ update public.platform_auto_response_kinds set runaway_at = now() + interval '1 second' where kind = 'require_code_after_not_me' $$),
         pg_temp.why($$ update public.platform_auto_response_kinds set runaway_at = now() - interval '1 hour' where kind = 'require_code_after_not_me' $$),
         pg_temp.why($$ update public.platform_auto_response_kinds set runaway_at = null where kind = 'require_code_after_not_me' $$),
         pg_temp.why($$ update public.platform_auto_response_kinds set runaway_at = now() where kind = 'slow_public_source' $$),
         pg_temp.why($$ update public.platform_auto_response_kinds set tripped_at = now(), tripped_cap = 'cap_kind_hour' where kind = 'require_code_after_not_me' $$),
         pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 5, '{"outcome": "would_have", "why_not": "cap_pool", "took_slot": false}') $$),
         pg_temp.why($$ select pg_temp.raw('keep_restore_point', 5, '{"outcome": "would_have", "why_not": "kind_tripped", "took_slot": false}') $$),
-        pg_temp.why($$ select pg_temp.raw('prove_again_new_place', 5, '{"outcome": "would_have", "why_not": "cap_runaway", "took_slot": false}') $$)],
+        pg_temp.why($$ select pg_temp.raw('prove_again_new_place', 5, '{"outcome": "would_have", "why_not": "cap_runaway", "took_slot": false}') $$),
+        pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 6, '{"outcome": "would_have", "why_not": "cap_runaway", "took_slot": false}') $$),
+        pg_temp.why($$ select pg_temp.raw('require_code_after_not_me', 7, '{"outcome": "would_have", "why_not": "cap_kind_hour", "took_slot": false}') $$)],
   array['no error', '55000|auto_response_kind_changed_wrongly', '55000|auto_response_kind_changed_wrongly',
+        '55000|auto_response_kind_changed_wrongly',
         'platform_auto_response_kinds_runaway', 'platform_auto_response_kinds_tripped', 'platform_auto_responses_mode',
-        'platform_auto_responses_mode', 'platform_auto_responses_mode'],
-  '0484/130: directly, runaway_at only moves forward and only on a kind that is never tripped; a "not me" kind is never tripped; the record''s check keeps each pool''s words (no pool cap for a "not me" kind, no trip for a preservation, no runaway bound for a people kind)');
+        'platform_auto_responses_mode', 'platform_auto_responses_mode', 'platform_auto_responses_mode', 'no error'],
+  '0484/130: directly, runaway_at only moves forward, never past now (R3-S1), and only on a kind that is never tripped; a "not me" kind is never tripped; the record''s check keeps each pool''s words (no pool cap for a "not me" kind, no trip for a preservation, no runaway bound for a people kind, none that stops a "not me" decision, whose hour is one organization''s: R3-D1)');
+-- R3-D1, the reviewer's case: two hundred "not me" actions on accounts of
+-- other organizations in an hour, then a member of another organization
+-- still gets the code requirement and the invite hold. Two hundred an hour
+-- across organizations only flags (runaway_at, the answer's runaway); one
+-- fewer does not.
+select pg_temp.fresh();
+select pg_temp.turn_on('require_code_after_not_me');
+select pg_temp.turn_on('hold_invites_after_not_me');
+select count(pg_temp.raw('require_code_after_not_me', g, jsonb_build_object('target_org_id', pg_temp.o(1 + g % 5))))
+  as outsider_code_requirements_this_hour from generate_series(1001, 1199) g;
+select count(pg_temp.raw('hold_invites_after_not_me', g, jsonb_build_object('target_org_id', pg_temp.o(1 + g % 5))))
+  as outsider_invite_holds_this_hour from generate_series(1201, 1400) g;
+select is(
+  array[(select pg_temp.oc(d) || ':' || (d ->> 'runaway') from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 59, pg_temp.o(59))) as d) x),
+        coalesce(pg_temp.q('select string_agg(kind, '','') from public.platform_auto_response_kinds where runaway_at is not null'), 'none'),
+        (select pg_temp.oc(d) || ':' || (d ->> 'runaway') || ':' || coalesce(d ->> 'tripped', '-')
+           from (select pg_temp.dec(pg_temp.ask('require_code_after_not_me', 60, pg_temp.o(60))) as d) x),
+        (select pg_temp.oc(d) || ':' || (d ->> 'runaway') || ':' || coalesce(d ->> 'tripped', '-')
+           from (select pg_temp.dec(pg_temp.ask('hold_invites_after_not_me', 60, pg_temp.o(60))) as d) x),
+        pg_temp.oi(pg_temp.inf('require_code_after_not_me', pg_temp.tgt('require_code_after_not_me', 60))),
+        pg_temp.oi(pg_temp.inf('hold_invites_after_not_me', pg_temp.tgt('hold_invites_after_not_me', 60))),
+        coalesce(pg_temp.q('select string_agg(kind, '','') from public.platform_auto_response_kinds where tripped_at is not null'), 'none'),
+        pg_temp.q($$ select string_agg(k.kind || ':' || k.mode || ':' || (k.runaway_at = now())::text, ',' order by k.kind) from public.platform_auto_response_kinds k where k.runaway_at is not null $$),
+        ((pg_temp.kread() #>> '{kinds,7,runaway_at}')::timestamptz = now())::text,
+        ((pg_temp.lst() #>> '{kinds,6,runaway_at}')::timestamptz = now())::text],
+  array['acted/-:false', 'none', 'acted/-:true:-', 'acted/-:true:-', 'true:1', 'true:1', 'none',
+        'hold_invites_after_not_me:on:true,require_code_after_not_me:on:true', 'true', 'true'],
+  '0484/131: the reviewer''s case (R3-D1): two hundred "not me" actions on accounts of other organizations in an hour, then a member of another organization still gets the code requirement and the invite hold, in force; two hundred an hour across organizations only flags (the answer''s runaway, runaway_at in the row, kinds_read and list) and one fewer does not; nothing trips');
 
 select * from finish();
 rollback;

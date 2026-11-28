@@ -98,8 +98,8 @@
 --        decisions and overflow counts older than 90.
 --      - platform_admin_network_note(source_hash): notes the admin's network.
 --
--- THE POOLS (the integrator's decisions on the review's M5, and on round
--- 2's R2-M1, R2-M2 and R2-S1)
+-- THE POOLS (the integrator's decisions on the review's M5, on round 2's
+-- R2-M1, R2-M2 and R2-S1, and on round 3's R3-D1)
 --   - sources (slow_public_source) and people (end_unexplained_session,
 --     prove_again_new_place, prove_again_export_burst): each kind has its
 --     own hour cap and the pool an hour cap (source_per_hour,
@@ -107,9 +107,11 @@
 --     that kind; a full pool cap trips the kinds of that pool that are on.
 --   - own report (hold_invites_after_not_me, require_code_after_not_me: they
 --     follow a member's own "this was not me"): no pool, never tripped. Each
---     kind's hour is a high runaway bound: when it is full only that one
---     decision does not act (cap_runaway), the kind stays on, and its
---     runaway_at is set for the console to alert on.
+--     kind's hour is counted per organization of the reporting account (no
+--     organization is a bucket of its own): when it is full only that one
+--     decision does not act (cap_kind_hour). Across organizations each kind
+--     has a runaway flag (200 actions an hour): it sets runaway_at for the
+--     console to alert on and refuses nothing (round 3's R3-D1).
 --   - preservations (keep_restore_point, pause_auto_delete): never tripped.
 --     Each kind's hour is counted per organization (a full one only stops
 --     that decision); across organizations each kind has a high runaway
@@ -158,7 +160,8 @@
 --     unless the write is the setter's own statement under its transaction
 --     flag (stockpilot.auto_response_set). Directly, a kind may only be
 --     lowered to off (which also clears its trip), a trip may only be
---     added to a kind that is on, and runaway_at may only move forward.
+--     added to a kind that is on, and runaway_at may only move forward, to
+--     no later than now.
 --   - Lowering a preservation (its mode or a cap, or the preservations'
 --     runaway bound) is the data-loss direction: the setter asks a fresh
 --     step-up for it, as for raising any other kind (round 2's R2-S2).
@@ -384,8 +387,9 @@ create table public.platform_auto_response_kinds (
   tripped_cap        text,
   -- The kinds that are never tripped (the two own-report kinds and the two
   -- preservations): the last time a decision of the kind met its runaway
-  -- bound and did not act (cap_runaway), to within 5 minutes. A flag for
-  -- the console to alert on; it changes nothing else and only moves forward.
+  -- bound (an own-report kind's acts; a preservation's does not:
+  -- cap_runaway), to within 5 minutes. A flag for the console to alert on;
+  -- it changes nothing else, only moves forward and never past now.
   runaway_at         timestamptz,
   -- The kind's own caps: acted decisions in an hour, on one target in 24
   -- hours, the life given to an action in seconds, and the rows of
@@ -439,7 +443,7 @@ create table public.platform_auto_response_kinds (
 );
 
 comment on table public.platform_auto_response_kinds is
-  'The eight kinds of automatic action (0484), one row each, made by the migration with mode off: mode (off, record_only, on), mode_changed_at and mode_changed_by, for an on the change id, the server''s signature, the database epoch it was set under and the review reference, record_only_since, tripped_at and tripped_cap (only a kind that is on, of the sources or the people), runaway_at (the own-report kinds and the preservations, which are never tripped: when a decision last met the kind''s runaway bound, a flag for the console), and caps (per_hour, per_target_day, life_seconds, rows_per_hour). A trigger refuses a mode of on and any change but lowering the mode to off (which clears the trip), adding a trip or moving runaway_at forward, except as the setter''s own statement; it refuses an insert or a delete. No API role reads or writes it directly: platform_auto_response_set, _decide (a trip and runaway_at only), _kinds_read and _list are the way in.';
+  'The eight kinds of automatic action (0484), one row each, made by the migration with mode off: mode (off, record_only, on), mode_changed_at and mode_changed_by, for an on the change id, the server''s signature, the database epoch it was set under and the review reference, record_only_since, tripped_at and tripped_cap (only a kind that is on, of the sources or the people), runaway_at (the own-report kinds and the preservations, which are never tripped: when a decision last met the kind''s runaway bound, a flag for the console), and caps (per_hour, per_target_day, life_seconds, rows_per_hour). A trigger refuses a mode of on and any change but lowering the mode to off (which clears the trip), adding a trip or moving runaway_at forward to no later than now, except as the setter''s own statement; it refuses an insert or a delete. No API role reads or writes it directly: platform_auto_response_set, _decide (a trip and runaway_at only), _kinds_read and _list are the way in.';
 
 alter table public.platform_auto_response_kinds enable row level security;
 revoke all on table public.platform_auto_response_kinds from public, anon, authenticated, service_role;
@@ -582,8 +586,8 @@ create table public.platform_auto_responses (
   -- and signature_invalid only with the kind on, not_armed only unarmed; a
   -- trip and the live caps only with the kind on. And of the pools: a trip
   -- and a pool cap only for the sources and the people; a runaway bound
-  -- only for the own-report kinds and the preservations; no kind hour for
-  -- an own-report kind (its hour is its runaway bound).
+  -- that stops a decision only for the preservations (an own-report kind's
+  -- only flags).
   constraint platform_auto_responses_mode check (
     mode_at_decision in ('record_only', 'on')
     and (outcome <> 'acted' or (mode_at_decision = 'on' and armed_at_decision))
@@ -595,9 +599,7 @@ create table public.platform_auto_responses (
     and (coalesce(why_not not in ('kind_tripped', 'cap_pool', 'shadow_cap_pool'), true)
          or kind in ('end_unexplained_session', 'slow_public_source', 'prove_again_new_place', 'prove_again_export_burst'))
     and (coalesce(why_not not in ('cap_runaway', 'shadow_cap_runaway'), true)
-         or kind in ('keep_restore_point', 'pause_auto_delete', 'hold_invites_after_not_me', 'require_code_after_not_me'))
-    and (coalesce(why_not not in ('cap_kind_hour', 'shadow_cap_kind_hour'), true)
-         or kind not in ('hold_invites_after_not_me', 'require_code_after_not_me'))),
+         or kind in ('keep_restore_point', 'pause_auto_delete'))),
   -- The longest life of each kind, in seconds (the decide function's
   -- constant); the end of a single act is its decision.
   constraint platform_auto_responses_life check (
@@ -816,9 +818,9 @@ revoke all on table public.platform_admin_networks from public, anon, authentica
 -- (writes nothing), with its default caps (design 2.3), its longest life and
 -- its flood ceiling (the source kind's lower: the review's S7).
 -- prove_again_new_place's hour is the people pool's (round 2's R2-S5), so
--- a flood of it meets its own hour first; the own-report kinds' hour, their
--- runaway bound, sits at the top of its range (R2-S1); a preservation's
--- hour counts one organization (R2-M2).
+-- a flood of it meets its own hour first; an own-report kind's hour counts
+-- one organization of the reporting account (round 3's R3-D1), and so does
+-- a preservation's (R2-M2).
 insert into public.platform_auto_response_state (id) values (true);
 insert into public.platform_auto_response_kinds (kind, caps) values
   ('end_unexplained_session',   '{"per_hour": 3,   "per_target_day": 1, "life_seconds": 0,       "rows_per_hour": 200}'::jsonb),
@@ -827,8 +829,8 @@ insert into public.platform_auto_response_kinds (kind, caps) values
   ('prove_again_export_burst',  '{"per_hour": 10,  "per_target_day": 2, "life_seconds": 3600,    "rows_per_hour": 200}'::jsonb),
   ('keep_restore_point',        '{"per_hour": 3,   "per_target_day": 1, "life_seconds": 2592000, "rows_per_hour": 200}'::jsonb),
   ('pause_auto_delete',         '{"per_hour": 3,   "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}'::jsonb),
-  ('hold_invites_after_not_me', '{"per_hour": 200, "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}'::jsonb),
-  ('require_code_after_not_me', '{"per_hour": 200, "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}'::jsonb);
+  ('hold_invites_after_not_me', '{"per_hour": 50,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}'::jsonb),
+  ('require_code_after_not_me', '{"per_hour": 50,  "per_target_day": 1, "life_seconds": 604800,  "rows_per_hour": 200}'::jsonb);
 
 -- ── Private helpers ──────────────────────────────────────────────────────────
 -- Was this write made by the setter's own statement? The guard of the state
@@ -1015,7 +1017,8 @@ $$;
 -- A kind: never inserted again, never deleted. As the setter's own statement
 -- it may change. Otherwise a trip may be added (the decide function's,
 -- the safe direction; the table's check holds it to a kind that is on),
--- runaway_at may move forward (the decide function's flag) and the mode
+-- runaway_at may move forward to no later than now (the decide function's
+-- flag, round 3's R3-S1) and the mode
 -- may be lowered to off (the trigger clears what belongs to the mode, the
 -- trip with it, and records the change as made in the database); nothing
 -- else changes, a trip is never cleared but by that lowering, runaway_at
@@ -1059,7 +1062,8 @@ begin
   if new.kind is distinct from old.kind or new.caps is distinct from old.caps
      or (new.mode is distinct from old.mode and new.mode <> 'off')
      or (new.runaway_at is distinct from old.runaway_at
-         and (new.runaway_at is null or new.runaway_at < coalesce(old.runaway_at, '-infinity'::timestamptz))) then
+         and (new.runaway_at is null or new.runaway_at < coalesce(old.runaway_at, '-infinity'::timestamptz)
+              or new.runaway_at > pg_catalog.now())) then
     raise exception 'auto_response_kind_changed_wrongly'
       using errcode = '55000', hint = 'auto_response_kind_changed_wrongly',
             detail = 'Directly, a kind may only be turned off; everything else changes from the platform console.';
@@ -1238,7 +1242,7 @@ create trigger platform_auto_response_overflow_no_truncate
 comment on function public._platform_auto_response_state_guard() is
   'platform_auto_response_state_guard (0484): the one row is never inserted again or deleted (55000 auto_response_kept); except as platform_auto_response_set''s own statement, all_off never goes from true to false (55000 auto_response_rearm_refused) and the caps and all_off_released_at never change (55000 auto_response_state_changed_wrongly); a direct press of all_off is taken and recorded as a change via database.';
 comment on function public._platform_auto_response_kinds_guard() is
-  'platform_auto_response_kinds_guard (0484): a kind is never inserted or deleted (55000 auto_response_kept); except as platform_auto_response_set''s own statement, a mode of on is refused (55000 auto_response_on_refused), a trip is never cleared or changed but by lowering the mode to off (55000 auto_response_resume_refused), and nothing changes but a trip added, runaway_at moved forward or the mode lowered to off (55000 auto_response_kind_changed_wrongly), which clears the on''s signature, epoch, change id and review, the record-only time and the trip, and is recorded as a change via database.';
+  'platform_auto_response_kinds_guard (0484): a kind is never inserted or deleted (55000 auto_response_kept); except as platform_auto_response_set''s own statement, a mode of on is refused (55000 auto_response_on_refused), a trip is never cleared or changed but by lowering the mode to off (55000 auto_response_resume_refused), and nothing changes but a trip added, runaway_at moved forward (never past now) or the mode lowered to off (55000 auto_response_kind_changed_wrongly), which clears the on''s signature, epoch, change id and review, the record-only time and the trip, and is recorded as a change via database.';
 comment on function public._platform_auto_responses_guard() is
   'platform_auto_responses_guard (0484): a decision is never changed but for target_source_hash cleared 24 hours after expires_at, and never deleted until 400 days after decided_at for an action or 90 days for any other decision (55000 auto_response_record_append_only).';
 comment on function public._platform_auto_response_followups_guard() is
@@ -1316,6 +1320,11 @@ declare
   c_day          constant interval := '24 hours';
   -- How fresh a kind's runaway_at is kept (one write at most in this time).
   c_runaway_note constant interval := '5 minutes';
+  -- An own-report kind's runaway flag: from this many of its actions in an
+  -- hour across every organization its runaway_at is set. It refuses
+  -- nothing: accounts elsewhere never stop a member's own report (round
+  -- 3's R3-D1).
+  c_own_flag     constant bigint   := 200;
   c_uuid         constant text     := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
   v_now      timestamptz := pg_catalog.now();
   v_answer   jsonb := pg_catalog.jsonb_build_object('refused', null, 'response_id', null, 'outcome', null, 'why_not', null,
@@ -1627,8 +1636,8 @@ begin
   -- not eligible, a source whose day has ended, a duplicate, a target or
   -- organization past its cap. Would have: a tripped kind, a cap of the
   -- kind or of its pool full (with the kind acting, for the sources and the
-  -- people that trips it, or the pool's kinds that are on), a runaway bound
-  -- met (the own-report kinds and the preservations: this decision only),
+  -- people that trips it, or the pool's kinds that are on), a
+  -- preservation kind's runaway bound met (this decision only),
   -- all-off pressed, record only, not armed, the signature. Acted: none of
   -- these.
   if v_admin <> 'clear' then
@@ -1721,39 +1730,34 @@ begin
 
   if v_outcome is null then
     v_hour := pg_catalog.date_trunc('hour', v_now);
-    -- The kind's hour; a preservation's in this organization only, so
+    -- The kind's hour; a preservation's and an own-report kind's in this
+    -- organization only (no organization is a bucket of its own), so
     -- nothing done in another organization uses it up (the integrator's
-    -- decision on round 2's R2-M2). Live: its actions in the last hour.
-    -- Shadow: its slots in the last hour and, but for a preservation (the
-    -- counts are not kept by organization), in its overflow counts of this
-    -- clock hour and the one before.
+    -- decisions on round 2's R2-M2 and round 3's R3-D1). Live: its actions
+    -- in the last hour. Shadow: its slots in the last hour and, but for
+    -- those two (the counts are not kept by organization), in its overflow
+    -- counts of this clock hour and the one before.
     if v_real then
       select pg_catalog.count(*) into v_count
         from public.platform_auto_responses r
        where r.kind = v_kind and r.outcome = 'acted' and r.decided_at > v_now - c_hour
-         and (not v_preserve or r.target_org_id = v_org);
+         and (v_pool not in ('preserve', 'own') or r.target_org_id is not distinct from v_org);
     else
       select (select pg_catalog.count(*) from public.platform_auto_responses r
                where r.kind = v_kind and r.took_slot and r.decided_at > v_now - c_hour
-                 and (not v_preserve or r.target_org_id = v_org))
-             + case when v_preserve then 0
+                 and (v_pool not in ('preserve', 'own') or r.target_org_id is not distinct from v_org))
+             + case when v_pool in ('preserve', 'own') then 0
                     else coalesce((select pg_catalog.sum(o.slots) from public.platform_auto_response_overflow o
                                     where o.kind = v_kind and o.hour >= v_hour - c_hour), 0) end
         into v_count;
     end if;
     if v_count >= (v_kr.caps ->> 'per_hour')::bigint then
       v_outcome := 'would_have';
-      if v_pool = 'own' then
-        -- An own-report kind's hour is its runaway bound (R2-S1): only this
-        -- decision does not act, the kind stays on and is never tripped,
-        -- and its runaway_at tells the console.
-        v_why := case when v_real then 'cap_runaway' else 'shadow_cap_runaway' end;
-        v_runaway := v_real;
-      elsif v_real then
+      if v_real then
         v_why := 'cap_kind_hour';
-        -- A preservation is never tripped: its organization's full hour
-        -- only stops this one.
-        if not v_preserve then
+        -- An own-report kind or a preservation is never tripped: its
+        -- organization's full hour only stops this one.
+        if v_pool in ('source', 'people') then
           v_trip := 'kind';
         end if;
       else
@@ -1806,6 +1810,14 @@ begin
         v_why := case when v_real then 'cap_runaway' else 'shadow_cap_runaway' end;
         v_runaway := v_real;
       end if;
+    elsif v_pool = 'own' and v_real then
+      -- An own-report kind's runaway flag: its actions in every
+      -- organization in the last hour. It marks the answer and the kind's
+      -- runaway_at; the decision still acts.
+      select pg_catalog.count(*) into v_count
+        from public.platform_auto_responses r
+       where r.kind = v_kind and r.outcome = 'acted' and r.decided_at > v_now - c_hour;
+      v_runaway := v_count >= c_own_flag;
     end if;
     if v_outcome is null then
       if v_real then
@@ -1827,8 +1839,9 @@ begin
   if v_trip is not null then
     update public.platform_auto_response_kinds as k set tripped_at = v_now, tripped_cap = case when v_trip = 'kind' then 'cap_kind_hour' else 'cap_pool' end where k.tripped_at is null and k.mode = 'on' and (k.kind = v_kind or (v_trip = 'pool' and k.kind = any (case when v_pool = 'source' then c_source_kinds else c_people_kinds end)));
   end if;
-  -- A runaway bound met by a decision that would have acted: the kind's
-  -- flag for the console (at most one write in 5 minutes). It writes
+  -- A runaway bound met by a real decision (a preservation's did not act,
+  -- an own-report kind's did): the kind's flag for the console (at most
+  -- one write in 5 minutes). It writes
   -- runaway_at only: never a trip, a mode or all_off.
   if v_runaway then
     update public.platform_auto_response_kinds as k set runaway_at = v_now where k.kind = v_kind and (k.runaway_at is null or k.runaway_at < v_now - c_runaway_note);
@@ -1877,7 +1890,7 @@ revoke all on function public.platform_auto_response_decide(jsonb, text[], jsonb
 grant execute on function public.platform_auto_response_decide(jsonb, text[], jsonb) to service_role;
 
 comment on function public.platform_auto_response_decide(jsonb, text[], jsonb) is
-  'The one door an automatic response decision goes through (0484). p_ask {kind, signal_reason (one of the kind''s fixed words), signal_ref, the kind''s target fields (target_user_id, target_session_id, target_org_id, target_object_id; a source''s target_source_hash and family), params (a source''s {step, minutes}; any other kind {}), life_seconds}; p_admin_emails, the platform admin allowlist; p_web {armed, signature_ok, admin_clear, skip?, admin_networks?}. A kind that is off answers at once (skipped, kind_off), takes no lock and writes nothing. Otherwise under its own advisory lock (4840001; a wait of 2 s ends with 55P03): the admin checks for every kind but a preservation (the web''s admin_clear false, any read that fails and any empty list: skipped, cannot_tell), a duplicate, the caps (per target and kind, per organization for the two prove-again kinds, the kind''s hour (a preservation''s in its organization only), the pool''s hour for the sources and the people, and the runaway bound of a preservation kind across organizations), then the row, or past the kind''s flood ceiling the count. A decision that would act is judged against actions only (in force for the duplicate, acted for the caps); a full cap of a source or people kind trips it (a pool''s: the pool''s kinds that are on), while the two own-report kinds (their hour is their runaway bound) and the preservations are never tripped: only that decision does not act (cap_runaway for a runaway bound, cap_kind_hour for a preservation''s organization hour) and a runaway bound sets the kind''s runaway_at. One that would not act anyway (record_only, all_off, not_armed, signature_invalid) is judged against the shadow tally (acted and would-have together: shadow_cap_kind_hour, shadow_cap_pool, shadow_cap_runaway) and never trips or flags anything. Answers {refused, response_id, outcome, why_not, expires_at, took_slot, tripped (kind or pool), runaway (this decision met a runaway bound), written, overflow, mode, shadow}; refused (nothing written): not_an_ask, not_a_kind, not_a_signal, not_a_target, not_params, not_a_life, not_web, no_state, no_kind. outcome acted only when the web said armed and signature_ok, the kind is on with a signature of its shape set under the database''s current epoch, all_off is not pressed, the kind is not tripped, every cap has room and the admin checks are clear. It writes the record, an overflow count, a trip and a kind''s runaway_at, never all_off or a mode. Never raises for an argument. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
+  'The one door an automatic response decision goes through (0484). p_ask {kind, signal_reason (one of the kind''s fixed words), signal_ref, the kind''s target fields (target_user_id, target_session_id, target_org_id, target_object_id; a source''s target_source_hash and family), params (a source''s {step, minutes}; any other kind {}), life_seconds}; p_admin_emails, the platform admin allowlist; p_web {armed, signature_ok, admin_clear, skip?, admin_networks?}. A kind that is off answers at once (skipped, kind_off), takes no lock and writes nothing. Otherwise under its own advisory lock (4840001; a wait of 2 s ends with 55P03): the admin checks for every kind but a preservation (the web''s admin_clear false, any read that fails and any empty list: skipped, cannot_tell), a duplicate, the caps (per target and kind, per organization for the two prove-again kinds, the kind''s hour (a preservation''s and an own-report kind''s in its organization only), the pool''s hour for the sources and the people, and the runaway bound of a preservation kind across organizations), then the row, or past the kind''s flood ceiling the count. A decision that would act is judged against actions only (in force for the duplicate, acted for the caps); a full cap of a source or people kind trips it (a pool''s: the pool''s kinds that are on), while the two own-report kinds and the preservations are never tripped: a full organization hour only stops that decision (cap_kind_hour), a preservation kind''s runaway bound across organizations stops new ones (cap_runaway), and an own-report kind''s (200 actions an hour across organizations) stops nothing; a runaway bound met sets the kind''s runaway_at. One that would not act anyway (record_only, all_off, not_armed, signature_invalid) is judged against the shadow tally (acted and would-have together: shadow_cap_kind_hour, shadow_cap_pool, shadow_cap_runaway) and never trips or flags anything. Answers {refused, response_id, outcome, why_not, expires_at, took_slot, tripped (kind or pool), runaway (this decision met a runaway bound), written, overflow, mode, shadow}; refused (nothing written): not_an_ask, not_a_kind, not_a_signal, not_a_target, not_params, not_a_life, not_web, no_state, no_kind. outcome acted only when the web said armed and signature_ok, the kind is on with a signature of its shape set under the database''s current epoch, all_off is not pressed, the kind is not tripped, every cap has room and the admin checks are clear. It writes the record, an overflow count, a trip and a kind''s runaway_at, never all_off or a mode. Never raises for an argument. service_role only: the grant is the whole control; called as authenticated or anon it raises 42501.';
 
 -- ── 9. A follow-up of an action ──────────────────────────────────────────────
 -- Takes no lock of the decisions: it locks the one decision's row (FOR NO
@@ -2415,8 +2428,8 @@ declare
     "prove_again_export_burst":  {"per_hour": [0, 50],  "per_target_day": [0, 5], "life_seconds": [300, 3600],      "rows_per_hour": [10, 1000]},
     "keep_restore_point":        {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 2592000], "rows_per_hour": [10, 1000]},
     "pause_auto_delete":         {"per_hour": [0, 10],  "per_target_day": [0, 2], "life_seconds": [86400, 604800],  "rows_per_hour": [10, 1000]},
-    "hold_invites_after_not_me": {"per_hour": [0, 200], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]},
-    "require_code_after_not_me": {"per_hour": [0, 200], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]}
+    "hold_invites_after_not_me": {"per_hour": [0, 100], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]},
+    "require_code_after_not_me": {"per_hour": [0, 100], "per_target_day": [0, 2], "life_seconds": [3600, 604800],   "rows_per_hour": [10, 1000]}
   }';
   -- The pools' caps. The source pool's hour never comes below
   -- slow_public_source's most (200): its one kind meets its own cap first.
