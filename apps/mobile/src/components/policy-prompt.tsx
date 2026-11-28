@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Body, Display } from '@/components/ui/text';
 import { tabBarFootprint } from '@/lib/appearance/tab-bar';
+import { capTo } from '@/lib/theme';
 import { policyPromptFootGap } from '@/lib/policy-view';
 import { usePolicyPrompt } from '@/lib/use-policies';
 import { useTheme } from '@/lib/use-theme';
@@ -64,7 +65,11 @@ export function PolicyPrompt({ segments }: { segments: readonly string[] }) {
             { backgroundColor: c.card, borderColor: c.hair2, shadowColor: '#000', maxHeight: Math.round(height * 0.6) },
           ]}>
           <ScrollView style={styles.words} contentContainerStyle={{ gap: 6 }} bounces={false}>
-            <Display size={18} accessibilityRole="header" style={{ lineHeight: 23 }}>
+            {/* A 34 pt ceiling (not the 48 of other headings): at the largest
+                text sizes "acknowledgement" then fits the card's width whole
+                instead of breaking inside the word. The words under it stay
+                uncapped and scroll. */}
+            <Display size={18} accessibilityRole="header" maxFontSizeMultiplier={capTo(18, 34)} style={{ lineHeight: 23 }}>
               {prompt.title}
             </Display>
             <Body size={14.5}>{prompt.body}</Body>

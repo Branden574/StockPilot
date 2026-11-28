@@ -127,10 +127,14 @@ export default function PolicyScreen() {
     }
   }
 
+  // The chip goes to the screen underneath (Home, when a link or the prompt
+  // opened this policy), so it says "Back"; "Back to policies" on the failure
+  // panel goes to the list itself (dismissTo: the one in the stack, or a new one).
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/policies' as Href);
   };
+  const toList = () => router.dismissTo('/policies' as Href);
 
   const result = shown && shown.who === who ? shown.result : null;
   const read = result?.state === 'ok' ? result.value : null;
@@ -140,7 +144,7 @@ export default function PolicyScreen() {
     <View style={[styles.root, { backgroundColor: c.paper }]}>
       <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
         <View style={styles.topbar}>
-          <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel={POLICY_PAGE_COPY.backToPolicies} minTap />
+          <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
         </View>
       </SafeAreaView>
       {read ? (
@@ -203,7 +207,7 @@ export default function PolicyScreen() {
               {POLICY_PAGE_COPY.tryAgain}
             </Button>
           ) : (
-            <Button variant="outline" size="sm" onPress={goBack} style={{ marginTop: 14 }}>
+            <Button variant="outline" size="sm" onPress={toList} style={{ marginTop: 14 }}>
               {POLICY_PAGE_COPY.backToPolicies}
             </Button>
           )}
