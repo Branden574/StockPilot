@@ -18,6 +18,7 @@ import {
   parseSidebarHidden,
 } from '@/components/dashboard/sidebar-pref';
 import { ImpersonationBanner } from '@/components/platform/impersonation-banner';
+import { PolicyOwedBanner } from '@/components/policies/policy-owed-banner';
 import { currentUserIsPlatformAdminFromRequestHeader } from '@/lib/auth/platform-admin';
 import { InventoryRealtime } from '@/components/realtime/inventory-realtime';
 import { getSessionMemberships, requireOrgContextForLayout } from '@/lib/auth/session';
@@ -316,6 +317,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         {setUpOwed && <MfaRequiredBanner />}
         {accessUnchecked && <AccessUncheckedBanner />}
         {moduleStateUnknown && <ModulesUnreadBanner />}
+        {/* Policy sign-off (part 8): a quiet strip when a policy is owed. It reads
+            after the page draws; a member who must set up an authenticator first
+            is asked nothing else until then. */}
+        {!setUpOwed && !setUpPanel && !uncheckedPanel && (
+          <PolicyOwedBanner organizationId={ctx.organizationId} />
+        )}
         {setUpPanel ? (
           <AuthenticatorSetUpPanel />
         ) : uncheckedPanel ? (
