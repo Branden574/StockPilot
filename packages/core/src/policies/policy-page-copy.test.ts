@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  POLICY_PAGE_COPY,
+  policyAgreedVersionNote,
+  policyBodyCounter,
+  policyConfirmLine,
+  policyCorrectedOnLine,
+  policyPublishedLine,
+  policyPublishedNoticeLine,
+  policyPublishWho,
+  policyRemindedNowLine,
+  policyTitleCounter,
+  policyYouAcknowledgedVersion,
+} from './policy-page-copy';
+
+function everyWord(): string[] {
+  const out: string[] = [...Object.values(POLICY_PAGE_COPY)];
+  for (const change of ['new_version', 'correction'] as const) {
+    for (const n of [0, 1, 2, 1234]) {
+      out.push(policyPublishWho({ change, members: n, invited: n, acknowledged: n }));
+    }
+  }
+  out.push(
+    policyConfirmLine('T', 2),
+    policyPublishedLine(1, 'd'),
+    policyAgreedVersionNote(1),
+    policyCorrectedOnLine('d'),
+    policyYouAcknowledgedVersion(3),
+    policyBodyCounter(1, 1),
+    policyTitleCounter(1),
+    policyPublishedNoticeLine(1, 2),
+    policyPublishedNoticeLine(0, 0),
+    policyRemindedNowLine(1, 1),
+  );
+  return out;
+}
+
+describe('the page words', () => {
+  it('have no exclamation mark, no emoji, and never "book"', () => {
+    for (const w of everyWord()) {
+      expect(w, w).not.toMatch(/!/);
+      expect(w, w).not.toMatch(/\p{Extended_Pictographic}/u);
+      expect(w, w).not.toMatch(/\bbooks?\b/i);
+      expect(w.length, w).toBeGreaterThan(0);
+    }
+  });
+
+  it('never say a notice was sent without the count the caller knows', () => {
+    expect(policyPublishedNoticeLine(3, 4)).toBe('Published. 3 of 4 members were sent a notice.');
+    expect(policyPublishedNoticeLine(1, 1)).toBe('Published. 1 of 1 member was sent a notice.');
+    expect(policyPublishedNoticeLine(0, 0)).toBe('Published.');
+    expect(policyRemindedNowLine(0, 2)).toBe('0 of 2 members were sent a reminder.');
+  });
+
+  it('say who a publish asks, before it is pressed', () => {
+    expect(policyPublishWho({ change: 'new_version', members: 12, invited: 2, acknowledged: 0 })).toBe(
+      'All 12 current members are asked to read it and press “I have read and agree”, and each gets a notice now. The 2 invited people are asked once they join.',
+    );
+    expect(policyPublishWho({ change: 'new_version', members: 1, invited: 0, acknowledged: 0 })).toBe(
+      'The 1 current member is asked to read it and press “I have read and agree”, and gets a notice now.',
+    );
+    expect(policyPublishWho({ change: 'new_version', members: 0, invited: 1, acknowledged: 0 })).toBe(
+      'No current member is asked yet. The 1 invited person is asked once they join.',
+    );
+    expect(policyPublishWho({ change: 'correction', members: 9, invited: 3, acknowledged: 5 })).toBe(
+      'Nobody is asked to acknowledge it again. The 5 members who have acknowledged it each get one notice that it was corrected.',
+    );
+    expect(policyPublishWho({ change: 'correction', members: 9, invited: 0, acknowledged: 1 })).toBe(
+      'Nobody is asked to acknowledge it again. The 1 member who has acknowledged it gets one notice that it was corrected.',
+    );
+    expect(policyPublishWho({ change: 'correction', members: 9, invited: 0, acknowledged: 0 })).toBe(
+      'Nobody is asked to acknowledge it again.',
+    );
+  });
+
+  it('count the editor against the limits', () => {
+    expect(policyBodyCounter(1204, 18)).toBe('1,204 of 30,000 characters, 18 of 600 lines.');
+    expect(policyBodyCounter(Number.NaN, -1)).toBe('0 of 30,000 characters, 0 of 600 lines.');
+    expect(policyTitleCounter(14)).toBe('14 of 120 characters.');
+  });
+
+  it('pin the sentences that make a claim', () => {
+    expect(POLICY_PAGE_COPY.whatItRecordsMember).toBe(
+      'This records that you pressed “I have read and agree” while signed in as yourself, for this version of the policy. It is kept as a record your organization can see.',
+    );
+    expect(POLICY_PAGE_COPY.starterBadge).toBe('A starting point, not legal advice');
+    expect(POLICY_PAGE_COPY.couldNotCheck).not.toMatch(/no polic/i);
+    expect(policyConfirmLine('Acceptable use', 3)).toBe('You are confirming version 3 of “Acceptable use”.');
+  });
+});
