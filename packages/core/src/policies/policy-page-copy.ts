@@ -100,6 +100,13 @@ export const POLICY_PAGE_COPY = {
   recordExplain:
     'Every acknowledgement of every version, oldest first, also of people who have left. The download holds the same rows.',
   recordEmpty: 'Nobody has acknowledged this policy yet.',
+  /**
+   * Beside the record and in its CSV (review 8-web S1): the method is the kind
+   * of session the server saw (the phone app's sign-in or the website's), not
+   * an attested device.
+   */
+  whereExplain:
+    'Where says which sign-in pressed the button: the website, or the phone app. It is the kind of session the server saw, not proof of the device.',
   /** The record's "now" column: the acknowledged version is the current one. */
   sinceUnchanged: 'This is the current version.',
   /** The record's "now" column: a later version asked everyone again. */

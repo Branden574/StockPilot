@@ -731,6 +731,12 @@ describe('the versions and the full record', () => {
     expect(screen.getByText(POLICY_PAGE_COPY.notCurrentMember)).toBeInTheDocument();
   });
 
+  // Review 8-web S1: "Where" is the kind of sign-in the server saw.
+  it('the record says what Where means beside the table', async () => {
+    render(await PolicyAdminPage(props()));
+    expect(document.body).toHaveTextContent(POLICY_PAGE_COPY.whereExplain);
+  });
+
   it('an empty record says so', async () => {
     h.detail.mockResolvedValue(okDetail(detailOf({ record: { state: 'ok', value: [] } })));
     render(await PolicyAdminPage(props()));

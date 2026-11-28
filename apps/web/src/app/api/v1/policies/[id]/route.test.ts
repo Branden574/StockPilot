@@ -193,5 +193,7 @@ describe('GET /api/v1/policies/[id]', () => {
     const res = await call(ID);
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe('not_found');
+    // Review 8-web S6: the service's answers are private and never stored too.
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
 });

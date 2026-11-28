@@ -2,10 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
-import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PolicyMemberService } from '@/server/services/policies';
 
-import { NO_STORE, POLICY_ID_INVALID, policiesCouldNotCheckResponse, textJson } from '../http';
+import { NO_STORE, POLICY_ID_INVALID, policiesCouldNotCheckResponse, policiesErrorResponse, textJson } from '../http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,6 +55,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       { headers: NO_STORE },
     );
   } catch (e) {
-    return serviceErrorResponse(e, 'api.v1.policies.get');
+    return policiesErrorResponse(e, 'api.v1.policies.get');
   }
 }

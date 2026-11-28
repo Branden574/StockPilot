@@ -285,7 +285,7 @@ export default async function PolicyAdminPage({
           headingId="policy-record-heading"
           landmark={record.state !== 'ok' || record.value.length === 0}
           title={POLICY_PAGE_COPY.recordHeading}
-          description={POLICY_PAGE_COPY.recordExplain}
+          description={`${POLICY_PAGE_COPY.recordExplain} ${POLICY_PAGE_COPY.whereExplain}`}
           aside={<DownloadRecordButton policyId={draft.policyId} />}
           flush
         >

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { POLICY_ACK_METHOD_LABELS, POLICY_ADMIN_COPY } from '@stockpilot/core';
+import { POLICY_ACK_METHOD_LABELS, POLICY_ADMIN_COPY, POLICY_PAGE_COPY } from '@stockpilot/core';
 
 import { csvCell, csvMetaLine, escapeForSpreadsheet, parseCsv } from '@/lib/csv';
 
@@ -49,15 +49,25 @@ function dataRows(csv: string): string[][] {
 
 const col = (name: string) => POLICY_RECORD_CSV_HEADER.indexOf(name);
 
+/** The second meta line: what an acknowledgement records, and what "where" is (review 8-web S1). */
+const EXPLAIN = csvMetaLine(`${POLICY_ADMIN_COPY.whatItRecords} ${POLICY_PAGE_COPY.whereExplain}`);
+
 describe('policyRecordCsv', () => {
   it('opens with the two meta lines, then the header, then one row per acknowledgement', () => {
     const csv = policyRecordCsv('Example Use Policy', [row(), row({ acknowledgementId: 'e0000000-0000-4000-8000-000000000002' })]);
     const lines = csv.split('\n');
     expect(lines[0]).toBe(csvMetaLine('Policy', 'Example Use Policy'));
     expect(lines[0]).toBe('"# Policy: Example Use Policy"');
-    expect(lines[1]).toBe(csvMetaLine(POLICY_ADMIN_COPY.whatItRecords));
+    expect(lines[1]).toBe(EXPLAIN);
     expect(lines[2]).toBe(POLICY_RECORD_CSV_HEADER.join(','));
     expect(lines).toHaveLength(5);
+  });
+
+  it('says what the where column is: the kind of sign-in the server saw, not proof of the device', () => {
+    const second = policyRecordCsv('Example Use Policy', []).split('\n')[1]!;
+    expect(POLICY_PAGE_COPY.whereExplain).toMatch(/website/);
+    expect(POLICY_PAGE_COPY.whereExplain).toMatch(/not proof of the device/);
+    expect(second).toContain(POLICY_PAGE_COPY.whereExplain);
   });
 
   it('an empty record is the meta lines and the header only', () => {
@@ -73,7 +83,7 @@ describe('policyRecordCsv', () => {
     expect(first!.endsWith('"')).toBe(true);
     expect(first).toContain('""Quoted""');
     expect(first).toContain('Second line');
-    expect(second).toBe(csvMetaLine(POLICY_ADMIN_COPY.whatItRecords));
+    expect(second).toBe(EXPLAIN);
   });
 
   it('a title that starts with a formula character is still safe on its own line (the line starts with #)', () => {

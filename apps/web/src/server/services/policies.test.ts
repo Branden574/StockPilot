@@ -881,11 +881,20 @@ describe('a function that is missing (0482 not applied)', () => {
 /* ───────────────────────────── the member ───────────────────────────── */
 
 describe('member: acknowledge', () => {
-  const input = (over: Partial<{ versionId: string; textHash: string; method: 'web' | 'phone' }> = {}) => ({
+  const input = (
+    over: Partial<{
+      versionId: string;
+      textHash: string;
+      method: 'web' | 'phone';
+      deviceCannotShowEveryCharacter: boolean | undefined;
+    }> = {},
+  ) => ({
     policyId: POLICY,
     versionId: V2,
     textHash: HASH,
     method: 'web' as const,
+    // What a phone that drew the words whole sends; the website sends nothing.
+    ...(over.method === 'phone' ? { deviceCannotShowEveryCharacter: false } : {}),
     ...over,
   });
 
@@ -1012,7 +1021,7 @@ describe('member: acknowledge', () => {
       expect(rpcNames(db)).not.toContain('org_policy_acknowledge');
     });
 
-    it('the same text with method phone DOES call org_policy_acknowledge with p_method phone', async () => {
+    it('the same text with method phone, and the phone says it drew every character, DOES call org_policy_acknowledge with p_method phone', async () => {
       const db = makeDb({
         org_policy_text: okAnswer(textPayload({ body: odd })),
         org_policy_acknowledge: okAnswer(ackRow({ method: 'phone' })),
@@ -1024,6 +1033,41 @@ describe('member: acknowledge', () => {
         p_text_hash: HASH,
         p_method: 'phone',
       });
+    });
+
+    // Review 8-web S1: the phone is the device that draws the words, so the
+    // server holds the phone to its own check's answer: it must be sent, and
+    // it must be false. A missing or true answer records nothing.
+    it.each([
+      ['missing', undefined],
+      ['true', true],
+    ])('method phone with the device\'s check %s: cannot_show_all, nothing read or sent', async (_label, value) => {
+      const db = happy();
+      await expect(
+        member(db).acknowledge(input({ method: 'phone', deviceCannotShowEveryCharacter: value })),
+      ).rejects.toMatchObject({
+        code: 'conflict',
+        message: POLICY_PAGE_COPY.cannotShowAllPhone,
+        details: { reason: 'cannot_show_all' },
+      });
+      expect(db.rpc).not.toHaveBeenCalled();
+      expect(db.from).not.toHaveBeenCalled();
+    });
+
+    it('a website caller that says it cannot show every character is refused too', async () => {
+      const db = happy();
+      await expect(
+        member(db).acknowledge(input({ method: 'web', deviceCannotShowEveryCharacter: true })),
+      ).rejects.toMatchObject({ code: 'conflict', details: { reason: 'cannot_show_all' } });
+      expect(db.rpc).not.toHaveBeenCalled();
+    });
+
+    it('the website\'s own rule does not depend on what a caller says: web + false is still checked here', async () => {
+      const db = happy(odd);
+      await expect(
+        member(db).acknowledge(input({ method: 'web', deviceCannotShowEveryCharacter: false })),
+      ).rejects.toMatchObject({ message: POLICY_PAGE_COPY.cannotShowAllWeb, details: { reason: 'cannot_show_all' } });
+      expect(rpcNames(db)).not.toContain('org_policy_acknowledge');
     });
 
     it('a run in the title counts too (web is refused)', async () => {

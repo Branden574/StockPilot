@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { POLICY_PAGE_COPY } from '@stockpilot/core';
 
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import type { MemberPolicyRow, PolicyTextView } from '@/server/services/policies';
 
 /**
@@ -28,6 +29,17 @@ export function policiesCouldNotCheckResponse(): NextResponse {
     },
     { status: 503, headers: { ...NO_STORE, 'Retry-After': '5' } },
   );
+}
+
+/**
+ * The service's refusals and failures (403, 404, 409, 500, 503), in
+ * serviceErrorResponse's shape, marked private and never stored like every
+ * other answer of these routes (review 8-web S6).
+ */
+export function policiesErrorResponse(e: unknown, tag: string): NextResponse {
+  const res = serviceErrorResponse(e, tag);
+  res.headers.set('Cache-Control', NO_STORE['Cache-Control']);
+  return res;
 }
 
 /** A 429 with Retry-After. */

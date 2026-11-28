@@ -111,6 +111,10 @@ describe('the page words', () => {
       'This records that you pressed “I have read and agree” while signed in as yourself, for this version of the policy. It is kept as a record your organization can see.',
     );
     expect(POLICY_PAGE_COPY.starterBadge).toBe('A starting point, not legal advice');
+    // Review 8-web S1: the method is the kind of session the server saw, never an attested device.
+    expect(POLICY_PAGE_COPY.whereExplain).toBe(
+      'Where says which sign-in pressed the button: the website, or the phone app. It is the kind of session the server saw, not proof of the device.',
+    );
     expect(POLICY_PAGE_COPY.couldNotCheck).not.toMatch(/no polic/i);
     expect(policyConfirmLine('Acceptable use', 3)).toBe('You are confirming version 3 of “Acceptable use”.');
   });

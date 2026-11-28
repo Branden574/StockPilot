@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
-import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PolicyMemberService } from '@/server/services/policies';
 
-import { listEntryJson, NO_STORE, policiesCouldNotCheckResponse } from './http';
+import { listEntryJson, NO_STORE, policiesCouldNotCheckResponse, policiesErrorResponse } from './http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,6 +38,6 @@ export async function GET(req: Request): Promise<Response> {
       { headers: NO_STORE },
     );
   } catch (e) {
-    return serviceErrorResponse(e, 'api.v1.policies.list');
+    return policiesErrorResponse(e, 'api.v1.policies.list');
   }
 }

@@ -922,12 +922,25 @@ export class PolicyMemberService {
   /**
    * "I have read and agree", for the version whose words were shown and the
    * hash that came with them. A repeat answers the first acknowledgement.
+   *
+   * `method` is the kind of session the server saw, never a value the client
+   * sent (review 8-web S1): 'web' for the website's server action and for a
+   * browser's cookie session on the API route, 'phone' for the route's Bearer
+   * session. The device that draws the words decides whether it drew every
+   * character (review round 3, S2): on the website that is this server, which
+   * checks the words itself below; on the phone it is the phone, which sends
+   * its own result of core's policyCannotShowEveryCharacter as
+   * `deviceCannotShowEveryCharacter`. A phone must send it, and it must be
+   * false: missing or true records nothing. True from any caller records
+   * nothing. It is the app's word, not an attested device: a member can only
+   * ever record their own acknowledgement.
    */
   async acknowledge(input: {
     policyId: string;
     versionId: string;
     textHash: string;
     method: PolicyAckMethod;
+    deviceCannotShowEveryCharacter?: boolean;
   }): Promise<PolicyAcknowledgeResult> {
     if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) {
       throw mfaGateError(this.ctx);
@@ -935,6 +948,16 @@ export class PolicyMemberService {
     if (!isPolicyAckMethod(input.method)) throw argumentRefused('policy_method_invalid');
     if (typeof input.textHash !== 'string' || !POLICY_TEXT_HASH_RE.test(input.textHash)) {
       throw argumentRefused('policy_hash_invalid');
+    }
+    if (
+      input.deviceCannotShowEveryCharacter === true ||
+      (input.method === 'phone' && input.deviceCannotShowEveryCharacter !== false)
+    ) {
+      throw new ServiceError(
+        'conflict',
+        input.method === 'phone' ? POLICY_PAGE_COPY.cannotShowAllPhone : POLICY_PAGE_COPY.cannotShowAllWeb,
+        { reason: 'cannot_show_all' },
+      );
     }
     await assertMayWrite(this.ctx, POLICY_PAGE_COPY.supportCannotAcknowledge);
     const current = await this.get(input.policyId);
@@ -951,7 +974,8 @@ export class PolicyMemberService {
     // (parsePolicyText in the page). When this engine's reader would show part
     // of them as one U+FFFD, the page offers no button, and nothing is recorded
     // from the website: the words shown would not be the words hashed. The
-    // phone checks on the phone, which renders them (PHONE-BRIEF.md).
+    // phone checks on the phone, which renders them, and sent its answer
+    // (checked above; PHONE-BRIEF.md).
     if (input.method === 'web' && policyCannotShowEveryCharacter(current.title, current.body)) {
       throw new ServiceError('conflict', POLICY_PAGE_COPY.cannotShowAllWeb, { reason: 'cannot_show_all' });
     }

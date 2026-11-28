@@ -1,4 +1,4 @@
-import { POLICY_ADMIN_COPY, POLICY_ACK_METHOD_LABELS, policyPersonLabel } from '@stockpilot/core';
+import { POLICY_ADMIN_COPY, POLICY_ACK_METHOD_LABELS, POLICY_PAGE_COPY, policyPersonLabel } from '@stockpilot/core';
 
 import { csvFilename, csvMetaLine, toCsv } from '@/lib/csv';
 
@@ -72,7 +72,12 @@ export function policyRecordCsv(title: string, rows: readonly PolicyRecordCsvRow
       acknowledgement_id: r.acknowledgementId,
     })),
   );
-  return [csvMetaLine('Policy', title), csvMetaLine(POLICY_ADMIN_COPY.whatItRecords), table].join('\n');
+  return [
+    csvMetaLine('Policy', title),
+    // What an acknowledgement records, and what "where" is (review 8-web S1).
+    csvMetaLine(`${POLICY_ADMIN_COPY.whatItRecords} ${POLICY_PAGE_COPY.whereExplain}`),
+    table,
+  ].join('\n');
 }
 
 /** "policy-record-acceptable-use-2026-11-27.csv" (letters and digits of the title only). */

@@ -132,6 +132,8 @@ describe('GET /api/v1/policies', () => {
     const body = await res.json();
     expect(body.error).toBe('forbidden');
     expect(body.details).toEqual({ reason: 'aal2_required' });
+    // Review 8-web S6: the service's answers are private and never stored too.
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
 
   it('answers a thrown unknown error as 500 with a fixed sentence', async () => {
@@ -139,5 +141,6 @@ describe('GET /api/v1/policies', () => {
     const res = await GET(req());
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain('secret detail');
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
 });
