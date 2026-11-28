@@ -42,6 +42,7 @@ vi.mock('./notifications', () => ({ createNotification: (...a: unknown[]) => h.n
 
 import {
   assertMayManagePolicies,
+  POLICY_MISSING_REPORT_EVERY_MS,
   PolicyAdminService,
   PolicyMemberService,
   policyCorrectionNoticeFor,
@@ -749,30 +750,55 @@ describe('a function that is missing (0482 not applied)', () => {
     await expect(admin(db).detail(POLICY)).resolves.toEqual({ state: 'could_not_check' });
     await expect(member(db).list()).resolves.toEqual({ state: 'could_not_check' });
     await expect(member(db).text(POLICY)).resolves.toEqual({ state: 'could_not_check' });
-    // Reported as a warning the first time this server instance meets it (the next test).
-    if (code === 'PGRST202') {
-      expect(h.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: 'warning' }));
-    }
+    // A warning, the first time this server instance meets each function with this code (the next test).
+    expect(h.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ level: 'warning' }));
   });
 
-  it('a missing function is reported at most once per function per server instance (the banner reads on every page)', async () => {
-    const db = makeDb({ org_policies_for_member: failure('PGRST202') });
-    for (let i = 0; i < 5; i += 1) {
-      await expect(member(db).list()).resolves.toEqual({ state: 'could_not_check' });
+  it('a missing function is reported the first time, then at most once every 15 minutes per function and code', async () => {
+    // A fake clock far past any real time, so earlier tests' reports are long expired.
+    vi.useFakeTimers();
+    try {
+      const t0 = Date.parse('2100-01-01T00:00:00Z');
+      vi.setSystemTime(t0);
+      const reportsOf = (fn: string, code: string) =>
+        h.report.mock.calls.filter((c) => {
+          const extra = (c[1] as { extra?: { fn?: string; code?: string } } | undefined)?.extra;
+          return extra?.fn === fn && extra?.code === code;
+        }).length;
+      const missing = makeDb({ org_policies_for_member: failure('PGRST202') });
+      const read = () => expect(member(missing).list()).resolves.toEqual({ state: 'could_not_check' });
+
+      await read(); // the first: reported
+      expect(reportsOf('org_policies_for_member', 'PGRST202')).toBe(1);
+      for (let i = 0; i < 5; i += 1) await read(); // the banner on every page load: not again
+      vi.setSystemTime(t0 + POLICY_MISSING_REPORT_EVERY_MS - 1);
+      await read();
+      expect(reportsOf('org_policies_for_member', 'PGRST202')).toBe(1);
+
+      // The same function with another code is its own key: reported at once.
+      await member(makeDb({ org_policies_for_member: failure('42883') })).list();
+      expect(reportsOf('org_policies_for_member', '42883')).toBe(1);
+      // Another function is its own key too.
+      await member(makeDb({ org_policy_text: failure('PGRST202') })).text(POLICY);
+      expect(reportsOf('org_policy_text', 'PGRST202')).toBe(1);
+
+      // 15 minutes after the first report: reported again, then quiet again.
+      vi.setSystemTime(t0 + POLICY_MISSING_REPORT_EVERY_MS);
+      await read();
+      await read();
+      expect(reportsOf('org_policies_for_member', 'PGRST202')).toBe(2);
+      vi.setSystemTime(t0 + 2 * POLICY_MISSING_REPORT_EVERY_MS + 1);
+      await read();
+      expect(reportsOf('org_policies_for_member', 'PGRST202')).toBe(3);
+
+      // Any other failure of the same function is reported every time, as an error.
+      const broken = makeDb({ org_policies_for_member: failure('57014') });
+      await member(broken).list();
+      await member(broken).list();
+      expect(reportsOf('org_policies_for_member', '57014')).toBe(2);
+    } finally {
+      vi.useRealTimers();
     }
-    const calls = h.report.mock.calls.filter(
-      (c) => (c[1] as { extra?: { fn?: string } } | undefined)?.extra?.fn === 'org_policies_for_member',
-    );
-    expect(calls.length).toBeLessThanOrEqual(1);
-    // Another failure of the same function is still reported every time, as an error.
-    const broken = makeDb({ org_policies_for_member: failure('57014') });
-    await member(broken).list();
-    await member(broken).list();
-    expect(
-      h.report.mock.calls.filter(
-        (c) => (c[1] as { extra?: { code?: string } } | undefined)?.extra?.code === '57014',
-      ),
-    ).toHaveLength(2);
   });
 
   it('a read that fails for another reason, throws, or answers a non-list is could_not_check too', async () => {

@@ -413,17 +413,25 @@ export function policyRefusalOf(error: RpcError): ServiceError | null {
   return null;
 }
 
+/** A missing function is reported again at most this often (per function and error code). */
+export const POLICY_MISSING_REPORT_EVERY_MS = 15 * 60_000;
+
 /**
- * The functions already reported missing by this server instance. Until 0482
- * is live every page load's banner read finds its function missing: one
- * warning per function per instance says so, not one per page load.
+ * When each missing function was last reported by this server instance, by
+ * `<function>:<error code>`. Until 0482 is live every page load's banner read
+ * finds its function missing: the first time is reported, then at most once
+ * every 15 minutes per key, so a condition that lasts is still seen without
+ * one report per page load. Every other failure is reported every time.
  */
-const reportedMissing = new Set<string>();
+const missingReportedAt = new Map<string, number>();
 
 function report(fn: string, code: string | null, organizationId: string, level: 'error' | 'warning'): void {
   if (MISSING_FUNCTION_CODES.has(code ?? '')) {
-    if (reportedMissing.has(fn)) return;
-    reportedMissing.add(fn);
+    const key = `${fn}:${code}`;
+    const now = Date.now();
+    const last = missingReportedAt.get(key);
+    if (last !== undefined && now - last < POLICY_MISSING_REPORT_EVERY_MS) return;
+    missingReportedAt.set(key, now);
   }
   void reportError(new Error(`${fn} failed (${code || 'no code'})`), {
     tag: 'policies',
