@@ -1386,15 +1386,21 @@ export async function deleteHeldCopy(heldKey: string): Promise<HeldCopyDelete> {
  * delete: nothing is confirmed then (CONTRACT section 5: never confirm a
  * delete that errored or did not answer). A confirming listing starts only
  * while one more step still ends before `deadlineAt` (epoch ms), so the
- * job's own time limit bounds this call too.
+ * job's own time limit bounds this call too (no other bound). `unconfirmed`
+ * says why a key is not in `gone`: "storage" when a listing failed or still
+ * names it, "time" when the deadline came first, else null.
  */
-export async function deleteHeldCopies(keys: readonly string[], deadlineAt: number): Promise<string[] | null> {
+export async function deleteHeldCopies(
+  keys: readonly string[],
+  deadlineAt: number,
+): Promise<{ gone: string[]; unconfirmed: 'storage' | 'time' | null } | null> {
   const admin = heldClient();
   // A row's key is a uuid, but the sweep also deletes whatever else sits at
   // the bucket's root (held_upload_unheld names any key no held row leads
   // to): any root name, never a path into a folder.
   const asked = [...new Set(keys)].filter(isHeldBucketRootKey);
-  if (!admin || asked.length === 0 || asked.length > 1000) return asked.length === 0 ? [] : null;
+  if (!admin || asked.length === 0 || asked.length > 1000)
+    return asked.length === 0 ? { gone: [], unconfirmed: null } : null;
   const removal = await settleInTime(STORAGE_STEP_LIMIT_MS, () => heldBucket(admin).remove(asked));
   if (readTimedOut(removal) || !removal.answered) return null;
   const { data, error } = (removal.value ?? {}) as { data?: unknown; error?: unknown };
@@ -1403,13 +1409,19 @@ export async function deleteHeldCopies(keys: readonly string[], deadlineAt: numb
     data.map((o) => (o as { name?: unknown } | null)?.name).filter((n): n is string => typeof n === 'string'),
   );
   const gone = asked.filter((k) => listed.has(k));
-  // At most a few listings a call; a key not confirmed now is claimed again
-  // by a later run once its claim lapses.
-  for (const key of asked.filter((k) => !listed.has(k)).slice(0, HELD_ABSENCE_CHECKS_PER_CALL)) {
-    if (Date.now() + STORAGE_STEP_LIMIT_MS > deadlineAt) break;
+  // A key storage did not list as deleted is confirmed by a listing, within
+  // the time left; one not confirmed now is claimed again by a later run once
+  // its claim lapses.
+  let unconfirmed: 'storage' | 'time' | null = null;
+  for (const key of asked.filter((k) => !listed.has(k))) {
+    if (Date.now() + STORAGE_STEP_LIMIT_MS > deadlineAt) {
+      unconfirmed ??= 'time';
+      break;
+    }
     if (await heldCopyConfirmedAbsent(admin, key)) gone.push(key);
+    else unconfirmed = 'storage';
   }
-  return gone;
+  return { gone, unconfirmed };
 }
 
 /** A name at the held bucket's root: not empty, no folder, no control character, at most 1024 characters. */
@@ -1418,9 +1430,6 @@ function isHeldBucketRootKey(key: unknown): key is string {
   for (let i = 0; i < key.length; i += 1) if (key.charCodeAt(i) < 0x20) return false;
   return true;
 }
-
-/** How many keys one deleteHeldCopies call confirms absent by a listing, at most. */
-export const HELD_ABSENCE_CHECKS_PER_CALL = 20;
 
 /** One page of the held bucket for the sweep: the objects (key and when created) and the folder entries skipped. */
 export interface HeldBucketPage {

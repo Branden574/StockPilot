@@ -609,6 +609,31 @@ describe('retention: the two-step purge (CONTRACT section 5)', () => {
     expect(out).toMatchObject({ partial: true, stop: 'storage' });
   });
 
+  it('closes a whole batch of rows whose held copy is already missing, with no stop', async () => {
+    const ids = Array.from({ length: 100 }, () => randomUUID());
+    answers.held_upload_purge_claim = [purgeClaim(ids.map((id) => ({ id })))];
+    answers.held_upload_purge_confirm = [confirmed(100)];
+    const out = await runHeldUploadsRetention();
+    expect(calls('held_upload_purge_confirm')[0]!.p_ids as string[]).toHaveLength(100);
+    expect(out).toMatchObject({ deleted: 100, expired: 100, partial: false, stop: null });
+  });
+
+  it('the time budget ending mid-batch is a time_limit stop, not storage', async () => {
+    const ids = Array.from({ length: 30 }, () => randomUUID());
+    answers.held_upload_purge_claim = [purgeClaim(ids.map((id) => ({ id })))];
+    answers.held_upload_purge_confirm = [confirmed(1)];
+    const real = Date.now.bind(Date);
+    const spy = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => real() + held.list.mock.calls.length * 40_000);
+    try {
+      const out = await runHeldUploadsRetention();
+      expect(out).toMatchObject({ partial: true, stop: 'time_limit' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('a row whose key is not its id is never taken', async () => {
     const a = randomUUID();
     held.put(a, CSV);

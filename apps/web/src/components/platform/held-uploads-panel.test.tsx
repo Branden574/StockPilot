@@ -162,6 +162,26 @@ describe('HeldUploadsPanel', () => {
     );
   });
 
+  it('each dialog names the row by what the console shows, never a file name', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<HeldUploadsPanel initial={START} timeZone={null} />);
+    await user.click(screen.getByRole('button', { name: 'Release' }));
+    let named = within(screen.getByRole('dialog')).getByText(/Demo Co/);
+    expect(named.textContent).toMatch(/Demo Co, .+, 2\.0 KB, held /);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[0]!);
+    named = within(screen.getByRole('dialog')).getByText(/Demo Co/);
+    expect(named.textContent).toMatch(/Demo Co, .+, held /);
+  });
+
+  it('the actions stay in reach on a phone: stacked and pinned to the box edge', () => {
+    render(<HeldUploadsPanel initial={START} timeZone={null} />);
+    const cell = screen.getAllByRole('button', { name: 'History' })[0]!.closest('td')!;
+    expect(cell.className).toContain('max-sm:sticky');
+    expect(cell.className).toContain('max-sm:right-0');
+    expect(cell.firstElementChild!.className).toContain('max-sm:flex-col');
+  });
+
   it('a stale step-up asks for the code in place and presses Release again', async () => {
     h.release
       .mockResolvedValueOnce({

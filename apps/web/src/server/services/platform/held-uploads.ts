@@ -764,12 +764,13 @@ export async function runHeldUploadsRetention(): Promise<HeldUploadsRetention | 
       if (ids.length > 0) {
         if (!isLowerUuid(a.claim_id))
           throw new Error('held_upload_purge_claim answered rows without a claim');
-        const gone = await deleteHeldCopies(ids, listingsUntil);
-        if (gone === null) {
+        const deletion = await deleteHeldCopies(ids, listingsUntil);
+        if (deletion === null) {
           // Storage did not answer: confirm nothing; the claims lapse and a later run takes them again.
           stopWith('storage');
           break;
         }
+        const gone = deletion.gone;
         out.deleted += gone.length;
         if (gone.length > 0) {
           const confirmed = await retentionCall(admin, 'held_upload_purge_confirm', {
@@ -787,7 +788,7 @@ export async function runHeldUploadsRetention(): Promise<HeldUploadsRetention | 
           out.expired += expired;
           out.notExpired += countOf(c.not_expired) ?? 0;
         }
-        if (gone.length < ids.length) stopWith('storage');
+        if (gone.length < ids.length) stopWith(deletion.unconfirmed === 'time' ? 'time_limit' : 'storage');
       }
       if (!a.more) break;
     }
@@ -841,12 +842,13 @@ export async function runHeldUploadsRetention(): Promise<HeldUploadsRetention | 
       const orphans = u.unheld.filter((k): k is string => typeof k === 'string' && askedSet.has(k));
       out.sweep.unheld += orphans.length;
       if (orphans.length > 0) {
-        const gone = await deleteHeldCopies(orphans, listingsUntil);
-        if (gone === null) {
+        const deletion = await deleteHeldCopies(orphans, listingsUntil);
+        if (deletion === null) {
           stopWith('storage');
           break;
         }
-        out.sweep.deleted += gone.length;
+        out.sweep.deleted += deletion.gone.length;
+        if (deletion.unconfirmed === 'time') stopWith('time_limit');
       }
     }
     // W2: a folder entry is skipped, and reported (review S7): only the

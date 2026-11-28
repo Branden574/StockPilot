@@ -347,8 +347,9 @@ export function HeldUploadsPanel({
                                   : ''
                             }`}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <span className="inline-flex gap-2">
+                      {/* On a phone the actions stay pinned to the box's right edge, stacked, so no sideways scroll is needed to reach them. */}
+                      <TableCell className="max-sm:bg-card whitespace-nowrap text-right max-sm:sticky max-sm:right-0">
+                        <span className="inline-flex gap-2 max-sm:flex-col max-sm:items-stretch">
                           <Button
                             type="button"
                             size="sm"
@@ -448,8 +449,21 @@ export function HeldUploadsPanel({
                 : 'The held copy is deleted for good and the file is closed. Nothing is put back.'}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor={inputId}>Type {word} to confirm</Label>
+          {press ? (
+            <p className="text-muted-foreground text-[13px]" data-slot="held-press-row">
+              {press.item.organizationDeleted || press.item.organizationId === null
+                ? W.noOrganization
+                : (press.item.organizationName ?? press.item.organizationId)}
+              {', '}
+              {HELD_SURFACE_LABEL[press.item.surface]}, {HELD_KIND_LABEL[press.item.kind]},{' '}
+              {heldSizeLabel(press.item.sizeBytes)}, held{' '}
+              <ConsoleMoment at={press.item.heldAt} timeZone={timeZone} />
+            </p>
+          ) : null}
+          <div className="space-y-2.5">
+            <Label htmlFor={inputId} className="block pb-0.5">
+              Type {word} to confirm
+            </Label>
             <Input
               id={inputId}
               autoComplete="off"
