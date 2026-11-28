@@ -145,16 +145,37 @@ bundles without the production environment.
    openssl dgst -sha256 -binary dist/_expo/static/js/ios/entry-*.hbc | openssl base64 -A | tr '+/' '-_' | tr -d '='
    ```
 
-3. The bundle names no lab or local host:
+3. The bundle names no lab or local host. The authoritative check is the
+   API address the served manifest carries, from the same request as step 2
+   (the first JSON part of the answer):
 
    ```bash
-   grep -a -c -E '127\.0\.0\.1:[0-9]|localhost:(3000|5[0-9]{4})([^0-9]|$)' dist/_expo/static/js/ios/entry-*.hbc
+   curl -s https://u.expo.dev/68235e4f-fd32-4c8c-a2b5-9f9df663e6cc \
+     -H 'expo-platform: ios' -H 'expo-runtime-version: 1.4.0' \
+     -H 'expo-channel-name: production' -H 'expo-protocol-version: 1' \
+     -H 'accept: multipart/mixed' | python3 -I -c "import sys,json; t=sys.stdin.read(); m=json.JSONDecoder().raw_decode(t[t.index('{'):])[0]; print(m['extra']['expoClient']['extra']['apiUrl'])"
    ```
 
-   must print `0`. (A release bundle does contain library defaults such as
-   `localhost:8081` and `localhost:30000`; this pattern leaves those out. It
-   printed `0` on three published production bundles from October 2026 and
-   caught `localhost:3000` in a bundle exported for a local walk.)
+   It must print `https://stockpilotusa.com`. Anything else (a lab host,
+   `localhost`, an address with a port) is a stop: publish a good update.
+
+   Then count the host names in the local export, from `apps/mobile`. This
+   Mac's `grep` is ugrep, and `-c` counts lines, not matches (a Hermes bundle
+   has few lines), so count byte matches in python:
+
+   ```bash
+   python3 -I -c "import re,glob; b=open(glob.glob('dist/_expo/static/js/ios/entry-*.hbc')[0],'rb').read(); print('localhost:3000', len(re.findall(rb'localhost:3000(?![0-9])',b))); print('127.0.0.1:port', len(re.findall(rb'127\.0\.0\.1:[0-9]',b))); print('localhost:5xxxx', len(re.findall(rb'localhost:5[0-9]{4}(?![0-9])',b)))"
+   ```
+
+   It must print exactly `1`, `0`, `0`. The one `localhost:3000` is the
+   development-only literal in `apps/mobile/src/lib/api-host.ts` (the
+   `if (input.dev)` branch of `resolveApiUrl`; a release never returns it and
+   falls back to `https://stockpilotusa.com`). More than one `localhost:3000`,
+   or any `127.0.0.1:<port>` or `localhost:5xxxx`, is a stop. (A release
+   bundle also contains library defaults such as `localhost:8081` and
+   `localhost:30000`; these patterns leave those out. The updates published
+   on 2026-11-21, 2026-11-23 and 2026-11-28 each carried the one literal and
+   are healthy.)
 
 4. On a phone: a real phone signed in to Demo Co. A simulator build has no
    channel and never receives production updates (to prove update behaviour
