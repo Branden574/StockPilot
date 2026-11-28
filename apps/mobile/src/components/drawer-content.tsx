@@ -10,6 +10,8 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 
+import { POLICY_MEMBER_COPY } from '@stockpilot/core';
+
 import { BrandLockup } from '@/components/brand/mark';
 import { GlassSurface } from '@/components/ui/glass/glass-surface';
 import { Avatar } from '@/components/ui/avatar';
@@ -21,11 +23,12 @@ import {
   WorkspaceSwitcherSheet,
 } from '@/components/workspace-switcher';
 import { useAuth } from '@/lib/auth-context';
-import { drawerSectionsFor, type DrawerNavItem } from '@/lib/drawer-nav';
+import { drawerSectionsFor, withPoliciesItem, type DrawerNavItem } from '@/lib/drawer-nav';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
 import { usePermissionsRealtime } from '@/lib/use-permissions-realtime';
+import { usePoliciesInMenu } from '@/lib/use-policies-menu';
 import { useRole } from '@/lib/use-role';
 import { useWorkspace } from '@/lib/use-workspace';
 import { FONT, TYPE_CEILING, capTo, type ThemeMode } from '@/lib/theme';
@@ -119,9 +122,17 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   // was false, so there's no flicker for the admin section. enabledModules
   // defaults to DEFAULT_MODULE_IDS until a snapshot persists, so the
   // grandfathered all-modules-on org renders its full drawer offline too.
-  const sections = React.useMemo(
+  const registrySections = React.useMemo(
     () => drawerSectionsFor(role ?? 'staff', enabledModules, permissions),
     [role, enabledModules, permissions],
+  );
+  // Policies (security tools part 8): a phone-only row at the end of
+  // WORKSPACE, once this member has had a policy in this workspace
+  // (drawer-nav.ts withPoliciesItem, policies-state.ts).
+  const showPolicies = usePoliciesInMenu();
+  const sections = React.useMemo(
+    () => withPoliciesItem(registrySections, showPolicies, POLICY_MEMBER_COPY.pageTitle),
+    [registrySections, showPolicies],
   );
 
   const navigate = (item: DrawerNavItem) => {
