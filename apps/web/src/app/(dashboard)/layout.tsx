@@ -18,6 +18,8 @@ import {
   parseSidebarHidden,
 } from '@/components/dashboard/sidebar-pref';
 import { ImpersonationBanner } from '@/components/platform/impersonation-banner';
+import { PolicyOwedBanner } from '@/components/policies/policy-owed-banner';
+import { PolicyMemberService } from '@/server/services/policies';
 import { currentUserIsPlatformAdminFromRequestHeader } from '@/lib/auth/platform-admin';
 import { InventoryRealtime } from '@/components/realtime/inventory-realtime';
 import { getSessionMemberships, requireOrgContextForLayout } from '@/lib/auth/session';
@@ -110,6 +112,18 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // still use the live-verified checks — see the trust-chain comment on
   // currentUserIsPlatformAdminFromRequestHeader.
   const platformAdmin = await currentUserIsPlatformAdminFromRequestHeader();
+  // A support (act-as) seat belongs only to a platform admin, so only a platform
+  // admin's seat is read, with the same test the policy pages and writes use
+  // (their own membership row in this organization). A platform admin who is an
+  // ordinary member here is a member like any other (review 8-web round 2, S1);
+  // a seat that cannot be read is treated as a member's (the banner's read is
+  // harmless for a seat and the seat gates refuse every write).
+  const onSupportSeat = platformAdmin
+    ? await PolicyMemberService.forCurrentUser()
+        .then((service) => service.seat())
+        .then((seat) => seat === 'support')
+        .catch(() => false)
+    : false;
 
   // The shell's per-viewer preferences are cookies, read here so the first
   // paint already has them: no flash, and no database read.
@@ -316,6 +330,15 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         {setUpOwed && <MfaRequiredBanner />}
         {accessUnchecked && <AccessUncheckedBanner />}
         {moduleStateUnknown && <ModulesUnreadBanner />}
+        {/* Policy sign-off (part 8): a quiet strip when a policy is owed. It reads
+            after the page draws (its answer kept a few minutes for this person
+            in this organization); a member who must set up an authenticator
+            first is asked nothing else until then. Never on a support (act-as)
+            seat in this organization (review 8-web S3); a platform admin who is
+            an ordinary member here sees it like any member (round 2, S1). */}
+        {!setUpOwed && !setUpPanel && !uncheckedPanel && !onSupportSeat && (
+          <PolicyOwedBanner organizationId={ctx.organizationId} userId={ctx.userId} />
+        )}
         {setUpPanel ? (
           <AuthenticatorSetUpPanel />
         ) : uncheckedPanel ? (

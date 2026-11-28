@@ -232,6 +232,55 @@ describe('locations deep links', () => {
   });
 });
 
+// Policy sign-off (security tools part 8): the notices link
+// /dashboard/policies/<id>; the web's banner and the Security page link the
+// list. The phone's screens (app/policies/index.tsx, app/policies/[id].tsx)
+// and their cold-start shims are the phone job's, and THE REWRITE ROWS SHIP IN
+// THE SAME PHONE UPDATE AS THE SCREENS: a row whose target does not exist
+// opens "Unmatched Route" (the app has no +not-found), and the inbox and
+// What's New would push that dead path instead of the sheet or home they open
+// today. Until then every policy link falls to the /dashboard/* catch-all
+// (Home), and the member acknowledges on the web.
+describe('policy links land on a screen that exists', () => {
+  const ID = '77777777-7777-4777-8777-777777777777';
+  const APP = path.join(__dirname, '../../app');
+  const LINKS = [
+    `/dashboard/policies/${ID}`,
+    `/dashboard/policies/${ID}?version=2`,
+    '/dashboard/policies',
+    '/dashboard/policies?from=banner',
+  ];
+
+  // Review 8-web M1. Mutation caught: either row added back while
+  // app/policies does not exist (the link answers /policies...).
+  it('no app/policies screen yet: every policy link opens Home, never a dead route', () => {
+    if (existsSync(path.join(APP, 'policies'))) return; // the phone job's own test takes over
+    for (const link of LINKS) expect(rewriteWebPath(link)).toBe('/');
+  });
+
+  // For the phone job: once the screens exist, a link that leaves Home must
+  // land on a file under app/ (static index or the [id] screen).
+  it('a policy link that does not open Home lands on a screen file', () => {
+    for (const link of LINKS) {
+      const to = rewriteWebPath(link);
+      if (to === '/') continue;
+      const rel = to.replace(/^\//, '');
+      const candidates = [
+        path.join(APP, `${rel}.tsx`),
+        path.join(APP, rel, 'index.tsx'),
+        path.join(APP, path.dirname(rel), '[id].tsx'),
+      ];
+      expect(candidates.some((c) => existsSync(c)), `${link} -> ${to}`).toBe(true);
+    }
+  });
+
+  it('the admin pages and a malformed id are not a member policy: home', () => {
+    expect(rewriteWebPath('/dashboard/policies/not-an-id')).toBe('/');
+    expect(rewriteWebPath('/dashboard/settings/policies')).toBe('/');
+    expect(rewriteWebPath(`/dashboard/settings/policies/${ID}`)).toBe('/');
+  });
+});
+
 // Phone ordering PO-4: the web storefront's path (and the web's "Start an
 // order" links) open the native storefront, never home and never the order
 // screen with id "new" (audit D9). The cold-start shim is pinned beside it.
