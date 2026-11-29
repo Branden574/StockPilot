@@ -29,6 +29,9 @@ vi.mock('@/lib/supabase/admin', () => ({
   }),
 }));
 const signInWithPassword = vi.fn(async (_creds: unknown) => ({ data: {}, error: null as unknown }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'user-agent': 'vitest-agent' }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: { signInWithPassword } })),
 }));

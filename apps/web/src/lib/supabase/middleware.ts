@@ -2,6 +2,8 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/error-reporter';
+import { forwardableUserAgent, forwardingAuthFetch } from '@/lib/supabase/forwarded-user-agent';
 import { applyRememberSession, REMEMBER_SESSION_COOKIE } from '@/lib/supabase/session-cookies';
 
 import type { Database } from '@stockpilot/core';
@@ -100,6 +102,21 @@ export async function updateSession(request: NextRequest) {
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
+      // A refresh the server makes for the browser's request keeps the
+      // browser's agent on the session (Active sessions' label), Auth only.
+      global: (() => {
+        const userAgent = forwardableUserAgent(request.headers.get('user-agent'));
+        return userAgent
+          ? {
+              fetch: forwardingAuthFetch(
+                userAgent,
+                `${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/`,
+                fetch,
+                reportError,
+              ),
+            }
+          : {};
+      })(),
       cookies: {
         getAll() {
           return request.cookies.getAll();

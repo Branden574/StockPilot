@@ -82,6 +82,9 @@ const BRIDGE_ONLY_TITLE = "Confirm it's you";
 const PASSKEY_ONLY_COPY = 'This action needs a fresh check. Use your passkey.';
 const PASSKEY_AND_APP_COPY =
   'This action needs a fresh check. Use your passkey, or enter the 6-digit code from your authenticator app.';
+/** The last passkey was removed and the removal finishes at the next password sign-in. */
+const REMOVAL_PENDING_COPY =
+  'Your passkey was removed. To finish, sign out and sign in again with your password, then try this again.';
 const BRIDGE_ONLY_COPY =
   "This confirmation can't be done here yet, so close this and ask your organization's owner or StockPilot support for help.";
 
@@ -101,6 +104,8 @@ function StepUpModal({ open, onDone }: { open: boolean; onDone: (ok: boolean) =>
   const [error, setError] = React.useState<string | null>(null);
   /** The server answered that the account's only authenticator is the passkey's bridge. */
   const [bridgeOnly, setBridgeOnly] = React.useState(false);
+  /** The server answered that the last passkey was removed and the removal finishes at the next sign-in. */
+  const [removalPending, setRemovalPending] = React.useState(false);
   /** The server answered that the account's passkey answers here (stage 4). */
   const [passkey, setPasskey] = React.useState(false);
 
@@ -110,6 +115,7 @@ function StepUpModal({ open, onDone }: { open: boolean; onDone: (ok: boolean) =>
     setCode('');
     setError(null);
     setBridgeOnly(false);
+    setRemovalPending(false);
     setPasskey(false);
     onDone(ok);
   }
@@ -172,6 +178,8 @@ function StepUpModal({ open, onDone }: { open: boolean; onDone: (ok: boolean) =>
               setFactors(totp);
               setFactorId('');
               setBridgeOnly(true);
+              // Only where the way out is known: the next sign-in finishes it.
+              setRemovalPending(methods.data.removalPending === true);
               return;
             }
           } else {
@@ -247,7 +255,9 @@ function StepUpModal({ open, onDone }: { open: boolean; onDone: (ok: boolean) =>
             {bridgeOnly || passkey ? BRIDGE_ONLY_TITLE : <>Confirm with your authenticator</>}
           </DialogTitle>
           {bridgeOnly ? (
-            <DialogDescription>{BRIDGE_ONLY_COPY}</DialogDescription>
+            <DialogDescription>
+              {removalPending ? REMOVAL_PENDING_COPY : BRIDGE_ONLY_COPY}
+            </DialogDescription>
           ) : passkey ? (
             <DialogDescription>
               {factors && factors.length > 0 ? PASSKEY_AND_APP_COPY : PASSKEY_ONLY_COPY}

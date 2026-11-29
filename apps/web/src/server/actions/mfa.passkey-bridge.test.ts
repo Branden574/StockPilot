@@ -211,7 +211,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { audit } from '@/server/services/audit';
-import { servingPasskeyIds } from '@/server/security/passkeys';
+import { passkeyStepFor, servingPasskeyIds } from '@/server/security/passkeys';
 import { appRemovalVerdict } from '@/server/security/second-step-methods';
 
 import {
@@ -712,6 +712,54 @@ describe('enrollFactorAction and the passkey bridge', () => {
     const [args] = mfaStub.enroll.mock.calls[0] as unknown as [{ friendlyName: string }];
     expect(args.friendlyName.startsWith('sp-passkey-bridge-')).toBe(false);
     expect(args.friendlyName.toLowerCase()).not.toContain('passkey');
+  });
+});
+
+describe('stepUpMethodsAction: the passkey is offered only while one can serve', () => {
+  it('offers it when the page says ready and a passkey serves', async () => {
+    h.factors = [BRIDGE, APP];
+    vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
+    vi.mocked(servingPasskeyIds).mockResolvedValueOnce(['pk-1']);
+    const res = await stepUpMethodsAction();
+    expect(res).toMatchObject({ ok: true, data: { passkey: true } });
+  });
+
+  it('does not offer it after the last passkey is removed and the bridge was left (F1)', async () => {
+    h.factors = [BRIDGE];
+    // The sign-in page answers ready to finish the removal; no passkey serves.
+    vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
+    vi.mocked(servingPasskeyIds).mockResolvedValueOnce([]);
+    const res = await stepUpMethodsAction();
+    expect(res).toMatchObject({ ok: true, data: { passkey: false, apps: [] } });
+  });
+
+  it('does not offer it when whether one serves cannot be told, and says so (try again, not "none")', async () => {
+    h.factors = [BRIDGE];
+    vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
+    vi.mocked(servingPasskeyIds).mockResolvedValueOnce(null);
+    const res = await stepUpMethodsAction();
+    expect(res).toMatchObject({
+      ok: true,
+      data: { passkey: false, apps: [], recordsUnread: true },
+    });
+    expect(res).not.toMatchObject({ data: { removalPending: true } });
+  });
+
+  it('says the removal is pending only when none serves and that was told', async () => {
+    h.factors = [BRIDGE];
+    vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
+    vi.mocked(servingPasskeyIds).mockResolvedValueOnce([]);
+    const res = await stepUpMethodsAction();
+    expect(res).toMatchObject({ ok: true, data: { passkey: false, removalPending: true } });
+    expect(res).not.toMatchObject({ data: { recordsUnread: true } });
+  });
+
+  it('a page that is not ready asks nothing more and flags nothing', async () => {
+    h.factors = [BRIDGE];
+    vi.mocked(servingPasskeyIds).mockClear();
+    const res = await stepUpMethodsAction();
+    expect(servingPasskeyIds).not.toHaveBeenCalled();
+    expect(res).not.toMatchObject({ data: { removalPending: true } });
   });
 });
 

@@ -20,10 +20,19 @@ vi.mock('next/link', async () => {
 vi.mock('@/components/settings/mfa-enrollment', async () => {
   const React = await import('react');
   return {
-    MfaEnrollment: ({ verifiedFactors }: { verifiedFactors: Array<{ id: string }> }) =>
+    MfaEnrollment: ({
+      verifiedFactors,
+      passkeySecondStep,
+    }: {
+      verifiedFactors: Array<{ id: string }>;
+      passkeySecondStep?: boolean;
+    }) =>
       React.createElement(
         'div',
-        { 'data-testid': 'mfa-enrollment' },
+        {
+          'data-testid': 'mfa-enrollment',
+          'data-passkey-second-step': String(!!passkeySecondStep),
+        },
         verifiedFactors.map((f) => f.id).join(',') || 'none',
       ),
   };
@@ -81,6 +90,11 @@ vi.mock('@/server/security/passkeys', () => ({
     if (h.panelThrows) throw new Error('read failed');
     return h.panel;
   },
+  servingPasskeyIds: async (userId: string, factors: unknown) => {
+    h.servingAsked.push([userId, factors]);
+    if (h.servingThrows) throw new Error('read failed');
+    return h.serving;
+  },
 }));
 
 const h = vi.hoisted(() => ({
@@ -95,6 +109,9 @@ const h = vi.hoisted(() => ({
   contextFactors: null as unknown,
   contextAsked: [] as Array<[unknown, string]>,
   panelFactors: [] as unknown[],
+  serving: [] as string[] | null,
+  servingThrows: false,
+  servingAsked: [] as Array<[string, unknown]>,
 }));
 
 vi.mock('@/lib/auth/verified-claims', () => ({
@@ -164,6 +181,9 @@ beforeEach(() => {
   h.contextFactors = [APP];
   h.contextAsked = [];
   h.panelFactors = [];
+  h.serving = [];
+  h.servingThrows = false;
+  h.servingAsked = [];
 });
 
 describe('Security page: the Passkeys panel', () => {
@@ -210,5 +230,59 @@ describe('review 4 finding 6: the panel is read with the factor list the context
     expect(h.contextAsked).toHaveLength(1);
     expect(h.contextAsked[0]![1]).toBe('user-1');
     expect(h.panelFactors).toEqual([[APP]]);
+  });
+});
+
+describe('the Authenticator app card knows a passkey is the second step', () => {
+  const flag = () => screen.getByTestId('mfa-enrollment').getAttribute('data-passkey-second-step');
+
+  const BRIDGE = { id: 'b-1', status: 'verified', friendly_name: 'sp-passkey-bridge-abc' };
+
+  it('says so when no app is listed, the list carries the bridge name and a passkey serves (the passkey core rule, with the context list)', async () => {
+    h.factors = [];
+    h.contextFactors = [BRIDGE];
+    h.serving = ['p-1'];
+    await renderPage();
+    expect(flag()).toBe('true');
+    expect(h.servingAsked).toEqual([['user-1', [BRIDGE]]]);
+  });
+
+  it('a member with no passkey causes NO passkey read on the page (no bridge name in the list)', async () => {
+    h.factors = [];
+    h.contextFactors = [];
+    h.serving = ['p-1'];
+    await renderPage();
+    expect(flag()).toBe('false');
+    expect(h.servingAsked).toHaveLength(0);
+    // Nor when the list could not be read.
+    document.body.innerHTML = '';
+    h.contextFactors = null;
+    await renderPage();
+    expect(flag()).toBe('false');
+    expect(h.servingAsked).toHaveLength(0);
+  });
+
+  it('is false when no passkey serves, when it cannot be told, or when the read fails', async () => {
+    h.factors = [];
+    h.contextFactors = [BRIDGE];
+    for (const setup of [
+      () => (h.serving = []),
+      () => (h.serving = null),
+      () => (h.servingThrows = true),
+    ]) {
+      document.body.innerHTML = '';
+      h.serving = [];
+      h.servingThrows = false;
+      setup();
+      await renderPage();
+      expect(flag()).toBe('false');
+    }
+  });
+
+  it('is not asked at all when an authenticator app is listed', async () => {
+    h.serving = ['p-1'];
+    await renderPage();
+    expect(flag()).toBe('false');
+    expect(h.servingAsked).toEqual([]);
   });
 });

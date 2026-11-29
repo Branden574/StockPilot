@@ -11,7 +11,7 @@ import {
   readPasskeyBridge,
 } from '@/lib/auth/passkey-bridge';
 import { createClient } from '@/lib/supabase/server';
-import { passkeyStepFor } from '@/server/security/passkeys';
+import { passkeyStepFor, servingPasskeyIds } from '@/server/security/passkeys';
 
 export const metadata = {
   title: 'Two-factor authentication',
@@ -71,14 +71,26 @@ export default async function MfaChallengePage() {
   // otherwise this page is exactly as before.
   const passkey = await passkeyStepFor(user.id, verifiedTotp);
   if (passkey === 'ready') {
+    // 'ready' also answers for a removal the member started, which pressing
+    // the button finishes (no passkey is left to use). Said in true words;
+    // what the button does is unchanged. Not told: the usual words.
+    const serving = await servingPasskeyIds(user.id, factorsData?.all ?? []).catch(() => null);
+    const removalPending = serving !== null && serving.length === 0;
     return (
       <AuthCard
         eyebrow="Two-factor"
         title="Two-factor authentication"
-        description="One more step. Confirm it's you with your passkey."
+        description={
+          removalPending
+            ? 'Your passkey was removed. Continue to finish signing in.'
+            : "One more step. Confirm it's you with your passkey."
+        }
       >
         <Suspense fallback={<ChallengeSkeleton />}>
-          <PasskeyStep hasApps={factors.length > 0} />
+          <PasskeyStep
+            hasApps={factors.length > 0}
+            {...(removalPending ? { removalPending: true } : {})}
+          />
           <MfaChallengeForm factors={factors} />
         </Suspense>
       </AuthCard>

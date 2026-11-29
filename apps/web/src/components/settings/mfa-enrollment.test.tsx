@@ -65,3 +65,23 @@ describe('MfaEnrollment', () => {
     );
   });
 });
+
+describe('MfaEnrollment: a passkey as the second step', () => {
+  it('says a passkey is the second step, without the warning, when one serves', () => {
+    const { container } = render(
+      <MfaEnrollment verifiedFactors={[]} policyRequired={false} passkeySecondStep />,
+    );
+    expect(screen.getByText('A passkey is your second step')).toBeTruthy();
+    expect(screen.getByText(/add an authenticator app as another way/i)).toBeTruthy();
+    expect(screen.queryByText('Two-factor authentication is off')).toBeNull();
+    expect(container.querySelector('.bg-warning-wash')).toBeNull();
+    expect(screen.getByRole('button', { name: /set up authenticator app/i })).toBeTruthy();
+  });
+
+  it('keeps the warning with neither an app nor a passkey', () => {
+    const { container } = render(<MfaEnrollment verifiedFactors={[]} policyRequired={false} />);
+    expect(screen.getByText('Two-factor authentication is off')).toBeTruthy();
+    expect(container.querySelector('.bg-warning-wash')).not.toBeNull();
+    expect(screen.queryByText('A passkey is your second step')).toBeNull();
+  });
+});

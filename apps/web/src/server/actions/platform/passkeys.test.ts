@@ -652,6 +652,36 @@ describe.each([
     );
   });
 
+  it('turning OFF: a write that fails, and the read again finds it off by this admin at another moment: not credited ("already off", nothing recorded)', async () => {
+    settings = onRow({ passkeys_on: true, passkey_adds_on: true });
+    settingsWriteErrors = [{ message: 'connection reset' }];
+    beforeWrite = () => {
+      settings = onRow({
+        passkeys_on: true,
+        passkey_adds_on: true,
+        [column]: false,
+        updated_by: ADMIN.userId,
+        updated_at: '2026-11-22T06:00:00.000+00:00',
+      });
+    };
+    const res = await action({ on: false, confirm: 'PASSKEYS' });
+    expect(res).toEqual({ ok: true, data: { on: false, changed: false, recorded: false } });
+    expect(h.recordPlatformAudit).not.toHaveBeenCalled();
+  });
+
+  it('turning OFF a switch that is already off, and the read again fails: "already off", nothing written or recorded, and the failed read is reported', async () => {
+    settings = onRow();
+    settingsReadQueue = [null, { message: 'canceling statement due to statement timeout' }];
+    const res = await action({ on: false, confirm: 'PASSKEYS' });
+    expect(res).toEqual({ ok: true, data: { on: false, changed: false, recorded: false } });
+    expect(writes()).toBe(0);
+    expect(h.recordPlatformAudit).not.toHaveBeenCalled();
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tag: `actions.platform.passkeys.${column}.off_read_again` }),
+    );
+  });
+
   it('turning ON with no row, when another admin made the row first: switched only while it still holds the value read', async () => {
     settings = null;
     beforeWrite = () => {
@@ -1093,6 +1123,22 @@ describe('setOrganizationPasskeysAction', () => {
         targetOrganizationId: ORG,
         detail: { from: true, to: false },
       }),
+    );
+  });
+
+  it('an organization off whose delete succeeds and whose read again fails: the delete\'s own answer stands, recorded, and the read is reported', async () => {
+    switches = new Set([ORG]);
+    switchReadQueue = [null, { message: 'canceling statement due to statement timeout' }];
+    const res = await setOrganizationPasskeysAction({
+      organizationId: ORG,
+      on: false,
+      confirm: 'PASSKEYS',
+    });
+    expect(res).toMatchObject({ ok: true, data: { on: false, changed: true, recorded: true } });
+    expect(switches.size).toBe(0);
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tag: expect.stringContaining('off_read_again') }),
     );
   });
 
