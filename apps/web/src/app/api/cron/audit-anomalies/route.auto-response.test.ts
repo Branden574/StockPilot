@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * succeed, throw or never settle; the asks come after the summary line, with
  * core's words and the organization only; "before the burst" is the start of
  * the hour's window (the older, safe choice, which covers a burst that began
- * the hour before) and no audit row is scanned for it; nothing is asked when
+ * the hour before), with the organization's earliest counted row (one pass
+ * over the rows, all people at once) as the module's fallback; nothing is asked when
  * no mass delete or archive was found.
  */
 
@@ -104,6 +105,11 @@ function reset() {
 beforeEach(reset);
 afterEach(() => info.mockRestore());
 
+/** The org's earliest counted delete or archive: the fallback cut-off. */
+function at(rows: unknown[], index: number) {
+  return (rows[index] as { created_at: string }).created_at;
+}
+
 /** The restore point's time limit must be the start of the hour's window the run read. */
 function expectWindowStart(value: unknown, ranFrom: number, ranTo: number) {
   const at = Date.parse(String(value));
@@ -161,6 +167,8 @@ describe('a mass delete or archive asks the decision module for each organizatio
       signalRef: pause.signalRef,
       targetOrgId: ORG_A,
       restorePointBefore: keep.restorePointBefore,
+      // The earliest COUNTED row of the flagged people: not the job's, not the other person's.
+      restorePointFallbackBefore: at(a2, 0),
       lifeSeconds: 2_592_000,
     });
     // Not the first counted row (a burst that began the hour before is covered too).
@@ -197,17 +205,19 @@ describe('a mass delete or archive asks the decision module for each organizatio
     const keeps = h.asks.filter((a) => a.kind === 'keep_restore_point');
     expect(keeps).toHaveLength(39);
     expect(new Set(keeps.map((k) => k.restorePointBefore)).size).toBe(1);
+    expect(keeps.every((k) => typeof k.restorePointFallbackBefore === 'string')).toBe(true);
     expectWindowStart(keeps[0]!.restorePointBefore, ranFrom, ranTo);
     expect(ranTo - ranFrom).toBeLessThan(5_000);
   });
 
-  it('rows whose time cannot be read change nothing: still the start of the window', async () => {
+  it('rows whose time cannot be read give no fallback: still the start of the window', async () => {
     h.rows = burst(ORG_A, USER_1, 25, 0, { created_at: 'not a time' });
     const ranFrom = Date.now();
     await GET(request());
     const ranTo = Date.now();
     const keep = h.asks.find((a) => a.kind === 'keep_restore_point')!;
     expectWindowStart(keep.restorePointBefore, ranFrom, ranTo);
+    expect(keep).not.toHaveProperty('restorePointFallbackBefore');
   });
 
   it('comes after every report and the summary line', async () => {

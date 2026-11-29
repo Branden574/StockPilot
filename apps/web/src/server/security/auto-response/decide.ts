@@ -175,10 +175,13 @@ const ENFORCEMENTS: Readonly<Partial<Record<AutoResponseKind, Enforcement>>> = O
  *   - restorePointBefore (keep_restore_point): the organization's newest
  *     restore point made before this time (ISO). The ask then names no
  *     object. With none, the decision is not asked: there is nothing to keep.
+ *     restorePointFallbackBefore (only with it) is a second cut-off, tried
+ *     only when the organization has no restore point before the first.
  */
 export type AutoResponseDetectorAsk = AutoResponseAsk & {
   organizationFromAccount?: true;
   restorePointBefore?: string;
+  restorePointFallbackBefore?: string;
 };
 
 /** Stands in for a part not read yet, only to check the rest of the ask's shape. Never sent. */
@@ -188,6 +191,7 @@ interface SplitAsk {
   base: AutoResponseAsk;
   organizationFromAccount: boolean;
   restorePointBefore: string | null;
+  restorePointFallbackBefore: string | null;
 }
 
 /** The detector's ask without its named parts, or the refusal word when they do not fit the kind. */
@@ -198,7 +202,7 @@ function splitAsk(raw: AutoResponseDetectorAsk): { ok: true; split: SplitAsk } |
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { ok: false, refused: 'not_an_ask' };
   }
-  const { organizationFromAccount, restorePointBefore, ...base } = raw;
+  const { organizationFromAccount, restorePointBefore, restorePointFallbackBefore, ...base } = raw;
   const facts = isAutoResponseKind(base.kind) ? AUTO_RESPONSE_KIND_FACTS[base.kind] : null;
   const fromAccount = organizationFromAccount !== undefined;
   const before = restorePointBefore !== undefined;
@@ -219,10 +223,19 @@ function splitAsk(raw: AutoResponseDetectorAsk): { ok: true; split: SplitAsk } |
       return { ok: false, refused: 'not_a_target' };
     }
   }
+  if (restorePointFallbackBefore !== undefined) {
+    if (!before || !Number.isFinite(Date.parse(restorePointFallbackBefore))) {
+      return { ok: false, refused: 'not_a_target' };
+    }
+  }
   return {
     ok: true,
     split: {
       base,
+      restorePointFallbackBefore:
+        restorePointFallbackBefore !== undefined
+          ? new Date(Date.parse(restorePointFallbackBefore)).toISOString()
+          : null,
       organizationFromAccount: fromAccount,
       restorePointBefore: before ? new Date(Date.parse(restorePointBefore!)).toISOString() : null,
     },
@@ -544,6 +557,7 @@ async function finishAsk(
       admin,
       String(split.base.targetOrgId),
       split.restorePointBefore,
+      split.restorePointFallbackBefore,
     );
     if (!read.read) {
       reportOnce(

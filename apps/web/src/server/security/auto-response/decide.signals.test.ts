@@ -858,6 +858,61 @@ describe('keep_restore_point: the restore point is read when the decision runs',
     expect(read.limit).toBe(1);
   });
 
+  it('a point from before the window start is chosen even when a newer one exists before the earliest counted row', async () => {
+    await decided({
+      ...ASKS.keep_restore_point(),
+      restorePointBefore: '2026-01-02T10:00:00.000Z',
+      restorePointFallbackBefore: '2026-01-02T12:00:00.000Z',
+    });
+    expect(decideArgs()[0]!.p_ask.target_object_id).toBe(POINT_OLD);
+    // The first cut-off answered: the fallback is not read.
+    expect(h.queries.filter((q) => q.table === 'restore_points')).toHaveLength(1);
+  });
+
+  it('none from before the window start: the newest before the earliest counted row, never one made after it', async () => {
+    await decided({
+      ...ASKS.keep_restore_point(),
+      restorePointBefore: '2025-12-31T00:00:00.000Z',
+      restorePointFallbackBefore: '2026-01-02T12:00:00.000Z',
+    });
+    expect(decideArgs()[0]!.p_ask.target_object_id).toBe(POINT_NEW);
+    const reads = h.queries.filter((q) => q.table === 'restore_points');
+    expect(reads).toHaveLength(2);
+    expect(reads[1]!.filters).toContainEqual({
+      op: 'lt',
+      column: 'created_at',
+      value: '2026-01-02T12:00:00.000Z',
+    });
+    // Only points made after the earliest counted row: none is chosen.
+    h.rpc.mockClear();
+    h.tables.restore_points = [
+      { id: POINT_DURING, organization_id: ORG_A, created_at: '2026-01-02T12:30:00Z' },
+    ];
+    await decided({
+      ...ASKS.keep_restore_point(),
+      restorePointBefore: '2025-12-31T00:00:00.000Z',
+      restorePointFallbackBefore: '2026-01-02T12:00:00.000Z',
+    });
+    expect(decideArgs()).toHaveLength(0);
+  });
+
+  it('neither cut-off has a point: not asked; a fallback without the first cut-off is refused', async () => {
+    expect(
+      await decided({
+        ...ASKS.keep_restore_point(),
+        restorePointBefore: '2025-12-31T00:00:00Z',
+        restorePointFallbackBefore: '2025-12-30T00:00:00Z',
+      }),
+    ).toEqual({ status: 'not_asked', why: 'no_restore_point' });
+    expect(decideArgs()).toHaveLength(0);
+    expect(
+      await decided({
+        ...ASKS.pause_auto_delete(),
+        restorePointFallbackBefore: '2026-01-02T12:00:00Z',
+      }),
+    ).toEqual({ status: 'refused', word: 'not_a_target' });
+  });
+
   it('none from before the burst: not asked (nothing to keep)', async () => {
     expect(
       await decided({ ...ASKS.keep_restore_point(), restorePointBefore: '2025-12-31T00:00:00Z' }),

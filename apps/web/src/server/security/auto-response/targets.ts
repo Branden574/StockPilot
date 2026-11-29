@@ -79,13 +79,27 @@ export async function readAccountOrganization(
 export type RestorePointBefore = { read: true; restorePointId: string | null } | { read: false };
 
 /**
- * The organization's newest restore point made before `beforeIso` (the first
- * delete or archive of the burst): the one keep_restore_point would keep
- * (design 4.2 item 7). None when the organization has none from before (a
- * plan without restore points, or none taken yet). Its id only; never the
- * snapshot.
+ * The organization's newest restore point made before `beforeIso` (the start
+ * of the window the burst was counted in: the older, safe choice), else, only
+ * when there is none, its newest made before `fallbackIso` (the earliest
+ * delete or archive counted), else none (a plan without restore points, or
+ * none taken yet). A point made after the fallback is never named. Its id
+ * only; never the snapshot.
  */
 export async function readRestorePointBefore(
+  admin: AdminClient,
+  organizationId: string,
+  beforeIso: string,
+  fallbackIso: string | null = null,
+): Promise<RestorePointBefore> {
+  for (const cutoff of fallbackIso === null ? [beforeIso] : [beforeIso, fallbackIso]) {
+    const found = await readNewestBefore(admin, organizationId, cutoff);
+    if (!found.read || found.restorePointId !== null) return found;
+  }
+  return { read: true, restorePointId: null };
+}
+
+async function readNewestBefore(
   admin: AdminClient,
   organizationId: string,
   beforeIso: string,
