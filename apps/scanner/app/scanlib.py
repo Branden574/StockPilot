@@ -21,6 +21,7 @@ MIB = 1024 * 1024
 
 # Fixed vocabularies. The app relies on these exact words.
 UNSCANNABLE_REASONS = (
+    # from the engine
     "limit_max_file_size",
     "limit_max_scan_size",
     "limit_max_recursion",
@@ -29,12 +30,32 @@ UNSCANNABLE_REASONS = (
     "limit_other",
     "too_large",
     "encrypted",
+    "engine_heuristic",
+    # from the content walker (walker.REASONS)
+    "type_not_supported",
+    "trailing_data",
+    "image_unreadable",
+    "media_unreadable",
+    "metadata_too_large",
+    "embedded_object",
+    "embedded_data_uri",
+    "macros",
+    "engine_partial_read",
+    "archive_unreadable",
+    "archive_format_not_supported",
     "archive_member_too_large",
     "archive_too_large",
     "too_many_members",
     "archive_too_deep",
-    "archive_unreadable",
-    "archive_format_not_supported",
+    "pdf_structure",
+    "pdf_length_mismatch",
+    "pdf_filter_ambiguous",
+    "pdf_filter_not_supported",
+    "pdf_filter_error",
+    "pdf_stream_not_read",
+    "pdf_javascript",
+    "pdf_xfa",
+    "pdf_too_many_objects",
     "walk_budget",
 )
 ERROR_REASONS = (
@@ -50,7 +71,8 @@ ERROR_REASONS = (
     "library_stale",
 )
 
-Verdict = namedtuple("Verdict", "verdict signature reason")
+# `heuristic` names the engine's heuristic alert behind an `engine_heuristic` answer.
+Verdict = namedtuple("Verdict", "verdict signature reason heuristic", defaults=(None,))
 
 
 # ---------------------------------------------------------------- caller check
@@ -242,9 +264,11 @@ _SAFE_SIG = re.compile(r"[^A-Za-z0-9._!:+/-]")
 def map_clamd_reply(reply):
     """Map one clamd INSTREAM reply line to a Verdict.
 
-    `Heuristics.Limits.Exceeded.*` (the engine stopped early) and
-    `Heuristics.Encrypted.*` (it could not read the content) are `unscannable`,
-    never `found` and never `clean`.
+    `found` means the engine matched a malware signature. Its heuristic alerts are
+    not signatures: `Heuristics.Limits.Exceeded.*` (the engine stopped early) and
+    `Heuristics.Encrypted.*` (it could not read the content) keep their own reasons,
+    and every other `Heuristics.*` alert is `unscannable` with reason
+    `engine_heuristic` and the alert's name in `heuristic`. None is ever `clean`.
     """
     r = reply.strip("\x00\r\n \t")
     if r.endswith("ERROR"):
@@ -261,6 +285,8 @@ def map_clamd_reply(reply):
             return Verdict("unscannable", None, _LIMIT_REASONS.get(suffix, "limit_other"))
         if name.startswith("Heuristics.Encrypted."):
             return Verdict("unscannable", None, "encrypted")
+        if name.startswith("Heuristics."):
+            return Verdict("unscannable", None, "engine_heuristic", name)
         return Verdict("found", name, None)
     if r == "stream: OK" or r == "OK":
         return Verdict("clean", None, None)

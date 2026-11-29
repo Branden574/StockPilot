@@ -16,6 +16,7 @@ removes it afterwards. Nothing identifying a request is ever logged.
 import http.client
 import json
 import os
+import shutil
 import signal
 import socket
 import ssl
@@ -90,7 +91,7 @@ class Config:
     write_timeout: float = 10.0
     max_connections: int = 16
     walk_seconds: float = 20.0
-    walk_hold: int = 64 * sl.MIB
+    walk_hold: Optional[int] = None      # unpacked bytes held at once; None: the per-file limit plus 8 MiB
     overrun_grace: float = 20.0
     library_max_age_days: float = 5.0
     port: int = 443  # the storage port; only tests change it
@@ -167,12 +168,21 @@ def load_derived(cfg):
 
 
 def prepare_tmp(path):
-    """The engine's temporary directory: private to the service user."""
+    """The engine's temporary directory: private to the service user, and empty.
+
+    A scan cut short (the engine killed) can leave its copy of an object behind;
+    everything in the directory is removed at start, without following links.
+    """
     os.makedirs(path, mode=0o700, exist_ok=True)
     st = os.lstat(path)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise OSError("temporary directory is not ours")
     os.chmod(path, 0o700)
+    for entry in os.scandir(path):
+        if entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(entry.path)
+        else:
+            os.unlink(entry.path)
 
 
 # ------------------------------------------------------------------- engine
@@ -539,12 +549,14 @@ def scan_object(cfg, engine, url, max_bytes, t0, deadline):
     """Fetch and scan one object. Returns ((http_status, body), pending_or_None). Never raises."""
     meter = {"bytes": 0}
 
-    def result(verdict, reason=None, signature=None, status=200):
+    def result(verdict, reason=None, signature=None, status=200, heuristic=None):
         body = {"verdict": verdict}
         if signature:
             body["signature"] = signature
         if reason:
             body["reason"] = reason
+        if heuristic:
+            body["heuristic"] = heuristic
         body["bytes"] = meter["bytes"]
         body["ms"] = int((time.monotonic() - t0) * 1000)
         body["engine"] = engine.version
@@ -559,7 +571,7 @@ def scan_object(cfg, engine, url, max_bytes, t0, deadline):
         reply = engine.instream(buf, deadline)
         v = sl.map_clamd_reply(reply)
         if v.verdict != "clean":
-            return result(v.verdict, v.reason, v.signature), None
+            return result(v.verdict, v.reason, v.signature, heuristic=v.heuristic), None
         reason = walker.walk(buf, cfg.walk_limits(), deadline=deadline)
         if reason:
             return result("unscannable", reason), None

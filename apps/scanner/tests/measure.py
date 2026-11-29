@@ -5,12 +5,14 @@ engine's and the service's resident memory, and the walker on its own (time and 
 peak of the memory it allocates, from tracemalloc).
 """
 
+import base64
 import json
 import os
 import sys
 import tempfile
 import time
 import tracemalloc
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as h  # noqa: E402
@@ -60,14 +62,21 @@ def main():
     print("clamd after load (MiB):", status_of(cpid), " service:", status_of(os.getpid()))
     cfg = h.make_cfg(store, lambda host: ["127.0.0.1"], lambda a: a == "127.0.0.1", read_timeout=30.0)
     srv = h.serve(cfg, engine)
+    fib = testkit.doc_plain_fib()
+    ctype = ("[Content_Types].xml", b"<Types/>")
     inputs = [
         ("eicar.txt", testkit.eicar()),
-        ("text_1MiB.pdf", b"%PDF-1.4\n" + b"harmless text line. " * 52000),
+        ("text_1MiB.pdf", testkit.pdf_with_stream(b"BT (harmless text line.) Tj ET\n" * 33000, ())),
         ("docx.docx", testkit.docx_like()),
-        ("plain_64MiB.bin", os.urandom(64 * MIB)),
-        ("stored_64MiB.zip", testkit.stored_zip_of_size(64 * MIB)),
-        ("five_60MiB.zip", testkit.make_zip([("m%d.bin" % i, b"\0" * (60 * MIB)) for i in range(5)])),
-        ("one_60MiB.zip", testkit.make_zip([("m.bin", b"\0" * (60 * MIB))])),
+        # fresh random bytes in every run: the engine caches clean results by content
+        ("plain_64MiB.txt", base64.b64encode(os.urandom(48 * MIB))),
+        ("stored_64MiB.docx", testkit.make_zip([ctype, ("blob.bin", os.urandom(64 * MIB - 400))], zipfile.ZIP_STORED)),
+        ("five_60MiB.docx", testkit.make_zip([ctype] + [("m%d.bin" % i, b"\0" * (60 * MIB)) for i in range(5)])),
+        ("one_60MiB.docx", testkit.make_zip([ctype, ("m.bin", b"\0" * (60 * MIB))])),
+        ("a85_56MiB.pdf", testkit.pdf_with_stream(os.urandom(44 * MIB), ("ASCII85Decode",))),
+        ("hex_60MiB.pdf", testkit.pdf_with_stream(os.urandom(30 * MIB), ("ASCIIHexDecode",))),
+        ("lzw_4MiB.pdf", testkit.pdf_with_stream(os.urandom(5 * MIB // 2), ("LZWDecode",))),
+        ("stream_64MiB.doc", testkit.ole2([("WordDocument", fib), ("Data", os.urandom(64 * MIB))])),
     ]
     for name, data in inputs:
         store.put(name, data)

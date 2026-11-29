@@ -5,6 +5,7 @@ can show whether the engine read a given part of a file. The standard antivirus
 test string is built at run time.
 """
 
+import base64
 import contextlib
 import http.client
 import io
@@ -19,6 +20,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as h  # noqa: E402
@@ -35,6 +37,8 @@ BUSY = None
 QUICK = None     # a 1 s request deadline, for the raw-socket tests
 ENGINE = None
 TMP = None
+CLEAN_PDF = None
+PROBES = 0       # how many probe files the store holds
 
 
 def loopback_ok(addr):
@@ -50,7 +54,7 @@ def resolver(host):
 
 
 def setUpModule():
-    global STORE, CLAMD, SRV, REAL, BUSY, QUICK, ENGINE, TMP
+    global STORE, CLAMD, SRV, REAL, BUSY, QUICK, ENGINE, TMP, CLEAN_PDF, PROBES
     TMP = tempfile.mkdtemp()
     STORE = h.Storage(TMP)
     CLAMD, ENGINE = h.start_engine()
@@ -59,7 +63,8 @@ def setUpModule():
     BUSY = h.serve(h.make_cfg(STORE, resolver, loopback_ok, max_waiting=0), ENGINE)
     QUICK = h.serve(h.make_cfg(STORE, resolver, loopback_ok, request_read_timeout=1.0, max_connections=4), ENGINE)
     put = STORE.put
-    put("clean.pdf", b"%PDF-1.4\n" + b"harmless text line. " * 5000)
+    CLEAN_PDF = tk.pdf_with_stream(b"BT (harmless text line.) Tj ET\n" * 400)
+    put("clean.pdf", CLEAN_PDF)
     put("doc.docx", tk.docx_like())
     put("eicar.txt", tk.eicar())
     put("eicar.zip", tk.make_zip([("a.txt", tk.eicar())]))
@@ -72,11 +77,8 @@ def setUpModule():
     put("zip64.zip", tk.zip64_zip())
     put("manyfiles.zip", tk.many_members_zip(1200))
     put("broken.zip", b"PK\x03\x04" + b"\0" * 40)
-    put("two_mib.bin", os.urandom(2 * MIB))
-    put("exact.bin", os.urandom(64 * MIB))
-    # two different large random archives: the engine caches clean results by content
-    put("slowscan.zip", tk.stored_zip_of_size(64 * MIB))
-    put("slowscan2.zip", tk.stored_zip_of_size(64 * MIB))
+    put("two_mib.txt", base64.b64encode(os.urandom(3 * MIB // 2)))
+    put("exact.txt", base64.b64encode(os.urandom(48 * MIB)))      # 64 MiB of plain text, fresh each run
     put("marker.txt", b"plain text around " + tk.MARKER + b" the marker\n")
     put("marker.zip", tk.make_zip([("m.txt", tk.MARKER)]))
     put("marker_nested.zip", tk.nested_zip(3, inner=tk.MARKER))
@@ -104,6 +106,23 @@ def setUpModule():
     del big
     for name, data in tk.review_shapes(tk.big_tail(1000)).items():
         put("small_" + name, data)
+    # the second review's probe files, at the real limits, and their controls
+    big_zip = tk.make_zip([("big.bin", tk.big_tail(64 * MIB + 1024))])
+    PROBES = 0
+    for name, data in tk.probe_files(big_zip, tk.ole2_split_marker(300 * MIB)).items():
+        put("probe_" + name.replace("/", "_"), data)
+        PROBES += 1
+    for name, data in tk.probe_controls().items():
+        put("control_" + name, data)
+    put("heuristic.pdf", tk.pdf_page(tk.stream_obj(b"<< /Filter /Fl#61teDecode /Length LEN >>",
+                                                   zlib.compress(b"BT (hello) Tj ET"))))
+    # ordinary files of each kind on the allow-list
+    for name, data in (("a.jpg", tk.JPEG_8x8), ("a.png", tk.png_image(32, 32)), ("a.gif", tk.gif_image()),
+                       ("a.webp", tk.WEBP_8x8), ("a.mp4", tk.iso_media()), ("a.heic", tk.heif_image()),
+                       ("folders.docx", tk.folder_docx()), ("theme.doc", tk.doc_with_theme()),
+                       ("theme.ppt", tk.ppt_with_theme()), ("a.csv", b"sku,qty\nA-1,4\nA-2,9\n"),
+                       ("pdf_streams.pdf", tk.pdf_with_stream(b"BT (x) Tj ET " * 50, ("ASCII85Decode", "FlateDecode")))):
+        put("kind_" + name, data)
 
 
 def tearDownModule():
@@ -411,9 +430,9 @@ class FetchRuleTests(unittest.TestCase):
             srv.shutdown()
 
     def test_body_over_max_bytes(self):
-        status, out = scan("two_mib.bin", max_bytes=MIB)
+        status, out = scan("two_mib.txt", max_bytes=MIB)
         self.assertEqual((out["verdict"], out["reason"]), ("unscannable", "too_large"))
-        status, out = scan("two_mib.bin", max_bytes=3 * MIB)
+        status, out = scan("two_mib.txt", max_bytes=3 * MIB)
         self.assertEqual(out["verdict"], "clean")
         self.assertEqual(out["bytes"], 2 * MIB)
 
@@ -423,7 +442,7 @@ class FetchRuleTests(unittest.TestCase):
         self.assertLessEqual(out["bytes"], 64 * MIB + 65536)
 
     def test_exactly_the_ceiling_is_scanned(self):
-        status, out = scan("exact.bin")
+        status, out = scan("exact.txt")
         self.assertEqual(out["verdict"], "clean", out)
         self.assertEqual(out["bytes"], 64 * MIB)
 
@@ -448,7 +467,7 @@ class VerdictTests(unittest.TestCase):
         out = self.verdict("clean.pdf")
         self.assertEqual(out["verdict"], "clean")
         self.assertNotIn("signature", out)
-        self.assertGreater(out["bytes"], 1000)
+        self.assertEqual(out["bytes"], len(CLEAN_PDF))
         self.assertIsInstance(out["ms"], int)
         self.assertTrue(out["engine"].startswith("ClamAV "))
         self.assertEqual(set(out["db"]), {"main", "daily", "bytecode", "date", "age_days"})
@@ -504,20 +523,61 @@ class VerdictTests(unittest.TestCase):
         sys.stderr.write("\n  parts over the limit: %s\n" % json.dumps(seen, sort_keys=True))
 
     def test_nested_archive_limit(self):
-        self.assert_unscannable("nested.zip", "limit_max_recursion", "archive_too_deep")
+        self.assert_unscannable("nested.zip", "limit_max_recursion", "archive_too_deep", "type_not_supported")
 
     def test_member_too_large(self):
-        self.assert_unscannable("bigmember.zip", "limit_max_file_size", "archive_member_too_large")
+        self.assert_unscannable("bigmember.zip", "limit_max_file_size", "archive_member_too_large", "type_not_supported")
 
     def test_encrypted(self):
-        for name in ("encrypted.zip", "zipcrypto.zip", "enc_ooxml.docx", "enc.doc", "enc.xls", "enc.ppt", "enc.pdf"):
+        for name in ("enc_ooxml.docx", "enc.doc", "enc.xls", "enc.ppt", "enc.pdf"):
             self.assert_unscannable(name, "encrypted")
+        for name in ("encrypted.zip", "zipcrypto.zip"):   # a bare zip is not on the list either
+            self.assert_unscannable(name, "encrypted", "type_not_supported")
 
     def test_zip64(self):
-        self.assert_unscannable("zip64.zip", "archive_format_not_supported")
+        self.assert_unscannable("zip64.zip", "archive_format_not_supported", "type_not_supported")
 
     def test_too_many_members(self):
-        self.assert_unscannable("manyfiles.zip", "too_many_members", "limit_max_files")
+        self.assert_unscannable("manyfiles.zip", "too_many_members", "limit_max_files", "type_not_supported")
+
+    def test_probe_files_are_never_clean(self):
+        """The second review's probe files with a part past the engine's limit (the engine
+        alone answers OK for most of them)."""
+        seen = {}
+        for name in sorted(STORE.objects):
+            if not name.startswith("probe_"):
+                continue
+            out = self.verdict(name)
+            seen[name[6:]] = "%s/%s" % (out["verdict"], out.get("reason") or out.get("signature"))
+            self.assertIn(out["verdict"], ("found", "unscannable"), (name, out))
+        self.assertEqual(len(seen), PROBES)
+        self.assertGreaterEqual(PROBES, 39)
+        sys.stderr.write("\n  probe files, real limits: %s\n" % json.dumps(seen, sort_keys=True))
+
+    def test_probe_controls(self):
+        # the marker itself in each layer: never clean; where the engine reads the layer, found
+        seen = {}
+        for name in sorted(STORE.objects):
+            if not name.startswith("control_"):
+                continue
+            out = self.verdict(name)
+            seen[name[8:]] = "%s/%s" % (out["verdict"], out.get("reason") or out.get("signature"))
+            self.assertIn(out["verdict"], ("found", "unscannable"), (name, out))
+        for name in ("pdf_string_in_dict", "pdf_name_in_dict", "pdf_comment_in_dict", "pdf_long_dict", "html_style"):
+            self.assertEqual(seen[name], "found/" + MARKER_SIG, name)
+        sys.stderr.write("\n  probe controls: %s\n" % json.dumps(seen, sort_keys=True))
+
+    def test_heuristic_alerts_are_their_own_reason(self):
+        out = self.verdict("heuristic.pdf")
+        self.assertEqual((out["verdict"], out["reason"]), ("unscannable", "engine_heuristic"), out)
+        self.assertTrue(out["heuristic"].startswith("Heuristics."), out)
+        self.assertNotIn("signature", out)
+
+    def test_ordinary_files_of_each_kind_are_clean(self):
+        for name in sorted(STORE.objects):
+            if name.startswith("kind_"):
+                out = self.verdict(name)
+                self.assertEqual(out["verdict"], "clean", (name, out))
 
     def test_pdf_with_many_streams(self):
         out = self.assert_unscannable("streams1200.pdf", "too_many_members", "limit_max_files")
@@ -589,6 +649,7 @@ class ConcurrencyTests(unittest.TestCase):
         cfg = h.make_cfg(STORE, resolver, loopback_ok, total_timeout=3.0, read_timeout=30.0)
         srv = h.serve(cfg, ENGINE)
         ENGINE.max_active = ENGINE.active
+        STORE.put("slowscan.zip", tk.stored_zip_of_size(64 * MIB))   # fresh bytes: the engine caches clean results
         try:
             t = time.time()
             first = scan("slowscan.zip", srv=srv)[1]
@@ -618,6 +679,7 @@ class ConcurrencyTests(unittest.TestCase):
         cfg = h.make_cfg(STORE, resolver, loopback_ok, total_timeout=2.0, read_timeout=30.0,
                          engine_scan_limit=1.0, overrun_grace=0.5, on_overrun=called.set)
         srv = h.serve(cfg, ENGINE)
+        STORE.put("slowscan2.zip", tk.stored_zip_of_size(64 * MIB))   # fresh bytes, as above
         try:
             out = scan("slowscan2.zip", srv=srv)[1]
             self.assertEqual((out["verdict"], out.get("reason")), ("error", "timeout"), out)

@@ -1,11 +1,13 @@
 """Unit tests for the content walker. No Docker, no engine: python3 -m unittest discover.
 
-The walker decides whether `clean` may be answered: None means the engine could
-read every part of the file; anything else is the reason it could not. Small
-limits keep the inputs small; the integration tests repeat the important cases
-with the real limits and the real engine.
+The walker decides whether `clean` may be answered after the engine found nothing:
+None means the file is a type on the allow-list and its strict reader accounted for
+every byte the way the engine reads it; anything else is the reason it is not. Small
+limits keep the inputs small; the integration tests repeat the important cases with
+the real limits and the real engine.
 """
 
+import base64
 import io
 import os
 import random
@@ -28,7 +30,10 @@ MIB = 1024 * 1024
 LIMITS = dict(max_member=64 * KIB, max_total=1 * MIB, max_files=50, max_depth=8, hold=256 * KIB, seconds=20.0)
 BIG = tk.big_tail(64 * KIB)       # over the per-member limit
 SMALL = tk.big_tail(1000)
+BIG_ZIP = tk.make_zip([("big.bin", BIG)])
+BIG_OLE = tk.ole2_split_marker(300 * MIB)
 
+TYPE = "type_not_supported"
 UNREADABLE = "archive_unreadable"
 NOT_SUPPORTED = "archive_format_not_supported"
 TOO_LARGE = "archive_member_too_large"
@@ -36,6 +41,11 @@ TOO_LARGE = "archive_member_too_large"
 
 def walk(data, **kw):
     return walker.walk(data, walker.Limits(**dict(LIMITS, **kw)), strict_errors=True)
+
+
+def package(parts):
+    """A minimal Office Open XML package holding `parts` [(name, bytes)]."""
+    return tk.make_zip([("[Content_Types].xml", b'<?xml version="1.0"?><Types/>')] + list(parts))
 
 
 class _Stream(object):
@@ -52,205 +62,339 @@ class _Stream(object):
         pass
 
 
-def streamed_zip(members):
+def streamed_package(parts):
     s = _Stream()
     with zipfile.ZipFile(s, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, data in members:
+        z.writestr("[Content_Types].xml", b"<Types/>")
+        for name, data in parts:
             z.writestr(name, data)
     return bytes(s.b)
 
 
-def zip_with_comment(members, comment):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, data in members:
-            z.writestr(name, data)
-        z.comment = comment
-    return buf.getvalue()
-
-
-class ReviewShapes(unittest.TestCase):
-    """Archive shapes that must never be answered `clean`."""
-
-    EXPECTED = {
-        "prefix_byte": UNREADABLE,
-        "gif_polyglot": UNREADABLE,
-        "zip_in_zip": TOO_LARGE,
-        "docx_embedded_zip": TOO_LARGE,
-        "declared_size_lies": TOO_LARGE,
-        "end_record_zero": UNREADABLE,
-        "fake_end_record": UNREADABLE,
-        "prefix_zipcrypto": UNREADABLE,
-    }
-
-    def test_none_is_clean(self):
-        shapes = tk.review_shapes(BIG)
-        self.assertEqual(set(shapes), set(self.EXPECTED))
-        for name, data in shapes.items():
-            self.assertEqual(walk(data), self.EXPECTED[name], name)
-
-    def test_shape_alone_decides_where_size_does_not(self):
-        # with a small member, the honest shapes are clean and the broken ones still are not
-        honest = {"zip_in_zip", "docx_embedded_zip"}
-        for name, data in tk.review_shapes(SMALL).items():
-            if name in honest:
-                self.assertIsNone(walk(data), name)
-            else:
-                self.assertIsNotNone(walk(data), name)
-
-    def test_found_after_a_too_large_member_is_never_clean(self):
-        data = tk.make_zip([("big.bin", b"\0" * (64 * KIB + 1)), ("e.txt", tk.eicar())])
-        self.assertEqual(walk(data), TOO_LARGE)
-
-
-class ZipRules(unittest.TestCase):
-    def test_ordinary_archives_are_clean(self):
+class AllowList(unittest.TestCase):
+    def test_kinds_on_the_list_are_clean(self):
         for name, data in (
-            ("docx", tk.docx_like()),
-            ("nested3", tk.nested_zip(3)),
-            ("stored", tk.make_zip([("a.bin", os.urandom(5000))], zipfile.ZIP_STORED)),
-            ("empty", tk.make_zip([])),
-            ("streamed", streamed_zip([("a.txt", b"hello " * 500), ("b.txt", b"x")])),
-            ("fifty", tk.many_members_zip(50)),
-            ("stored_in_stored", tk.make_zip([("in.zip", tk.make_zip([("a", b"b" * 100)], zipfile.ZIP_STORED))],
-                                             zipfile.ZIP_STORED)),
+            ("jpeg", tk.JPEG_8x8), ("png", tk.png_image()), ("gif", tk.gif_image()), ("webp", tk.WEBP_8x8),
+            ("mp4", tk.iso_media()), ("mov", tk.iso_media(b"qt  ")), ("heic", tk.heif_image()),
+            ("avif", tk.heif_image(brand=b"avif")), ("pdf", tk.pdf_with_stream(b"BT (hello) Tj ET")),
+            ("docx", tk.docx_like()), ("doc", tk.doc_plain()), ("text", b"harmless text line\n" * 5000),
+            ("csv", b"sku,name,qty\nA-1,\"bolt, small\",4\nA-2,caf\xc3\xa9,9\n"), ("latin-1 csv", b"a;b\n\xe9t\xe9;2\n"),
+            ("empty", b""),
         ):
             self.assertIsNone(walk(data), name)
 
-    def test_comment_is_allowed(self):
-        self.assertIsNone(walk(zip_with_comment([("a.txt", b"x")], b"c" * 300)))
+    def test_other_kinds_are_not_supported(self):
+        rnd = random.Random(1)
+        for name, data in (
+            ("bare zip", tk.make_zip([("a.txt", b"hello")])),
+            ("random bytes", bytes(rnd.getrandbits(8) for _ in range(20000))),
+            ("nul in text", b"text\x00text"),
+            ("tiff", b"II*\x00" + b"\0" * 100),
+            ("bmp", b"BM" + b"\0" * 100),
+            ("postscript", b"%!PS-Adobe-3.0\n%%EOF\n"),
+            ("mach-o fat", tk.PROBES["fat_binary"](b"x" * 100)),
+            ("mp4 brand unknown", tk.iso_media(b"zzzz").replace(b"mp41", b"zzzz")),
+            ("compound file that is not a document", tk.ole2([("Data", b"x" * 100)])),
+        ):
+            self.assertEqual(walk(data), TYPE, name)
+
+    def test_each_container_kind_is_refused(self):
+        for name, data in tk.container_samples().items():
+            self.assertIn(walk(data), (TYPE, "embedded_object"), name)
+            self.assertIn(walk(package([("word/x.bin", data)])), (TYPE, "embedded_object"), name)
+
+
+class ReviewShapes(unittest.TestCase):
+    """The first review's archive shapes and the second review's probe files are never `clean`."""
+
+    def test_first_review_shapes(self):
+        for name, data in tk.review_shapes(BIG).items():
+            self.assertIsNotNone(walk(data), name)
+            self.assertIsNotNone(walk(package([("word/embeddings/o.bin", data)])), name)
+
+    def test_probe_files_are_never_clean(self):
+        for name, data in tk.probe_files(BIG_ZIP, BIG_OLE).items():
+            self.assertIsNotNone(walk(data), name)
+
+    def test_probe_controls_that_the_engine_cannot_read_whole(self):
+        # with the marker itself, the forms whose bytes the engine reads differently are refused as well
+        refused = ("pdf_two_filter_keys", "pdf_filter_then_name", "pdf_endstream_in_data", "pdf_hex_lines",
+                   "pdf_raw_under_flate", "pdf_raw_under_hex", "pdf_raw_under_a85", "html_style", "csv_style_cell",
+                   "gif_then_style", "text_then_style", "xhtml_style", "fat_binary", "cpio_style")
+        controls = tk.probe_controls()
+        for name in refused:
+            self.assertIsNotNone(walk(controls[name]), name)
+
+    def test_differential_fuzz_findings(self):
+        # the shapes of the first differential fuzz run: a script string with escapes (the engine
+        # scans it as it stands), and markup with a data: URI inside a binary stream
+        escaped = b"".join(b"\\%03o" % c if i % 3 == 0 else bytes([c]) for i, c in enumerate(tk.MARKER))
+        js = tk.pdf_document([b"<< /Type /Catalog /OpenAction 2 0 R >>", b"<< /S /JavaScript /JS (" + escaped + b") >>"])
+        self.assertEqual(walk(js), "pdf_javascript")
+        self.assertEqual(walk(package([("word/embeddings/o.bin", js)])), "pdf_javascript")
+        html = tk.PROBES["html_style"](tk.MARKER)
+        for pad in ((0, 1), (1, 0), (700, 2000)):
+            stream = b"\0" * pad[0] + html + b"\0" * pad[1]
+            self.assertEqual(walk(tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", stream)])), "embedded_data_uri", pad)
+            self.assertEqual(walk(package([("word/a.bin", stream)])), "embedded_data_uri", pad)
+        # a PDF whose header is damaged: the engine reads bytes, a lenient PDF reader reads the objects
+        for pdf in (tk.pdf_with_stream(b"BT (x) Tj ET", ("ASCIIHexDecode",)), tk.pdf_with_stream(b"BT (x) Tj ET")):
+            for head in (b"%PDg-", b"%PDF\xff"):
+                broken = head + pdf[5:]
+                self.assertEqual(walk(broken), "pdf_structure" if b"\0" not in broken else TYPE, head)
+                ole = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", b"\0" * 100 + broken)])
+                self.assertEqual(walk(ole), "pdf_structure", head)
+        # a zip entry the engine skips (a size past the end, a data descriptor) but a directory or
+        # stream reader unpacks
+        inner = tk.make_zip([("[Content_Types].xml", b"<Types/>"), ("word/a.xml", b"<a/>" * 50)])
+        bad_size = bytearray(inner)
+        second = inner.find(b"PK\x03\x04", 4)
+        bad_size[second + 18:second + 22] = (0x0A0002E2).to_bytes(4, "little")
+        described = bytearray(inner)
+        described[second + 6] |= 0x08
+        for z in (bytes(bad_size), bytes(described)):
+            ole = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("ObjectPool", b"\0" * 700 + z + b"\0" * 300)])
+            self.assertEqual(walk(ole), UNREADABLE)
+        # a chance local-header signature in compressed data, with no directory and an unknown method, is not an entry
+        rng = random.Random(11)
+        blob = bytearray(rng.getrandbits(8) for _ in range(20000))
+        blob[5000:5010] = b"PK\x03\x04\x14\x00\x00\x00\x34\x12"
+        self.assertIsNone(walk(tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", bytes(blob).replace(b"PK\x01\x02", b"PK\x01\x00")
+                                                                                         .replace(b"PK\x05\x06", b"PK\x05\x00"))])))
+
+
+class PackageRules(unittest.TestCase):
+    def test_ordinary_packages_are_clean(self):
+        for name, data in (
+            ("docx", tk.docx_like()),
+            ("folders and an empty part", tk.folder_docx()),
+            ("streamed", streamed_package([("a.xml", b"<a/>" * 500), ("b.xml", b"<b/>")])),
+            ("stored", tk.make_zip([("[Content_Types].xml", b"<Types/>"), ("media/a.png", tk.png_image())],
+                                   zipfile.ZIP_STORED)),
+            ("embedded package", package([("word/embeddings/sheet.xlsx", package([("xl/workbook.xml", b"<w/>")]))])),
+            ("embedded image", package([("word/media/image1.jpeg", tk.JPEG_8x8)])),
+            ("embedded object", package([("word/embeddings/oleObject1.bin", tk.doc_with_package(tk.png_image()))])),
+        ):
+            self.assertIsNone(walk(data), name)
 
     def test_reasons(self):
         cases = (
-            ("nested too deep", tk.nested_zip(10), "archive_too_deep"),
-            ("encrypted flag", tk.encrypted_flag_zip(), "encrypted"),
-            ("zipcrypto", tk.zipcrypto_zip([("a.txt", b"harmless " * 20)], b"pw"), "encrypted"),
-            ("zip64", tk.zip64_zip(), NOT_SUPPORTED),
-            ("bzip2 member", tk.make_zip([("a", b"x" * 100)], zipfile.ZIP_BZIP2), NOT_SUPPORTED),
-            ("lzma member", tk.make_zip([("a", b"x" * 100)], zipfile.ZIP_LZMA), NOT_SUPPORTED),
-            ("too many", tk.many_members_zip(51), "too_many_members"),
-            ("member too large", tk.zip_with_declared_member(64 * KIB + 1), TOO_LARGE),
-            ("stored too large", tk.make_zip([("a", b"\0" * (64 * KIB + 1))], zipfile.ZIP_STORED), TOO_LARGE),
-            ("total too large", tk.make_zip([("m%d" % i, b"\0" * (60 * KIB)) for i in range(20)]), "archive_too_large"),
+            ("nested too deep", package([("a.docx", tk.nested_zip(9, inner=b"x"))]), TYPE),
+            ("encrypted part", package([("a", tk.encrypted_flag_zip())]), "encrypted"),
+            ("member too large", package([("big.bin", b"\0" * (64 * KIB + 1))]), TOO_LARGE),
+            ("total too large", package([("m%d" % i, b"\0" * (60 * KIB)) for i in range(20)]), "archive_too_large"),
+            ("too many parts", package([("f%d" % i, b"x") for i in range(51)]), "too_many_members"),
             ("trailing junk", tk.docx_like() + b"junk", UNREADABLE),
-            ("leading junk", b"junk" + tk.docx_like(), UNREADABLE),
-            ("two archives", tk.docx_like() + tk.docx_like(), UNREADABLE),
+            ("leading junk", b"junk" + tk.docx_like(), TYPE),
+            ("two packages", tk.docx_like() + tk.docx_like(), UNREADABLE),
+            ("archive comment", tk.docx_like()[:-2] + struct.pack("<H", 5) + b"hello", UNREADABLE),
             ("header only", b"PK\x03\x04" + b"\0" * 40, UNREADABLE),
         )
         for name, data, reason in cases:
             self.assertEqual(walk(data), reason, name)
 
-    def test_member_at_exactly_the_limit_is_clean(self):
-        self.assertIsNone(walk(tk.zip_with_declared_member(64 * KIB)))
+    def test_methods_and_flags(self):
+        flagged = bytearray(tk.docx_like())
+        for sig, at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            i = flagged.find(sig)
+            flagged[i + at] |= 1
+        self.assertEqual(walk(bytes(flagged)), "encrypted")
+        for method, reason in ((zipfile.ZIP_BZIP2, NOT_SUPPORTED), (zipfile.ZIP_LZMA, NOT_SUPPORTED)):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", method) as z:
+                z.writestr("[Content_Types].xml", b"<Types/>")
+            self.assertEqual(walk(buf.getvalue()), reason, method)
 
-    def test_eicar_nested_is_walked(self):
+    def test_extra_fields(self):
+        def with_extra(hid, body):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                zi = zipfile.ZipInfo("[Content_Types].xml")
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.extra = struct.pack("<HH", hid, len(body)) + body
+                z.writestr(zi, b"<Types/>")
+            return buf.getvalue()
+        self.assertIsNone(walk(with_extra(0x5455, b"\x01" + b"\0" * 4)))
+        self.assertIsNone(walk(with_extra(0xA220, b"\0" * 20)))
+        self.assertEqual(walk(with_extra(0xCAFF, b"\0" * 20)), UNREADABLE)
+        self.assertEqual(walk(with_extra(0x9901, b"\0" * 7)), "encrypted")
+
+    def test_parts_are_walked(self):
+        self.assertEqual(walk(package([("word/page.html", tk.PROBES["html_style"](b"x"))])), "embedded_data_uri")
+        self.assertEqual(walk(package([("word/x.bin", tk.container_samples()["gzip"])])), TYPE)
+        self.assertEqual(walk(package([("word/x.pdf", tk.encrypted_pdf())])), "encrypted")
+        self.assertIsNone(walk(package([("word/x.pdf", tk.pdf_with_stream(b"hello"))])))
+
+    def test_eicar_inside_is_walked(self):
         # the walker does not look for signatures; it only says the engine could read it all
-        self.assertIsNone(walk(tk.nested_zip(3, inner=tk.eicar())))
-
-
-class OtherContainers(unittest.TestCase):
-    def test_each_container_kind_is_not_supported(self):
-        for name, data in tk.container_samples().items():
-            self.assertEqual(walk(data), NOT_SUPPORTED, name)
-
-    def test_containers_inside_a_zip(self):
-        for name, data in tk.container_samples().items():
-            self.assertEqual(walk(tk.make_zip([("x.bin", data)])), NOT_SUPPORTED, name)
-
-    def test_plain_files_are_clean(self):
-        rnd = random.Random(1)
-        for name, data in (
-            ("random", bytes(rnd.getrandbits(8) for _ in range(200000))),
-            ("text", b"harmless text line\n" * 5000),
-            ("gif", tk.GIF_HEADER),
-            ("jpeg-ish", b"\xff\xd8\xff\xe0" + b"\0" * 5000),
-            ("empty", b""),
-            ("three bytes", b"PK\x03"),
-        ):
-            self.assertIsNone(walk(data), name)
+        self.assertIsNone(walk(package([("word/a.txt", tk.eicar())])))
 
 
 class Ole2Files(unittest.TestCase):
+    def test_documents_are_clean(self):
+        for name, data in (("doc", tk.doc_plain()), ("theme in the table stream", tk.doc_with_theme()),
+                           ("theme in a slide stream", tk.ppt_with_theme()),
+                           ("package", tk.doc_with_package(tk.docx_like())),
+                           ("package with an image", tk.doc_with_package(tk.png_image()))):
+            self.assertIsNone(walk(data), name)
+
     def test_encrypted_office_files(self):
         for name, data in (("ooxml", tk.ooxml_encrypted()), ("doc", tk.doc_encrypted()),
                            ("xls", tk.xls_encrypted()), ("ppt", tk.ppt_encrypted())):
             self.assertEqual(walk(data), "encrypted", name)
 
-    def test_plain_and_embedded(self):
-        self.assertIsNone(walk(tk.doc_plain()))
-        self.assertIsNone(walk(tk.doc_with_package(tk.make_zip([("a.txt", b"hi")]))))
-        self.assertIsNone(walk(tk.doc_with_package(tk.make_zip([("a.txt", os.urandom(9000))], zipfile.ZIP_STORED))))
-        self.assertEqual(walk(tk.doc_with_package(tk.make_zip([("a.bin", BIG)]))), TOO_LARGE)
+    def test_package_payloads_are_walked(self):
+        self.assertIn(walk(tk.doc_with_package(tk.make_zip([("a.bin", BIG)]))), (TYPE, TOO_LARGE))
+        self.assertEqual(walk(tk.doc_with_package(package([("a.bin", BIG)]))), TOO_LARGE)
+        self.assertEqual(walk(tk.doc_with_package(tk.container_samples()["gzip"])), TYPE)
 
     def test_stream_limits(self):
-        self.assertEqual(walk(tk.ole2([("Data", b"x" * 5000)], declare={"Data": 64 * KIB + 1})), TOO_LARGE)
-        self.assertEqual(walk(tk.ole2([("Data", b"\0" * (64 * KIB + 1))])), TOO_LARGE)
-        self.assertEqual(walk(tk.ole2([("Data", tk.container_samples()["gzip"])])), NOT_SUPPORTED)
+        fib = tk.doc_plain_fib()
+        self.assertEqual(walk(tk.ole2([("WordDocument", fib), ("Data", b"x" * 5000)], declare={"Data": 64 * KIB + 1})),
+                         UNREADABLE)
+        self.assertEqual(walk(tk.ole2([("WordDocument", fib), ("Data", b"\0" * (64 * KIB + 1))])), TOO_LARGE)
 
-    def test_stray_zip_outside_a_stream(self):
-        data = bytearray(tk.doc_plain())
-        z = tk.make_zip([("a.bin", BIG)])
-        data[100:100 + 60] = z[:60]  # a local header in the compound file's own header area
-        self.assertEqual(walk(bytes(data)), UNREADABLE)
+    def test_header_and_directory_fields_the_engine_checks(self):
+        base = tk.doc_with_package(tk.docx_like())
+        self.assertIsNone(walk(base))
+        for at in (0x22, 0x23, 0x24, 0x28):
+            for v in (1, 0x80, 0xFF):
+                d = bytearray(base)
+                d[at] = v
+                self.assertEqual(walk(bytes(d)), UNREADABLE, (hex(at), v))
+        directory = 512 + struct.unpack_from("<I", base, 0x30)[0] * 512
+        for t in (0, 1, 2, 127):
+            d = bytearray(base)
+            d[directory + 66] = t
+            self.assertEqual(walk(bytes(d)), UNREADABLE, t)
+
+    def test_macros(self):
+        self.assertEqual(walk(tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Macros", b"x" * 100)])), "macros")
+
+    def test_truncation(self):
+        data = tk.doc_with_package(tk.docx_like())
+        for cut in (1, 100, 511, 512, 513, 2000):
+            self.assertIsNotNone(walk(data[:-cut]), cut)
 
 
 class PdfFiles(unittest.TestCase):
-    FILTERS = (("FlateDecode",), ("ASCIIHexDecode",), ("ASCII85Decode",), ("LZWDecode",),
+    FILTERS = (("FlateDecode",), ("ASCIIHexDecode",), ("ASCII85Decode",), ("LZWDecode",), ("RunLengthDecode",),
                ("ASCII85Decode", "FlateDecode"))
 
     def test_streams_are_decoded_and_walked(self):
-        small_zip = tk.make_zip([("a.txt", b"hello")])
-        big_zip = tk.make_zip([("a.bin", BIG)])
         for f in self.FILTERS:
-            self.assertIsNone(walk(tk.pdf_with_stream(b"BT (hello) Tj ET", f)), f)
-            self.assertIsNone(walk(tk.pdf_with_stream(small_zip, f)), f)
-            self.assertEqual(walk(tk.pdf_with_stream(big_zip, f)), TOO_LARGE, f)
+            self.assertIsNone(walk(tk.pdf_with_stream(b"BT (hello) Tj ET " * 20, f)), f)
+            self.assertIn(walk(tk.pdf_with_stream(BIG_ZIP, f)), (TYPE, "embedded_object"), f)   # not page content
+
+    def test_embedded_files_are_walked_as_files(self):
+        def attach(data):
+            return tk.pdf_page(b"<< /Length 2 >>\nstream\nq\n\nendstream", [
+                tk.stream_obj(b"<< /Type /EmbeddedFile /Filter /FlateDecode /Length LEN >>", zlib.compress(data))])
+        self.assertIsNone(walk(attach(tk.docx_like())))
+        self.assertIsNone(walk(attach(tk.png_image())))
+        self.assertEqual(walk(attach(package([("a", BIG)]))), TOO_LARGE)
+        self.assertEqual(walk(attach(BIG_ZIP)), TYPE)
 
     def test_encrypted_and_unknown(self):
         self.assertEqual(walk(tk.encrypted_pdf()), "encrypted")
-        odd = tk.pdf_with_stream(b"x" * 50, ("FlateDecode",)).replace(b"/FlateDecode", b"/OddDecode")
-        self.assertEqual(walk(odd), NOT_SUPPORTED)
-        crypt = tk.pdf_with_stream(b"x" * 50, ("FlateDecode",)).replace(b"[/FlateDecode]", b"[/Crypt]")
+        # same-length replacements keep the cross-reference offsets right
+        odd = tk.pdf_with_stream(b"x" * 50, ("FlateDecode",)).replace(b"/FlateDecode", b"/OddlyDecode")
+        self.assertEqual(walk(odd), "pdf_filter_not_supported")
+        crypt = tk.pdf_with_stream(b"x" * 50, ("FlateDecode",)).replace(b"[/FlateDecode]", b"[/Crypt]      ")
         self.assertEqual(walk(crypt), "encrypted")
+
+    def test_encrypt_named_in_text_far_from_the_end(self):
+        page = tk.stream_obj(b"<< /Length LEN >>", b"BT (see /Encrypt in the spec) Tj ET")
+        filler = [tk.stream_obj(b"<< /Length LEN >>", b"BT (" + b"x" * 3000 + b") Tj ET")]
+        self.assertIsNone(walk(tk.pdf_page(page, filler)))
+
+    def test_structure(self):
+        good = tk.pdf_with_stream(b"BT (hello) Tj ET", ())
+        self.assertEqual(walk(good + b"x" * 2000), "trailing_data")
+        self.assertIsNotNone(walk(b"junk" + good))
+        self.assertEqual(walk(good.replace(b"endobj", b"endobx", 1)), "pdf_structure")
+        self.assertEqual(walk(good.replace(b"/Length 16", b"/Length 12")), "pdf_length_mismatch")
+        self.assertIsNone(walk(good + b"\n" * 10))
 
     def test_many_streams(self):
         self.assertIsNone(walk(tk.pdf_many_streams(500), max_files=1000))
         self.assertEqual(walk(tk.pdf_many_streams(1200), max_files=1000), "too_many_members")
 
+    def test_javascript_strings(self):
+        def action(js):
+            return tk.pdf_document([b"<< /Type /Catalog /OpenAction 2 0 R >>", b"<< /S /JavaScript /JS " + js + b" >>"])
+        self.assertIsNone(walk(action(b"(app.alert(1);)")))
+        self.assertIsNone(walk(action(b"<" + b"app.alert(1);".hex().encode() + b">")))
+        # the engine scans a literal script string as it stands, so any escape (or a CR a
+        # reader would turn into a line feed) is refused
+        for js in (b"(app.alert\\(1\\);)", b"(app.alert(1); \\1x)", b"(a\\141)", b"(a\\\nb)", b"(a\\qb)", b"(a\rb)"):
+            self.assertEqual(walk(action(js)), "pdf_javascript", js)
+        # a hexadecimal one the engine would not decode
+        self.assertEqual(walk(action(b"<61 62>")), "pdf_javascript")
+        self.assertEqual(walk(action(b"<" + tk.PROBES["html_style"](b"x").hex().encode() + b">")),
+                         "embedded_data_uri")
+        late = tk.pdf_document([b"<< /Type /Catalog /OpenAction 2 0 R >>", b"<< /JS (a\\(\\)) /S /JavaScript >>"])
+        self.assertEqual(walk(late), "pdf_javascript")
+
+    def test_xfa(self):
+        form = tk.pdf_page(tk.stream_obj(b"<< /Length LEN >>", b"<xdp:xdp xmlns:xdp=\"x\"></xdp:xdp>"))
+        self.assertEqual(walk(form), "pdf_xfa")
+
+    def test_predictor_only_outside_embedded_files(self):
+        img = tk.pdf_page(tk.stream_obj(b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 "
+                                        b"/ColorSpace /DeviceGray /Filter /FlateDecode /DecodeParms << /Predictor 15 "
+                                        b"/Columns 1 >> /Length LEN >>", zlib.compress(b"\x00\x7f")))
+        self.assertIsNone(walk(img))
+        att = tk.pdf_page(b"<< /Length 2 >>\nstream\nq\n\nendstream", [tk.stream_obj(
+            b"<< /Type /EmbeddedFile /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> /Length LEN >>",
+            zlib.compress(b"\x00abcd"))])
+        self.assertEqual(walk(att), "pdf_filter_not_supported")
+
 
 class PdfDecoders(unittest.TestCase):
-    """The ASCII decoders read at least what the engine decodes, in bounded memory."""
+    """The decoders accept only input on which the engine's decoder gives the same bytes."""
 
     def setUp(self):
         self.w = walker._Walk(walker.Limits(), float("inf"), time.monotonic)
 
     def a85(self, data):
-        out = bytes(walker._pdf_a85(self.w, memoryview(data), 1))
-        self.assertEqual(self.w.held, 0)
+        out = bytes(walker._pdf_a85(self.w, memoryview(data)))
+        self.w.held = 0
         return out
 
     def test_a85_agrees_with_the_standard_library(self):
-        import base64
         rnd = random.Random(85)
-        for n in list(range(0, 30)) + [4096, 100003]:
+        for n in list(range(1, 30)) + [4096, 100003]:
             raw = bytes(rnd.getrandbits(8) for _ in range(n))
             raw = raw[:n // 2] + bytes(12) + raw[n // 2:]
             self.assertEqual(self.a85(base64.a85encode(raw, wrapcol=50) + b"~>"), raw, n)
 
-    def test_a85_as_the_engine(self):
-        import base64
-        self.assertEqual(self.a85(b"zz~>"), bytes(8))
-        self.assertEqual(self.a85(b"!!z!!!~>"), b"")                                 # z inside a group stops
-        self.assertEqual(self.a85(b"uuuuu~>"), ((85 ** 5 - 1) % 2 ** 32).to_bytes(4, "big"))  # kept modulo 2**32
-        self.assertEqual(self.a85(base64.a85encode(b"abcdef")), b"abcd")             # no end marker: last part dropped
-        self.assertEqual(self.a85(base64.a85encode(b"abcd") + b"\x00" + base64.a85encode(b"efgh") + b"~>"), b"abcd")
+    def test_a85_forms_the_engine_reads_differently_are_refused(self):
+        for data in (b"!!z!!!~>", base64.a85encode(b"abcdef"), b"uuuuu~>", b"<~" + base64.a85encode(b"abcd") + b"~>"):
+            with self.assertRaises(walker.Unscannable):
+                self.a85(data)
 
     def test_hex(self):
-        self.assertEqual(bytes(walker._pdf_ahx(self.w, memoryview(b"48 65\n6c6c6f>"), 1)), b"Hello")
+        self.assertEqual(bytes(walker._pdf_ahx(self.w, memoryview(b"48 65 6c6c6f>"))), b"Hello")
+        self.w.held = 0
+        # a line break between pairs stops the engine's decoder: refused, never read differently
+        for data in (b"4865\n6c6c6f>", b"48656c6c6f", b"486>"):
+            with self.assertRaises(walker.Unscannable):
+                walker._pdf_ahx(self.w, memoryview(data))
+
+    def test_flate(self):
+        good = zlib.compress(b"hello " * 100)
+        self.assertEqual(bytes(walker._pdf_flate(self.w, memoryview(good))), b"hello " * 100)
+        self.w.held = 0
+        self.assertEqual(bytes(walker._pdf_flate(self.w, memoryview(good[:-4]))), b"hello " * 100)  # no checksum
+        self.w.held = 0
+        for data in (b"\r" + good, good + zlib.compress(b"x"), tk.deflate_raw(b"hello"), b"xx"):
+            with self.assertRaises(walker.Unscannable):
+                walker._pdf_flate(self.w, memoryview(data))
 
     def test_large_streams_are_quick_and_bounded(self):
         import tracemalloc
-        for f in ("ASCII85Decode", "ASCIIHexDecode"):
+        for f in ("ASCII85Decode", "ASCIIHexDecode", "FlateDecode"):
             data = tk.pdf_with_stream(os.urandom(8 * MIB), (f,))
             tracemalloc.start()
             t = time.monotonic()
@@ -260,6 +404,58 @@ class PdfDecoders(unittest.TestCase):
             tracemalloc.stop()
             self.assertLess(secs, 3.0, f)
             self.assertLess(peak, 4 * len(data), f)
+
+    def test_lzw_input_is_bounded(self):
+        data = tk.pdf_with_stream(b"BT (x) Tj ET " * 10, ("LZWDecode",))
+        self.assertIsNone(walk(data))
+        big = tk.pdf_page(tk.stream_obj(b"<< /Filter /LZWDecode /Length LEN >>", b"\x80" * (walker.LZW_MAX_INPUT + 1)))
+        self.assertEqual(walk(big, max_member=64 * MIB, max_total=256 * MIB, hold=72 * MIB), "pdf_filter_not_supported")
+
+
+class TextFiles(unittest.TestCase):
+    def test_markup_rules(self):
+        self.assertIsNone(walk(b"<html><body><p>hello</p><img src=\"logo.png\"></body></html>"))
+        for data in (b"<img src=\"data:image/png;base64,AAAA\">", b"<p>&#100;ata:x</p>",
+                     b"<img src=\"da\nt\ta:image/png;base64,AAAA\">",
+                     b"From: a@example.com\nMIME-Version: 1.0\n\nhi\n", b"note\nbegin 644 a.bin\nM\n`\nend\n"):
+            self.assertIsNotNone(walk(data), data)
+        for name in ("word/a.xml", "word/a.bin"):
+            self.assertEqual(walk(package([(name, b"\0<p><img src=\"da\nta:x\"></p>")])), "embedded_data_uri", name)
+        # in binary data, only the word itself counts
+        self.assertIsNone(walk(package([("word/a.bin", b"\0<<%%BeginData: 12\r\nXI\n\0\0")])))
+
+    def test_utf16(self):
+        text = "﻿<p>hello</p>".encode("utf-16-le")
+        self.assertEqual(walk(text), TYPE)   # not plain UTF-8 or Latin-1 text
+        self.assertEqual(walk(package([("a.txt", "﻿<img src=data:x>".encode("utf-16-le"))])), "embedded_data_uri")
+
+
+class Images(unittest.TestCase):
+    def test_trailing_bytes(self):
+        for name, img in (("jpeg", tk.JPEG_8x8), ("png", tk.png_image()), ("gif", tk.gif_image()), ("webp", tk.WEBP_8x8),
+                          ("mp4", tk.iso_media()), ("heic", tk.heif_image())):
+            self.assertIn(walk(img + b"PK\x03\x04junk"), ("trailing_data", "media_unreadable", "embedded_object"), name)
+            self.assertIsNotNone(walk(img + BIG_ZIP), name)
+            if name in ("jpeg", "png", "gif", "webp"):
+                self.assertIsNone(walk(img + b"\0" * 16), name)
+                self.assertEqual(walk(img + b"\0" * (walker.PAD_MAX + 1)), "trailing_data", name)
+
+    def test_truncation_is_never_clean(self):
+        for name, img in (("jpeg", tk.JPEG_8x8), ("png", tk.png_image()), ("gif", tk.gif_image()), ("webp", tk.WEBP_8x8),
+                          ("mp4", tk.iso_media()), ("heic", tk.heif_image())):
+            for cut in range(12, len(img)):
+                self.assertIsNotNone(walk(img[:cut]), (name, cut))
+
+    def test_metadata_is_bounded(self):
+        big_text = [(b"tEXt", b"Comment\0" + b"x" * 1000)] * 10
+        self.assertIsNone(walk(tk.png_image(extra=big_text)))
+        self.assertEqual(walker.walk(tk.png_image(extra=big_text), walker.Limits(), strict_errors=True), None)
+        old = walker.META_MAX
+        try:
+            walker.META_MAX = 5000
+            self.assertEqual(walk(tk.png_image(extra=big_text)), "metadata_too_large")
+        finally:
+            walker.META_MAX = old
 
 
 class Budgets(unittest.TestCase):
@@ -271,63 +467,73 @@ class Budgets(unittest.TestCase):
             return t[0]
 
         lim = walker.Limits(**dict(LIMITS, seconds=5))
-        self.assertEqual(walker.walk(tk.nested_zip(6), lim, clock=clock, strict_errors=True), "walk_budget")
+        self.assertEqual(walker.walk(package([("a%d" % i, b"x" * 100) for i in range(20)]), lim, clock=clock,
+                                     strict_errors=True), "walk_budget")
         self.assertEqual(walker.walk(tk.docx_like(), walker.Limits(**LIMITS), deadline=time.monotonic() - 1),
                          "walk_budget")
 
     def test_held_memory(self):
-        data = tk.make_zip([("a", b"\0" * (50 * KIB))])
+        data = package([("a", b"\0" * (50 * KIB))])
         self.assertEqual(walk(data, hold=10 * KIB), "walk_budget")
         self.assertIsNone(walk(data))
 
     def test_signature_candidates(self):
-        data = (b"filler " * 10 + b"PK\x03\x04") * 600
+        data = package([("a.bin", (b"filler " * 10 + b"\x60\xea") * 600)])
         self.assertEqual(walk(data, max_candidates=100), "walk_budget")
+        self.assertIsNone(walk(data))
 
     def test_large_plain_file_is_quick(self):
-        data = os.urandom(16 * MIB)
+        data = base64.b64encode(os.urandom(12 * MIB))
         t = time.monotonic()
         self.assertIsNone(walker.walk(data, walker.Limits(), strict_errors=True))
         self.assertLess(time.monotonic() - t, 5.0)
+
+    def test_a_stream_at_the_per_file_limit_fits_the_default_hold(self):
+        # the default hold is the per-file limit plus room for the compound file's own tables
+        data = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", b"\x01" * (4 * MIB))])
+        self.assertIsNone(walker.walk(data, walker.Limits(max_member=4 * MIB), strict_errors=True))
 
 
 class Fuzz(unittest.TestCase):
     """Fixed seeds, so a failure is reproducible."""
 
-    def zip_samples(self):
+    def samples(self):
         return {
             "docx": tk.docx_like(),
-            "nested": tk.nested_zip(3, inner=SMALL),
-            "stored_nested": tk.make_zip([("in.zip", tk.make_zip([("a.bin", SMALL)], zipfile.ZIP_STORED))],
-                                         zipfile.ZIP_STORED),
-            "streamed": streamed_zip([("a.txt", SMALL), ("b.txt", b"hello " * 300)]),
-            "several": tk.many_members_zip(10),
-            "comment": zip_with_comment([("a", SMALL)], b"a comment " * 10),
+            "folders": tk.folder_docx(),
+            "streamed": streamed_package([("a.txt", SMALL), ("b.txt", b"hello " * 300)]),
+            "doc": tk.doc_with_package(tk.docx_like()),
+            "pdf": tk.pdf_with_stream(b"BT (hello) Tj ET " * 30, ("ASCII85Decode", "FlateDecode")),
+            "png": tk.png_image(16, 16),
+            "jpeg": tk.JPEG_8x8,
+            "mp4": tk.iso_media(),
         }
 
     def test_truncations_are_never_clean(self):
         rnd = random.Random(6001)
-        for name, data in self.zip_samples().items():
+        for name, data in self.samples().items():
             self.assertIsNone(walk(data), name)
-            cuts = set(rnd.randrange(4, len(data)) for _ in range(80))
-            cuts |= set(range(max(4, len(data) - 80), len(data)))
+            # from 12 bytes on: a shorter prefix can be a few bytes of plain text
+            cuts = set(rnd.randrange(12, len(data)) for _ in range(80))
+            cuts |= set(range(max(12, len(data) - 80), len(data)))
             for n in sorted(cuts):
+                if not data[n:].strip():
+                    continue   # only a final line end removed
                 self.assertIsNotNone(walk(data[:n]), "%s cut at %d of %d" % (name, n, len(data)))
 
     def test_added_bytes_are_never_clean(self):
         rnd = random.Random(6002)
-        for name, data in self.zip_samples().items():
+        for name, data in self.samples().items():
             for _ in range(20):
-                junk = bytes(rnd.getrandbits(8) for _ in range(rnd.randrange(1, 40)))
+                junk = bytes(rnd.getrandbits(8) for _ in range(rnd.randrange(1, 40))).replace(b"\0", b"\1")
                 self.assertIsNotNone(walk(junk + data), name + " prefixed")
-                self.assertIsNotNone(walk(data + junk), name + " suffixed")
+                self.assertIsNotNone(walk(data + junk + b"PK"), name + " suffixed")
 
     def test_mutations_never_crash(self):
         rnd = random.Random(6003)
-        samples = list(self.zip_samples().values()) + [
-            tk.doc_plain(), tk.doc_with_package(tk.make_zip([("a", SMALL)])), tk.ooxml_encrypted(),
-            tk.pdf_with_stream(tk.make_zip([("a", SMALL)])), tk.pdf_with_stream(b"text", ("ASCII85Decode", "FlateDecode")),
-            tk.pdf_with_stream(b"text", ("LZWDecode",)),
+        samples = list(self.samples().values()) + [
+            tk.ooxml_encrypted(), tk.pdf_with_stream(b"text", ("LZWDecode",)), tk.ppt_with_theme(), tk.heif_image(),
+            tk.gif_image(b"x" * 300), tk.WEBP_8x8,
         ]
         for i in range(1500):
             data = bytearray(rnd.choice(samples))
@@ -336,9 +542,8 @@ class Fuzz(unittest.TestCase):
             out = walk(bytes(data))
             self.assertTrue(out is None or out in walker.REASONS, "%d: %r" % (i, out))
 
-    def test_header_field_mutations_in_zip_never_clean_when_sizes_change(self):
-        # changing any size or offset field of a well-formed zip leaves it inconsistent
-        data = tk.make_zip([("a.txt", SMALL), ("b.txt", b"hello")])
+    def test_header_field_mutations_in_a_package_are_never_clean(self):
+        data = package([("a.txt", SMALL), ("b.txt", b"hello")])
         fields = []
         o = data.find(b"PK\x03\x04")
         while o >= 0:
@@ -353,8 +558,8 @@ class Fuzz(unittest.TestCase):
         for at in fields:
             for delta in (1, -1, 7):
                 d = bytearray(data)
-                v = struct.unpack_from("<I" if (at - e) not in (8, 10) else "<H", d, at)[0]
                 fmt = "<H" if (at - e) in (8, 10) else "<I"
+                v = struct.unpack_from(fmt, d, at)[0]
                 struct.pack_into(fmt, d, at, (v + delta) % (1 << (16 if fmt == "<H" else 32)))
                 self.assertIsNotNone(walk(bytes(d)), "field at %d delta %d" % (at, delta))
 

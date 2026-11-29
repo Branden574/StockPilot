@@ -467,12 +467,38 @@ def pdf_with_stream(payload, filters=("FlateDecode",), extra=b""):
 
 
 def pdf_many_streams(count):
-    out = bytearray(b"%PDF-1.4\n")
-    for i in range(1, count + 1):
-        out += b"%d 0 obj\n<< /Length 9 /Filter /FlateDecode >>\nstream\n" % i + zlib.compress(b"q 1 0 0 1 cm Q") \
-            + b"\nendstream\nendobj\n"
-    out += b"trailer\n<< /Size %d >>\n%%%%EOF\n" % (count + 1)
-    return bytes(out)
+    """A valid PDF with `count` small Flate streams."""
+    data = zlib.compress(b"q 1 0 0 1 cm Q")
+    return pdf_document([b"<< /Type /Catalog >>"] + [
+        b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(data) + data + b"\nendstream" for _ in range(count)])
+
+
+def pdf_document(objs, prefix=b"", suffix=b"", head=b"%PDF-1.4\n"):
+    """A PDF from raw object bodies (numbered from 1), with a correct cross-reference table."""
+    out = bytearray(prefix + head)
+    offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out) - len(prefix))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out) - len(prefix)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    return bytes(out + suffix)
+
+
+def pdf_page(contents, more=()):
+    """A one-page PDF whose content stream (object 4) is `contents` (a stream object body)."""
+    return pdf_document([b"<< /Type /Catalog /Pages 2 0 R >>",
+                         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
+                         contents] + list(more))
+
+
+def stream_obj(dict_text, data):
+    """A stream object body; `LEN` in `dict_text` becomes the data's length."""
+    return dict_text.replace(b"LEN", b"%d" % len(data)) + b"\nstream\n" + data + b"\nendstream"
 
 
 def encrypted_pdf():
@@ -550,3 +576,216 @@ def container_samples(payload=b"harmless payload " * 64):
         "embedded_7z": b"\x89PNG\r\n\x1a\n" + b"\0" * 100 + b"7z\xbc\xaf\x27\x1c" + b"\0" * 32,
         "embedded_cab": b"GIF89a" + b"\0" * 100 + b"MSCF\x00\x00\x00\x00" + b"\0" * 32,
     }
+
+
+# ------------------------------------------------- files of the kinds on the allow-list
+
+
+# An 8x8 JPEG and an 8x8 lossless WebP, written by an image library.
+JPEG_8x8 = bytes.fromhex(
+    "ffd8ffe000104a46494600010100000100010000ffdb004300100b0c0e0c0a100e0d0e1211101318281a181616183123251d283a333d3c3933383740"
+    "485c4e404457453738506d51575f626768673e4d71797064785c656763ffdb0043011112121815182f1a1a2f634238426363636363636363636363"
+    "636363636363636363636363636363636363636363636363636363636363636363636363636363ffc00011080008000803012200021101031101ff"
+    "c4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105"
+    "122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a5354"
+    "55565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4"
+    "c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405"
+    "060708090a0bffc400b51100020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f015"
+    "6272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a8283848586"
+    "8788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5"
+    "f6f7f8f9faffda000c03010002110311003f00ad451457987bc7ffd9")
+WEBP_8x8 = bytes.fromhex("524946461e000000574542505650384c110000002f07c001000750a82217a5ff8188e87f0000")
+
+
+def _png_chunk(ctype, body):
+    return struct.pack(">I", len(body)) + ctype + body + struct.pack(">I", zlib.crc32(ctype + body) & 0xFFFFFFFF)
+
+
+def png_image(w=4, h=4, extra=()):
+    """A small RGB PNG; `extra` adds (type, body) chunks before the image data."""
+    rows = b"".join(b"\0" + bytes((x * 40 + y * 7) & 0xFF for x in range(w * 3)) for y in range(h))
+    out = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+    for ctype, body in extra:
+        out += _png_chunk(ctype, body)
+    return out + _png_chunk(b"IDAT", zlib.compress(rows)) + _png_chunk(b"IEND", b"")
+
+
+def gif_image(comment=None):
+    """A 2x2 GIF with one image (LZW data for four pixels of colour 0)."""
+    out = b"GIF89a" + struct.pack("<HHBBB", 2, 2, 0x80, 0, 0) + b"\0\0\0\xff\xff\xff"
+    if comment is not None:
+        out += b"\x21\xfe" + b"".join(bytes([len(comment[i:i + 255])]) + comment[i:i + 255]
+                                      for i in range(0, len(comment), 255)) + b"\0"
+    out += b"\x2c" + struct.pack("<HHHHB", 0, 0, 2, 2, 0) + b"\x02\x02\x44\x01\x00"
+    return out + b"\x3b"
+
+
+def _box(t, body):
+    return struct.pack(">I", 8 + len(body)) + t + body
+
+
+def iso_media(brand=b"isom", mdat=b"\x00" * 256):
+    """An ISO base media file: ftyp, a moov whose chunk offset points into mdat, then mdat."""
+    ftyp = _box(b"ftyp", brand + b"\0\0\0\0" + brand + b"mp41")
+
+    def moov(off):
+        stco = _box(b"stco", b"\0\0\0\0" + struct.pack(">II", 1, off))
+        stbl = _box(b"stbl", stco)
+        trak = _box(b"trak", _box(b"mdia", _box(b"minf", stbl)))
+        return _box(b"moov", _box(b"mvhd", b"\0" * 100) + trak)
+
+    m = moov(0)
+    off = len(ftyp) + len(m) + 8
+    return ftyp + moov(off) + _box(b"mdat", mdat)
+
+
+def heif_image(data=b"\x00" * 64, brand=b"heic"):
+    """A HEIF-style file: ftyp, a meta box whose iloc names one item inside mdat, then mdat."""
+    ftyp = _box(b"ftyp", brand + b"\0\0\0\0mif1" + brand)
+
+    def meta(off):
+        hdlr = _box(b"hdlr", b"\0" * 8 + b"pict" + b"\0" * 13)
+        # version 0; 4-byte offsets and lengths; one item with one extent
+        iloc = _box(b"iloc", b"\0\0\0\0" + bytes([0x44, 0x00]) + struct.pack(">HHHHII", 1, 1, 0, 1, off, len(data)))
+        return _box(b"meta", b"\0\0\0\0" + hdlr + iloc)
+
+    m = meta(0)
+    off = len(ftyp) + len(m) + 8
+    return ftyp + meta(off) + _box(b"mdat", data)
+
+
+def folder_docx():
+    """A package written the way folder archivers write one: folder entries and an empty part first."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(zipfile.ZipInfo("_rels/"), b"")
+        z.writestr("empty.txt", b"")
+        z.writestr("[Content_Types].xml", b'<?xml version="1.0"?><Types/>')
+        z.writestr(zipfile.ZipInfo("word/"), b"")
+        z.writestr("word/document.xml", b"<w:document>" + b"hello " * 200 + b"</w:document>")
+    return buf.getvalue()
+
+
+def theme_zip():
+    return make_zip([("[Content_Types].xml", b'<?xml version="1.0"?><Types/>'),
+                     ("theme/theme/theme1.xml", b'<a:theme name="Office">' + b"<a:clr/>" * 200 + b"</a:theme>")])
+
+
+def doc_with_theme():
+    """A Word 97-2003 document as later Office versions write it: a package zip inside the table stream."""
+    table = b"\0" * 600 + theme_zip() + b"\0" * 300
+    return ole2([("WordDocument", doc_plain_fib()), ("1Table", table.ljust(4096, b"\0"))])
+
+
+def ppt_with_theme():
+    """A PowerPoint 97-2003 stream holding a package zip inside one record."""
+    z = theme_zip()
+    rec = struct.pack("<HHI", 0x000F, 0x03E8, len(z) + 16) + b"\0" * 16 + z
+    rec += struct.pack("<HHI", 0x0000, 0x0FF5, 4) + b"\0" * 4
+    return ole2([("PowerPoint Document", rec.ljust(5000, b"\0")), ("Current User", b"\0" * 64)])
+
+
+# --------------------------------------------- probe files: none may ever be `clean`
+#
+# Each builder wraps `payload` in one layer. With a small payload (the marker in plain
+# text, or a zip holding it) the engine shows whether it reads that layer; with a part
+# over the engine's per-file limit the answer must be `found` or `unscannable`.
+
+
+def a85(data):
+    return base64.a85encode(data) + b"~>"
+
+
+def hexenc(data):
+    return data.hex().encode() + b">"
+
+
+def _zlib_with_endstream(payload):
+    lit = b"\nendstream\nendobj\n"
+    stored = b"\x00" + struct.pack("<HH", len(lit), 0xFFFF ^ len(lit)) + lit
+    body = stored + deflate_raw(payload)
+    full = lit + payload
+    return b"\x78\x01" + body + struct.pack(">I", zlib.adler32(full) & 0xFFFFFFFF)
+
+
+def _style_page(payload, before=b"", tag=b"html"):
+    return (before + b"<" + tag + b"><style>a{background:url(data:image/png;base64,"
+            + base64.b64encode(payload) + b")}</style></" + tag + b">")
+
+
+def _fat_binary(slice_):
+    head = struct.pack(">II", 0xCAFEBABE, 1) + struct.pack(">iiIII", 0x01000007, 3, 4096, len(slice_), 12)
+    return head.ljust(4096, b"\0") + slice_
+
+
+def _cpio_bin(member, name=b"p.html"):
+    nm = name + b"\0"
+    hdr = struct.pack("<13H", 0o070707, 1, 2, 0o100644, 0, 0, 1, 0, 0, 0, len(nm), len(member) >> 16, len(member) & 0xFFFF)
+    out = hdr + nm + (b"\0" if len(nm) % 2 else b"") + member + (b"\0" if len(member) % 2 else b"")
+    tr = b"TRAILER!!!\0"
+    out += struct.pack("<13H", 0o070707, 0, 0, 0, 0, 0, 1, 0, 0, 0, len(tr), 0, 0) + tr + b"\0"
+    return out.ljust((len(out) + 511) // 512 * 512, b"\0")
+
+
+def _pdf1(dict_text, data):
+    return pdf_page(stream_obj(dict_text, data))
+
+
+PROBES = {
+    "pdf_string_in_dict": lambda p: _pdf1(b"<< /Filter /FlateDecode /Note (see obj) /Length LEN >>", zlib.compress(p)),
+    "pdf_name_in_dict": lambda p: _pdf1(b"<< /Filter /FlateDecode /Myobj 1 /Length LEN >>", zlib.compress(p)),
+    "pdf_comment_in_dict": lambda p: _pdf1(b"<< /Filter %c\n/FlateDecode /Length LEN >>", zlib.compress(p)),
+    "pdf_long_dict": lambda p: _pdf1(b"<< /Filter /FlateDecode /Pad (" + b"a" * 70000 + b") /Length LEN >>",
+                                     zlib.compress(p)),
+    "pdf_two_filter_keys": lambda p: _pdf1(b"<< /Filter /ASCIIHexDecode /Filter /FlateDecode /Length LEN >>",
+                                           hexenc(zlib.compress(p))),
+    "pdf_filter_then_name": lambda p: _pdf1(b"<< /Filter /ASCIIHexDecode /Foo /FlateDecode /Length LEN >>",
+                                            hexenc(zlib.compress(p))),
+    "pdf_endstream_in_data": lambda p: _pdf1(b"<< /Filter /FlateDecode /Length LEN >>", _zlib_with_endstream(p)),
+    "pdf_hex_lines": lambda p: _pdf1(b"<< /Filter /ASCIIHexDecode /Length LEN >>",
+                                     b"\n".join(hexenc(p)[i:i + 64] for i in range(0, len(hexenc(p)), 64))),
+    "pdf_raw_under_flate": lambda p: _pdf1(b"<< /Filter /FlateDecode /Length LEN >>", p),
+    "pdf_raw_under_hex": lambda p: _pdf1(b"<< /Filter /ASCIIHexDecode /Length LEN >>", p),
+    "pdf_raw_under_a85": lambda p: _pdf1(b"<< /Filter /ASCII85Decode /Length LEN >>", p),
+    "pdf_filter_in_string": lambda p: _pdf1(b"<< /Length LEN /Note (/Filter /ASCIIHexDecode) >>", p),
+    "pdf_embedded_page": lambda p: pdf_page(b"<< /Length 2 >>\nstream\nq\n\nendstream", [
+        stream_obj(b"<< /Type /EmbeddedFile /Filter /FlateDecode /Length LEN >>", zlib.compress(_style_page(p)))]),
+    "html_style": lambda p: _style_page(p),
+    "html_style_zip_type": lambda p: _style_page(p).replace(b"image/png", b"application/zip"),
+    "xhtml_style": lambda p: _style_page(p, b'<?xml version="1.0"?>'),
+    "text_then_style": lambda p: _style_page(p, b"Order notes\n"),
+    "csv_style_cell": lambda p: b'sku,name,notes\n1,Widget,"' + _style_page(p) + b'"\n',
+    "gif_then_style": lambda p: gif_image() + _style_page(p),
+    "package_part_style": lambda p: make_zip([("[Content_Types].xml", b"<Types/>"), ("word/page.html", _style_page(p))]),
+    "fat_binary": _fat_binary,
+    "fat_binary_style": lambda p: _fat_binary(_style_page(p)),
+    "cpio_style": lambda p: _cpio_bin(_style_page(p)),
+}
+
+
+def probe_files(big_zip, big_ole):
+    """Every probe built around a zip whose member is past the limit, and around a compound
+    file whose stream is declared past it; plus the compound-file header forms."""
+    out = {}
+    for name, build in PROBES.items():
+        out[name + "/zip"] = build(big_zip)
+        if name.startswith(("pdf_raw", "pdf_filter_in", "html_style", "fat_binary")):
+            out[name + "/ole2"] = build(big_ole)
+    for at in (0x22, 0x23):
+        for value in (1, 0x80, 0xFF):
+            raw = bytearray(doc_with_package(make_zip([("m.txt", MARKER)])))
+            raw[at] = value
+            out["ole2_header_%x_%x" % (at, value)] = bytes(raw)
+    raw = bytearray(doc_with_package(make_zip([("m.txt", MARKER)])))
+    directory = 512 + struct.unpack_from("<I", raw, 0x30)[0] * 512
+    for value in (1, 127):
+        r = bytearray(raw)
+        r[directory + 66] = value
+        out["ole2_root_type_%d" % value] = bytes(r)
+    return out
+
+
+def probe_controls():
+    """The same layers around the marker itself: `found` shows the engine reads the layer."""
+    text = b"plain text " * 30 + MARKER + b" end\n"
+    return {name: build(text) for name, build in PROBES.items()}

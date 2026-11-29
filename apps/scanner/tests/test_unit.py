@@ -223,6 +223,13 @@ class VerdictTests(unittest.TestCase):
         v = self.v("stream: Heuristics.Encrypted.Zip FOUND")
         self.assertEqual((v.verdict, v.reason), ("unscannable", "encrypted"))
 
+    def test_other_heuristics_are_unscannable_with_their_name(self):
+        for name in ("Heuristics.PDF.ObfuscatedNameObject", "Heuristics.Broken.Executable", "Heuristics.OLE2.ContainsMacros"):
+            v = self.v("stream: %s FOUND" % name)
+            self.assertEqual((v.verdict, v.signature, v.reason, v.heuristic), ("unscannable", None, "engine_heuristic", name))
+        f = self.v("stream: Win.Test.Example FOUND")
+        self.assertEqual((f.verdict, f.heuristic), ("found", None))
+
     def test_errors(self):
         self.assertEqual(self.v("INSTREAM size limit exceeded. ERROR").reason, "too_large")
         self.assertEqual(self.v("stream: Can't allocate memory ERROR").reason, "engine_error")
@@ -235,8 +242,12 @@ class VerdictTests(unittest.TestCase):
         self.assertRegex(v.signature, r"^[A-Za-z0-9._!:+/-]+$")
 
     def test_vocabulary_is_fixed(self):
-        for r in ("too_large", "encrypted", "archive_member_too_large", "too_many_members"):
+        import walker
+        for r in ("too_large", "encrypted", "archive_member_too_large", "too_many_members", "engine_heuristic"):
             self.assertIn(r, sl.UNSCANNABLE_REASONS)
+        for r in walker.REASONS:
+            self.assertIn(r, sl.UNSCANNABLE_REASONS)
+        self.assertEqual(len(set(sl.UNSCANNABLE_REASONS)), len(sl.UNSCANNABLE_REASONS))
         for r in ("fetch_failed", "fetch_status", "redirect", "timeout", "engine_not_ready", "engine_error"):
             self.assertIn(r, sl.ERROR_REASONS)
 
@@ -321,6 +332,22 @@ class ServerPieces(unittest.TestCase):
     def setUpClass(cls):
         import server
         cls.server = server
+
+    def test_temporary_directory_is_emptied_at_start(self):
+        base = tempfile.mkdtemp()
+        outside = os.path.join(base, "outside")
+        os.mkdir(outside)
+        open(os.path.join(outside, "keep"), "w").close()
+        tmp = os.path.join(base, "scanner")
+        os.mkdir(tmp)
+        open(os.path.join(tmp, "clamav-left-behind.tmp"), "wb").write(b"x" * 1000)
+        os.mkdir(os.path.join(tmp, "sub"))
+        open(os.path.join(tmp, "sub", "part"), "w").close()
+        os.symlink(outside, os.path.join(tmp, "link"))
+        self.server.prepare_tmp(tmp)
+        self.assertEqual(os.listdir(tmp), [])
+        self.assertEqual(os.listdir(outside), ["keep"])     # a link is removed, never followed
+        self.assertEqual(os.stat(tmp).st_mode & 0o777, 0o700)
 
     def test_gate(self):
         g = self.server.Gate(max_waiting=1)
