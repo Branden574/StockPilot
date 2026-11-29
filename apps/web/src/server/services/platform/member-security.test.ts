@@ -42,6 +42,11 @@ let queries: Query[] = [];
 let answers: Record<string, (q: Query) => Answer> = {};
 let factors: { data: unknown; error: unknown } = { data: { factors: [] }, error: null };
 const listFactors = vi.fn(async (_p: { userId: string }) => factors);
+/** admin_list_user_sessions's answer (0485): eight columns, the full id among them. */
+const SESSION_A = '5e55a001-0000-4000-8000-00000000aa01';
+const SESSION_B = '5e55b002-0000-4000-8000-00000000bb02';
+let sessionsAnswer: () => { data: unknown; error: unknown } = () => ({ data: [], error: null });
+const rpc = vi.fn(async (_fn: string, _args: unknown) => sessionsAnswer());
 
 /** A service client whose every query is recorded and answered by its table. */
 function fakeAdmin() {
@@ -68,6 +73,7 @@ function fakeAdmin() {
       );
       return builder;
     },
+    rpc,
     auth: { admin: { mfa: { listFactors } } },
   };
 }
@@ -92,6 +98,32 @@ beforeEach(() => {
   queries = [];
   h.gate.mockResolvedValue({ ok: true });
   h.createAdmin.mockImplementation(() => fakeAdmin());
+  sessionsAnswer = () => ({
+    data: [
+      {
+        id: SESSION_A,
+        user_agent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        ip: '203.0.113.7',
+        created_at: '2026-11-28T17:00:00+00:00',
+        refreshed_at: '2026-11-29T11:00:00+00:00',
+        aal: 'aal2',
+        not_after: null,
+        custom_name: 'Work laptop',
+      },
+      {
+        id: SESSION_B,
+        user_agent: 'StockPilot/1.0 (iPhone; iOS 18) Expo',
+        ip: null,
+        created_at: '2026-11-20T17:00:00+00:00',
+        refreshed_at: null,
+        aal: 'aal1',
+        not_after: '2026-12-20T17:00:00+00:00',
+        custom_name: null,
+      },
+    ],
+    error: null,
+  });
   factors = {
     data: {
       factors: [
@@ -244,13 +276,106 @@ describe('readMemberSecurityBlocks: the account, block by block', () => {
     expect(h.gate).toHaveBeenCalledTimes(1);
     expect(h.createAdmin).not.toHaveBeenCalled();
     expect(listFactors).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
     expect(queries).toEqual([]);
   });
 
-  it('answers every block, and sessions as not available in this release', async () => {
+  it("sessions: admin_list_user_sessions for this account, in the member's own words, and never the full id", async () => {
     const answer = await blocks();
     if (answer.state !== 'blocks') throw new Error(answer.state);
-    expect(answer.sessions).toEqual({ state: 'not_available' });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('admin_list_user_sessions', { p_user_id: MEMBER });
+    expect(answer.sessions).toEqual({
+      state: 'ok',
+      rows: [
+        {
+          ref: '5e55a001',
+          device: 'Chrome on macOS',
+          customName: 'Work laptop',
+          ip: '203.0.113.7',
+          signedInAt: '2026-11-28T17:00:00+00:00',
+          lastActiveAt: '2026-11-29T11:00:00+00:00',
+          secondStep: true,
+          endsAt: null,
+        },
+        {
+          ref: '5e55b002',
+          device: 'StockPilot app on iOS',
+          customName: null,
+          ip: null,
+          signedInAt: '2026-11-20T17:00:00+00:00',
+          // Never renewed: last active is the sign-in.
+          lastActiveAt: '2026-11-20T17:00:00+00:00',
+          secondStep: false,
+          endsAt: '2026-12-20T17:00:00+00:00',
+        },
+      ],
+      capped: false,
+    });
+    const text = JSON.stringify(answer);
+    for (const id of [SESSION_A, SESSION_B]) {
+      expect(text).not.toContain(id);
+      // Nothing past the first 8 characters, in any form.
+      expect(text).not.toContain(id.slice(8));
+    }
+    expect(text).not.toContain('Mozilla/5.0');
+    expectNoWrites();
+  });
+
+  it('sessions: exactly 50 back is capped (there may be more); 49 is not', async () => {
+    const make = (n: number) => () => ({
+      data: rows(n, (i) => ({
+        id: `5e550000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        user_agent: null,
+        ip: null,
+        created_at: new Date(NOW - i * 60_000).toISOString(),
+        refreshed_at: null,
+        aal: 'aal1',
+        not_after: null,
+        custom_name: null,
+      })),
+      error: null,
+    });
+    sessionsAnswer = make(50);
+    let answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.sessions.state === 'ok' && answer.sessions.rows.length).toBe(50);
+    expect(answer.sessions.state === 'ok' && answer.sessions.capped).toBe(true);
+    sessionsAnswer = make(49);
+    answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.sessions.state === 'ok' && answer.sessions.capped).toBe(false);
+  });
+
+  it('sessions on a database older than 0485 (no such function): this block alone failed, reported once by its code', async () => {
+    for (const code of ['PGRST202', '42883']) {
+      vi.clearAllMocks();
+      sessionsAnswer = () => ({ data: null, error: { code, message: 'not the text we send on' } });
+      const answer = await blocks();
+      if (answer.state !== 'blocks') throw new Error(answer.state);
+      expect(answer.sessions).toEqual({ state: 'failed' });
+      expect(answer.factors.state).toBe('ok');
+      expect(answer.passkeys.state).toBe('ok');
+      expect(h.report).toHaveBeenCalledTimes(1);
+      expect(h.report.mock.calls[0]?.[1]).toMatchObject({
+        extra: { view: 'member', block: 'sessions', code },
+      });
+      expect(JSON.stringify(h.report.mock.calls)).not.toContain('not the text we send on');
+    }
+  });
+
+  it('sessions: a read that throws is a failed block, and nothing about a session is reported', async () => {
+    rpc.mockRejectedValueOnce(new Error('socket closed'));
+    const answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.sessions).toEqual({ state: 'failed' });
+    expect(JSON.stringify(h.report.mock.calls)).not.toMatch(/203\.0\.113|5e55/);
+  });
+
+  it('answers every block', async () => {
+    const answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.sessions.state).toBe('ok');
     expect(answer.recoveryCodes).toEqual({ state: 'ok', total: 10, unused: 7 });
     expect(answer.passkeys).toEqual({
       state: 'ok',

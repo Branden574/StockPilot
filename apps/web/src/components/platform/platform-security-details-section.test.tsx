@@ -65,6 +65,17 @@ vi.mock('@/server/services/platform/org-security', async (importOriginal) => ({
 vi.mock('@/server/services/platform/audit', () => ({ recordPlatformAudit: h.record }));
 vi.mock('@/lib/auth/session', () => ({ getServerSession: h.session }));
 vi.mock('@/lib/platform/viewer-time-zone', () => ({ readPlatformViewerTimeZone: h.zone }));
+// The session tools' client half (its own test: member-session-tools.test.tsx).
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/components/auth/step-up-modal', () => ({
+  useStepUp: () => ({ ensure: vi.fn(async () => true), modal: null }),
+}));
+vi.mock('@/server/actions/platform/session-tools', () => ({
+  endMemberSessionAction: vi.fn(),
+  endAllMemberSessionsAction: vi.fn(),
+  forceMemberPasswordResetAction: vi.fn(),
+}));
 
 import {
   MemberView,
@@ -86,7 +97,32 @@ function memberRead(over: Partial<MemberSecurityDetails> = {}): MemberSecurityDe
       role: 'staff',
       disabled: false,
     },
-    sessions: { state: 'not_available' },
+    sessions: {
+      state: 'ok',
+      rows: [
+        {
+          ref: '5e550001',
+          device: 'Chrome on macOS',
+          customName: 'Work laptop',
+          ip: '203.0.113.7',
+          signedInAt: '2026-11-28T17:00:00+00:00',
+          lastActiveAt: '2026-11-29T20:00:00+00:00',
+          secondStep: true,
+          endsAt: null,
+        },
+        {
+          ref: '5e550002',
+          device: 'StockPilot app on iOS',
+          customName: null,
+          ip: null,
+          signedInAt: '2026-11-20T17:00:00+00:00',
+          lastActiveAt: '2026-11-20T17:00:00+00:00',
+          secondStep: false,
+          endsAt: '2026-12-20T17:00:00+00:00',
+        },
+      ],
+      capped: false,
+    },
     factors: {
       state: 'ok',
       rows: [
@@ -428,11 +464,31 @@ describe('PlatformSecurityDetailsSection: which read, and what a stop shows', ()
 });
 
 describe("MemberView: one member's details", () => {
-  it('every block, sessions said to be not in this release, and nothing that changes anything', () => {
+  it('every block; the only buttons are the session tools under Active sessions; no form', () => {
     render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
-    expect(sectionOf('Active sessions')).toHaveTextContent(
-      "Not shown in this release: listing another member's sessions needs a database function",
-    );
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Work laptop');
+    expect(sessions).toHaveTextContent('Chrome on macOS');
+    expect(sessions).toHaveTextContent('Second step');
+    expect(sessions).toHaveTextContent('203.0.113.7');
+    expect(sessions).toHaveTextContent('Session 5e550001');
+    expect(sessions).toHaveTextContent('StockPilot app on iOS');
+    expect(sessions).toHaveTextContent('unknown IP');
+    expect(sessions).toHaveTextContent('Session 5e550002');
+    expect(sessions).toHaveTextContent('Newest activity first');
+    // Every button on the view is a session tool, inside Active sessions.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'End this session',
+      'End this session',
+      'End all sessions',
+      'Sign out everywhere and require a new password',
+    ]);
+    for (const b of buttons) expect(sessions).toContainElement(b);
+    expect(document.querySelector('form')).toBeNull();
+    for (const title of ['Authenticators', 'Passkeys', 'Recovery codes', 'Sign-in alerts']) {
+      expect(within(sectionOf(title)).queryAllByRole('button')).toEqual([]);
+    }
     const factors = sectionOf('Authenticators');
     expect(factors).toHaveTextContent("Under the passkey second step's reserved name");
     expect(factors).toHaveTextContent('Work phone');
@@ -446,9 +502,96 @@ describe("MemberView: one member's details", () => {
     expect(alerts).toHaveTextContent('Chrome on macOS');
     expect(alerts).toHaveTextContent('Example Falls, Canada');
     expect(alerts).toHaveTextContent('Reported: not them');
-    // Read only: no button and no form anywhere.
-    expect(screen.queryAllByRole('button')).toEqual([]);
-    expect(document.querySelector('form')).toBeNull();
+  });
+
+  it("sessions: times in the viewer's zone, signed in, last active and an end time when set", () => {
+    render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Signed in 28 Nov 2026, 9:00 AM PST');
+    expect(sessions).toHaveTextContent('Last active 29 Nov 2026, 12:00 PM PST');
+    expect(sessions).toHaveTextContent('Ends 20 Dec 2026, 9:00 AM PST');
+  });
+
+  it('sessions that could not be read: "Could not load" for that block alone; End all sessions stays offered', () => {
+    render(<MemberView read={memberRead({ sessions: { state: 'failed' } })} timeZone={null} />);
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Could not load. Reload this page to try again.');
+    expect(sectionOf('Authenticators')).toHaveTextContent('Work phone');
+    expect(within(sessions).queryByRole('button', { name: 'End this session' })).toBeNull();
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeEnabled();
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeEnabled();
+  });
+
+  it('no session: said, and End all sessions is disabled with its reason (the new password still offered)', () => {
+    render(
+      <MemberView
+        read={memberRead({ sessions: { state: 'ok', rows: [], capped: false } })}
+        timeZone={null}
+      />,
+    );
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('No active sessions.');
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(sessions).toHaveTextContent('No active sessions to end.');
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeEnabled();
+  });
+
+  it('exactly 50 sessions back: "Showing the 50 most recent sessions."', () => {
+    const base = memberRead().sessions;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <MemberView read={memberRead({ sessions: { ...base, capped: true } })} timeZone={null} />,
+    );
+    expect(sectionOf('Active sessions')).toHaveTextContent('Showing the 50 most recent sessions.');
+  });
+
+  it("a platform administrator's account: no End this session, and the tools disabled with the reason", () => {
+    render(<MemberView read={memberRead()} timeZone={null} protectedAdmin />);
+    const sessions = sectionOf('Active sessions');
+    expect(within(sessions).queryByRole('button', { name: 'End this session' })).toBeNull();
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeDisabled();
+    expect(sessions).toHaveTextContent("Not offered for a platform administrator's account.");
+  });
+
+  it('no email on file: the typed-email tools are disabled with the reason; End this session stays', () => {
+    const read = memberRead();
+    render(
+      <MemberView read={{ ...read, member: { ...read.member, email: null } }} timeZone={null} />,
+    );
+    const sessions = sectionOf('Active sessions');
+    expect(within(sessions).getAllByRole('button', { name: 'End this session' })).toHaveLength(2);
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(sessions).toHaveTextContent('No email is on file to type');
+  });
+
+  it('session rows wrap instead of widening a phone screen (390 px)', () => {
+    const { container } = render(<MemberView read={memberRead()} timeZone={null} />);
+    const items = sectionOf('Active sessions').querySelectorAll('li');
+    expect(items).toHaveLength(2);
+    for (const li of items) {
+      expect(li.className).toContain('flex-wrap');
+      expect(li.className).toContain('[overflow-wrap:anywhere]');
+      expect(li.className).toContain('min-w-0');
+    }
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('[style*="min-width"]')).toBeNull();
+    // The tools' buttons wrap their words instead of holding one line.
+    for (const b of within(sectionOf('Active sessions')).getAllByRole('button')) {
+      expect(b.className).toContain('whitespace-normal');
+    }
   });
 
   it('the read time comes from the server (taken once), not the browser clock', async () => {

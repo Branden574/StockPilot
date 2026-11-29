@@ -119,6 +119,8 @@ import { findSecurityDetailsOrganization, readOrganizationSecurityBlocks } from 
 let projectKey: SigningKey;
 let server: FakeAuthServer;
 let queries: Query[] = [];
+/** The database functions called (the sessions block's admin_list_user_sessions). */
+let rpcCalls: string[] = [];
 const listFactors = vi.fn(async (_p: { userId: string }) => ({
   data: {
     factors: [
@@ -179,6 +181,10 @@ function fakeAdmin() {
       );
       return builder;
     },
+    rpc: async (fn: string, _args: unknown) => {
+      rpcCalls.push(fn);
+      return { data: [], error: null };
+    },
     auth: { admin: { mfa: { listFactors } } },
   };
 }
@@ -190,6 +196,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jar = new Map();
   queries = [];
+  rpcCalls = [];
   h.session = 'none';
   h.createAdmin.mockReset();
   h.createAdmin.mockImplementation(() => fakeAdmin());
@@ -321,6 +328,8 @@ for (const entry of ENTRY_POINTS) {
         );
       }
       if (entry.factors) expect(listFactors).toHaveBeenCalledWith({ userId: TARGET });
+      // The member's sessions block: the one database function, a read.
+      expect(rpcCalls).toEqual(entry.factors ? ['admin_list_user_sessions'] : []);
     });
 
     it('a signed-in member who is not on the allowlist is refused, at aal2 too: no service client, nothing written', async () => {
@@ -331,6 +340,7 @@ for (const entry of ENTRY_POINTS) {
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
       expect(listFactors).not.toHaveBeenCalled();
+      expect(rpcCalls).toEqual([]);
     });
 
     it('signed out is refused: no service client, nothing written, nothing asked of Auth', async () => {
@@ -338,6 +348,7 @@ for (const entry of ENTRY_POINTS) {
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
       expect(server.calls['/user'] ?? 0).toBe(0);
+      expect(rpcCalls).toEqual([]);
     });
 
     it('the allowlisted admin on a session that has not entered its code (aal1) is refused: nothing read or written', async () => {
@@ -345,6 +356,7 @@ for (const entry of ENTRY_POINTS) {
       await expect(entry.run()).resolves.toEqual({ state: 'refused' });
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
+      expect(rpcCalls).toEqual([]);
     });
   });
 }

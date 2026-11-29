@@ -5,9 +5,15 @@ import {
   DetailSectionLink,
   DetailSectionMeta,
 } from '@/components/patterns/detail-section';
+import {
+  EndSessionButton,
+  MemberSessionTools,
+  type SessionsKnown,
+} from '@/components/platform/member-session-tools';
 import { ConsoleMoment, consoleZoneNote } from '@/components/platform/zoned-time';
 import { Badge } from '@/components/ui/badge';
 import { formatAuditEvent, formatEntityType } from '@/lib/audit/format';
+import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import {
   signInAlertAnswerWords,
   signInAlertKindWords,
@@ -18,12 +24,14 @@ import { readPlatformViewerTimeZone } from '@/lib/platform/viewer-time-zone';
 import { recordPlatformAudit } from '@/server/services/platform/audit';
 import {
   findSecurityDetailsMember,
+  MEMBER_SESSION_LIMIT,
   MEMBER_SIGN_IN_ALERT_DAYS,
   MEMBER_SIGN_IN_ALERT_LIMIT,
   readMemberSecurityBlocks,
   type MemberFactor,
   type MemberSecurityDetails,
   type MemberSecurityRead,
+  type MemberSession,
 } from '@/server/services/platform/member-security';
 import {
   findSecurityDetailsOrganization,
@@ -60,8 +68,16 @@ import { DELETED_USER_LABEL } from '@stockpilot/core';
  * Each opened view writes one row: the page renders it once per request and
  * its links are never prefetched.
  *
- * READ ONLY: no button here changes anything. The links go to other console
- * views and are never prefetched (opening one writes a viewed_org row).
+ * The organization's view is READ ONLY: no button there changes anything. A
+ * member's view is read only too, but for its Active sessions block (release
+ * S5-R2b): "End this session" on each row, and "End all sessions" and "Sign
+ * out everywhere and require a new password" under the list
+ * (components/platform/member-session-tools.tsx). Each is pressed by hand,
+ * confirmed in a dialog, and checked again on the server with a fresh code
+ * (server/services/platform/session-tools.ts). A session's full id is never
+ * part of this page: a row carries the id's first 8 characters only. The
+ * links go to other console views and are never prefetched (opening one
+ * writes a viewed_org row).
  *
  * Every block answers on its own: one that could not be read says "Could not
  * load" and the others still show. The rows stack and wrap, and long values
@@ -73,6 +89,8 @@ import { DELETED_USER_LABEL } from '@stockpilot/core';
 const COULD_NOT_LOAD = 'Could not load. Reload this page to try again.';
 const READ_ONLY =
   'Read only: nothing here changes anything. Opening this view is recorded in the platform audit trail.';
+const MEMBER_READ_ONLY =
+  'Read only, except the session tools under Active sessions, which ask for your authenticator code and a confirmation, and are recorded in the platform audit trail. Opening this view is recorded there too.';
 
 const ROW =
   'flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] py-2.5 text-[13px] [overflow-wrap:anywhere]';
@@ -297,16 +315,27 @@ async function MemberDetails({
     return <Stopped stop={read} what="That member of this organization" />;
   }
   const timeZone = await readPlatformViewerTimeZone();
-  return <MemberView read={read} timeZone={timeZone} />;
+  // A courtesy, as the Users tab's menu: the tools are not offered for an
+  // allowlisted address. The server refuses on Auth's own address regardless.
+  return (
+    <MemberView
+      read={read}
+      timeZone={timeZone}
+      protectedAdmin={isPlatformAdmin(read.member.email)}
+    />
+  );
 }
 
 /** The member's view, from its read: exported for its tests. */
 export function MemberView({
   read,
   timeZone,
+  protectedAdmin = false,
 }: {
   read: MemberSecurityDetails;
   timeZone: string | null;
+  /** The member's email is on the platform allowlist: the session tools are not offered. */
+  protectedAdmin?: boolean;
 }) {
   const { member, organization } = read;
   const who = member.name ?? member.email ?? 'This member';
@@ -338,20 +367,14 @@ export function MemberView({
             {member.disabled ? <Badge variant="destructive">Disabled</Badge> : null}
           </div>
           <p className={QUIET}>
-            The account&apos;s details, the same in every organization it belongs to. {READ_ONLY}{' '}
-            {consoleZoneNote(timeZone)}
+            The account&apos;s details, the same in every organization it belongs to.{' '}
+            {MEMBER_READ_ONLY} {consoleZoneNote(timeZone)}
           </p>
           <ReadAt at={read.readAt} timeZone={timeZone} />
         </div>
       </DetailSection>
 
-      <DetailSection title="Active sessions" headingLevel={3}>
-        <p className="text-muted-foreground text-[13px]">
-          Not shown in this release: listing another member&apos;s sessions needs a database
-          function that does not exist yet. The newest sign-in renewal is on the Users tab, under
-          Last active.
-        </p>
-      </DetailSection>
+      <SessionsBlock read={read} who={who} timeZone={timeZone} protectedAdmin={protectedAdmin} />
 
       <Block
         title="Authenticators"
@@ -433,6 +456,113 @@ export function MemberView({
         }
       </Block>
     </>
+  );
+}
+
+/**
+ * Active sessions (release S5-R2b): what the member's own Active sessions list
+ * shows, plus the session id's first 8 characters, newest activity first,
+ * with "End this session" on each row and the account-wide tools under the
+ * list. The tools stay in the footer whatever the list answered (a list that
+ * could not be read does not stop "End all sessions", which does not need it).
+ */
+function SessionsBlock({
+  read,
+  who,
+  timeZone,
+  protectedAdmin,
+}: {
+  read: MemberSecurityDetails;
+  who: string;
+  timeZone: string | null;
+  protectedAdmin: boolean;
+}) {
+  const { member, organization, sessions } = read;
+  const known: SessionsKnown =
+    sessions.state === 'failed' ? 'unknown' : sessions.rows.length === 0 ? 'none' : 'some';
+  return (
+    <DetailSection
+      title="Active sessions"
+      headingLevel={3}
+      aside={<DetailSectionMeta>Newest activity first</DetailSectionMeta>}
+      flush
+      footer={
+        <MemberSessionTools
+          organizationId={organization.id}
+          userId={member.userId}
+          email={member.email}
+          who={who}
+          sessions={known}
+          protectedAdmin={protectedAdmin}
+        />
+      }
+    >
+      {sessions.state === 'failed' ? (
+        <p className="text-destructive px-[18px] py-3 text-[13px]">{COULD_NOT_LOAD}</p>
+      ) : sessions.rows.length === 0 ? (
+        <p className="text-muted-foreground px-[18px] py-3 text-[13px]">No active sessions.</p>
+      ) : (
+        <>
+          <ul className="divide-border divide-y">
+            {sessions.rows.map((s, i) => (
+              <SessionRow
+                key={i}
+                session={s}
+                organizationId={organization.id}
+                userId={member.userId}
+                who={who}
+                timeZone={timeZone}
+                protectedAdmin={protectedAdmin}
+              />
+            ))}
+          </ul>
+          {sessions.capped ? (
+            <p className={`${QUIET} border-border border-t px-[18px] py-2.5`}>
+              Showing the {MEMBER_SESSION_LIMIT} most recent sessions.
+            </p>
+          ) : null}
+        </>
+      )}
+    </DetailSection>
+  );
+}
+
+function SessionRow({
+  session: s,
+  organizationId,
+  userId,
+  who,
+  timeZone,
+  protectedAdmin,
+}: {
+  session: MemberSession;
+  organizationId: string;
+  userId: string;
+  who: string;
+  timeZone: string | null;
+  protectedAdmin: boolean;
+}) {
+  const shown = s.customName ?? s.device;
+  return (
+    <li className={ROW}>
+      <span className="text-foreground font-medium">{shown}</span>
+      {s.customName ? <span className="text-ink-2">{s.device}</span> : null}
+      {s.secondStep ? <Badge variant="success">Second step</Badge> : null}
+      <span className="text-muted-foreground font-mono text-[12px]">{s.ip ?? 'unknown IP'}</span>
+      <When label="Signed in" at={s.signedInAt} timeZone={timeZone} />
+      <When label="Last active" at={s.lastActiveAt} timeZone={timeZone} />
+      {s.endsAt ? <When label="Ends" at={s.endsAt} timeZone={timeZone} /> : null}
+      <span className="text-muted-foreground font-mono text-[12px]">Session {s.ref}</span>
+      {protectedAdmin ? null : (
+        <EndSessionButton
+          organizationId={organizationId}
+          userId={userId}
+          session={{ ref: s.ref, signedInAt: s.signedInAt }}
+          device={shown}
+          who={who}
+        />
+      )}
+    </li>
   );
 }
 

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { checkPlatformConsoleRead } from '@/lib/auth/platform-admin';
 import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
+import { parseUserAgent } from '@/lib/auth/user-agent';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import {
@@ -31,10 +32,18 @@ import { isUuid } from '@stockpilot/core';
  * either.
  *
  * The blocks, each with its source, cap and order:
- *   - sessions: NOT READ in this release. auth.sessions is reached only
- *     through list_my_sessions() (0213/0214), which lists the caller's own
- *     sessions (auth.uid()); no service-role function lists another account's
- *     sessions one by one, and this release adds no migration.
+ *   - sessions (release S5-R2b): admin_list_user_sessions(account) (migration
+ *     0485, service role only), the account's Auth sessions with what the
+ *     member's own Active sessions list shows: the browser and system words,
+ *     the member's own name for the device, the address, the sign-in level,
+ *     when signed in and last active, and when the session must end if set.
+ *     Newest activity first, at most 50 (the function's own cap: exactly 50
+ *     back means there may be more). The session's id is read but NEVER
+ *     answered: a row carries only its first 8 characters (`ref`), which with
+ *     its sign-in time is how the console's "End this session" names the row
+ *     to the server, which reads the list again and finds the id itself
+ *     (./session-tools.ts). A database older than 0485 has no such function:
+ *     this block alone is `failed`.
  *   - authenticators: the Auth admin factor list (auth.admin.mfa.listFactors).
  *     Type, name, status and when added; never an id, a secret, a phone
  *     number or a credential. A passkey's bridge factor is named as such,
@@ -54,6 +63,10 @@ export const MEMBER_SIGN_IN_ALERT_DAYS = 90;
 export const MEMBER_SIGN_IN_ALERT_LIMIT = 50;
 export const MEMBER_FACTOR_LIMIT = 20;
 export const MEMBER_PASSKEY_LIMIT = 20;
+/** The most sessions admin_list_user_sessions answers (0485): exactly this many back means there may be more. */
+export const MEMBER_SESSION_LIMIT = 50;
+/** How much of a session's id is ever shown or recorded (ruling M3): its first 8 characters, nothing longer. */
+export const SESSION_REF_LENGTH = 8;
 
 /** The member_passkeys columns read: no key material, no credential id. */
 export const MEMBER_PASSKEY_COLUMNS = 'name, created_at, last_used_at, backed_up';
@@ -83,6 +96,50 @@ export interface MemberPasskey {
 
 export type MemberRecoveryCodes =
   { state: 'ok'; total: number; unused: number } | { state: 'failed' };
+
+/**
+ * One of the account's sessions, as the console shows it. Never the session's
+ * id: `ref` is its first 8 characters only.
+ */
+export interface MemberSession {
+  /** The first 8 characters of the session's id (shown, and half of the row's handle). */
+  ref: string;
+  /** The browser and system words ("Chrome on macOS"), as the member's own list shows them. */
+  device: string;
+  /** The member's own name for the device, or null. */
+  customName: string | null;
+  /** The address, as the member's own list shows it; null when Auth has none. */
+  ip: string | null;
+  /** When the session was signed in (Auth's own time, as read): the other half of the handle. */
+  signedInAt: string | null;
+  /** The last renewal, else the sign-in: "last active" on the member's own list. */
+  lastActiveAt: string | null;
+  /** Signed in with the second step (aal2). */
+  secondStep: boolean;
+  /** When Auth ends the session by itself, if a time is set. */
+  endsAt: string | null;
+}
+
+/**
+ * How a press names one session row to the server: the row's `ref` and its
+ * sign-in time, both shown on the row already. The server reads the account's
+ * list again and ends the one session that matches both, or nothing.
+ */
+export interface MemberSessionHandle {
+  ref: string;
+  signedInAt: string | null;
+}
+
+/** One session as read on the server, with its full id: never answered to a page. */
+export interface AccountSession {
+  id: string;
+  row: MemberSession;
+}
+
+export type AccountSessionsRead =
+  | { ok: true; sessions: AccountSession[]; capped: boolean }
+  /** The failure's code only (42883 or PGRST202: older than 0485), never its text. */
+  | { ok: false; code: string | null };
 
 export interface MemberSignInAlert {
   newDevice: boolean;
@@ -114,8 +171,8 @@ export interface MemberSecurityTarget {
 /** The account's blocks, each answering on its own. */
 export interface MemberSecurityBlocks {
   state: 'blocks';
-  /** Not read in this release (see above). */
-  sessions: { state: 'not_available' };
+  /** `capped` is true when the function's cap of 50 was reached (there may be more). */
+  sessions: SecurityDetailsBlock<MemberSession>;
   factors: SecurityDetailsBlock<MemberFactor>;
   passkeys: SecurityDetailsBlock<MemberPasskey>;
   recoveryCodes: MemberRecoveryCodes;
@@ -151,7 +208,7 @@ export async function findSecurityDetailsMember(input: {
 
   if (!isUuid(input.organizationId) || !isUuid(input.userId)) return { state: 'not_found' };
   try {
-    const found = await findMember(
+    const found = await findMemberInOrganization(
       createAdminClient(),
       input.organizationId.toLowerCase(),
       input.userId.toLowerCase(),
@@ -185,14 +242,15 @@ export async function readMemberSecurityBlocks(
     reportBlockFailure(VIEW, 'client', e);
     return {
       state: 'blocks',
-      sessions: { state: 'not_available' },
+      sessions: { state: 'failed' },
       factors: { state: 'failed' },
       passkeys: { state: 'failed' },
       recoveryCodes: { state: 'failed' },
       signInAlerts: { state: 'failed' },
     };
   }
-  const [factors, passkeys, recoveryCodes, signInAlerts] = await Promise.all([
+  const [sessions, factors, passkeys, recoveryCodes, signInAlerts] = await Promise.all([
+    readSessions(admin, userId),
     readFactors(admin, userId),
     readPasskeys(admin, userId),
     readRecoveryCodes(admin, userId),
@@ -200,7 +258,7 @@ export async function readMemberSecurityBlocks(
   ]);
   return {
     state: 'blocks',
-    sessions: { state: 'not_available' },
+    sessions,
     factors,
     passkeys,
     recoveryCodes,
@@ -211,9 +269,11 @@ export async function readMemberSecurityBlocks(
 /**
  * The organization, and the member's accepted membership of it (not an
  * act-as seat), or null when either is not there. Throws when either read
- * fails (the caller reports it).
+ * fails (the caller reports it). Reads only, with the service client the
+ * caller made AFTER its own console gate: the view's lookup above, and each
+ * session tool's membership check (./session-tools.ts).
  */
-async function findMember(
+export async function findMemberInOrganization(
   admin: Admin,
   organizationId: string,
   userId: string,
@@ -247,6 +307,72 @@ async function findMember(
       disabled: textOrNull(profile?.disabled_at) !== null,
     },
   };
+}
+
+/**
+ * The account's sessions through admin_list_user_sessions (0485), WITH their
+ * full ids, for the server only: the view's block keeps the rows and drops
+ * the ids (readSessions), and a session tool matches a press against them
+ * (./session-tools.ts). Reads only, with the service client the caller made
+ * after its own console gate. Never throws: a failed or missing function is
+ * `{ ok: false, code }`, the error's code only.
+ * A row without an id that is a uuid is left out (it could not be ended).
+ */
+export async function readAccountSessions(
+  admin: Admin,
+  userId: string,
+): Promise<AccountSessionsRead> {
+  try {
+    const answer = (await admin.rpc('admin_list_user_sessions', { p_user_id: userId })) as {
+      data: unknown;
+      error: unknown;
+    } | null;
+    const rows = rowsOf(answer);
+    if (rows === null) return { ok: false, code: errorCodeOf(answer?.error) };
+    const sessions = rows
+      .map((r): AccountSession | null => {
+        if (!isUuid(r.id)) return null;
+        const id = r.id.toLowerCase();
+        const signedInAt = textOrNull(r.created_at);
+        return {
+          id,
+          row: {
+            ref: id.slice(0, SESSION_REF_LENGTH),
+            device: parseUserAgent(textOrNull(r.user_agent)).label,
+            customName: textOrNull(r.custom_name),
+            ip: textOrNull(r.ip),
+            signedInAt,
+            lastActiveAt: textOrNull(r.refreshed_at) ?? signedInAt,
+            secondStep: r.aal === 'aal2',
+            endsAt: textOrNull(r.not_after),
+          },
+        };
+      })
+      .filter((s): s is AccountSession => s !== null);
+    return { ok: true, sessions, capped: rows.length >= MEMBER_SESSION_LIMIT };
+  } catch (e) {
+    return { ok: false, code: errorCodeOf(e) };
+  }
+}
+
+/** An error's code, if it carries one as a string; never its text. */
+function errorCodeOf(error: unknown): string | null {
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && code.length > 0 ? code : null;
+}
+
+/** The sessions block: the rows without their ids. */
+async function readSessions(
+  admin: Admin,
+  userId: string,
+): Promise<SecurityDetailsBlock<MemberSession>> {
+  const read = await readAccountSessions(admin, userId);
+  if (!read.ok) {
+    // By its code only: never an address, an agent, a device name or an id.
+    reportBlockFailure(VIEW, 'sessions', { code: read.code });
+    return { state: 'failed' };
+  }
+  return { state: 'ok', rows: read.sessions.map((s) => s.row), capped: read.capped };
 }
 
 function factorTypeOf(v: unknown): MemberFactorType {

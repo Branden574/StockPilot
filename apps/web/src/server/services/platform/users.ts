@@ -19,6 +19,13 @@ export interface SendPasswordResetInput {
   targetUserId: string;
   actorUserId: string;
   actorEmail: string;
+  /**
+   * Write the `password_reset_sent` row (the default). False only for a caller
+   * that records the whole press in a row of its own, which says whether the
+   * email went: "Sign out everywhere and require a new password"
+   * (./session-tools.ts, `user_password_reset_forced`), so one press is one row.
+   */
+  recordAudit?: boolean;
 }
 
 export type SendPasswordResetResult =
@@ -50,6 +57,8 @@ export async function sendPasswordResetForUser(
   // email" (see sendPasswordResetEmail for the full WHY).
   const sent = await sendPasswordResetEmail(email);
   if (!sent) return { ok: false, reason: 'send_failed' };
+
+  if (input.recordAudit === false) return { ok: true, email };
 
   await recordPlatformAudit({
     actorUserId: input.actorUserId,
