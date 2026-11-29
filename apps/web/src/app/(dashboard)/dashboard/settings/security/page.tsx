@@ -15,13 +15,14 @@ import { SettingsPage, SettingsPanel } from '@/components/settings/settings-nav'
 import { Button } from '@/components/ui/button';
 import { contextFactorsOf } from '@/lib/auth/context-factor-list';
 import { enforcedMfaPolicy } from '@/lib/auth/mfa-policy';
+import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
 import { readPasskeyBridge, withoutPasskeyBridge } from '@/lib/auth/passkey-bridge';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getVerifiedSessionClaimsForRequest } from '@/lib/auth/verified-claims';
 import { POLICY_ADMIN_PATH, POLICY_MEMBER_PATH } from '@/lib/policies/policy-links';
 import { createClient } from '@/lib/supabase/server';
 import { getMfaRecoveryCodeStatus } from '@/server/actions/mfa-recovery';
-import { passkeysPanelFor } from '@/server/security/passkeys';
+import { passkeysPanelFor, servingPasskeyIds } from '@/server/security/passkeys';
 import { withContext } from '@/server/services/context';
 import { SessionsService } from '@/server/services/sessions';
 import { SignInAlertsService } from '@/server/services/sign-in-alerts';
@@ -99,6 +100,21 @@ export default async function SecuritySettingsPage({
     status: 'verified' as const,
     friendlyName: f.friendly_name ?? null,
   }));
+
+  // A passkey that serves as the second step now (the passkey core's own
+  // rule, the one the sign-in page and the last-method rule use). Asked only
+  // when no app is listed AND the member's factor list carries the reserved
+  // bridge name, exactly as the sign-in step decides it (stepOf): a member
+  // with no passkey causes no passkey read on this page. Unknown (null) reads
+  // as no, so the card keeps its plain wording.
+  let passkeySecondStep = false;
+  if (!factorsUnreadable && appFactors.length === 0) {
+    const listed = await contextFactorsOf(serviceContext, ctx.userId).catch(() => null);
+    if (listed?.some(carriesBridgeName)) {
+      const serving = await servingPasskeyIds(ctx.userId, listed).catch(() => null);
+      passkeySecondStep = (serving ?? []).length > 0;
+    }
+  }
 
   // Same rule as the gates that send people here and the action behind the
   // Remove button: a row this member cannot read is held to the strictest
@@ -198,7 +214,11 @@ export default async function SecuritySettingsPage({
             </div>
           </div>
         ) : (
-          <MfaEnrollment verifiedFactors={appFactors} policyRequired={policyRequired} />
+          <MfaEnrollment
+            verifiedFactors={appFactors}
+            policyRequired={policyRequired}
+            passkeySecondStep={passkeySecondStep}
+          />
         )}
       </SettingsPanel>
 

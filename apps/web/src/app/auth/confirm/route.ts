@@ -584,7 +584,7 @@ export async function POST(request: NextRequest) {
   const recipient = verdict.userId;
 
   if (tokenHash && type && ALLOWED_TYPES.has(type as EmailOtpType)) {
-    const supabase = await createClient();
+    const supabase = await createClient({ userAgent: request.headers.get('user-agent') });
     const { data, error } = await supabase.auth.verifyOtp({
       type: type as EmailOtpType,
       token_hash: tokenHash,

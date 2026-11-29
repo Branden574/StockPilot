@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 
 import { INVITE_ACCOUNT_EXISTS_COPY } from '@/app/invite/[token]/invite-copy';
 import { rethrowControlFlow } from '@/lib/control-flow';
@@ -666,7 +667,10 @@ export async function acceptInviteWithSignupAction(input: {
     );
 
   // 5. Sign the user in so subsequent server actions have a session cookie.
-  const supabase = await createClient({ rememberSession: true });
+  const supabase = await createClient({
+    rememberSession: true,
+    userAgent: (await headers()).get('user-agent'),
+  });
   const { error: signInErr } = await supabase.auth.signInWithPassword({
     email,
     password: parsed.data.password,

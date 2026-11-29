@@ -55,7 +55,11 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 vi.mock('@/components/auth/mfa-challenge-form', () => ({ MfaChallengeForm: () => null }));
 const passkeyStepFor = vi.fn(async (..._a: unknown[]) => 'ready' as 'ready' | 'none');
-vi.mock('@/server/security/passkeys', () => ({ passkeyStepFor: (...a: unknown[]) => passkeyStepFor(...a) }));
+const servingPasskeyIds = vi.fn(async (..._a: unknown[]) => ['p-1'] as string[] | null);
+vi.mock('@/server/security/passkeys', () => ({
+  passkeyStepFor: (...a: unknown[]) => passkeyStepFor(...a),
+  servingPasskeyIds: (...a: unknown[]) => servingPasskeyIds(...a),
+}));
 vi.mock('@/components/auth/passkey-step', () => ({ PasskeyStep: () => null }));
 
 import { MfaChallengeForm } from '@/components/auth/mfa-challenge-form';
@@ -67,8 +71,14 @@ const APP = { id: 'app-1', status: 'verified', friendly_name: 'Phone' };
 const BRIDGE = { id: 'bridge-1', status: 'verified', friendly_name: 'sp-passkey-bridge-a1b2c3' };
 
 async function rendered() {
-  const page = (await MfaChallengePage()) as ReactElement<{ description: string; children: ReactNode }>;
-  const found: { steps: Array<{ hasApps: boolean }>; forms: Array<{ factors: unknown[] }> } = { steps: [], forms: [] };
+  const page = (await MfaChallengePage()) as ReactElement<{
+    description: string;
+    children: ReactNode;
+  }>;
+  const found: { steps: Array<{ hasApps: boolean }>; forms: Array<{ factors: unknown[] }> } = {
+    steps: [],
+    forms: [],
+  };
   const walk = (node: ReactNode): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) return node.forEach(walk);
@@ -85,6 +95,8 @@ beforeEach(() => {
   redirect.mockClear();
   passkeyStepFor.mockClear();
   passkeyStepFor.mockResolvedValue('ready');
+  servingPasskeyIds.mockReset();
+  servingPasskeyIds.mockResolvedValue(['p-1']);
   h.aal = 'aal1';
   h.record = { data: { factor_id: BRIDGE.id }, error: null };
   h.recordFilters = [];
@@ -98,6 +110,25 @@ describe('the second-step page with a passkey', () => {
     expect(page.steps).toEqual([{ hasApps: false }]);
     expect(page.forms).toEqual([{ factors: [] }]);
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('the last passkey was removed and the removal finishes here: true words, the same step', async () => {
+    h.factors = [BRIDGE];
+    servingPasskeyIds.mockResolvedValue([]);
+    const page = await rendered();
+    expect(page.description).toBe('Your passkey was removed. Continue to finish signing in.');
+    expect(page.steps).toEqual([{ hasApps: false, removalPending: true }]);
+    expect(servingPasskeyIds).toHaveBeenCalledWith('user-1', h.factors);
+  });
+
+  it('whether one serves cannot be told: the usual words', async () => {
+    h.factors = [BRIDGE];
+    servingPasskeyIds.mockResolvedValue(null);
+    const page = await rendered();
+    expect(page.description).toBe("One more step. Confirm it's you with your passkey.");
+    expect(page.steps).toEqual([{ hasApps: false }]);
+    servingPasskeyIds.mockRejectedValue(new Error('x'));
+    expect((await rendered()).steps).toEqual([{ hasApps: false }]);
   });
 
   it('a passkey and an app: the passkey step, then the form with the app only', async () => {

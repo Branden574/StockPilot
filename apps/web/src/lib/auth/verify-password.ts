@@ -106,7 +106,7 @@ export async function verifyPasswordSideChannel(
         },
       },
     );
-    const { error } = await client.auth.signInWithPassword({ email, password });
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
       await recordRefusedPassword(error, email, userId, source === 'phone' ? 'phone' : 'web');
       return { ok: false, reason: 'invalid_password', message: 'Password is incorrect.' };
@@ -121,8 +121,8 @@ export async function verifyPasswordSideChannel(
     // filter, so every email-change request, ownership transfer, MFA
     // enroll-verify and recovery-code consume was adding a phantom entry to
     // Settings → Security — indistinguishable from the user's real web
-    // sessions (server.ts forwards no User-Agent, so SSR sign-ins log as
-    // 'node' too). Users seeing a device they didn't create reasonably press
+    // sessions (this client sends no browser User-Agent, so these rows log as
+    // 'node', unlike the member's own sign-ins, which forward it). Users seeing a device they didn't create reasonably press
     // "Sign out other devices" and evict their own phone. Prod had 24 such
     // server-originated rows, 10 never refreshed.
     //
@@ -141,6 +141,20 @@ export async function verifyPasswordSideChannel(
       await client.auth.signOut({ scope: 'local' });
     } catch (e) {
       console.warn('[verifyPasswordSideChannel] ghost-session cleanup failed:', e);
+    }
+
+    // The password belongs to the account the caller means. `email` can come
+    // from a request header for an account with no profile row, which a caller
+    // may name freely: a password of another account the caller owns would
+    // otherwise pass. The session it minted is already revoked above.
+    const signedInId = data?.user?.id ?? data?.session?.user?.id;
+    if (signedInId !== userId) {
+      // Fixed words, no email and no ids: the reporter's own context only.
+      void reportError(
+        new Error('A password re-check was refused: the password signed in another account'),
+        { tag: 'auth.verify_password.other_account', level: 'warning' },
+      );
+      return { ok: false, reason: 'invalid_password', message: 'Password is incorrect.' };
     }
 
     return { ok: true };

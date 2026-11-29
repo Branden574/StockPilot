@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { dangerousForms, sha256Hex, tripwireText } from '@/test/migration-tripwire';
 
@@ -671,7 +671,26 @@ interface Facts {
   identifiers: Set<string>;
 }
 
+/**
+ * Parsing with the TypeScript compiler is the whole cost of this file: the
+ * self-tests each plant a case in a copy of the ~1,100 real source files, and
+ * before this cache every case parsed every real file again (13,614 parses,
+ * 15.5 of the file's 15.6 seconds, measured on Node 24). The facts of a file
+ * depend only on its name and text, so each (name, text) pair is read once
+ * per run of this file; a planted file has its own text and is parsed on its
+ * own, and a real file a case changes is parsed again. Nothing is skipped.
+ * Callers only read the facts.
+ */
+const FACTS_CACHE = new Map<string, { text: string; facts: Facts }>();
 function factsOf(name: string, text: string): Facts {
+  const hit = FACTS_CACHE.get(name);
+  if (hit !== undefined && hit.text === text) return hit.facts;
+  const facts = readFacts(name, text);
+  FACTS_CACHE.set(name, { text, facts });
+  return facts;
+}
+
+function readFacts(name: string, text: string): Facts {
   const facts: Facts = {
     imports: [],
     exports: [],
@@ -2099,6 +2118,16 @@ function listDir(dir: string, prefix = ''): string[] {
 }
 
 /* ─────────────────────────────── the tests ─────────────────────────────── */
+
+/**
+ * Read every real source file once, here, so no test pays for it: the first
+ * pass is about 2 s on a quiet machine (measured, Node 24) and several times
+ * that on a loaded CI runner, which is more than a test should be asked to
+ * absorb. A hook has its own limit; it is 60 s to leave room for that.
+ */
+beforeAll(() => {
+  for (const [file, text] of allFiles()) factsOf(file, text);
+}, 60_000);
 
 describe('automatic response acts on nothing (releases S5-R1 and S5-R3a)', () => {
   const files = allFiles();

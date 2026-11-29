@@ -27,7 +27,9 @@ describe('parseUserAgent', () => {
 
   it('falls back gracefully on null / unknown', () => {
     expect(parseUserAgent(null).label).toBe('Unknown device');
-    expect(parseUserAgent('weird-bot/1.0').label).toBe('Unknown browser on Unknown OS');
+    expect(parseUserAgent('weird-bot/1.0').label).toBe('Unknown device');
+    // What Auth stores for a sign-in made from the server without a forwarded agent.
+    expect(parseUserAgent('node').label).toBe('Unknown device');
   });
 });
 
@@ -113,5 +115,96 @@ describe('browserDeviceName: a web sign-in\u2019s device, from fixed words only'
       expect(name, JSON.stringify(agent)).toMatch(FIXED_WORDS);
       expect(name, JSON.stringify(agent)).not.toContain('StockPilot');
     }
+  });
+});
+
+describe('parseUserAgent: current browsers on current systems (made-up versions)', () => {
+  const MAC = 'Macintosh; Intel Mac OS X 10_15_7';
+  const cases: Array<[string, string, string]> = [
+    // [name, agent, label]
+    [
+      'Chrome on macOS',
+      `Mozilla/5.0 (${MAC}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36`,
+      'Chrome on macOS',
+    ],
+    [
+      'Brave on macOS (presents as Chrome)',
+      `Mozilla/5.0 (${MAC}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36`,
+      'Chrome on macOS',
+    ],
+    [
+      'Safari on macOS',
+      `Mozilla/5.0 (${MAC}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15`,
+      'Safari on macOS',
+    ],
+    [
+      'Firefox on macOS',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:145.0) Gecko/20100101 Firefox/145.0',
+      'Firefox on macOS',
+    ],
+    [
+      'Edge on Windows',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0',
+      'Edge on Windows',
+    ],
+    [
+      'Chrome on Windows',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+      'Chrome on Windows',
+    ],
+    [
+      'Firefox on Windows',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0',
+      'Firefox on Windows',
+    ],
+    [
+      'Safari on iPhone',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1',
+      'Safari on iOS',
+    ],
+    [
+      'Chrome on iPhone',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/142.0.0.0 Mobile/15E148 Safari/604.1',
+      'Chrome on iOS',
+    ],
+    [
+      'Firefox on iPhone',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/145.0 Mobile/15E148 Safari/605.1.15',
+      'Firefox on iOS',
+    ],
+    [
+      'Edge on iPhone',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/142.0.0.0 Version/26.0 Mobile/15E148 Safari/605.1.15',
+      'Edge on iOS',
+    ],
+    [
+      'Chrome on Android',
+      'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36',
+      'Chrome on Android',
+    ],
+    [
+      'Edge on Android',
+      'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36 EdgA/142.0.0.0',
+      'Edge on Android',
+    ],
+    [
+      'Firefox on Android',
+      'Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0',
+      'Firefox on Android',
+    ],
+  ];
+
+  it.each(cases)('%s', (_name, ua, label) => {
+    expect(parseUserAgent(ua).label).toBe(label);
+  });
+
+  it('never calls an agent Brave unless it says so', () => {
+    for (const [, ua] of cases) expect(parseUserAgent(ua).browser).not.toBe('Brave');
+  });
+
+  it('labels a missing or server-made agent neutrally, not as an unknown browser and system', () => {
+    expect(parseUserAgent(null).label).toBe('Unknown device');
+    expect(parseUserAgent('').label).toBe('Unknown device');
+    expect(parseUserAgent('node').label).toBe('Unknown device');
   });
 });

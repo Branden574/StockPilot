@@ -116,14 +116,18 @@ vi.mock('@/lib/supabase/admin', () => ({
   }),
 }));
 
+const createClientCalls: unknown[] = [];
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({
+  createClient: async (options?: unknown) => {
+    createClientCalls.push(options);
+    return {
     auth: {
       signInWithPassword,
       getClaims,
       mfa: { getAuthenticatorAssuranceLevel },
     },
-  }),
+    };
+  },
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -155,6 +159,20 @@ function auditMetadata(callIndex = 0): Record<string, unknown> {
     | undefined;
   return row?.metadata ?? {};
 }
+
+describe('signInAction — the browser agent reaches Auth (Active sessions label)', () => {
+  it('creates the sign-in client with the request user agent, so the session is not recorded as the server', async () => {
+    checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: 'aal1', nextLevel: 'aal1' },
+    });
+    auditInsert.mockResolvedValue({ error: null });
+    createClientCalls.length = 0;
+    await signInAction(INPUT);
+    expect(createClientCalls[0]).toMatchObject({ userAgent: 'vitest-agent' });
+  });
+});
 
 describe('signInAction — brute-force gates', () => {
   beforeEach(() => {

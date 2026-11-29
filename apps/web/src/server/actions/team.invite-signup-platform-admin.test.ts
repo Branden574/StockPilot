@@ -51,6 +51,9 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => h.adminClient),
 }));
 const signInWithPassword = vi.fn(async (_creds: unknown) => ({ data: {}, error: null }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'user-agent': 'vitest-agent' }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: { signInWithPassword } })),
 }));
@@ -91,6 +94,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { reportError } from '@/lib/error-reporter';
+import { createClient } from '@/lib/supabase/server';
 import { acceptInviteWithToken } from '@/server/services/team';
 import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test/supabase-mock';
 
@@ -164,6 +168,11 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
     );
     expect(acceptInviteWithToken).toHaveBeenCalledWith(TOKEN_MEMBER, 'new-user');
     expect(reportError).not.toHaveBeenCalled();
+    // The invite sign-up's session is recorded with the browser's agent.
+    expect(vi.mocked(createClient)).toHaveBeenCalledWith({
+      rememberSession: true,
+      userAgent: 'vitest-agent',
+    });
   });
 
   it.each([
