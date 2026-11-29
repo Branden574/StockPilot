@@ -869,6 +869,19 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The platform console signs a person out of every session; an account's sessions, not an organization's row.",
   ],
+  // The platform console's sessions of one member (migration 0485; service
+  // role only): the list behind checkPlatformConsoleRead on the member's view
+  // and behind checkPlatformAdmin with a fresh step-up in the session tools;
+  // the end behind checkPlatformAdmin with a fresh step-up, after the member
+  // was found in the organization the view was opened from. Neither is
+  // organization-scoped: an account's Auth sessions are no organization's row.
+  'server/services/platform/member-security.ts::admin_list_user_sessions': RO(
+    "Reads only: one account's Auth sessions, at most 50 (STABLE in 0485).",
+  ),
+  'server/services/platform/session-tools.ts::admin_revoke_session': [
+    'not_org_data',
+    "The platform console ends one session of one account, found again in that account's own list; an account's session, not an organization's row.",
+  ],
   'server/services/po-imports.ts::approve_po_import_commit': [
     'read_first:get',
     'The PO import is read in the organization (get) first.',
@@ -1279,6 +1292,31 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Platform console: a platform setting (the passkey switches), the one settings row, only while it holds the value read; no organization's row.",
   ],
+  // The platform console's organization tools (S5-R2b part 2; service role,
+  // behind checkPlatformAdmin with a fresh step-up): no active organization;
+  // the press names the organization the view was opened from, and each
+  // write is filtered to it and to the value just read.
+  'server/services/platform/organization-tools.ts#pauseOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): pauses one key of the organization the press names, read there just before, only while it holds the expiry read.',
+  ],
+  'server/services/platform/organization-tools.ts#releaseOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): puts back the expiry of one key the platform paused, in the organization the press names, only while it holds the expiry read.',
+  ],
+  'server/services/platform/organization-tools.ts#revokeOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed prefix): revokes one key of the organization the press names, read there just before, only while not yet revoked.',
+  ],
+  'server/services/platform/organization-tools.ts#requireOrgAuthenticator::organizations.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed name): the authenticator rule of the organization the press names, only while it holds the rule read.',
+  ],
+  'server/services/platform/organization-tools.ts#restoreOrgAuthenticatorRule::organizations.update':
+    [
+      'not_org_data',
+      'Platform console (platform administrators, fresh step-up): puts back the authenticator rule the platform raised, in the organization the press names, only while it is still Required for everyone.',
+    ],
   'server/actions/profile.ts#setAvatarUrlAction::user_profiles.update': [
     'own_row',
     "The caller's own profile.",
@@ -3434,11 +3472,14 @@ describe('every table write in apps/web/src stays in the active organization and
     // and sign-up writes today (the 56th: the weekly digest re-signing its
     // week's claim row; the 57th: a scheduled job claiming its own attempt
     // row for an organization; the 58th and 59th: the platform console's
-    // passkey switches, a platform setting and one organization's switch row).
+    // passkey switches, a platform setting and one organization's switch row;
+    // the 60th to 64th: the platform console's organization tools, pause,
+    // release and revoke one key and raise and restore the authenticator
+    // rule, each in the organization the press names).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(59);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(64);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.
