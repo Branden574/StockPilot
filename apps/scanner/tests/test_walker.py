@@ -572,12 +572,38 @@ class PdfDecoders(unittest.TestCase):
 
 
 class TextFiles(unittest.TestCase):
+    HTML = b"<!DOCTYPE html>\n<html><body><p>hello</p><img src=\"logo.png\"></body></html>\n"
+    SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>\n'
+    XHTML = (b'<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">'
+             b"<head><title>t</title></head><body><p>hello</p></body></html>\n")
+
+    def test_markup_is_not_plain_text(self):
+        # a file of its own with markup is a web page, XHTML, SVG or XML: not on the list
+        for name, data in (("html", self.HTML), ("svg", self.SVG), ("xhtml", self.XHTML),
+                           ("xml", b'<?xml version="1.0"?><order><sku>A-1</sku></order>'),
+                           ("comment only", b"<!-- note -->\n"), ("closing tag only", b"text </p> text"),
+                           ("after a byte order mark", b"\xef\xbb\xbf<p>hello</p>"),
+                           ("after plain lines", b"Order notes\n" * 100 + b"<b>late</b>\n"),
+                           ("csv with a tag in a cell", b'sku,notes\nA-1,"<b>bold</b> text"\n')):
+            self.assertEqual(walk(data), TYPE, name)
+        # the same as an embedded object or a PDF attachment, which are read as files of their own
+        attach = tk.pdf_page(b"<< /Length 2 >>\nstream\nq\n\nendstream", [
+            tk.stream_obj(b"<< /Type /EmbeddedFile /Filter /FlateDecode /Length LEN >>", zlib.compress(self.HTML))])
+        self.assertEqual(walk(attach), TYPE)
+        self.assertEqual(walk(tk.doc_with_package(self.SVG)), TYPE)
+        # "<" and ">" that start no tag are plain characters
+        for data in (b'sku,rule\nA-1,"qty < 5 and > 2"\nA-2,<=3\nA-3,a<5>b\n', b"x < y, y > z, 3<4, 1 <> 2\n",
+                     b"=> -> <- << >> <3 <% %>\n"):
+            self.assertIsNone(walk(data), data)
+        # inside a package, XML parts are markup as the format defines (only data: URIs count there)
+        self.assertIsNone(walk(package([("word/a.xml", self.XHTML), ("word/b.svg", self.SVG)])))
+
     def test_markup_rules(self):
-        self.assertIsNone(walk(b"<html><body><p>hello</p><img src=\"logo.png\"></body></html>"))
         for data in (b"<img src=\"data:image/png;base64,AAAA\">", b"<p>&#100;ata:x</p>",
-                     b"<img src=\"da\nt\ta:image/png;base64,AAAA\">",
-                     b"From: a@example.com\nMIME-Version: 1.0\n\nhi\n", b"note\nbegin 644 a.bin\nM\n`\nend\n"):
-            self.assertIsNotNone(walk(data), data)
+                     b"<img src=\"da\nt\ta:image/png;base64,AAAA\">"):
+            self.assertEqual(walk(data), TYPE, data)
+        for data in (b"From: a@example.com\nMIME-Version: 1.0\n\nhi\n", b"note\nbegin 644 a.bin\nM\n`\nend\n"):
+            self.assertEqual(walk(data), "embedded_object", data)
         for name in ("word/a.xml", "word/a.bin"):
             self.assertEqual(walk(package([(name, b"\0<p><img src=\"da\nta:x\"></p>")])), "embedded_data_uri", name)
         # in binary data, only the word itself counts

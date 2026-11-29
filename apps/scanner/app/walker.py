@@ -261,14 +261,14 @@ _ANYWHERE = (
 )
 _PDF_ANYWHERE = re.compile(rb"%(?:PDF|pdf)-[\s\S]\.")
 
-# Markup that a browser or the engine's HTML reader would decode. Inside other
-# files (package parts, streams, a GIF) only the engine reads the markup, and it
-# takes data: URIs written out plainly; a file a person may open in a browser is
-# held to the stricter rule, which also covers character references and escapes.
+# Markup: the start of a tag, a comment, a declaration or a processing instruction, as an HTML or
+# XML parser reads it. A file of its own (the top level, a PDF attachment, an embedded file) with
+# any markup is a web page, XHTML, SVG or other XML, not plain text on the list. Inside other files
+# (package parts, streams, a GIF) only the engine reads the markup, and it takes data: URIs
+# written out plainly.
 _MARKUP = re.compile(rb"<[A-Za-z!?/]")
 _DATA = rb"[Dd][\t\n\r]*[Aa][\t\n\r]*[Tt][\t\n\r]*[Aa]"   # a URL parser drops tabs and line ends anywhere
 _DATA_COLON = re.compile(_DATA + rb"[\x00\t\n\x0c\r ]*:")
-_DATA_HINT = re.compile(_DATA + rb"[\s\S]{0,32}?[:&\\]|&#[0-9xX]")
 # in binary data, the word itself (not the end of a longer word, as in a "%%BeginData:" comment)
 _DATA_URI_BIN = re.compile(rb"(?<![0-9A-Za-z])" + _DATA + rb"[\x00\t\n\x0c\r ]*:")
 _MIME = re.compile(rb"(?im)^[ \t]*(?:mime-version|content-transfer-encoding)[ \t]*:")
@@ -285,10 +285,9 @@ def _no_pdf_body(buf, lo, hi):
         raise Unscannable(P_STRUCT)
 
 
-def _markup_checks(buf, lo, hi, browser):
-    if _MARKUP.search(buf, lo, hi):
-        if _DATA_COLON.search(buf, lo, hi) or (browser and _DATA_HINT.search(buf, lo, hi)):
-            raise Unscannable("embedded_data_uri")
+def _markup_checks(buf, lo, hi):
+    if _MARKUP.search(buf, lo, hi) and _DATA_COLON.search(buf, lo, hi):
+        raise Unscannable("embedded_data_uri")
     if _MIME.search(buf, lo, hi) or _UUE.search(buf, lo, hi) or buf.find(b"#@~^", lo, hi) >= 0:
         raise Unscannable(EMBEDDED)
 
@@ -381,10 +380,10 @@ class _Walk(object):
             elif kind == K_PDF:
                 _Pdf(self, buf, lo, hi, depth).run()
             elif kind == K_TEXT:
-                if ctx == TOP and buf.startswith(b"%!", lo, hi):
-                    raise Unscannable(TYPE)   # a PostScript program is not a document on the list
+                if ctx == TOP and (buf.startswith(b"%!", lo, hi) or _MARKUP.search(buf, lo, hi)):
+                    raise Unscannable(TYPE)   # a PostScript program or markup is not plain text
                 _no_pdf_body(buf, lo, hi)
-                _markup_checks(buf, lo, hi, ctx == TOP)
+                _markup_checks(buf, lo, hi)
             elif kind == K_DATA:
                 _no_pdf_body(buf, lo, hi)
                 if _MARKUP.search(buf, lo, hi) and _DATA_URI_BIN.search(buf, lo, hi):
@@ -399,7 +398,7 @@ class _Walk(object):
                 raise Unscannable(TOO_LARGE)
             text = bytes(buf[lo + 2:hi]).decode("utf-16-le" if head == b"\xff\xfe" else "utf-16-be", "replace")
             data = text.encode("utf-8", "replace")
-            _markup_checks(data, 0, len(data), False)
+            _markup_checks(data, 0, len(data))
 
     # -- what the engine finds inside any object
 
@@ -615,7 +614,7 @@ class _Walk(object):
             raise Unscannable("image_unreadable")
         if meta > META_MAX:
             raise Unscannable("metadata_too_large")
-        _markup_checks(buf, lo, hi, False)   # the engine reads HTML inside a GIF
+        _markup_checks(buf, lo, hi)   # the engine reads HTML inside a GIF
         _tail(buf, p, hi)
 
     def sub_blocks(self, buf, p, hi):

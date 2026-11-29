@@ -25,6 +25,12 @@ signature for yet, and a file built on purpose to get past a signature scanner
 can do so. `clean` means "no known malware was found in a file the engine read
 in full", not "safe".
 
+Some ordinary files cannot be fully scanned and are answered `unscannable`,
+never `clean`: for example older Office files (.doc, .xls, .ppt) with embedded
+objects, Office files with macros, password-protected files, and some PDFs with
+forms or scripts. Web pages, SVG images and other markup are not plain text and
+are answered `type_not_supported`.
+
 ### The types on the list
 
 - Images: JPEG, PNG, GIF, WebP, and HEIC, HEIF and AVIF.
@@ -32,7 +38,8 @@ in full", not "safe".
 - PDF.
 - Office Open XML: .docx, .xlsx, .pptx, their templates and macro-enabled forms.
 - Office 97-2003 compound files: .doc, .xls, .ppt.
-- Plain text and CSV (UTF-8, ASCII or another 8-bit encoding).
+- Plain text and CSV (UTF-8, ASCII or another 8-bit encoding) without markup: an
+  HTML, XHTML, SVG or other XML file is not plain text.
 
 Everything else is `unscannable` / `type_not_supported` unless the engine finds
 a signature in it: archives (a bare .zip included), executables, disk images, scripts, RTF,
@@ -69,10 +76,12 @@ time and memory budgets of its own, and refuses whatever it cannot account for:
   decoded bytes are read as a part of their own; attachments are read as files
   of their own. Constructs that the engine and a PDF reader may read
   differently are refused with one of the `pdf_*` reasons below.
-- Text: no NUL or other control bytes. Markup that carries `data:` addresses,
-  mail messages, encoded attachments and PDF objects outside a PDF are refused.
-  Markup with `data:` addresses and PDF objects are refused in the data parts
-  of other files too.
+- Text: no NUL or other control bytes, and no markup (any tag, comment or
+  declaration makes a file of its own `type_not_supported`, an attachment or
+  embedded file included). Mail messages, encoded attachments and PDF objects
+  outside a PDF are refused. Inside other files, where the document format
+  defines its own markup, markup with `data:` addresses and PDF objects are
+  refused.
 
 ## The contract
 
