@@ -274,7 +274,18 @@ describe('the upload cards (part 6)', () => {
     for (const id of ['upload-refused', 'upload-not-checked'] as const) {
       const did = securityResponseCard(id).alreadyDid.join(' ');
       expect(did, id).toMatch(/^Blocked: the file was refused/);
-      expect(did, id).toMatch(/A copy that had already reached storage was deleted, unless/);
+      expect(did, id).toMatch(/A copy that had already reached storage was deleted or held, unless/);
+      // Stage 6b: a held copy is read only by the server and listed only in
+      // the console, with no preview or download in the app; it is removed
+      // there or by the job, or (a PO import file) put back once it passes
+      // again (review S6).
+      expect(did, id).toMatch(
+        /only the server reads and only the platform console lists, under Held files, with no preview or download in the app\./,
+      );
+      expect(did, id).toMatch(
+        /until it is removed there or by the retention job, or, for a purchase-order import file, until it is put back because it passes the checks again\./,
+      );
+      expect(did, id).not.toMatch(/nobody can open|anywhere else/);
     }
   });
 
@@ -332,7 +343,13 @@ describe('the card text keeps the rules', () => {
     const MEANING = securityResponseCard('upload-checks').whatThisIs;
     for (const id of ['upload-checks', 'upload-refused', 'upload-not-checked', 'upload-refused-in-use'] as const) {
       for (const text of cardTexts(securityResponseCard(id))) {
-        expect(text, `${id}: ${text}`).not.toMatch(/antivirus|virus scan|infected|quarantin|\bheld\b/i);
+        expect(text, `${id}: ${text}`).not.toMatch(/antivirus|virus scan|infected|quarantin/i);
+        // Stage 6b made a hold real: "held" only in the one sentence that
+        // says what became of the stored copy (deleted or held), never as a
+        // claim about the file's content.
+        if (!text.startsWith('A copy that had already reached storage was deleted or held,')) {
+          expect(text, `${id}: ${text}`).not.toMatch(/\bheld\b/i);
+        }
         if (text !== MEANING) expect(text, `${id}: ${text}`).not.toMatch(/malware/i);
       }
       expect(securityResponseCard(id).cannotTell, id).toMatch(/hold no list of known viruses/);

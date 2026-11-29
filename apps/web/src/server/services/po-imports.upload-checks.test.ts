@@ -180,6 +180,30 @@ describe('PO import file at parse', () => {
     expect(record.mock.calls[0]![0]).toMatchObject({ reason: 'upload_wrong_type' });
   });
 
+  it('S8: the import is failed, with the sentence, BEFORE the file is held or removed, and written once', async () => {
+    const stub = parseStub('pdf', enc('just words'));
+    let failedWhenRemoved: unknown = 'not removed';
+    adminRemove.mockImplementationOnce(async (paths: string[]) => {
+      failedWhenRemoved = failedWith(stub);
+      return { data: paths.map((name) => ({ name })), error: null };
+    });
+    await svcFor(stub).parseImport(IMPORT_ID);
+    expect(failedWhenRemoved).toBe('This file is not a PDF.');
+    const failedUpdates = (stub.chainArgsAll.get('po_imports.update') ?? []).filter(
+      (args) => (args[0]?.[0] as Record<string, unknown> | undefined)?.status === 'failed',
+    );
+    expect(failedUpdates).toHaveLength(1);
+    expect(mockAudit.mock.calls.filter(([e]) => (e as { event: string }).event === 'po_import.failed')).toHaveLength(1);
+  });
+
+  it('S8: a hold or removal that never ends leaves the import failed, never parsing', async () => {
+    const stub = parseStub('csv', Buffer.from([0x00, 0x01, 0x02]));
+    adminRemove.mockImplementationOnce(() => new Promise(() => undefined));
+    void svcFor(stub).parseImport(IMPORT_ID);
+    await vi.waitFor(() => expect(adminRemove).toHaveBeenCalled());
+    expect(failedWith(stub)).toBe('This file is not a CSV text file. Save it as CSV and upload it again.');
+  });
+
   it('a removal leaves one audit line, with no path', async () => {
     const stub = parseStub('pdf', enc('just words'));
     await svcFor(stub).parseImport(IMPORT_ID);

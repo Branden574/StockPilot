@@ -145,14 +145,17 @@ const NOTHING_STOPPED = { text: 'Nothing: this was stopped.' } as const;
 
 /**
  * Two "already did" lines both refused-file cards share (part 6), each true of
- * every upload path that records one: a copy in storage is deleted unless
- * another record uses the same file or that could not be confirmed (every
- * path that removes one looks first), and a failed delete leaves it unused;
- * the person is told. (A cover picture the server fetched itself records
- * nothing: nobody sent it.)
+ * every upload path that records one: a copy in storage is deleted, or held
+ * (stage 6b: moved to the private held-files bucket, listed in the console,
+ * removed by the console or the retention job; no number, by the cards' rule
+ * 1), unless another record uses the same file or that
+ * could not be confirmed (every path that removes one looks first), and a
+ * failed delete leaves it unused; the person is told. The event cannot say
+ * which of the two happened to one file, so the line says both. (A cover
+ * picture the server fetched itself records nothing: nobody sent it.)
  */
 const UPLOAD_COPY_DELETED =
-  'A copy that had already reached storage was deleted, unless another record still uses the same file or that could not be confirmed. A delete that storage refuses leaves the copy where it was, unused.';
+  'A copy that had already reached storage was deleted or held, unless another record still uses the same file or that could not be confirmed. A held copy sits in a private place that only the server reads and only the platform console lists, under Held files, with no preview or download in the app. It stays there until it is removed there or by the retention job, or, for a purchase-order import file, until it is put back because it passes the checks again. A delete that storage refuses leaves the copy where it was, unused.';
 const UPLOAD_TOLD_AND_RECORDED =
   'The person who sent it was told in a plain sentence that it was refused. The record keeps the kind of refusal, the organization when there is one, the place it came from and the time, never the file, its name or what was in it.';
 

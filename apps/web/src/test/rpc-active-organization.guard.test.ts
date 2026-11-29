@@ -458,6 +458,13 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The account's own passkey records, keyed on the account read from the verified token; no organization.",
   ],
+  // Held files (part 6, stage 6b, migration 0483): the upload check records
+  // a hold in the organization of the upload it refused (the caller's own
+  // context, never a request's value).
+  'server/security/upload-checks.ts::held_upload_record': [
+    'takes_org',
+    "Passes the organization of the refused upload (the uploader's active organization, from the caller's context).",
+  ],
   'server/services/security-events.ts::security_event_totals_for_organization': [
     'takes_org',
     'Passes the active organization.',
@@ -715,6 +722,50 @@ const REGISTRY: Record<string, Entry> = {
     'Passes the active organization.',
   ],
   'server/services/order-storefront.ts::order_recent_requesters': RO(),
+  // Held files in the platform console and the retention job (part 6, stage
+  // 6b, migration 0483; service role only). The reads are behind
+  // requirePlatformAdmin on the page and checkPlatformConsoleRead on the
+  // section's actions; the presses behind checkPlatformAdmin with a fresh
+  // step-up and a typed word; the retention calls behind the cron secret. A
+  // held file is the platform's evidence store, never an active
+  // organization's row, and no member session reaches any of these.
+  'server/services/platform/held-uploads.ts::held_upload_list': [
+    'not_org_data',
+    "The platform console's list of held files across every organization (reads only; no active organization).",
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_counts': RO(
+    "Reads only: the held files' counts and refusal counts across every organization.",
+  ),
+  'server/services/platform/held-uploads.ts::held_upload_history': RO(
+    "Reads only: one held file's history.",
+  ),
+  'server/services/platform/held-uploads.ts::held_upload_claim': [
+    'not_org_data',
+    'The platform console claims one held file by its id for a Release or a Remove; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_mark_released': [
+    'not_org_data',
+    "The platform console closes its own claim on a held file as released; no active organization.",
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_mark_removed': [
+    'not_org_data',
+    'The platform console closes its own claim on a held file as removed; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_abandon': [
+    'not_org_data',
+    'The platform console gives up its own claim on a held file (the file stays held); no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_purge_claim': [
+    'not_org_data',
+    'The retention job behind the cron secret claims the held files due in every organization; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_purge_confirm': [
+    'not_org_data',
+    'The retention job confirms the held files whose copies storage confirmed gone, by its own claim; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_unheld': RO(
+    "Reads only: which of the held bucket's keys no held file leads to (the retention job's sweep).",
+  ),
   'server/services/platform/orgs.ts::platform_member_activity': RO(),
   'server/services/platform/permission-exceptions.ts::platform_set_permission_exception': [
     'takes_org',

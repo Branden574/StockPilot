@@ -4,6 +4,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runPasskeyMaintenance } from '@/server/security/passkey-maintenance';
+import { runHeldUploadsRetention } from '@/server/services/platform/held-uploads';
 import { secretsEqual } from '@/server/services/lib/system-context';
 
 export const runtime = 'nodejs';
@@ -16,7 +17,10 @@ export const dynamic = 'force-dynamic';
  * SECURITY_ALERTS_BUDGET_MS (5 s) of its own; in each, the call in flight then
  * waits at most 2 s for its turn (each function's lock_timeout) and removes
  * at most 5,000 rows (and clears at most 5,000 hashes), so a run ends inside
- * 120 s (95 s of budgets and four calls in flight).
+ * 120 s (95 s of budgets and four calls in flight). The held files' step
+ * (part 6, stage 6b) runs beside those loops from the start, not after them:
+ * no call of it starts after its own 40 s, and it ends within about 72 s
+ * (server/services/platform/held-uploads.ts).
  */
 export const maxDuration = 120;
 
@@ -126,6 +130,18 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * version check) runs alongside, started after the secret check. It never
  * throws and never changes this answer.
  *
+ * HELD FILES (part 6, stage 6b; runHeldUploadsRetention in server/services/
+ * platform/held-uploads.ts) also run alongside, started after the secret
+ * check, in their own time budget: the purge's two steps (claim the rows due,
+ * delete their held copies, confirm ONLY the ones storage confirmed gone),
+ * then the sweep of the held bucket for copies no held row leads to (stable
+ * pages, every page listed before anything is deleted, folder entries and
+ * objects younger than 15 minutes skipped, asked of the primary). It never
+ * throws. Its answer is `heldUploads`, counts only, with `partial` when it
+ * stopped with work left; its functions missing is `heldUploads: { ok: false,
+ * missing: true, ... }` (reported once as a warning) and leaves the answer
+ * 200; any other failure is reported and answers 500, like the loops above.
+ *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset (as purge-ai-chat-history): an unauthenticated GET must
  * never reach the service-role client.
@@ -140,6 +156,8 @@ export async function GET(req: Request) {
   }
 
   const passkeyUpkeep = runPasskeyMaintenance();
+  // Started now, beside the loops below; awaited before the answer.
+  const heldUploadsStep = runHeldUploadsRetention();
   const started = Date.now();
   let deleted = 0;
   let hashesCleared = 0;
@@ -236,13 +254,31 @@ export async function GET(req: Request) {
       JSON.stringify({ table: 'platform_security_alerts', ...securityAlerts }),
     );
   }
-  if (failed || signInAlerts === null || eventSamples === null || securityAlerts === null) {
+  // Part 6, stage 6b: the held files, started beside the loops above.
+  const heldUploads = await heldUploadsStep;
+  if (heldUploads !== null) {
+    console.info(`[${TAG}]`, JSON.stringify({ table: 'held_uploads', ...heldUploads }));
+  }
+  if (
+    failed ||
+    signInAlerts === null ||
+    eventSamples === null ||
+    securityAlerts === null ||
+    heldUploads === null
+  ) {
     await passkeyUpkeep;
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });
   }
 
   await passkeyUpkeep;
-  return NextResponse.json({ ok: true, ...events, signInAlerts, eventSamples, securityAlerts });
+  return NextResponse.json({
+    ok: true,
+    ...events,
+    signInAlerts,
+    eventSamples,
+    securityAlerts,
+    heldUploads,
+  });
 }
 
 /** The sign-in alerts loop's answer, for the run's own answer. */
