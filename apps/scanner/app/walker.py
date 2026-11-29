@@ -1158,8 +1158,8 @@ def _member_kind(flags, method):
 # ditto writes 0x5855; python-docx, openpyxl, python-pptx, XlsxWriter and textutil write none.
 EXTRA_MAX = 1100            # bytes in one extra field (measured maximum 520)
 EXTRA_RECORDS = 3           # records in one extra field (measured maximum 2)
-ENTRY_EXTRA_MAX = 1300      # local and central extra bytes of one entry together (measured maximum about 620)
-PACKAGE_EXTRA_MAX = 1 * MIB  # extra bytes in a whole package (measured maximum 4,056)
+ENTRY_EXTRA_MAX = 1300      # local and central extra bytes of one entry together (measured maximum 520)
+PACKAGE_EXTRA_MAX = 1 * MIB  # extra bytes in a whole package (measured maximum 3,464)
 NAME_MAX = 512              # bytes in one part name
 _NTFS_HEAD = b"\0\0\0\0\x01\x00\x18\x00"
 FT_MIN, FT_MAX = 116444736000000000, 157469184000000000   # FILETIME of 1970-01-01 and 2100-01-01
