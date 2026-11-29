@@ -90,6 +90,7 @@ const ACTOR = '00000000-0000-4000-8000-000000000006';
 const CHANGE = '00000000-0000-4000-8000-000000000007';
 const RESPONSE = '00000000-0000-4000-8000-000000000008';
 const EPOCH = '7000000000000000001:1';
+const VERIFIED_FACTOR = { id: '00000000-0000-4000-8000-000000000009', status: 'verified' };
 const SIGNED_AT = '2026-01-02T03:04:05.678Z';
 
 const holdInvites: AutoResponseAsk = {
@@ -219,11 +220,25 @@ const ok = (data: unknown): Promise<Answer> => Promise.resolve({ data, error: nu
 const fail = (code: string): Promise<Answer> =>
   Promise.resolve({ data: null, error: { code, message: 'database text that must not travel' } });
 
-/** The database double: each function's answers in turn (the last one repeats). */
+/** Every kind in record only, as the owner's taps would leave them. */
+const ALL_RECORD_ONLY = Object.fromEntries(
+  AUTO_RESPONSE_KINDS.map((k) => [k, 'record_only' as const]),
+) as Record<AutoResponseKind, 'record_only'>;
+
+/**
+ * The database double: each function's answers in turn (the last one
+ * repeats). Unless a test says otherwise the kinds read answers every kind in
+ * record only (release S5-R3a: an off kind is never asked of the database,
+ * so the module reads the kinds first).
+ */
 function database(answers: Record<string, Array<() => Promise<Answer>>>) {
   const used: Record<string, number> = {};
+  const all: Record<string, Array<() => Promise<Answer>>> = {
+    platform_auto_response_kinds_read: [() => ok(kindsRead({ modes: ALL_RECORD_ONLY }))],
+    ...answers,
+  };
   h.rpc.mockImplementation((name) => {
-    const list = answers[name];
+    const list = all[name];
     if (!list) return fail('PGRST202');
     const i = used[name] ?? 0;
     used[name] = i + 1;
@@ -241,7 +256,11 @@ beforeEach(() => {
   __resetAutoResponseDecideForTests();
   h.rpc.mockReset();
   h.getUserById.mockReset();
-  h.getUserById.mockImplementation(() => ok({ user: { id: USER, email: 'someone@example.test' } }));
+  // An account with a second step, unless a test says otherwise (S5-R3a: the
+  // kinds that ask for the code skip an account without one).
+  h.getUserById.mockImplementation(() =>
+    ok({ user: { id: USER, email: 'someone@example.test', factors: [VERIFIED_FACTOR] } }),
+  );
   h.createAdminClient.mockReset();
   h.createAdminClient.mockImplementation(() => ({
     rpc: (name: string, args?: unknown) => ({
@@ -278,7 +297,9 @@ describe('the ask', () => {
 });
 
 describe('not armed', () => {
-  it('never reads the kinds and says armed false, signature false', async () => {
+  // S5-R3a: the kinds are read once (kept 30 s) to leave an off kind
+  // unasked; a server that is not armed still verifies no signature.
+  it('reads the kinds only to see the kind is not off, and says armed false, signature false', async () => {
     database({ platform_auto_response_decide: [() => ok(decided('would_have', 'not_armed'))] });
     const result = await decideAutoResponseNow(proveAgain);
     expect(result).toEqual({
@@ -287,7 +308,7 @@ describe('not armed', () => {
       whyNot: 'not_armed',
       responseId: RESPONSE,
     });
-    expect(callsOf('platform_auto_response_kinds_read')).toHaveLength(0);
+    expect(callsOf('platform_auto_response_kinds_read')).toHaveLength(1);
     const [args] = callsOf('platform_auto_response_decide');
     expect(args!.p_web).toEqual({
       armed: false,
@@ -401,20 +422,30 @@ describe('the signature of an on', () => {
     expect(web.signature_ok).toBe(false);
   });
 
-  it('is false when the kinds cannot be read', async () => {
+  // S5-R3a: kinds that cannot be read now end the decision before the
+  // database is asked at all (stronger than signature_ok false).
+  it('kinds that cannot be read: the database is not asked', async () => {
     database({
       platform_auto_response_kinds_read: [() => fail('57014')],
       platform_auto_response_decide: [() => ok(decided('would_have', 'signature_invalid'))],
     });
-    await decideAutoResponseNow(holdInvites);
-    expect(callsOf('platform_auto_response_decide')[0]!.p_web).toMatchObject({
-      signature_ok: false,
+    expect(await decideAutoResponseNow(holdInvites)).toEqual({
+      status: 'not_asked',
+      why: 'kinds_unreadable',
     });
+    expect(callsOf('platform_auto_response_decide')).toHaveLength(0);
   });
 
-  it('is false when the kinds answer is not of its shape', async () => {
-    const web = await webFor({ refused: null, kinds: [] });
-    expect(web.signature_ok).toBe(false);
+  it('a kinds answer not of its shape: the database is not asked', async () => {
+    database({
+      platform_auto_response_kinds_read: [() => ok({ refused: null, kinds: [] })],
+      platform_auto_response_decide: [() => ok(decided('would_have', 'signature_invalid'))],
+    });
+    expect(await decideAutoResponseNow(holdInvites)).toEqual({
+      status: 'not_asked',
+      why: 'kinds_unreadable',
+    });
+    expect(callsOf('platform_auto_response_decide')).toHaveLength(0);
   });
 });
 
@@ -589,7 +620,10 @@ describe('answers that are not a decision', () => {
   it('a "not me" kind does not try again on a time limit', async () => {
     vi.useFakeTimers();
     let signal: AbortSignal | null = null;
-    h.rpc.mockImplementation((_name, _args, s) => {
+    h.rpc.mockImplementation((name, _args, s) => {
+      if (name === 'platform_auto_response_kinds_read') {
+        return ok(kindsRead({ modes: ALL_RECORD_ONLY }));
+      }
       signal = s;
       return new Promise<Answer>(() => undefined);
     });

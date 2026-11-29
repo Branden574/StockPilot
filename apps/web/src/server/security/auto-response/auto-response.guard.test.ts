@@ -7,13 +7,21 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { dangerousForms, sha256Hex, tripwireText } from '@/test/migration-tripwire';
 
-import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@stockpilot/core';
+import {
+  AUTO_RESPONSE_KINDS,
+  autoResponseCapChangeNeedsCode,
+  autoResponseModeChangeNeeds,
+  type AutoResponseKind,
+} from '@stockpilot/core';
 
 /**
- * Security invariant: release S5-R1 of automatic response is the foundation,
- * and NOTHING ACTS. No detector asks for a decision, no enforcement exists,
- * and no module of automatic response reaches anything that acts on a person,
- * a session, a source or an organization.
+ * Security invariant: automatic response ACTS ON NOTHING. Release S5-R1 is
+ * the foundation; release S5-R3a wires the first detectors to the decision
+ * module, in record only. No enforcement exists, no in-force read is made,
+ * and no module of automatic response reaches anything that acts on a
+ * person, a session, a source or an organization. The detectors that ask
+ * are pinned one by one (DETECTORS), each with the one name it takes and the
+ * kinds it asks.
  *
  * WHAT THIS GUARD IS: A TRIPWIRE, NOT A PROOF (as the security alerts' guard,
  * alerts-record-only.guard.test.ts). It reads text and names, not what runs:
@@ -40,8 +48,13 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  *   G3. CALLERS: each database function of migration 0484 is named only in
  *       the module this release gives it; the internal ones nowhere; outside
  *       those modules no string names the family at all.
- *   G4. NO CALLER YET: the in-force read and the decision module are
- *       imported by nothing but their tests; the network note only by the
+ *   G4. CALLERS OF THE DECISION: the decision module is imported only by
+ *       the detectors listed in DETECTORS, each with its reason; each takes
+ *       only the scheduler, asks exactly its listed kinds (never the source
+ *       slow-down, which this release does not wire), and calls it as a
+ *       statement of its own inside a try, never awaited and its result
+ *       never used. A new caller fails until it is listed. The in-force read
+ *       is imported by nothing but its tests; the network note only by the
  *       console's layout, after its gate.
  *   M3. NEVER INLINE ON A SIGN-IN PATH: decide.ts exports exactly its list,
  *       and the only name a caller may take from it is the one that runs the
@@ -77,7 +90,8 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  * one import away, the packages, and anything outside the repository.
  *
  * THE RELEASE THAT WIRES A DETECTOR OR AN ENFORCEMENT CHANGES THESE LISTS ON
- * PURPOSE, by name, with its own review; never by widening a rule.
+ * PURPOSE, by name, with its own review; never by widening a rule. (S5-R3a
+ * added DETECTORS and the module targets.ts, and nothing else.)
  */
 
 const WEB_SRC = path.resolve(__dirname, '../../..');
@@ -114,6 +128,53 @@ interface ModuleRule {
   fetch?: string[];
 }
 
+/**
+ * How a call names its kind when it is not a string literal (the not-me
+ * detector asks its two kinds from one call in a loop).
+ */
+const CALL_KIND_NAMED_BY_VARIABLE = '<kind named by a variable>';
+
+/**
+ * G4, THE DETECTORS (release S5-R3a, record only): the only files that may
+ * import the decision module. Each takes the scheduler alone and asks exactly
+ * its kinds; the reason says which existing signal it is. A new caller fails
+ * until it is listed here with its own reason and review.
+ */
+const DETECTORS: Record<
+  string,
+  { kinds: AutoResponseKind[]; calls: string[]; reason: string }
+> = {
+  'server/security/passkey-detector.ts': {
+    kinds: ['end_unexplained_session'],
+    calls: ['end_unexplained_session'],
+    reason:
+      "a new finding of the hourly passkey check (a session raised with no record of ours): that one session; the decision module holds the admin's exemption the detector lacks",
+  },
+  'lib/auth/login-device.ts': {
+    kinds: ['prove_again_new_place'],
+    calls: ['prove_again_new_place'],
+    reason:
+      "a sign-in from a new device or country whose alert row was written: that account's session; the organization is read by the decision module from the account's memberships",
+  },
+  'lib/export-rate-limit.ts': {
+    kinds: ['prove_again_export_burst'],
+    calls: ['prove_again_export_burst'],
+    reason:
+      "the export budget's refusal (security.export_rate_limited) with an organization, once an hour per account: that account, in that organization",
+  },
+  'app/api/cron/audit-anomalies/route.ts': {
+    kinds: ['keep_restore_point', 'pause_auto_delete'],
+    calls: ['keep_restore_point', 'pause_auto_delete'],
+    reason:
+      'a mass delete or archive found by detectMassMutations: that organization (and, read by the decision module, its newest restore point from before the burst)',
+  },
+  'server/services/sign-in-alert-report.ts': {
+    kinds: ['hold_invites_after_not_me', 'require_code_after_not_me'],
+    calls: [CALL_KIND_NAMED_BY_VARIABLE],
+    reason:
+      "a member's own \"this was not me\" that made the report: that account; the organization is read by the decision module from the account's current memberships, never from the alert",
+  },
+};
 /** THE MODULES OF AUTOMATIC RESPONSE: what each may import and call, and who may import it. */
 const MODULES: Record<string, ModuleRule> = {
   [`${AR}/armed.ts`]: {
@@ -135,6 +196,7 @@ const MODULES: Record<string, ModuleRule> = {
       `${AR}/in-force.ts`,
       `${AR}/admin-network.ts`,
       `${AR}/upkeep.ts`,
+      `${AR}/targets.ts`,
       'server/services/platform/auto-response.ts',
       'server/services/platform/auto-response-off.ts',
       'server/actions/platform/auto-response.ts',
@@ -158,6 +220,8 @@ const MODULES: Record<string, ModuleRule> = {
       './armed',
       './calls',
       './mode-signature',
+      // S5-R3a: the reads that finish an ask (the account's organization, a restore point).
+      './targets',
     ],
     rpc: [
       'platform_auto_response_kinds_read',
@@ -165,8 +229,8 @@ const MODULES: Record<string, ModuleRule> = {
       'platform_auto_response_followup',
     ],
     tables: [],
-    // No detector asks for a decision in this release.
-    importers: [],
+    // S5-R3a: exactly the detectors of DETECTORS, each listed with its reason.
+    importers: Object.keys(DETECTORS),
     // Nothing that decides inline is exported: the only way to a decision is
     // the one that runs it after the response (review M3).
     exports: [
@@ -204,6 +268,20 @@ const MODULES: Record<string, ModuleRule> = {
       'autoResponseInForce',
     ],
     entry: ['autoResponseInForce'],
+  },
+  // S5-R3a: what a decision reads, after the response and only for a kind
+  // that is not off, to finish an ask: reads only, through decide.ts alone.
+  [`${AR}/targets.ts`]: {
+    imports: ['server-only', '@/lib/supabase/admin', './calls'],
+    rpc: [],
+    tables: ['organization_members', 'restore_points'],
+    importers: [`${AR}/decide.ts`],
+    exports: [
+      'AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS',
+      'readAccountOrganization',
+      'readRestorePointBefore',
+    ],
+    entry: ['readAccountOrganization', 'readRestorePointBefore'],
   },
   [`${AR}/admin-network.ts`]: {
     imports: [
@@ -363,6 +441,7 @@ const AR_FILES: string[] = [
   'enforce/.gitkeep',
   'in-force.ts',
   'mode-signature.ts',
+  'targets.ts',
   'upkeep.ts',
 ];
 
@@ -929,6 +1008,106 @@ function importerProblems(files: Files): string[] {
   // G2: only decide.ts may reach enforce/, and in this release nothing does.
   for (const file of enforce) problems.push(`${file} imports from enforce/`);
   return problems;
+}
+
+/**
+ * G4 (S5-R3a): each listed detector takes the scheduler, asks exactly its
+ * listed kinds (by the kind words it names), and calls the scheduler as a
+ * statement of its own inside a try: never awaited, its result never used,
+ * never handed on. No detector is listed for the source slow-down.
+ */
+function detectorProblems(files: Files): string[] {
+  const problems: string[] = [];
+  const decide = noExt(`${AR}/decide.ts`);
+  for (const [file, rule] of Object.entries(DETECTORS)) {
+    if (rule.reason.trim().length < 40) problems.push(`${file} is listed without its reason`);
+    if (rule.kinds.includes('slow_public_source')) {
+      problems.push(`${file} is listed for slow_public_source, which this release does not wire`);
+    }
+    const text = files.get(file);
+    if (text === undefined) {
+      problems.push(`${file} is listed as a detector and is not there`);
+      continue;
+    }
+    const f = factsOf(file, text);
+    const takes = f.imports
+      .filter((i) => !i.typeOnly && resolve(file, i.spec) === decide)
+      .flatMap((i) => i.names);
+    if (!takes.includes('scheduleAutoResponseDecision')) {
+      problems.push(`${file} does not take scheduleAutoResponseDecision`);
+    }
+    const kinds = [
+      ...new Set(f.strings.filter((s) => (AUTO_RESPONSE_KINDS as readonly string[]).includes(s))),
+    ].sort();
+    const want: string[] = [...rule.kinds].sort();
+    for (const k of kinds) if (!want.includes(k)) problems.push(`${file} asks ${k} (not its kinds)`);
+    for (const k of want) if (!kinds.includes(k)) problems.push(`${file} no longer asks ${k}`);
+    problems.push(...schedulerCallProblems(file, text));
+  }
+  return problems;
+}
+
+/** How a detector calls the scheduler, read on the syntax tree. */
+function schedulerCallProblems(file: string, text: string): string[] {
+  const problems: string[] = [];
+  let calls = 0;
+  const named: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && node.text === 'scheduleAutoResponseDecision') {
+      const parent = node.parent;
+      if (ts.isImportSpecifier(parent)) return;
+      if (!ts.isCallExpression(parent) || parent.expression !== node) {
+        problems.push(`${file} hands scheduleAutoResponseDecision on instead of calling it`);
+      } else {
+        calls += 1;
+        named.push(callKindOf(parent));
+        const statement = parent.parent;
+        if (!ts.isExpressionStatement(statement)) {
+          problems.push(`${file} awaits or uses what scheduleAutoResponseDecision returns`);
+        } else {
+          let n: ts.Node = statement;
+          let inTry = false;
+          while (n.parent && !ts.isFunctionLike(n.parent) && !ts.isSourceFile(n.parent)) {
+            if (ts.isTryStatement(n.parent) && n.parent.tryBlock === n) {
+              inTry = true;
+              break;
+            }
+            n = n.parent;
+          }
+          if (!inTry) problems.push(`${file} calls scheduleAutoResponseDecision outside a try`);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(file, text));
+  if (calls === 0) problems.push(`${file} never calls scheduleAutoResponseDecision`);
+  const want = [...(DETECTORS[file]?.calls ?? [])].sort();
+  const have = [...named].sort();
+  if (calls > 0 && JSON.stringify(want) !== JSON.stringify(have)) {
+    problems.push(
+      `${file} makes ${calls} calls to scheduleAutoResponseDecision naming [${have.join(', ')}], not the listed ${want.length} naming [${want.join(', ')}]`,
+    );
+  }
+  return problems;
+}
+
+/** The kind a call names: its literal, or the marker when it is not one. */
+function callKindOf(call: ts.CallExpression): string {
+  const arg = call.arguments[0];
+  if (arg !== undefined && ts.isObjectLiteralExpression(arg)) {
+    for (const prop of arg.properties) {
+      if (
+        ts.isPropertyAssignment(prop) &&
+        ts.isIdentifier(prop.name) &&
+        prop.name.text === 'kind' &&
+        ts.isStringLiteralLike(prop.initializer)
+      ) {
+        return prop.initializer.text;
+      }
+    }
+  }
+  return CALL_KIND_NAMED_BY_VARIABLE;
 }
 
 /** G1: the files that name each acting door are exactly the reviewed ones. */
@@ -1950,7 +2129,7 @@ beforeAll(() => {
   for (const [file, text] of allFiles()) factsOf(file, text);
 }, 60_000);
 
-describe('release S5-R1 of automatic response acts on nothing', () => {
+describe('automatic response acts on nothing (releases S5-R1 and S5-R3a)', () => {
   const files = allFiles();
 
   it.each(Object.keys(MODULES))(
@@ -1960,8 +2139,26 @@ describe('release S5-R1 of automatic response acts on nothing', () => {
     },
   );
 
-  it('each module is imported by exactly its listed files: the decision and the in-force read by none yet (G4)', () => {
+  it('each module is imported by exactly its listed files: the decision by its listed detectors only, the in-force read by none yet (G4)', () => {
     expect(importerProblems(files)).toEqual([]);
+    expect(MODULES[`${AR}/in-force.ts`]!.importers).toEqual([]);
+  });
+
+  it('each detector takes only the scheduler, asks exactly its kinds, and never waits on it or uses its answer (G4, S5-R3a)', () => {
+    expect(detectorProblems(files)).toEqual([]);
+    // The five signals of this release, and not the source slow-down.
+    expect(Object.keys(DETECTORS).sort()).toEqual([
+      'app/api/cron/audit-anomalies/route.ts',
+      'lib/auth/login-device.ts',
+      'lib/export-rate-limit.ts',
+      'server/security/passkey-detector.ts',
+      'server/services/sign-in-alert-report.ts',
+    ]);
+    expect(
+      Object.values(DETECTORS)
+        .flatMap((d) => d.kinds)
+        .sort(),
+    ).toEqual(AUTO_RESPONSE_KINDS.filter((k) => k !== 'slow_public_source').sort());
   });
 
   it('outside its modules, no code names the family of 0484 functions (G3)', () => {
@@ -2085,19 +2282,81 @@ describe('the guard finds each kind of violation (G8)', () => {
   it('a new importer of the decision module, or of the in-force read (a detector wired)', () => {
     const planted = new Map(files);
     planted.set(
-      'server/security/passkey-detector.ts',
-      `import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';\n${files.get('server/security/passkey-detector.ts')}`,
+      'server/security/refused-code-watch.ts',
+      "import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';",
     );
     planted.set(
       'server/lib/export.ts',
       "import { autoResponseInForce } from '../security/auto-response/in-force';",
     );
+    planted.set(
+      'lib/export-rate-limit.ts',
+      `import { autoResponseInForce } from '@/server/security/auto-response/in-force';\n${files.get('lib/export-rate-limit.ts')}`,
+    );
     expect(importerProblems(planted)).toEqual(
       expect.arrayContaining([
-        `server/security/passkey-detector.ts imports ${AR}/decide.ts (not on its list)`,
+        `server/security/refused-code-watch.ts imports ${AR}/decide.ts (not on its list)`,
         `server/lib/export.ts imports ${AR}/in-force.ts (not on its list)`,
+        `lib/export-rate-limit.ts imports ${AR}/in-force.ts (not on its list)`,
       ]),
     );
+    // A listed detector that stops asking is found too.
+    const gone = new Map(files);
+    gone.set('server/security/passkey-detector.ts', 'export const nothing = 1;');
+    expect(importerProblems(gone)).toContain(
+      `server/security/passkey-detector.ts no longer imports ${AR}/decide.ts`,
+    );
+  });
+
+  it('a detector that asks another kind, waits on the scheduler, uses its answer, hands it on, or calls it outside a try (S5-R3a)', () => {
+    const file = 'lib/export-rate-limit.ts';
+    const text = files.get(file)!;
+    const plant = (t: string) => detectorProblems(new Map([...files, [file, t]]));
+    expect(
+      plant(text.replace("kind: 'prove_again_export_burst'", "kind: 'slow_public_source'")),
+    ).toEqual(
+      expect.arrayContaining([
+        `${file} asks slow_public_source (not its kinds)`,
+        `${file} no longer asks prove_again_export_burst`,
+      ]),
+    );
+    expect(
+      plant(text.replace('    scheduleAutoResponseDecision({', '    await scheduleAutoResponseDecision({')),
+    ).toContain(`${file} awaits or uses what scheduleAutoResponseDecision returns`);
+    expect(
+      plant(text.replace('    scheduleAutoResponseDecision({', '    const d = scheduleAutoResponseDecision({')),
+    ).toContain(`${file} awaits or uses what scheduleAutoResponseDecision returns`);
+    expect(plant(`${text}\nexport const s = scheduleAutoResponseDecision;\n`)).toContain(
+      `${file} hands scheduleAutoResponseDecision on instead of calling it`,
+    );
+    expect(
+      plant(
+        `${text}\nexport function also(): void {\n  scheduleAutoResponseDecision({ kind: 'prove_again_export_burst' } as never);\n}\n`,
+      ),
+    ).toContain(`${file} calls scheduleAutoResponseDecision outside a try`);
+    expect(
+      plant(
+        text.replace(
+          "import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';",
+          '',
+        ),
+      ),
+    ).toContain(`${file} does not take scheduleAutoResponseDecision`);
+  });
+
+  it('a second call to the scheduler in an already listed file fails, whatever kind it names (S5-R3a)', () => {
+    const second = (kind: string) =>
+      `\nexport function secondAsk(): void {\n  try {\n    scheduleAutoResponseDecision({ kind: '${kind}' } as never);\n  } catch {\n    // none\n  }\n}\n`;
+    for (const [file, rule] of Object.entries(DETECTORS)) {
+      const text = files.get(file)!;
+      const plant = (t: string) => detectorProblems(new Map([...files, [file, t]]));
+      // Another call naming one of the file's own kinds.
+      const again = plant(`${text}${second(rule.kinds[0]!)}`);
+      expect(again.filter((p) => p.includes('makes'))).toHaveLength(1);
+      // And one naming a kind that is not in the file at all.
+      const other = plant(`${text}${second('slow_public_source')}`);
+      expect(other.filter((p) => p.includes('makes'))).toHaveLength(1);
+    }
   });
 
   it('an import from enforce/', () => {

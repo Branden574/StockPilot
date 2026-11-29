@@ -14,6 +14,7 @@ import {
 } from '@/lib/email/login-alert';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import { recordSignInAlertEvent } from '@/server/security/sign-in-alert-events';
 import { insertAuditRowReported } from '@/server/services/audit';
 import { fetchAllRowsByIds, reportDegradedRead } from '@/server/services/lib/fetch-by-ids';
@@ -96,6 +97,16 @@ import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
  * NOT COVERED: a function that stops between (b) and (c) has marked the alert
  * and told nobody, and the retry is 'already_reported'. It is rare, the
  * sessions have ended, and the member still sees the reset button.
+ *
+ * AUTOMATIC RESPONSE (stage 5, release S5-R3a, record only): the press that
+ * made the report (the answer 'done') last asks the decision module what it
+ * would do for the account: hold the invites it sent
+ * (hold_invites_after_not_me) and ask for its code for a week
+ * (require_code_after_not_me). Decided after the response through
+ * scheduleAutoResponseDecision alone, never awaited and never thrown from, so
+ * the answer, the sign-out, the mark and the telling are what they were. The
+ * organization each decision counts in is read by the decision module from
+ * the account's current memberships when it runs, never from the alert.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -664,5 +675,25 @@ export async function reportSignInAlertNotMe(args: {
   } catch {
     reportFailure('security.sign_in_report_tell_failed', { code: null });
   }
+  // Last: automatic response, record only (see the file comment).
+  askAutoResponseAfterNotMe(alert);
   return { outcome: 'done', adminsTold };
+}
+
+/** The two decisions a member's own report asks for; see the file comment. Never throws. */
+function askAutoResponseAfterNotMe(alert: SignInAlertRecord): void {
+  for (const kind of ['hold_invites_after_not_me', 'require_code_after_not_me'] as const) {
+    try {
+      scheduleAutoResponseDecision({
+        kind,
+        signalReason: 'sign_in_not_me',
+        signalRef: alert.id,
+        targetUserId: alert.userId,
+        organizationFromAccount: true,
+        lifeSeconds: 604_800,
+      });
+    } catch {
+      // A decision that could not be asked is none; the report stands.
+    }
+  }
 }

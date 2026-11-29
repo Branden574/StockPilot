@@ -9,6 +9,7 @@ import { reportError } from '@/lib/error-reporter';
 import { cityForRecord } from '@/lib/place-name';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import {
   recordSignInAlertEvent,
   recordSignInAlertsHeldEvent,
@@ -349,6 +350,39 @@ async function insertAlertRow(
 }
 
 /**
+ * Automatic response, record only (stage 5, release S5-R3a): what the
+ * decision module would do about the session of a sign-in whose alert was
+ * recorded (prove_again_new_place), decided after the response through
+ * scheduleAutoResponseDecision alone. The signal is the alert's row; the
+ * account's organization is read by the decision module itself from the
+ * account's current memberships, and only for a kind that is not off, so
+ * with the kind off this adds no read to a sign-in. A sign-in with no
+ * session of its own names no target and asks nothing. Never throws and
+ * returns at once.
+ */
+function askAutoResponseAboutNewPlace(
+  userId: string,
+  sessionId: string | null | undefined,
+  alertId: string,
+  newCountry: boolean,
+): void {
+  try {
+    if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) return;
+    scheduleAutoResponseDecision({
+      kind: 'prove_again_new_place',
+      signalReason: newCountry ? 'sign_in_new_country' : 'sign_in_new_device',
+      signalRef: alertId,
+      targetUserId: userId,
+      targetSessionId: sessionId,
+      organizationFromAccount: true,
+      lifeSeconds: 86_400,
+    });
+  } catch {
+    // The sign-in and its alert are as they were; a decision that could not be asked is none.
+  }
+}
+
+/**
  * Record the device a user just signed in from, and the country, and alert
  * the member when either is new on an ALREADY-established account.
  *
@@ -615,6 +649,11 @@ export async function noteLoginDevice(args: {
         source: client,
         place,
       });
+    }
+
+    // Last: automatic response, record only, for an alert that has its row.
+    if (alertId !== null) {
+      askAutoResponseAboutNewPlace(args.userId, args.sessionId, alertId, newCountry);
     }
   } catch (e) {
     // Never let an alert failure affect sign-in.
