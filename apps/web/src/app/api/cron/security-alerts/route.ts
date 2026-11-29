@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { env } from '@/lib/env';
 import { runSecurityAlerts, SECURITY_ALERTS_TAG } from '@/server/security/alerts-job';
+import { runAutoResponseSweep } from '@/server/security/auto-response/upkeep';
 import { secretsEqual } from '@/server/services/lib/system-context';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,9 @@ export const dynamic = 'force-dynamic';
  * deadline less the finish's reserve (server/security/alerts-job.ts,
  * SECURITY_ALERTS_RUN_DEADLINE_MS), cuts every call at that deadline, and
  * then waits for its reports 4 s at most (SECURITY_ALERTS_REPORTS_MAX_MS), so
- * it ends inside 60 s.
+ * it ends inside 60 s. Automatic response's sweep runs beside it: no call of
+ * it starts after its own 8 s, and each call is cut at 5 s
+ * (server/security/auto-response/upkeep.ts).
  */
 export const maxDuration = 60;
 
@@ -22,6 +25,12 @@ export const maxDuration = 60;
  * runSecurityAlerts (server/security/alerts-job.ts says what it does, in the
  * contract's order). Release 4a is RECORD ONLY: every alert is claimed and
  * recorded, and nothing is sent to anyone.
+ *
+ * AUTOMATIC RESPONSE'S SWEEP (part 5, stage 5) runs beside it, started after
+ * the secret check (runAutoResponseSweep: lapses ended actions, clears kept
+ * source hashes past their day, then reads the kinds and reports a runaway,
+ * a trip or an on under another epoch). It never throws; its counts are the
+ * answer's `autoResponse`.
  *
  * The answer, and the one log line of the run, hold counts and fixed words
  * only. Failures are counted by the job's heartbeat and reported by it; the
@@ -40,7 +49,10 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
+  // Started now, beside the run; awaited before the answer.
+  const autoResponseSweep = runAutoResponseSweep();
   const summary = await runSecurityAlerts();
-  console.info(`[${SECURITY_ALERTS_TAG}]`, JSON.stringify(summary));
-  return NextResponse.json(summary);
+  const answer = { ...summary, autoResponse: await autoResponseSweep };
+  console.info(`[${SECURITY_ALERTS_TAG}]`, JSON.stringify(answer));
+  return NextResponse.json(answer);
 }

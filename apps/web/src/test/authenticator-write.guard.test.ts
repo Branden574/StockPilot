@@ -162,6 +162,8 @@ const PORTAL =
   'The customer portal: resolvePortalContext() comes first and applies the step-up rule to a portal account itself.';
 const PLATFORM_CONSOLE =
   "The platform console: checkPlatformAdmin({ requireStepUp: true }) answers first, on the platform admin's own session.";
+const AUTO_RESPONSE_CONSOLE =
+  "The platform console's automatic response: checkPlatformAdmin answers first on the platform admin's own session, with a fresh code where the press asks one; it writes only the platform's own automatic-response record.";
 const PLATFORM_SERVICE =
   'Called only by the platform console actions, after checkPlatformAdmin answered (server/actions/platform*).';
 const NOTIFY_HELPER =
@@ -918,10 +920,58 @@ const REVIEWED: Record<string, Reviewed> = {
     reason: PLATFORM_CONSOLE,
     writes: ['platform_admin_audit.insert', 'platform_settings.insert', 'platform_settings.update'],
   },
+  // Automatic response (stage 5): the console's presses. Each one writes only
+  // the platform's own automatic-response record through its service-role
+  // setter or undo; nothing is written where an organization reads it. The
+  // platform-admin check answers first on the admin's own session, with a
+  // fresh code wherever the press asks one (the safe directions, all off and
+  // a lowering, ask none so that they are never held up).
+  'server/actions/platform/auto-response.ts#releaseAllOffAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_set'],
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseModeAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_set'],
+  },
+  'server/actions/platform/auto-response.ts#resumeAutoResponseKindAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_set'],
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseCapAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_set'],
+  },
+  'server/actions/platform/auto-response.ts#undoAutoResponseAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_undo'],
+  },
+  'server/actions/platform/auto-response.ts#undoEverythingInForceAction': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_undo'],
+  },
   'server/actions/platform/permission-exceptions.ts#setOrderItemsAccessAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
     writes: ['rpc:platform_set_permission_exception'],
+  },
+  // The all-off press, reached only from its own route
+  // (app/api/platform/auto-response/off/route.ts), which asks
+  // cookieSessionOwesStepUp right after getUser and refuses before this runs;
+  // then checkPlatformAdminInRouteHandler (the console's one-tap rule read
+  // from the cookie session alone: aal2 outright), within a time limit, before
+  // its one write: the setter's safe direction.
+  'server/services/platform/auto-response-off.ts#turnAllAutoResponseOff': {
+    kind: 'platform',
+    reason:
+      "The platform console's all-off press: checkPlatformAdminInRouteHandler answers first on the platform admin's own cookie session (aal2 outright, so no code is owed), and its verified id must be the route's; it writes only the platform's own automatic-response record, and only in the off direction.",
+    writes: ['rpc:platform_auto_response_set'],
   },
   'server/services/platform/permission-exceptions.ts#PermissionExceptionsService.set': {
     kind: 'platform',
