@@ -321,8 +321,46 @@ async function MemberDetails({
     <MemberView
       read={read}
       timeZone={timeZone}
-      protectedAdmin={isPlatformAdmin(read.member.email)}
+      protectedAdmin={isPlatformAdmin(
+        read.signInEmail !== undefined ? read.signInEmail : read.member.email,
+      )}
     />
+  );
+}
+
+/**
+ * The member's addresses: one line when the profile email is the sign-in
+ * email (or Auth was not read), both, labeled, when they differ. The tools
+ * ask for the SIGN-IN email.
+ */
+function MemberEmails({
+  profile,
+  signIn,
+}: {
+  profile: string | null;
+  signIn: string | null | undefined;
+}) {
+  const single = <span className="text-foreground">{profile ?? 'No email on file'}</span>;
+  if (signIn === undefined) return single;
+  if (signIn === null && profile === null) return single;
+  if (
+    signIn !== null &&
+    profile !== null &&
+    signIn.trim().toLowerCase() === profile.trim().toLowerCase()
+  ) {
+    return single;
+  }
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-foreground">
+        <span className="text-ink-2">Sign-in email: </span>
+        {signIn ?? 'none'}
+      </span>
+      <span className="text-foreground">
+        <span className="text-ink-2">Profile email: </span>
+        {profile ?? 'none'}
+      </span>
+    </span>
   );
 }
 
@@ -362,7 +400,7 @@ export function MemberView({
       >
         <div className="flex min-w-0 flex-col gap-2 text-[13px] [overflow-wrap:anywhere]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-foreground">{member.email ?? 'No email on file'}</span>
+            <MemberEmails profile={member.email} signIn={read.signInEmail} />
             {member.role ? <span className="text-ink-2">{member.role}</span> : null}
             {member.disabled ? <Badge variant="destructive">Disabled</Badge> : null}
           </div>
@@ -490,7 +528,7 @@ function SessionsBlock({
         <MemberSessionTools
           organizationId={organization.id}
           userId={member.userId}
-          email={member.email}
+          signInEmail={read.signInEmail}
           who={who}
           sessions={known}
           protectedAdmin={protectedAdmin}

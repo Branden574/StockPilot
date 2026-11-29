@@ -49,11 +49,6 @@ const REFUSALS: Record<SessionToolRefusal, { code: ActionErrorCode; message: str
     code: 'validation_error',
     message: "That is not this account's sign-in email address. Nothing was changed.",
   },
-  email_differs: {
-    code: 'conflict',
-    message:
-      "This account's profile email is not its sign-in email, so a reset email could go to the wrong place. Nothing was changed. Use End all sessions, or Disable the account on the Users tab.",
-  },
   not_available: {
     code: 'internal_error',
     message:
@@ -74,7 +69,12 @@ const REFUSALS: Record<SessionToolRefusal, { code: ActionErrorCode; message: str
   },
   end_failed: {
     code: 'internal_error',
-    message: 'The sessions could not be ended. Nothing was changed. Try again.',
+    message: 'The database refused to end the sessions, so nothing was changed. Try again.',
+  },
+  end_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the sessions were ended. They may or may not have been. Reload the sessions list; if sessions remain, press End all sessions again.',
   },
   other_account: {
     code: 'internal_error',
@@ -84,9 +84,17 @@ const REFUSALS: Record<SessionToolRefusal, { code: ActionErrorCode; message: str
   password_not_replaced: {
     code: 'internal_error',
     message:
-      'Nothing was changed: the password could not be replaced. Try again, or Disable the account on the Users tab.',
+      'The password change was refused, so nothing was changed. Try again, or Disable the account on the Users tab.',
+  },
+  password_unknown: {
+    code: 'internal_error',
+    message:
+      "No answer came back, so it is not known whether the password was replaced or the sessions ended. The member's old password may no longer work; press Send password reset on the Users tab if they did not get an email. Reload the sessions list, and press Sign out everywhere and require a new password again if sessions remain.",
   },
 };
+
+/** Refusals of a press that gave no answer: the attempt's record is said, never hidden. */
+const UNKNOWN_OUTCOMES = new Set<SessionToolRefusal>(['end_unknown', 'password_unknown']);
 
 function refusal(res: SessionToolRefused): ActionResult<never> {
   if (res.code === 'not_authorized' && res.stepUp) {
@@ -96,7 +104,11 @@ function refusal(res: SessionToolRefused): ActionResult<never> {
     });
   }
   const mapped = REFUSALS[res.code];
-  return err(mapped.code, mapped.message, { code: res.code });
+  const note =
+    UNKNOWN_OUTCOMES.has(res.code) && res.recorded === false
+      ? ' The attempt could not be written to the platform audit trail.'
+      : '';
+  return err(mapped.code, mapped.message + note, { code: res.code });
 }
 
 const NOT_RECORDED = ' It could not be written to the platform audit trail.';
@@ -147,21 +159,34 @@ export async function endAllMemberSessionsAction(input: {
   });
 }
 
+/** The sessions part of a forced reset's answer: what the account had, and that they were ended. */
+function sessionsSentence(steps: ForcedResetSteps): string {
+  const n = steps.sessionsCount;
+  const had =
+    n === null
+      ? null
+      : `${steps.sessionsCapped ? `${n} or more` : n} session${n === 1 && !steps.sessionsCapped ? '' : 's'}`;
+  if (steps.sessionsEnded) {
+    const told = steps.devicesTold
+      ? 'each device is signed out within about an hour'
+      : 'open devices were not told, so each signs out within about an hour';
+    if (had === null) return `Every session was ended; ${told}.`;
+    if (n === 0) return 'No session was active.';
+    return `The account had ${had} when you pressed, and ${n === 1 && !steps.sessionsCapped ? 'it was' : 'they were'} ended; ${told}.`;
+  }
+  if (steps.sessionsRemaining === null) {
+    return 'It could not be checked whether the sessions were ended: reload the sessions list, and press End all sessions if any remain.';
+  }
+  const left = steps.sessionsRemaining;
+  return `${left} session${left === 1 ? '' : 's'} remain${left === 1 ? 's' : ''}: press End all sessions.`;
+}
+
 /** The three steps of a forced reset, in the admin's words, each as it happened. */
 function forcedResetMessage(steps: ForcedResetSteps, email: string, recorded: boolean): string {
   const parts = [
     'The password was replaced with one nobody knows, so the old one no longer works.',
+    sessionsSentence(steps),
   ];
-  if (steps.sessionsEnded) {
-    const n = steps.sessionsCount ?? 0;
-    parts.push(
-      n === 0
-        ? 'No session was active.'
-        : `${n} session${n === 1 ? '' : 's'} ended; each device is signed out within about an hour.`,
-    );
-  } else {
-    parts.push('The sessions could NOT be ended: press End all sessions.');
-  }
   parts.push(
     steps.resetEmailSent
       ? `A password-reset email was sent to ${email}.`

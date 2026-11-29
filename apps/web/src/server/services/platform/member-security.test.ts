@@ -41,6 +41,11 @@ const NOW = Date.parse('2026-11-29T12:00:00Z');
 let queries: Query[] = [];
 let answers: Record<string, (q: Query) => Answer> = {};
 let factors: { data: unknown; error: unknown } = { data: { factors: [] }, error: null };
+/** What Auth answers for the account's own record (its sign-in email). */
+let authUser: (id: string) => { data: unknown; error: unknown } = (id) => ({
+  data: { user: { id, email: 'riley@example.test' } },
+  error: null,
+});
 const listFactors = vi.fn(async (_p: { userId: string }) => factors);
 /** admin_list_user_sessions's answer (0485): eight columns, the full id among them. */
 const SESSION_A = '5e55a001-0000-4000-8000-00000000aa01';
@@ -74,7 +79,9 @@ function fakeAdmin() {
       return builder;
     },
     rpc,
-    auth: { admin: { mfa: { listFactors } } },
+    auth: {
+      admin: { mfa: { listFactors }, getUserById: async (id: string) => authUser(id) },
+    },
   };
 }
 
@@ -96,6 +103,7 @@ function expectNoWrites() {
 beforeEach(() => {
   vi.clearAllMocks();
   queries = [];
+  authUser = (id) => ({ data: { user: { id, email: 'riley@example.test' } }, error: null });
   h.gate.mockResolvedValue({ ok: true });
   h.createAdmin.mockImplementation(() => fakeAdmin());
   sessionsAnswer = () => ({
@@ -543,6 +551,36 @@ describe('readMemberSecurityBlocks: the account, block by block', () => {
     expect(answer.recoveryCodes).toEqual({ state: 'failed' });
     expect(answer.signInAlerts).toEqual({ state: 'failed' });
     expect(h.report).toHaveBeenCalledTimes(4);
+  });
+
+  it("the account's sign-in email is Auth's own, even when it differs from the profile's", async () => {
+    authUser = (id) => ({
+      data: { user: { id, email: 'riley.signin@example.test' } },
+      error: null,
+    });
+    const answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.signInEmail).toBe('riley.signin@example.test');
+  });
+
+  it('an account Auth has no email for: null; an Auth read that fails: absent, reported once by its code', async () => {
+    authUser = (id) => ({ data: { user: { id, email: null } }, error: null });
+    let answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.signInEmail).toBeNull();
+    vi.clearAllMocks();
+    authUser = () => ({
+      data: { user: null },
+      error: { code: 'unexpected_failure', message: 'raw text' },
+    });
+    answer = await blocks();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect('signInEmail' in answer).toBe(false);
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.report.mock.calls[0]?.[1]).toMatchObject({
+      extra: { view: 'member', block: 'sign_in_email', code: 'unexpected_failure' },
+    });
+    expect(JSON.stringify(h.report.mock.calls)).not.toContain('raw text');
   });
 
   it('a read that throws is a failed block, never a thrown page', async () => {

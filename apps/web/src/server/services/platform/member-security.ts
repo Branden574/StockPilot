@@ -177,6 +177,13 @@ export interface MemberSecurityBlocks {
   passkeys: SecurityDetailsBlock<MemberPasskey>;
   recoveryCodes: MemberRecoveryCodes;
   signInAlerts: SecurityDetailsBlock<MemberSignInAlert>;
+  /**
+   * The account's sign-in email as Auth has it (the address the allowlist
+   * check and the password reset use), which an older account's profile
+   * email may differ from. Null: the account has none. Absent: Auth could
+   * not be read (the account-wide tools are then not offered).
+   */
+  signInEmail?: string | null;
 }
 
 /** A whole view: the member and the blocks, after the view was recorded. */
@@ -249,13 +256,16 @@ export async function readMemberSecurityBlocks(
       signInAlerts: { state: 'failed' },
     };
   }
-  const [sessions, factors, passkeys, recoveryCodes, signInAlerts] = await Promise.all([
-    readSessions(admin, userId),
-    readFactors(admin, userId),
-    readPasskeys(admin, userId),
-    readRecoveryCodes(admin, userId),
-    readSignInAlerts(admin, userId, now),
-  ]);
+  const [sessions, factors, passkeys, recoveryCodes, signInAlerts, signInEmail] = await Promise.all(
+    [
+      readSessions(admin, userId),
+      readFactors(admin, userId),
+      readPasskeys(admin, userId),
+      readRecoveryCodes(admin, userId),
+      readSignInAlerts(admin, userId, now),
+      readSignInEmail(admin, userId),
+    ],
+  );
   return {
     state: 'blocks',
     sessions,
@@ -263,7 +273,26 @@ export async function readMemberSecurityBlocks(
     passkeys,
     recoveryCodes,
     signInAlerts,
+    ...(signInEmail === undefined ? {} : { signInEmail }),
   };
+}
+
+/**
+ * The account's sign-in email as Auth has it. `undefined` when the read
+ * failed (reported by its code only), null when the account has none.
+ */
+async function readSignInEmail(admin: Admin, userId: string): Promise<string | null | undefined> {
+  try {
+    const { data, error } = await admin.auth.admin.getUserById(userId);
+    if (error || !data?.user) {
+      reportBlockFailure(VIEW, 'sign_in_email', error);
+      return undefined;
+    }
+    return textOrNull(data.user.email);
+  } catch (e) {
+    reportBlockFailure(VIEW, 'sign_in_email', e);
+    return undefined;
+  }
 }
 
 /**

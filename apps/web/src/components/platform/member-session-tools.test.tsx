@@ -85,7 +85,7 @@ function renderRow() {
 
 function renderTools(
   over: Partial<{
-    email: string | null;
+    signInEmail: string | null | undefined;
     sessions: 'none' | 'some' | 'unknown';
     protectedAdmin: boolean;
   }> = {},
@@ -94,7 +94,7 @@ function renderTools(
     <MemberSessionTools
       organizationId={ORG}
       userId={MEMBER}
-      email={over.email === undefined ? EMAIL : over.email}
+      signInEmail={'signInEmail' in over ? over.signInEmail : EMAIL}
       who="Riley Example"
       sessions={over.sessions ?? 'some'}
       protectedAdmin={over.protectedAdmin ?? false}
@@ -224,7 +224,7 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
     expect(dialog.textContent).not.toMatch(/signed out (now|immediately|at once)/i);
     const confirm = within(dialog).getByRole('button', { name: 'End all sessions' });
     expect(confirm).toBeDisabled();
-    const input = within(dialog).getByLabelText(`Type ${EMAIL} to confirm`);
+    const input = within(dialog).getByLabelText(`Type the sign-in email ${EMAIL} to confirm`);
     await user.type(input, 'riley@example.tes');
     expect(confirm).toBeDisabled();
     await user.type(input, 't');
@@ -255,7 +255,7 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
     expect(steps[0]).toMatch(/password is replaced with a random one nobody knows/);
     expect(steps[1]).toMatch(/Every session is ended: the sessions can no longer be renewed/);
     expect(steps[1]).toMatch(/within about an hour/);
-    expect(steps[2]).toMatch(`A password-reset email is sent to ${EMAIL}.`);
+    expect(steps[2]).toMatch(`A password-reset email is sent to ${EMAIL}, the sign-in email.`);
     expect(dialog).toHaveTextContent('authenticator, passkeys and recovery codes are not changed');
     expect(dialog).toHaveTextContent('This emails a real person.');
     expect(dialog).toHaveTextContent('This cannot be undone.');
@@ -278,7 +278,7 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
 
   it('a press that did not finish every step: its whole sentence stays on screen, as an error', async () => {
     const sentence =
-      'The password was replaced with one nobody knows, so the old one no longer works. 1 session ended; each device is signed out within about an hour. The reset email could NOT be sent: press Send password reset on the Users tab, or they cannot set a new password.';
+      'The password was replaced with one nobody knows, so the old one no longer works. The account had 1 session when you pressed, and it was ended; each device is signed out within about an hour. The reset email could NOT be sent: press Send password reset on the Users tab, or they cannot set a new password.';
     h.force.mockResolvedValueOnce({
       ok: true,
       data: { message: sentence, complete: false, steps: {} },
@@ -352,12 +352,16 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
       screen.getByText("Not offered for a platform administrator's account."),
     ).toBeInTheDocument();
     unmount();
-    renderTools({ email: null });
+    const { unmount: unmount2 } = renderTools({ signInEmail: null });
     expect(screen.getByRole('button', { name: 'End all sessions' })).toBeDisabled();
     expect(
       screen.getByRole('button', { name: 'Sign out everywhere and require a new password' }),
     ).toBeDisabled();
-    expect(screen.getByText(/No email is on file to type/)).toBeInTheDocument();
+    expect(screen.getByText(/no sign-in email to type/)).toBeInTheDocument();
+    unmount2();
+    renderTools({ signInEmail: undefined });
+    expect(screen.getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(screen.getByText(/sign-in email could not be read/)).toBeInTheDocument();
   });
 
   it('a half-typed address does not carry over to the next opening', async () => {

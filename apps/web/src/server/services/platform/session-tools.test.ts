@@ -507,6 +507,26 @@ describe('endOneMemberSession (T2a): one session, found again on the server', ()
     }
   });
 
+  it('NO ANSWER for the end: unknown, nothing told, ONE record of the attempt', async () => {
+    world.revokeOne = () => ({ data: null, error: { message: 'fetch failed' } });
+    await expect(endOneMemberSession(oneInput())).resolves.toEqual({
+      ok: false,
+      code: 'end_unknown',
+      recorded: true,
+    });
+    expect(h.broadcast).not.toHaveBeenCalled();
+    expect(auditInserts()).toEqual([
+      {
+        actor_user_id: ADMIN,
+        actor_email: ADMIN_EMAIL,
+        action: 'user_sessions_ended',
+        target_organization_id: ORG,
+        target_user_id: MEMBER,
+        detail: { outcome: 'unknown', step: 'end_one', session: '5e55a001' },
+      },
+    ]);
+  });
+
   it('a database older than 0485 (no list function): not available, and the end is never called', async () => {
     world.sessions = () => ({ data: null, error: { code: 'PGRST202', message: 'x' } });
     await expect(endOneMemberSession(oneInput())).resolves.toEqual({
@@ -554,6 +574,19 @@ describe('endAllMemberSessions (T2b): every session, with the typed address', ()
     await expect(
       endAllMemberSessions(accountInput({ confirmEmail: '  Riley@Example.TEST ' })),
     ).resolves.toMatchObject({ ok: true });
+  });
+
+  it('a profile address that differs: the sign-in address works, the profile address is refused', async () => {
+    world.profileEmail = 'riley.old@example.test';
+    await expect(
+      endAllMemberSessions(accountInput({ confirmEmail: 'riley.old@example.test' })),
+    ).resolves.toEqual({ ok: false, code: 'email_mismatch' });
+    expectNothingChanged();
+    calls = [];
+    await expect(endAllMemberSessions(accountInput())).resolves.toMatchObject({
+      ok: true,
+      ended: 2,
+    });
   });
 
   it('an account with no address cannot be confirmed: nothing changes', async () => {
@@ -624,6 +657,33 @@ describe('endAllMemberSessions (T2b): every session, with the typed address', ()
     expect(auditInserts()).toEqual([]);
   });
 
+  it('NO ANSWER (a thrown error or an error without a database code): unknown, nothing told, ONE record of the attempt', async () => {
+    for (const answer of [
+      () => ({ data: null, error: { message: 'TypeError: fetch failed', code: '' } }),
+      () => ({ data: null, error: { message: 'aborted' } }),
+    ]) {
+      calls = [];
+      vi.clearAllMocks();
+      world.revokeAll = answer;
+      await expect(endAllMemberSessions(accountInput())).resolves.toEqual({
+        ok: false,
+        code: 'end_unknown',
+        recorded: true,
+      });
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(auditInserts()).toEqual([
+        {
+          actor_user_id: ADMIN,
+          actor_email: ADMIN_EMAIL,
+          action: 'user_sessions_ended',
+          target_organization_id: ORG,
+          target_user_id: MEMBER,
+          detail: { outcome: 'unknown', step: 'end_all' },
+        },
+      ]);
+    }
+  });
+
   it('the end failed: answered, nothing told, no record', async () => {
     world.revokeAll = () => ({ data: null, error: { code: '57014', message: 'x' } });
     await expect(endAllMemberSessions(accountInput())).resolves.toEqual({
@@ -649,6 +709,9 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
         passwordReplaced: true,
         sessionsEnded: true,
         sessionsCount: 2,
+        sessionsCapped: false,
+        devicesTold: true,
+        sessionsRemaining: null,
         resetEmailSent: true,
       },
       email: MEMBER_EMAIL,
@@ -682,10 +745,66 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
           password_replaced: true,
           sessions_ended: true,
           sessions_count: 2,
+          sessions_capped: false,
+          sessions_remaining: null,
+          devices_told: true,
           reset_email_sent: true,
         },
       },
     ]);
+  });
+
+  it("Auth's own password update ends the sessions (as GoTrue does): the count is still what the account had, and they are said to be ended", async () => {
+    let live = true;
+    world.sessions = () => ({
+      data: live ? [sessionRow(SESSION_A, SIGNED_A), sessionRow(SESSION_B, SIGNED_B)] : [],
+      error: null,
+    });
+    world.updateUser = () => {
+      live = false;
+      world.revokeAll = () => ({ data: [], error: null });
+      return { data: { user: { id: MEMBER } }, error: null };
+    };
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({
+      ok: true,
+      steps: { sessionsEnded: true, sessionsCount: 2, devicesTold: true, sessionsRemaining: null },
+    });
+    expect(auditInserts()[0]?.detail).toMatchObject({
+      sessions_ended: true,
+      sessions_count: 2,
+    });
+  });
+
+  it('the account had no session when the press began: zero, and said as zero', async () => {
+    world.sessions = () => ({ data: [], error: null });
+    world.revokeAll = () => ({ data: [], error: null });
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({ ok: true, steps: { sessionsEnded: true, sessionsCount: 0 } });
+  });
+
+  it("the list before the press could not be read: the end step's own count stands, else the count is unknown", async () => {
+    world.sessions = () => ({ data: null, error: { code: '55P03', message: 'x' } });
+    await expect(forceMemberPasswordReset(accountInput())).resolves.toMatchObject({
+      ok: true,
+      steps: { sessionsEnded: true, sessionsCount: 2 },
+    });
+    world.revokeAll = () => ({ data: [], error: null });
+    await expect(forceMemberPasswordReset(accountInput())).resolves.toMatchObject({
+      ok: true,
+      steps: { sessionsEnded: true, sessionsCount: null },
+    });
+  });
+
+  it('the list was capped: the count says so', async () => {
+    const rows = Array.from({ length: 50 }, (_, i) =>
+      sessionRow(`5e55c0${String(i).padStart(2, '0')}-0000-4000-8000-00000000cc01`, SIGNED_A),
+    );
+    world.sessions = () => ({ data: rows, error: null });
+    world.revokeAll = () => ({ data: [], error: null });
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({ ok: true, steps: { sessionsCount: 50, sessionsCapped: true } });
+    expect(auditInserts()[0]?.detail).toMatchObject({ sessions_count: 50 });
   });
 
   it('the new password: at least 32 random bytes, new every time, within Auth limits', async () => {
@@ -732,8 +851,8 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     }
   });
 
-  it('the password could not be replaced: NOTHING else is done, and nothing is recorded', async () => {
-    world.updateUser = () => ({ data: null, error: { status: 500, code: 'unexpected_failure' } });
+  it('the password change was REFUSED by Auth (a 4xx answer): NOTHING else is done, and nothing is recorded', async () => {
+    world.updateUser = () => ({ data: null, error: { status: 422, code: 'weak_password' } });
     await expect(forceMemberPasswordReset(accountInput())).resolves.toEqual({
       ok: false,
       code: 'password_not_replaced',
@@ -743,23 +862,58 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     expect(h.sendReset).not.toHaveBeenCalled();
     expect(auditInserts()).toEqual([]);
     expect(h.report.mock.calls[0]?.[1]).toMatchObject({
-      extra: { tool: 'force_reset', step: 'password', code: 'unexpected_failure' },
+      extra: { tool: 'force_reset', step: 'password', code: 'weak_password' },
     });
   });
 
-  it('the password update throwing is the same: nothing else, nothing recorded', async () => {
+  it('NO ANSWER for the password step (a throw, a timeout, a 5xx): unknown, nothing else is done, ONE record of the attempt', async () => {
+    const noAnswers: Array<() => { data: unknown; error: unknown }> = [
+      () => {
+        throw new Error('network down');
+      },
+      () => ({ data: null, error: { name: 'AuthRetryableFetchError', status: 0 } }),
+      () => ({ data: null, error: { name: 'AbortError' } }),
+      () => ({ data: null, error: { status: 504 } }),
+      () => ({ data: null, error: { status: 500, code: 'unexpected_failure' } }),
+    ];
+    for (const answer of noAnswers) {
+      calls = [];
+      vi.clearAllMocks();
+      world.updateUser = answer;
+      await expect(forceMemberPasswordReset(accountInput())).resolves.toEqual({
+        ok: false,
+        code: 'password_unknown',
+        recorded: true,
+      });
+      expect(rpcs()).toEqual(['admin_list_user_sessions']);
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(h.sendReset).not.toHaveBeenCalled();
+      expect(auditInserts()).toEqual([
+        {
+          actor_user_id: ADMIN,
+          actor_email: ADMIN_EMAIL,
+          action: 'user_password_reset_forced',
+          target_organization_id: ORG,
+          target_user_id: MEMBER,
+          detail: { outcome: 'unknown', step: 'password' },
+        },
+      ]);
+    }
+  });
+
+  it('NO ANSWER and the attempt could not be recorded: said', async () => {
     world.updateUser = () => {
       throw new Error('network down');
     };
+    world.auditError = { code: '23514', message: 'x' };
     await expect(forceMemberPasswordReset(accountInput())).resolves.toEqual({
       ok: false,
-      code: 'password_not_replaced',
+      code: 'password_unknown',
+      recorded: false,
     });
-    expect(h.sendReset).not.toHaveBeenCalled();
-    expect(auditInserts()).toEqual([]);
   });
 
-  it('the sessions could not be ended: the email still goes, and the record says so', async () => {
+  it('the end step was refused and sessions remain: the email still goes; the answer says how many remain', async () => {
     world.revokeAll = () => ({ data: null, error: { code: '57014', message: 'x' } });
     const res = await forceMemberPasswordReset(accountInput());
     expect(res).toMatchObject({
@@ -767,7 +921,9 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
       steps: {
         passwordReplaced: true,
         sessionsEnded: false,
-        sessionsCount: null,
+        sessionsCount: 2,
+        devicesTold: false,
+        sessionsRemaining: 2,
         resetEmailSent: true,
       },
     });
@@ -776,8 +932,52 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     expect(auditInserts()[0]?.detail).toEqual({
       password_replaced: true,
       sessions_ended: false,
-      sessions_count: null,
+      sessions_count: 2,
+      sessions_capped: false,
+      sessions_remaining: 2,
+      devices_told: false,
       reset_email_sent: true,
+    });
+  });
+
+  it('the end step failed but the list is empty again (Auth ended them with the password): ended, devices not told', async () => {
+    let live = true;
+    world.sessions = () => ({
+      data: live ? [sessionRow(SESSION_A, SIGNED_A), sessionRow(SESSION_B, SIGNED_B)] : [],
+      error: null,
+    });
+    world.updateUser = () => {
+      live = false;
+      return { data: { user: { id: MEMBER } }, error: null };
+    };
+    world.revokeAll = () => {
+      throw new Error('network down');
+    };
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({
+      ok: true,
+      steps: {
+        sessionsEnded: true,
+        sessionsCount: 2,
+        devicesTold: false,
+        sessionsRemaining: null,
+      },
+    });
+  });
+
+  it('the end step failed and the list cannot be read either: not known, said as such', async () => {
+    let reads = 0;
+    world.sessions = () => {
+      reads += 1;
+      return reads === 1
+        ? { data: [sessionRow(SESSION_A, SIGNED_A)], error: null }
+        : { data: null, error: { code: '55P03', message: 'x' } };
+    };
+    world.revokeAll = () => ({ data: null, error: { code: '57014', message: 'x' } });
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({
+      ok: true,
+      steps: { sessionsEnded: false, sessionsCount: 1, sessionsRemaining: null },
     });
   });
 
@@ -798,11 +998,12 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     );
   });
 
-  it('the address could not be read for the email: answered as not sent', async () => {
+  it("the profile's address is not read for the email: the reset goes to the address Auth gave", async () => {
     world.profileError = { code: '57014', message: 'canceling statement' };
     const res = await forceMemberPasswordReset(accountInput());
-    expect(res).toMatchObject({ ok: true, steps: { resetEmailSent: false } });
-    expect(auditInserts()).toHaveLength(1);
+    expect(res).toMatchObject({ ok: true, steps: { resetEmailSent: true }, email: MEMBER_EMAIL });
+    expect(h.sendReset).toHaveBeenCalledWith(MEMBER_EMAIL);
+    expect(calls.filter((c) => c.kind === 'from' && c.table === 'user_profiles')).toHaveLength(0);
   });
 
   it('a database older than 0485: refused before the password is touched', async () => {
@@ -818,12 +1019,20 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     });
   });
 
-  it('the profile address is not the sign-in address: refused before anything changes', async () => {
+  it('a profile address that differs from the sign-in address: the sign-in address is typed, and the reset is addressed to it', async () => {
     world.profileEmail = 'riley.old@example.test';
-    await expect(forceMemberPasswordReset(accountInput())).resolves.toEqual({
-      ok: false,
-      code: 'email_differs',
-    });
+    const res = await forceMemberPasswordReset(accountInput({ confirmEmail: MEMBER_EMAIL }));
+    expect(res).toMatchObject({ ok: true, email: MEMBER_EMAIL, steps: { resetEmailSent: true } });
+    expect(h.sendReset).toHaveBeenCalledTimes(1);
+    expect(h.sendReset).toHaveBeenCalledWith(MEMBER_EMAIL);
+    expect(h.sendReset).not.toHaveBeenCalledWith('riley.old@example.test');
+  });
+
+  it('a profile address that differs: typing the PROFILE address is refused before anything changes', async () => {
+    world.profileEmail = 'riley.old@example.test';
+    await expect(
+      forceMemberPasswordReset(accountInput({ confirmEmail: 'riley.old@example.test' })),
+    ).resolves.toEqual({ ok: false, code: 'email_mismatch' });
     expectNothingChanged();
     expect(auditInserts()).toEqual([]);
   });

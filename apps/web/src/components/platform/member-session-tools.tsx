@@ -36,7 +36,9 @@ import type { ActionResult } from '@stockpilot/core';
  *                        require a new password", under the list.
  *
  * Each opens a dialog that says what happens and that it cannot be undone;
- * the two account-wide ones also ask for the member's email, typed. The press
+ * the two account-wide ones also ask for the account's SIGN-IN email (the
+ * address Auth has, which the allowlist check and the reset use; an older
+ * account's profile email can differ), typed, and send what was typed. The press
  * goes to its Server Action (server/actions/platform/session-tools.ts), whose
  * service asks for a fresh authenticator code first: when the code is stale,
  * the step-up dialog asks for it here and the press runs once more. After a
@@ -127,7 +129,8 @@ function ConfirmDialog({
   confirmLabel: string;
   pendingLabel: string;
   pending: boolean;
-  onConfirm: () => void;
+  /** Called with what was TYPED (never the address shown), or '' with no typed confirmation. */
+  onConfirm: (typed: string) => void;
   inputId: string;
 }) {
   const [typed, setTyped] = React.useState('');
@@ -158,7 +161,7 @@ function ConfirmDialog({
         {typedEmail !== null ? (
           <div data-glass="dialog-body" className="space-y-2">
             <Label htmlFor={inputId} className="[overflow-wrap:anywhere]">
-              Type <span className="font-mono">{typedEmail}</span> to confirm
+              Type the sign-in email <span className="font-mono">{typedEmail}</span> to confirm
             </Label>
             <Input
               id={inputId}
@@ -180,7 +183,7 @@ function ConfirmDialog({
             className="h-auto min-h-8 whitespace-normal"
             disabled={!armed}
             onClick={() => {
-              if (armed) onConfirm();
+              if (armed) onConfirm(typed);
             }}
           >
             {pending ? pendingLabel : confirmLabel}
@@ -275,15 +278,18 @@ export type SessionsKnown = 'none' | 'some' | 'unknown';
 export function MemberSessionTools({
   organizationId,
   userId,
-  email,
+  signInEmail,
   who,
   sessions,
   protectedAdmin,
 }: {
   organizationId: string;
   userId: string;
-  /** The member's email as the view shows it; null when none is on file. */
-  email: string | null;
+  /**
+   * The account's sign-in email as Auth has it, as the view shows it: null
+   * when the account has none, undefined when Auth could not be read.
+   */
+  signInEmail: string | null | undefined;
   who: string;
   sessions: SessionsKnown;
   /** The member's email is on the platform allowlist (a courtesy: the server refuses on its own). */
@@ -293,17 +299,22 @@ export function MemberSessionTools({
   const [which, setWhich] = React.useState<'all' | 'reset' | null>(null);
   const [last, setLast] = React.useState<string | null>(null);
 
-  const typed = email !== null && email.length > 0 ? email : null;
+  const typed =
+    signInEmail !== null && signInEmail !== undefined && signInEmail.length > 0
+      ? signInEmail
+      : null;
   const blocked = protectedAdmin
     ? "Not offered for a platform administrator's account."
-    : typed === null
-      ? 'No email is on file to type, so these cannot be confirmed here. Disable is on the Users tab.'
-      : null;
+    : signInEmail === undefined
+      ? "The account's sign-in email could not be read, so these cannot be confirmed here. Reload this page. Disable is on the Users tab."
+      : typed === null
+        ? 'The account has no sign-in email to type, so these cannot be confirmed here. Disable is on the Users tab.'
+        : null;
   const endAllReason = blocked ?? (sessions === 'none' ? 'No active sessions to end.' : null);
 
-  async function run(kind: 'all' | 'reset') {
-    if (typed === null) return;
-    const input = { organizationId, userId, confirmEmail: typed };
+  async function run(kind: 'all' | 'reset', typedText: string) {
+    // What the admin typed goes to the server, which compares it with Auth's email.
+    const input = { organizationId, userId, confirmEmail: typedText };
     const res =
       kind === 'all'
         ? await press(() => endAllMemberSessionsAction(input))
@@ -361,7 +372,7 @@ export function MemberSessionTools({
             confirmLabel="End all sessions"
             pendingLabel="Ending..."
             pending={pending}
-            onConfirm={() => void run('all')}
+            onConfirm={(t) => void run('all', t)}
             inputId="end-all-sessions-confirm"
           >
             <p>
@@ -383,7 +394,7 @@ export function MemberSessionTools({
             confirmLabel="Sign out and require a new password"
             pendingLabel="Working..."
             pending={pending}
-            onConfirm={() => void run('reset')}
+            onConfirm={(t) => void run('reset', t)}
             inputId="force-new-password-confirm"
           >
             <p>
@@ -399,7 +410,8 @@ export function MemberSessionTools({
                 signed out within about an hour, when its current access runs out.
               </li>
               <li>
-                A password-reset email is sent to {typed}. They set a new password from its link.
+                A password-reset email is sent to {typed}, the sign-in email. They set a new
+                password from its link.
               </li>
             </ol>
             <p>

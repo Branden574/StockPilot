@@ -88,6 +88,8 @@ const ANSWERS: Record<string, () => Answer> = {
 };
 
 let sessionsAnswer: () => Answer;
+/** The account's sign-in email as Auth has it (the profile's is riley@example.test). */
+let authEmail: string | null;
 
 function fakeAdmin() {
   return {
@@ -110,13 +112,22 @@ function fakeAdmin() {
     },
     rpc: async (fn: string) =>
       fn === 'admin_list_user_sessions' ? sessionsAnswer() : { data: null, error: { code: 'x' } },
-    auth: { admin: { mfa: { listFactors: async () => ({ data: { factors: [] }, error: null }) } } },
+    auth: {
+      admin: {
+        mfa: { listFactors: async () => ({ data: { factors: [] }, error: null }) },
+        getUserById: async (id: string) => ({
+          data: { user: { id, email: authEmail } },
+          error: null,
+        }),
+      },
+    },
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   h.clientProps = [];
+  authEmail = 'riley@example.test';
   sessionsAnswer = () => ({
     data: SESSION_IDS.map((id, i) => ({
       id,
@@ -188,5 +199,34 @@ describe('Active sessions, from the real reads to the page', () => {
     expect(screen.getByRole('heading', { name: 'Recovery codes' })).toBeInTheDocument();
     expect(h.report).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(h.report.mock.calls)).not.toContain('no such function');
+  });
+
+  it('the sign-in email is read from Auth and handed to the tools; one address is shown when both agree', async () => {
+    render(await PlatformSecurityDetailsSection({ organizationId: ORG, memberId: MEMBER }));
+    expect(h.clientProps).toContainEqual(
+      expect.objectContaining({ signInEmail: 'riley@example.test' }),
+    );
+    expect(screen.queryByText(/Sign-in email:/)).toBeNull();
+    expect(screen.queryByText(/Profile email:/)).toBeNull();
+  });
+
+  it('a profile email that differs from the sign-in email: both shown, labeled; the tools get the sign-in email', async () => {
+    authEmail = 'riley.signin@example.test';
+    render(await PlatformSecurityDetailsSection({ organizationId: ORG, memberId: MEMBER }));
+    expect(screen.getByText(/Sign-in email:/).parentElement).toHaveTextContent(
+      'riley.signin@example.test',
+    );
+    expect(screen.getByText(/Profile email:/).parentElement).toHaveTextContent(
+      'riley@example.test',
+    );
+    const tools = h.clientProps.find((p) => p && typeof p === 'object' && 'signInEmail' in p);
+    expect(tools).toMatchObject({ signInEmail: 'riley.signin@example.test' });
+    expect(JSON.stringify(tools)).not.toContain('riley@example.test');
+  });
+
+  it('an account with no sign-in email: the tools are told so (null)', async () => {
+    authEmail = null;
+    render(await PlatformSecurityDetailsSection({ organizationId: ORG, memberId: MEMBER }));
+    expect(h.clientProps).toContainEqual(expect.objectContaining({ signInEmail: null }));
   });
 });

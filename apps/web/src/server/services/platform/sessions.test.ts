@@ -55,12 +55,22 @@ describe('revokeAllSessionsForUser', () => {
   });
 
   it('never throws when the RPC fails — it reports and returns ok:false', async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: 'permission denied' } });
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'permission denied' } });
 
     const res = await revokeAllSessionsForUser(USER);
 
     expect(res).toEqual({ ok: false, sessionIds: [] });
     expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('says NO ANSWER (not a refusal) when the error carries no database code', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed', code: '' } });
+
+    expect(await revokeAllSessionsForUser(USER)).toEqual({
+      ok: false,
+      sessionIds: [],
+      noAnswer: true,
+    });
   });
 
   it('tolerates a null data payload', async () => {

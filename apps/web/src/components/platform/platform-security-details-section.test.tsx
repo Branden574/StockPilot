@@ -97,6 +97,7 @@ function memberRead(over: Partial<MemberSecurityDetails> = {}): MemberSecurityDe
       role: 'staff',
       disabled: false,
     },
+    signInEmail: 'riley@example.test',
     sessions: {
       state: 'ok',
       rows: [
@@ -569,12 +570,15 @@ describe("MemberView: one member's details", () => {
   it('no email on file: the typed-email tools are disabled with the reason; End this session stays', () => {
     const read = memberRead();
     render(
-      <MemberView read={{ ...read, member: { ...read.member, email: null } }} timeZone={null} />,
+      <MemberView
+        read={{ ...read, signInEmail: null, member: { ...read.member, email: null } }}
+        timeZone={null}
+      />,
     );
     const sessions = sectionOf('Active sessions');
     expect(within(sessions).getAllByRole('button', { name: 'End this session' })).toHaveLength(2);
     expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
-    expect(sessions).toHaveTextContent('No email is on file to type');
+    expect(sessions).toHaveTextContent('no sign-in email to type');
   });
 
   it('session rows wrap instead of widening a phone screen (390 px)', () => {
