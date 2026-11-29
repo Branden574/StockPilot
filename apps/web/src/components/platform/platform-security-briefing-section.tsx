@@ -329,14 +329,21 @@ function OneOrganization({ part, timeZone }: { part: OrganizationPart; timeZone:
       <DetailSection
         title={`Security briefing: ${part.name}`}
         aside={
-          <DetailSectionLink
-            href={`/platform/orgs/${part.id}`}
-            // Never prefetched: rendering an organization's page writes a
-            // viewed_org row to the audit trail.
-            prefetch={false}
-          >
-            Open this organization
-          </DetailSectionLink>
+          <span className="flex flex-wrap gap-x-3 gap-y-1">
+            <DetailSectionLink
+              href={`/platform/orgs/${part.id}`}
+              // Never prefetched: rendering an organization's page writes a
+              // viewed_org row to the audit trail.
+              prefetch={false}
+            >
+              Open this organization
+            </DetailSectionLink>
+            {/* Its security details (API keys, sign-in alerts, audit log),
+                read only; opening them writes a viewed_org row too. */}
+            <DetailSectionLink href={`/platform/orgs/${part.id}?tab=security`} prefetch={false}>
+              Security details
+            </DetailSectionLink>
+          </span>
         }
       >
         <div className="space-y-4">

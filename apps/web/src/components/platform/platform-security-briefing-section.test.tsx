@@ -736,6 +736,13 @@ describe('one organization (?org=)', () => {
     }
   });
 
+  it("links to the organization's security details (S5-R2a), never prefetched", async () => {
+    const section = await renderSection(ORG_A);
+    const link = within(section).getByRole('link', { name: 'Security details' });
+    expect(link.getAttribute('href')).toBe(`/platform/orgs/${ORG_A}?tab=security`);
+    expect(link.getAttribute('data-prefetch')).toBe('false');
+  });
+
   it('the all-organizations part shows no email even beside an organization that does', async () => {
     const section = await renderSection(ORG_A);
     const table = within(section).getByRole('region', {

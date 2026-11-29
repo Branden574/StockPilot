@@ -1,0 +1,572 @@
+import * as React from 'react';
+
+import {
+  DetailSection,
+  DetailSectionLink,
+  DetailSectionMeta,
+} from '@/components/patterns/detail-section';
+import { ConsoleMoment, consoleZoneNote } from '@/components/platform/zoned-time';
+import { Badge } from '@/components/ui/badge';
+import { formatAuditEvent, formatEntityType } from '@/lib/audit/format';
+import {
+  signInAlertAnswerWords,
+  signInAlertKindWords,
+  signInAlertPlaceWords,
+} from '@/lib/auth/sign-in-alert-words';
+import { getServerSession } from '@/lib/auth/session';
+import { readPlatformViewerTimeZone } from '@/lib/platform/viewer-time-zone';
+import { recordPlatformAudit } from '@/server/services/platform/audit';
+import {
+  findSecurityDetailsMember,
+  MEMBER_SIGN_IN_ALERT_DAYS,
+  MEMBER_SIGN_IN_ALERT_LIMIT,
+  readMemberSecurityBlocks,
+  type MemberFactor,
+  type MemberSecurityDetails,
+  type MemberSecurityRead,
+} from '@/server/services/platform/member-security';
+import {
+  findSecurityDetailsOrganization,
+  ORG_ALERT_MEMBER_CAP,
+  ORG_AUDIT_LIMIT,
+  ORG_SIGN_IN_ALERT_DAYS,
+  ORG_SIGN_IN_ALERT_LIMIT,
+  readOrganizationSecurityBlocks,
+  type OrganizationSecurityDetails,
+  type OrganizationSecurityRead,
+} from '@/server/services/platform/org-security';
+import type {
+  SecurityDetailsBlock,
+  SecurityDetailsStop,
+} from '@/server/services/platform/security-details';
+
+import { DELETED_USER_LABEL } from '@stockpilot/core';
+
+/**
+ * SECURITY DETAILS on an organization's console page (?tab=security), part 5,
+ * stage 5, release S5-R2a (tool T1): one organization's, or, with
+ * &member=<id>, one member's, read without acting as anyone. Rendered only by
+ * the gated page (requirePlatformAdmin() first), in a <Suspense> of its own.
+ *
+ * ONE VIEW, IN THIS ORDER (readMemberSecurityView, readOrganizationSecurityView
+ * below), each step only after the one before it, as the security briefing
+ * reads one organization:
+ *   1. the lookup, which asks the console's rule itself first
+ *      (server/services/platform/member-security.ts and org-security.ts);
+ *   2. the viewed_org row in the platform audit trail, written here, as the
+ *      organization page and the briefing write theirs. A view that could not
+ *      be written is not shown;
+ *   3. the blocks, whose read asks the console's rule itself again.
+ * Each opened view writes one row: the page renders it once per request and
+ * its links are never prefetched.
+ *
+ * READ ONLY: no button here changes anything. The links go to other console
+ * views and are never prefetched (opening one writes a viewed_org row).
+ *
+ * Every block answers on its own: one that could not be read says "Could not
+ * load" and the others still show. The rows stack and wrap, and long values
+ * break, so nothing here makes a 390 px screen scroll sideways. Times are in
+ * the viewer's zone on the 12-hour clock (ConsoleMoment), as on the console's
+ * security pages.
+ */
+
+const COULD_NOT_LOAD = 'Could not load. Reload this page to try again.';
+const READ_ONLY =
+  'Read only: nothing here changes anything. Opening this view is recorded in the platform audit trail.';
+
+const ROW =
+  'flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] py-2.5 text-[13px] [overflow-wrap:anywhere]';
+const QUIET = 'text-muted-foreground text-[12.5px]';
+
+export async function PlatformSecurityDetailsSection({
+  organizationId,
+  memberId,
+}: {
+  organizationId: string;
+  /** A member's id (already checked to be a uuid by the page), or null for the organization. */
+  memberId: string | null;
+}) {
+  return (
+    <section
+      aria-label="Security details"
+      data-slot="platform-security-details"
+      className="flex min-w-0 max-w-full flex-col gap-4 overflow-x-clip"
+    >
+      {memberId === null
+        ? await OrganizationDetails({ organizationId })
+        : await MemberDetails({ organizationId, memberId })}
+    </section>
+  );
+}
+
+// ── One view: the lookup, the record, the blocks ───────────────────────────
+
+/** Who is looking: the session the console's rule just passed, or null. */
+async function viewer(): Promise<{ userId: string; email: string } | null> {
+  const session = await getServerSession().catch(() => null);
+  return session ? { userId: session.userId, email: session.email } : null;
+}
+
+/**
+ * One member's view: the member found in the organization, the view written
+ * as viewed_org against that organization with the member as its target user,
+ * then the account's blocks. Never throws. `now` is for tests.
+ */
+export async function readMemberSecurityView(
+  input: { organizationId: string; userId: string },
+  now: number = Date.now(),
+): Promise<MemberSecurityRead> {
+  const target = await findSecurityDetailsMember(input);
+  if (target.state !== 'found') return target;
+  const actor = await viewer();
+  if (!actor) return { state: 'refused' };
+  const recorded = await recordPlatformAudit({
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    action: 'viewed_org',
+    targetOrganizationId: target.organization.id,
+    targetUserId: target.member.userId,
+    detail: { name: target.organization.name, tab: 'security', view: 'member' },
+  });
+  if (!recorded) return { state: 'not_recorded', name: target.organization.name };
+  const blocks = await readMemberSecurityBlocks({ userId: target.member.userId }, now);
+  if (blocks.state === 'refused') return blocks;
+  const { state: _blocks, ...rest } = blocks;
+  return {
+    state: 'read',
+    organization: target.organization,
+    member: target.member,
+    ...rest,
+    readAt: new Date(now).toISOString(),
+  };
+}
+
+/**
+ * One organization's view: the organization found, the view written as
+ * viewed_org against it, then its blocks. Never throws. `now` is for tests.
+ */
+export async function readOrganizationSecurityView(
+  input: { organizationId: string },
+  now: number = Date.now(),
+): Promise<OrganizationSecurityRead> {
+  const target = await findSecurityDetailsOrganization(input);
+  if (target.state !== 'found') return target;
+  const actor = await viewer();
+  if (!actor) return { state: 'refused' };
+  const recorded = await recordPlatformAudit({
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    action: 'viewed_org',
+    targetOrganizationId: target.organization.id,
+    detail: { name: target.organization.name, tab: 'security', view: 'organization' },
+  });
+  if (!recorded) return { state: 'not_recorded', name: target.organization.name };
+  const blocks = await readOrganizationSecurityBlocks(
+    { organizationId: target.organization.id },
+    now,
+  );
+  if (blocks.state === 'refused') return blocks;
+  const { state: _blocks, ...rest } = blocks;
+  return {
+    state: 'read',
+    organization: target.organization,
+    ...rest,
+    readAt: new Date(now).toISOString(),
+  };
+}
+
+// ── What every view shares ─────────────────────────────────────────────────
+
+/** When the server read this view: a cached page shows its old time. */
+function ReadAt({ at, timeZone }: { at: string; timeZone: string | null }) {
+  return (
+    <p className={QUIET}>
+      Read at <ConsoleMoment at={at} timeZone={timeZone} />
+    </p>
+  );
+}
+
+/** A view that stopped before its blocks: one sentence; nothing for a refusal. */
+function Stopped({ stop, what }: { stop: SecurityDetailsStop; what: string }) {
+  if (stop.state === 'refused') return null;
+  if (stop.state === 'not_found') {
+    return <p className="text-muted-foreground text-[13px]">{what} was not found.</p>;
+  }
+  if (stop.state === 'failed') {
+    return (
+      <p className="text-destructive text-[13px]">
+        Could not check {what.toLowerCase()}. Reload this page to try again.
+      </p>
+    );
+  }
+  return (
+    <p className="text-destructive text-[13px]">
+      This view could not be recorded in the platform audit trail, so it is not shown. Reload this
+      page to try again.
+    </p>
+  );
+}
+
+/** One block: "Could not load", its empty words, or its rows, with the cap said when it cut. */
+function Block<T>({
+  title,
+  meta,
+  block,
+  empty,
+  cappedWords,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  block: SecurityDetailsBlock<T>;
+  empty: string;
+  cappedWords?: string;
+  children: (rows: T[]) => React.ReactNode;
+}) {
+  return (
+    <DetailSection
+      title={title}
+      headingLevel={3}
+      aside={meta ? <DetailSectionMeta>{meta}</DetailSectionMeta> : undefined}
+      flush
+    >
+      {block.state === 'failed' ? (
+        <p className="text-destructive px-[18px] py-3 text-[13px]">{COULD_NOT_LOAD}</p>
+      ) : block.rows.length === 0 ? (
+        <p className="text-muted-foreground px-[18px] py-3 text-[13px]">{empty}</p>
+      ) : (
+        <>
+          <ul className="divide-border divide-y">{children(block.rows)}</ul>
+          {block.capped && cappedWords ? (
+            <p className={`${QUIET} border-border border-t px-[18px] py-2.5`}>{cappedWords}</p>
+          ) : null}
+        </>
+      )}
+    </DetailSection>
+  );
+}
+
+function When({
+  label,
+  at,
+  timeZone,
+}: {
+  label: string;
+  at: string | null;
+  timeZone: string | null;
+}) {
+  return (
+    <span className={QUIET}>
+      {label} {at ? <ConsoleMoment at={at} timeZone={timeZone} /> : 'never'}
+    </span>
+  );
+}
+
+function AnswerBadge({ status }: { status: 'open' | 'was_me' | 'not_me' }) {
+  return (
+    <Badge
+      variant={status === 'not_me' ? 'destructive' : status === 'open' ? 'warning' : 'secondary'}
+    >
+      {signInAlertAnswerWords(status)}
+    </Badge>
+  );
+}
+
+function clientWords(client: 'web' | 'phone'): string {
+  return client === 'phone' ? 'Phone app' : 'Web';
+}
+
+// ── One member ─────────────────────────────────────────────────────────────
+
+const FACTOR_TYPE_WORDS: Record<MemberFactor['type'], string> = {
+  totp: 'Authenticator app',
+  phone: 'Phone',
+  webauthn: 'Security key',
+  other: 'Other',
+};
+
+async function MemberDetails({
+  organizationId,
+  memberId,
+}: {
+  organizationId: string;
+  memberId: string;
+}) {
+  const read = await readMemberSecurityView({ organizationId, userId: memberId });
+  if (read.state !== 'read') {
+    return <Stopped stop={read} what="That member of this organization" />;
+  }
+  const timeZone = await readPlatformViewerTimeZone();
+  return <MemberView read={read} timeZone={timeZone} />;
+}
+
+/** The member's view, from its read: exported for its tests. */
+export function MemberView({
+  read,
+  timeZone,
+}: {
+  read: MemberSecurityDetails;
+  timeZone: string | null;
+}) {
+  const { member, organization } = read;
+  const who = member.name ?? member.email ?? 'This member';
+  return (
+    <>
+      <DetailSection
+        title={`Security details: ${who}`}
+        aside={
+          <span className="flex flex-wrap gap-x-3 gap-y-1">
+            <DetailSectionLink
+              href={`/platform/orgs/${organization.id}?tab=users`}
+              prefetch={false}
+            >
+              Back to Users
+            </DetailSectionLink>
+            <DetailSectionLink
+              href={`/platform/orgs/${organization.id}?tab=security`}
+              prefetch={false}
+            >
+              Organization&apos;s security details
+            </DetailSectionLink>
+          </span>
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-2 text-[13px] [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-foreground">{member.email ?? 'No email on file'}</span>
+            {member.role ? <span className="text-ink-2">{member.role}</span> : null}
+            {member.disabled ? <Badge variant="destructive">Disabled</Badge> : null}
+          </div>
+          <p className={QUIET}>
+            The account&apos;s details, the same in every organization it belongs to. {READ_ONLY}{' '}
+            {consoleZoneNote(timeZone)}
+          </p>
+          <ReadAt at={read.readAt} timeZone={timeZone} />
+        </div>
+      </DetailSection>
+
+      <DetailSection title="Active sessions" headingLevel={3}>
+        <p className="text-muted-foreground text-[13px]">
+          Not shown in this release: listing another member&apos;s sessions needs a database
+          function that does not exist yet. The newest sign-in renewal is on the Users tab, under
+          Last active.
+        </p>
+      </DetailSection>
+
+      <Block
+        title="Authenticators"
+        meta="Newest first"
+        block={read.factors}
+        empty="No authenticator."
+        cappedWords="Showing the newest 20."
+      >
+        {(rows) =>
+          rows.map((f, i) => (
+            <li key={i} className={ROW}>
+              <span className="text-foreground font-medium">
+                {/* The reserved name says what the factor claims to be, not that it is one. */}
+                {f.bridge ? "Under the passkey second step's reserved name" : (f.name ?? 'No name')}
+              </span>
+              <span className="text-ink-2">{FACTOR_TYPE_WORDS[f.type]}</span>
+              <Badge variant={f.verified ? 'success' : 'secondary'}>
+                {f.verified ? 'Verified' : 'Not finished'}
+              </Badge>
+              <When label="Added" at={f.createdAt} timeZone={timeZone} />
+            </li>
+          ))
+        }
+      </Block>
+
+      <Block
+        title="Passkeys"
+        meta="Newest first"
+        block={read.passkeys}
+        empty="No passkey."
+        cappedWords="Showing the newest 20."
+      >
+        {(rows) =>
+          rows.map((p, i) => (
+            <li key={i} className={ROW}>
+              <span className="text-foreground font-medium">{p.name}</span>
+              {p.backedUp ? <Badge variant="secondary">Backed up</Badge> : null}
+              <When label="Added" at={p.createdAt} timeZone={timeZone} />
+              <When label="Last used" at={p.lastUsedAt} timeZone={timeZone} />
+            </li>
+          ))
+        }
+      </Block>
+
+      <DetailSection title="Recovery codes" headingLevel={3}>
+        {read.recoveryCodes.state === 'failed' ? (
+          <p className="text-destructive text-[13px]">{COULD_NOT_LOAD}</p>
+        ) : read.recoveryCodes.total === 0 ? (
+          <p className="text-muted-foreground text-[13px]">None made.</p>
+        ) : (
+          <p className="text-foreground text-[13px]">
+            {read.recoveryCodes.unused} of {read.recoveryCodes.total} unused.
+          </p>
+        )}
+      </DetailSection>
+
+      <Block
+        title="Sign-in alerts"
+        meta={`Last ${MEMBER_SIGN_IN_ALERT_DAYS} days, newest first`}
+        block={read.signInAlerts}
+        empty={`No sign-in alert in the last ${MEMBER_SIGN_IN_ALERT_DAYS} days.`}
+        cappedWords={`Showing the newest ${MEMBER_SIGN_IN_ALERT_LIMIT}.`}
+      >
+        {(rows) =>
+          rows.map((a, i) => (
+            <li key={i} className={ROW}>
+              <span className="text-foreground font-medium">{signInAlertKindWords(a)}</span>
+              <span className="text-ink-2">{a.deviceLabel}</span>
+              <span className="text-ink-2">{clientWords(a.client)}</span>
+              <span className="text-ink-2">
+                {signInAlertPlaceWords(a.country, a.city) ?? 'Place not known'}
+              </span>
+              <AnswerBadge status={a.status} />
+              <span className={QUIET}>
+                <ConsoleMoment at={a.createdAt} timeZone={timeZone} />
+              </span>
+            </li>
+          ))
+        }
+      </Block>
+    </>
+  );
+}
+
+// ── One organization ───────────────────────────────────────────────────────
+
+const KEY_STATUS: Record<
+  'active' | 'revoked' | 'expired',
+  { words: string; variant: 'success' | 'destructive' | 'secondary' }
+> = {
+  active: { words: 'Active', variant: 'success' },
+  revoked: { words: 'Revoked', variant: 'destructive' },
+  expired: { words: 'Expired', variant: 'secondary' },
+};
+
+async function OrganizationDetails({ organizationId }: { organizationId: string }) {
+  const read = await readOrganizationSecurityView({ organizationId });
+  if (read.state !== 'read') return <Stopped stop={read} what="This organization" />;
+  const timeZone = await readPlatformViewerTimeZone();
+  return <OrganizationView read={read} timeZone={timeZone} />;
+}
+
+/** The organization's view, from its read: exported for its tests. */
+export function OrganizationView({
+  read,
+  timeZone,
+}: {
+  read: OrganizationSecurityDetails;
+  timeZone: string | null;
+}) {
+  const { organization, signInAlerts } = read;
+  return (
+    <>
+      <DetailSection
+        title={`Security details: ${organization.name}`}
+        aside={
+          <DetailSectionLink href={`/platform/orgs/${organization.id}`} prefetch={false}>
+            Back to Overview
+          </DetailSectionLink>
+        }
+      >
+        <p className={`${QUIET} [overflow-wrap:anywhere]`}>
+          {READ_ONLY} A member&apos;s own details open from their row on the Users tab.{' '}
+          {consoleZoneNote(timeZone)}
+        </p>
+        <ReadAt at={read.readAt} timeZone={timeZone} />
+      </DetailSection>
+
+      <Block
+        title="API keys"
+        meta="Newest first"
+        block={read.apiKeys}
+        empty="No API keys."
+        cappedWords="Showing the newest 100."
+      >
+        {(rows) =>
+          rows.map((k, i) => (
+            <li key={i} className={ROW}>
+              <span className="text-foreground font-medium">{k.name}</span>
+              <Badge variant={KEY_STATUS[k.status].variant}>{KEY_STATUS[k.status].words}</Badge>
+              <span className="text-muted-foreground font-mono text-[12px]">
+                {k.keyPrefix}…··· · {k.scopes.length > 0 ? k.scopes.join(', ') : 'no scopes'}
+              </span>
+              <When label="Made" at={k.createdAt} timeZone={timeZone} />
+              <When label="Last used" at={k.lastUsedAt} timeZone={timeZone} />
+            </li>
+          ))
+        }
+      </Block>
+
+      <Block
+        title="Sign-in alerts"
+        meta={`Last ${ORG_SIGN_IN_ALERT_DAYS} days, newest first`}
+        block={signInAlerts}
+        empty={`No sign-in alert for a member in the last ${ORG_SIGN_IN_ALERT_DAYS} days.`}
+        cappedWords={`Showing the newest ${ORG_SIGN_IN_ALERT_LIMIT}.`}
+      >
+        {(rows) =>
+          rows.map((a, i) => (
+            <li key={i} className={ROW}>
+              <span className="text-foreground font-medium">
+                {a.memberName ?? a.memberEmail ?? 'A member'}
+              </span>
+              {a.memberName && a.memberEmail ? (
+                <span className={QUIET}>{a.memberEmail}</span>
+              ) : null}
+              <span className="text-ink-2">{signInAlertKindWords(a)}</span>
+              <span className="text-ink-2">{a.deviceFamily}</span>
+              <span className="text-ink-2">{clientWords(a.client)}</span>
+              <span className="text-ink-2">
+                {signInAlertPlaceWords(a.country, a.city) ?? 'Place not known'}
+              </span>
+              <AnswerBadge status={a.status} />
+              <span className={QUIET}>
+                <ConsoleMoment at={a.createdAt} timeZone={timeZone} />
+              </span>
+            </li>
+          ))
+        }
+      </Block>
+      {signInAlerts.state === 'ok' && signInAlerts.membersCapped ? (
+        <p className={QUIET}>
+          Showing alerts for the {ORG_ALERT_MEMBER_CAP.toLocaleString('en-US')} most recently added
+          members.
+        </p>
+      ) : null}
+
+      <Block
+        title="Audit log"
+        meta={`The newest ${ORG_AUDIT_LIMIT}`}
+        block={read.audit}
+        empty="No audit entries."
+        cappedWords={`Showing the newest ${ORG_AUDIT_LIMIT} only.`}
+      >
+        {(rows) =>
+          rows.map((e, i) => (
+            <li key={i} className={ROW}>
+              <span className={QUIET}>
+                <ConsoleMoment at={e.createdAt} timeZone={timeZone} />
+              </span>
+              <span className="text-foreground font-medium">{formatAuditEvent(e.event)}</span>
+              <span className="text-ink-2">
+                {e.actorName ?? e.actorEmail ?? (e.actorDeleted ? DELETED_USER_LABEL : 'System')}
+              </span>
+              {e.actorName && e.actorEmail ? <span className={QUIET}>{e.actorEmail}</span> : null}
+              {e.entityType ? (
+                <span className="text-ink-2">{formatEntityType(e.entityType)}</span>
+              ) : null}
+              {e.ip ? (
+                <span className="text-muted-foreground font-mono text-[12px]">{e.ip}</span>
+              ) : null}
+            </li>
+          ))
+        }
+      </Block>
+    </>
+  );
+}
