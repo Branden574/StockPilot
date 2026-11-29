@@ -52,6 +52,30 @@ const ACTION_LABEL: Record<PlatformAuditAction, string> = {
   permission_exception_changed: ORDER_ITEMS_ACCESS_AUDIT_LABEL,
   passkeys_switched: 'Switched passkeys',
   org_passkeys_switched: "Switched an organization's passkeys",
+  // The console's next tools and presses (migration 0485): no code writes
+  // these words yet.
+  user_sessions_ended: 'Ended sessions',
+  user_password_reset_forced: 'Forced a password reset',
+  api_key_paused: 'Paused an API key',
+  api_key_released: 'Released an API key',
+  api_key_revoked_by_platform: 'Revoked an API key',
+  org_mfa_required: 'Required the authenticator',
+  org_mfa_requirement_restored: 'Restored the authenticator rule',
+  org_form_closed: 'Closed a public form',
+  org_form_reopened: 'Reopened a public form',
+  user_sign_in_method_removed: 'Removed a sign-in method',
+  org_webhooks_paused: 'Paused webhooks',
+  org_webhooks_released: 'Released webhooks',
+  org_signed_out: 'Signed out an organization',
+  org_locked_down: 'Locked down an organization',
+  org_lockdown_released: 'Released a lockdown',
+  member_notified: 'Sent a note to a member',
+  limiter_family_tightened: 'Tightened a request limit',
+  limiter_family_restored: 'Restored a request limit',
+  held_file_released: 'Released a held file',
+  held_file_removed: 'Removed a held file',
+  automatic_response_changed: 'Changed automatic response',
+  automatic_response_undone: 'Undid an automatic response',
 };
 
 const EXCEPTION_STATES: ReadonlySet<string> = new Set(PERMISSION_EXCEPTION_STATES);

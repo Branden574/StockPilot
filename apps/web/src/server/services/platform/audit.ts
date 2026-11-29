@@ -59,7 +59,39 @@ export type PlatformAuditAction =
    * record could not be written.
    */
   | 'passkeys_switched'
-  | 'org_passkeys_switched';
+  | 'org_passkeys_switched'
+  /**
+   * The words of the console's next tools and presses (migration 0485). The
+   * database accepts them from 0485 on; nothing writes them yet. Each tool's
+   * own release writes its words and says what its detail holds.
+   * The one-tap tools (security tools part 5, stage 5, design 3.2), S5-R2b:
+   */
+  | 'user_sessions_ended'
+  | 'user_password_reset_forced'
+  | 'api_key_paused'
+  | 'api_key_released'
+  | 'api_key_revoked_by_platform'
+  | 'org_mfa_required'
+  | 'org_mfa_requirement_restored'
+  /** S5-R2c: */
+  | 'org_form_closed'
+  | 'org_form_reopened'
+  | 'user_sign_in_method_removed'
+  | 'org_webhooks_paused'
+  | 'org_webhooks_released'
+  | 'org_signed_out'
+  | 'org_locked_down'
+  | 'org_lockdown_released'
+  | 'member_notified'
+  /** T13 (after S5-R3b): one endpoint family's limit tightened, and restored. */
+  | 'limiter_family_tightened'
+  | 'limiter_family_restored'
+  /** The held files' Release and Remove (migration 0483). */
+  | 'held_file_released'
+  | 'held_file_removed'
+  /** Automatic response's presses (migration 0484): a setting changed, an undo. */
+  | 'automatic_response_changed'
+  | 'automatic_response_undone';
 
 export interface RecordPlatformAuditInput {
   actorUserId: string;
