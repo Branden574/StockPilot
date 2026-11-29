@@ -14,18 +14,20 @@ const AT = '2026-11-28T17:25:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the policy sign-off in the phone app release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the website release', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft and the clearer upload messages release, and above the website release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: RELEASES[1], RELEASES[2]): the clearer upload messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(WEB_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: toBe(AT)): the placeholder is now the minute of the clearer upload messages release, published later, above this one.
+    expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
     expect(Date.parse(release().publishedAt)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === WEB_ID)!.publishedAt),
     );
