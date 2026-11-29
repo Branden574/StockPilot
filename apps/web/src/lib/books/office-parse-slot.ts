@@ -17,37 +17,51 @@ interface Waiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-let held = false;
-const waiting: Waiter[] = [];
+interface SlotState {
+  held: boolean;
+  waiting: Waiter[];
+}
+
+/**
+ * ONE slot per server instance, on globalThis under a registered symbol: a
+ * production build bundles this module into each ISBN route, and a module
+ * variable would make "one at a time per instance" one per route bundle
+ * (office-parse-slot.one-slot.test.ts).
+ */
+const SLOT_STATE = Symbol.for('stockpilot.office-parse-slot.state.v1');
+const slot: SlotState = ((globalThis as { [SLOT_STATE]?: SlotState })[SLOT_STATE] ??= {
+  held: false,
+  waiting: [],
+});
 
 function take(waitMs: number): Promise<boolean> {
-  if (!held) {
-    held = true;
+  if (!slot.held) {
+    slot.held = true;
     return Promise.resolve(true);
   }
-  if (waiting.length >= OFFICE_PARSE_MAX_WAITING) return Promise.resolve(false);
+  if (slot.waiting.length >= OFFICE_PARSE_MAX_WAITING) return Promise.resolve(false);
   return new Promise((resolve) => {
     const waiter: Waiter = {
       resolve,
       timer: setTimeout(() => {
-        const at = waiting.indexOf(waiter);
-        if (at !== -1) waiting.splice(at, 1);
+        const at = slot.waiting.indexOf(waiter);
+        if (at !== -1) slot.waiting.splice(at, 1);
         resolve(false);
       }, waitMs),
     };
-    waiting.push(waiter);
+    slot.waiting.push(waiter);
   });
 }
 
 function release(): void {
-  const next = waiting.shift();
+  const next = slot.waiting.shift();
   if (next) {
     // The slot passes straight to the next in line.
     clearTimeout(next.timer);
     next.resolve(true);
     return;
   }
-  held = false;
+  slot.held = false;
 }
 
 export type OfficeParseOutcome<T> = { ran: true; value: T } | { ran: false };
@@ -75,5 +89,5 @@ export function isOfficeKind(kind: string | null | undefined): boolean {
 
 /** For tests: whether the slot is held and how many wait. */
 export function officeParseSlotState(): { held: boolean; waiting: number } {
-  return { held, waiting: waiting.length };
+  return { held: slot.held, waiting: slot.waiting.length };
 }

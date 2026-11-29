@@ -356,7 +356,35 @@ async function answer(
  * never delays one. A file no person sent records nothing, notes included.
  */
 const NOTE_REPORT_GAP_MS = 60 * 60_000;
-const noteTally = new Map<string, { count: number; largest: number; lastSent: number }>();
+
+/**
+ * ONE state per server instance for the upload checks' throttles and slots
+ * (the note tally, the report clock, the remembered caps and the running hold
+ * reads). A production build bundles this module into several route groups and
+ * each copy evaluates it again; module variables would give each copy its own
+ * tally and its own read slots. The state is kept on globalThis under a
+ * registered symbol instead (upload-checks.one-state.test.ts).
+ */
+interface UploadChecksState {
+  noteTally: Map<string, { count: number; largest: number; lastSent: number }>;
+  lastHoldReport: Map<string, number>;
+  /** Cap answers this instance remembers: key -> until when (ms since the epoch). */
+  capsSeen: Map<string, number>;
+  /** Whole reads for holds running now in this instance. */
+  holdReadsRunning: number;
+  /** The uploaders with a hold read running now: at most one read each (R2-2). */
+  holdReadUploaders: Set<string>;
+}
+const UPLOAD_CHECKS_STATE = Symbol.for('stockpilot.upload-checks.state.v1');
+const state: UploadChecksState = ((globalThis as { [UPLOAD_CHECKS_STATE]?: UploadChecksState })[
+  UPLOAD_CHECKS_STATE
+] ??= {
+  noteTally: new Map(),
+  lastHoldReport: new Map(),
+  capsSeen: new Map(),
+  holdReadsRunning: 0,
+  holdReadUploaders: new Set(),
+});
 
 function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: UploadCheckInput): void {
   if (notes.length === 0 || input.notRecorded === 'server_fetched_cover') return;
@@ -367,10 +395,10 @@ function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: Upl
     const now = Date.now();
     for (const [word, bytes] of words) {
       const key = `${word}:${kind}`;
-      const tally = noteTally.get(key) ?? { count: 0, largest: 0, lastSent: Number.NEGATIVE_INFINITY };
+      const tally = state.noteTally.get(key) ?? { count: 0, largest: 0, lastSent: Number.NEGATIVE_INFINITY };
       tally.count += 1;
       tally.largest = Math.max(tally.largest, bytes);
-      noteTally.set(key, tally);
+      state.noteTally.set(key, tally);
       if (now - tally.lastSent < NOTE_REPORT_GAP_MS) continue;
       const extra = { note: word, kind, surface: input.surface, count: tally.count, largest_bytes: tally.largest };
       tally.count = 0;
@@ -387,7 +415,7 @@ function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: Upl
 
 /** For tests: forget the note counts. */
 export function resetUploadNotesForTests(): void {
-  noteTally.clear();
+  state.noteTally.clear();
 }
 
 /**
@@ -1024,11 +1052,10 @@ function databaseCode(error: unknown): string {
  * refused file and its delete (MF1).
  */
 const HOLD_REPORT_GAP_MS = 10 * 60_000;
-const lastHoldReport = new Map<string, number>();
 function reportHoldTrouble(what: string, extra: Record<string, string>): void {
   const now = Date.now();
-  if (now - (lastHoldReport.get(what) ?? 0) < HOLD_REPORT_GAP_MS) return;
-  lastHoldReport.set(what, now);
+  if (now - (state.lastHoldReport.get(what) ?? 0) < HOLD_REPORT_GAP_MS) return;
+  state.lastHoldReport.set(what, now);
   try {
     void reportError(new Error(`held files: ${what}`), { tag: 'upload-checks.held', level: 'warning', extra }).catch(
       () => undefined,
@@ -1038,8 +1065,6 @@ function reportHoldTrouble(what: string, extra: Record<string, string>): void {
   }
 }
 
-/** Cap answers this instance remembers: key -> until when (ms since the epoch). */
-const capsSeen = new Map<string, number>();
 const CAP_KEY_OF: Record<string, (by: UploadRemovedBy) => string> = {
   uploader_cap: (by) => `uploader:${by.userId}`,
   organization_cap: (by) => `organization:${by.organizationId}`,
@@ -1051,16 +1076,16 @@ function rememberCap(word: string, by: UploadRemovedBy): void {
   if (!keyOf) return;
   const key = keyOf(by);
   const now = Date.now();
-  capsSeen.delete(key);
-  if (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
-    for (const [k, until] of capsSeen) if (until <= now) capsSeen.delete(k);
-    while (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
-      const oldest = capsSeen.keys().next().value;
+  state.capsSeen.delete(key);
+  if (state.capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+    for (const [k, until] of state.capsSeen) if (until <= now) state.capsSeen.delete(k);
+    while (state.capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+      const oldest = state.capsSeen.keys().next().value;
       if (oldest === undefined) break;
-      capsSeen.delete(oldest);
+      state.capsSeen.delete(oldest);
     }
   }
-  capsSeen.set(key, now + HOLD_CAP_MEMO_MS);
+  state.capsSeen.set(key, now + HOLD_CAP_MEMO_MS);
 }
 
 /** True while a remembered cap covers this uploader, this organization or everyone. */
@@ -1068,25 +1093,20 @@ function capRemembered(by: UploadRemovedBy): boolean {
   const now = Date.now();
   for (const keyOf of Object.values(CAP_KEY_OF)) {
     const key = keyOf(by);
-    const until = capsSeen.get(key);
+    const until = state.capsSeen.get(key);
     if (until === undefined) continue;
     if (until > now) return true;
-    capsSeen.delete(key);
+    state.capsSeen.delete(key);
   }
   return false;
 }
 
-/** Whole reads for holds running now in this instance. */
-let holdReadsRunning = 0;
-/** The uploaders with a hold read running now: at most one read each (R2-2). */
-const holdReadUploaders = new Set<string>();
-
 /** For tests: forget reports, remembered caps and running reads. */
 export function resetHeldMemoryForTests(): void {
-  lastHoldReport.clear();
-  capsSeen.clear();
-  holdReadsRunning = 0;
-  holdReadUploaders.clear();
+  state.lastHoldReport.clear();
+  state.capsSeen.clear();
+  state.holdReadsRunning = 0;
+  state.holdReadUploaders.clear();
 }
 
 /** The judged object, ready for its record: its bytes (null over the held limit) and its size. */
@@ -1211,13 +1231,13 @@ async function readJudgedWhole(
 ): Promise<{ bytes: Uint8Array | null; slotTaken: boolean }> {
   if (!(budgetMs > 0)) return { bytes: null, slotTaken: false };
   // One read slot per uploader: one member cannot take the instance's slots from everyone else (R2-2).
-  if (holdReadUploaders.has(uploaderId)) return { bytes: null, slotTaken: false };
-  if (holdReadsRunning >= HOLD_READS_AT_ONCE) {
+  if (state.holdReadUploaders.has(uploaderId)) return { bytes: null, slotTaken: false };
+  if (state.holdReadsRunning >= HOLD_READS_AT_ONCE) {
     reportHoldTrouble('too many held reads at once', { surface });
     return { bytes: null, slotTaken: false };
   }
-  holdReadsRunning += 1;
-  holdReadUploaders.add(uploaderId);
+  state.holdReadsRunning += 1;
+  state.holdReadUploaders.add(uploaderId);
   let whole: Uint8Array | null | StorageReadTimedOut = null;
   try {
     whole = await withStorageDeadline<Uint8Array | null | StorageReadTimedOut>(
@@ -1229,8 +1249,8 @@ async function readJudgedWhole(
     whole = null;
   }
   if (whole instanceof Uint8Array && whole.byteLength === size) return { bytes: whole, slotTaken: true };
-  holdReadsRunning -= 1;
-  holdReadUploaders.delete(uploaderId);
+  state.holdReadsRunning -= 1;
+  state.holdReadUploaders.delete(uploaderId);
   // Not finished by its deadline, failed or short: not held, deleted as before.
   if (readTimedOut(whole)) reportHoldTrouble('a held read did not finish in time', { surface });
   return { bytes: null, slotTaken: false };
@@ -1339,8 +1359,8 @@ export async function holdOrRemoveRefused(
     return outcome;
   } finally {
     if (slotTaken) {
-      holdReadsRunning -= 1;
-      holdReadUploaders.delete(by.userId);
+      state.holdReadsRunning -= 1;
+      state.holdReadUploaders.delete(by.userId);
     }
   }
 }
