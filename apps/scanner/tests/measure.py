@@ -64,23 +64,30 @@ def main():
     srv = h.serve(cfg, engine)
     fib = testkit.doc_plain_fib()
     ctype = ("[Content_Types].xml", b"<Types/>")
+    zeros = b"\0" * (60 * MIB)
+    # Each input is made when its turn comes and dropped after it, so the harness holds one at a
+    # time next to the engine (the container has the service's 2 GB). Fresh random bytes in every
+    # run: the engine caches clean results by content.
     inputs = [
-        ("eicar.txt", testkit.eicar()),
-        ("text_1MiB.pdf", testkit.pdf_with_stream(b"BT (harmless text line.) Tj ET\n" * 33000, ())),
-        ("docx.docx", testkit.docx_like()),
-        # fresh random bytes in every run: the engine caches clean results by content
-        ("plain_64MiB.txt", base64.b64encode(os.urandom(48 * MIB))),
-        ("stored_64MiB.docx", testkit.make_zip([ctype, ("blob.bin", os.urandom(64 * MIB - 400))], zipfile.ZIP_STORED)),
-        ("five_60MiB.docx", testkit.make_zip([ctype] + [("m%d.bin" % i, b"\0" * (60 * MIB)) for i in range(5)])),
-        ("one_60MiB.docx", testkit.make_zip([ctype, ("m.bin", b"\0" * (60 * MIB))])),
-        ("a85_56MiB.pdf", testkit.pdf_with_stream(os.urandom(44 * MIB), ("ASCII85Decode",))),
-        ("hex_60MiB.pdf", testkit.pdf_with_stream(os.urandom(30 * MIB), ("ASCIIHexDecode",))),
-        ("lzw_4MiB.pdf", testkit.pdf_with_stream(os.urandom(5 * MIB // 2), ("LZWDecode",))),
-        ("stream_64MiB.doc", testkit.ole2([("WordDocument", fib), ("Data", os.urandom(64 * MIB))])),
+        ("eicar.txt", lambda: testkit.eicar()),
+        ("text_1MiB.pdf", lambda: testkit.pdf_with_stream(b"BT (harmless text line.) Tj ET\n" * 33000, ())),
+        ("docx.docx", lambda: testkit.docx_like()),
+        ("plain_64MiB.txt", lambda: base64.b64encode(os.urandom(48 * MIB))),
+        ("stored_64MiB.docx", lambda: testkit.make_zip([ctype, ("blob.bin", os.urandom(64 * MIB - 400))],
+                                                       zipfile.ZIP_STORED)),
+        ("five_60MiB.docx", lambda: testkit.make_zip([ctype] + [("m%d.bin" % i, zeros) for i in range(5)])),
+        ("one_60MiB.docx", lambda: testkit.make_zip([ctype, ("m.bin", zeros)])),
+        ("a85_56MiB.pdf", lambda: testkit.pdf_with_stream(os.urandom(44 * MIB), ("ASCII85Decode",))),
+        ("hex_60MiB.pdf", lambda: testkit.pdf_with_stream(os.urandom(30 * MIB), ("ASCIIHexDecode",))),
+        ("lzw_4MiB.pdf", lambda: testkit.pdf_with_stream(os.urandom(5 * MIB // 2), ("LZWDecode",))),
+        ("stream_64MiB.doc", lambda: testkit.ole2([("WordDocument", fib), ("Data", os.urandom(64 * MIB))])),
     ]
-    for name, data in inputs:
+    only = set(sys.argv[1:])   # optional: names of the inputs to run
+    for name, make in inputs:
+        if only and name not in only:
+            continue
+        data = make()
         store.put(name, data)
-    for name, data in inputs:
         t = time.time()
         status, body, _ = h.post(srv, {"url": h.url("storage.test", name)})
         out = json.loads(body)
@@ -90,6 +97,9 @@ def main():
             name, len(data), wall, out["verdict"], out.get("reason") or out.get("signature") or ""))
         print("   engine %s  service %s  walker alone: %s in %.2f s, peak %.1f MiB allocated" % (
             status_of(cpid), status_of(os.getpid()), reason, wsecs, wpeak))
+        sys.stdout.flush()
+        store.objects.pop(name, None)
+        del data
     proc.terminate()
 
 

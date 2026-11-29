@@ -249,7 +249,7 @@ def zip64_zip():
 
 # --------------------------------------------------------------------- OLE2
 
-_END, _FREE, _FATSECT, _NOSTREAM = 0xFFFFFFFE, 0xFFFFFFFF, 0xFFFFFFFD, 0xFFFFFFFF
+_END, _FREE, _FATSECT, _DIFSECT, _NOSTREAM = 0xFFFFFFFE, 0xFFFFFFFF, 0xFFFFFFFD, 0xFFFFFFFC, 0xFFFFFFFF
 
 
 def ole2(streams, declare=None):
@@ -307,19 +307,28 @@ def ole2(streams, declare=None):
         dir_bytes += b"\0" * 68 + struct.pack("<3I", _NOSTREAM, _NOSTREAM, _NOSTREAM) + b"\0" * 48
     dir_start = add_chain(dir_bytes)
     nfat = 1
-    while len(sectors) + nfat > nfat * (ss // 4):
+    while True:   # FAT sectors, and DIFAT sectors for the FAT sectors past the header's 109
+        ndif = max(0, (nfat - 109 + 126) // 127)
+        if len(sectors) + nfat + ndif <= nfat * (ss // 4):
+            break
         nfat += 1
-    assert nfat <= 109
     fat_first = len(sectors)
-    fat += [_FATSECT] * nfat
+    fat += [_FATSECT] * nfat + [_DIFSECT] * ndif
     fat += [_FREE] * (nfat * (ss // 4) - len(fat))
     fat_bytes = struct.pack("<%dI" % len(fat), *fat)
     for i in range(nfat):
         sectors.append(fat_bytes[i * ss:(i + 1) * ss])
-    difat = [fat_first + i for i in range(nfat)] + [_FREE] * (109 - nfat)
+    fat_secs = [fat_first + i for i in range(nfat)]
+    rest = fat_secs[109:]
+    for k in range(ndif):
+        chunk = rest[k * 127:(k + 1) * 127]
+        nxt = fat_first + nfat + k + 1 if k < ndif - 1 else _END
+        sectors.append(struct.pack("<128I", *(chunk + [_FREE] * (127 - len(chunk)) + [nxt])))
+    difat = fat_secs[:109] + [_FREE] * (109 - min(nfat, 109))
     header = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 16
               + struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6) + b"\0" * 6
-              + struct.pack("<9I", 0, nfat, dir_start, 0, 4096, mfat_start, nmfat, _END, 0)
+              + struct.pack("<9I", 0, nfat, dir_start, 0, 4096, mfat_start, nmfat,
+                            fat_first + nfat if ndif else _END, ndif)
               + struct.pack("<109I", *difat))
     assert len(header) == 512
     return header + b"".join(sectors)
@@ -466,7 +475,9 @@ def pdf_with_stream(payload, filters=("FlateDecode",), extra=b""):
         elif f == "ASCIIHexDecode":
             data = data.hex().encode() + b">"
         elif f == "ASCII85Decode":
-            data = base64.a85encode(data) + b"~>"
+            # in 1 MiB pieces (whole 4-byte groups, so the same output): the one-shot encoder
+            # needs about 40 times the input in memory
+            data = b"".join(base64.a85encode(data[i:i + MIB]) for i in range(0, len(data), MIB)) + b"~>"
         elif f == "RunLengthDecode":
             data = rl_encode(data)
         elif f == "LZWDecode":
