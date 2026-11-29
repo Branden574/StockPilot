@@ -16,6 +16,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * answered; an ?org= that is not a uuid is Page not found before anything is
  * read.
  *
+ * And the held files section (part 6, stage 6b): after the briefing and
+ * before the events list, inside a <Suspense> of its own.
+ *
  * And the events list on its own: the page body answers its tree without
  * reading the events (so the gate, the header, the Passkeys section and the
  * briefing never wait for them); the list is the last part, inside a
@@ -30,6 +33,7 @@ const h = vi.hoisted(() => ({
   report: vi.fn(),
   briefingProps: [] as Array<Record<string, unknown>>,
   passkeysProps: [] as Array<Record<string, unknown>>,
+  heldProps: [] as Array<Record<string, unknown>>,
   zone: null as string | null,
   samples: vi.fn(),
 }));
@@ -106,12 +110,21 @@ vi.mock('@/components/platform/platform-security-briefing-section', () => ({
     return <section aria-label="Security briefing section" />;
   },
 }));
+// Held files (part 6, stage 6b): its own tests read it; here only its place.
+vi.mock('@/components/platform/platform-held-uploads-section', () => ({
+  PlatformHeldUploadsSection: (props: Record<string, unknown>) => {
+    h.order.push('held');
+    h.heldProps.push(props);
+    return <section aria-label="Held files section" />;
+  },
+}));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
 }));
 
+import { PlatformHeldUploadsSection } from '@/components/platform/platform-held-uploads-section';
 import { PlatformPasskeysSection } from '@/components/platform/platform-passkeys-section';
 import { PlatformSecurityBriefingSection } from '@/components/platform/platform-security-briefing-section';
 
@@ -172,6 +185,7 @@ beforeEach(() => {
   h.order = [];
   h.briefingProps = [];
   h.passkeysProps = [];
+  h.heldProps = [];
   h.zone = null;
   h.report.mockReset();
   h.gate.mockResolvedValue({ userId: 'p1', email: 'owner@example.com' });
@@ -185,7 +199,7 @@ describe('the gate', () => {
     await renderPage();
     // The gate first. (The events read is second here only because this
     // test awaits the streamed parts before it draws anything.)
-    expect(h.order).toEqual(['gate', 'zone', 'read', 'passkeys', 'briefing']);
+    expect(h.order).toEqual(['gate', 'zone', 'read', 'passkeys', 'briefing', 'held']);
     expect(h.list).toHaveBeenCalledWith({ limit: 200 });
   });
 
@@ -722,22 +736,44 @@ describe('the security briefing section', () => {
     const passkeys = tree.find((e) => e.el.type === PlatformPasskeysSection);
     expect(list).toBeDefined();
 
+    const held = tree.find((e) => e.el.type === PlatformHeldUploadsSection);
+    expect(held).toBeDefined();
+
     const boundaries = tree.filter((e) => e.el.type === Suspense).map((e) => e.el);
-    expect(boundaries).toHaveLength(2);
+    expect(boundaries).toHaveLength(3);
     const ofList = list!.inside.filter((e) => e.type === Suspense);
     const ofBriefing = briefing!.inside.filter((e) => e.type === Suspense);
-    // One boundary each, and not the same one: neither waits for the other.
-    expect(ofList).toEqual([boundaries[1]]);
+    const ofHeld = held!.inside.filter((e) => e.type === Suspense);
+    // One boundary each, and not the same one: none waits for another.
+    expect(ofList).toEqual([boundaries[2]]);
+    expect(ofHeld).toEqual([boundaries[1]]);
     expect(ofBriefing).toEqual([boundaries[0]]);
     expect(passkeys!.inside.some((e) => e.type === Suspense)).toBe(false);
-    // The order on the page: Passkeys, the briefing, the events.
+    // The order on the page: Passkeys, the briefing, the held files, the events.
     expect(tree.indexOf(passkeys!)).toBeLessThan(tree.indexOf(briefing!));
-    expect(tree.indexOf(briefing!)).toBeLessThan(tree.indexOf(list!));
+    expect(tree.indexOf(briefing!)).toBeLessThan(tree.indexOf(held!));
+    expect(tree.indexOf(held!)).toBeLessThan(tree.indexOf(list!));
+
+    // What is shown while the held files are being read.
+    render(<>{(boundaries[1] as ReactElement<{ fallback: ReactNode }>).props.fallback}</>);
+    expect(screen.getByText('Loading held files...')).toBeInTheDocument();
 
     // What is shown while the events are being read.
-    const fallback = (boundaries[1] as ReactElement<{ fallback: ReactNode }>).props.fallback;
+    const fallback = (boundaries[2] as ReactElement<{ fallback: ReactNode }>).props.fallback;
     render(<>{fallback}</>);
     expect(screen.getByText('Loading security events...')).toBeInTheDocument();
+  });
+
+  it('the held files section is handed the viewer\'s zone and nothing else, after the gate', async () => {
+    h.zone = 'America/Los_Angeles';
+    await renderPage();
+    expect(h.heldProps).toEqual([{ timeZone: 'America/Los_Angeles' }]);
+    expect(screen.getByRole('region', { name: 'Held files section' })).toBeInTheDocument();
+    h.order = [];
+    h.heldProps = [];
+    h.gate.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
+    await expect(PlatformSecurityEventsPage()).rejects.toThrow('NEXT_REDIRECT');
+    expect(h.heldProps).toEqual([]);
   });
 
   it('no ?org=: the section is asked for all organizations only, for the admin the gate answered', async () => {

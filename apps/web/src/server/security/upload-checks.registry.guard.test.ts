@@ -320,8 +320,11 @@ const W = 'apps/web/src/';
 const REGISTRY: Readonly<Record<string, Entry>> = {
   // ── the check itself ────────────────────────────────────────────────────
   [`${W}server/security/upload-checks.ts`]: {
-    sites: { reads_stored_object: 2 },
-    what: 'the one upload check: its finalize reads of a stored object',
+    // Stage 6b: the held copy written after the original is gone, a
+    // released PO import put back (both never overwriting), and the held
+    // copy read back for Release's re-check. Nothing from outside comes in.
+    sites: { reads_raw_bytes: 1, reads_stored_object: 2, writes_storage: 2 },
+    what: 'the one upload check: its finalize reads of a stored object, and the held copies it keeps (stage 6b)',
     isTheCheck: true,
   },
   [`${W}lib/storage-object-prefix.ts`]: {

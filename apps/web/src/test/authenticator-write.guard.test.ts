@@ -115,6 +115,8 @@ const NOT_WRITES: Record<string, string> = {
     'The shared ISBN cache: book facts from public sources, held for every organization alike, no organization data.',
   'server/security/events.ts#recordSecurityEvent':
     'Counts a refused or flagged request in the security-events record: bookkeeping about the request, in fixed words the server chooses, stored through the service-role-only writer. Nothing a member owns or typed is written.',
+  'server/security/upload-checks.ts#recordHold':
+    "Records the hold of a refused upload's object in the platform's held files (part 6, stage 6b; held_upload_record, service role only): the surface, the kind, the size, the verdict, the uploader and the organization the server already knows, and a hash that names the object; never a file name, a typed path or any content. Bookkeeping about the refused request, read only by the platform console; when it is refused or fails, the object is removed exactly as before. Nothing a member owns or typed is written.",
   'server/security/upload-checks.ts#auditRemoval':
     "Writes the one audit line of what was done with a refused upload's objects (part 6: removed, kept, or a removal storage did not confirm): bookkeeping about the request, in fixed words the server chooses (the place, the kind of refusal, how many objects, why kept or the storage error's code). Nothing a member owns or typed is written.",
 };
@@ -852,6 +854,51 @@ const REVIEWED: Record<string, Reviewed> = {
       "Triages a support ticket (status, priority, the platform's own notes); currentUserIsPlatformAdmin answers first.",
     writes: ['support_tickets.update'],
   },
+  // Held files (part 6, stage 6b): the console's Release and Remove, and the
+  // services they call. Each press claims, closes or gives up one held file
+  // (the platform's evidence store, read only by the console); nothing is
+  // written where an organization reads it (review MF2). (The reading sees
+  // both closes in each, through the one call helper.)
+  'server/actions/platform/held-uploads.ts#releaseHeldUploadAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'rpc:held_upload_abandon',
+      'rpc:held_upload_claim',
+      'rpc:held_upload_mark_released',
+      'rpc:held_upload_mark_removed',
+    ],
+  },
+  'server/actions/platform/held-uploads.ts#removeHeldUploadAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'rpc:held_upload_abandon',
+      'rpc:held_upload_claim',
+      'rpc:held_upload_mark_released',
+      'rpc:held_upload_mark_removed',
+    ],
+  },
+  'server/services/platform/held-uploads.ts#releaseHeldUpload': {
+    kind: 'platform',
+    reason: PLATFORM_SERVICE,
+    writes: [
+      'rpc:held_upload_abandon',
+      'rpc:held_upload_claim',
+      'rpc:held_upload_mark_released',
+      'rpc:held_upload_mark_removed',
+    ],
+  },
+  'server/services/platform/held-uploads.ts#removeHeldUpload': {
+    kind: 'platform',
+    reason: PLATFORM_SERVICE,
+    writes: [
+      'rpc:held_upload_abandon',
+      'rpc:held_upload_claim',
+      'rpc:held_upload_mark_released',
+      'rpc:held_upload_mark_removed',
+    ],
+  },
   'server/actions/platform/passkeys.ts#setNewPasskeysSwitchAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
@@ -1120,6 +1167,12 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'The nightly clean-up of items archived past the retention window, under a system context.',
     writes: ['audit_logs.insert', 'audit_logs.upsert', 'inventory_items.update'],
+  },
+  'server/services/platform/held-uploads.ts#runHeldUploadsRetention': {
+    kind: 'system',
+    reason:
+      "The held files' retention step of the security events retention job, behind the cron secret: claims the held files due, confirms those whose copies storage confirmed gone (part 6, stage 6b).",
+    writes: ['rpc:held_upload_purge_claim', 'rpc:held_upload_purge_confirm'],
   },
   'server/services/auto-archive.ts#archiveExpiredZeroStockItems': {
     kind: 'system',

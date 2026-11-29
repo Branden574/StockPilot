@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 
 import { PageHeader } from '@/components/patterns/page-header';
 import { StatePanel } from '@/components/patterns/state-panel';
+import { PlatformHeldUploadsSection } from '@/components/platform/platform-held-uploads-section';
 import { PlatformPage } from '@/components/platform/platform-page';
 import { PlatformPasskeysSection } from '@/components/platform/platform-passkeys-section';
 import { PlatformSecurityBriefingSection } from '@/components/platform/platform-security-briefing-section';
@@ -38,6 +39,7 @@ import {
   securityEventSourceLabel,
   isSecurityProbeKind,
   securityResponseCardIdFor,
+  HELD_UPLOADS_WORDS,
   SECURITY_ALERTS_WORDS,
   SECURITY_RESPONSE_WORDS,
 } from '@stockpilot/core';
@@ -94,6 +96,13 @@ function cardPlaceOf(country: string | null, city: string | null): string {
  * It is after the Passkeys section and inside <Suspense>, so a slow or
  * failed briefing never delays the passkey switches. An ?org= value that is
  * not a uuid is Page not found here, before anything is read with it.
+ *
+ * After the briefing, HELD FILES (part 6, stage 6b; components/platform/
+ * platform-held-uploads-section.tsx): the stored files the upload checks
+ * refused and kept for the console, in a <Suspense> of its own. Its presses
+ * (Remove; Release for a PO import file only) are the actions in
+ * server/actions/platform/held-uploads.ts, each re-gated with a fresh
+ * step-up and a typed word. Never a preview, a download or a link.
  */
 export default async function PlatformSecurityEventsPage({
   searchParams,
@@ -162,8 +171,17 @@ export default async function PlatformSecurityEventsPage({
         />
       </Suspense>
 
+      {/* Held files (part 6, stage 6b): the stored files the upload checks
+          refused and kept, with Remove and (a PO import file only) Release.
+          Streamed in on its own, so nothing above waits for it. */}
+      <Suspense
+        fallback={<p className="text-muted-foreground text-[13px]">{HELD_UPLOADS_WORDS.loading}</p>}
+      >
+        <PlatformHeldUploadsSection timeZone={timeZone} />
+      </Suspense>
+
       {/* The events list: last, and streamed in on its own too, so the
-          switches and the briefing never wait for it. */}
+          switches, the briefing and the held files never wait for it. */}
       <Suspense
         fallback={<p className="text-muted-foreground text-[13px]">Loading security events...</p>}
       >
