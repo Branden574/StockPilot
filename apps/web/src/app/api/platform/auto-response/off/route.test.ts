@@ -10,11 +10,15 @@ import {
 /**
  * POST /api/platform/auto-response/off: "Turn all automatic response off" on
  * its own route (review M1). Pinned: a page of this origin with the header
- * only; the session's own account, owing no authenticator code; the console's
- * own rule and the verified platform admin (no fresh code); then ONE call of
- * the setter's safe direction. And the press never waits without a limit:
- * whichever step does not answer, the answer is the runbook's words by the
- * deadline.
+ * only; the session's own account, owing no authenticator code; the route
+ * handler's admin gate (no fresh code), whose verified id must be the route's;
+ * then ONE call of the setter's safe direction. And the press never waits
+ * without a limit: whichever step does not answer, the answer is the
+ * runbook's words by the deadline.
+ *
+ * The gate is a stand-in HERE, to hang it and to time it. The real gate, with
+ * real cookie sessions and no stand-in for lib/auth/platform-admin, is in
+ * route.real-gate.test.ts.
  */
 
 type Answer = { data: unknown; error: unknown };
@@ -29,8 +33,7 @@ const h = vi.hoisted(() => ({
   createClient: vi.fn(),
   getUser: vi.fn(),
   owes: vi.fn(),
-  consoleRead: vi.fn(),
-  platformAdmin: vi.fn(),
+  gate: vi.fn(),
   rpc: vi.fn<(name: string, args: unknown) => Promise<Answer>>(),
   createAdminClient: vi.fn(),
   reportError: vi.fn(async (_e: unknown, _c: unknown) => undefined),
@@ -41,8 +44,7 @@ vi.mock('@/lib/auth/api-context', () => ({
   cookieSessionOwesStepUp: (...a: unknown[]) => h.owes(...a),
 }));
 vi.mock('@/lib/auth/platform-admin', () => ({
-  checkPlatformConsoleRead: () => h.consoleRead(),
-  checkPlatformAdmin: (o: unknown) => h.platformAdmin(o),
+  checkPlatformAdminInRouteHandler: (...a: unknown[]) => h.gate(...a),
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => h.createAdminClient() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.reportError }));
@@ -64,15 +66,8 @@ beforeEach(() => {
   h.createClient.mockImplementation(async () => ({ auth: { getUser: () => h.getUser() } }));
   h.owes.mockReset();
   h.owes.mockResolvedValue(false);
-  h.consoleRead.mockReset();
-  h.consoleRead.mockResolvedValue({ ok: true });
-  h.platformAdmin.mockReset();
-  h.platformAdmin.mockResolvedValue({
-    ok: true,
-    session: { userId: USER },
-    verifiedUserId: USER,
-    verifiedEmail: 'admin@example.test',
-  });
+  h.gate.mockReset();
+  h.gate.mockResolvedValue({ ok: true, verifiedUserId: USER });
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({ data: { changed: true, refused: null }, error: null });
   h.createAdminClient.mockReset();
@@ -112,30 +107,24 @@ describe('who it answers', () => {
     });
     h.owes.mockResolvedValueOnce(true);
     expect(await body(await POST(request()))).toMatchObject({ reason: 'refused' });
-    expect(h.consoleRead).not.toHaveBeenCalled();
+    expect(h.gate).not.toHaveBeenCalled();
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
-  it("refuses when the console's own rule or the platform-admin check says no", async () => {
-    h.consoleRead.mockResolvedValueOnce({ ok: false, reason: 'forbidden' });
-    expect(await body(await POST(request()))).toMatchObject({ reason: 'refused' });
-    h.platformAdmin.mockResolvedValueOnce({ ok: false, reason: 'forbidden' });
+  it("refuses when the route handler's admin gate says no", async () => {
+    h.gate.mockResolvedValueOnce({ ok: false });
     expect(await body(await POST(request()))).toMatchObject({ reason: 'refused' });
     expect(h.rpc).not.toHaveBeenCalled();
   });
 
-  it('asks for no fresh code (one tap)', async () => {
+  it('asks the gate nothing: no id, no email, no fresh code from the request', async () => {
     await POST(request());
-    expect(h.platformAdmin).toHaveBeenCalledWith({});
+    expect(h.gate).toHaveBeenCalledTimes(1);
+    expect(h.gate.mock.calls[0]).toEqual([]);
   });
 
-  it("refuses when the verified id is not the session id, or not the route's", async () => {
-    h.platformAdmin.mockResolvedValueOnce({
-      ok: true,
-      session: { userId: OTHER },
-      verifiedUserId: USER,
-      verifiedEmail: 'admin@example.test',
-    });
+  it("refuses when the gate's verified id is not the route's own getUser id", async () => {
+    h.gate.mockResolvedValueOnce({ ok: true, verifiedUserId: OTHER });
     expect(await body(await POST(request()))).toMatchObject({ reason: 'refused' });
     h.getUser.mockResolvedValueOnce({ data: { user: { id: OTHER } }, error: null });
     expect(await body(await POST(request()))).toMatchObject({ reason: 'refused' });
@@ -197,8 +186,7 @@ describe('the press never waits without a limit', () => {
     ['the cookie client', () => h.createClient.mockImplementation(() => never())],
     ['the session read', () => h.getUser.mockImplementation(() => never())],
     ['the authenticator check', () => h.owes.mockImplementation(() => never())],
-    ["the console's own rule", () => h.consoleRead.mockImplementation(() => never())],
-    ['the platform-admin check', () => h.platformAdmin.mockImplementation(() => never())],
+    ["the route handler's admin gate", () => h.gate.mockImplementation(() => never())],
     ['the setter', () => h.rpc.mockImplementation(() => never())],
     [
       'a report of a failure',
@@ -229,18 +217,10 @@ describe('the press never waits without a limit', () => {
 
   it('a slow gate leaves the setter only the time that is left', async () => {
     vi.useFakeTimers();
-    // Each gate step answers just inside its own limit.
+    // The gate answers just inside its own limit.
     const slow = <T>(value: T) =>
-      new Promise<T>((resolve) => setTimeout(() => resolve(value), 2_400));
-    h.consoleRead.mockImplementation(() => slow({ ok: true }));
-    h.platformAdmin.mockImplementation(() =>
-      slow({
-        ok: true,
-        session: { userId: USER },
-        verifiedUserId: USER,
-        verifiedEmail: 'a@example.test',
-      }),
-    );
+      new Promise<T>((resolve) => setTimeout(() => resolve(value), 4_900));
+    h.gate.mockImplementation(() => slow({ ok: true, verifiedUserId: USER }));
     h.rpc.mockImplementation(() => never());
     let settled = false;
     const pending = POST(request()).then((res) => {

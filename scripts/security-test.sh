@@ -3067,7 +3067,8 @@ WEB_TESTS=(
   # the console's full gate. The upkeep's sweep and purge run beside the
   # existing jobs with counts only. The console's all-off press is one tap
   # with no code, on its own route so it never waits behind a read, bounded
-  # end to end, and shown whatever the record's read does; a name or a row
+  # end to end, its gate read from the cookie session alone (no identity
+  # header under /api), and shown whatever the record's read does; a name or a row
   # the read cannot use never breaks the section; every press that loosens
   # asks for a fresh code and its typed
   # word; every refusal is said in plain words. The guard holds each module's
@@ -3087,6 +3088,12 @@ WEB_TESTS=(
   src/components/platform/auto-response/auto-response-off-control.test.tsx
   src/components/platform/platform-auto-response-section.test.tsx
   src/app/api/platform/auto-response/off/route.test.ts
+  # The off route's gate, for real (review R2-M1): the platform-admin module,
+  # the session and the cookie client unmocked; a route under /api gets no
+  # identity header from the proxy, so the gate reads the cookie session
+  # alone, and one the client forges changes no answer.
+  src/app/api/platform/auto-response/off/route.real-gate.test.ts
+  src/lib/auth/platform-admin.route-handler.test.ts
   'src/app/(platform)/layout.test.tsx'
 )
 

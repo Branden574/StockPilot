@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { checkPlatformAdmin, checkPlatformConsoleRead } from '@/lib/auth/platform-admin';
+import { checkPlatformAdminInRouteHandler } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { callAutoResponse, withinAutoResponseLimit } from '@/server/security/auto-response/calls';
@@ -18,15 +18,19 @@ import {
  * origin, the cookie session and its authenticator code first, and bounds the
  * whole press by AUTO_RESPONSE_OFF_DEADLINE_MS (core).
  *
- * The gate is the one-tap presses' gate (server/actions/platform/
- * auto-response.ts): the console's own rule (checkPlatformConsoleRead: the
- * allowlist and AAL2 outright, no bridge), then the verified actor
- * (checkPlatformAdmin without a fresh code), whose id must be the session's
- * and the route's. Then ONE call of the setter's safe direction (all_off =
- * true, no expected value, no step-up), which takes no lock of the decisions.
+ * THE GATE (review R2-M1) is checkPlatformAdminInRouteHandler(): the rule the
+ * console asks of a one-tap press (the verified admin on the allowlist, AAL2
+ * outright, not disabled, no bridge), read ONLY from this request's own cookie
+ * session. Never getServerSession(), requireSession() or checkPlatformAdmin():
+ * they start from the proxy's identity header, which a route under /api never
+ * gets from the proxy (there it is absent, or whatever the client sent), so
+ * they would refuse every admin. The verified id it returns must be the one
+ * the route's own getUser() read. Then ONE call of the setter's safe direction
+ * (all_off = true, no expected value, no step-up), which takes no lock of the
+ * decisions.
  *
- * NOTHING HERE WAITS WITHOUT A LIMIT: each gate step at most
- * AUTO_RESPONSE_OFF_STEP_MS, the setter's call at most
+ * NOTHING HERE WAITS WITHOUT A LIMIT: the gate at most AUTO_RESPONSE_OFF_GATE_MS
+ * (the two steps it replaces), the setter's call at most
  * AUTO_RESPONSE_OFF_CALL_MS, a report at most REPORT_MS, and never past the
  * press's deadline (auto-response.guard.test.ts reads every await here).
  * A step that does not answer in time is the runbook's words ("turn it off
@@ -36,6 +40,8 @@ import {
 
 /** One gate step at most (an Auth read, a table read). */
 export const AUTO_RESPONSE_OFF_STEP_MS = 2_500;
+/** The admin gate at most: the two steps it replaced (the console's rule, then the admin check). */
+export const AUTO_RESPONSE_OFF_GATE_MS = 2 * AUTO_RESPONSE_OFF_STEP_MS;
 /** The setter's one call at most. */
 export const AUTO_RESPONSE_OFF_CALL_MS = 4_000;
 /** A report at most: it never holds the press. */
@@ -72,20 +78,14 @@ export async function turnAllAutoResponseOff(input: {
     );
   };
 
-  const read = await withinAutoResponseLimit(
-    left(AUTO_RESPONSE_OFF_STEP_MS),
-    checkPlatformConsoleRead(),
+  const gate = await withinAutoResponseLimit(
+    left(AUTO_RESPONSE_OFF_GATE_MS),
+    checkPlatformAdminInRouteHandler(),
   );
-  if (!read.ok) return AUTO_RESPONSE_OFF_FAILED;
-  if (!read.value.ok) return AUTO_RESPONSE_OFF_REFUSED;
-  const check = await withinAutoResponseLimit(
-    left(AUTO_RESPONSE_OFF_STEP_MS),
-    checkPlatformAdmin({}),
-  );
-  if (!check.ok) return AUTO_RESPONSE_OFF_FAILED;
-  if (!check.value.ok) return AUTO_RESPONSE_OFF_REFUSED;
-  const actorId = check.value.verifiedUserId;
-  if (!actorId || actorId !== check.value.session.userId || actorId !== input.sessionUserId) {
+  if (!gate.ok) return AUTO_RESPONSE_OFF_FAILED;
+  if (!gate.value.ok) return AUTO_RESPONSE_OFF_REFUSED;
+  const actorId = gate.value.verifiedUserId;
+  if (!actorId || actorId !== input.sessionUserId) {
     await report('the all-off press was refused: the verified id is not the session id', {
       step: 'actor',
     });

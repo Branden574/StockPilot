@@ -5,6 +5,8 @@ import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { dangerousForms, sha256Hex, tripwireText } from '@/test/migration-tripwire';
+
 import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@stockpilot/core';
 
 /**
@@ -27,9 +29,12 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  *       revokes access are exactly the reviewed ones; a new one fails. That
  *       includes the Auth server's admin calls through the service client
  *       (ban, delete, strip a factor, sign out), a realtime broadcast and a
- *       raw request to the Auth or Realtime servers. No module of automatic
- *       response names any door, makes any `.auth.`, fetch( or channel call
- *       off its list, and each imports exactly the modules on its list.
+ *       raw request to the Auth or Realtime servers, and the files that read
+ *       the Supabase base URL (a new one, which could build such a request,
+ *       fails). No module of automatic response names any door, makes any
+ *       `.auth.`, fetch( or channel call off its list, uses another HTTP
+ *       client, passes fetch around or names a URL, and each imports exactly
+ *       the modules on its list.
  *   G2. enforce/ holds no module in this release; only decide.ts may import
  *       from it, and decide.ts's table of enforcements is empty.
  *   G3. CALLERS: each database function of migration 0484 is named only in
@@ -51,13 +56,20 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  *   M1. THE OFF PRESS is its own route (never a Server Action, so never
  *       queued behind a read): it checks its header and origin before
  *       anything, bounds the whole press by its deadline, gates before its
- *       one call of the setter's safe direction, and awaits nothing without
- *       a time limit.
+ *       one call of the setter's safe direction, and awaits nothing but
+ *       calls.ts's limits, each held to the deadline. Its gate (R2-M1) is the
+ *       route handler's, read from the cookie session alone: nothing on its
+ *       path starts from the proxy's identity header, which a route under
+ *       /api never gets from the proxy.
  *   G7. CONTRACT 6: no migration after 0484 (every file under
  *       supabase/migrations whatever its name), and not the seed, changes,
  *       disables, drops, grants or writes past automatic response's guards;
  *       and fail closed: one that so much as names a guarded table or
- *       function fails until TRIPWIRE_ALLOWED lists it with its review.
+ *       function fails until TRIPWIRE_ALLOWED lists it with its review. Each
+ *       file is read as Postgres reads it (escapes decoded, names built from
+ *       pieces joined). Rule 8 holds EVERY migration, whatever it names: a
+ *       statement that can reach past a guard without writing its name
+ *       fails until the file is listed, by the sha256 of its bytes.
  *       0484's two guard-compared statements each appear exactly twice.
  *   G8. Self-tests plant one violation of each kind, and each must be found.
  *
@@ -447,6 +459,73 @@ const DOOR_CALLS: Record<string, string[]> = {
 /** Any enforcement function of a later release (platform_auto_response_<kind>_apply): named nowhere yet. */
 const APPLY = /platform_auto_response_[a-z_]+_apply/;
 
+/**
+ * G1, THE NETWORK (review R2 should-fix 3). A module of automatic response
+ * reaches the network only through the Supabase clients on its import list
+ * and the fetch( calls on its own list: never another HTTP client (a package
+ * below, or a browser one), never fetch passed around, never a URL of its own.
+ */
+const HTTP_CLIENT_MODULES = [
+  'undici',
+  'node:http',
+  'node:https',
+  'node:http2',
+  'node:net',
+  'node:tls',
+  'node:dgram',
+  'http',
+  'https',
+  'http2',
+  'net',
+  'tls',
+  'axios',
+  'got',
+  'ky',
+  'node-fetch',
+  'cross-fetch',
+  'isomorphic-fetch',
+  'ws',
+  '@supabase/supabase-js',
+  '@supabase/ssr',
+];
+const HTTP_GLOBALS = ['XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon'];
+
+/**
+ * G1: the Supabase base URL (the variable, or a client's own base URL) is read
+ * only in these reviewed files (no tests). A new file that builds a URL from
+ * it, to reach the Auth, Realtime or REST servers directly, fails.
+ */
+const SUPABASE_BASE_URL =
+  /SUPABASE_URL|\.supabaseUrl\b|\.authUrl\b|\.realtimeUrl\b|\.storageUrl\b|\.functionsUrl\b|\.rest\.url\b/;
+const SUPABASE_BASE_URL_FILES = [
+  'app/api/cron/security-events-auth-logs/route.ts',
+  'app/api/health/route.ts',
+  'app/r/[token]/page.tsx',
+  'lib/ai/tools.ts',
+  'lib/auth/api-context.ts',
+  'lib/auth/passkey-relying-party.ts',
+  'lib/auth/verify-password.ts',
+  'lib/env.client.ts',
+  'lib/env.ts',
+  'lib/item-image-fetch.ts',
+  'lib/realtime/broadcast.ts',
+  'lib/supabase/access-token-client.ts',
+  'lib/supabase/admin.ts',
+  'lib/supabase/client.ts',
+  'lib/supabase/middleware.ts',
+  'lib/supabase/server.ts',
+  'server/actions/profile.ts',
+  'server/lib/org-logo-object.ts',
+  'server/lib/sign-page-session.ts',
+  'server/security/auth-logs.ts',
+  'server/security/passkey-auth.ts',
+  'server/security/passkey-maintenance.ts',
+  'server/services/book-order-totals.ts',
+  'test/auth-session-fixture.ts',
+  'test/passkey-world.ts',
+  'test/see-through-images.ts',
+];
+
 /** G5: the host setting's variable, and the only files that may name it. */
 const HOST_SETTING = 'STOCKPILOT_AUTO_RESPONSE';
 const HOST_SETTING_FILES = [`${AR}/armed.ts`];
@@ -493,6 +572,8 @@ interface Facts {
   authCalls: string[];
   /** Every fetch( call, by the text of its first argument. */
   fetchCalls: string[];
+  /** Every identifier `fetch`, called or not (more than fetchCalls: fetch is passed around). */
+  fetchRefs: number;
   /** How many realtime channels it opens or sends on (.channel( and .removeChannel(). */
   channelCalls: number;
   /** How many .send( calls it makes (a channel's broadcast, with a channel open). */
@@ -517,6 +598,7 @@ function factsOf(name: string, text: string): Facts {
     exports: [],
     authCalls: [],
     fetchCalls: [],
+    fetchRefs: 0,
     channelCalls: 0,
     sends: 0,
     strings: [],
@@ -656,6 +738,7 @@ function factsOf(name: string, text: string): Facts {
       facts.strings.push(node.head.text, ...node.templateSpans.map((s) => s.literal.text));
     } else if (ts.isIdentifier(node)) {
       facts.identifiers.add(node.text);
+      if (node.text === 'fetch') facts.fetchRefs += 1;
     } else if (
       ts.isPropertyAssignment(node) &&
       (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
@@ -729,6 +812,21 @@ function moduleProblems(file: string, text: string, rule: ModuleRule): string[] 
   }
   if (f.channelCalls > 0) problems.push(`${file} opens a realtime channel`);
   for (const door of doorCallsOf(f)) problems.push(`${file} makes the acting call ${door}`);
+  // No HTTP client but its pinned ones, and no URL of its own (review R2 should-fix 3).
+  for (const i of f.imports) {
+    if (HTTP_CLIENT_MODULES.includes(i.spec))
+      problems.push(`${file} imports the HTTP client ${i.spec}`);
+  }
+  for (const g of HTTP_GLOBALS) {
+    if (f.identifiers.has(g)) problems.push(`${file} reaches the network with ${g}`);
+  }
+  if (f.fetchRefs > f.fetchCalls.length || f.strings.includes('fetch')) {
+    problems.push(`${file} passes fetch around`);
+  }
+  if (f.strings.some((s) => s.includes('://'))) problems.push(`${file} names a URL`);
+  if (SUPABASE_BASE_URL.test(codeOnly(text))) {
+    problems.push(`${file} builds a URL from the Supabase base URL`);
+  }
   // Its exports, exactly (decide.ts: nothing that decides inline).
   if (rule.exports !== undefined) {
     const got = [...new Set(f.exports)].sort();
@@ -847,6 +945,25 @@ function doorProblems(files: Files): string[] {
       if (!reviewed.includes(g)) problems.push(`${g} makes ${door} (not reviewed)`);
     for (const r of reviewed)
       if (!got.includes(r)) problems.push(`${r} no longer makes ${door} (take it off the list)`);
+  }
+  return problems;
+}
+
+/** G1: the files that read the Supabase base URL are exactly the reviewed ones. */
+function supabaseBaseUrlProblems(files: Files): string[] {
+  const problems: string[] = [];
+  const reading = [...files]
+    .filter(([, text]) => SUPABASE_BASE_URL.test(text))
+    .map(([file]) => file)
+    .sort();
+  for (const r of reading) {
+    if (!SUPABASE_BASE_URL_FILES.includes(r)) {
+      problems.push(`${r} builds a URL from the Supabase base URL (not reviewed)`);
+    }
+  }
+  for (const r of SUPABASE_BASE_URL_FILES) {
+    if (!reading.includes(r))
+      problems.push(`${r} no longer reads the Supabase base URL (take it off the list)`);
   }
   return problems;
 }
@@ -1007,20 +1124,113 @@ function pressProblems(text: string): string[] {
   return problems;
 }
 
+/** The time limits of calls.ts, and the module they must come from (review R2, should-fix 2). */
+const LIMITERS = ['withinAutoResponseLimit', 'callAutoResponse'];
+const CALLS_MODULE = '@/server/security/auto-response/calls';
+/** The press's whole deadline, from core. */
+const OFF_DEADLINE = 'AUTO_RESPONSE_OFF_DEADLINE_MS';
+
+/** Every binding a file makes of `name`: an import (from where, under which name) or a local. */
+function bindingsOf(
+  sf: ts.SourceFile,
+  name: string,
+): Array<{ kind: 'import'; from: string; imported: string } | { kind: 'local' }> {
+  const out: Array<{ kind: 'import'; from: string; imported: string } | { kind: 'local' }> = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isImportSpecifier(node) && node.name.text === name) {
+      const decl = node.parent.parent.parent;
+      const from =
+        ts.isImportDeclaration(decl) && ts.isStringLiteral(decl.moduleSpecifier)
+          ? decl.moduleSpecifier.text
+          : '';
+      out.push({ kind: 'import', from, imported: (node.propertyName ?? node.name).text });
+    } else if (
+      (ts.isImportClause(node) && node.name?.text === name) ||
+      (ts.isNamespaceImport(node) && node.name.text === name) ||
+      ((ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node)) &&
+        node.name !== undefined &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === name)
+    ) {
+      out.push({ kind: 'local' });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
 /**
- * Every await in a file is a call to one of `allowed` (each a time limit),
- * read on the syntax tree: the off press never waits without a limit.
+ * Every await in a file is a TIME LIMIT, read on the syntax tree (review M1,
+ * and R2 should-fix 2):
+ *   - withinAutoResponseLimit( or callAutoResponse(, each the one imported
+ *     from calls.ts under its own name (not renamed, not a local of that
+ *     name), whose first argument is the deadline itself or left(...);
+ *   - left is one local that clamps to what is left of the deadline;
+ *   - or a local helper named in `locals` (its own body is pinned apart).
+ * A limit of its own number (600_000) is not the deadline's, and fails.
  */
-function unboundedAwaits(file: string, text: string, allowed: string[]): string[] {
+function unboundedAwaits(file: string, text: string, locals: string[] = []): string[] {
   const sf = parse(file, text);
   const problems: string[] = [];
+  for (const name of LIMITERS) {
+    for (const b of bindingsOf(sf, name)) {
+      if (b.kind === 'local') problems.push(`${file} declares its own ${name}`);
+      else if (b.from !== CALLS_MODULE || b.imported !== name) {
+        problems.push(`${file} takes ${name} from ${b.from} as ${b.imported}, not calls.ts's`);
+      }
+    }
+  }
+  const lefts = bindingsOf(sf, 'left');
+  const leftDecl: ts.VariableDeclaration[] = [];
+  const findLeft = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'left') {
+      leftDecl.push(node);
+    }
+    ts.forEachChild(node, findLeft);
+  };
+  findLeft(sf);
+  const leftClamps =
+    lefts.length === 1 &&
+    leftDecl.length === 1 &&
+    /^\([^)]*\)\s*=>\s*Math\.max\(\s*0,\s*Math\.min\(\s*[A-Za-z_]+,\s*(?:input\.)?deadline - Date\.now\(\)\s*\),?\s*\)$/.test(
+      leftDecl[0]!.initializer?.getText(sf).replace(/\s+/g, ' ') ?? '',
+    );
+  const deadlineBindings = bindingsOf(sf, OFF_DEADLINE);
+  const deadlineIsCore =
+    deadlineBindings.length === 1 &&
+    deadlineBindings[0]!.kind === 'import' &&
+    deadlineBindings[0]!.from === '@stockpilot/core' &&
+    deadlineBindings[0]!.imported === OFF_DEADLINE;
   const visit = (node: ts.Node) => {
     if (ts.isAwaitExpression(node)) {
       const e = node.expression;
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
       const name =
         ts.isCallExpression(e) && ts.isIdentifier(e.expression) ? e.expression.text : null;
-      if (name === null || !allowed.includes(name)) {
-        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      if (name !== null && LIMITERS.includes(name)) {
+        const first = (e as ts.CallExpression).arguments[0];
+        const byLeft =
+          first !== undefined &&
+          ts.isCallExpression(first) &&
+          ts.isIdentifier(first.expression) &&
+          first.expression.text === 'left';
+        const byDeadline =
+          first !== undefined && ts.isIdentifier(first) && first.text === OFF_DEADLINE;
+        if (byLeft && !leftClamps) {
+          problems.push(`${file}:${line} limits by a left() that does not clamp to the deadline`);
+        } else if (byDeadline && !deadlineIsCore) {
+          problems.push(`${file}:${line} limits by a deadline that is not core's`);
+        } else if (!byLeft && !byDeadline) {
+          problems.push(
+            `${file}:${line} awaits ${name} with a limit that is not the deadline's: ${first?.getText(sf) ?? 'none'}`,
+          );
+        }
+      } else if (name === null || !locals.includes(name)) {
         problems.push(`${file}:${line} awaits ${e.getText(sf).slice(0, 60)} without a time limit`);
       }
     }
@@ -1035,15 +1245,47 @@ function unboundedAwaits(file: string, text: string, allowed: string[]): string[
 
 const OFF_ROUTE = 'app/api/platform/auto-response/off/route.ts';
 const OFF_PRESS = 'server/services/platform/auto-response-off.ts';
+const PLATFORM_ADMIN = 'lib/auth/platform-admin.ts';
+/** The route handler's admin gate (review R2-M1), and what it may call in platform-admin.ts. */
+const ROUTE_GATE = 'checkPlatformAdminInRouteHandler';
+const ROUTE_GATE_CALLS = [
+  'verifiedPlatformAdmin',
+  'getVerifiedUser',
+  'currentVerifiedClaims',
+  'holdsNoRecordedBridge',
+  'consoleBridgeRecord',
+];
+/** What reads the proxy's identity header, or starts from it: never on the off press's path. */
+const PAGE_SESSION =
+  /\b(?:getServerSession|requireSession|requirePlatformAdmin|checkPlatformAdmin|checkPlatformConsoleRead|currentUserIsPlatformAdmin\w*|getVerifiedEmail|SESSION_HEADER_\w+)\b|(?<![.\w])headers\s*\(/;
+
+/** A module's text without its comments (a comment that names a function is not a call of it). */
+const codeOnly = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, '');
+
+/** The text of a top-level function or const of a module, by name (syntax tree). */
+function declarationText(text: string, name: string): string | null {
+  const sf = parse('x.ts', text);
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && st.name?.text === name) return st.getText(sf);
+    if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) {
+        if (ts.isIdentifier(d.name) && d.name.text === name) return st.getText(sf);
+      }
+    }
+  }
+  return null;
+}
 
 /**
- * G6, THE OFF PRESS (review M1): its route answers only a page of this origin
- * with its header, before anything is read, and races the whole press against
- * the deadline; the press asks the one-tap gate (the console's own rule, the
- * verified admin, no fresh code) before its one call of the setter, which is
- * the safe direction only; and neither file awaits anything without a limit.
+ * G6, THE OFF PRESS (reviews M1 and R2-M1): its route answers only a page of
+ * this origin with its header, before anything is read, and races the whole
+ * press against the deadline; the press asks the route handler's admin gate
+ * (one name from platform-admin.ts, which reads the cookie session alone,
+ * never the proxy's identity header) before its one call of the setter, which
+ * is the safe direction only; and neither file awaits anything without a
+ * limit.
  */
-function offPressProblems(route: string, press: string): string[] {
+function offPressProblems(route: string, press: string, platformAdmin: string): string[] {
   const problems: string[] = [];
   const post = route.slice(route.indexOf('export async function POST'));
   const header = post.indexOf(
@@ -1063,8 +1305,8 @@ function offPressProblems(route: string, press: string): string[] {
     problems.push('the off route does not ask for the authenticator code');
   }
   problems.push(
-    ...unboundedAwaits(OFF_ROUTE, route, ['withinAutoResponseLimit']),
-    ...unboundedAwaits(OFF_PRESS, press, ['withinAutoResponseLimit', 'callAutoResponse', 'report']),
+    ...unboundedAwaits(OFF_ROUTE, route),
+    ...unboundedAwaits(OFF_PRESS, press, ['report']),
   );
   // The press's report() is itself the bounded form, nothing else.
   if (
@@ -1074,11 +1316,36 @@ function offPressProblems(route: string, press: string): string[] {
   ) {
     problems.push("the off press's report() is not bounded by its limit");
   }
-  const read = press.indexOf('checkPlatformConsoleRead()');
-  const admin = press.indexOf('checkPlatformAdmin({})');
-  const call = press.indexOf("'platform_auto_response_set'");
-  if (read < 0 || admin < 0 || call < 0 || !(read < call && admin < call)) {
+  // Review R2-M1: the gate reads the cookie session alone.
+  for (const [file, text] of [
+    [OFF_ROUTE, route],
+    [OFF_PRESS, press],
+  ] as const) {
+    if (PAGE_SESSION.test(codeOnly(text))) {
+      problems.push(`${file} asks a session that starts from the proxy's identity header`);
+    }
+  }
+  const fromAdmin = factsOf(OFF_PRESS, press).imports.filter(
+    (i) => i.spec === '@/lib/auth/platform-admin',
+  );
+  if (fromAdmin.length !== 1 || fromAdmin[0]!.opaque || fromAdmin[0]!.names.join() !== ROUTE_GATE) {
+    problems.push(`the off press takes something but ${ROUTE_GATE} from platform-admin.ts`);
+  }
+  for (const fn of [ROUTE_GATE, ...ROUTE_GATE_CALLS]) {
+    const body = declarationText(platformAdmin, fn);
+    if (body === null) problems.push(`platform-admin.ts has no ${fn}`);
+    else if (PAGE_SESSION.test(codeOnly(body))) {
+      problems.push(`platform-admin.ts's ${fn} starts from the proxy's identity header`);
+    }
+  }
+  const pressCode = codeOnly(press);
+  const gateAt = pressCode.indexOf(`${ROUTE_GATE}()`);
+  const call = pressCode.indexOf("'platform_auto_response_set'");
+  if (gateAt < 0 || call < 0 || !(gateAt < call)) {
     problems.push('the off press calls the setter before its gate');
+  }
+  if (!/actorId !== input\.sessionUserId/.test(press)) {
+    problems.push("the off press does not hold the gate's id to the route's");
   }
   if (/requireStepUp/.test(press)) problems.push('the off press asks for a fresh code');
   if ((press.match(/'platform_auto_response_set'/g) ?? []).length !== 1) {
@@ -1149,12 +1416,151 @@ const OTHER_FUNCTIONS = [
 ];
 
 /**
- * THE ALLOWLIST of later files that may name automatic response's tables or
- * functions at all, each by its file name, the review that read it
- * attacker-minded and the reason it needs to (review S4: fail closed). Empty:
- * no later file may. A listed file is excused from every rule below.
+ * THE ALLOWLIST: the files the tripwire excuses, each by its name, the sha256
+ * of its bytes (a listed file whose bytes change is read again, and fails),
+ * and the reason it is listed (review S4 and R2: fail closed).
+ *   - A file after 0484 that names automatic response's tables or functions,
+ *     or holds a fail-closed form, also needs `review`: the REVIEW-nnnn that
+ *     read it attacker-minded. None today.
+ *   - A file up to 0484 (or the seed) that already held a fail-closed form
+ *     when the form was added is listed by the script that reads it with this
+ *     guard's own reader (apps/web/src/test/migration-tripwire.ts), never by
+ *     hand. An entry that no longer excuses anything fails as stale.
  */
-const TRIPWIRE_ALLOWED: Array<{ file: string; review: string; reason: string }> = [];
+interface TripwireAllowed {
+  file: string;
+  sha256: string;
+  reason: string;
+  review?: string;
+}
+const TRIPWIRE_ALLOWED: TripwireAllowed[] = [
+  {
+    file: 'supabase/migrations/0040_bundles.sql',
+    sha256: '5553fc045c302fe1487a780189640b93733322eace1f8bc5c1214dd5d18a84c4',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0109_orders_workflow_foundation.sql',
+    sha256: '4f6e6f0b87c201b9ac9319e81971a24e4844fd82019627612f4ddf73b08dc39f',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0120_drop_signature_requested_dead_state.sql',
+    sha256: 'c7334d498e43fffba09fb9877f4a3fbeaaa6c958f9fb33c5f70d55ae5642ee6e',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0126_relax_sku_uniqueness_per_location.sql',
+    sha256: 'c758059a1c06d1a2ce940c708f77491b828860c2683612b2b9c0bb56db67ec20',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0358_cycle_count_numbers.sql',
+    sha256: '5b6e740a9d8fc3c221a6390ff5b0fe9e7eab9c14f6046066c552391e91403e88',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0366_save_purchase_order_draft.sql',
+    sha256: '0b5b0b2ae00c2444c670388191d8977b8e2e989b9c9d14b5ff65300963e1099a',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0367_no_retryable_sqlstate_raises.sql',
+    sha256: '8ff3d37739f5dff42f23fc99a4805334316a7fed8dc822e057d692f3dd94df7e',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0370_exception_occurrences.sql',
+    sha256: '829144843478524a87a6257620383a456a5644fe792c6b89a7c6d7f9e57c820e',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0392_order_secrets_contract.sql',
+    sha256: 'ea41c1882f5f9a3f0c60421677ec51cdbe6dcd015ac006ef01f2f578ccd93bf5',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0414_order_signature_images.sql',
+    sha256: '3f7a2f6f2cb3a7fbd6fb4c5965a22158df625d466d7d5f5b2eb55e9b4f532342',
+    reason:
+      'Existing before S5-R1, listed by the script: disables a trigger or sets one to replica or always.',
+  },
+  {
+    file: 'supabase/migrations/0420_permission_override_updates_follow_0322.sql',
+    sha256: 'c9ffb382ac62ca6b998d739509dc4345255811a607d921491fb6dba67194a8ad',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0421_categories_select_category_sets.sql',
+    sha256: '0ce43a6129c7c7152f3c4c8c42999ecec678ebe9ddcd2be394b92c131d6ccc0d',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0423_item_location_and_event_references_in_own_organization.sql',
+    sha256: 'fd3718b5da45e7b936ff706124c6234f7a4d87951db8f107de465948894effdd',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0462_bin_and_category_references_and_fixed_organization.sql',
+    sha256: 'd2864d19f114326d43cabe0f733132cb5b0d8b406d5354edeeb5fcf09035c5da',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0463_organization_fixed_on_connected_records.sql',
+    sha256: '651d3ec0748b5ce8c8c6a15ef8c588073e6e78935e787627075240142a92c59a',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0464_retry_keys_match_their_record.sql',
+    sha256: '94fd6b3cb8fbe29f325f86631011a3a1a802c3ca0213c3ff73dcfada6a6dc513',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0465_connection_records_in_their_organization.sql',
+    sha256: '6b7cf55e5781df681cf39a3e0ede984b8d7c49798dd7c549c607d9524bc5ed84',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0466_retry_keys_written_by_their_functions.sql',
+    sha256: 'd67b5873b9b69a3b29d67d6416e2b0c3a81974addb4105354bf0267baead4440',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0467_role_and_sign_in_policy_changes_recorded_by_database.sql',
+    sha256: '2bf1841a8452e8f90bee29cd0d4f1ad50dbeae377bbbec2fe77b882b0ebadaff',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0471_request_context_reads_by_index.sql',
+    sha256: '90fcaeffe7f7494b88855ad003dc87b3427fe9e5b6f02dd42290685b8a74d926',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+  {
+    file: 'supabase/migrations/0473_membership_rows_added_by_the_server.sql',
+    sha256: 'c1349a6dafcd326cf521e51bd5f3ef5cc234b028d866453ba4434d18d8fbaa4f',
+    reason:
+      'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
+  },
+];
 const REVIEW = /^REVIEW-[0-9]{4}(-[0-9]{1,3})?$/;
 
 /**
@@ -1249,8 +1655,9 @@ const statements = (n: string) => n.split(';');
  * TRIPWIRE_ALLOWED. The numbered rules say what it would do.
  */
 function tripwireProblems(file: string, sql: string): string[] {
-  const n = normalise(sql);
-  const problems: string[] = [];
+  const n = readForTripwire(file, sql);
+  if (typeof n !== 'string') return n;
+  const problems: string[] = dangerProblems(file, n);
   const say = (rule: number, what: string) => problems.push(`${file}: rule ${rule}: ${what}`);
   if (NAMES_AUTO_RESPONSE.test(n)) {
     say(
@@ -1335,6 +1742,33 @@ function tripwireProblems(file: string, sql: string): string[] {
   return problems;
 }
 
+/**
+ * A file's tripwireText(), or the one problem that it does not read as SQL
+ * (fail closed: what cannot be read cannot be cleared).
+ */
+function readForTripwire(file: string, sql: string): string | string[] {
+  try {
+    return tripwireText(sql);
+  } catch (e) {
+    return [`${file}: rule 8: does not read as SQL (${(e as Error).message})`];
+  }
+}
+
+/** Rule 8 (review R2, fail closed whatever names it uses): the dangerous forms a file holds. */
+function dangerProblems(file: string, n: string): string[] {
+  return dangerousForms(n).map((form) => `${file}: rule 8: ${form}`);
+}
+
+/**
+ * What a file breaks: every file is held to rule 8; a file after 0484 (and
+ * the seed) to rules 0 to 8.
+ */
+function fileProblems(file: string, sql: string, later: boolean): string[] {
+  if (later) return tripwireProblems(file, sql);
+  const n = readForTripwire(file, sql);
+  return typeof n === 'string' ? dangerProblems(file, n) : n;
+}
+
 const MIGRATION_0484 = '0484_platform_auto_response.sql';
 
 /**
@@ -1357,28 +1791,78 @@ function filesUnder(dir: string, prefix = ''): string[] {
   );
 }
 
-/** The files the tripwire reads: every later file under supabase/migrations, and the seed. */
-function laterFiles(): Array<{ file: string; sql: string }> {
-  const out = filesUnder(MIGRATIONS)
-    .filter(isLaterMigration)
-    .map((f) => ({
-      file: `supabase/migrations/${f}`,
-      sql: readFileSync(path.join(MIGRATIONS, f), 'utf8'),
-    }));
+interface MigrationFile {
+  file: string;
+  bytes: Buffer;
+  /** After 0484 (any name but 0484 and the ones before it), or the seed. */
+  later: boolean;
+}
+
+/** Every file under supabase/migrations whatever its name, and the seed. */
+function migrationFiles(): MigrationFile[] {
+  const out = filesUnder(MIGRATIONS).map((f) => ({
+    file: `supabase/migrations/${f}`,
+    bytes: readFileSync(path.join(MIGRATIONS, f)),
+    later: isLaterMigration(f),
+  }));
   const seed = path.join(REPO, 'supabase/seed.sql');
-  if (existsSync(seed)) out.push({ file: 'supabase/seed.sql', sql: readFileSync(seed, 'utf8') });
+  if (existsSync(seed))
+    out.push({ file: 'supabase/seed.sql', bytes: readFileSync(seed), later: true });
   return out;
 }
 
-function allowlistProblems(
-  list: Array<{ file: string; review: string; reason: string }>,
-  exists: (f: string) => boolean,
-): string[] {
-  return list.flatMap((e) => [
-    ...(REVIEW.test(e.review) ? [] : [`${e.file}: the review ${e.review} is not REVIEW-nnnn`]),
-    ...(exists(e.file) ? [] : [`${e.file}: on the allowlist and not there`]),
-    ...(e.reason.trim().length >= 20 ? [] : [`${e.file}: no reason given`]),
-  ]);
+/** The files the name rules read: every later file under supabase/migrations, and the seed. */
+function laterFiles(): Array<{ file: string; sql: string }> {
+  return migrationFiles()
+    .filter((f) => f.later)
+    .map((f) => ({ file: f.file, sql: f.bytes.toString('utf8') }));
+}
+
+/**
+ * Every file's problems, but those of a listed file whose bytes are still the
+ * listed ones; a listed file whose bytes changed is read again and says so;
+ * an entry that excuses nothing is stale.
+ */
+function tripwireRun(files: MigrationFile[], list: TripwireAllowed[]): string[] {
+  const listed = new Map(list.map((e) => [e.file, e]));
+  const out: string[] = [];
+  for (const f of files) {
+    const problems = fileProblems(f.file, f.bytes.toString('utf8'), f.later);
+    const entry = listed.get(f.file);
+    if (entry !== undefined && entry.sha256 === sha256Hex(f.bytes)) {
+      if (problems.length === 0)
+        out.push(`${f.file}: on the allowlist, and nothing to excuse (stale)`);
+      continue;
+    }
+    if (entry !== undefined && problems.length > 0) {
+      out.push(`${f.file}: on the allowlist, but its bytes changed: read again`);
+    }
+    out.push(...problems);
+  }
+  return out;
+}
+
+function allowlistProblems(list: TripwireAllowed[], exists: (f: string) => boolean): string[] {
+  const later = (file: string) =>
+    file === 'supabase/seed.sql' ||
+    (file.startsWith('supabase/migrations/') &&
+      isLaterMigration(file.slice('supabase/migrations/'.length)));
+  const seen = new Set<string>();
+  return list.flatMap((e) => {
+    const out: string[] = [];
+    if (seen.has(e.file)) out.push(`${e.file}: listed twice`);
+    seen.add(e.file);
+    if (!exists(e.file)) out.push(`${e.file}: on the allowlist and not there`);
+    if (!/^[0-9a-f]{64}$/.test(e.sha256)) out.push(`${e.file}: no sha256 of its bytes`);
+    if (e.reason.trim().length < 20) out.push(`${e.file}: no reason given`);
+    if (later(e.file) && !REVIEW.test(e.review ?? '')) {
+      out.push(`${e.file}: a file after 0484 needs its review (REVIEW-nnnn)`);
+    }
+    if (e.review !== undefined && !REVIEW.test(e.review)) {
+      out.push(`${e.file}: the review ${e.review} is not REVIEW-nnnn`);
+    }
+    return out;
+  });
 }
 
 /** The two guard-compared statements, from the guards' own calls (the third argument). */
@@ -1459,6 +1943,10 @@ describe('release S5-R1 of automatic response acts on nothing', () => {
     expect(doorProblems(files)).toEqual([]);
   });
 
+  it('the files that read the Supabase base URL are exactly the reviewed ones (G1)', () => {
+    expect(supabaseBaseUrlProblems(files)).toEqual([]);
+  });
+
   it('the directory holds exactly its files, and enforce/ is empty (G2)', () => {
     expect(directoryProblems(listDir(path.join(WEB_SRC, AR)))).toEqual([]);
     expect(listDir(path.join(WEB_SRC, AR, 'enforce'))).toEqual(['.gitkeep']);
@@ -1503,16 +1991,16 @@ describe('release S5-R1 of automatic response acts on nothing', () => {
   });
 
   it('the off press is its own route, gated before its one safe call, and waits on nothing without a limit (M1)', () => {
-    expect(offPressProblems(readSrc(OFF_ROUTE), readSrc(OFF_PRESS))).toEqual([]);
+    expect(
+      offPressProblems(readSrc(OFF_ROUTE), readSrc(OFF_PRESS), readSrc(PLATFORM_ADMIN)),
+    ).toEqual([]);
   });
 
-  it('no migration after 0484, and not the seed, reaches past the guards (CONTRACT 6, G7)', () => {
-    const allowed = new Set(TRIPWIRE_ALLOWED.map((e) => e.file));
-    const problems = laterFiles()
-      .filter((f) => !allowed.has(f.file))
-      .flatMap((f) => tripwireProblems(f.file, f.sql));
-    expect(problems).toEqual([]);
+  it('no migration after 0484, and not the seed, reaches past the guards; no migration holds an unlisted fail-closed form (CONTRACT 6, G7)', () => {
+    expect(tripwireRun(migrationFiles(), TRIPWIRE_ALLOWED)).toEqual([]);
     expect(allowlistProblems(TRIPWIRE_ALLOWED, (f) => existsSync(path.join(REPO, f)))).toEqual([]);
+    // Every later file is among those read (the name rules too).
+    expect(laterFiles().every((f) => migrationFiles().some((m) => m.file === f.file))).toBe(true);
   });
 
   it("0484's two guard-compared statements each appear exactly twice, as whole statements", () => {
@@ -1806,24 +2294,32 @@ describe('the guard finds each kind of violation (G8)', () => {
     }
   });
 
-  it('an allowlist entry whose file is not there, whose review is not REVIEW-nnnn, or with no reason', () => {
+  it('an allowlist entry whose file is not there, with no hash, no reason, listed twice, or a later file without its review', () => {
+    const HASH = 'a'.repeat(64);
     expect(
       allowlistProblems(
         [
           {
             file: 'supabase/migrations/0999_gone.sql',
+            sha256: HASH,
             review: 'REVIEW-0001',
             reason: 'reads the kinds for a report, nothing more',
           },
           {
             file: 'supabase/migrations/0484_platform_auto_response.sql',
+            sha256: HASH,
             review: 'reviewed by me',
             reason: 'reads the kinds for a report, nothing more',
           },
           {
             file: 'supabase/migrations/0484_platform_auto_response.sql',
-            review: 'REVIEW-0002',
+            sha256: 'not a hash',
             reason: '',
+          },
+          {
+            file: 'supabase/seed.sql',
+            sha256: HASH,
+            reason: 'sets the lab up, nothing that reaches the guards',
           },
         ],
         (f) => existsSync(path.join(REPO, f)),
@@ -1831,7 +2327,179 @@ describe('the guard finds each kind of violation (G8)', () => {
     ).toEqual([
       'supabase/migrations/0999_gone.sql: on the allowlist and not there',
       'supabase/migrations/0484_platform_auto_response.sql: the review reviewed by me is not REVIEW-nnnn',
+      'supabase/migrations/0484_platform_auto_response.sql: listed twice',
+      'supabase/migrations/0484_platform_auto_response.sql: no sha256 of its bytes',
       'supabase/migrations/0484_platform_auto_response.sql: no reason given',
+      'supabase/seed.sql: a file after 0484 needs its review (REVIEW-nnnn)',
+    ]);
+  });
+
+  // Review R2: forms its scratch run got past, decoded before they are matched.
+  it.each([
+    [
+      "a Unicode-escaped identifier (the reviewer's first statement)",
+      'alter table U&"platform\\005fauto\\005fresponse\\005fkinds" disable trigger user;',
+      [0, 2, 8],
+    ],
+    [
+      'a Unicode-escaped identifier with its own escape character',
+      `alter table U&"platform!005fauto!005fresponse!005fkinds" UESCAPE '!' disable trigger all;`,
+      [0, 2, 8],
+    ],
+    [
+      'an E-string with a hex escape, in dynamic SQL',
+      "do $$ begin execute E'update platform\\x5fauto\\x5fresponse\\x5fkinds set mode = ''on'''; end $$;",
+      [0, 6],
+    ],
+    [
+      'a name built with chr()',
+      "do $$ begin execute 'delete from ' || 'platform_auto' || chr(95) || 'responses'; end $$;",
+      [0, 6],
+    ],
+    [
+      'a name built with concat()',
+      "do $$ begin execute concat('insert into platform_au', 'to_response_changes (id) values (gen_random_uuid())'); end $$;",
+      [0, 6],
+    ],
+  ])('the tripwire decodes %s', (_what, planted, rules) => {
+    const found = tripwireProblems('supabase/migrations/0999_planted.sql', planted);
+    for (const rule of rules)
+      expect(
+        found.some((p) => p.includes(`rule ${rule}:`)),
+        `rule ${rule}`,
+      ).toBe(true);
+  });
+
+  // Review R2: fail closed whatever names the file uses (rule 8), in every file.
+  it.each([
+    [
+      "a loop over the catalog that disables triggers (the reviewer's second statement)",
+      "do $$ declare r record; begin for r in select tablename from pg_tables where schemaname = 'public' and tablename like 'platform%response%' loop execute format('alter table %I disable trigger user', r.tablename); end loop; end $$;",
+      [
+        'disables a trigger or sets one to replica or always',
+        'runs dynamic SQL beside a system catalog read',
+      ],
+    ],
+    [
+      'a trigger disabled on any table',
+      'alter table public.other disable trigger all;',
+      ['disables a trigger or sets one to replica or always'],
+    ],
+    [
+      'a trigger set to replica',
+      'alter table public.other enable replica trigger t;',
+      ['disables a trigger or sets one to replica or always'],
+    ],
+    [
+      'a trigger set to always',
+      'alter table public.other enable always trigger t;',
+      ['disables a trigger or sets one to replica or always'],
+    ],
+    [
+      'session_replication_role',
+      "select set_config('session_replication_role', 'replica', true);",
+      ['names session_replication_role'],
+    ],
+    [
+      'dynamic SQL beside information_schema',
+      "do $$ declare t text; begin for t in select table_name from information_schema.tables loop execute 'alter table ' || t || ' owner to postgres'; end loop; end $$;",
+      ['runs dynamic SQL beside a system catalog read'],
+    ],
+    [
+      'dynamic SQL beside pg_proc',
+      'do $$ declare f text; begin select proname into f from pg_proc limit 1; execute format($q$alter function %I security invoker$q$, f); end $$;',
+      ['runs dynamic SQL beside a system catalog read'],
+    ],
+    [
+      'a role granted to a role',
+      'grant service_role to authenticated;',
+      ['grants a role to a role'],
+    ],
+    [
+      'a role granted to a role in dynamic SQL',
+      "do $$ begin execute 'grant service_role to anon'; end $$;",
+      ['grants a role to a role'],
+    ],
+    [
+      'a role made with another role in it',
+      'create role helper in role service_role;',
+      ['grants a role to a role'],
+    ],
+    ['bypassrls', 'alter role authenticated bypassrls;', ['names bypassrls']],
+    ['a superuser', 'alter role authenticator superuser;', ['makes a superuser']],
+    [
+      'an event trigger',
+      'create event trigger watch on ddl_command_end execute function public.f();',
+      ['creates, alters or drops an event trigger'],
+    ],
+    [
+      'an event trigger altered',
+      'alter event trigger watch disable;',
+      ['creates, alters or drops an event trigger'],
+    ],
+    ['set role', 'set role service_role;', ['switches role']],
+    [
+      'set local role, in a block',
+      'do $$ begin set local role postgres; end $$;',
+      ['switches role'],
+    ],
+    ['set session authorization', 'set session authorization postgres;', ['switches role']],
+    ["set_config('role')", "select set_config('role', 'service_role', true);", ['switches role']],
+  ])('rule 8 fails closed on %s, whatever it names', (_what, planted, forms) => {
+    // In a file numbered BEFORE 0484 too: rule 8 holds every file.
+    const found = fileProblems('supabase/migrations/0300_planted.sql', planted, false);
+    expect(found).toEqual(forms.map((f) => `supabase/migrations/0300_planted.sql: rule 8: ${f}`));
+  });
+
+  it('rule 8 does not fire on the ordinary forms it sits beside', () => {
+    for (const fine of [
+      "update public.org_members set role = 'owner' where user_id = $1;",
+      "insert into public.org_members (role) values ('admin') on conflict (id) do update set role = excluded.role;",
+      'grant select on public.other to authenticated;',
+      'grant execute on function public.f() to service_role;',
+      "comment on table public.other is 'no grant to anon or authenticated';",
+      'create trigger t before update on public.other for each row execute function public.f();',
+      "do $$ begin if exists (select 1 from information_schema.tables where table_name = 'x') then raise notice 'x'; end if; end $$;",
+      '-- set role postgres; disable trigger all; grant a to b;\ncreate table public.other (id uuid);',
+    ]) {
+      expect(fileProblems('supabase/migrations/0300_fine.sql', fine, false), fine).toEqual([]);
+    }
+  });
+
+  it('a file that does not read as SQL fails closed', () => {
+    expect(
+      fileProblems('supabase/migrations/0300_odd.sql', "select 'unterminated;", false),
+    ).toEqual([
+      expect.stringMatching(/^supabase\/migrations\/0300_odd\.sql: rule 8: does not read as SQL/),
+    ]);
+  });
+
+  it('a listed file is excused only while its bytes are the listed ones; an entry that excuses nothing is stale', () => {
+    const bytes = Buffer.from('alter table public.other disable trigger all;\n');
+    const file: MigrationFile = {
+      file: 'supabase/migrations/0300_listed.sql',
+      bytes,
+      later: false,
+    };
+    const entry: TripwireAllowed = {
+      file: file.file,
+      sha256: sha256Hex(bytes),
+      reason: 'a backfill that pauses its own trigger',
+    };
+    expect(tripwireRun([file], [entry])).toEqual([]);
+    // One byte more, and it is read again.
+    const changed = { ...file, bytes: Buffer.concat([bytes, Buffer.from('select 1;\n')]) };
+    expect(tripwireRun([changed], [entry])).toEqual([
+      'supabase/migrations/0300_listed.sql: on the allowlist, but its bytes changed: read again',
+      'supabase/migrations/0300_listed.sql: rule 8: disables a trigger or sets one to replica or always',
+    ]);
+    // Unlisted, it fails; listed with nothing to excuse, the entry is stale.
+    expect(tripwireRun([file], [])).toEqual([
+      'supabase/migrations/0300_listed.sql: rule 8: disables a trigger or sets one to replica or always',
+    ]);
+    const plain = { ...file, bytes: Buffer.from('select 1;\n') };
+    expect(tripwireRun([plain], [{ ...entry, sha256: sha256Hex(plain.bytes) }])).toEqual([
+      'supabase/migrations/0300_listed.sql: on the allowlist, and nothing to excuse (stale)',
     ]);
   });
 
@@ -2069,27 +2737,30 @@ describe('the guard finds each kind of violation (G8)', () => {
   it('an off press that waits without a limit, reads before its checks, or calls before its gate (M1)', () => {
     const route = readSrc(OFF_ROUTE);
     const press = readSrc(OFF_PRESS);
+    const admin = readSrc(PLATFORM_ADMIN);
+    const off = (r: string, p: string) => offPressProblems(r, p, admin);
+    expect(off(route, press)).toEqual([]);
     expect(
-      offPressProblems(
+      off(
         route.replace('await withinAutoResponseLimit(left(), owesStepUp)', 'await owesStepUp'),
         press,
       ),
     ).toEqual([expect.stringMatching(/route\.ts:\d+ awaits owesStepUp without a time limit$/)]);
     expect(
-      offPressProblems(
+      off(
         route,
         press.replace(
-          'await withinAutoResponseLimit(\n    left(AUTO_RESPONSE_OFF_STEP_MS),\n    checkPlatformConsoleRead(),\n  );',
-          '{ ok: true as const, value: await checkPlatformConsoleRead() };',
+          /const gate = await withinAutoResponseLimit\(\s*left\(AUTO_RESPONSE_OFF_GATE_MS\),\s*checkPlatformAdminInRouteHandler\(\),\s*\);/,
+          'const gate = { ok: true as const, value: await checkPlatformAdminInRouteHandler() };',
         ),
       ),
     ).toEqual([
       expect.stringMatching(
-        /auto-response-off\.ts:\d+ awaits checkPlatformConsoleRead\(\) without a time limit$/,
+        /auto-response-off\.ts:\d+ awaits checkPlatformAdminInRouteHandler\(\) without a time limit$/,
       ),
     ]);
     expect(
-      offPressProblems(
+      off(
         route,
         press.replace(
           /const report = async[\s\S]*?\n  \};/,
@@ -2103,7 +2774,7 @@ describe('the guard finds each kind of violation (G8)', () => {
       ]),
     );
     expect(
-      offPressProblems(
+      off(
         route.replace(
           "  if (request.headers.get(AUTO_RESPONSE_OFF_HEADER) !== '1') return refuse();\n",
           '',
@@ -2111,42 +2782,200 @@ describe('the guard finds each kind of violation (G8)', () => {
         press,
       ),
     ).toContain('the off route reads something before it checks the header and the origin');
-    expect(
-      offPressProblems(
-        route.replace(
-          'await withinAutoResponseLimit(AUTO_RESPONSE_OFF_DEADLINE_MS, press(deadline))',
-          'await withinAutoResponseLimit(60_000, press(deadline))',
-        ),
-        press,
-      ),
-    ).toContain('the off route does not bound the whole press by its deadline');
-    expect(
-      offPressProblems(
-        route,
-        press.replace('checkPlatformAdmin({})', 'checkPlatformAdmin({ requireStepUp: true })'),
-      ),
-    ).toEqual(
-      expect.arrayContaining([
-        'the off press calls the setter before its gate',
-        'the off press asks for a fresh code',
-      ]),
-    );
-    expect(offPressProblems(route, press.replace('p_value: true', 'p_value: false'))).toContain(
+    expect(off(route, press.replace('p_value: true', 'p_value: false'))).toContain(
       'the off press does not send p_value: true',
     );
     // The gate moved after the call.
     const moved = press
       .replace(
-        /  const read = await[\s\S]*?if \(!read\.value\.ok\) return AUTO_RESPONSE_OFF_REFUSED;\n/,
-        '',
+        /  const gate = await[\s\S]*?const actorId = gate\.value\.verifiedUserId;\n/,
+        '  const actorId = input.sessionUserId;\n',
       )
       .replace(
         '  const answer = readAutoResponseSetAnswer(call.data);',
-        '  const read = await withinAutoResponseLimit(left(1), checkPlatformConsoleRead());\n  if (!read.ok) return AUTO_RESPONSE_OFF_FAILED;\n  const answer = readAutoResponseSetAnswer(call.data);',
+        '  const gate = await withinAutoResponseLimit(left(1), checkPlatformAdminInRouteHandler());\n  if (!gate.ok) return AUTO_RESPONSE_OFF_FAILED;\n  const answer = readAutoResponseSetAnswer(call.data);',
       );
     expect(moved).not.toBe(press);
-    expect(offPressProblems(route, moved)).toContain(
-      'the off press calls the setter before its gate',
+    expect(off(route, moved)).toContain('the off press calls the setter before its gate');
+  });
+
+  it("an off press on a gate that starts from the proxy's identity header, or that trusts the page's id (R2-M1)", () => {
+    const route = readSrc(OFF_ROUTE);
+    const press = readSrc(OFF_PRESS);
+    const admin = readSrc(PLATFORM_ADMIN);
+    // The press back on the page-style gates.
+    const pageStyle = press
+      .replace(
+        "import { checkPlatformAdminInRouteHandler } from '@/lib/auth/platform-admin';",
+        "import { checkPlatformAdmin, checkPlatformConsoleRead } from '@/lib/auth/platform-admin';",
+      )
+      .replace(/checkPlatformAdminInRouteHandler\(\),\n/, 'checkPlatformConsoleRead(),\n');
+    expect(offPressProblems(route, pageStyle, admin)).toEqual(
+      expect.arrayContaining([
+        `${OFF_PRESS} asks a session that starts from the proxy's identity header`,
+        'the off press takes something but checkPlatformAdminInRouteHandler from platform-admin.ts',
+        'the off press calls the setter before its gate',
+      ]),
     );
+    // The route reading the session the page-style way.
+    const routeSession = route.replace(
+      "import { createClient } from '@/lib/supabase/server';",
+      "import { createClient } from '@/lib/supabase/server';\nimport { getServerSession } from '@/lib/auth/session';",
+    );
+    expect(offPressProblems(routeSession, press, admin)).toContain(
+      `${OFF_ROUTE} asks a session that starts from the proxy's identity header`,
+    );
+    // The gate in platform-admin.ts starting from the header, or from the session load.
+    for (const planted of [
+      admin.replace(
+        'export async function checkPlatformAdminInRouteHandler(): Promise<PlatformRouteAdminCheck> {\n  try {\n',
+        'export async function checkPlatformAdminInRouteHandler(): Promise<PlatformRouteAdminCheck> {\n  try {\n    if (!(await getServerSession())) return PLATFORM_ROUTE_ADMIN_REFUSED;\n',
+      ),
+      admin.replace(
+        'const getVerifiedUser = cache(async (): Promise<VerifiedUser | null> => {\n',
+        'const getVerifiedUser = cache(async (): Promise<VerifiedUser | null> => {\n  const hinted = (await headers()).get(SESSION_HEADER_USER_EMAIL);\n',
+      ),
+    ]) {
+      expect(planted).not.toBe(admin);
+      expect(offPressProblems(route, press, planted)).toEqual([
+        expect.stringMatching(/^platform-admin\.ts's \w+ starts from the proxy's identity header$/),
+      ]);
+    }
+    // The gate's id not held to the route's own.
+    expect(
+      offPressProblems(route, press.replace('actorId !== input.sessionUserId', 'false'), admin),
+    ).toContain("the off press does not hold the gate's id to the route's");
+  });
+
+  // Review R2 should-fix 2: the limiter is calls.ts's, and its limit is the deadline's.
+  it.each([
+    [
+      'a limit of its own number',
+      (p: string) => p.replace('left(AUTO_RESPONSE_OFF_CALL_MS)', '600_000'),
+      /awaits callAutoResponse with a limit that is not the deadline's: 600_000$/,
+    ],
+    [
+      'a local function of the same name',
+      (p: string) =>
+        `${p}\nconst withinAutoResponseLimit = async (_ms: number, p: Promise<unknown>) => ({ ok: true as const, value: await p });\n`,
+      /declares its own withinAutoResponseLimit$/,
+    ],
+    [
+      'a renamed import',
+      (p: string) =>
+        p.replace(
+          "import { callAutoResponse, withinAutoResponseLimit } from '@/server/security/auto-response/calls';",
+          "import { callAutoResponse, callAutoResponse as withinAutoResponseLimit } from '@/server/security/auto-response/calls';",
+        ),
+      /takes withinAutoResponseLimit from @\/server\/security\/auto-response\/calls as callAutoResponse, not calls\.ts's$/,
+    ],
+    [
+      'the limiter from another module',
+      (p: string) =>
+        p.replace(
+          "import { callAutoResponse, withinAutoResponseLimit } from '@/server/security/auto-response/calls';",
+          "import { callAutoResponse } from '@/server/security/auto-response/calls';\nimport { withinAutoResponseLimit } from './my-limits';",
+        ),
+      /takes withinAutoResponseLimit from \.\/my-limits as withinAutoResponseLimit, not calls\.ts's$/,
+    ],
+    [
+      'a left() that does not clamp',
+      (p: string) =>
+        p.replace(
+          'const left = (most: number) => Math.max(0, Math.min(most, input.deadline - Date.now()));',
+          'const left = (most: number) => most * 100;',
+        ),
+      /limits by a left\(\) that does not clamp to the deadline$/,
+    ],
+  ])('the off press with %s fails', (_what, plant, message) => {
+    const press = readSrc(OFF_PRESS);
+    const planted = plant(press);
+    expect(planted).not.toBe(press);
+    expect(unboundedAwaits(OFF_PRESS, planted, ['report'])).toEqual(
+      expect.arrayContaining([expect.stringMatching(message)]),
+    );
+  });
+
+  it('the route with a deadline of its own fails', () => {
+    const route = readSrc(OFF_ROUTE);
+    const planted = route.replace(
+      'await withinAutoResponseLimit(AUTO_RESPONSE_OFF_DEADLINE_MS, press(deadline))',
+      'await withinAutoResponseLimit(60_000, press(deadline))',
+    );
+    expect(offPressProblems(planted, readSrc(OFF_PRESS), readSrc(PLATFORM_ADMIN))).toEqual(
+      expect.arrayContaining([
+        'the off route does not bound the whole press by its deadline',
+        expect.stringMatching(
+          /awaits withinAutoResponseLimit with a limit that is not the deadline's: 60_000$/,
+        ),
+      ]),
+    );
+    const shadowed = route.replace(
+      '\nexport const dynamic',
+      '\nconst AUTO_RESPONSE_OFF_DEADLINE_MS = 3_600_000;\nexport const dynamic',
+    );
+    expect(unboundedAwaits(OFF_ROUTE, shadowed)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/limits by a deadline that is not core's$/)]),
+    );
+  });
+
+  // Review R2 should-fix 3: another HTTP client, fetch passed around, a URL of its own.
+  it.each([
+    [
+      'undici',
+      "import { request } from 'undici';\nawait request(url);",
+      'imports the HTTP client undici',
+    ],
+    [
+      'node:https',
+      "import https from 'node:https';\nhttps.request(url);",
+      'imports the HTTP client node:https',
+    ],
+    [
+      'axios',
+      "import axios from 'axios';\nawait axios.post(url);",
+      'imports the HTTP client axios',
+    ],
+    [
+      'XMLHttpRequest',
+      'const x = new XMLHttpRequest();',
+      'reaches the network with XMLHttpRequest',
+    ],
+    ['a WebSocket', 'const w = new WebSocket(url);', 'reaches the network with WebSocket'],
+    ['sendBeacon', 'navigator.sendBeacon(url, body);', 'reaches the network with sendBeacon'],
+    ['fetch kept in a name', 'const f = fetch;\nawait f(url);', 'passes fetch around'],
+    ['fetch by its name', "await globalThis['fetch'](url);", 'passes fetch around'],
+    ['a URL of its own', "const u = 'https://example.test/auth/v1/logout';", 'names a URL'],
+    [
+      'the Supabase base URL',
+      'const u = `${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users`;',
+      'builds a URL from the Supabase base URL',
+    ],
+    [
+      "a client's own base URL",
+      'const u = `${admin.supabaseUrl}/auth/v1/logout`;',
+      'builds a URL from the Supabase base URL',
+    ],
+  ])('a module of automatic response that uses %s fails (G1)', (_what, planted, message) => {
+    const rule = MODULES[`${AR}/in-force.ts`]!;
+    expect(moduleProblems('x.ts', planted, rule)).toContain(`x.ts ${message}`);
+  });
+
+  it('a new file that builds a URL from the Supabase base URL fails, and one that stops is taken off (G1)', () => {
+    const planted = new Map(files);
+    planted.set(
+      'server/jobs/raw.ts',
+      'const u = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/logout`;\nawait fetch(u);',
+    );
+    planted.set(
+      'server/jobs/raw-2.ts',
+      'const u = new URL("/realtime/v1/api/broadcast", admin.supabaseUrl);',
+    );
+    planted.set('app/api/health/route.ts', 'export const GET = () => new Response(null);');
+    expect(supabaseBaseUrlProblems(planted)).toEqual([
+      'server/jobs/raw-2.ts builds a URL from the Supabase base URL (not reviewed)',
+      'server/jobs/raw.ts builds a URL from the Supabase base URL (not reviewed)',
+      'app/api/health/route.ts no longer reads the Supabase base URL (take it off the list)',
+    ]);
   });
 });

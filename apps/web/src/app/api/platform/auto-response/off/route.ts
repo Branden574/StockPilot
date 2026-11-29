@@ -41,8 +41,13 @@ import {
  *      is 403 with no body;
  *   2. the cookie session's own account (getUser), and a session that owes
  *      no authenticator code (cookieSessionOwesStepUp, docket S43a);
- *   3. the console's own rule and the verified platform admin, whose id must
- *      be this session's (server/services/platform/auto-response-off.ts).
+ *   3. the console's one-tap rule for a route handler
+ *      (checkPlatformAdminInRouteHandler: the verified admin on the allowlist,
+ *      AAL2 outright, not disabled, no bridge), whose verified id must be the
+ *      one getUser read here (server/services/platform/auto-response-off.ts).
+ * Every identity here comes from the cookie session, verified. The proxy does
+ * not run on /api, so no identity header is set for this route, and one the
+ * client sends is never read; nor is an id or an email in the request.
  * Then the setter's safe direction only: it can turn automatic response off,
  * never on. Every answer is `Cache-Control: no-store`.
  */

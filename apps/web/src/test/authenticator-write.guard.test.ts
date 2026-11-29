@@ -964,11 +964,13 @@ const REVIEWED: Record<string, Reviewed> = {
   // The all-off press, reached only from its own route
   // (app/api/platform/auto-response/off/route.ts), which asks
   // cookieSessionOwesStepUp right after getUser and refuses before this runs;
-  // then checkPlatformConsoleRead and checkPlatformAdmin, each within a time
-  // limit, before its one write: the setter's safe direction.
+  // then checkPlatformAdminInRouteHandler (the console's one-tap rule read
+  // from the cookie session alone: aal2 outright), within a time limit, before
+  // its one write: the setter's safe direction.
   'server/services/platform/auto-response-off.ts#turnAllAutoResponseOff': {
     kind: 'platform',
-    reason: AUTO_RESPONSE_CONSOLE,
+    reason:
+      "The platform console's all-off press: checkPlatformAdminInRouteHandler answers first on the platform admin's own cookie session (aal2 outright, so no code is owed), and its verified id must be the route's; it writes only the platform's own automatic-response record, and only in the off direction.",
     writes: ['rpc:platform_auto_response_set'],
   },
   'server/services/platform/permission-exceptions.ts#PermissionExceptionsService.set': {

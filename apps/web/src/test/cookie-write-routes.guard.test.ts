@@ -94,7 +94,7 @@ const EXEMPT: Record<string, Exemption> = {
     auth: 'none',
     session: 'own',
     reason:
-      'Automatic response\'s "Turn all automatic response off" on the platform console (a route so the press never waits behind a read). It builds no organization context, so it applies this rule itself, and more: it refuses, before the cookie client exists, a request that lacks x-sp-auto-response-off: 1 or that the browser does not place on this origin (isSameOriginBrowserRequest); then the cookie session, its authenticator code, the console\'s own rule and the verified platform admin. Its one write turns automation off, never on. Reviewed 2026-11-28.',
+      'Automatic response\'s "Turn all automatic response off" on the platform console (a route so the press never waits behind a read). It builds no organization context, so it applies this rule itself, and more: it refuses, before the cookie client exists, a request that lacks x-sp-auto-response-off: 1 or that the browser does not place on this origin (isSameOriginBrowserRequest); then the cookie session, its authenticator code, and the console\'s one-tap rule read from that cookie session alone (checkPlatformAdminInRouteHandler; the proxy sets no identity header under /api, and one the client sends is never read). Its one write turns automation off, never on. Reviewed 2026-11-28.',
   },
   'api/appearance/style/route.ts': {
     methods: ['POST'],

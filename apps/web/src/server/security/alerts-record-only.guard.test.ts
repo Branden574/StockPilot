@@ -358,6 +358,8 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/supabase/admin',
     '@/lib/supabase/server',
     '@stockpilot/core',
+    // The account's status, for the route handler's gate (automatic response, review R2-M1).
+    './account-status',
     './session',
     './passkey-bridge-name',
     './verified-claims',

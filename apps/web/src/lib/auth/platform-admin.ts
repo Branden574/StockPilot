@@ -11,6 +11,7 @@ import { createClient } from '@/lib/supabase/server';
 
 import { stepUpOwed } from '@stockpilot/core';
 
+import { loadAccountStatus } from './account-status';
 import { getServerSession, requireSession, type ServerSession } from './session';
 import { carriesBridgeName } from './passkey-bridge-name';
 import { readVerifiedSessionClaimsOf, type VerifiedSessionClaims } from './verified-claims';
@@ -372,5 +373,61 @@ export async function checkPlatformConsoleRead(): Promise<PlatformConsoleReadChe
     // A redirect the session load raises (a disabled account), or a read that
     // failed: refused like everything else.
     return PLATFORM_CONSOLE_READ_REFUSED;
+  }
+}
+
+/** The one answer checkPlatformAdminInRouteHandler() gives every caller it turns away. */
+export const PLATFORM_ROUTE_ADMIN_REFUSED = Object.freeze({ ok: false } as const);
+
+export type PlatformRouteAdminCheck =
+  | {
+      ok: true;
+      /**
+       * The id Auth verified from this request's own cookie session. A route
+       * compares it with the id its own getUser() read, and acts as it.
+       */
+      verifiedUserId: string;
+    }
+  | typeof PLATFORM_ROUTE_ADMIN_REFUSED;
+
+/**
+ * THE CONSOLE'S ONE-TAP RULE, FOR A ROUTE HANDLER (a cookie route under
+ * /api, such as automatic response's all-off route). What the console asks of
+ * a press that needs no fresh code (checkPlatformConsoleRead's rule), read
+ * ONLY from the request's own cookie session:
+ *   1. the VERIFIED auth user (auth.getUser() on the cookie client), its email
+ *      on the allowlist, and no factor that carries the passkey bridge's name;
+ *   2. that same account's verified claims at aal2 OUTRIGHT (so it owes no
+ *      code, and an account with no authenticator is refused);
+ *   3. the account not disabled, read as the cookie routes read it
+ *      (loadAccountStatus on the cookie client; an unreadable status is
+ *      refused);
+ *   4. no recorded passkey bridge (asked last, as every gate here does).
+ * It returns the verified id, which the caller compares with its own.
+ *
+ * WHY NOT getServerSession(), requireSession() OR checkPlatformAdmin(). They
+ * start from the identity header the proxy sets, and the proxy does not run
+ * on /api (src/proxy.ts's matcher; session.ts says so): there the header is
+ * absent, so they find no session and refuse every admin, or it is whatever
+ * the client sent. This reads no request header at all. A route never takes
+ * an id or an email the page sends.
+ *
+ * ONE ANSWER FOR EVERY FAILURE, never a throw and never a redirect, like
+ * checkPlatformConsoleRead().
+ */
+export async function checkPlatformAdminInRouteHandler(): Promise<PlatformRouteAdminCheck> {
+  try {
+    const admin = await verifiedPlatformAdmin();
+    if (!admin) return PLATFORM_ROUTE_ADMIN_REFUSED;
+    if ((await currentVerifiedClaims(admin.id))?.aal !== 'aal2') {
+      return PLATFORM_ROUTE_ADMIN_REFUSED;
+    }
+    if ((await loadAccountStatus(await createClient(), admin.id)) !== 'active') {
+      return PLATFORM_ROUTE_ADMIN_REFUSED;
+    }
+    if (!(await holdsNoRecordedBridge(admin))) return PLATFORM_ROUTE_ADMIN_REFUSED;
+    return { ok: true, verifiedUserId: admin.id };
+  } catch {
+    return PLATFORM_ROUTE_ADMIN_REFUSED;
   }
 }
