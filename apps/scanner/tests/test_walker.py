@@ -218,7 +218,8 @@ class PackageRules(unittest.TestCase):
         self.assertIsNone(walk(with_extra(0x5455, b"\x01" + b"\0" * 4)))
         self.assertIsNone(walk(with_extra(0xA220, b"\x28\xa0\x02\x00" + b"\xff" * 20)))
         self.assertIsNone(walk(with_extra(0x000A, b"\0" * 4)))
-        self.assertIsNone(walk(with_extra(0x000A, b"\0\0\0\0\x01\x00\x18\x00" + bytes(range(24)))))
+        ntfs_2016 = struct.pack("<Q", 131000000000000000)
+        self.assertIsNone(walk(with_extra(0x000A, b"\0\0\0\0\x01\x00\x18\x00" + ntfs_2016 * 3)))
         name16 = "[Content_Types].xml".encode("utf-16-le")
         self.assertIsNone(walk(with_extra(0x554E, b"NUCX\x13\x00" + name16)))
         self.assertIsNone(walk(with_extra(0x554E, b"NUCX\x13\x00\x00\x00" + name16)))   # Office's central form
@@ -232,6 +233,53 @@ class PackageRules(unittest.TestCase):
                           (0x7875, b"\x01\x04" + tk.MARKER), (0x7075, b"\x01" + tk.MARKER),
                           (0x6375, b"\x01" + tk.MARKER), (0xCAFE, tk.MARKER)):
             self.assertEqual(walk(with_extra(hid, body)), UNREADABLE, hex(hid))
+
+    def test_extra_layouts_exact(self):
+        # auto-review finding 2: every allowed kind only in its exact layout, at most once, bounded
+        def with_records(*records):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                zi = zipfile.ZipInfo("[Content_Types].xml")
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.extra = b"".join(struct.pack("<HH", h, len(b)) + b for h, b in records)
+                z.writestr(zi, b"<Types/>")
+            return buf.getvalue()
+        t = struct.pack("<I", 1700000000)
+        good = [
+            [(0x5455, b"\x03" + t + t)], [(0x5455, b"\x03" + t)], [(0x5455, b"\x01" + t)], [(0x5455, b"\x00")],
+            [(0x7875, b"\x01\x04" + t + b"\x04" + t)], [(0x7875, b"\x01\x02\x01\x00\x02\x01\x00")],
+            [(0x7855, b"")], [(0x7855, b"\x01\x00\x02\x00")], [(0x5855, t + t)],
+            [(0x5855, t + t + b"\x01\x00\x02\x00")],
+            [(0x000A, b"\0" * 4), (0xA220, b"\x28\xa0\x01\x00" + b"\0" * 8)],
+        ]
+        for recs in good:
+            self.assertIsNone(walk(with_records(*recs)), recs)
+        ntfs_head = b"\0\0\0\0\x01\x00\x18\x00"
+        bad = [
+            [(0x5455, b"\x03" + t + t + t)],                  # three times for two flags
+            [(0x5455, b"\x08" + t)], [(0x5455, b"\x07" + t + t)],
+            [(0x7875, b"\x02\x04" + t + b"\x04" + t)], [(0x7875, b"\x01\x04" + t + b"\x04" + t + b"x")],
+            [(0x7875, b"\x01\x03abc\x04" + t)], [(0x7855, b"\x01\x00")], [(0x5855, t + t + b"\x01")],
+            [(0x000A, ntfs_head + struct.pack("<3Q", 1, 2, 3))],     # not plausible dates
+            [(0x000A, b"\0\0\0\0\x02\x00\x18\x00" + b"\0" * 24)],   # another tag
+            [(0x000A, b"\0" * 4), (0x000A, b"\0" * 4)],             # the same kind twice
+            [(0x000A, b"\0" * 4), (0x5455, b"\x00"), (0x7855, b""), (0x5855, t + t)],   # four records
+        ]
+        for recs in bad:
+            self.assertEqual(walk(with_records(*recs)), UNREADABLE, recs)
+        # the per-entry and per-package bounds
+        pad = struct.pack("<HH", 0xA220, 1000) + b"\x28\xa0\x01\x00" + b"\0" * 996
+        one_entry = tk.raw_package([("[Content_Types].xml", b"<Types/>")], local_extra=pad, central_extra=pad)
+        self.assertEqual(walk(one_entry), UNREADABLE)   # 2,008 extra bytes for one entry
+        parts = [("[Content_Types].xml", b"<Types/>")] + [("word/p%d.xml" % i, b"<p/>") for i in range(3)]
+        saved = walker.PACKAGE_EXTRA_MAX
+        try:
+            walker.PACKAGE_EXTRA_MAX = 1500
+            self.assertIsNone(walk(tk.raw_package(parts, local_extra=pad)))
+            walker.PACKAGE_EXTRA_MAX = 1000
+            self.assertEqual(walk(tk.raw_package(parts, local_extra=pad)), UNREADABLE)
+        finally:
+            walker.PACKAGE_EXTRA_MAX = saved
 
     def test_every_byte_is_accounted_for(self):
         # auto-review finding: bytes outside the package's structures are never clean
@@ -250,10 +298,14 @@ class PackageRules(unittest.TestCase):
                     self.assertEqual(nested, UNREADABLE, place)
 
     def test_part_names(self):
-        ok = [("[Content_Types].xml", b"<Types/>"), ("word/media/image%201.png", tk.png_image())]
-        self.assertIsNone(walk(tk.raw_package(ok)))
+        # auto-review finding 3: the raw name and its percent-decoded form are both checked
+        for name in ("word/media/image%2B1.png", "[trash]/0001.dat", "_rels/.rels", "word/a-b_c~d(1).xml"):
+            self.assertIsNone(walk(tk.raw_package([("[Content_Types].xml", b"<Types/>"), (name, b"x")])), name)
         for name in ("word/" + "a" * 600, "word/a b.xml", "word/%PDF-1.4.xml", "word/a\x00.xml",
-                     "word/<p>.xml", "word/é.xml"):
+                     "word/<p>.xml", "word/é.xml", "word/media/image%201.png", "word/a%25.xml",
+                     "word/a%00.xml", "word/a%5C.xml", "word/a%2f..%2fb.xml", "word/a%zz.xml", "word/a%4.xml",
+                     "word/a%C3%A9.xml", "word\\a.xml", "/word/a.xml", "word//a.xml", "word/./a.xml",
+                     "word/../a.xml", "word/a./b.xml", "word/a.", "word/[x].xml", "[trash]/../a.xml", "word/a/"):
             self.assertEqual(walk(tk.raw_package([("[Content_Types].xml", b"<Types/>"), (name, b"x")])),
                              UNREADABLE, name)
 
@@ -292,6 +344,30 @@ class Ole2Files(unittest.TestCase):
         }
         for name, data in cases.items():
             self.assertEqual(len(data) % 512, 0, name)
+            self.assertEqual(walk(data), UNREADABLE, name)
+        # auto-review finding 1: every used entry, the root too, in its exact form
+        root = base.find("Root Entry".encode("utf-16-le"))
+        stream = base.find("WordDocument".encode("utf-16-le"))
+        word_clsid = bytes.fromhex("0609020000000000c000000000000046")
+        filetime_2016 = struct.pack("<Q", 131000000000000000)
+        self.assertIsNone(walk(put(put(base, root + 80, word_clsid), root + 108, filetime_2016)))
+        entry_cases = {
+            "root name length odd": put(base, root + 64, b"\x15\x00"),
+            "root name length 70": put(base, root + 64, b"\x46\x00"),
+            "root name terminator": put(base, root + 20, b"x\x00"),
+            "root name slack": put(base, root + 40, b"x"),
+            "root class id unknown": put(base, root + 80, b"\x01" * 16),
+            "root created time": put(base, root + 100, filetime_2016),
+            "root modified implausible": put(base, root + 108, b"\xff" * 8),
+            "root state bits": put(base, root + 96, b"\x01"),
+            "stream name length 70": put(base, stream + 64, b"\x46\x00"),
+            "stream name slack": put(base, stream + 50, b"x"),
+            "stream class id": put(base, stream + 80, word_clsid),
+            "stream state bits": put(base, stream + 96, b"\x01"),
+            "stream created": put(base, stream + 100, filetime_2016),
+            "stream modified": put(base, stream + 108, filetime_2016),
+        }
+        for name, data in entry_cases.items():
             self.assertEqual(walk(data), UNREADABLE, name)
         # xlwt marks unused entries with colour 1: still an unused entry
         xlwt_style = put(put(base, base.find(unused) + 67, b"\x01"), base.find(unused) + 116, b"\xfe\xff\xff\xff")

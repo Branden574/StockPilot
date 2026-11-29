@@ -762,6 +762,8 @@ class _Walk(object):
             raise Unscannable(UNREADABLE)
         entries = []
         off = cd
+        extra_total = 0
+        central_extra = {}
         for _ in range(n_total):
             self.light_tick()
             if off + 46 > p:
@@ -778,11 +780,13 @@ class _Walk(object):
             if 0xFFFFFFFF in (csize, usize, loff):
                 raise Unscannable(NOT_SUPPORTED)
             name = bytes(buf[name_at:name_at + nlen])
-            if not _part_name_ok(name):
+            if not _part_name_ok(name, name.endswith(b"/") and usize == 0):
                 raise Unscannable(UNREADABLE)
             _extras(buf, name_at + nlen, elen, name)
+            extra_total += elen
             _member_kind(flags, method)
             entries.append([loff, flags, method, crc, csize, usize, name, 0])
+            central_extra[loff] = elen
             off = end
         if off != p:
             raise Unscannable(UNREADABLE)
@@ -800,6 +804,9 @@ class _Walk(object):
             if _s != LFH or lflags != flags or lmethod != method or bytes(buf[a + 30:a + 30 + lnlen]) != name:
                 raise Unscannable(UNREADABLE)
             _extras(buf, a + 30 + lnlen, lelen, name)
+            extra_total += lelen
+            if lelen + central_extra.get(loff, 0) > ENTRY_EXTRA_MAX or extra_total > PACKAGE_EXTRA_MAX:
+                raise Unscannable(UNREADABLE)
             ds = a + 30 + lnlen + lelen
             de = ds + csize
             if flags & F_DESCRIPTOR:
@@ -900,6 +907,7 @@ class _Walk(object):
                 raise Unscannable(TYPE)
             if ctx == TOP and not ole.root_names & {"worddocument", "workbook", "book", "powerpoint document"}:
                 raise Unscannable(TYPE)
+            ole.account(*ole.layout)   # after the checks above, so their own reasons come first
             vba_mode = bool(names & _VBA_MODE_NAMES)
             raw_only = not vba_mode and bool(names & {"workbook", "book"})
             owned = ole.owned_ranges()
@@ -1143,20 +1151,31 @@ def _member_kind(flags, method):
 
 
 # Extra fields, part names and comments are free-form in the zip format. A package may use only the
-# extra-field records package writers use, each in its exact layout (measured on the review's 1,539
-# real files: only the Office padding record, NTFS times and the Unicode name record occur), names
-# of URI characters, and no comment at all, so none of them can carry other data.
-EXTRA_MAX = 1100   # bytes in one extra field (measured maximum 520)
-NAME_MAX = 512     # bytes in one part name
+# extra-field records its writers use, each in its exact layout, at most once per field, names of
+# OPC part-name characters, and no comment at all, so none of them can carry other data. Measured on
+# the review's real Office files, the generated corpus and macOS zip/ditto repacks: Office writes the
+# padding record, NTFS times and the Unicode name record; Info-ZIP zip writes 0x5455 and 0x7875;
+# ditto writes 0x5855; python-docx, openpyxl, python-pptx, XlsxWriter and textutil write none.
+EXTRA_MAX = 1100            # bytes in one extra field (measured maximum 520)
+EXTRA_RECORDS = 3           # records in one extra field (measured maximum 2)
+ENTRY_EXTRA_MAX = 1300      # local and central extra bytes of one entry together (measured maximum about 620)
+PACKAGE_EXTRA_MAX = 1 * MIB  # extra bytes in a whole package (measured maximum 4,056)
+NAME_MAX = 512              # bytes in one part name
 _NTFS_HEAD = b"\0\0\0\0\x01\x00\x18\x00"
-_PART_NAME = re.compile(rb"[A-Za-z0-9._~!$&'()*+,;=:@%/\[\]-]+")
+FT_MIN, FT_MAX = 116444736000000000, 157469184000000000   # FILETIME of 1970-01-01 and 2100-01-01
+_NAME_CHARS = rb"A-Za-z0-9._~!$&'()*+,;=:@/-"
+_NAME_RAW = re.compile(rb"(?:[" + _NAME_CHARS + rb"]|%[0-9A-Fa-f]{2})+")
+_NAME_DECODED = re.compile(rb"[" + _NAME_CHARS + rb"]+")
+_PCT = re.compile(rb"%([0-9A-Fa-f]{2})")
 
 
 def _extras(buf, at, length, name):
-    """Check an extra field: whole records of the allowed kinds, each in its exact layout."""
+    """Check an extra field: at most a few whole records, each of an allowed kind, at most once,
+    each in its exact layout."""
     if length > EXTRA_MAX:
         raise Unscannable(UNREADABLE)
     end = at + length
+    seen = set()
     while at < end:
         if at + 4 > end:
             raise Unscannable(UNREADABLE)
@@ -1165,32 +1184,67 @@ def _extras(buf, at, length, name):
             raise Unscannable(NOT_SUPPORTED)
         if hid in (0x0017, 0x9901):
             raise Unscannable("encrypted")
-        if at + 4 + size > end or not _extra_ok(hid, bytes(buf[at + 4:at + 4 + size]), name):
+        if hid in seen or len(seen) >= EXTRA_RECORDS or at + 4 + size > end or \
+                not _extra_ok(hid, bytes(buf[at + 4:at + 4 + size]), name):
             raise Unscannable(UNREADABLE)
+        seen.add(hid)
         at += 4 + size
+
+
+def _ft_ok(t):
+    return t == 0 or FT_MIN <= t < FT_MAX
 
 
 def _extra_ok(hid, body, name):
     n = len(body)
     if hid == 0xA220:   # Office's padding record: its signature, a value, then one repeated byte
         return 4 <= n <= 1024 and body[:2] == b"\x28\xa0" and len(set(body[4:])) <= 1
-    if hid == 0x000A:   # NTFS: reserved zero, alone or with its one record of three times
-        return body == b"\0" * 4 or (n == 32 and body[:8] == _NTFS_HEAD)
+    if hid == 0x000A:   # NTFS: reserved zero, alone (Office's local form) or with one record of three times
+        return body == b"\0" * 4 or (n == 32 and body[:8] == _NTFS_HEAD and
+                                     all(_ft_ok(t) for t in struct.unpack_from("<3Q", body, 8)))
     if hid == 0x554E:   # the part name again, in UTF-16 with backslashes (central: and an empty comment)
         echo = name.decode("ascii", "replace").replace("/", "\\").encode("utf-16-le")
         count = struct.pack("<H", len(echo) // 2)
         return body in (b"NUCX" + count + echo, b"NUCX" + count + b"\0\0" + echo)
-    if hid == 0x5455:   # extended times: flags and up to three 4-byte times
-        return 1 <= n <= 13
-    if hid == 0x7875:   # Unix ids: version, then two sized ids of at most 4 bytes
-        return 3 <= n <= 11
-    if hid in (0x7855, 0x5855):   # old Unix ids and times
-        return n <= 12
+    if hid == 0x5455:   # extended times: flags for up to three times, then the local (all) or central (mtime) times
+        if n < 1 or body[0] & ~7:
+            return False
+        flags = body[0]
+        return n in (1 + 4 * bin(flags).count("1"), 1 + 4 * (flags & 1))
+    if hid == 0x7875:   # Unix ids: version 1, then a sized uid and a sized gid
+        if n < 3 or body[0] != 1 or body[1] not in (1, 2, 4):
+            return False
+        g = 2 + body[1]
+        return g < n and body[g] in (1, 2, 4) and n == g + 1 + body[g]
+    if hid == 0x7855:   # Unix ids, old form: uid and gid locally, nothing centrally
+        return n in (0, 4)
+    if hid == 0x5855:   # Unix times and ids, oldest form: two times (central), and the ids (local)
+        return n in (8, 12)
     return False
 
 
-def _part_name_ok(name):
-    return 0 < len(name) <= NAME_MAX and _PART_NAME.fullmatch(name) is not None and b"%PDF" not in name
+def _part_name_ok(name, folder):
+    """A part name of OPC characters (a percent sign only as %HH), checked again once decoded:
+    no empty, "." or ".." segment, no segment ending in a dot, no leading slash, and a trailing
+    slash only on a folder entry. "[Content_Types].xml" and Office's "[trash]" folder are the
+    only names with brackets."""
+    if not 0 < len(name) <= NAME_MAX:
+        return False
+    plain = name
+    if name == b"[Content_Types].xml":
+        return True
+    if name.startswith(b"[trash]/"):
+        plain = name[len(b"[trash]/"):]
+    if not _NAME_RAW.fullmatch(plain):
+        return False
+    decoded = _PCT.sub(lambda m: bytes([int(m.group(1), 16)]), plain)
+    if not _NAME_DECODED.fullmatch(decoded):
+        return False
+    if folder:
+        if not decoded.endswith(b"/"):
+            return False
+        decoded = decoded[:-1]
+    return all(seg and seg not in (b".", b"..") and not seg.endswith(b".") for seg in decoded.split(b"/"))
 
 
 def _zlib_exact(w, data):
@@ -1224,6 +1278,9 @@ def _zlib_exact(w, data):
 # --------------------------------------------------------------- OLE2 helpers
 
 _FREE, _END, _FATSECT, _DIFSECT = 0xFFFFFFFF, 0xFFFFFFFE, 0xFFFFFFFD, 0xFFFFFFFC
+_ROOT_CLSIDS = frozenset((b"\0" * 16, bytes.fromhex("0609020000000000c000000000000046"),  # Word
+                          bytes.fromhex("2008020000000000c000000000000046"),  # Excel
+                          bytes.fromhex("108d81649b4fcf1186ea00aa00b929e8")))  # PowerPoint
 _NOSTREAM = 0xFFFFFFFF
 _VBA_NAMES = frozenset(("_vba_project", "_vba_project_cur", "vba", "macros", "_srp_0", "dir", "projectwm"))
 _VBA_MODE_NAMES = frozenset(("_vba_project", "powerpoint document", "worddocument", "_1_ole10native"))
@@ -1460,7 +1517,7 @@ class _Ole2(object):
         for x in range(nsect):
             if not claimed[x] and fat[x] != _FREE:
                 raise Unscannable(UNREADABLE)
-        self.account(ents, streams, claimed, nmini, mclaimed, mini_size)
+        self.layout = (ents, streams, claimed, nmini, mclaimed, mini_size)   # for account()
         self.streams = streams
 
     def account(self, ents, streams, claimed, nmini, mclaimed, mini_size):
@@ -1483,8 +1540,19 @@ class _Ole2(object):
                         e[68:80] not in (b"\xff" * 12, b"\x00" * 12) or _NONZERO.search(e, 120, 128) or \
                         e[116:120] not in (b"\0\0\0\0", b"\xfe\xff\xff\xff", b"\xff\xff\xff\xff"):
                     raise Unscannable(UNREADABLE)
-            elif nlen <= 64 and _NONZERO.search(e, nlen, 64):
-                raise Unscannable(UNREADABLE)
+            else:
+                # every used entry, the root too: a sane name, nothing after it, no state bits and no
+                # creation time; the root may name one of the three measured class ids (Word, Excel,
+                # PowerPoint) and a plausible modified time; streams and storages neither (measured:
+                # no writer in the corpora sets them)
+                if nlen < 4 or nlen > 64 or nlen & 1 or color > 1 or e[nlen - 2:nlen] != b"\0\0" or \
+                        _NONZERO.search(e, nlen, 64) or _NONZERO.search(e, 96, 108):
+                    raise Unscannable(UNREADABLE)
+                if etype == 5:
+                    if e[80:96] not in _ROOT_CLSIDS or not _ft_ok(struct.unpack_from("<Q", e, 108)[0]):
+                        raise Unscannable(UNREADABLE)
+                elif _NONZERO.search(e, 80, 116):
+                    raise Unscannable(UNREADABLE)
         for ent in streams:
             if ent.size and not ent.mini:
                 last = base + ent.chain[-1] * 512
