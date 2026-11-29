@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import scanlib as sl  # noqa: E402
 import server  # noqa: E402
 
-SECRET = "t" * 48
+SECRET = "".join(chr(97 + (i * 7) % 26) for i in range(48))   # a fixed test value, built at run time
 PREFIX = "/storage/v1/object/sign/"
+TMP_DIR = "/tmp/scanner"
 
 
 def make_certificate(directory, name):
@@ -72,6 +73,18 @@ class Storage:
                     self.send_header("Content-Length", "10")
                     self.end_headers()
                     time.sleep(4)
+                elif name == "headdrip":
+                    # a status line, then one header byte every 0.3 s: each read is quick, the whole is not
+                    try:
+                        self.wfile.write(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+                        self.wfile.flush()
+                        for _ in range(60):
+                            self.wfile.write(b"a")
+                            self.wfile.flush()
+                            time.sleep(0.3)
+                    except OSError:
+                        pass
+                    self.close_connection = True
                 elif name == "drip":
                     self.send_response(200)
                     self.end_headers()
@@ -132,6 +145,7 @@ def url(host, name, query="token=QUERYSECRET"):
 
 
 def start_engine():
+    server.prepare_tmp(TMP_DIR)
     proc = server.start_clamd()
     engine = server.Engine("/run/clamav/clamd.sock")
     if not engine.wait_ready(90):
@@ -141,6 +155,7 @@ def start_engine():
 
 
 def make_cfg(storage, resolver, address_ok=None, **kw):
+    """A Config as the service builds it (limits from clamd.conf), then the test's overrides."""
     ctx = ssl.create_default_context(cafile=storage.cert)
     cfg = server.Config(
         secret=SECRET.encode(),
@@ -150,11 +165,14 @@ def make_cfg(storage, resolver, address_ok=None, **kw):
         resolver=resolver,
         ssl_context=ctx,
         read_timeout=1.0,
-        **kw,
     )
     if address_ok is not None:
         cfg.address_ok = address_ok
     server.load_derived(cfg)
+    for k, v in kw.items():
+        if not hasattr(cfg, k):
+            raise AttributeError(k)
+        setattr(cfg, k, v)
     return cfg
 
 
@@ -162,6 +180,33 @@ def serve(cfg, engine):
     srv = server.ScanServer(("127.0.0.1", 0), cfg, engine)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
+
+
+def raw_request(srv, chunks, pause=0.0, read=True, timeout=30):
+    """Send `chunks` over a plain socket (pausing between them); return (bytes read, seconds until close)."""
+    s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=timeout)
+    t = time.monotonic()
+    try:
+        for c in chunks:
+            try:
+                s.sendall(c)
+            except OSError:
+                break
+            if pause:
+                time.sleep(pause)
+        out = b""
+        if read:
+            while True:
+                try:
+                    d = s.recv(65536)
+                except OSError:
+                    break
+                if not d:
+                    break
+                out += d
+        return out, time.monotonic() - t
+    finally:
+        s.close()
 
 
 def post(srv, payload, header="auto", secret=SECRET, stamp=None, path="/scan", raw=None):

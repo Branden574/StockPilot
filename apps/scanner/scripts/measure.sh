@@ -3,9 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 P="${PLATFORM:-}"
-TAG="${P//\//-}"; TAG="${TAG:-native}"
-PF=(--label measure=1); [ -n "$P" ] && PF=(--platform "$P")
-docker build "${PF[@]}" -t "scanner:$TAG" .
-docker build "${PF[@]}" --build-arg "BASE=scanner:$TAG" -t "scanner-test:$TAG" -f Dockerfile.test .
+STAMP="${DB_STAMP:-$(date -u +%F)}"
+TAG="${P//\//-}"; TAG="${TAG:-local}"
+PF=(); [ -n "$P" ] && PF=(--platform "$P")
+docker build ${PF[@]+"${PF[@]}"} --build-arg "DB_STAMP=$STAMP" -t "scanner:$TAG" .
+docker build ${PF[@]+"${PF[@]}"} --build-arg "BASE=scanner:$TAG" -t "scanner-test:$TAG" -f Dockerfile.test .
 docker image inspect "scanner:$TAG" --format 'image size on disk: {{.Size}} bytes ({{.Architecture}})'
-docker run --rm "${PF[@]}" --memory 2g scanner-test:$TAG python3 -W ignore::ResourceWarning -m tests.measure
+docker run --rm ${PF[@]+"${PF[@]}"} --memory 2g "scanner-test:$TAG" python3 -W ignore::ResourceWarning -m tests.measure
