@@ -509,12 +509,30 @@ export async function requestPasswordResetAction(
   const parsed = requestPasswordResetSchema.safeParse(input);
   if (!parsed.success) return err('validation_error', 'Invalid email');
 
-  // 3 requests / 15 min / email. Closed mode — a DB outage must NOT
-  // unlock unlimited reset-email blasts (which would spam the user
-  // and burn through Resend quota). Same generic ok() return on rate
-  // hit to keep account-enumeration resistance.
+  // 3 requests / 15 min, closed mode: a DB outage must NOT unlock unlimited
+  // reset-email blasts (which would spam the user and burn through Resend
+  // quota). Same generic ok() return on a refusal to keep account-enumeration
+  // resistance.
+  //
+  // The allowance is shared by everyone who types the address, unless the
+  // request carries a known-device cookie that checks out for this address
+  // (lib/auth/known-device.ts, issued only by a completed sign-in): that
+  // browser counts on its own allowance instead. The cookie is only read
+  // here, never set, refreshed or cleared, and the answer is the same ok()
+  // on every path.
   const emailKey = parsed.data.email.toLowerCase();
-  const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
+  const knownDevice = readKnownDeviceValue(
+    (await cookies()).get(KNOWN_DEVICE_COOKIE)?.value,
+    emailKey,
+  );
+  const rl = knownDevice
+    ? await checkRateLimit(
+        `pwreset-req-known:${addressDigest(emailKey)}:${knownDevice.deviceId}`,
+        3,
+        15 * 60_000,
+        'closed',
+      )
+    : await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
   if (!rl.allowed) {
     return ok({ ok: true });
   }

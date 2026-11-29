@@ -188,9 +188,13 @@ const sendMemberPasswordResetSchema = z.object({ targetUserId: z.string().uuid()
  * accept a raw email from the client, because a recovery link is an
  * account-takeover primitive — org membership is the security boundary.
  *
- * Rate limit shares the self-serve key family (`pwreset-req:<email>`,
- * 3/15min, closed) so an admin can't blast a user past the budget the
- * public forgot-password form already enforces. Unlike the public form
+ * Rate limits have keys of their own, apart from the self-serve forgot-password
+ * form's shared per-address key (`pwreset-req:<email>`), so a stranger typing a
+ * member's address there cannot use up this action, and this action cannot
+ * use up the member's own request. Both are closed (a DB outage refuses):
+ * `pwreset-admin:<org id>:<email>` 3/15min for one member of one organization,
+ * and `pwreset-admin-by:<admin user id>` 20/15min for one acting admin. They
+ * are checked only AFTER the caller is authorized for this member. Unlike the public form
  * there is NO anti-enumeration theater here — the admin already knows the
  * member exists, so rate-limit and send failures are surfaced verbatim.
  */
@@ -231,18 +235,22 @@ export async function sendMemberPasswordResetAction(
     const email = (profile?.email as string | null | undefined) ?? null;
     if (!email) return err('validation_error', 'That member has no email on file.');
 
-    const rl = await checkRateLimit(
-      `pwreset-req:${email.toLowerCase()}`,
+    const tooMany = () =>
+      err('rate_limited', 'Too many reset emails for this member. Try again in 15 minutes.');
+    const targetRl = await checkRateLimit(
+      `pwreset-admin:${ctx.organizationId}:${email.toLowerCase()}`,
       3,
       15 * 60_000,
       'closed',
     );
-    if (!rl.allowed) {
-      return err(
-        'rate_limited',
-        'Too many reset emails for this member. Try again in 15 minutes.',
-      );
-    }
+    if (!targetRl.allowed) return tooMany();
+    const adminRl = await checkRateLimit(
+      `pwreset-admin-by:${ctx.userId}`,
+      20,
+      15 * 60_000,
+      'closed',
+    );
+    if (!adminRl.allowed) return tooMany();
 
     const sent = await sendPasswordResetEmail(email);
     if (!sent) return err('internal_error', 'Email failed to send — check Resend.');

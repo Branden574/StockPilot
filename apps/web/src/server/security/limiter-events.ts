@@ -71,9 +71,16 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'support:ip:': { family: 'support', source: 'web' },
   'support:email:': { family: 'support', source: 'web' },
   // Password reset: the web form and its link, and the mobile app's request.
-  // pwreset-req is shared with an admin's reset for a member (actions/team.ts);
-  // a refusal there is counted here too.
+  // pwreset-req: the form's allowance shared by an address; pwreset-req-known:
+  // a browser that has signed in to the address before, on its own allowance.
+  // pwreset-admin: and pwreset-admin-by: are an organization admin's reset for
+  // a member (actions/team.ts), counted per member and per admin. None of the
+  // keys' subjects (address, device) is stored: an event holds a reason, a
+  // source, a place and a source hash only.
   'pwreset-req:': { family: 'password_reset', source: 'web' },
+  'pwreset-req-known:': { family: 'password_reset', source: 'web' },
+  'pwreset-admin:': { family: 'password_reset', source: 'web' },
+  'pwreset-admin-by:': { family: 'password_reset', source: 'web' },
   'pwreset-complete:': { family: 'password_reset', source: 'web' },
   'pwreset-ip:': { family: 'password_reset', source: 'phone' },
   // The public API by address, before a key is looked up.
