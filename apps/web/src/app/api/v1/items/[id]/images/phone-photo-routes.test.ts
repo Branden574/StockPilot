@@ -125,11 +125,19 @@ interface Db {
   item_images: Row[];
   /** The item_images insert answers an error. */
   failImageInsert: boolean;
+  /** The next this-many item_images updates answer an error (nothing changes). */
+  failImageUpdates: number;
+  /** Every item_images delete answers an error (nothing is deleted). */
+  failImageDelete: boolean;
+  /** What item_image_item_writable answers for the caller (the database's own write rule). */
+  writable: boolean;
+  /** The item_image_item_writable answer is an error. */
+  writableFails: boolean;
 }
 
 /**
  * A PostgREST-shaped builder over one in-memory table: eq / neq / in / is
- * filters, limit, insert, delete, and the item embed every item_images read
+ * filters, limit, insert, update, delete, and the item embed every item_images read
  * carries (`!inner`: rows whose item exists and is not deleted). Like the
  * table, it takes a second row for a path already recorded: only the
  * finalize's own look and claim keep a retry or a second finalize to one row.
@@ -137,8 +145,9 @@ interface Db {
 function tableBuilder(db: Db, table: string): unknown {
   const rows = ((db as unknown as Record<string, Row[] | undefined>)[table] ??= []);
   const filters: Array<(r: Row) => boolean> = [];
-  let op: 'select' | 'insert' | 'delete' = 'select';
+  let op: 'select' | 'insert' | 'update' | 'delete' = 'select';
   let payload: Row[] = [];
+  let patch: Row = {};
   let embedsItem = false;
   let limit: number | null = null;
 
@@ -169,17 +178,31 @@ function tableBuilder(db: Db, table: string): unknown {
       }
       return { data: written, error: null };
     }
+    if (op === 'update') {
+      if (table === 'item_images' && db.failImageUpdates > 0) {
+        db.failImageUpdates -= 1;
+        return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
+      }
+      const hit = matching();
+      const ids = new Set(hit.map((r) => r.id));
+      for (const r of rows) if (ids.has(r.id)) Object.assign(r, patch);
+      return { data: hit.map((r) => ({ id: r.id, item: r.item })), error: null };
+    }
     if (op === 'delete') {
-      const gone = new Set(matching().map((r) => r.id));
+      if (table === 'item_images' && db.failImageDelete) {
+        return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
+      }
+      const hit = matching();
+      const gone = new Set(hit.map((r) => r.id));
       for (let i = rows.length - 1; i >= 0; i -= 1) if (gone.has(rows[i]!.id)) rows.splice(i, 1);
-      return { data: null, error: null };
+      return { data: hit.map((r) => ({ id: r.id })), error: null };
     }
     return { data: matching().map((r) => ({ ...r })), error: null };
   };
 
   const builder = {
     select(columns?: string) {
-      if (op === 'select' && String(columns ?? '').includes('inventory_items!item_id!inner')) embedsItem = true;
+      if (String(columns ?? '').includes('inventory_items!item_id!inner')) embedsItem = true;
       return builder;
     },
     eq(column: string, value: unknown) {
@@ -213,6 +236,11 @@ function tableBuilder(db: Db, table: string): unknown {
       payload = Array.isArray(value) ? value : [value];
       return builder;
     },
+    update(value: Row) {
+      op = 'update';
+      patch = value;
+      return builder;
+    },
     delete() {
       op = 'delete';
       return builder;
@@ -243,6 +271,8 @@ let storage: StorageDouble;
 let images: BucketDouble;
 let held: BucketDouble;
 let adminCalls: string[];
+/** The arguments of each item_image_item_writable call. */
+let writableAsked: unknown[];
 let signedOut: boolean;
 let fetchMock: ReturnType<typeof vi.fn>;
 const createSignedUploadUrl = vi.fn(async (path: string) => ({
@@ -293,6 +323,13 @@ function memberClient() {
         return tableBuilder(db, table);
       }
       return legacy.from(table);
+    },
+    async rpc(name: string, args?: unknown) {
+      if (name !== 'item_image_item_writable') return legacy.rpc(name);
+      world.calls.push(`rpc:${name}`);
+      writableAsked.push(args);
+      if (db.writableFails) return { data: null, error: { message: 'unavailable' } };
+      return { data: db.writable, error: null };
     },
     auth: {
       getUser: async () =>
@@ -345,6 +382,10 @@ beforeEach(() => {
     ],
     item_images: [],
     failImageInsert: false,
+    failImageUpdates: 0,
+    failImageDelete: false,
+    writable: true,
+    writableFails: false,
   };
   storage = new StorageDouble();
   images = storage.bucket('item-images');
@@ -359,6 +400,7 @@ beforeEach(() => {
   }
   Object.assign(images, { createSignedUploadUrl });
   adminCalls = [];
+  writableAsked = [];
   refs.client = memberClient();
   refs.admin = {
     from(table: string) {
@@ -455,7 +497,8 @@ describe('POST /api/v1/items/[id]/images/upload-url (the mint)', () => {
     expect(createSignedUploadUrl.mock.calls).toEqual([[body.path]]);
     expect(storageCalls()).toBe(2); // storage.from and the one signed upload URL
     expect(images.objects.size).toBe(0);
-    expect(routeWork(world)).toEqual(['from:inventory_items']);
+    expect(routeWork(world)).toEqual(['from:inventory_items', 'rpc:item_image_item_writable']);
+    expect(writableAsked).toEqual([{ p_org: ORG, p_item: ITEM }]);
     expect(adminCalls).toEqual([]);
     expect(limiter.calls).toContainEqual([`item-images:mint:${USER}`, 240, 60_000, 'closed']);
   });
@@ -497,6 +540,7 @@ describe('POST /api/v1/items/[id]/images/upload-url (the mint)', () => {
     expect(storageCalls()).toBe(0);
     expect(adminCalls).toEqual([]);
     expect(routeWork(world).filter((c) => c !== 'from:inventory_items')).toEqual([]);
+    expect(writableAsked).toEqual([]);
   });
 
   it('the per-person limit answers 409 with a plain sentence, and mints nothing', async () => {
@@ -614,6 +658,7 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     expect(res.status).toBe(status);
     expect(storageCalls()).toBe(0);
     expect(adminCalls).toEqual([]);
+    expect(writableAsked).toEqual([]);
     expect(routeWork(world).filter((c) => c !== 'from:inventory_items')).toEqual([]);
     expect(images.objects.has(path)).toBe(true);
     expect(db.item_images).toEqual([]);
@@ -824,6 +869,280 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     expect(images.objects.has(path)).toBe(false);
     expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
     expect(photoAddedAudits()).toEqual([]);
+  });
+
+  // ── S1: Replace photo, a failure at each step ──
+
+  /** An earlier main photo of the item, with both its objects. */
+  function earlierMain() {
+    const OLD = `${ORG}/items/${ITEM}/${randomUUID()}.jpg`;
+    const OLD_THUMB = OLD.replace(/\.jpg$/, '-thumb.webp');
+    const id = randomUUID();
+    images.put(OLD, new Uint8Array(photo));
+    images.put(OLD_THUMB, new Uint8Array(TINY_JPEG));
+    db.item_images.push({
+      id,
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: OLD,
+      thumb_path: OLD_THUMB,
+      lqip: null,
+      is_primary: true,
+    });
+    return { id, OLD, OLD_THUMB };
+  }
+  const mains = () => db.item_images.filter((r) => r.is_primary === true);
+  /** No row names an object that is gone. */
+  const noRowPointsAtMissingFiles = () => {
+    for (const r of db.item_images) {
+      expect(images.objects.has(String(r.storage_path))).toBe(true);
+      if (r.thumb_path) expect(images.objects.has(String(r.thumb_path))).toBe(true);
+    }
+  };
+
+  it('Replace photo: the earlier photo is set to not-main before it is removed (one update, then the removal)', async () => {
+    const old = earlierMain();
+    const order: string[] = [];
+    const realRemove = images.remove.getMockImplementation()!;
+    images.remove.mockImplementation(async (paths: string[]) => {
+      // At the moment the files go, the row is already gone and the new photo is the only main one.
+      order.push(`remove files; rows=${db.item_images.length}; mains=${mains().length}`);
+      return realRemove(paths);
+    });
+    const { res } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect(order).toEqual(['remove files; rows=1; mains=1']);
+    expect(mains()).toHaveLength(1);
+    expect(images.objects.has(old.OLD)).toBe(false);
+  });
+
+  it('Replace photo, the set-to-not-main step fails: the new photo is taken back and the earlier one stays the only main photo', async () => {
+    const old = earlierMain();
+    db.failImageUpdates = 1;
+    const { res, path, stem } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(500);
+    // (The route answers a fixed sentence for any internal error.)
+    expect(JSON.stringify(await res.json())).not.toContain('statement timeout');
+    expect(db.item_images.map((r) => r.id)).toEqual([old.id]);
+    expect(mains().map((r) => r.id)).toEqual([old.id]);
+    expect(images.objects.has(old.OLD)).toBe(true);
+    expect(images.objects.has(old.OLD_THUMB)).toBe(true);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+    noRowPointsAtMissingFiles();
+    expect(photoAddedAudits()).toEqual([]);
+  });
+
+  it('Replace photo, the set-to-not-main step fails and the new row cannot be deleted: still exactly one main photo, no row points at a missing file', async () => {
+    const old = earlierMain();
+    db.failImageUpdates = 1;
+    db.failImageDelete = true;
+    const { res } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(500);
+    expect(db.item_images).toHaveLength(2);
+    expect(mains().map((r) => r.id)).toEqual([old.id]);
+    noRowPointsAtMissingFiles();
+  });
+
+  it('Replace photo, the earlier row cannot be deleted: saved, the new photo is the only main one, the earlier row and its files are intact', async () => {
+    const old = earlierMain();
+    db.failImageDelete = true;
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(0);
+    expect(db.item_images).toHaveLength(2);
+    expect(mains().map((r) => r.storage_path)).toEqual([path]);
+    expect(images.objects.has(old.OLD)).toBe(true);
+    expect(images.objects.has(old.OLD_THUMB)).toBe(true);
+    noRowPointsAtMissingFiles();
+  });
+
+  it('Replace photo, the earlier files cannot be removed: saved, the earlier row is gone, so no row points at a missing file', async () => {
+    const old = earlierMain();
+    images.failNext.set('remove', 1);
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect(db.item_images.map((r) => r.storage_path)).toEqual([path]);
+    expect(mains()).toHaveLength(1);
+    noRowPointsAtMissingFiles();
+    // The files stay behind with no row (harmless orphans).
+    expect(images.objects.has(old.OLD)).toBe(true);
+  });
+
+  it('Replace photo with two earlier main photos: both go, one main photo is left', async () => {
+    earlierMain();
+    earlierMain();
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(2);
+    expect(db.item_images.map((r) => r.storage_path)).toEqual([path]);
+    expect(mains()).toHaveLength(1);
+  });
+
+  // ── S2: the thumbnail write has a time limit ──
+
+  it('a thumbnail write that never answers is skipped at the step limit: the photo is saved without one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const minted = await (await mint()).json();
+      images.put(minted.path, new Uint8Array(photo));
+      images.hang.add('upload');
+      let answered: Response | null = null;
+      void finalize({ path: minted.path, primary: true }).then((r) => (answered = r));
+      // Real work (the photo's check, the thumbnail) runs between the fake clock's steps.
+      for (let i = 0; i < 200 && !answered; i += 1) {
+        await new Promise((r) => setImmediate(r));
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      const res = answered as Response | null;
+      expect(res).not.toBeNull();
+      if (!res) return;
+      expect(res.status).toBe(200);
+      expect((await res.json()).thumbPath).toBeNull();
+      expect(db.item_images[0]).toMatchObject({ storage_path: minted.path, thumb_path: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a finalize sent again after its first answer was lost (the server finished): one row, the same row answered', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    // The first call finished on the server; its answer never reached the phone.
+    const first = await finalize({ path: minted.path, primary: true });
+    expect(first.status).toBe(200);
+    const again = await finalize({ path: minted.path, primary: true });
+    expect(again.status).toBe(200);
+    const body = await again.json();
+    expect(body.alreadyRecorded).toBe(true);
+    expect(body.id).toBe((await first.json()).id);
+    expect(db.item_images).toHaveLength(1);
+  });
+
+  // ── S3: write permission on the item, before any storage call ──
+
+  it('a member who can read the item but not write its warehouse: the mint is refused 403, nothing signed', async () => {
+    db.writable = false;
+    const res = await mint();
+    expect(res.status).toBe(403);
+    expect((await res.json()).message).toBe("You do not have permission to change this item's photos.");
+    expect(storageCalls()).toBe(0);
+    expect(writableAsked).toEqual([{ p_org: ORG, p_item: ITEM }]);
+    expect(adminCalls).toEqual([]);
+  });
+
+  it('a member who can read the item but not write its warehouse: the finalize is refused 403, no storage call, no thumbnail, no claim', async () => {
+    images.put(PATH, new Uint8Array(photo));
+    db.writable = false;
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(403);
+    expect(storageCalls()).toBe(0);
+    expect(adminCalls).toEqual([]);
+    expect(images.upload).not.toHaveBeenCalled();
+    expect(images.remove).not.toHaveBeenCalled();
+    expect(db.item_images).toEqual([]);
+    expect(images.objects.has(PATH)).toBe(true);
+    expect(limiter.calls.map((c) => String(c[0])).some((k) => k.startsWith('item-images:finalize-upload:'))).toBe(false);
+  });
+
+  it.each([
+    ['mint', () => mint()],
+    ['finalize', () => finalize({ path: PATH, primary: true })],
+  ])('the write check cannot be answered (%s): 500 with a fixed sentence, no storage call', async (_name, call) => {
+    db.writableFails = true;
+    const res = await call();
+    expect(res.status).toBe(500);
+    expect(storageCalls()).toBe(0);
+    expect(adminCalls).toEqual([]);
+  });
+
+  it('a row that cannot be written: the thumbnail the server wrote is removed by the server (admin), the photo by the caller', async () => {
+    db.failImageInsert = true;
+    const { res, stem } = await upload(photo);
+    expect(res.status).toBe(500);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+    expect(adminCalls).toContain('from:item_images');
+  });
+
+  // ── S4: the per-person limit is the first thing the finalize takes ──
+
+  it('the finalize takes the per-person limit FIRST, and a finalize past it is refused before any read, claim or storage call', async () => {
+    images.put(PATH, new Uint8Array(photo));
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(200);
+    expect(limiter.calls[0]).toEqual([`item-images:record:${USER}`, 240, 60_000, 'closed']);
+    expect(limiter.calls.findIndex((c) => String(c[0]).startsWith('item-images:finalize-upload:'))).toBeGreaterThan(0);
+
+    limiter.counts.set(`item-images:record:${USER}`, 240);
+    limiter.calls = [];
+    world.calls.length = 0;
+    adminCalls.length = 0;
+    const calls = storageCalls();
+    const refused = await finalize({ path: `${ORG}/items/${ITEM}/${randomUUID()}.jpg`, primary: true });
+    expect(refused.status).toBe(409);
+    expect(limiter.calls.map((c) => c[0])).toEqual([`item-images:record:${USER}`]);
+    expect(routeWork(world)).toEqual([]);
+    expect(storageCalls()).toBe(calls);
+    expect(adminCalls).toEqual([]);
+  });
+
+  it('a loop of finalizes with fresh names writes no per-upload claim once the per-person limit is spent', async () => {
+    limiter.counts.set(`item-images:record:${USER}`, 240);
+    for (let i = 0; i < 20; i += 1) {
+      const res = await finalize({ path: `${ORG}/items/${ITEM}/${randomUUID()}.jpg`, primary: true });
+      expect(res.status).toBe(409);
+    }
+    expect([...limiter.counts.keys()].filter((k) => k.startsWith('item-images:finalize-upload:'))).toEqual([]);
+  });
+
+  it('the mint takes its per-person limit before it reads the item', async () => {
+    limiter.counts.set(`item-images:mint:${USER}`, 240);
+    const res = await mint();
+    expect(res.status).toBe(409);
+    expect(routeWork(world)).toEqual([]);
+    expect(storageCalls()).toBe(0);
+  });
+
+  // ── S8: the server decides whether the photo is the main one ──
+
+  it('primary hinted but the item already has a main photo: the new photo is NOT a second main photo', async () => {
+    const old = earlierMain();
+    const { res, path } = await upload(photo, { body: { primary: true } });
+    expect(res.status).toBe(200);
+    expect(mains().map((r) => r.id)).toEqual([old.id]);
+    expect(db.item_images.find((r) => r.storage_path === path)).toMatchObject({ is_primary: false });
+  });
+
+  it('primary hinted and the item has no main photo: it is the main photo', async () => {
+    const { res, path } = await upload(photo, { body: { primary: true } });
+    expect(res.status).toBe(200);
+    expect(db.item_images.find((r) => r.storage_path === path)).toMatchObject({ is_primary: true });
+  });
+
+  it('no hint: never a main photo, whatever the rows say', async () => {
+    const { path } = await upload(photo, { body: { primary: false } });
+    expect(db.item_images.find((r) => r.storage_path === path)).toMatchObject({ is_primary: false });
+  });
+
+  it('the main-photo read cannot be answered: nothing is claimed, checked or written', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    const realFrom = (refs.client as { from: (t: string) => unknown }).from;
+    (refs.client as { from: unknown }).from = (table: string) => {
+      const b = realFrom(table) as { limit: (n: number) => unknown };
+      if (table !== 'item_images') return b;
+      const limit = b.limit.bind(b);
+      b.limit = (n: number) => {
+        void limit(n);
+        return { then: (ok: (v: unknown) => unknown) => Promise.resolve(ok({ data: null, error: { message: 'x' } })) };
+      };
+      return b;
+    };
+    const res = await finalize({ path: minted.path, primary: true });
+    expect(res.status).toBe(500);
+    expect(db.item_images).toEqual([]);
+    expect(limiter.calls.map((c) => String(c[0])).some((k) => k.startsWith('item-images:finalize-upload:'))).toBe(false);
+    expect(images.upload).not.toHaveBeenCalled();
   });
 
   it('a body without the path is refused before anything is read', async () => {

@@ -17,6 +17,7 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadKindsForMimes } from '@/lib/upload-inspect';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { settleInTime, STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
 import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
 import { checkStoredUpload, removeUnlessNamed } from '@/server/security/upload-checks';
 
@@ -74,6 +75,8 @@ const PHOTO_BEING_SAVED_MESSAGE = 'This photo is already being saved.';
 
 /** The answer to a path the phone finalize does not take (as the maintenance finalize's). */
 const INVALID_UPLOAD_PATH_MESSAGE = 'Invalid upload path.';
+const PHOTO_NOT_WRITABLE_MESSAGE = "You do not have permission to change this item's photos.";
+const PHOTO_REPLACE_FAILED_MESSAGE = 'The photo could not be replaced. Try again.';
 
 /** What the phone mint answers (POST /api/v1/items/{id}/images/upload-url). */
 export interface PhoneItemPhotoTicket {
@@ -1104,6 +1107,7 @@ export class ItemImagesService {
     }
     // The per-person limit and the one upload check of the photo itself, as
     // the phone finalize runs them too (checkStoredPhoto).
+    await this.takeRecordLimit();
     await this.checkStoredPhoto(
       storagePath,
       opts.thumbPath ? [storagePath, opts.thumbPath] : [storagePath],
@@ -1186,10 +1190,43 @@ export class ItemImagesService {
   }
 
   /**
+   * The per-person limit of the photo finalize, shared by the web finalize and
+   * the phone finalize: 240 a minute, closed, one key per person. Every
+   * finalize takes it BEFORE anything else it counts or reads.
+   */
+  private async takeRecordLimit(): Promise<void> {
+    const limit = await checkRateLimit(
+      `item-images:record:${this.ctx.userId}`,
+      ITEM_PHOTO_RECORD_LIMIT,
+      60_000,
+      'closed',
+    );
+    if (!limit.allowed) throw new ServiceError('conflict', ITEM_PHOTO_LIMIT_MESSAGE);
+  }
+
+  /**
+   * The item exists in this organization AND the caller may change its
+   * photos: the database's own rule for the photo rows and the bucket
+   * (item_image_item_writable, 0381: staff or items:update with the manager
+   * rule, no warehouse, or write access to the item's warehouse), asked under
+   * the caller's session before the phone routes write or sign anything.
+   */
+  private async requireWritableItem(itemId: string): Promise<void> {
+    await this.requireItem(itemId);
+    const { data, error } = await this.ctx.supabase.rpc('item_image_item_writable', {
+      p_org: this.ctx.organizationId,
+      p_item: itemId,
+    });
+    if (error) throw new ServiceError('internal_error', 'Could not check this item. Try again.');
+    if (data !== true) throw new ServiceError('forbidden', PHOTO_NOT_WRITABLE_MESSAGE);
+  }
+
+  /**
    * THE CHECK OF A STORED ITEM PHOTO, shared by the web finalize (record) and
    * the phone finalize (finalizePhoneUpload), so the two can never drift:
    *
-   *   - the per-person limit first (Part 6): the check reads the whole photo
+   *   - the per-person limit (takeRecordLimit) is taken by the caller before
+   *     this runs (Part 6): the check reads the whole photo
    *     (up to the bucket's cap) when its first window is not all of it, so a
    *     loop of finalizes on one object cannot make the server pull megabytes
    *     for each call. Closed like its neighbours; a refusal here removes
@@ -1203,15 +1240,6 @@ export class ItemImagesService {
    * Answers the check's verdict, with the whole photo as it was checked.
    */
   private async checkStoredPhoto(storagePath: string, removeOnRefusal: readonly string[]) {
-    const limit = await checkRateLimit(
-      `item-images:record:${this.ctx.userId}`,
-      ITEM_PHOTO_RECORD_LIMIT,
-      60_000,
-      'closed',
-    );
-    if (!limit.allowed) {
-      throw new ServiceError('conflict', ITEM_PHOTO_LIMIT_MESSAGE);
-    }
     const master = await checkStoredUpload(this.ctx.supabase.storage.from('item-images'), storagePath, {
       surface: 'item_photo',
       accept: uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS['item-images']),
@@ -1291,13 +1319,7 @@ export class ItemImagesService {
    */
   async createPhoneUploadUrl(itemId: string, fileExt: string): Promise<PhoneItemPhotoTicket> {
     assertPermission(this.ctx, 'items:update');
-    const ext = String(fileExt ?? '')
-      .replace(/[^a-z0-9]/gi, '')
-      .toLowerCase();
-    const contentType = PHONE_PHOTO_CONTENT_TYPES.get(ext);
-    if (!contentType) throw new ServiceError('validation_error', PHONE_PHOTO_EXTENSION_MESSAGE);
-    await this.requireItem(itemId);
-
+    // The per-person limit first, before anything else is read or counted.
     const limit = await checkRateLimit(
       `item-images:mint:${this.ctx.userId}`,
       ITEM_PHOTO_MINT_LIMIT,
@@ -1305,6 +1327,13 @@ export class ItemImagesService {
       'closed',
     );
     if (!limit.allowed) throw new ServiceError('conflict', ITEM_PHOTO_LIMIT_MESSAGE);
+    const ext = String(fileExt ?? '')
+      .replace(/[^a-z0-9]/gi, '')
+      .toLowerCase();
+    const contentType = PHONE_PHOTO_CONTENT_TYPES.get(ext);
+    if (!contentType) throw new ServiceError('validation_error', PHONE_PHOTO_EXTENSION_MESSAGE);
+    // The item, and write permission on it, before any storage call.
+    await this.requireWritableItem(itemId);
 
     // The one path builder every writer uses; the database (0381) refuses any
     // other shape, and the finalize takes only this one (itemPhotoUploadPathShape).
@@ -1362,8 +1391,17 @@ export class ItemImagesService {
    *      row that cannot be written leaves no file behind (removed unless a
    *      row names it).
    *   6. Replace: only after the new row exists, every earlier main photo of
-   *      the item goes through remove(), the website's own removal. A removal
-   *      that fails never fails the photo, which is saved.
+   *      the item is first set to not-main (so the new photo is the only main
+   *      photo whatever happens next; if that fails the new photo is taken
+   *      back and the person is told), then removed through remove(), the
+   *      website's own removal, which deletes the row before its files. A
+   *      removal that fails never fails the photo, which is saved.
+   *
+   *   The per-person limit is taken first of all, and write permission on the
+   *   item (item_image_item_writable) is asked before any storage call.
+   *   Whether the photo is the item's MAIN photo is decided here from the
+   *   rows (the phone's `primary` is only a hint), and the thumbnail write is
+   *   under the storage step limit.
    *
    * The phone's master photo is stored as uploaded: the web path does not
    * re-encode an item photo either (see the 6c-1a notes).
@@ -1373,6 +1411,9 @@ export class ItemImagesService {
     input: PhoneItemPhotoFinalizeInput,
   ): Promise<PhoneItemPhotoFinalized> {
     assertPermission(this.ctx, 'items:update');
+    // The per-person limit first: before the path is looked at, before any
+    // read, and before the per-upload claim writes its own limiter row.
+    await this.takeRecordLimit();
     const organizationId = this.ctx.organizationId;
     const path = String(input.path ?? '');
     if (!isValidStoragePath(path, itemPhotoUploadPathShape(organizationId, itemId))) {
@@ -1382,7 +1423,8 @@ export class ItemImagesService {
     const uuid = stem.slice(stem.lastIndexOf('/') + 1);
     const thumbPath = itemPhotoThumbPath(organizationId, itemId, uuid);
     const uploadNames = ['jpg', 'jpeg', 'png', 'webp'].map((ext) => `${stem}.${ext}`);
-    await this.requireItem(itemId);
+    // The item, and write permission on it, before any storage call.
+    await this.requireWritableItem(itemId);
 
     const bucket = this.ctx.supabase.storage.from('item-images');
     const removedBy = { organizationId, userId: this.ctx.userId };
@@ -1405,6 +1447,25 @@ export class ItemImagesService {
       await removeUnlessNamed(bucket, [path], itemImageObjectsNamed, 'item_photo', 'path_refusal', removedBy);
       throw new ServiceError('forbidden', INVALID_UPLOAD_PATH_MESSAGE);
     }
+    // The SERVER decides whether this photo is the item's main photo, from
+    // the rows it reads here (the caller's own session, with the item embed):
+    // the phone's `primary` is a hint, honoured only when the item has no main
+    // photo. Replace always makes it the main photo. Read before anything is
+    // claimed, checked or written, so a failed read costs nothing.
+    let isPrimary = input.replacePrimary;
+    if (!isPrimary && input.primary) {
+      const { data: mains, error: mainsErr } = await this.ctx.supabase
+        .from('item_images')
+        // Item-level authorization: see the class comment.
+        .select('id, item:inventory_items!item_id!inner(id)')
+        .eq('organization_id', organizationId)
+        .eq('item_id', itemId)
+        .eq('is_primary', true)
+        .limit(1);
+      if (mainsErr) throw new ServiceError('internal_error', 'Could not check this photo. Try again.');
+      isPrimary = (mains ?? []).length === 0;
+    }
+
     const claim = await checkRateLimit(
       `item-images:finalize-upload:${stem}`,
       1,
@@ -1424,10 +1485,12 @@ export class ItemImagesService {
     let storedThumb: string | null = null;
     if (thumb) {
       const admin = createAdminClient();
-      const put = await admin.storage
-        .from('item-images')
-        .upload(thumbPath, thumb, { contentType: 'image/webp', upsert: true });
-      if (put.error) {
+      // Under the storage step limit like every other storage step here: a
+      // thumbnail that does not answer in time is skipped, as a failed one is.
+      const put = await settleInTime(STORAGE_STEP_LIMIT_MS, () =>
+        admin.storage.from('item-images').upload(thumbPath, thumb, { contentType: 'image/webp', upsert: true }),
+      );
+      if (!('answered' in put) || !put.answered || put.value.error) {
         void reportError(new Error('Item photo thumbnail could not be stored'), {
           tag: 'item_images.phone_thumb_failed',
           level: 'warning',
@@ -1446,18 +1509,34 @@ export class ItemImagesService {
         storagePath: path,
         thumbPath: storedThumb,
         lqip,
-        isPrimary: input.primary || input.replacePrimary,
+        isPrimary,
       });
     } catch (e) {
-      await removeUnlessNamed(
-        bucket,
-        storedThumb ? [path, storedThumb] : [path],
-        itemImageObjectsNamed,
-        'item_photo',
-        'path_refusal',
-        removedBy,
-      );
+      await removeUnlessNamed(bucket, [path], itemImageObjectsNamed, 'item_photo', 'path_refusal', removedBy);
+      // The thumbnail is the server's own file (written with the service
+      // role), so the server removes it, not the caller's session.
+      if (storedThumb) {
+        await removeUnlessNamed(
+          createAdminClient().storage.from('item-images'),
+          [storedThumb],
+          itemImageObjectsNamed,
+          'item_photo',
+          'path_refusal',
+          removedBy,
+        );
+      }
       throw e;
+    }
+
+    // 6. Replace: the earlier main photos stop being main FIRST, so whatever
+    // fails after this the new photo is the item's only main photo.
+    let earlier: string[] = [];
+    if (input.replacePrimary) {
+      earlier = await this.demoteEarlierPrimaries(itemId, {
+        id: row.id as string,
+        path,
+        thumbPath: storedThumb,
+      });
     }
     invalidateInventoryListAfterWrite(organizationId, 'item_images.phone_finalize');
     this.auditPhotoAdded(itemId, {
@@ -1467,40 +1546,93 @@ export class ItemImagesService {
       app_update: input.app.update,
     });
 
-    // 6. Replace: the earlier main photos, only now.
-    const replaced = input.replacePrimary ? await this.removeEarlierPrimaries(itemId, row.id as string) : 0;
+    // Then each earlier photo goes (row first, then its files).
+    const replaced = await this.removeDemoted(earlier);
     return { id: row.id as string, path, thumbPath: storedThumb, alreadyRecorded: false, replaced };
   }
 
   /**
-   * "Replace photo" from the phone, after its new main photo is recorded:
-   * every OTHER main photo of the item is removed through remove() (the
-   * website's removal, with its own permission check, item embed, shared-file
-   * rule and audit line). Never throws: the new photo is saved, so a removal
-   * that fails is reported and the item keeps two main photos (the lists then
-   * pick one, as they always have).
+   * "Replace photo" from the phone, step one, after the new photo's row is
+   * written as the main photo: every OTHER main photo of the item is set to
+   * not-main in ONE statement (the caller's own session, with the item
+   * embed), and their ids are answered. After it the new photo is the only
+   * main photo, whatever happens next.
+   *
+   * If the statement fails, the replace does not happen: the new photo is
+   * taken back (its row deleted, then its files; if even the row delete
+   * fails, the row is at least set to not-main), so the item keeps its one
+   * earlier main photo, and the person is told it was not saved.
    */
-  private async removeEarlierPrimaries(itemId: string, newImageId: string): Promise<number> {
+  private async demoteEarlierPrimaries(
+    itemId: string,
+    fresh: { id: string; path: string; thumbPath: string | null },
+  ): Promise<string[]> {
     const { data, error } = await this.ctx.supabase
       .from('item_images')
-      // Item-level authorization: see the class comment.
-      .select('id, item:inventory_items!item_id!inner(id)')
+      .update({ is_primary: false })
       .eq('organization_id', this.ctx.organizationId)
       .eq('item_id', itemId)
       .eq('is_primary', true)
-      .neq('id', newImageId);
-    if (error) {
-      void reportError(new Error('Earlier main photos could not be listed'), {
-        tag: 'item_images.replace_list_failed',
-        level: 'warning',
-        organizationId: this.ctx.organizationId,
-      });
-      return 0;
+      .neq('id', fresh.id)
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)');
+    if (!error) return ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+
+    void reportError(new Error('Earlier main photos could not be set to not-main'), {
+      tag: 'item_images.replace_demote_failed',
+      level: 'warning',
+      organizationId: this.ctx.organizationId,
+    });
+    const gone = await this.ctx.supabase
+      .from('item_images')
+      .delete()
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', fresh.id)
+      .select('id')
+      .maybeSingle();
+    if (gone.error || !gone.data) {
+      // The new photo's row stays, but not as a main photo: still one main.
+      const demoted = await this.ctx.supabase
+        .from('item_images')
+        .update({ is_primary: false })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', fresh.id)
+        .select('id')
+        .maybeSingle();
+      if (demoted.error || !demoted.data) {
+        void reportError(new Error('The new photo could not be taken back'), {
+          tag: 'item_images.replace_undo_failed',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+    } else {
+      const objects = fresh.thumbPath ? [fresh.path, fresh.thumbPath] : [fresh.path];
+      await removeUnlessNamed(
+        this.ctx.supabase.storage.from('item-images'),
+        objects,
+        itemImageObjectsNamed,
+        'item_photo',
+        'path_refusal',
+        { organizationId: this.ctx.organizationId, userId: this.ctx.userId },
+      );
     }
+    throw new ServiceError('internal_error', PHOTO_REPLACE_FAILED_MESSAGE);
+  }
+
+  /**
+   * Replace photo, step two: each earlier photo goes through remove() (the
+   * website's removal: its own permission check, item embed, shared-file rule
+   * and audit line), which deletes the ROW first and the files after. Never
+   * throws: the new photo is saved and is the only main one, so a removal that
+   * fails only leaves an old photo among the item's others (row and files
+   * intact, or, after a failed file removal, files no row names).
+   */
+  private async removeDemoted(ids: readonly string[]): Promise<number> {
     let removed = 0;
-    for (const earlier of (data ?? []) as Array<{ id: string }>) {
+    for (const id of ids) {
       try {
-        await this.remove(earlier.id);
+        await this.remove(id);
         removed += 1;
       } catch {
         void reportError(new Error('An earlier main photo could not be removed'), {
@@ -1533,6 +1665,19 @@ export class ItemImagesService {
       .maybeSingle();
     if (!img) throw new ServiceError('not_found', 'Image not found');
 
+    // The ROW goes first, the files second. A row is never left pointing at
+    // files that are gone: if the delete fails the row and its files are both
+    // still there, and if the file removal fails afterwards the files are
+    // orphans no row names (harmless; there is no orphan-sweep job, but a
+    // broken image in a list is not). This is the order the old phone replace
+    // helper used (SP-078).
+    const { error } = await this.ctx.supabase
+      .from('item_images')
+      .delete()
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', imageId);
+    if (error) throw new ServiceError('internal_error', error.message);
+
     // Remove master AND thumb in the one storage call. Legacy rows (and rows
     // whose thumb PUT never landed) have thumb_path null — pass only what
     // exists rather than a null the storage client would stringify.
@@ -1540,19 +1685,14 @@ export class ItemImagesService {
     if (img.thumb_path) objects.push(img.thumb_path as string);
     // Duplicate copies an item's photo rows, not its files, so another row
     // may name the same objects (L65b). Removing them would break the other
-    // item's photo, so an object another row still names is left in place;
-    // the row below is deleted either way (an orphaned object is harmless).
+    // item's photo, so an object another row still names is left in place
+    // (an orphaned object is harmless). The row being removed is excluded by
+    // id, so asking after its delete answers the same.
     const shared = await objectsNamedByOtherImageRows(this.ctx.organizationId, imageId, objects);
     const removable = shared === null ? [] : objects.filter((o) => !shared.has(o));
     if (removable.length > 0) {
       await this.ctx.supabase.storage.from('item-images').remove(removable);
     }
-    const { error } = await this.ctx.supabase
-      .from('item_images')
-      .delete()
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', imageId);
-    if (error) throw new ServiceError('internal_error', error.message);
 
     // Same rationale as record() above — the removal side of the gap.
     void audit(

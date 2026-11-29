@@ -9,6 +9,12 @@ import { ItemImagesService } from '@/server/services/item-images';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+/**
+ * The most a call may run, in seconds: the phone waits 60 s for the answer
+ * (apps/mobile item-photo-upload.ts), so the server's work, including the
+ * stored photo's check and the thumbnail write, is held to the same time.
+ */
+export const maxDuration = 60;
 
 const mintSchema = z.object({
   fileExt: z.string().trim().min(1).max(8),
