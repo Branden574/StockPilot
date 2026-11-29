@@ -129,9 +129,10 @@ interface Db {
 
 /**
  * A PostgREST-shaped builder over one in-memory table: eq / neq / in / is
- * filters, limit, insert (with item_images' one-row-per-path rule), delete,
- * and the item embed every item_images read carries (`!inner`: rows whose
- * item exists and is not deleted).
+ * filters, limit, insert, delete, and the item embed every item_images read
+ * carries (`!inner`: rows whose item exists and is not deleted). Like the
+ * table, it takes a second row for a path already recorded: only the
+ * finalize's own look and claim keep a retry or a second finalize to one row.
  */
 function tableBuilder(db: Db, table: string): unknown {
   const rows = ((db as unknown as Record<string, Row[] | undefined>)[table] ??= []);
@@ -162,12 +163,6 @@ function tableBuilder(db: Db, table: string): unknown {
       }
       const written: Row[] = [];
       for (const p of payload) {
-        if (
-          table === 'item_images' &&
-          rows.some((r) => r.organization_id === p.organization_id && r.storage_path === p.storage_path)
-        ) {
-          return { data: null, error: { code: '23505', message: 'duplicate key value' } };
-        }
         const row = { id: randomUUID(), sort_order: 0, alt: null, ...p };
         rows.push(row);
         written.push({ ...row });
