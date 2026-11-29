@@ -1309,6 +1309,23 @@ PGTAP_TESTS=(
   # response's presses, and still refuses any other word (by the action
   # check itself); it is validated; row security stays on with no policy.
   supabase/tests/0485_platform_console_tools.test.sql
+  # Who may change a stored API key (0486): signed out, nothing; an admin of
+  # the key's organization makes a key (the server stamps its maker and its
+  # time) and revokes one, and writes nothing else of a key, deletes none and
+  # never clears or moves a revocation, by privileges and, if those ever
+  # slipped, by the trigger alone; a plain member and an admin of another
+  # organization reach none; the service role keeps the public API's read and
+  # last-used stamp and the console's revoke and expiry writes, but a revoked
+  # key stays revoked, a key's id, hash, prefix, maker and creation time never
+  # change, a revoked or paused key is not deleted and the table cannot be
+  # emptied; foreign key actions (an organization's or an account's removal)
+  # run as the owner. The platform's pause lives in three columns only its
+  # functions write: pause (of that organization, not revoked, not paused,
+  # an end after now), release (paused, not revoked) and the timed release
+  # (due pauses of keys not revoked, oldest first, 200 a call), each
+  # SECURITY DEFINER, service_role only, with the second lock, and INV-25
+  # silent as granted and loud if a grant slipped.
+  supabase/tests/0486_api_key_changes_and_platform_pause.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as
