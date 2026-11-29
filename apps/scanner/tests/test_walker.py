@@ -411,6 +411,22 @@ class Ole2Files(unittest.TestCase):
             d[directory + 66] = t
             self.assertEqual(walk(bytes(d)), UNREADABLE, t)
 
+    def test_difat_sectors(self):
+        # more than 109 FAT sectors: the rest are listed in DIFAT sectors
+        data = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", b"\0" * (7 * MIB))])
+        self.assertEqual(struct.unpack_from("<I", data, 0x48)[0], 1)
+        big = dict(max_member=8 * MIB, max_total=16 * MIB, hold=9 * MIB)
+        self.assertIsNone(walk(data, **big))
+        difat_start = struct.unpack_from("<I", data, 0x44)[0]
+        at = 512 + difat_start * 512
+        for off, value in ((0, 0), (126 * 4, 0), (127 * 4, 0), (127 * 4, difat_start)):
+            d = bytearray(data)
+            struct.pack_into("<I", d, at + off, value)
+            self.assertEqual(walk(bytes(d), **big), UNREADABLE, (off, value))
+        d = bytearray(data)
+        struct.pack_into("<I", d, 0x48, 0)   # the DIFAT sector not counted
+        self.assertEqual(walk(bytes(d), **big), UNREADABLE)
+
     def test_macros(self):
         self.assertEqual(walk(tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Macros", b"x" * 100)])), "macros")
 
