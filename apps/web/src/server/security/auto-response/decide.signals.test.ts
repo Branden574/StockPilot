@@ -43,6 +43,8 @@ const h = vi.hoisted(() => {
     calls: [] as string[],
     queries: [] as Query[],
     tables: {} as Record<string, Array<Record<string, unknown>>>,
+    /** How many database clients were built. */
+    built: 0,
     /** A table whose read fails. */
     failTable: null as string | null,
   };
@@ -111,23 +113,26 @@ vi.mock('@/lib/env', () => ({
 }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.reportError }));
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({
-    rpc: (name: string, args?: unknown) => ({
-      abortSignal: () => {
-        h.calls.push(`rpc:${name}`);
-        return h.rpc(name, args);
-      },
-    }),
-    auth: {
-      admin: {
-        getUserById: (id: string) => {
-          h.calls.push('auth:getUserById');
-          return h.getUserById(id);
+  createAdminClient: () => {
+    h.built += 1;
+    return {
+      rpc: (name: string, args?: unknown) => ({
+        abortSignal: () => {
+          h.calls.push(`rpc:${name}`);
+          return h.rpc(name, args);
+        },
+      }),
+      auth: {
+        admin: {
+          getUserById: (id: string) => {
+            h.calls.push('auth:getUserById');
+            return h.getUserById(id);
+          },
         },
       },
-    },
-    from: tableRead,
-  }),
+      from: tableRead,
+    };
+  },
 }));
 vi.mock('./armed', () => ({ isArmed: h.isArmed }));
 
@@ -306,6 +311,7 @@ function decideArgs() {
 
 function member(organization: string, created: string, extra: Record<string, unknown> = {}) {
   return {
+    id: `membership-${organization}`,
     user_id: USER,
     organization_id: organization,
     created_at: created,
@@ -328,6 +334,7 @@ beforeEach(() => {
   h.isArmed.mockReturnValue(false);
   h.allowlist = 'admin@example.test';
   h.calls = [];
+  h.built = 0;
   h.queries = [];
   h.failTable = null;
   h.tables = {
@@ -367,6 +374,31 @@ describe('every kind off: a decision costs no database work beyond one kept kind
       await decided(ASKS.prove_again_new_place());
       await decided(ASKS.prove_again_new_place());
       expect(h.calls).toEqual(['rpc:platform_auto_response_kinds_read']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a kept answer that is fresh and off builds no database client at all', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-03T00:00:00.000Z'));
+      database({ platform_auto_response_kinds_read: [() => ok(ALL_OFF)] });
+      await decided(ASKS.prove_again_new_place());
+      // The first decision had to read, so it built the one client it used.
+      expect(h.built).toBe(1);
+      h.built = 0;
+      h.calls = [];
+      vi.setSystemTime(new Date(Date.now() + AUTO_RESPONSE_KINDS_CACHE_MS - 1));
+      for (const kind of WIRED) {
+        expect(await decided(ASKS[kind]())).toEqual({ status: 'not_asked', why: 'kind_off' });
+      }
+      expect(h.built).toBe(0);
+      expect(h.calls).toEqual([]);
+      // Once the kept answer is stale, a client is built to read again.
+      vi.setSystemTime(new Date(Date.now() + 2));
+      await decided(ASKS.prove_again_new_place());
+      expect(h.built).toBe(1);
     } finally {
       vi.useRealTimers();
     }
@@ -430,7 +462,6 @@ describe('a kind in record only: what each detector costs and what it asks', () 
   const COST: Record<(typeof WIRED)[number], string[]> = {
     end_unexplained_session: ['auth:getUserById', 'rpc:platform_auto_response_decide'],
     prove_again_new_place: [
-      'from:user_profiles',
       'from:organization_members',
       'auth:getUserById',
       'rpc:platform_auto_response_decide',
@@ -439,13 +470,11 @@ describe('a kind in record only: what each detector costs and what it asks', () 
     keep_restore_point: ['from:restore_points', 'rpc:platform_auto_response_decide'],
     pause_auto_delete: ['rpc:platform_auto_response_decide'],
     hold_invites_after_not_me: [
-      'from:user_profiles',
       'from:organization_members',
       'auth:getUserById',
       'rpc:platform_auto_response_decide',
     ],
     require_code_after_not_me: [
-      'from:user_profiles',
       'from:organization_members',
       'auth:getUserById',
       'rpc:platform_auto_response_decide',
@@ -505,6 +534,62 @@ describe('a kind in record only: what each detector costs and what it asks', () 
     },
   );
 
+  it.each([
+    ['no @', 'someone.example.test'],
+    ['two @', 'a@b@example.test'],
+    ['nothing before the @', '@example.test'],
+    ['nothing after the @', 'someone@'],
+    ['white space inside', 'some one@example.test'],
+    ['too short', 'a@'],
+    ['too long', `${'a'.repeat(320)}@example.test`],
+  ])(
+    'a malformed allowlist entry (%s) is handled once: not asked, no database call, no second ask, one report',
+    async (_what, bad) => {
+      h.allowlist = `admin@example.test, ${bad}`;
+      const kinds = [
+        'hold_invites_after_not_me',
+        'require_code_after_not_me',
+        'prove_again_new_place',
+        'end_unexplained_session',
+      ] as const;
+      for (const kind of kinds) {
+        h.calls = [];
+        h.queries = [];
+        // Whatever the database might answer, it is not asked.
+        database({
+          platform_auto_response_kinds_read: [() => ok(ALL_RECORD_ONLY)],
+          platform_auto_response_decide: [() => ok(answer('skipped', 'cannot_tell'))],
+        });
+        expect(await decided(ASKS[kind]())).toEqual({ status: 'not_asked', why: 'cannot_tell' });
+        // Not one call but the kinds read (kept after the first): no decision, no account read, no re-ask.
+        expect(h.calls.filter((c) => c !== 'rpc:platform_auto_response_kinds_read')).toEqual([]);
+        expect(h.queries).toEqual([]);
+      }
+      expect(decideArgs()).toHaveLength(0);
+      const reports = h.reportError.mock.calls.filter((c) =>
+        JSON.stringify(c).includes('auto-response.allowlist_malformed'),
+      );
+      expect(reports).toHaveLength(1);
+      // Fixed words only: no entry text.
+      expect(JSON.stringify(reports)).not.toContain('example.test');
+      expect(JSON.stringify(reports)).not.toContain(bad.slice(0, 12));
+    },
+  );
+
+  it('a well-formed list is asked as before, and a preservation is not held back by a malformed entry', async () => {
+    h.allowlist = 'admin@example.test, second.admin@example.test';
+    await decided(ASKS.hold_invites_after_not_me());
+    expect(decideArgs()).toHaveLength(1);
+    h.allowlist = 'admin@example.test, not an address';
+    await decided(ASKS.pause_auto_delete());
+    await decided(ASKS.keep_restore_point());
+    expect(decideArgs().map((a) => a.p_ask.kind)).toEqual([
+      'hold_invites_after_not_me',
+      'pause_auto_delete',
+      'keep_restore_point',
+    ]);
+  });
+
   it('the kinds that ask for the code skip an account with no second step; the others do not', async () => {
     h.getUserById.mockImplementation(() => ok({ user: { id: USER, email: 'someone@example.test' } }));
     for (const kind of WIRED) await decided(ASKS[kind]());
@@ -548,7 +633,7 @@ describe("the account's organization, read when the decision runs (I1, E4, H2)",
     return args ? (args.p_ask.target_org_id ?? 'none named') : 'not asked';
   }
 
-  it('several memberships: the default organization when it is one of them, else the oldest', async () => {
+  it('several memberships: the oldest accepted one, whatever the default organization says', async () => {
     h.tables.organization_members = [
       member(ORG_B, '2025-03-01T00:00:00Z'),
       member(ORG_A, '2025-02-01T00:00:00Z'),
@@ -556,8 +641,35 @@ describe("the account's organization, read when the decision runs (I1, E4, H2)",
     ];
     expect(await organizationAsked()).toBe(ORG_A);
     h.tables.user_profiles = [{ id: USER, default_organization_id: ORG_C }];
-    expect(await organizationAsked()).toBe(ORG_C);
-    expect(await organizationAsked('prove_again_new_place')).toBe(ORG_C);
+    expect(await organizationAsked()).toBe(ORG_A);
+    expect(await organizationAsked('prove_again_new_place')).toBe(ORG_A);
+  });
+
+  it('changing the default organization does not change the organization named', async () => {
+    h.tables.organization_members = [
+      member(ORG_B, '2025-03-01T00:00:00Z'),
+      member(ORG_A, '2025-02-01T00:00:00Z'),
+      member(ORG_C, '2025-04-01T00:00:00Z'),
+    ];
+    const named: unknown[] = [];
+    for (const chosen of [null, ORG_A, ORG_B, ORG_C, 'a value that is no organization']) {
+      h.tables.user_profiles = [{ id: USER, default_organization_id: chosen }];
+      named.push(await organizationAsked());
+      named.push(await organizationAsked('prove_again_new_place'));
+    }
+    expect(new Set(named)).toEqual(new Set([ORG_A]));
+    // The default is not even read.
+    expect(h.queries.some((q) => q.table === 'user_profiles')).toBe(false);
+  });
+
+  it("memberships made in the same instant: the membership's own id decides, and the same one every time", async () => {
+    h.tables.organization_members = [
+      member(ORG_A, '2025-02-01T00:00:00Z', { id: 'm-3' }),
+      member(ORG_B, '2025-02-01T00:00:00Z', { id: 'm-1' }),
+      member(ORG_C, '2025-02-01T00:00:00Z', { id: 'm-2' }),
+    ];
+    expect(await organizationAsked()).toBe(ORG_B);
+    expect(await organizationAsked()).toBe(ORG_B);
   });
 
   it('the memberships are read as 0474 counts them: accepted, not an act-as seat, this account', async () => {
@@ -570,11 +682,11 @@ describe("the account's organization, read when the decision runs (I1, E4, H2)",
     ]);
     expect(read.order).toEqual([
       { column: 'created_at', ascending: true },
-      { column: 'organization_id', ascending: true },
+      { column: 'id', ascending: true },
     ]);
   });
 
-  it('an act-as seat or an invitation not accepted is never the organization, even as the default', async () => {
+  it('an act-as seat or an invitation not accepted is never the organization', async () => {
     h.tables.organization_members = [
       member(ORG_B, '2024-01-01T00:00:00Z', { impersonation_expires_at: '2026-01-04T00:00:00Z' }),
       member(ORG_C, '2024-06-01T00:00:00Z', { accepted_at: null }),
@@ -584,7 +696,7 @@ describe("the account's organization, read when the decision runs (I1, E4, H2)",
     expect(await organizationAsked()).toBe(ORG_A);
   });
 
-  it('a removed membership is not the organization: the default left, the oldest current is named', async () => {
+  it('a removed membership is not the organization: the oldest current is named', async () => {
     h.tables.user_profiles = [{ id: USER, default_organization_id: ORG_B }];
     h.tables.organization_members = [member(ORG_C, '2025-05-01T00:00:00Z')];
     expect(await organizationAsked()).toBe(ORG_C);
@@ -603,8 +715,6 @@ describe("the account's organization, read when the decision runs (I1, E4, H2)",
       status: 'not_asked',
       why: 'target_unreadable',
     });
-    h.failTable = 'user_profiles';
-    expect(await decided(ASKS.require_code_after_not_me())).toMatchObject({ status: 'not_asked' });
     h.failTable = null;
     h.tables.organization_members = [{ ...member(ORG_A, '2025-01-01T00:00:00Z'), organization_id: 'not-an-id' }];
     expect(await decided(ASKS.require_code_after_not_me())).toMatchObject({ status: 'not_asked' });

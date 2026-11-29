@@ -19,7 +19,7 @@ import { callAutoResponse } from './calls';
 
 /** Each read's time limit. */
 export const AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS = 3_000;
-/** The memberships read at most; past them the choice is among the oldest read. */
+/** The memberships read at most (the oldest first); each is checked to be of its shape. */
 const MEMBERSHIPS_MOST = 50;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -42,55 +42,38 @@ export type AccountOrganization = { read: true; organizationId: string | null } 
  * memberships when the decision runs, never from an alert or a viewer). A
  * membership counts only when it is accepted and is not an act-as seat
  * (0474's rule, which decide's own membership check applies too). Of those:
- * the profile's default organization when it is one of them, else the
- * oldest (created_at, then the organization's id, the order the request
- * context's own choice uses), else none.
+ * the OLDEST (created_at, then the membership's own id, so the choice is
+ * stable), else none. The account's "default organization" is not read at
+ * all: the account's own session can change it, so it must not choose which
+ * organization's counts a decision lands in.
  */
 export async function readAccountOrganization(
   admin: AdminClient,
   userId: string,
 ): Promise<AccountOrganization> {
-  const [profile, members] = await Promise.all([
-    callAutoResponse(AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS, (signal) =>
-      admin
-        .from('user_profiles')
-        .select('default_organization_id')
-        .eq('id', userId)
-        .limit(1)
-        .abortSignal(signal),
-    ),
-    callAutoResponse(AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS, (signal) =>
-      admin
-        .from('organization_members')
-        .select('organization_id')
-        .eq('user_id', userId)
-        .not('accepted_at', 'is', null)
-        .is('impersonation_expires_at', null)
-        .order('created_at', { ascending: true })
-        .order('organization_id', { ascending: true })
-        .limit(MEMBERSHIPS_MOST)
-        .abortSignal(signal),
-    ),
-  ]);
-  if (!profile.ok || !members.ok) return { read: false };
-  const profileRows = rowsOf(profile.data);
+  const members = await callAutoResponse(AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS, (signal) =>
+    admin
+      .from('organization_members')
+      .select('id, organization_id')
+      .eq('user_id', userId)
+      .not('accepted_at', 'is', null)
+      .is('impersonation_expires_at', null)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(MEMBERSHIPS_MOST)
+      .abortSignal(signal),
+  );
+  if (!members.ok) return { read: false };
   const memberRows = rowsOf(members.data);
-  if (profileRows === null || memberRows === null) return { read: false };
+  if (memberRows === null) return { read: false };
 
-  const organizations: string[] = [];
+  let oldest: string | null = null;
   for (const row of memberRows) {
     const id = row.organization_id;
     if (typeof id !== 'string' || !UUID.test(id)) return { read: false };
-    organizations.push(id);
+    if (oldest === null) oldest = id;
   }
-  const preferred = profileRows[0]?.default_organization_id;
-  if (preferred !== undefined && preferred !== null && typeof preferred !== 'string') {
-    return { read: false };
-  }
-  if (typeof preferred === 'string' && organizations.includes(preferred)) {
-    return { read: true, organizationId: preferred };
-  }
-  return { read: true, organizationId: organizations[0] ?? null };
+  return { read: true, organizationId: oldest };
 }
 
 export type RestorePointBefore = { read: true; restorePointId: string | null } | { read: false };

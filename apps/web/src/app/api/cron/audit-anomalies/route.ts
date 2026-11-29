@@ -55,9 +55,6 @@ const WATCHED_EVENTS = [
   'mfa.recovery.failed',
 ] as const;
 
-/** The delete and archive events detectMassMutations counts. */
-const MASS_MUTATION_EVENTS = new Set(['inventory.item.deleted', 'inventory.item.archived']);
-
 /**
  * Automatic response, record only (stage 5, release S5-R3a): for each
  * organization with a mass delete or archive this run, what the decision
@@ -65,39 +62,22 @@ const MASS_MUTATION_EVENTS = new Set(['inventory.item.deleted', 'inventory.item.
  * its newest restore point from before the burst (keep_restore_point; the
  * decision module reads which one, and asks nothing when there is none).
  * Decided after the response through scheduleAutoResponseDecision alone.
- * Before the burst means before the earliest delete or archive this run
- * counted for that organization (a scheduled job's rows are not counted, as
- * detectMassMutations leaves them out). Never throws and returns at once.
+ * Before the burst means before the START OF THIS RUN'S WINDOW: always the
+ * older, safe choice, which also covers a burst that began in the hour
+ * before. No audit row is scanned for it: the organizations come from the
+ * findings already made, so the work here is one pass over them. Never
+ * throws and returns at once.
  */
 function askAutoResponseAboutMassMutations(
   found: Array<{ organizationId: string; userId: string }>,
-  rows: AuditRow[],
   windowStart: string,
 ): void {
   try {
-    const earliest = new Map<string, number>();
-    for (const f of found) {
-      let first = earliest.get(f.organizationId) ?? Number.POSITIVE_INFINITY;
-      for (const r of rows) {
-        if (
-          MASS_MUTATION_EVENTS.has(r.event) &&
-          r.organization_id === f.organizationId &&
-          r.user_id === f.userId &&
-          r.metadata?.is_system !== true
-        ) {
-          const at = Date.parse(r.created_at);
-          if (Number.isFinite(at) && at < first) first = at;
-        }
-      }
-      earliest.set(f.organizationId, first);
-    }
-    // No time could be read: the start of the window the burst was counted in.
-    const windowStartMs = Date.parse(windowStart);
-    for (const [organizationId, first] of earliest) {
-      if (!Number.isFinite(first)) earliest.set(organizationId, windowStartMs);
-    }
+    const organizations = new Set<string>();
+    for (const f of found) organizations.add(f.organizationId);
+    const before = new Date(windowStart).toISOString();
     const signalRef = autoResponseMinuteRef('mass_mutation', new Date());
-    for (const [organizationId, first] of earliest) {
+    for (const organizationId of organizations) {
       try {
         scheduleAutoResponseDecision({
           kind: 'pause_auto_delete',
@@ -115,7 +95,7 @@ function askAutoResponseAboutMassMutations(
           signalReason: 'mass_mutation',
           signalRef,
           targetOrgId: organizationId,
-          restorePointBefore: new Date(first).toISOString(),
+          restorePointBefore: before,
           lifeSeconds: 2_592_000,
         });
       } catch {
@@ -293,7 +273,7 @@ export async function GET(req: Request) {
     console.info('[cron.audit-anomaly] summary', JSON.stringify(summary));
 
     // Last: automatic response, record only (after the response).
-    askAutoResponseAboutMassMutations(massMutations, rows, windowStart);
+    askAutoResponseAboutMassMutations(massMutations, windowStart);
 
     await passkeyCheck;
     return NextResponse.json(summary);

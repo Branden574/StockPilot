@@ -25,7 +25,12 @@ import {
 } from '@stockpilot/core';
 
 import { isArmed } from './armed';
-import { autoResponseAdminList, callAutoResponse, type AutoResponseCallFailure } from './calls';
+import {
+  autoResponseAdminList,
+  autoResponseAdminListMalformed,
+  callAutoResponse,
+  type AutoResponseCallFailure,
+} from './calls';
 import { autoResponseModeSignatureOk } from './mode-signature';
 import { readAccountOrganization, readRestorePointBefore } from './targets';
 
@@ -59,17 +64,23 @@ import { readAccountOrganization, readRestorePointBefore } from './targets';
  *      point to keep. None to keep, or a read that failed: not asked.
  *   4. isArmed(): this deployment's host setting, read now.
  *   5. When armed, the kinds again. A read kept from the last 30 seconds is
- *      used ONLY to say no (the kind is not on, or its on does not verify):
- *      a yes is always read again, so the cache can make a decision act
- *      less, never more.
+ *      used ONLY to say no (the kind is not on, or its on does not verify).
+ *      A yes comes from a read made for this decision: the one step 2 made
+ *      when the kept read was stale, else a fresh one. So the cache can make
+ *      a decision act less, never more; and the database reads the mode again
+ *      under its lock, and an acted decision is read again before anything
+ *      is applied.
  *   6. For a kind that is on: its signature over the text the database wrote
  *      (version 2, with the epoch now), which must be exactly core's text of
  *      the same fields, and the epoch it was set under must be the epoch now.
  *      Anything else: signature_ok false (the database then records
  *      signature_invalid and nothing acts).
  *   7. The web's half of the platform admin's exemption (design 2.5): the
- *      allowlist must be read and hold 1 to 20 addresses, and the target
- *      account's sign-in email must be read and not be on it. Anything that
+ *      allowlist must be read and hold 1 to 20 addresses, each of an
+ *      address's shape (an entry that is not one ends the decision before
+ *      anything else is read, with no database call, as the database would
+ *      answer cannot_tell), and the target account's sign-in email must be
+ *      read and not be on it. Anything that
  *      cannot be read: admin_clear false (the database then records
  *      cannot_tell). A preservation targets an organization and skips it.
  *      The same account read says whether the account has a second step: a
@@ -225,12 +236,19 @@ export type AutoResponseDecision =
   | { status: 'refused'; word: string }
   /**
    * The database was not asked: the kind is off, the kinds or a part of the
-   * target could not be read, or there is no restore point to keep. Nothing
-   * acted and nothing was recorded.
+   * target could not be read, there is no restore point to keep, or the
+   * platform admin allowlist holds an entry the database would not take
+   * (cannot_tell, which asking again cannot change). Nothing acted and
+   * nothing was recorded.
    */
   | {
       status: 'not_asked';
-      why: 'kind_off' | 'kinds_unreadable' | 'target_unreadable' | 'no_restore_point';
+      why:
+        | 'kind_off'
+        | 'kinds_unreadable'
+        | 'target_unreadable'
+        | 'no_restore_point'
+        | 'cannot_tell';
     }
   /** No answer: a lock waited, the time ran out, the answer could not be read. Nothing acted. */
   | {
@@ -295,6 +313,12 @@ async function readKinds(admin: AdminClient): Promise<AutoResponseKindsRead | nu
   const read = readAutoResponseKindsRead(call.data);
   if (read !== null) kept = { at: Date.now(), read };
   return read;
+}
+
+/** The kind's mode in the read kept less than AUTO_RESPONSE_KINDS_CACHE_MS ago; null when none is. */
+function keptMode(kind: AutoResponseKind): AutoResponseMode | null {
+  if (kept === null || Date.now() - kept.at >= AUTO_RESPONSE_KINDS_CACHE_MS) return null;
+  return kept.read.kinds.find((k) => k.kind === kind)?.mode ?? null;
 }
 
 /**
@@ -687,6 +711,10 @@ async function decideNow(raw: AutoResponseDetectorAsk): Promise<AutoResponseDeci
   if (!shape.ok) return refuse(shape.refused);
   const kind = shape.ask.kind as AutoResponseKind;
 
+  // Step 2, the kept answer first: a kind the kept read (under 30 seconds old)
+  // says is off ends the decision before any client is built.
+  if (keptMode(kind) === 'off') return { status: 'not_asked', why: 'kind_off' };
+
   let admin: AdminClient;
   try {
     admin = createAdminClient();
@@ -707,6 +735,23 @@ async function decideNow(raw: AutoResponseDetectorAsk): Promise<AutoResponseDeci
     return { status: 'not_asked', why: 'kinds_unreadable' };
   }
   if (mode === 'off') return { status: 'not_asked', why: 'kind_off' };
+
+  // Step 7's first check, before anything else is read for this decision: an
+  // allowlist entry the database would not take as an address is cannot_tell
+  // there for every kind but a preservation, and no re-read can change it. So
+  // it is handled here once: no database call, no second ask, one report.
+  if (!AUTO_RESPONSE_KIND_FACTS[kind].preservation) {
+    const list = autoResponseAdminList(() => env.STOCKPILOT_PLATFORM_ADMIN_EMAILS);
+    if (list !== null && autoResponseAdminListMalformed(list)) {
+      reportOnce(
+        'allowlist_malformed',
+        'The platform admin allowlist holds an entry that is not an address; decisions are not asked',
+        {},
+        'warning',
+      );
+      return { status: 'not_asked', why: 'cannot_tell' };
+    }
+  }
 
   // Step 3, then steps 4 to 10.
   const finished = await finishAsk(admin, split);

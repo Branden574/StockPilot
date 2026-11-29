@@ -129,34 +129,48 @@ interface ModuleRule {
 }
 
 /**
+ * How a call names its kind when it is not a string literal (the not-me
+ * detector asks its two kinds from one call in a loop).
+ */
+const CALL_KIND_NAMED_BY_VARIABLE = '<kind named by a variable>';
+
+/**
  * G4, THE DETECTORS (release S5-R3a, record only): the only files that may
  * import the decision module. Each takes the scheduler alone and asks exactly
  * its kinds; the reason says which existing signal it is. A new caller fails
  * until it is listed here with its own reason and review.
  */
-const DETECTORS: Record<string, { kinds: AutoResponseKind[]; reason: string }> = {
+const DETECTORS: Record<
+  string,
+  { kinds: AutoResponseKind[]; calls: string[]; reason: string }
+> = {
   'server/security/passkey-detector.ts': {
     kinds: ['end_unexplained_session'],
+    calls: ['end_unexplained_session'],
     reason:
       "a new finding of the hourly passkey check (a session raised with no record of ours): that one session; the decision module holds the admin's exemption the detector lacks",
   },
   'lib/auth/login-device.ts': {
     kinds: ['prove_again_new_place'],
+    calls: ['prove_again_new_place'],
     reason:
       "a sign-in from a new device or country whose alert row was written: that account's session; the organization is read by the decision module from the account's memberships",
   },
   'lib/export-rate-limit.ts': {
     kinds: ['prove_again_export_burst'],
+    calls: ['prove_again_export_burst'],
     reason:
       "the export budget's refusal (security.export_rate_limited) with an organization, once an hour per account: that account, in that organization",
   },
   'app/api/cron/audit-anomalies/route.ts': {
     kinds: ['keep_restore_point', 'pause_auto_delete'],
+    calls: ['keep_restore_point', 'pause_auto_delete'],
     reason:
       'a mass delete or archive found by detectMassMutations: that organization (and, read by the decision module, its newest restore point from before the burst)',
   },
   'server/services/sign-in-alert-report.ts': {
     kinds: ['hold_invites_after_not_me', 'require_code_after_not_me'],
+    calls: [CALL_KIND_NAMED_BY_VARIABLE],
     reason:
       "a member's own \"this was not me\" that made the report: that account; the organization is read by the decision module from the account's current memberships, never from the alert",
   },
@@ -260,7 +274,7 @@ const MODULES: Record<string, ModuleRule> = {
   [`${AR}/targets.ts`]: {
     imports: ['server-only', '@/lib/supabase/admin', './calls'],
     rpc: [],
-    tables: ['user_profiles', 'organization_members', 'restore_points'],
+    tables: ['organization_members', 'restore_points'],
     importers: [`${AR}/decide.ts`],
     exports: [
       'AUTO_RESPONSE_TARGET_READ_TIMEOUT_MS',
@@ -1018,6 +1032,7 @@ function detectorProblems(files: Files): string[] {
 function schedulerCallProblems(file: string, text: string): string[] {
   const problems: string[] = [];
   let calls = 0;
+  const named: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isIdentifier(node) && node.text === 'scheduleAutoResponseDecision') {
       const parent = node.parent;
@@ -1026,6 +1041,7 @@ function schedulerCallProblems(file: string, text: string): string[] {
         problems.push(`${file} hands scheduleAutoResponseDecision on instead of calling it`);
       } else {
         calls += 1;
+        named.push(callKindOf(parent));
         const statement = parent.parent;
         if (!ts.isExpressionStatement(statement)) {
           problems.push(`${file} awaits or uses what scheduleAutoResponseDecision returns`);
@@ -1047,7 +1063,32 @@ function schedulerCallProblems(file: string, text: string): string[] {
   };
   visit(parse(file, text));
   if (calls === 0) problems.push(`${file} never calls scheduleAutoResponseDecision`);
+  const want = [...(DETECTORS[file]?.calls ?? [])].sort();
+  const have = [...named].sort();
+  if (calls > 0 && JSON.stringify(want) !== JSON.stringify(have)) {
+    problems.push(
+      `${file} makes ${calls} calls to scheduleAutoResponseDecision naming [${have.join(', ')}], not the listed ${want.length} naming [${want.join(', ')}]`,
+    );
+  }
   return problems;
+}
+
+/** The kind a call names: its literal, or the marker when it is not one. */
+function callKindOf(call: ts.CallExpression): string {
+  const arg = call.arguments[0];
+  if (arg !== undefined && ts.isObjectLiteralExpression(arg)) {
+    for (const prop of arg.properties) {
+      if (
+        ts.isPropertyAssignment(prop) &&
+        ts.isIdentifier(prop.name) &&
+        prop.name.text === 'kind' &&
+        ts.isStringLiteralLike(prop.initializer)
+      ) {
+        return prop.initializer.text;
+      }
+    }
+  }
+  return CALL_KIND_NAMED_BY_VARIABLE;
 }
 
 /** G1: the files that name each acting door are exactly the reviewed ones. */
@@ -2272,6 +2313,21 @@ describe('the guard finds each kind of violation (G8)', () => {
         ),
       ),
     ).toContain(`${file} does not take scheduleAutoResponseDecision`);
+  });
+
+  it('a second call to the scheduler in an already listed file fails, whatever kind it names (S5-R3a)', () => {
+    const second = (kind: string) =>
+      `\nexport function secondAsk(): void {\n  try {\n    scheduleAutoResponseDecision({ kind: '${kind}' } as never);\n  } catch {\n    // none\n  }\n}\n`;
+    for (const [file, rule] of Object.entries(DETECTORS)) {
+      const text = files.get(file)!;
+      const plant = (t: string) => detectorProblems(new Map([...files, [file, t]]));
+      // Another call naming one of the file's own kinds.
+      const again = plant(`${text}${second(rule.kinds[0]!)}`);
+      expect(again.filter((p) => p.includes('makes'))).toHaveLength(1);
+      // And one naming a kind that is not in the file at all.
+      const other = plant(`${text}${second('slow_public_source')}`);
+      expect(other.filter((p) => p.includes('makes'))).toHaveLength(1);
+    }
   });
 
   it('an import from enforce/', () => {

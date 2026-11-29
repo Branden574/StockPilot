@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * before the burst (keep_restore_point), record only. Security invariant: the
  * answer, the summary line and every report are the same whether the asks
  * succeed, throw or never settle; the asks come after the summary line, with
- * core's words and the organization only; "before the burst" is the earliest
- * delete or archive the finding counted (a scheduled job's rows are not
- * counted); nothing is asked when no mass delete or archive was found.
+ * core's words and the organization only; "before the burst" is the start of
+ * the hour's window (the older, safe choice, which covers a burst that began
+ * the hour before) and no audit row is scanned for it; nothing is asked when
+ * no mass delete or archive was found.
  */
 
 const h = vi.hoisted(() => ({
@@ -103,9 +104,11 @@ function reset() {
 beforeEach(reset);
 afterEach(() => info.mockRestore());
 
-/** The org's earliest delete or archive of the findings: before the burst. */
-function at(rows: unknown[], index: number) {
-  return (rows[index] as { created_at: string }).created_at;
+/** The restore point's time limit must be the start of the hour's window the run read. */
+function expectWindowStart(value: unknown, ranFrom: number, ranTo: number) {
+  const at = Date.parse(String(value));
+  expect(at).toBeGreaterThanOrEqual(ranFrom - 60 * 60_000);
+  expect(at).toBeLessThanOrEqual(ranTo - 60 * 60_000);
 }
 
 describe('a mass delete or archive asks the decision module for each organization', () => {
@@ -129,7 +132,7 @@ describe('a mass delete or archive asks the decision module for each organizatio
     expect(runs[2]).toEqual(runs[0]);
   });
 
-  it("the asks: core's words, the organization only, this minute; the restore point from before the burst's first counted row", async () => {
+  it("the asks: core's words, the organization only, this minute; the restore point from before the start of the window", async () => {
     const a1 = burst(ORG_A, USER_1, 25, 10);
     const a2 = burst(ORG_A, USER_3, 26, 4);
     // A scheduled job's rows, earlier still: not counted, so not "before the burst".
@@ -138,7 +141,9 @@ describe('a mass delete or archive asks the decision module for each organizatio
     const other = burst(ORG_A, USER_2, 2, 1);
     h.rows = [...job, ...other, ...a1, ...a2];
     const before = new Date().toISOString().slice(0, 16);
+    const ranFrom = Date.now();
     await GET(request());
+    const ranTo = Date.now();
     const after = new Date().toISOString().slice(0, 16);
 
     expect(h.asks).toHaveLength(2);
@@ -155,9 +160,11 @@ describe('a mass delete or archive asks the decision module for each organizatio
       signalReason: 'mass_mutation',
       signalRef: pause.signalRef,
       targetOrgId: ORG_A,
-      restorePointBefore: at(a2, 0),
+      restorePointBefore: keep.restorePointBefore,
       lifeSeconds: 2_592_000,
     });
+    // Not the first counted row (a burst that began the hour before is covered too).
+    expectWindowStart(keep.restorePointBefore, ranFrom, ranTo);
     const minute = /^mass_mutation\|(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})Z$/.exec(String(pause.signalRef))?.[1];
     expect([before, after]).toContain(minute);
     for (const ask of h.asks) expect(ask).not.toHaveProperty('targetUserId');
@@ -174,14 +181,33 @@ describe('a mass delete or archive asks the decision module for each organizatio
     ]);
   });
 
-  it('rows whose time cannot be read: before the window the burst was counted in', async () => {
-    h.rows = burst(ORG_A, USER_1, 25, 0, { created_at: 'not a time' });
-    const runAt = Date.now();
+  it('every organization is asked with the same window start, in one pass over the findings', async () => {
+    // 39 organizations of 25 rows each: one page of the window (PAGE_SIZE is 1000).
+    const people = Array.from({ length: 39 }, (_, i) => {
+      const hex = i.toString(16).padStart(4, '0');
+      return {
+        org: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa${hex}`,
+        user: `11111111-1111-4111-8111-1111111111${i.toString(16).padStart(2, '0')}`,
+      };
+    });
+    h.rows = people.flatMap((p, i) => burst(p.org, p.user, 25, i % 5));
+    const ranFrom = Date.now();
     await GET(request());
+    const ranTo = Date.now();
+    const keeps = h.asks.filter((a) => a.kind === 'keep_restore_point');
+    expect(keeps).toHaveLength(39);
+    expect(new Set(keeps.map((k) => k.restorePointBefore)).size).toBe(1);
+    expectWindowStart(keeps[0]!.restorePointBefore, ranFrom, ranTo);
+    expect(ranTo - ranFrom).toBeLessThan(5_000);
+  });
+
+  it('rows whose time cannot be read change nothing: still the start of the window', async () => {
+    h.rows = burst(ORG_A, USER_1, 25, 0, { created_at: 'not a time' });
+    const ranFrom = Date.now();
+    await GET(request());
+    const ranTo = Date.now();
     const keep = h.asks.find((a) => a.kind === 'keep_restore_point')!;
-    const windowStart = Date.parse(String(keep.restorePointBefore));
-    expect(runAt - 60 * 60_000 - windowStart).toBeLessThanOrEqual(0);
-    expect(Date.now() - 60 * 60_000 - windowStart).toBeGreaterThanOrEqual(0);
+    expectWindowStart(keep.restorePointBefore, ranFrom, ranTo);
   });
 
   it('comes after every report and the summary line', async () => {
