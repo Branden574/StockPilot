@@ -218,20 +218,32 @@ describe('inspectUpload: the scanner verdicts, by family', () => {
     });
   });
 
-  it('every scanner verdict has one family, and could-not-check covers the three bounds', () => {
+  it('every scanner verdict has one family, and could-not-check covers the bounds', () => {
     expect(Object.keys(FAMILY_OF_THREAT).sort()).toEqual([
       'appended_payload',
+      'image_malformed',
+      'image_scan_limit',
+      'image_too_many_pixels',
       'pdf_embedded_file',
       'pdf_encrypted',
       'pdf_javascript',
       'pdf_launch_action',
       'pdf_rich_media',
       'pdf_scan_limit',
+      'pdf_unreadable_stream',
       'scan_budget',
     ]);
     expect(FAMILY_OF_THREAT.scan_budget).toBe('could_not_check');
     expect(FAMILY_OF_THREAT.pdf_scan_limit).toBe('could_not_check');
     expect(FAMILY_OF_THREAT.pdf_encrypted).toBe('could_not_check');
+    // Stage 6d: a stream its own filters name that cannot be read, and a
+    // picture past the box-walk bound, are not checked; a picture past the
+    // pixel ceiling, or whose first box is not a fitting ftyp, is not a
+    // picture the paths take.
+    expect(FAMILY_OF_THREAT.pdf_unreadable_stream).toBe('could_not_check');
+    expect(FAMILY_OF_THREAT.image_scan_limit).toBe('could_not_check');
+    expect(FAMILY_OF_THREAT.image_too_many_pixels).toBe('wrong_type');
+    expect(FAMILY_OF_THREAT.image_malformed).toBe('wrong_type');
   });
 
   it('a stream that inflates past the scan is could-not-check', () => {

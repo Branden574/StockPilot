@@ -24,11 +24,14 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import {
   inspectUpload,
   inspectUploadPrefix,
+  inspectUploadWithNotes,
   MIME_FOR_UPLOAD_KIND,
   sniffUploadKind,
   type UploadInspection,
   type UploadInspectOptions,
   type UploadKind,
+  type UploadNote,
+  type UploadNoteWord,
   type UploadRefusalFamily,
 } from '@/lib/upload-inspect';
 
@@ -301,12 +304,64 @@ function judged(inspection: UploadInspection, input: UploadCheckInput): JudgedRe
   };
 }
 
-async function answer(inspection: UploadInspection, input: UploadCheckInput): Promise<UploadCheckResult> {
+async function answer(
+  inspection: UploadInspection,
+  input: UploadCheckInput,
+  notes: readonly UploadNote[] = [],
+): Promise<UploadCheckResult> {
   const result = judged(inspection, input);
   if (!result.ok && input.notRecorded !== 'server_fetched_cover') {
     await recordRefusal(result.family, input.organizationId, input.headers);
   }
+  if (result.ok) noteAccepted(notes, result.kind, input);
   return result;
+}
+
+/*
+ * WHAT THE CHECKS NOTE AND DO NOT REFUSE (stage 6d, record only). A file that
+ * passes may carry notes from lib/upload-inspect.ts: a fixed word and at most
+ * a length, never a byte of the file, a name or a path (bytes after a
+ * picture's own end that start no known file, a Word or Excel file that
+ * expands unusually far for its size, a PDF form or remote action). Each
+ * word is counted here, per kind of file, and reported at most once an hour
+ * per instance (an info report, tag upload-checks.note: the word, the kind,
+ * the path's surface, how many since the last report, the largest length),
+ * so a rule is tightened only on evidence. Sent, never awaited: a note never changes an answer and
+ * never delays one. A file no person sent records nothing, notes included.
+ */
+const NOTE_REPORT_GAP_MS = 60 * 60_000;
+const noteTally = new Map<string, { count: number; largest: number; lastSent: number }>();
+
+function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: UploadCheckInput): void {
+  if (notes.length === 0 || input.notRecorded === 'server_fetched_cover') return;
+  try {
+    // One count per word per file, with the largest length it carried.
+    const words = new Map<UploadNoteWord, number>();
+    for (const note of notes) words.set(note.word, Math.max(words.get(note.word) ?? 0, note.bytes ?? 0));
+    const now = Date.now();
+    for (const [word, bytes] of words) {
+      const key = `${word}:${kind}`;
+      const tally = noteTally.get(key) ?? { count: 0, largest: 0, lastSent: Number.NEGATIVE_INFINITY };
+      tally.count += 1;
+      tally.largest = Math.max(tally.largest, bytes);
+      noteTally.set(key, tally);
+      if (now - tally.lastSent < NOTE_REPORT_GAP_MS) continue;
+      const extra = { note: word, kind, surface: input.surface, count: tally.count, largest_bytes: tally.largest };
+      tally.count = 0;
+      tally.largest = 0;
+      tally.lastSent = now;
+      void reportError(new Error(`upload note: ${word}`), { tag: 'upload-checks.note', level: 'info', extra }).catch(
+        () => undefined,
+      );
+    }
+  } catch {
+    // A note that cannot be counted changes nothing.
+  }
+}
+
+/** For tests: forget the note counts. */
+export function resetUploadNotesForTests(): void {
+  noteTally.clear();
 }
 
 /**
@@ -320,7 +375,8 @@ export async function checkUploadBytes(
   input: UploadCheckInput,
 ): Promise<UploadCheckResult> {
   if (bytes.byteLength === 0) return { ok: false, family: null, message: UPLOAD_EMPTY_MESSAGE };
-  return answer(inspectUpload(bytes, input), input);
+  const { inspection, notes } = inspectUploadWithNotes(bytes, input);
+  return answer(inspection, input, notes);
 }
 
 /**
@@ -735,8 +791,9 @@ async function storedUploadVerdict(
     // recorded. The person is asked to try again.
     return { ok: false, family: null, message: input.unreadableMessage };
   }
-  const verdict = inspectUpload(whole, input);
+  const { inspection: verdict, notes } = inspectUploadWithNotes(whole, input);
   if (!verdict.ok) return refuseStored(store, input, verdict, { path, size: head.totalSize, bytes: whole });
+  noteAccepted(notes, verdict.kind, input);
   const clean = judged(verdict, input);
   return clean.ok ? { ...clean, bytes: whole } : clean;
 }
