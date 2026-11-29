@@ -5,8 +5,11 @@ import { NextResponse } from 'next/server';
 import { bearerTokenFrom, sentFromAnotherOrigin } from '@/lib/auth/cross-site-request';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { reportError } from '@/lib/error-reporter';
+import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import { insertAuditRowReported } from '@/server/services/audit';
 import { dispatchEvent } from '@/server/services/integration-events';
+
+import { autoResponseMinuteRef } from '@stockpilot/core';
 
 import { checkRateLimit } from './rate-limit';
 
@@ -36,6 +39,28 @@ function logRefusedExport(req: Request): void {
     secFetchMode: header('sec-fetch-mode'),
     secFetchDest: header('sec-fetch-dest'),
   });
+}
+
+/**
+ * Automatic response, record only (stage 5, release S5-R3a): what the
+ * decision module would do about an account whose exports passed the
+ * budget (prove_again_export_burst), decided after the response through
+ * scheduleAutoResponseDecision alone, in the organization the exports were
+ * for. Never throws and returns at once.
+ */
+function askAutoResponseAboutExportBurst(userId: string, organizationId: string): void {
+  try {
+    scheduleAutoResponseDecision({
+      kind: 'prove_again_export_burst',
+      signalReason: 'security.export_rate_limited',
+      signalRef: autoResponseMinuteRef('security.export_rate_limited', new Date()),
+      targetUserId: userId,
+      targetOrgId: organizationId,
+      lifeSeconds: 3_600,
+    });
+  } catch {
+    // The 429 is as it was; a decision that could not be asked is none.
+  }
 }
 
 /**
@@ -82,6 +107,13 @@ function logRefusedExport(req: Request): void {
  * self-deduped to one per user per hour (a hammering script would otherwise
  * flood the channel on every blocked request), and is fully best-effort: it
  * can never affect the 429 itself.
+ *
+ * AUTOMATIC RESPONSE (record only): the same refusal, when the budget really
+ * counted it and the alert gate above really counted it as the first of the
+ * hour for this account (neither a limiter that could not count), also asks
+ * the decision module, as the last step before the 429
+ * (askAutoResponseAboutExportBurst). One ask an hour per account matches the
+ * action's one-hour life and adds no read of its own to a refusal.
  */
 export async function exportRateLimited(
   req: Request,
@@ -117,6 +149,7 @@ export async function exportRateLimited(
       metadata: {},
     });
 
+    let firstThisHour = false;
     try {
       // Fail OPEN here (unlike the export budget): this key only dedupes the
       // alert — if its read errors we'd rather send a duplicate alert than
@@ -127,6 +160,7 @@ export async function exportRateLimited(
         60 * 60 * 1000,
         'open',
       );
+      firstThisHour = alertGate.allowed && !alertGate.failed;
       if (alertGate.allowed) {
         const { data: profile } = await createAdminClient()
           .from('user_profiles')
@@ -140,6 +174,8 @@ export async function exportRateLimited(
     } catch (e) {
       void reportError(e, { tag: 'export-rate-limit.alert', level: 'warning' });
     }
+
+    if (firstThisHour && !rl.failed) askAutoResponseAboutExportBurst(userId, organizationId);
   }
 
   return NextResponse.json(

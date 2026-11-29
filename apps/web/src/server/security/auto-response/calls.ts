@@ -130,3 +130,20 @@ export function autoResponseAdminList(read: () => string | undefined): string[] 
     ),
   ];
 }
+
+/**
+ * Whether an allowlist entry is one the database takes as an address (0484's
+ * rule in decide and in_force: 3 to 320 characters, and `x@y` with no more
+ * than the one `@` and no white space). The database answers cannot_tell for
+ * a list holding any entry that is not, so a decision about an account is
+ * not asked with one: asking again can never change that answer.
+ */
+export function autoResponseAdminEntryWellFormed(entry: string): boolean {
+  const length = [...entry].length;
+  return length >= 3 && length <= 320 && /^[^@\s]+@[^@\s]+$/.test(entry);
+}
+
+/** True when the list holds at least one entry the database would not take. */
+export function autoResponseAdminListMalformed(list: readonly string[]): boolean {
+  return list.some((e) => !autoResponseAdminEntryWellFormed(e));
+}

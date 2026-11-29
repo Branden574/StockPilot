@@ -5,9 +5,12 @@ import { passkeyRelyingParty } from '@/lib/auth/passkey-relying-party';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import { insertAuditRowReported } from '@/server/services/audit';
 import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
 import { broadcastEndedSessions } from '@/server/services/sessions';
+
+import { autoResponseMinuteRef } from '@stockpilot/core';
 
 import { recordSecurityEvent } from './events';
 import { sendPasskeySignInEndedEmail } from './passkey-emails';
@@ -81,6 +84,17 @@ import { PASSKEY_RAISE_EVENT, timeNanos } from './passkey-state';
  * And the other way round (10.4 a): a `passkey.used` row of the window whose
  * session is not listed is a warning with a count (the list is blind, the
  * session moved to another factor, or it simply ended).
+ *
+ * AUTOMATIC RESPONSE (stage 5, release S5-R3a, record only): each new finding
+ * also asks the decision module what it would do about that one session
+ * (end_unexplained_session), as the last step of the finding, after the
+ * response, through scheduleAutoResponseDecision alone. It is never awaited
+ * and never thrown from, so the finding's report, security event, memory,
+ * ending and email are what they were. The decision module, not this
+ * detector, holds the platform admin's exemption, so a finding on an
+ * allowlisted account is recorded as the admin's and nothing more. It does
+ * not read or change passkey_check_ends_sessions, and it ends nothing: the
+ * decision module has no enforcement in this release.
  */
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -324,6 +338,27 @@ async function rememberFinding(s: BridgeSession, ending: Ending, tries: number):
     report('detector_memory_unwritten', 'warning', { userIdHash: accountIdHash(s.user_id) });
 }
 
+/**
+ * Automatic response, record only (see the file comment): what the decision
+ * module would do about this one session, decided after the response. The
+ * signal's place is the minute of the security event this finding recorded.
+ * Never throws and returns at once.
+ */
+function askAutoResponseAboutFinding(s: BridgeSession): void {
+  try {
+    scheduleAutoResponseDecision({
+      kind: 'end_unexplained_session',
+      signalReason: 'passkey_unexplained_sign_in',
+      signalRef: autoResponseMinuteRef('passkey_unexplained_sign_in', new Date()),
+      targetUserId: s.user_id,
+      targetSessionId: s.session_id,
+      lifeSeconds: 0,
+    });
+  } catch {
+    // The finding stands as it is; a decision that could not be asked is none.
+  }
+}
+
 const memoryKey = (sessionId: string, raised: bigint) => `${sessionId}|${raised}`;
 
 /** A memory row's state; a row from before the tries were kept counts one try of an end. */
@@ -543,6 +578,7 @@ export async function runPasskeyDetector(): Promise<PasskeyDetectorSummary> {
         if (ending === 'ended' && (await emailOnceADay(admin, c.session.user_id))) {
           summary.emailed += 1;
         }
+        askAutoResponseAboutFinding(c.session);
       }
 
       // Review B1: failed ends tried again, after the new findings, within
