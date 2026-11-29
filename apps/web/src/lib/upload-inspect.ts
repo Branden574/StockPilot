@@ -311,11 +311,14 @@ const MACRO_CONTENT_TYPE = /vbaProject|macroEnabled|activeX|macrosheet|dialogshe
  *     not after.
  * Both refuse as could not be checked. Generous: a school's list of titles is
  * a few hundred kilobytes expanded, and a file near these ceilings would
- * take a parser longer than the route's own time limit. An unusual ratio of
+ * take a parser longer than the route's own time limit. The parsers hold
+ * about three times the expanded size in memory (measured: 400 MiB in all
+ * reached about 1.1 GB), which is why the ceilings are 100 MiB for one part
+ * and 256 MiB for all parts together. An unusual ratio of
  * expanded size to file size alone is noted, never refused.
  */
-export const MAX_OFFICE_EXPANDED_BYTES = 400 * 1024 * 1024;
-export const MAX_OFFICE_PART_EXPANDED_BYTES = 150 * 1024 * 1024;
+export const MAX_OFFICE_EXPANDED_BYTES = 256 * 1024 * 1024;
+export const MAX_OFFICE_PART_EXPANDED_BYTES = 100 * 1024 * 1024;
 /** Stated expanded size over file size at or above which a file is noted (ordinary XML is about 10). */
 export const OFFICE_NOTE_RATIO = 100;
 /** ...when it states more than this in all. */

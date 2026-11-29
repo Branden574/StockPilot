@@ -159,16 +159,10 @@ describe('no upload path takes an SVG', () => {
       expect(readFileSync(path.join(dir, f), 'utf8'), f).not.toMatch(/image\/svg\+xml/i);
   });
 
-  it('the local stack config names an SVG type nowhere but the one org-logos line still to be removed', () => {
-    // The local stack (supabase/config.toml) lists image/svg+xml for org-logos,
-    // which the hosted bucket (migration 0046) and the pin above do not. That
-    // one line is to be removed; until then it is the only one allowed, and
-    // after it is gone none is.
-    const KNOWN =
-      'buckets.org-logos.allowed_mime_types = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"]';
+  it('the local stack config names an SVG type nowhere', () => {
     const lines = readFileSync(path.join(REPO, 'supabase/config.toml'), 'utf8')
       .split('\n')
       .filter((line) => /svg/i.test(line));
-    for (const line of lines) expect(line.trim()).toBe(KNOWN);
+    expect(lines).toEqual([]);
   });
 });

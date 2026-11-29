@@ -109,7 +109,10 @@ export type ScanNoteWord =
   | 'pdf_xfa_form'
   | 'pdf_remote_action'
   | 'pdf_image_codec'
-  | 'pdf_filter_unresolved';
+  | 'pdf_filter_unresolved'
+  // Record mode of PDF_UNREADABLE_STREAM_MODE: the file was accepted as it
+  // would have been before the rule existed.
+  | 'pdf_unreadable_stream';
 
 export interface ScanNote {
   word: ScanNoteWord;
@@ -191,7 +194,21 @@ export interface ScanBudgetOptions {
 /** The budgets, and where the scan puts what it notes and does not refuse (stage 6d). */
 export interface ScanOptions extends ScanBudgetOptions {
   notes?: ScanNote[];
+  /** Tests pass the mode in; production leaves it to PDF_UNREADABLE_STREAM_MODE. */
+  unreadableStreamMode?: UnreadableStreamMode;
 }
+
+/** What the unreadable-stream rule does: count a note and accept, or refuse. */
+export type UnreadableStreamMode = 'record' | 'refuse';
+
+/**
+ * THE SWITCH for the `pdf_unreadable_stream` rule. 'record' accepts the file
+ * exactly as before the rule existed and counts a note (an honest but slightly
+ * damaged file from a copier or a broken export would otherwise be refused).
+ * Change it to 'refuse' to turn the refusal on; it is fully implemented and
+ * tested in both modes.
+ */
+export const PDF_UNREADABLE_STREAM_MODE: UnreadableStreamMode = 'record';
 
 function budgetOf(options: ScanBudgetOptions | undefined): ScanBudget {
   const now = options?.now ?? (() => performance.now());
@@ -304,13 +321,20 @@ export function scanDocumentBytes(
 ): DocumentThreat | null {
   const budget = budgetOf(options);
   const notes = options?.notes ?? [];
-  if (kind === 'pdf') return scanPdf(data, budget, notes);
+  if (kind === 'pdf') {
+    return scanPdf(data, budget, notes, options?.unreadableStreamMode ?? PDF_UNREADABLE_STREAM_MODE);
+  }
   return scanImageTrailer(data, kind, budget) ?? scanPictureStructure(data, kind, budget, notes);
 }
 
 // ───────────────────────── PDF ─────────────────────────
 
-function scanPdf(data: Uint8Array, budget: ScanBudget, notes: ScanNote[]): DocumentThreat | null {
+function scanPdf(
+  data: Uint8Array,
+  budget: ScanBudget,
+  notes: ScanNote[],
+  mode: UnreadableStreamMode,
+): DocumentThreat | null {
   // The document's text is read twice below (the /Encrypt look and the
   // active-content look), and the stream search walks it once more.
   const over = spend(budget, data.byteLength * 3);
@@ -334,7 +358,7 @@ function scanPdf(data: Uint8Array, budget: ScanBudget, notes: ScanNote[]): Docum
   if (direct) return direct;
 
   // …and again on what the compressed objects were hiding.
-  return scanFlateStreams(data, text, budget, notes);
+  return scanFlateStreams(data, text, budget, notes, mode);
 }
 
 function findActiveContent(text: string, notes?: ScanNote[]): DocumentThreat | null {
@@ -436,6 +460,7 @@ function scanFlateStreams(
   text: string,
   scanBudget: ScanBudget,
   notes: ScanNote[],
+  mode: UnreadableStreamMode,
 ): DocumentThreat | null {
   const state: StreamState = { inflateLeft: MAX_TOTAL_INFLATED_BYTES };
   const objects = new PdfObjects(text);
@@ -495,6 +520,7 @@ function scanFlateStreams(
         state,
         scanBudget,
         notes,
+        mode,
       });
       if (further) return further;
     }
@@ -697,6 +723,7 @@ interface FurtherReading {
   state: StreamState;
   scanBudget: ScanBudget;
   notes: ScanNote[];
+  mode: UnreadableStreamMode;
 }
 
 /** Where a stream's data starts by the format: after `stream`, spaces or tabs, and one line end. */
@@ -808,6 +835,12 @@ function readStreamFurther(c: FurtherReading): DocumentThreat | null {
   // dictionary names a text filter first or its filter by a reference that
   // cannot be followed, that holds data, and of which nothing was read.
   if (!head || !(chain || unresolved) || !holdsData(c.data, dataStart, c.stop)) return null;
+  if (c.mode === 'record') {
+    if (!c.notes.some((n) => n.word === 'pdf_unreadable_stream')) {
+      c.notes.push({ word: 'pdf_unreadable_stream' });
+    }
+    return null;
+  }
   return { code: 'pdf_unreadable_stream', detail: 'a stream its own filters name could not be read' };
 }
 

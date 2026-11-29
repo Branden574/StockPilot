@@ -2,7 +2,12 @@ import { deflateRawSync, deflateSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import { SCAN_TIME_BUDGET_MS, scanDocumentBytes, type ScanNote } from './document-threat-scan';
+import {
+  PDF_UNREADABLE_STREAM_MODE,
+  SCAN_TIME_BUDGET_MS,
+  scanDocumentBytes,
+  type ScanNote,
+} from './document-threat-scan';
 import { IMAGE_MAX_PIXELS } from './image-structure';
 import { inspectUpload, inspectUploadWithNotes } from './upload-inspect';
 
@@ -531,17 +536,28 @@ describe('PDF: the one refusal, and only it', () => {
   it('a stream whose own dictionary names a text filter, holding data no reading decodes, could not be checked', () => {
     for (const filter of ['/FlateDecode', '/LZWDecode', '[/FlateDecode /DCTDecode]']) {
       const doc = pdf(pdfObject(3, `<< /Filter ${filter} /Length 64 >>`, unreadable));
-      expect(scanDocumentBytes(doc, 'pdf')?.code, filter).toBe('pdf_unreadable_stream');
+      expect(
+        scanDocumentBytes(doc, 'pdf', { unreadableStreamMode: 'refuse' })?.code,
+        filter,
+      ).toBe('pdf_unreadable_stream');
+    }
+  });
+
+  it('in record mode the same file is accepted, with one note and no refusal', () => {
+    expect(PDF_UNREADABLE_STREAM_MODE).toBe('record');
+    for (const filter of ['/FlateDecode', '/LZWDecode', '[/FlateDecode /DCTDecode]']) {
+      const doc = pdf(pdfObject(3, `<< /Filter ${filter} /Length 64 >>`, unreadable));
+      const notes: ScanNote[] = [];
+      expect(scanDocumentBytes(doc, 'pdf', { notes, unreadableStreamMode: 'record' }), filter).toBeNull();
+      expect(notes.filter((n) => n.word === 'pdf_unreadable_stream')).toHaveLength(1);
+      // The default (the constant) behaves as record.
+      expect(scanDocumentBytes(doc, 'pdf')).toBeNull();
     }
     expect(
       inspectUpload(pdf(pdfObject(3, '<< /Filter /FlateDecode >>', unreadable)), {
         accept: ['pdf'],
-      }),
-    ).toEqual({
-      ok: false,
-      family: 'could_not_check',
-      code: 'pdf_unreadable_stream',
-    });
+      }).ok,
+    ).toBe(true);
   });
 
   it('never a picture, an image filter, a stream with no filter, or one with no dictionary', () => {
