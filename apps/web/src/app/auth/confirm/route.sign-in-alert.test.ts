@@ -46,15 +46,19 @@ vi.mock('@/server/services/lib/defer', () => ({
   keepAlive: vi.fn(),
 }));
 vi.mock('@/lib/auth/login-device', () => ({ noteLoginDevice: h.noteLoginDevice }));
+const clientOptions: unknown[] = [];
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({
+  createClient: async (options?: unknown) => {
+    clientOptions.push(options);
+    return {
     auth: {
       verifyOtp: h.verifyOtp,
       getClaims: h.getClaims,
       getUser: vi.fn(async () => ({ data: { user: null }, error: null })),
       signOut: vi.fn(async () => ({ error: null })),
     },
-  }),
+    };
+  },
 }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({ auth: { admin: { getUserById: vi.fn() } } }),
@@ -121,6 +125,14 @@ beforeEach(() => {
   vi.stubEnv('VERCEL', '1');
   signedIn();
   h.getClaims.mockResolvedValue({ data: { claims: { sub: USER, session_id: SESSION } }, error: null });
+});
+
+describe('POST /auth/confirm: the browser agent reaches Auth', () => {
+  it('opens the link with the request user agent, so Active sessions can name the browser', async () => {
+    clientOptions.length = 0;
+    await POST(press('recovery'));
+    expect(clientOptions[0]).toEqual({ userAgent: 'Mozilla/5.0 (Windows NT 10.0) Firefox/128.0' });
+  });
 });
 
 describe('POST /auth/confirm notes a sign-in by a password-reset link (part 3)', () => {

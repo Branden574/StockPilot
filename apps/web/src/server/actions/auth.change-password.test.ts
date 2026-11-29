@@ -146,7 +146,7 @@ describe('changePasswordAction — account status', () => {
     vi.clearAllMocks();
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -243,7 +243,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     });
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -390,7 +390,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     rpc.mockResolvedValue({ data: [{ id: 'sess-1' }], error: null });
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -558,7 +558,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     vi.clearAllMocks();
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
