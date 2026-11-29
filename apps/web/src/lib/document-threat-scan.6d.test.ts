@@ -265,6 +265,27 @@ describe('pictures: a file that begins where the picture ends is refused', () =>
     );
   });
 
+  it('an archive or program anywhere after a HEIC or AVIF is refused, as after the other kinds', () => {
+    const zip = [0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00];
+    const elf = [0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00];
+    for (const payload of [zip, elf]) {
+      // Not where the picture ends: after a byte that begins no signature.
+      const after = concat([0x01], new Array(32).fill(0x41), payload);
+      expect(scanDocumentBytes(concat(heic(), after), 'heic')?.code).toBe('appended_payload');
+      expect(scanDocumentBytes(concat(heic(), after), 'avif')?.code).toBe('appended_payload');
+      expect(scanDocumentBytes(concat(png(), after), 'png')?.code).toBe('appended_payload');
+    }
+    // A short signature only counts where the picture ends.
+    expect(scanWithNotes(concat(heic(), [0x01], ascii('MZ')), 'heic').threat).toBeNull();
+  });
+
+  it('a video after a HEIC (a motion photo) still passes', () => {
+    // Its boxes carry on the picture's own chain of boxes.
+    expect(scanWithNotes(concat(heic(), appendedVideo), 'heic')).toEqual({ threat: null, notes: [] });
+    // Behind a Samsung-style record it is a trailer, noted (and passed above).
+    expect(scanWithNotes(concat(heic(), samsungTrailer), 'avif').threat).toBeNull();
+  });
+
   it('the end is found by walking the picture forward from its start', () => {
     // The chunk names inside what follows are not the PNG's.
     const after = concat(ascii('%PDF-1.7\n'), pngChunk('IEND'), [1, 2, 3]);
@@ -598,6 +619,49 @@ describe('PDF: the one refusal, and only it', () => {
   });
 });
 
+/** ASCII85 as ISO 32000-1, 7.4.3 writes it, for input whose length is a multiple of four (no `z`). */
+function ascii85Encode(input: Uint8Array): string {
+  let out = '';
+  for (let at = 0; at < input.length; at += 4) {
+    let v = ((input[at]! << 24) | (input[at + 1]! << 16) | (input[at + 2]! << 8) | input[at + 3]!) >>> 0;
+    const group: string[] = [];
+    for (let k = 0; k < 5; k += 1) {
+      group.unshift(String.fromCharCode((v % 85) + 0x21));
+      v = Math.floor(v / 85);
+    }
+    out += group.join('');
+  }
+  return out;
+}
+
+describe('PDF: a stream written as hex or ASCII85 text, read from the same start to several ends', () => {
+  const script = bytesOf(SCRIPT.padEnd(Math.ceil(SCRIPT.length / 4) * 4, ' '));
+
+  it('the encoder writes what the decoder reads', () => {
+    const doc = pdf(pdfObject(3, '<< /Filter /ASCII85Decode >>', ascii(`${ascii85Encode(script)}~>`)));
+    expect(scanDocumentBytes(doc, 'pdf')?.code).toBe('pdf_javascript');
+  });
+
+  it('ASCII85 text holding the word endstream is read on to its own end marker', () => {
+    // The letters of the keyword are ASCII85 characters, so the text goes on past it.
+    const data = ascii(`${ascii85Encode(script)} endstream A~>`);
+    for (const dict of ['<< /Filter /ASCII85Decode >>', `<< /Filter /A85 /Length ${data.length} >>`]) {
+      expect(scanDocumentBytes(pdf(pdfObject(3, dict, data)), 'pdf')?.code, dict).toBe('pdf_javascript');
+    }
+  });
+
+  it('hex text first in a chain is read through the rest of the chain', () => {
+    const hex = Buffer.from(runLengthEncode(bytesOf(SCRIPT))).toString('hex');
+    const doc = pdf(pdfObject(3, '<< /Filter [/AHx /RL] >>', ascii(`${hex}>`)));
+    expect(scanDocumentBytes(doc, 'pdf')?.code).toBe('pdf_javascript');
+  });
+
+  it('a hex stream that reads in full passes with no note', () => {
+    const doc = pdf(pdfObject(3, '<< /Filter /ASCIIHexDecode >>', ascii(`${Buffer.from('BT (1001) Tj ET').toString('hex')}>`)));
+    expect(scanWithNotes(doc, 'pdf')).toEqual({ threat: null, notes: [] });
+  });
+});
+
 describe('PDF: what is noted and never refused', () => {
   it.each([
     ['an XFA form', '<< /AcroForm << /XFA 9 0 R >> >>', 'pdf_xfa_form'],
@@ -791,6 +855,62 @@ describe('stage 6d stays inside the scan budgets', () => {
     expect(scanDocumentBytes(doc, 'pdf', { workBudgetBytes: 2 * doc.length })?.code).toBe(
       'scan_budget',
     );
+  });
+
+  it('every reading of a stream is charged before it runs, whether or not it decodes', () => {
+    const junk = concat([0xff, 0xff], noise(seeded(5), 64 * 1024 - 2));
+    for (const filter of ['/LZWDecode', '/FlateDecode']) {
+      const doc = pdf(pdfObject(3, `<< /Filter ${filter} >>`, junk));
+      // The document's own passes and its object index, the dictionary, and
+      // nothing for the stream: the first reading is refused before it runs.
+      const passes = 4 * doc.length + 4096;
+      expect(scanDocumentBytes(doc, 'pdf', { workBudgetBytes: passes })?.code, filter).toBe('scan_budget');
+      // Room for one reading of the stream but not for the second way of reading it.
+      expect(
+        scanDocumentBytes(doc, 'pdf', { workBudgetBytes: passes + junk.length })?.code,
+        filter,
+      ).toBe('scan_budget');
+      const notes: ScanNote[] = [];
+      expect(scanDocumentBytes(doc, 'pdf', { notes }), filter).toBeNull();
+      expect(notes.map((n) => n.word)).toEqual(['pdf_unreadable_stream']);
+    }
+  });
+
+  it('text that stops being the filter alphabet before each endstream is decoded once, not once for each reading', () => {
+    for (const [filter, alphabet] of [
+      ['ASCIIHexDecode', '0123456789abcdef'],
+      ['ASCII85Decode', '!#$%&*+-0123456789ABCDEFGHIJ'],
+    ] as const) {
+      const filler = Uint8Array.from({ length: 256 * 1024 }, (_, i) => alphabet.charCodeAt(i % alphabet.length));
+      const data = concat(filler, ascii('v'), ascii('v endstream '.repeat(8)));
+      const doc = pdf(pdfObject(3, `<< /Filter /${filter} /Length ${data.length + 20} >>`, data));
+      // Ten readings (by keyword, by /Length, and on past eight endstream
+      // keywords) would cost ten times the stream; one decode answers them all.
+      const once = 4 * doc.length + 1.5 * filler.length;
+      const notes: ScanNote[] = [];
+      expect(scanDocumentBytes(doc, 'pdf', { notes, workBudgetBytes: once }), filter).toBeNull();
+      expect(notes.map((n) => n.word)).toEqual(['pdf_unreadable_stream']);
+      expect(
+        scanDocumentBytes(doc, 'pdf', { workBudgetBytes: 4 * doc.length + 0.5 * filler.length })?.code,
+        filter,
+      ).toBe('scan_budget');
+    }
+  });
+
+  it('text that is the filter alphabet to the end of the file is decoded at most twice', () => {
+    const alphabet = '!#$%&*+-0123456789ABCDEFGHIJ';
+    const filler = Uint8Array.from({ length: 256 * 1024 }, (_, i) => alphabet.charCodeAt(i % alphabet.length));
+    const doc = concat(
+      ascii('%PDF-1.7\n1 0 obj\n<< /Filter /ASCII85Decode >>\nstream\n'),
+      filler,
+      ascii(' A endstream'.repeat(9)),
+      ascii('\n%%EOF\n'),
+    );
+    const notes: ScanNote[] = [];
+    expect(
+      scanDocumentBytes(doc, 'pdf', { notes, workBudgetBytes: 4 * doc.length + 2.5 * filler.length }),
+    ).toBeNull();
+    expect(notes.map((n) => n.word)).toEqual(['pdf_unreadable_stream']);
   });
 
   it('many object headers before each stream: each read at most once, and inside the time budget', () => {

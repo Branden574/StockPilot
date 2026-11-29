@@ -309,16 +309,19 @@ const MACRO_CONTENT_TYPE = /vbaProject|macroEnabled|activeX|macrosheet|dialogshe
  *   - each deflated part inflated with a ceiling of its own stated size, so a
  *     part that expands past what it states is refused when it passes it,
  *     not after.
- * Both refuse as could not be checked. Generous: a school's list of titles is
- * a few hundred kilobytes expanded, and a file near these ceilings would
- * take a parser longer than the route's own time limit. The parsers hold
- * about three times the expanded size in memory (measured: 400 MiB in all
- * reached about 1.1 GB), which is why the ceilings are 100 MiB for one part
- * and 256 MiB for all parts together. An unusual ratio of
- * expanded size to file size alone is noted, never refused.
+ * Both refuse as too large to check (office_too_large). Generous: a school's
+ * list of titles is a few hundred kilobytes expanded, and an honest sheet of
+ * 20 MiB expanded still passes. The parsers hold several times the expanded
+ * size in memory, and one server instance serves several requests at once,
+ * so the ceilings are 64 MiB for one part and 128 MiB for all parts together
+ * (measured 2026-11-28 at these ceilings: about 280 MiB of memory for one
+ * 64 MiB part in either parser, about 350 MiB for exceljs with two), and the
+ * two ISBN routes parse one Word or Excel file at a time on each instance
+ * (lib/books/office-parse-slot.ts). An unusual ratio of expanded size to file
+ * size alone is noted, never refused.
  */
-export const MAX_OFFICE_EXPANDED_BYTES = 256 * 1024 * 1024;
-export const MAX_OFFICE_PART_EXPANDED_BYTES = 100 * 1024 * 1024;
+export const MAX_OFFICE_EXPANDED_BYTES = 128 * 1024 * 1024;
+export const MAX_OFFICE_PART_EXPANDED_BYTES = 64 * 1024 * 1024;
 /** Stated expanded size over file size at or above which a file is noted (ordinary XML is about 10). */
 export const OFFICE_NOTE_RATIO = 100;
 /** ...when it states more than this in all. */

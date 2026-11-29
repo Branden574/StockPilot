@@ -126,11 +126,14 @@ export const PASSKEY_SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, strin
  * server/security/upload-checks.ts): category malware, outcome blocked, one
  * reason for each kind of verdict of the app's own file checks; and, outcome
  * flagged, a refused file kept because a record the organization already had
- * still points at it (review round 2). Never a file
+ * still points at it (review round 2). And, outcome allowed (stage 6d), a
+ * file that was accepted although the checks could not read all of it (a
+ * PDF rule that records and does not refuse yet). Never a file
  * name, a path or any of the file's bytes: a row has no column for one. These
  * words are read on the platform console and by an organization's owners and
- * admins on its Blocked activity page, so they say what happened in plain
- * words and never which check a file met.
+ * admins on its Blocked activity page (but for the console-only reasons
+ * below), so they say what happened in plain words and never which check a
+ * file met.
  */
 export const UPLOAD_SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, string>> = {
   upload_wrong_type: 'A file of the wrong kind was refused',
@@ -138,7 +141,21 @@ export const UPLOAD_SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, string
   upload_hidden_file: 'A file with another file hidden inside it was refused',
   upload_could_not_check: 'A file that could not be checked was refused',
   upload_refused_in_use: 'A refused file that an earlier record still uses',
+  upload_not_fully_checked: 'A file the checks could not fully read was accepted',
 };
+
+/**
+ * Reasons only the platform console reads (stage 6d): an organization's
+ * Blocked activity page leaves them out of its rows and its totals (apps/web
+ * server/services/security-events.ts). A file accepted although the checks
+ * could not read all of it is a signal for the people who tune the checks,
+ * not a refusal to show an organization.
+ */
+export const SECURITY_EVENT_CONSOLE_ONLY_REASONS: readonly string[] = ['upload_not_fully_checked'];
+
+export function isConsoleOnlySecurityEventReason(reason: unknown): boolean {
+  return typeof reason === 'string' && SECURITY_EVENT_CONSOLE_ONLY_REASONS.includes(reason);
+}
 
 /** The reason codes this build writes, with the words admins read. */
 export const SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, string>> = {

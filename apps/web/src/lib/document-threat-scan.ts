@@ -771,9 +771,20 @@ function readStreamFurther(c: FurtherReading): DocumentThreat | null {
 
   let read = c.keyword !== 'none';
   let complete = c.keyword === 'complete' || c.keyword === 'decoded';
+  // The `endstream` keywords step 4 reads on to, found once.
+  let ahead: number[] | null = null;
+  const endsAhead = () => (ahead ??= nextEndstreams(c.text, c.stop + 'endstream'.length, READ_PAST_ENDSTREAM));
+  // Hex or ASCII85 named first is decoded once for every reading below (FirstTextFilter).
+  const firstText =
+    chain && (chain[0] === 'ASCIIHexDecode' || chain[0] === 'ASCII85Decode')
+      ? new FirstTextFilter(c.text, dataStart, chain[0], c.scanBudget, () =>
+          Math.max(c.stop, byLength ? dataStart + length! : 0, ...endsAhead()),
+        )
+      : null;
   /** One more reading of the data up to `to`: a refusal, 'unreadable', or null when it read something. */
   const readTo = (to: number, how: readonly string[], lenient: boolean): DocumentThreat | 'unreadable' | null => {
-    const decoded = decodeChain(c.data.subarray(dataStart, to), how, c.state, c.scanBudget, c.notes, lenient);
+    const first = how === chain && firstText ? firstText.upTo(to) : undefined;
+    const decoded = decodeChain(c.data.subarray(dataStart, to), how, c.state, c.scanBudget, c.notes, lenient, first);
     if ('threat' in decoded) return decoded.threat;
     if (decoded.outcome === 'unreadable') return 'unreadable';
     read = true;
@@ -810,15 +821,20 @@ function readStreamFurther(c: FurtherReading): DocumentThreat | null {
       if (out) return out;
       if (complete) break;
     }
-    if (!complete && ends.length > READ_PAST_ENDSTREAM && lastReadStillShort(c, dataStart, targets.at(-1)!)) {
-      return { code: 'pdf_scan_limit', detail: 'a stream read on past more endstream keywords than we follow' };
+    if (!complete && ends.length > READ_PAST_ENDSTREAM) {
+      const short = lastReadStillShort(c, dataStart, targets.at(-1)!);
+      if (short !== false) {
+        return short === true
+          ? { code: 'pdf_scan_limit', detail: 'a stream read on past more endstream keywords than we follow' }
+          : short;
+      }
     }
   }
 
   // 4. Hex or ASCII85 text with no end marker before `endstream`: read on
   //    past each `endstream` until one reading decodes.
   if (!read && chain && (chain[0] === 'ASCIIHexDecode' || chain[0] === 'ASCII85Decode')) {
-    for (const to of nextEndstreams(c.text, c.stop + 'endstream'.length, READ_PAST_ENDSTREAM)) {
+    for (const to of endsAhead()) {
       const out = readTo(to, chain, true);
       if (out && out !== 'unreadable') return out;
       if (read) break;
@@ -844,10 +860,49 @@ function readStreamFurther(c: FurtherReading): DocumentThreat | null {
   return { code: 'pdf_unreadable_stream', detail: 'a stream its own filters name could not be read' };
 }
 
-/** Whether the strict Flate reading up to `to` still stops before its data ends. */
-function lastReadStillShort(c: FurtherReading, dataStart: number, to: number): boolean {
+/** Whether the strict Flate reading up to `to` still stops before its data ends (charged before it runs). */
+function lastReadStillShort(c: FurtherReading, dataStart: number, to: number): boolean | DocumentThreat {
+  const over = spend(c.scanBudget, to - dataStart);
+  if (over) return over;
   const out = inflateBounded(c.data.subarray(dataStart, to), Math.max(1, c.state.inflateLeft));
   return 'bytes' in out && !out.complete;
+}
+
+/**
+ * A stream whose own filters start with ASCIIHexDecode or ASCII85Decode is
+ * read from the same place to several ends (steps 1, 2 and 4 above). The text
+ * is decoded once, and where that decode stopped answers every reading (see
+ * TextStop): one that ends after the stop gets the same answer, one that ends
+ * before it runs out of data. Only when a decode ran out with no stop is the
+ * text decoded again, once, to the farthest end any reading asks for. Each
+ * decode is charged to the work budget, and the clock read, before it runs.
+ */
+class FirstTextFilter {
+  private last: { answer: FilterStep; stop: TextStop } | null = null;
+
+  constructor(
+    private readonly text: string,
+    private readonly from: number,
+    private readonly filter: 'ASCIIHexDecode' | 'ASCII85Decode',
+    private readonly scanBudget: ScanBudget,
+    private readonly farthest: () => number,
+  ) {}
+
+  upTo(to: number): FilterStep {
+    const last = this.last;
+    if (last && (!last.stop.ranOut || to <= last.stop.at)) return to > last.stop.at ? last.answer : null;
+    const end = last ? Math.max(to, this.farthest()) : to;
+    const over = spend(this.scanBudget, end - this.from);
+    if (over) return { threat: over };
+    const stop: TextStop = { ranOut: true, at: end };
+    const out =
+      this.filter === 'ASCIIHexDecode'
+        ? decodeAsciiHex(this.text, this.from, end, stop)
+        : decodeAscii85(this.text, this.from, end, stop);
+    const answer: FilterStep = !out || 'threat' in out ? out : { bytes: out.bytes, complete: true };
+    this.last = { answer, stop };
+    return to > stop.at ? answer : null;
+  }
 }
 
 type ChainOutcome = { outcome: 'read' | 'unreadable'; complete: boolean } | { threat: DocumentThreat };
@@ -866,19 +921,25 @@ function decodeChain(
   scanBudget: ScanBudget,
   notes: ScanNote[],
   lenient: boolean,
+  first?: FilterStep,
 ): ChainOutcome {
   let current = bytes;
   let complete = true;
-  for (const filter of chain) {
+  for (const [n, filter] of chain.entries()) {
     if (!TEXT_FILTERS.has(filter)) break;
     if (state.inflateLeft <= 0) {
       return { threat: { code: 'pdf_scan_limit', detail: 'total inflate budget exhausted' } };
     }
-    const step = decodeOneFilter(filter, current, state.inflateLeft, lenient);
+    // The first filter's answer, when the caller already has it (FirstTextFilter).
+    const step =
+      n === 0 && first !== undefined
+        ? first
+        : decodeOneFilter(filter, current, state.inflateLeft, lenient, scanBudget);
     if (step && 'threat' in step) return step;
     if (!step) return { outcome: 'unreadable', complete: false };
     state.inflateLeft -= step.bytes.byteLength;
-    const over = spend(scanBudget, current.byteLength + step.bytes.byteLength);
+    // Its input was charged before it ran; what it decoded to is read by the name scan.
+    const over = spend(scanBudget, step.bytes.byteLength);
     if (over) return { threat: over };
     const hit = findActiveContent(Buffer.from(step.bytes).toString('latin1'), notes);
     if (hit) return { threat: { ...hit, detail: `${hit.detail} (inside a stream read by its own filters)` } };
@@ -894,18 +955,32 @@ type FilterStep = { bytes: Uint8Array; complete: boolean } | { threat: DocumentT
  * One filter over `bytes`, its output held to the per-stream ceiling and
  * `left`. Flate is read leniently (readFlateLeniently) unless `lenient` is
  * false: the reading on past an `endstream`, which follows zlib data the
- * keyword reading already found.
+ * keyword reading already found. Every attempt at the bytes, whether or not
+ * it decodes, is charged to the work budget and the clock read before it
+ * runs.
  */
-function decodeOneFilter(filter: string, bytes: Uint8Array, left: number, lenient: boolean): FilterStep {
+function decodeOneFilter(
+  filter: string,
+  bytes: Uint8Array,
+  left: number,
+  lenient: boolean,
+  scanBudget: ScanBudget,
+): FilterStep {
   const cap = Math.min(MAX_INFLATED_BYTES_PER_STREAM, left);
+  const over = spend(scanBudget, bytes.byteLength);
+  if (over) return { threat: over };
   switch (filter) {
     case 'FlateDecode': {
-      if (lenient) return readFlateLeniently(bytes, left);
+      if (lenient) return readFlateLeniently(bytes, left, scanBudget);
       const strict = inflateBounded(bytes, left);
       return 'skip' in strict ? null : strict;
     }
-    case 'LZWDecode':
-      return lzwDecode(bytes, 1, cap) ?? lzwDecode(bytes, 0, cap);
+    case 'LZWDecode': {
+      const early = lzwDecode(bytes, 1, cap);
+      if (early) return early;
+      const again = spend(scanBudget, bytes.byteLength);
+      return again ? { threat: again } : lzwDecode(bytes, 0, cap);
+    }
     case 'RunLengthDecode':
       return runLengthDecode(bytes, cap);
     case 'ASCIIHexDecode':
@@ -926,15 +1001,20 @@ function decodeOneFilter(filter: string, bytes: Uint8Array, left: number, lenien
 /**
  * Flate as a reader takes it: a zlib stream; else, when the first two bytes
  * are a zlib header, the deflate data after them (no checksum is compared);
- * else the bytes as deflate data with no header.
+ * else the bytes as deflate data with no header. The first attempt is charged
+ * by the caller; each further one is charged here before it runs.
  */
-function readFlateLeniently(bytes: Uint8Array, left: number): FilterStep {
+function readFlateLeniently(bytes: Uint8Array, left: number, scanBudget: ScanBudget): FilterStep {
   const zlib = inflateBounded(bytes, left);
   if (!('skip' in zlib)) return zlib;
   if (hasZlibHeader(bytes)) {
+    const over = spend(scanBudget, bytes.byteLength);
+    if (over) return { threat: over };
     const afterHeader = inflateBounded(bytes.subarray(2), left, true);
     if (!('skip' in afterHeader)) return afterHeader;
   }
+  const over = spend(scanBudget, bytes.byteLength);
+  if (over) return { threat: over };
   const bare = inflateBounded(bytes, left, true);
   return 'skip' in bare ? null : bare;
 }
@@ -1373,40 +1453,56 @@ class DecodedBytes {
   }
 }
 
+/**
+ * Where a hex or ASCII85 decode stopped (stage 6d), filled in when the caller
+ * asks. `at` is the last position the answer depends on: a decode of the same
+ * text from the same place that ends after `at` stops there with the same
+ * answer, and one that ends at or before it runs out of data first (null).
+ * `ranOut` means the decode reached its end with no stop at all.
+ */
+interface TextStop {
+  ranOut: boolean;
+  at: number;
+}
+
+type TextDecoded = { bytes: Uint8Array } | { threat: DocumentThreat } | null;
+
+/** The decode's answer, with where it stopped written to `stop` when one is given. */
+function stoppedAt(stop: TextStop | undefined, at: number, answer: TextDecoded): TextDecoded {
+  if (stop) {
+    stop.ranOut = false;
+    stop.at = at;
+  }
+  return answer;
+}
+
 /** ASCIIHexDecode: hex digit pairs up to `>`, white space ignored. */
-function decodeAsciiHex(
-  text: string,
-  from: number,
-  to: number,
-): { bytes: Uint8Array } | { threat: DocumentThreat } | null {
+function decodeAsciiHex(text: string, from: number, to: number, stop?: TextStop): TextDecoded {
   const out = new DecodedBytes();
   let high = -1;
   for (let i = from; i < to; i += 1) {
     const c = text.charCodeAt(i);
     if (PDF_WHITE_SPACE.has(c)) continue;
     if (c === 0x3e /* > */) {
-      if (high >= 0 && !out.push(high << 4)) return { threat: TOO_LARGE_DECODED };
-      return out.length > 0 ? { bytes: out.bytes() } : null;
+      if (high >= 0 && !out.push(high << 4)) return stoppedAt(stop, i, { threat: TOO_LARGE_DECODED });
+      return stoppedAt(stop, i, out.length > 0 ? { bytes: out.bytes() } : null);
     }
     const v =
       c >= 0x30 && c <= 0x39 ? c - 0x30 : c >= 0x41 && c <= 0x46 ? c - 0x37 : c >= 0x61 && c <= 0x66 ? c - 0x57 : -1;
-    if (v < 0) return null;
+    if (v < 0) return stoppedAt(stop, i, null);
     if (high < 0) {
       high = v;
     } else {
-      if (!out.push((high << 4) | v)) return { threat: TOO_LARGE_DECODED };
+      if (!out.push((high << 4) | v)) return stoppedAt(stop, i, { threat: TOO_LARGE_DECODED });
       high = -1;
     }
   }
+  if (stop) Object.assign(stop, { ranOut: true, at: to });
   return null;
 }
 
 /** ASCII85Decode: an optional `<~`, groups of five up to `~>`, `z` for four zeros, white space ignored. */
-function decodeAscii85(
-  text: string,
-  from: number,
-  to: number,
-): { bytes: Uint8Array } | { threat: DocumentThreat } | null {
+function decodeAscii85(text: string, from: number, to: number, stop?: TextStop): TextDecoded {
   let i = from;
   if (text.charCodeAt(i) === 0x3c && text.charCodeAt(i + 1) === 0x7e) i += 2;
   const out = new DecodedBytes();
@@ -1423,27 +1519,29 @@ function decodeAscii85(
     const c = text.charCodeAt(i);
     if (PDF_WHITE_SPACE.has(c)) continue;
     if (c === 0x7e /* ~ */) {
-      if (text.charCodeAt(i + 1) !== 0x3e || group.length === 1) return null;
+      // The answer here also depends on the character after `~`.
+      if (text.charCodeAt(i + 1) !== 0x3e || group.length === 1) return stoppedAt(stop, i + 1, null);
       if (group.length > 0) {
         const tail = emit(group.length - 1);
-        if (tail === 'too_large') return { threat: TOO_LARGE_DECODED };
-        if (tail === 'not_ascii85') return null;
+        if (tail === 'too_large') return stoppedAt(stop, i + 1, { threat: TOO_LARGE_DECODED });
+        if (tail === 'not_ascii85') return stoppedAt(stop, i + 1, null);
       }
-      return out.length > 0 ? { bytes: out.bytes() } : null;
+      return stoppedAt(stop, i + 1, out.length > 0 ? { bytes: out.bytes() } : null);
     }
     if (c === 0x7a /* z */ && group.length === 0) {
-      for (let k = 0; k < 4; k += 1) if (!out.push(0)) return { threat: TOO_LARGE_DECODED };
+      for (let k = 0; k < 4; k += 1) if (!out.push(0)) return stoppedAt(stop, i, { threat: TOO_LARGE_DECODED });
       continue;
     }
-    if (c < 0x21 || c > 0x75) return null;
+    if (c < 0x21 || c > 0x75) return stoppedAt(stop, i, null);
     group.push(c - 0x21);
     if (group.length === 5) {
       const full = emit(4);
-      if (full === 'too_large') return { threat: TOO_LARGE_DECODED };
-      if (full === 'not_ascii85') return null;
+      if (full === 'too_large') return stoppedAt(stop, i, { threat: TOO_LARGE_DECODED });
+      if (full === 'not_ascii85') return stoppedAt(stop, i, null);
       group.length = 0;
     }
   }
+  if (stop) Object.assign(stop, { ranOut: true, at: to });
   return null;
 }
 
@@ -1488,7 +1586,14 @@ function scanImageTrailer(
   // threat would be a false positive. Silence is the honest answer, and the
   // sniffer has already established the file IS this format.
   if (end === null || end >= data.length) return null;
+  return searchAfterPicture(data, end, budget);
+}
 
+/**
+ * The search for an archive or program signature anywhere after `end` (only
+ * at `end` for one that is too short to mean anything elsewhere).
+ */
+function searchAfterPicture(data: Uint8Array, end: number, budget: ScanBudget): DocumentThreat | null {
   const trailer = data.subarray(end);
   for (const sig of APPENDED_PAYLOAD_SIGNATURES) {
     // Each signature reads the trailer once more (part 6).
@@ -1517,9 +1622,12 @@ function scanImageTrailer(
  *     structure.ts) to the end that structure states: PNG to its first IEND,
  *     JPEG through its segments and scans to its own EOI, WebP to its last
  *     chunk, HEIC and AVIF to the end of their top-level boxes;
- *   - what follows that end is REFUSED only when it begins, or begins after
+ *   - what follows that end is REFUSED when it begins, or begins after
  *     a run of zero bytes, with a known file signature
- *     (TRAILER_START_SIGNATURES). Zero padding is nothing. Anything else is
+ *     (TRAILER_START_SIGNATURES), and after a HEIC or AVIF also when an
+ *     archive or program signature appears anywhere in it (the search the
+ *     other kinds already get from their end marker). Zero padding is
+ *     nothing. Anything else is
  *     NOTED by its length and accepted: a motion photo (a phone appends its
  *     video after the picture, and Ultra HDR phones a second picture), a
  *     camera's trailer;
@@ -1569,6 +1677,14 @@ function scanPictureStructure(
       code: 'appended_payload',
       detail: `${signature} at ${structure.end} bytes, where the ${kind} structure ends`,
     };
+  }
+  // A HEIC or AVIF has no end marker for the search in scanImageTrailer to
+  // find, so the same search runs from the end its boxes state: as after a
+  // PNG, a JPEG or a WebP, an archive or program signature anywhere after the
+  // picture is refused.
+  if (kind === 'heic' || kind === 'avif') {
+    const appended = searchAfterPicture(data, structure.end, budget);
+    if (appended) return appended;
   }
   notes.push({ word: 'image_trailer', bytes: data.length - structure.end });
   return null;

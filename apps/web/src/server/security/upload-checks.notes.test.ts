@@ -71,6 +71,15 @@ const LONGER_MOTION_PHOTO = concat(JPEG, VIDEO, new Array(100).fill(9));
 const PDF_FORM_WITH_SCRIPT = Uint8Array.from(
   ascii('%PDF-1.7\n1 0 obj\n<< /AcroForm << /XFA 2 0 R >> /S /JavaScript >>\nendobj\n%%EOF\n'),
 );
+/** A PDF with a stream its own dictionary says is LZW, holding bytes no reading decodes. */
+const PDF_WITH_UNREADABLE_STREAM = concat(
+  ascii(
+    '%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n3 0 obj\n<< /Filter /LZWDecode >>\nstream\n',
+  ),
+  [0xff, 0xff],
+  new Array(62).fill(0xfe),
+  ascii('\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'),
+);
 
 const base = {
   surface: 'maintenance_photo' as const,
@@ -159,6 +168,74 @@ describe('notes on an accepted file', () => {
       throw new Error('webhook down');
     });
     expect(await checkUploadBytes(MOTION_PHOTO, base)).toMatchObject({ ok: true });
+  });
+});
+
+describe('a PDF accepted that the checks could not fully read (stage 6d)', () => {
+  const stored = {
+    ...base,
+    maxBytes: 15 * 1024 * 1024,
+    removeOnRefusal: [PATH],
+    stillNamed: vi.fn(async () => false),
+    removedBy: { organizationId: ORG, userId: USER },
+    unreadableMessage: 'This file could not be verified.',
+  };
+
+  it('is accepted, and is one event for the console: malware, allowed, with the organization and nothing of the file', async () => {
+    expect(await checkUploadBytes(PDF_WITH_UNREADABLE_STREAM, base)).toMatchObject({
+      ok: true,
+      kind: 'pdf',
+    });
+    expect(record).toHaveBeenCalledTimes(1);
+    const [event] = record.mock.calls[0]!;
+    expect(event).toEqual({
+      category: 'malware',
+      outcome: 'allowed',
+      reason: 'upload_not_fully_checked',
+      source: 'web',
+      organizationId: ORG,
+    });
+    expect(JSON.stringify(record.mock.calls[0])).not.toContain(NAME);
+    // The note's report carries the path's surface, which the record has no column for.
+    expect(onlyReport()).toMatchObject({
+      note: 'pdf_unreadable_stream',
+      kind: 'pdf',
+      surface: 'maintenance_photo',
+    });
+  });
+
+  it('from the phone, and through a stored object the same way', async () => {
+    const headers = new Headers({ authorization: 'Bearer abc.def' });
+    await checkUploadBytes(PDF_WITH_UNREADABLE_STREAM, { ...base, headers });
+    expect(record.mock.calls[0]![0]).toMatchObject({ outcome: 'allowed', source: 'phone' });
+    record.mockClear();
+    fetchObjectWindowMock.mockResolvedValue({
+      prefix: PDF_WITH_UNREADABLE_STREAM,
+      totalSize: PDF_WITH_UNREADABLE_STREAM.byteLength,
+    });
+    const store = { remove: vi.fn(), createSignedUrl: vi.fn() } as unknown as StoredUploadBucket;
+    expect(await checkStoredUpload(store, PATH, stored)).toMatchObject({ ok: true, kind: 'pdf' });
+    expect(record.mock.calls.map(([e]) => e.reason)).toEqual(['upload_not_fully_checked']);
+    expect(store.remove).not.toHaveBeenCalled();
+  });
+
+  it('a recorder that fails changes no answer; a file no person sent records nothing', async () => {
+    record.mockRejectedValueOnce(new Error('recorder down'));
+    expect(await checkUploadBytes(PDF_WITH_UNREADABLE_STREAM, base)).toMatchObject({ ok: true });
+    record.mockClear();
+    await checkUploadBytes(PDF_WITH_UNREADABLE_STREAM, {
+      ...base,
+      notRecorded: 'server_fetched_cover',
+    });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('a PDF read in full records nothing', async () => {
+    await checkUploadBytes(
+      Uint8Array.from(ascii('%PDF-1.7\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n')),
+      base,
+    );
+    expect(record).not.toHaveBeenCalled();
   });
 });
 

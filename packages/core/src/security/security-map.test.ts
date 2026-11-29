@@ -797,7 +797,10 @@ describe('the categories the map shows', () => {
     expect(SECURITY_CATEGORIES_WITH_DETECTOR.phishing.shown).toBe(false);
     expect(SECURITY_CATEGORIES_WITH_DETECTOR.malware).toEqual({
       shown: true,
-      firesNow: ['files refused by the upload checks'],
+      firesNow: [
+        'files refused by the upload checks',
+        'files accepted that the checks could not fully read',
+      ],
     });
   });
 
@@ -826,7 +829,7 @@ describe('the categories the map shows', () => {
       'Counted today from: requests for files and pages this site never serves.',
     );
     expect(securityMapLegendHelp('malware')).toBe(
-      'Counted today from: files refused by the upload checks.',
+      'Counted today from: files refused by the upload checks and files accepted that the checks could not fully read.',
     );
     expect(
       securityMapLegendHelp('malware', {

@@ -45,6 +45,7 @@ export const SECURITY_RESPONSE_CARD_IDS = [
   'upload-refused',
   'upload-not-checked',
   'upload-refused-in-use',
+  'upload-not-fully-checked',
 ] as const;
 export type SecurityResponseCardId = (typeof SECURITY_RESPONSE_CARD_IDS)[number];
 
@@ -100,6 +101,8 @@ export const SECURITY_RESPONSE_CARD_LEVELS: Readonly<
   'upload-not-checked': 'look_today',
   // Review round 2: refused, but an earlier record still points at the file.
   'upload-refused-in-use': 'look_today',
+  // Stage 6d: accepted, though the checks could not read all of it.
+  'upload-not-fully-checked': 'look_today',
 };
 
 /** Every reason code of the record, with the card that answers it. */
@@ -155,6 +158,7 @@ export const SECURITY_RESPONSE_CARD_OF_REASON: Readonly<Record<string, SecurityR
   upload_hidden_file: 'upload-refused',
   upload_could_not_check: 'upload-not-checked',
   upload_refused_in_use: 'upload-refused-in-use',
+  upload_not_fully_checked: 'upload-not-fully-checked',
 };
 
 /**
@@ -168,9 +172,10 @@ export const SECURITY_RESPONSE_CARD_OF_REASON: Readonly<Record<string, SecurityR
  *     legend does not list that kind: it is opened from the legend's grey
  *     "Flagged sign-in alert" item, SECURITY_RESPONSE_SIGN_IN_ALERT_CARD);
  *   - Malware (part 6): a card of its own that describes the kind, a file
- *     the upload checks refused or could not check, and claims no outcome:
- *     what was done is on each reason's card (upload-refused,
- *     upload-not-checked). It answers no reason of its own.
+ *     the upload checks refused or could not fully check, and claims no
+ *     outcome: what was done is on each reason's card (upload-refused,
+ *     upload-not-checked, upload-not-fully-checked). It answers no reason of
+ *     its own.
  */
 export const SECURITY_RESPONSE_GENERAL_CARD: Readonly<
   Record<SecurityEventCategory, SecurityResponseCardId | null>

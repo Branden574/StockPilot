@@ -32,6 +32,7 @@ import {
   type UploadKind,
   type UploadNote,
   type UploadNoteWord,
+  type UploadRefusalCode,
   type UploadRefusalFamily,
 } from '@/lib/upload-inspect';
 
@@ -83,8 +84,10 @@ import { recordSecurityEvent, type SecurityEventHeaders } from './events';
  *
  * A RECORDER FAILURE CHANGES NO ANSWER. The verdict is reached before anything
  * is recorded, the recording is inside its own try, and a clean file records
- * nothing at all: so a failed record can neither accept a refused file nor
- * refuse a clean one.
+ * nothing at all (but for a PDF accepted that the checks could not fully
+ * read, recorded for the platform console as outcome allowed: see
+ * recordNotFullyChecked): so a failed record can neither accept a refused
+ * file nor refuse a clean one.
  *
  * A FILE NOBODY SENT is not an upload: a cover picture the server fetched
  * itself is checked the same way and left out when refused, with nothing
@@ -190,8 +193,10 @@ export type UploadCheckResult =
  * THE SENTENCES A PERSON IS TOLD (lab walk 5, F3). Three for a refusal, and
  * none says what the check looks for, so none helps anyone shape a file until
  * it passes: which rule refused a file stays in the security event's reason,
- * for admins and the console. A fourth for an empty file, which is not a
- * refusal. Each says what to do next.
+ * for admins and the console. Two more say only that a file or a picture is
+ * too large, with no number, because a smaller copy is what the person can do
+ * about it (stage 6d). One for an empty file, which is not a refusal. Each
+ * says what to do next.
  */
 
 /** A file our checks refused (something inside it, or something hidden after it). */
@@ -209,14 +214,32 @@ export const UPLOAD_NOT_CHECKED_MESSAGE =
 export const UPLOAD_WRONG_TYPE_MESSAGE = 'This kind of file cannot be added here. Choose a different file.';
 
 /**
+ * A Word or Excel file that expands past what the check reads (stage 6d,
+ * office_too_large). Refused as could not be checked, but trying again would
+ * not help: the person is told to send a smaller file.
+ */
+export const UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE =
+  'This file is too large for us to check, so it was not added. Save a smaller copy of the file (or use Print to PDF) and upload that.';
+
+/** A picture whose stated width and height are past the ceiling (stage 6d, image_too_many_pixels). */
+export const UPLOAD_PICTURE_TOO_LARGE_MESSAGE =
+  "This picture's dimensions are too large, so it was not added. Export a smaller copy of the picture and upload that.";
+
+/**
  * An empty file, on every path: a stored object (lab walk 5, F1) and bytes in
  * hand (a multipart body, base64, a data URL: lab walk 6, W6-F1). Not a
  * refusal: no verdict, and nothing is recorded (an empty file carries nothing).
  */
 export const UPLOAD_EMPTY_MESSAGE = 'This file is empty. Choose the file again and upload it.';
 
-/** The sentence for a refusal of a family, for this path. */
-function messageFor(family: UploadRefusalFamily, input: UploadCheckInput): string {
+/** The sentence for a refusal, for this path: by its family, and for a size refusal by its code. */
+function messageFor(
+  refusal: { family: UploadRefusalFamily; code: UploadRefusalCode },
+  input: UploadCheckInput,
+): string {
+  if (refusal.code === 'office_too_large') return UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE;
+  if (refusal.code === 'image_too_many_pixels') return UPLOAD_PICTURE_TOO_LARGE_MESSAGE;
+  const family = refusal.family;
   if (family === 'wrong_type') return input.wrongTypeMessage ?? UPLOAD_WRONG_TYPE_MESSAGE;
   if (family === 'could_not_check') return UPLOAD_NOT_CHECKED_MESSAGE;
   return UPLOAD_REFUSED_MESSAGE;
@@ -300,7 +323,7 @@ function judged(inspection: UploadInspection, input: UploadCheckInput): JudgedRe
   return {
     ok: false,
     family: inspection.family,
-    message: messageFor(inspection.family, input),
+    message: messageFor(inspection, input),
   };
 }
 
@@ -313,7 +336,10 @@ async function answer(
   if (!result.ok && input.notRecorded !== 'server_fetched_cover') {
     await recordRefusal(result.family, input.organizationId, input.headers);
   }
-  if (result.ok) noteAccepted(notes, result.kind, input);
+  if (result.ok) {
+    noteAccepted(notes, result.kind, input);
+    await recordNotFullyChecked(notes, result.kind, input);
+  }
   return result;
 }
 
@@ -362,6 +388,42 @@ function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: Upl
 /** For tests: forget the note counts. */
 export function resetUploadNotesForTests(): void {
   noteTally.clear();
+}
+
+/**
+ * A PDF ACCEPTED THAT THE CHECKS COULD NOT FULLY READ (stage 6d). While the
+ * PDF rule for a stream its own dictionary names and no reading decodes only
+ * records (PDF_UNREADABLE_STREAM_MODE in lib/document-threat-scan.ts), each
+ * such file is one event for the platform console as well as a note: malware,
+ * outcome allowed (it was accepted), reason upload_not_fully_checked, with the
+ * organization and where the request came from. Never the file, its name, a
+ * path or a byte; the record has no column for the path's surface, which
+ * stays in the note's report. An organization's own Blocked activity page
+ * leaves the reason out (core SECURITY_EVENT_CONSOLE_ONLY_REASONS). A file no
+ * person sent records nothing. Never throws.
+ */
+async function recordNotFullyChecked(
+  notes: readonly UploadNote[],
+  kind: UploadKind,
+  input: UploadCheckInput,
+): Promise<void> {
+  if (kind !== 'pdf' || input.notRecorded === 'server_fetched_cover') return;
+  if (!notes.some((note) => note.word === 'pdf_unreadable_stream')) return;
+  try {
+    const headers = input.headers ?? (await headersOfThisRequest());
+    await recordSecurityEvent(
+      {
+        category: 'malware',
+        outcome: 'allowed',
+        reason: 'upload_not_fully_checked',
+        source: sourceOf(headers),
+        organizationId: input.organizationId,
+      },
+      headers,
+    );
+  } catch {
+    // Never the caller's problem: the file was accepted whether or not it was counted.
+  }
 }
 
 /**
@@ -724,7 +786,7 @@ async function refuseStored(
   return {
     ok: false,
     family: inspection.family,
-    message: messageFor(inspection.family, input),
+    message: messageFor(inspection, input),
   };
 }
 
@@ -794,6 +856,7 @@ async function storedUploadVerdict(
   const { inspection: verdict, notes } = inspectUploadWithNotes(whole, input);
   if (!verdict.ok) return refuseStored(store, input, verdict, { path, size: head.totalSize, bytes: whole });
   noteAccepted(notes, verdict.kind, input);
+  await recordNotFullyChecked(notes, verdict.kind, input);
   const clean = judged(verdict, input);
   return clean.ok ? { ...clean, bytes: whole } : clean;
 }

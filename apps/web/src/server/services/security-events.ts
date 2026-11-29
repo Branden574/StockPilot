@@ -2,6 +2,7 @@ import 'server-only';
 
 import {
   isAdminRole,
+  isConsoleOnlySecurityEventReason,
   isSecurityEventCategory,
   SECURITY_EVENT_CATEGORIES,
   type SecurityEventCategory,
@@ -37,10 +38,19 @@ import { mfaGateError, ServiceError, type ServiceContext } from './context';
  * This page sits under /dashboard/settings/security, which is open to a
  * member who still owes an authenticator (lib/auth/authenticator-set-up.ts):
  * the MFA gate above is what keeps such a member out.
+ *
+ * The reasons only the platform console reads (core
+ * SECURITY_EVENT_CONSOLE_ONLY_REASONS: stage 6d, a file accepted that the
+ * checks could not fully read) are left out of the rows and the totals. The
+ * rows are read up to the function's own most, so rows left out do not crowd
+ * the page's own rows out.
  */
 
 /** Rows the table shows, newest first. */
 export const SECURITY_ACTIVITY_ROW_LIMIT = 100;
+
+/** Rows read for them: the function's own most (0472), before the console-only rows are left out. */
+export const SECURITY_ACTIVITY_ROWS_READ = 500;
 
 /** The totals' window: the functions' default, the last 7 days up to now. */
 export const SECURITY_ACTIVITY_TOTALS_DAYS = 7;
@@ -144,7 +154,7 @@ export class SecurityEventsService {
     const [rowsRes, totalsRes] = await Promise.all([
       this.ctx.supabase.rpc('security_events_for_organization', {
         p_organization_id: organizationId,
-        p_limit: SECURITY_ACTIVITY_ROW_LIMIT,
+        p_limit: SECURITY_ACTIVITY_ROWS_READ,
       }),
       this.ctx.supabase.rpc('security_event_totals_for_organization', {
         p_organization_id: organizationId,
@@ -179,7 +189,9 @@ export class SecurityEventsService {
 
     const rows = ((rowsRes.data ?? []) as Array<Record<string, unknown>>)
       .map(rowOf)
-      .filter((r): r is SecurityActivityRow => r !== null)
+      .filter(
+        (r): r is SecurityActivityRow => r !== null && !isConsoleOnlySecurityEventReason(r.reason),
+      )
       .slice(0, SECURITY_ACTIVITY_ROW_LIMIT);
 
     if (totalsUnavailable) return { totals: null, rows };
@@ -188,6 +200,7 @@ export class SecurityEventsService {
     for (const raw of (totalsRes.data ?? []) as Array<Record<string, unknown>>) {
       const events = countOf(raw.events);
       if (!isSecurityEventCategory(raw.category) || events === null) continue;
+      if (isConsoleOnlySecurityEventReason(raw.reason)) continue;
       sums.set(raw.category, (sums.get(raw.category) ?? 0) + events);
     }
     const totals = SECURITY_EVENT_CATEGORIES.flatMap((category) => {
