@@ -340,6 +340,23 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'Platform admins only; no fresh step-up, but checkPlatformAdmin refuses an allowlisted account that owes its code.',
   },
+  // The session tools on a member's security details (S5-R2b): the service
+  // each calls asks checkPlatformAdmin({ requireStepUp: true }) first.
+  'server/actions/platform/session-tools.ts#endMemberSessionAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/session-tools.ts#endAllMemberSessionsAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the member's typed email.",
+  },
+  'server/actions/platform/session-tools.ts#forceMemberPasswordResetAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the member's typed email.",
+  },
   'server/actions/support-tickets.ts#updateSupportTicketAction': {
     kind: 'platform',
     reason:

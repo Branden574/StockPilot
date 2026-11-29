@@ -487,6 +487,7 @@ const DOORS: Record<string, string[]> = {
     'server/actions/auth.ts',
     'server/actions/profile.ts',
     'server/services/platform/account-status.ts',
+    'server/services/platform/session-tools.ts',
     'server/services/platform/sessions.ts',
     'server/services/sign-in-alert-report.ts',
     'server/services/team.ts',
@@ -498,13 +499,20 @@ const DOORS: Record<string, string[]> = {
     'server/actions/sessions.ts',
     'server/security/passkey-detector.ts',
     'server/security/passkeys.ts',
+    'server/services/platform/session-tools.ts',
     'server/services/sessions.ts',
   ],
   admin_revoke_user_sessions: ['server/services/platform/sessions.ts', 'server/services/team.ts'],
   passkey_end_bridge_session: ['server/security/passkey-detector.ts'],
-  admin_revoke_session: [],
+  // The console's session tools (S5-R2b, REVIEW-0485 S4): pressed by hand on
+  // a member's security details, behind checkPlatformAdmin with a fresh
+  // step-up; never reached from automatic response.
+  admin_revoke_session: ['server/services/platform/session-tools.ts'],
   // The Auth server's admin calls, through the service client.
-  updateUserById: ['server/services/platform/account-status.ts'],
+  updateUserById: [
+    'server/services/platform/account-status.ts',
+    'server/services/platform/session-tools.ts',
+  ],
   deleteUser: [
     'app/api/v1/account/delete/route.ts',
     'server/actions/platform-admin.ts',

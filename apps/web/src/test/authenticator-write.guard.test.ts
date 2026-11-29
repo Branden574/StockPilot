@@ -876,6 +876,30 @@ const REVIEWED: Record<string, Reviewed> = {
       'Emails a password-reset link to an account, which changes nothing until its owner uses it; checkPlatformAdmin answers first.',
     writes: ['auth.admin.generateLink', 'platform_admin_audit.insert'],
   },
+  // The session tools on a member's security details (S5-R2b). Each action
+  // hands its input to its service, which asks checkPlatformAdmin({
+  // requireStepUp: true }) first, then the membership in the organization and
+  // the allowlist on Auth's own address, before its first write.
+  'server/actions/platform/session-tools.ts#endMemberSessionAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['platform_admin_audit.insert', 'rpc:admin_revoke_session'],
+  },
+  'server/actions/platform/session-tools.ts#endAllMemberSessionsAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['platform_admin_audit.insert', 'rpc:admin_revoke_user_sessions'],
+  },
+  'server/actions/platform/session-tools.ts#forceMemberPasswordResetAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'auth.admin.generateLink',
+      'auth.admin.updateUserById',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+    ],
+  },
   'server/actions/support-tickets.ts#updateSupportTicketAction': {
     kind: 'platform',
     reason:
@@ -1072,6 +1096,28 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'Ends every session of one account: the console, and the sign-out and password paths for the own account.',
     writes: ['rpc:admin_revoke_user_sessions'],
+  },
+  // The session tools' services (S5-R2b): each asks checkPlatformAdmin({
+  // requireStepUp: true }) itself, first, so a caller cannot skip it.
+  'server/services/platform/session-tools.ts#endOneMemberSession': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['platform_admin_audit.insert', 'rpc:admin_revoke_session'],
+  },
+  'server/services/platform/session-tools.ts#endAllMemberSessions': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['platform_admin_audit.insert', 'rpc:admin_revoke_user_sessions'],
+  },
+  'server/services/platform/session-tools.ts#forceMemberPasswordReset': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: [
+      'auth.admin.generateLink',
+      'auth.admin.updateUserById',
+      'platform_admin_audit.insert',
+      'rpc:admin_revoke_user_sessions',
+    ],
   },
   'server/services/platform/users.ts#sendPasswordResetForUser': {
     kind: 'platform',

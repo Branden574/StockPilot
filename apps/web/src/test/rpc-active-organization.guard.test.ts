@@ -869,6 +869,19 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The platform console signs a person out of every session; an account's sessions, not an organization's row.",
   ],
+  // The platform console's sessions of one member (migration 0485; service
+  // role only): the list behind checkPlatformConsoleRead on the member's view
+  // and behind checkPlatformAdmin with a fresh step-up in the session tools;
+  // the end behind checkPlatformAdmin with a fresh step-up, after the member
+  // was found in the organization the view was opened from. Neither is
+  // organization-scoped: an account's Auth sessions are no organization's row.
+  'server/services/platform/member-security.ts::admin_list_user_sessions': RO(
+    "Reads only: one account's Auth sessions, at most 50 (STABLE in 0485).",
+  ),
+  'server/services/platform/session-tools.ts::admin_revoke_session': [
+    'not_org_data',
+    "The platform console ends one session of one account, found again in that account's own list; an account's session, not an organization's row.",
+  ],
   'server/services/po-imports.ts::approve_po_import_commit': [
     'read_first:get',
     'The PO import is read in the organization (get) first.',
