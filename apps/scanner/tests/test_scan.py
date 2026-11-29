@@ -39,6 +39,8 @@ ENGINE = None
 TMP = None
 CLEAN_PDF = None
 PROBES = 0       # how many probe files the store holds
+HIDING_PLACES = ("prefix", "gap", "before_cd", "local_extra", "central_extra", "entry_comment",
+                 "archive_comment", "suffix")
 
 
 def loopback_ok(addr):
@@ -116,6 +118,13 @@ def setUpModule():
         put("control_" + name, data)
     put("heuristic.pdf", tk.pdf_page(tk.stream_obj(b"<< /Filter /Fl#61teDecode /Length LEN >>",
                                                    zlib.compress(b"BT (hello) Tj ET"))))
+    # bytes hidden outside a package's structures: the marker itself, and a deflated zip holding it
+    parts = [("[Content_Types].xml", b"<Types/>"), ("word/document.xml", b"<w:document/>" * 20)]
+    hidden = {"marker": tk.MARKER, "zip": tk.make_zip([("m.txt", tk.MARKER * 3)])}
+    put("package_plain.docx", tk.raw_package(parts))
+    for what, payload in hidden.items():
+        for place in HIDING_PLACES:
+            put("hidden_%s_%s.docx" % (what, place), tk.raw_package(parts, **{place: payload}))
     # ordinary files of each kind on the allow-list
     for name, data in (("a.jpg", tk.JPEG_8x8), ("a.png", tk.png_image(32, 32)), ("a.gif", tk.gif_image()),
                        ("a.webp", tk.WEBP_8x8), ("a.mp4", tk.iso_media()), ("a.heic", tk.heif_image()),
@@ -566,6 +575,17 @@ class VerdictTests(unittest.TestCase):
         for name in ("pdf_string_in_dict", "pdf_name_in_dict", "pdf_comment_in_dict", "pdf_long_dict", "html_style"):
             self.assertEqual(seen[name], "found/" + MARKER_SIG, name)
         sys.stderr.write("\n  probe controls: %s\n" % json.dumps(seen, sort_keys=True))
+
+    def test_package_bytes_are_accounted_for(self):
+        # auto-review finding: bytes outside a package's structures are never clean
+        self.assertEqual(self.verdict("package_plain.docx")["verdict"], "clean")
+        seen = {}
+        for what in ("marker", "zip"):
+            for place in HIDING_PLACES:
+                out = self.verdict("hidden_%s_%s.docx" % (what, place))
+                seen["%s_%s" % (what, place)] = "%s/%s" % (out["verdict"], out.get("reason") or out.get("signature"))
+                self.assertIn(out["verdict"], ("found", "unscannable"), (what, place, out))
+        sys.stderr.write("\n  hidden in a package: %s\n" % json.dumps(seen, sort_keys=True))
 
     def test_heuristic_alerts_are_their_own_reason(self):
         out = self.verdict("heuristic.pdf")

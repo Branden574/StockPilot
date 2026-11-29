@@ -777,9 +777,12 @@ class _Walk(object):
                 raise Unscannable(UNREADABLE)
             if 0xFFFFFFFF in (csize, usize, loff):
                 raise Unscannable(NOT_SUPPORTED)
-            _extras(buf, name_at + nlen, elen)
+            name = bytes(buf[name_at:name_at + nlen])
+            if not _part_name_ok(name):
+                raise Unscannable(UNREADABLE)
+            _extras(buf, name_at + nlen, elen, name)
             _member_kind(flags, method)
-            entries.append([loff, flags, method, crc, csize, usize, bytes(buf[name_at:name_at + nlen]), 0])
+            entries.append([loff, flags, method, crc, csize, usize, name, 0])
             off = end
         if off != p:
             raise Unscannable(UNREADABLE)
@@ -796,7 +799,7 @@ class _Walk(object):
                 raise Unscannable(UNREADABLE)
             if _s != LFH or lflags != flags or lmethod != method or bytes(buf[a + 30:a + 30 + lnlen]) != name:
                 raise Unscannable(UNREADABLE)
-            _extras(buf, a + 30 + lnlen, lelen)
+            _extras(buf, a + 30 + lnlen, lelen, name)
             ds = a + 30 + lnlen + lelen
             de = ds + csize
             if flags & F_DESCRIPTOR:
@@ -1139,13 +1142,20 @@ def _member_kind(flags, method):
         raise Unscannable(NOT_SUPPORTED)
 
 
-# Extra-field records a package writer puts in its headers: NTFS times, extended times, Unix ids,
-# Unicode name and comment, the Office padding record, Android alignment, the Java marker.
-_EXTRA_IDS = frozenset((0x000A, 0x5455, 0x7875, 0x7855, 0x5855, 0x554E, 0x7075, 0x6375, 0xA220, 0xD935, 0xCAFE))
+# Extra fields, part names and comments are free-form in the zip format. A package may use only the
+# extra-field records package writers use, each in its exact layout (measured on the review's 1,539
+# real files: only the Office padding record, NTFS times and the Unicode name record occur), names
+# of URI characters, and no comment at all, so none of them can carry other data.
+EXTRA_MAX = 1100   # bytes in one extra field (measured maximum 520)
+NAME_MAX = 512     # bytes in one part name
+_NTFS_HEAD = b"\0\0\0\0\x01\x00\x18\x00"
+_PART_NAME = re.compile(rb"[A-Za-z0-9._~!$&'()*+,;=:@%/\[\]-]+")
 
 
-def _extras(buf, at, length):
-    """Check an extra field: whole records of known kinds that fill it exactly."""
+def _extras(buf, at, length, name):
+    """Check an extra field: whole records of the allowed kinds, each in its exact layout."""
+    if length > EXTRA_MAX:
+        raise Unscannable(UNREADABLE)
     end = at + length
     while at < end:
         if at + 4 > end:
@@ -1155,9 +1165,32 @@ def _extras(buf, at, length):
             raise Unscannable(NOT_SUPPORTED)
         if hid in (0x0017, 0x9901):
             raise Unscannable("encrypted")
-        if hid not in _EXTRA_IDS or at + 4 + size > end:
+        if at + 4 + size > end or not _extra_ok(hid, bytes(buf[at + 4:at + 4 + size]), name):
             raise Unscannable(UNREADABLE)
         at += 4 + size
+
+
+def _extra_ok(hid, body, name):
+    n = len(body)
+    if hid == 0xA220:   # Office's padding record: its signature, a value, then one repeated byte
+        return 4 <= n <= 1024 and body[:2] == b"\x28\xa0" and len(set(body[4:])) <= 1
+    if hid == 0x000A:   # NTFS: reserved zero, alone or with its one record of three times
+        return body == b"\0" * 4 or (n == 32 and body[:8] == _NTFS_HEAD)
+    if hid == 0x554E:   # the part name again, in UTF-16 with backslashes (central: and an empty comment)
+        echo = name.decode("ascii", "replace").replace("/", "\\").encode("utf-16-le")
+        count = struct.pack("<H", len(echo) // 2)
+        return body in (b"NUCX" + count + echo, b"NUCX" + count + b"\0\0" + echo)
+    if hid == 0x5455:   # extended times: flags and up to three 4-byte times
+        return 1 <= n <= 13
+    if hid == 0x7875:   # Unix ids: version, then two sized ids of at most 4 bytes
+        return 3 <= n <= 11
+    if hid in (0x7855, 0x5855):   # old Unix ids and times
+        return n <= 12
+    return False
+
+
+def _part_name_ok(name):
+    return 0 < len(name) <= NAME_MAX and _PART_NAME.fullmatch(name) is not None and b"%PDF" not in name
 
 
 def _zlib_exact(w, data):
@@ -1427,7 +1460,59 @@ class _Ole2(object):
         for x in range(nsect):
             if not claimed[x] and fat[x] != _FREE:
                 raise Unscannable(UNREADABLE)
+        self.account(ents, streams, claimed, nmini, mclaimed, mini_size)
         self.streams = streams
+
+    def account(self, ents, streams, claimed, nmini, mclaimed, mini_size):
+        """Every byte outside the structures is zero: the header's class id, the unused part of each
+        directory entry and every unused entry, the slack after each stream's end (big and mini),
+        the unused part of the mini stream, and every free sector."""
+        buf, lo = self.buf, self.lo
+        base = lo + 512
+
+        def zero(a, b):
+            if a < b and _NONZERO.search(buf, a, b):
+                raise Unscannable(UNREADABLE)
+
+        zero(lo + 8, lo + 24)
+        for e, nlen, etype, color, _l, _r, _c, _s, _lo32, _hi32 in ents:
+            if etype == 0:
+                # zero but for the colour, the three links and the start sector (xlwt writes 1,
+                # no-stream links and end-of-chain)
+                if _NONZERO.search(e, 0, 67) or color > 1 or _NONZERO.search(e, 80, 116) or \
+                        e[68:80] not in (b"\xff" * 12, b"\x00" * 12) or _NONZERO.search(e, 120, 128) or \
+                        e[116:120] not in (b"\0\0\0\0", b"\xfe\xff\xff\xff", b"\xff\xff\xff\xff"):
+                    raise Unscannable(UNREADABLE)
+            elif nlen <= 64 and _NONZERO.search(e, nlen, 64):
+                raise Unscannable(UNREADABLE)
+        for ent in streams:
+            if ent.size and not ent.mini:
+                last = base + ent.chain[-1] * 512
+                zero(last + ent.size - 512 * (len(ent.chain) - 1), last + 512)
+        for x in range(len(claimed)):
+            if not claimed[x]:
+                zero(base + x * 512, base + x * 512 + 512)
+            if x & 4095 == 0:
+                self.w.light_tick()
+        if not self.mini_chain:
+            return
+        mini_chain = self.mini_chain
+
+        def mini_zero(a, b):
+            while a < b:
+                s = base + mini_chain[a // 512] * 512
+                n = min(b, (a // 512 + 1) * 512) - a
+                zero(s + a % 512, s + a % 512 + n)
+                a += n
+
+        for ent in streams:
+            if ent.size and ent.mini:
+                last = ent.chain[-1] * 64
+                mini_zero(last + ent.size - 64 * (len(ent.chain) - 1), last + 64)
+        for i in range(nmini):
+            if not mclaimed[i]:
+                mini_zero(i * 64, i * 64 + 64)
+        mini_zero(nmini * 64, len(mini_chain) * 512)   # past the last whole mini sector
 
     def owned_ranges(self):
         """File offsets (sorted starts, ends) that hold stream data."""

@@ -50,14 +50,18 @@ time and memory budgets of its own, and refuses whatever it cannot account for:
   chunks) is limited to 8 MiB per image.
 - ISO media: the box tree must account for the whole file, and the offsets it
   gives must point inside the file.
-- Office Open XML: one complete, consistent zip package from the first byte to
-  the last, with no comment, known header fields only, and stored or deflated
+- Office Open XML: one complete, consistent zip package in which every byte
+  belongs to a header, a part's data, the directory or the end record, with no
+  gap, no comment, extra header fields only of the kinds package writers use and
+  in their exact layout, part names of URI characters, and stored or deflated
   parts. Every part is unpacked, its real size checked against the engine's
   limits, and read as a file of its own: embedded documents, objects and
   packages are walked too.
 - Office 97-2003: every sector of the compound file must belong to exactly one
-  stream or table, the header and directory must be consistent, and every
-  stream (and every embedded object or package) is read.
+  stream or table or be free, every byte outside those structures (free
+  sectors, the rest of a stream's last sector, unused directory entries) must be
+  zero, the header and directory must be consistent, and every stream (and every
+  embedded object or package) is read.
 - Office files of either kind with macros are `unscannable` / `macros`; a
   password-protected one is `encrypted`.
 - PDF: the whole file is read by a tokenizer into its objects. Every stream is

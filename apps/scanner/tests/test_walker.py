@@ -35,6 +35,7 @@ BIG_OLE = tk.ole2_split_marker(300 * MIB)
 
 TYPE = "type_not_supported"
 UNREADABLE = "archive_unreadable"
+EMBEDDED = "embedded_object"
 NOT_SUPPORTED = "archive_format_not_supported"
 TOO_LARGE = "archive_member_too_large"
 
@@ -215,9 +216,46 @@ class PackageRules(unittest.TestCase):
                 z.writestr(zi, b"<Types/>")
             return buf.getvalue()
         self.assertIsNone(walk(with_extra(0x5455, b"\x01" + b"\0" * 4)))
-        self.assertIsNone(walk(with_extra(0xA220, b"\0" * 20)))
+        self.assertIsNone(walk(with_extra(0xA220, b"\x28\xa0\x02\x00" + b"\xff" * 20)))
+        self.assertIsNone(walk(with_extra(0x000A, b"\0" * 4)))
+        self.assertIsNone(walk(with_extra(0x000A, b"\0\0\0\0\x01\x00\x18\x00" + bytes(range(24)))))
+        name16 = "[Content_Types].xml".encode("utf-16-le")
+        self.assertIsNone(walk(with_extra(0x554E, b"NUCX\x13\x00" + name16)))
+        self.assertIsNone(walk(with_extra(0x554E, b"NUCX\x13\x00\x00\x00" + name16)))   # Office's central form
+        self.assertEqual(walk(with_extra(0x554E, b"NUCX\x13\x00\x02\x00" + name16 + b"x\x00y\x00")), UNREADABLE)
         self.assertEqual(walk(with_extra(0xCAFF, b"\0" * 20)), UNREADABLE)
         self.assertEqual(walk(with_extra(0x9901, b"\0" * 7)), "encrypted")
+        # each kind only in its exact layout, so no record can carry other bytes
+        for hid, body in ((0xA220, b"\0" * 20), (0xA220, b"\x28\xa0\0\0" + tk.MARKER),
+                          (0xA220, b"\x28\xa0\0\0" + b"\0" * 1100), (0x000A, b"\0" * 8 + tk.MARKER),
+                          (0x554E, b"NUCX\x13\x00" + tk.MARKER), (0x5455, b"\x01" + tk.MARKER),
+                          (0x7875, b"\x01\x04" + tk.MARKER), (0x7075, b"\x01" + tk.MARKER),
+                          (0x6375, b"\x01" + tk.MARKER), (0xCAFE, tk.MARKER)):
+            self.assertEqual(walk(with_extra(hid, body)), UNREADABLE, hex(hid))
+
+    def test_every_byte_is_accounted_for(self):
+        # auto-review finding: bytes outside the package's structures are never clean
+        parts = [("[Content_Types].xml", b"<Types/>"), ("word/document.xml", b"<w:document/>" * 20),
+                 ("word/styles.xml", b"<w:styles/>")]
+        self.assertIsNone(walk(tk.raw_package(parts)))
+        for hidden in (tk.MARKER, tk.eicar(), tk.make_zip([("big.bin", b"\0" * 100)])):
+            for place in ("prefix", "gap", "before_cd", "local_extra", "central_extra", "entry_comment",
+                          "archive_comment", "suffix"):
+                data = tk.raw_package(parts, **{place: hidden})
+                self.assertIsNotNone(walk(data), place)
+                nested = walk(package([("word/embeddings/p.docx", data)]))
+                if place == "prefix":
+                    self.assertIn(nested, (TYPE, EMBEDDED, UNREADABLE), place)
+                else:
+                    self.assertEqual(nested, UNREADABLE, place)
+
+    def test_part_names(self):
+        ok = [("[Content_Types].xml", b"<Types/>"), ("word/media/image%201.png", tk.png_image())]
+        self.assertIsNone(walk(tk.raw_package(ok)))
+        for name in ("word/" + "a" * 600, "word/a b.xml", "word/%PDF-1.4.xml", "word/a\x00.xml",
+                     "word/<p>.xml", "word/é.xml"):
+            self.assertEqual(walk(tk.raw_package([("[Content_Types].xml", b"<Types/>"), (name, b"x")])),
+                             UNREADABLE, name)
 
     def test_parts_are_walked(self):
         self.assertEqual(walk(package([("word/page.html", tk.PROBES["html_style"](b"x"))])), "embedded_data_uri")
@@ -231,6 +269,35 @@ class PackageRules(unittest.TestCase):
 
 
 class Ole2Files(unittest.TestCase):
+    def test_every_byte_is_accounted_for(self):
+        # bytes outside every structure must be zero: the header's class id, free sectors, the
+        # slack after a stream's end (big and mini) and unused directory entries
+        big, small = b"b" * 5000 + b"BIGTAIL!", b"s" * 90 + b"SMALLTAIL"
+        base = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", big), ("1Table", small), ("Extra", b"e" * 10)])
+        self.assertIsNone(walk(base))
+        self.assertGreater(base.find(b"\0" * 68 + b"\xff" * 12 + b"\0" * 48), 0)   # it has unused entries
+
+        def put(data, at, payload):
+            d = bytearray(data)
+            d[at:at + len(payload)] = payload
+            return bytes(d)
+
+        unused = b"\0" * 68 + b"\xff" * 12 + b"\0" * 48
+        cases = {
+            "class id": put(base, 8, tk.MARKER[:16]),
+            "free sector": base + tk.MARKER.ljust(512, b"\0"),
+            "big stream slack": put(base, base.find(b"BIGTAIL!") + 8, tk.MARKER),
+            "mini stream slack": put(base, base.find(b"SMALLTAIL") + 9, b"slack!"),
+            "unused directory entry": put(base, base.find(unused), tk.MARKER),
+        }
+        for name, data in cases.items():
+            self.assertEqual(len(data) % 512, 0, name)
+            self.assertEqual(walk(data), UNREADABLE, name)
+        # xlwt marks unused entries with colour 1: still an unused entry
+        xlwt_style = put(put(base, base.find(unused) + 67, b"\x01"), base.find(unused) + 116, b"\xfe\xff\xff\xff")
+        self.assertIsNone(walk(xlwt_style))
+        self.assertEqual(walk(put(base, base.find(unused) + 116, b"\x07\x00\x00\x00")), UNREADABLE)
+
     def test_documents_are_clean(self):
         for name, data in (("doc", tk.doc_plain()), ("theme in the table stream", tk.doc_with_theme()),
                            ("theme in a slide stream", tk.ppt_with_theme()),

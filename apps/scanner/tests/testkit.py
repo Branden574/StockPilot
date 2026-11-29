@@ -40,6 +40,35 @@ def marker_ndb():
 # ---------------------------------------------------------------------- zip
 
 
+def raw_package(parts, prefix=b"", gap=b"", before_cd=b"", local_extra=b"", central_extra=b"",
+                entry_comment=b"", archive_comment=b"", suffix=b""):
+    """A stored zip package written by hand, with bytes placed where a package has free room:
+    before the first header, between the first two members, before the directory, in the first
+    member's local and central extra fields and entry comment, in the archive comment, and after
+    the end record. With every placement empty it is an ordinary package."""
+    body = bytearray(prefix)
+    central = bytearray()
+    for i, (name, data) in enumerate(parts):
+        name = name.encode()
+        crc = zlib.crc32(data)
+        lx = local_extra if i == 0 else b""
+        cx = central_extra if i == 0 else b""
+        cm = entry_comment if i == 0 else b""
+        off = len(body)
+        body += struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0, 0, 0, 0x21, crc, len(data), len(data),
+                            len(name), len(lx)) + name + lx + data
+        if i == 0:
+            body += gap
+        central += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, 0, 0, 0, 0x21, crc, len(data),
+                               len(data), len(name), len(cx), len(cm), 0, 0, 0, off) + name + cx + cm
+    body += before_cd
+    cd_off = len(body)
+    body += central
+    body += struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(parts), len(parts), len(central), cd_off,
+                        len(archive_comment)) + archive_comment + suffix
+    return bytes(body)
+
+
 def make_zip(members, compression=zipfile.ZIP_DEFLATED):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression) as z:
@@ -274,8 +303,8 @@ def ole2(streams, declare=None):
     for i, (name, data) in enumerate(streams, 1):
         size = declare.get(name, len(data))
         dir_bytes += entry(name, 2, _NOSTREAM, i + 1 if i < n else _NOSTREAM, _NOSTREAM, starts[name], size)
-    while len(dir_bytes) % ss:
-        dir_bytes += entry("", 0, _NOSTREAM, _NOSTREAM, _NOSTREAM, 0, 0)
+    while len(dir_bytes) % ss:   # an unused entry, as Office writes it: zero but for the three links
+        dir_bytes += b"\0" * 68 + struct.pack("<3I", _NOSTREAM, _NOSTREAM, _NOSTREAM) + b"\0" * 48
     dir_start = add_chain(dir_bytes)
     nfat = 1
     while len(sectors) + nfat > nfat * (ss // 4):
