@@ -48,6 +48,7 @@ const h = vi.hoisted(() => ({
   samples: vi.fn(),
   secAlerts: vi.fn(),
   held: vi.fn(),
+  autoResponse: vi.fn(),
   report: vi.fn(async () => undefined),
 }));
 
@@ -58,6 +59,12 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 // place in the run and in the answer.
 vi.mock('@/server/services/platform/held-uploads', () => ({
   runHeldUploadsRetention: () => h.held(),
+}));
+// Automatic response's purge (part 5, stage 5) has its own tests
+// (server/security/auto-response/upkeep.test.ts); here only its place in the
+// run and in the answer.
+vi.mock('@/server/security/auto-response/upkeep', () => ({
+  runAutoResponsePurge: () => h.autoResponse(),
 }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
@@ -96,6 +103,15 @@ const HELD_DONE = {
   partial: false,
   stop: null,
 };
+/** Automatic response's purge with nothing to do. */
+const AR_DONE = {
+  ok: true,
+  deleted: 0,
+  overflowDeleted: 0,
+  calls: 1,
+  stop: null,
+  missing: false,
+};
 const busy = {
   data: null,
   error: { code: '55P03', message: 'canceling statement due to lock timeout' },
@@ -112,6 +128,8 @@ beforeEach(() => {
   h.secAlerts.mockResolvedValue({ data: { deleted: 0 }, error: null });
   h.held.mockReset();
   h.held.mockResolvedValue(HELD_DONE);
+  h.autoResponse.mockReset();
+  h.autoResponse.mockResolvedValue(AR_DONE);
   h.report.mockClear();
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
   vi.useFakeTimers();
@@ -183,6 +201,7 @@ describe('the loop', () => {
           missing: false,
         },
         heldUploads: HELD_DONE,
+        autoResponse: AR_DONE,
       },
     });
     expect(h.rpc).toHaveBeenCalledWith('purge_security_events');
@@ -219,6 +238,7 @@ describe('the loop', () => {
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
   });
 
@@ -249,6 +269,7 @@ describe('the loop', () => {
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
     expect(h.rpc).toHaveBeenCalledTimes(40);
     // The purge was outrun: more is left than one run takes. Once, as a warning, counts only.
@@ -327,6 +348,7 @@ describe('the loop', () => {
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
     expect(h.report).not.toHaveBeenCalled();
   });
@@ -364,6 +386,7 @@ describe('the loop', () => {
           missing: false,
         },
         heldUploads: HELD_DONE,
+        autoResponse: AR_DONE,
       },
     });
     expect(h.rpc).toHaveBeenCalledTimes(4);
@@ -542,6 +565,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
     expect(h.samples).toHaveBeenCalledWith('purge_security_event_samples');
     expect(h.alerts.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -594,6 +618,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
     expect(h.report).toHaveBeenCalledTimes(1);
     expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
@@ -667,6 +692,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
             missing: false,
           },
           heldUploads: HELD_DONE,
+          autoResponse: AR_DONE,
         },
       });
       // One call: a missing function is not tried again in the same run.
@@ -769,11 +795,13 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
     expect((await run()).status).toBe(500);
     const lines = vi.mocked(console.info).mock.calls.map((c) => String(c[1]));
     // The events, the sign-in alerts, then (part 5, stage 4) the security
-    // alerts after it, then (part 6, stage 6b) the held files.
-    expect(lines).toHaveLength(4);
+    // alerts after it, then (part 6, stage 6b) the held files, then (part 5,
+    // stage 5) automatic response's purge.
+    expect(lines).toHaveLength(5);
     expect(lines[1]).toContain('"table":"sign_in_alerts"');
     expect(lines[2]).toContain('"table":"platform_security_alerts"');
     expect(lines[3]).toContain('"table":"held_uploads"');
+    expect(lines[4]).toContain('"table":"platform_auto_responses"');
   });
 
   it('the four budgets and a call in flight for each stay inside maxDuration', () => {
@@ -814,6 +842,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
         missing: false,
       },
       heldUploads: HELD_DONE,
+      autoResponse: AR_DONE,
     });
     expect(h.secAlerts).toHaveBeenCalledWith('platform_security_alert_purge');
     expect(h.samples.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -887,6 +916,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
           missing: true,
         },
         heldUploads: HELD_DONE,
+        autoResponse: AR_DONE,
       });
       expect(h.secAlerts).toHaveBeenCalledTimes(1);
       expect(h.report).toHaveBeenCalledTimes(1);
@@ -980,14 +1010,76 @@ describe('held files (part 6, stage 6b): beside the loops, in the answer', () =>
   });
 });
 
+describe("automatic response's purge (part 5, stage 5): beside the loops, in the answer", () => {
+  it('starts with the run, before the loops end, and is answered under autoResponse', async () => {
+    let startedAt = -1;
+    const purged = { ...AR_DONE, deleted: 3, calls: 1 };
+    h.autoResponse.mockImplementation(async () => {
+      startedAt = h.rpc.mock.calls.length;
+      return purged;
+    });
+    h.rpc.mockResolvedValueOnce(counts(1, 1));
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(h.autoResponse).toHaveBeenCalledTimes(1);
+    expect(startedAt).toBe(0);
+    expect(body.autoResponse).toEqual(purged);
+    expect(console.info).toHaveBeenCalledWith(
+      '[cron.security-events-retention]',
+      JSON.stringify({ table: 'platform_auto_responses', ...purged }),
+    );
+  });
+
+  it('its function missing is 200, said in its answer; the other purges stand', async () => {
+    h.rpc.mockResolvedValueOnce(counts(2, 3));
+    const missing = { ...AR_DONE, ok: false, missing: true };
+    h.autoResponse.mockResolvedValueOnce(missing);
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ ok: true, deleted: 2, autoResponse: missing });
+  });
+
+  it('its own failure, a slow or a busy purge never turns the answer 500: it is said in its answer', async () => {
+    for (const result of [
+      { ...AR_DONE, ok: false },
+      { ...AR_DONE, stop: 'timeout', calls: 1 },
+      { ...AR_DONE, stop: 'busy', calls: 2 },
+    ]) {
+      h.rpc.mockResolvedValueOnce(counts(1, 1));
+      h.autoResponse.mockResolvedValueOnce(result);
+      const { status, body } = await run();
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ ok: true, deleted: 1, autoResponse: result });
+    }
+    expect(h.held).toHaveBeenCalledTimes(3);
+  });
+
+  it('another purge failing still answers 500, as before', async () => {
+    h.rpc.mockResolvedValueOnce({ data: null, error: { code: 'XX000' } });
+    expect((await run()).status).toBe(500);
+  });
+});
+
 describe('the schedule', () => {
-  it('vercel.json runs it four times a day, at half past every sixth hour (UTC)', () => {
+  it('vercel.json runs it four times a day, at 35 past every sixth hour (UTC)', () => {
     const vercel = JSON.parse(
       readFileSync(path.resolve(__dirname, '../../../../../vercel.json'), 'utf8'),
     ) as { crons: Array<{ path: string; schedule: string }> };
     expect(vercel.crons.filter((c) => c.path === '/api/cron/security-events-retention')).toEqual([
-      { path: '/api/cron/security-events-retention', schedule: '30 */6 * * *' },
+      { path: '/api/cron/security-events-retention', schedule: '35 */6 * * *' },
     ]);
+  });
+
+  it("never on a minute of the security alert job, whose sweep holds automatic response's upkeep lock", () => {
+    const vercel = JSON.parse(
+      readFileSync(path.resolve(__dirname, '../../../../../vercel.json'), 'utf8'),
+    ) as { crons: Array<{ path: string; schedule: string }> };
+    const minuteOf = (p: string) => vercel.crons.find((c) => c.path === p)!.schedule.split(' ')[0]!;
+    // The alert job: every tenth minute (0, 10, ..., 50).
+    expect(minuteOf('/api/cron/security-alerts')).toBe('*/10');
+    const retention = Number(minuteOf('/api/cron/security-events-retention'));
+    expect(Number.isInteger(retention)).toBe(true);
+    expect(retention % 10).not.toBe(0);
   });
 
   it('four runs a day take more than the writer can admit with no organization in a day', () => {

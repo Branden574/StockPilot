@@ -10,7 +10,7 @@ import { compareTimes } from './passkey-state';
 /**
  * The scheduled passkey upkeep (plan 10.3), run from a cron that already
  * exists (no new Vercel setting): the security-events retention job, four
- * times a day (vercel.json: half past every sixth hour), runs
+ * times a day (vercel.json: 35 minutes past every sixth hour), runs
  * runPasskeyMaintenance (the purge, the sweep, the counts, the Auth version
  * check). Every count and report below is per run, so four times a day. The hourly check of bridge-raised sessions (10.4) is its own
  * module, server/security/passkey-detector.ts, which deletes nothing. This

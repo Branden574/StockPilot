@@ -95,7 +95,7 @@
     },
     {
       "path": "/api/cron/security-events-retention",
-      "schedule": "30 */6 * * *"
+      "schedule": "35 */6 * * *"
     },
     {
       "path": "/api/cron/security-events-auth-logs",

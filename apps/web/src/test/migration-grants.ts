@@ -198,6 +198,8 @@ interface Lexeme {
   /** A string whose decoded value has a different number of line breaks
    *  than the file (an escaped \n, say): lines inside it are not file lines. */
   linesMoved?: boolean;
+  /** A dollar-quoted string: the `$tag$` it was written with. */
+  dollar?: string;
 }
 
 const lineBreaks = (s: string): number => s.split('\n').length - 1;
@@ -516,7 +518,12 @@ function tokenize(text: string, firstLine: number): Lexeme[] {
         const startLine = line;
         const end = text.indexOf(tag, i + tag.length);
         if (end < 0) throw new MigrationScanError(`an unterminated ${tag} string`, startLine);
-        tokens.push({ kind: 'string', text: text.slice(i + tag.length, end), line: startLine });
+        tokens.push({
+          kind: 'string',
+          text: text.slice(i + tag.length, end),
+          line: startLine,
+          dollar: tag,
+        });
         moveTo(end + tag.length);
         continue;
       }
@@ -580,6 +587,34 @@ function tokenize(text: string, firstLine: number): Lexeme[] {
     i += 1;
   }
   return resolveUnicodeTokens(tokens);
+}
+
+/**
+ * The text of `sql` as Postgres reads it, for a guard that matches words
+ * (auto-response.guard.test.ts's migration tripwire): comments gone, every
+ * escape decoded (E'...', U&'...', U&"..." with its UESCAPE), one space
+ * between tokens, unquoted words folded to lower case, a quoted identifier in
+ * double quotes and a string constant in single quotes with their decoded
+ * contents, and a dollar-quoted body (a DO block, a function, the dynamic SQL
+ * in them) read the same way, or kept as written when it does not read as
+ * SQL. Throws MigrationScanError when the file itself does not read.
+ */
+export function decodedSqlText(sql: string): string {
+  return tokenize(sql, 1)
+    .map((t) => {
+      if (t.kind === 'word') return foldAscii(t.text);
+      if (t.kind === 'ident') return `"${t.text.replace(/"/g, '""')}"`;
+      if (t.kind !== 'string') return t.text;
+      if (t.dollar === undefined) return `'${t.text.replace(/'/g, "''")}'`;
+      let body: string;
+      try {
+        body = decodedSqlText(t.text);
+      } catch {
+        body = t.text;
+      }
+      return `${t.dollar}${body}${t.dollar}`;
+    })
+    .join(' ');
 }
 
 /* ─── token helpers ───────────────────────────────────────────────────── */
