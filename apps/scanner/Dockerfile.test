@@ -1,0 +1,12 @@
+# Test harness image: the real scanner image plus openssl (for a throwaway certificate)
+# and the tests. Build the scanner image first: docker build -t scanner:local .
+ARG BASE=scanner:local
+FROM ${BASE}
+USER root
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssl \
+ && rm -rf /var/lib/apt/lists/*
+COPY tests /app/tests
+USER clamav
+WORKDIR /app
+CMD ["python3", "-W", "ignore::ResourceWarning", "-m", "unittest", "-v", "tests.test_startup", "tests.test_scan"]
