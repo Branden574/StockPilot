@@ -373,10 +373,9 @@ describe('scanDocumentBytes — payloads appended to images', () => {
     expect(scanDocumentBytes(noisy, 'jpeg')).toBeNull();
   });
 
-  it('says nothing about HEIC rather than guessing', () => {
-    // ISO-BMFF has no terminator; the end is only knowable by walking every
-    // box. Returning null here means "cannot say", and the sniffer has already
-    // established the file is what it claims.
+  it('a HEIC is walked box by box to its end, and zero padding after it is not a payload', () => {
+    // ISO-BMFF has no terminator; its end is where its top-level boxes stop
+    // (stage 6d walks them). Zeros after the last box are padding.
     const heic = concat([0x00, 0x00, 0x00, 0x18], ascii('ftypheic'), new Uint8Array(16));
     expect(scanDocumentBytes(heic, 'heic')).toBeNull();
   });

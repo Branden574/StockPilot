@@ -24,11 +24,15 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import {
   inspectUpload,
   inspectUploadPrefix,
+  inspectUploadWithNotes,
   MIME_FOR_UPLOAD_KIND,
   sniffUploadKind,
   type UploadInspection,
   type UploadInspectOptions,
   type UploadKind,
+  type UploadNote,
+  type UploadNoteWord,
+  type UploadRefusalCode,
   type UploadRefusalFamily,
 } from '@/lib/upload-inspect';
 
@@ -80,8 +84,10 @@ import { recordSecurityEvent, type SecurityEventHeaders } from './events';
  *
  * A RECORDER FAILURE CHANGES NO ANSWER. The verdict is reached before anything
  * is recorded, the recording is inside its own try, and a clean file records
- * nothing at all: so a failed record can neither accept a refused file nor
- * refuse a clean one.
+ * nothing at all (but for a PDF accepted that the checks could not fully
+ * read, recorded for the platform console as outcome allowed: see
+ * recordNotFullyChecked): so a failed record can neither accept a refused
+ * file nor refuse a clean one.
  *
  * A FILE NOBODY SENT is not an upload: a cover picture the server fetched
  * itself is checked the same way and left out when refused, with nothing
@@ -187,8 +193,10 @@ export type UploadCheckResult =
  * THE SENTENCES A PERSON IS TOLD (lab walk 5, F3). Three for a refusal, and
  * none says what the check looks for, so none helps anyone shape a file until
  * it passes: which rule refused a file stays in the security event's reason,
- * for admins and the console. A fourth for an empty file, which is not a
- * refusal. Each says what to do next.
+ * for admins and the console. Two more say only that a file or a picture is
+ * too large, with no number, because a smaller copy is what the person can do
+ * about it (stage 6d). One for an empty file, which is not a refusal. Each
+ * says what to do next.
  */
 
 /** A file our checks refused (something inside it, or something hidden after it). */
@@ -206,14 +214,32 @@ export const UPLOAD_NOT_CHECKED_MESSAGE =
 export const UPLOAD_WRONG_TYPE_MESSAGE = 'This kind of file cannot be added here. Choose a different file.';
 
 /**
+ * A Word or Excel file that expands past what the check reads (stage 6d,
+ * office_too_large). Refused as could not be checked, but trying again would
+ * not help: the person is told to send a smaller file.
+ */
+export const UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE =
+  'This file is too large for us to check, so it was not added. Save a smaller copy of the file (or use Print to PDF) and upload that.';
+
+/** A picture whose stated width and height are past the ceiling (stage 6d, image_too_many_pixels). */
+export const UPLOAD_PICTURE_TOO_LARGE_MESSAGE =
+  "This picture's dimensions are too large, so it was not added. Export a smaller copy of the picture and upload that.";
+
+/**
  * An empty file, on every path: a stored object (lab walk 5, F1) and bytes in
  * hand (a multipart body, base64, a data URL: lab walk 6, W6-F1). Not a
  * refusal: no verdict, and nothing is recorded (an empty file carries nothing).
  */
 export const UPLOAD_EMPTY_MESSAGE = 'This file is empty. Choose the file again and upload it.';
 
-/** The sentence for a refusal of a family, for this path. */
-function messageFor(family: UploadRefusalFamily, input: UploadCheckInput): string {
+/** The sentence for a refusal, for this path: by its family, and for a size refusal by its code. */
+function messageFor(
+  refusal: { family: UploadRefusalFamily; code: UploadRefusalCode },
+  input: UploadCheckInput,
+): string {
+  if (refusal.code === 'office_too_large') return UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE;
+  if (refusal.code === 'image_too_many_pixels') return UPLOAD_PICTURE_TOO_LARGE_MESSAGE;
+  const family = refusal.family;
   if (family === 'wrong_type') return input.wrongTypeMessage ?? UPLOAD_WRONG_TYPE_MESSAGE;
   if (family === 'could_not_check') return UPLOAD_NOT_CHECKED_MESSAGE;
   return UPLOAD_REFUSED_MESSAGE;
@@ -297,16 +323,135 @@ function judged(inspection: UploadInspection, input: UploadCheckInput): JudgedRe
   return {
     ok: false,
     family: inspection.family,
-    message: messageFor(inspection.family, input),
+    message: messageFor(inspection, input),
   };
 }
 
-async function answer(inspection: UploadInspection, input: UploadCheckInput): Promise<UploadCheckResult> {
+async function answer(
+  inspection: UploadInspection,
+  input: UploadCheckInput,
+  notes: readonly UploadNote[] = [],
+): Promise<UploadCheckResult> {
   const result = judged(inspection, input);
   if (!result.ok && input.notRecorded !== 'server_fetched_cover') {
     await recordRefusal(result.family, input.organizationId, input.headers);
   }
+  if (result.ok) {
+    noteAccepted(notes, result.kind, input);
+    await recordNotFullyChecked(notes, result.kind, input);
+  }
   return result;
+}
+
+/*
+ * WHAT THE CHECKS NOTE AND DO NOT REFUSE (stage 6d, record only). A file that
+ * passes may carry notes from lib/upload-inspect.ts: a fixed word and at most
+ * a length, never a byte of the file, a name or a path (bytes after a
+ * picture's own end that start no known file, a Word or Excel file that
+ * expands unusually far for its size, a PDF form or remote action). Each
+ * word is counted here, per kind of file, and reported at most once an hour
+ * per instance (an info report, tag upload-checks.note: the word, the kind,
+ * the path's surface, how many since the last report, the largest length),
+ * so a rule is tightened only on evidence. Sent, never awaited: a note never changes an answer and
+ * never delays one. A file no person sent records nothing, notes included.
+ */
+const NOTE_REPORT_GAP_MS = 60 * 60_000;
+
+/**
+ * ONE state per server instance for the upload checks' throttles and slots
+ * (the note tally, the report clock, the remembered caps and the running hold
+ * reads). A production build bundles this module into several route groups and
+ * each copy evaluates it again; module variables would give each copy its own
+ * tally and its own read slots. The state is kept on globalThis under a
+ * registered symbol instead (upload-checks.one-state.test.ts).
+ */
+interface UploadChecksState {
+  noteTally: Map<string, { count: number; largest: number; lastSent: number }>;
+  lastHoldReport: Map<string, number>;
+  /** Cap answers this instance remembers: key -> until when (ms since the epoch). */
+  capsSeen: Map<string, number>;
+  /** Whole reads for holds running now in this instance. */
+  holdReadsRunning: number;
+  /** The uploaders with a hold read running now: at most one read each (R2-2). */
+  holdReadUploaders: Set<string>;
+}
+const UPLOAD_CHECKS_STATE = Symbol.for('stockpilot.upload-checks.state.v1');
+const state: UploadChecksState = ((globalThis as { [UPLOAD_CHECKS_STATE]?: UploadChecksState })[
+  UPLOAD_CHECKS_STATE
+] ??= {
+  noteTally: new Map(),
+  lastHoldReport: new Map(),
+  capsSeen: new Map(),
+  holdReadsRunning: 0,
+  holdReadUploaders: new Set(),
+});
+
+function noteAccepted(notes: readonly UploadNote[], kind: UploadKind, input: UploadCheckInput): void {
+  if (notes.length === 0 || input.notRecorded === 'server_fetched_cover') return;
+  try {
+    // One count per word per file, with the largest length it carried.
+    const words = new Map<UploadNoteWord, number>();
+    for (const note of notes) words.set(note.word, Math.max(words.get(note.word) ?? 0, note.bytes ?? 0));
+    const now = Date.now();
+    for (const [word, bytes] of words) {
+      const key = `${word}:${kind}`;
+      const tally = state.noteTally.get(key) ?? { count: 0, largest: 0, lastSent: Number.NEGATIVE_INFINITY };
+      tally.count += 1;
+      tally.largest = Math.max(tally.largest, bytes);
+      state.noteTally.set(key, tally);
+      if (now - tally.lastSent < NOTE_REPORT_GAP_MS) continue;
+      const extra = { note: word, kind, surface: input.surface, count: tally.count, largest_bytes: tally.largest };
+      tally.count = 0;
+      tally.largest = 0;
+      tally.lastSent = now;
+      void reportError(new Error(`upload note: ${word}`), { tag: 'upload-checks.note', level: 'info', extra }).catch(
+        () => undefined,
+      );
+    }
+  } catch {
+    // A note that cannot be counted changes nothing.
+  }
+}
+
+/** For tests: forget the note counts. */
+export function resetUploadNotesForTests(): void {
+  state.noteTally.clear();
+}
+
+/**
+ * A PDF ACCEPTED THAT THE CHECKS COULD NOT FULLY READ (stage 6d). While the
+ * PDF rule for a stream its own dictionary names and no reading decodes only
+ * records (PDF_UNREADABLE_STREAM_MODE in lib/document-threat-scan.ts), each
+ * such file is one event for the platform console as well as a note: malware,
+ * outcome allowed (it was accepted), reason upload_not_fully_checked, with the
+ * organization and where the request came from. Never the file, its name, a
+ * path or a byte; the record has no column for the path's surface, which
+ * stays in the note's report. An organization's own Blocked activity page
+ * leaves the reason out (core SECURITY_EVENT_CONSOLE_ONLY_REASONS). A file no
+ * person sent records nothing. Never throws.
+ */
+async function recordNotFullyChecked(
+  notes: readonly UploadNote[],
+  kind: UploadKind,
+  input: UploadCheckInput,
+): Promise<void> {
+  if (kind !== 'pdf' || input.notRecorded === 'server_fetched_cover') return;
+  if (!notes.some((note) => note.word === 'pdf_unreadable_stream')) return;
+  try {
+    const headers = input.headers ?? (await headersOfThisRequest());
+    await recordSecurityEvent(
+      {
+        category: 'malware',
+        outcome: 'allowed',
+        reason: 'upload_not_fully_checked',
+        source: sourceOf(headers),
+        organizationId: input.organizationId,
+      },
+      headers,
+    );
+  } catch {
+    // Never the caller's problem: the file was accepted whether or not it was counted.
+  }
 }
 
 /**
@@ -320,7 +465,8 @@ export async function checkUploadBytes(
   input: UploadCheckInput,
 ): Promise<UploadCheckResult> {
   if (bytes.byteLength === 0) return { ok: false, family: null, message: UPLOAD_EMPTY_MESSAGE };
-  return answer(inspectUpload(bytes, input), input);
+  const { inspection, notes } = inspectUploadWithNotes(bytes, input);
+  return answer(inspection, input, notes);
 }
 
 /**
@@ -668,7 +814,7 @@ async function refuseStored(
   return {
     ok: false,
     family: inspection.family,
-    message: messageFor(inspection.family, input),
+    message: messageFor(inspection, input),
   };
 }
 
@@ -735,8 +881,10 @@ async function storedUploadVerdict(
     // recorded. The person is asked to try again.
     return { ok: false, family: null, message: input.unreadableMessage };
   }
-  const verdict = inspectUpload(whole, input);
+  const { inspection: verdict, notes } = inspectUploadWithNotes(whole, input);
   if (!verdict.ok) return refuseStored(store, input, verdict, { path, size: head.totalSize, bytes: whole });
+  noteAccepted(notes, verdict.kind, input);
+  await recordNotFullyChecked(notes, verdict.kind, input);
   const clean = judged(verdict, input);
   return clean.ok ? { ...clean, bytes: whole } : clean;
 }
@@ -904,11 +1052,10 @@ function databaseCode(error: unknown): string {
  * refused file and its delete (MF1).
  */
 const HOLD_REPORT_GAP_MS = 10 * 60_000;
-const lastHoldReport = new Map<string, number>();
 function reportHoldTrouble(what: string, extra: Record<string, string>): void {
   const now = Date.now();
-  if (now - (lastHoldReport.get(what) ?? 0) < HOLD_REPORT_GAP_MS) return;
-  lastHoldReport.set(what, now);
+  if (now - (state.lastHoldReport.get(what) ?? 0) < HOLD_REPORT_GAP_MS) return;
+  state.lastHoldReport.set(what, now);
   try {
     void reportError(new Error(`held files: ${what}`), { tag: 'upload-checks.held', level: 'warning', extra }).catch(
       () => undefined,
@@ -918,8 +1065,6 @@ function reportHoldTrouble(what: string, extra: Record<string, string>): void {
   }
 }
 
-/** Cap answers this instance remembers: key -> until when (ms since the epoch). */
-const capsSeen = new Map<string, number>();
 const CAP_KEY_OF: Record<string, (by: UploadRemovedBy) => string> = {
   uploader_cap: (by) => `uploader:${by.userId}`,
   organization_cap: (by) => `organization:${by.organizationId}`,
@@ -931,16 +1076,16 @@ function rememberCap(word: string, by: UploadRemovedBy): void {
   if (!keyOf) return;
   const key = keyOf(by);
   const now = Date.now();
-  capsSeen.delete(key);
-  if (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
-    for (const [k, until] of capsSeen) if (until <= now) capsSeen.delete(k);
-    while (capsSeen.size >= HOLD_CAP_MEMO_MAX) {
-      const oldest = capsSeen.keys().next().value;
+  state.capsSeen.delete(key);
+  if (state.capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+    for (const [k, until] of state.capsSeen) if (until <= now) state.capsSeen.delete(k);
+    while (state.capsSeen.size >= HOLD_CAP_MEMO_MAX) {
+      const oldest = state.capsSeen.keys().next().value;
       if (oldest === undefined) break;
-      capsSeen.delete(oldest);
+      state.capsSeen.delete(oldest);
     }
   }
-  capsSeen.set(key, now + HOLD_CAP_MEMO_MS);
+  state.capsSeen.set(key, now + HOLD_CAP_MEMO_MS);
 }
 
 /** True while a remembered cap covers this uploader, this organization or everyone. */
@@ -948,25 +1093,20 @@ function capRemembered(by: UploadRemovedBy): boolean {
   const now = Date.now();
   for (const keyOf of Object.values(CAP_KEY_OF)) {
     const key = keyOf(by);
-    const until = capsSeen.get(key);
+    const until = state.capsSeen.get(key);
     if (until === undefined) continue;
     if (until > now) return true;
-    capsSeen.delete(key);
+    state.capsSeen.delete(key);
   }
   return false;
 }
 
-/** Whole reads for holds running now in this instance. */
-let holdReadsRunning = 0;
-/** The uploaders with a hold read running now: at most one read each (R2-2). */
-const holdReadUploaders = new Set<string>();
-
 /** For tests: forget reports, remembered caps and running reads. */
 export function resetHeldMemoryForTests(): void {
-  lastHoldReport.clear();
-  capsSeen.clear();
-  holdReadsRunning = 0;
-  holdReadUploaders.clear();
+  state.lastHoldReport.clear();
+  state.capsSeen.clear();
+  state.holdReadsRunning = 0;
+  state.holdReadUploaders.clear();
 }
 
 /** The judged object, ready for its record: its bytes (null over the held limit) and its size. */
@@ -1091,13 +1231,13 @@ async function readJudgedWhole(
 ): Promise<{ bytes: Uint8Array | null; slotTaken: boolean }> {
   if (!(budgetMs > 0)) return { bytes: null, slotTaken: false };
   // One read slot per uploader: one member cannot take the instance's slots from everyone else (R2-2).
-  if (holdReadUploaders.has(uploaderId)) return { bytes: null, slotTaken: false };
-  if (holdReadsRunning >= HOLD_READS_AT_ONCE) {
+  if (state.holdReadUploaders.has(uploaderId)) return { bytes: null, slotTaken: false };
+  if (state.holdReadsRunning >= HOLD_READS_AT_ONCE) {
     reportHoldTrouble('too many held reads at once', { surface });
     return { bytes: null, slotTaken: false };
   }
-  holdReadsRunning += 1;
-  holdReadUploaders.add(uploaderId);
+  state.holdReadsRunning += 1;
+  state.holdReadUploaders.add(uploaderId);
   let whole: Uint8Array | null | StorageReadTimedOut = null;
   try {
     whole = await withStorageDeadline<Uint8Array | null | StorageReadTimedOut>(
@@ -1109,8 +1249,8 @@ async function readJudgedWhole(
     whole = null;
   }
   if (whole instanceof Uint8Array && whole.byteLength === size) return { bytes: whole, slotTaken: true };
-  holdReadsRunning -= 1;
-  holdReadUploaders.delete(uploaderId);
+  state.holdReadsRunning -= 1;
+  state.holdReadUploaders.delete(uploaderId);
   // Not finished by its deadline, failed or short: not held, deleted as before.
   if (readTimedOut(whole)) reportHoldTrouble('a held read did not finish in time', { surface });
   return { bytes: null, slotTaken: false };
@@ -1219,8 +1359,8 @@ export async function holdOrRemoveRefused(
     return outcome;
   } finally {
     if (slotTaken) {
-      holdReadsRunning -= 1;
-      holdReadUploaders.delete(by.userId);
+      state.holdReadsRunning -= 1;
+      state.holdReadUploaders.delete(by.userId);
     }
   }
 }

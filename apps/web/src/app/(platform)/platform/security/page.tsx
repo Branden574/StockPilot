@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 
 import { PageHeader } from '@/components/patterns/page-header';
 import { StatePanel } from '@/components/patterns/state-panel';
+import { PlatformAutoResponseSection } from '@/components/platform/platform-auto-response-section';
 import { PlatformHeldUploadsSection } from '@/components/platform/platform-held-uploads-section';
 import { PlatformPage } from '@/components/platform/platform-page';
 import { PlatformPasskeysSection } from '@/components/platform/platform-passkeys-section';
@@ -103,6 +104,14 @@ function cardPlaceOf(country: string | null, city: string | null): string {
  * (Remove; Release for a PO import file only) are the actions in
  * server/actions/platform/held-uploads.ts, each re-gated with a fresh
  * step-up and a typed word. Never a preview, a download or a link.
+ *
+ * Below the held files, AUTOMATIC RESPONSE (part 5, stage 5;
+ * components/platform/platform-auto-response-section.tsx): at its top, drawn
+ * with the page and outside any read, "Turn all automatic response off" (one
+ * tap, its own route: app/api/platform/auto-response/off); then the state of
+ * the automation's three switches, each kind, the record of its decisions and
+ * the changes, in the section's own <Suspense>. Its other presses are actions
+ * in server/actions/platform/auto-response.ts. In this release nothing acts.
  */
 export default async function PlatformSecurityEventsPage({
   searchParams,
@@ -180,8 +189,15 @@ export default async function PlatformSecurityEventsPage({
         <PlatformHeldUploadsSection timeZone={timeZone} />
       </Suspense>
 
+      {/* Automatic response (part 5, stage 5): below the held files. Its off
+          switch is drawn with the page, outside any read (review M1); its
+          record streams in inside the section's own <Suspense>, so nothing
+          above waits for it. */}
+      <PlatformAutoResponseSection timeZone={timeZone} />
+
       {/* The events list: last, and streamed in on its own too, so the
-          switches, the briefing and the held files never wait for it. */}
+          switches, the briefing, the held files and automatic response never
+          wait for it. */}
       <Suspense
         fallback={<p className="text-muted-foreground text-[13px]">Loading security events...</p>}
       >

@@ -213,6 +213,24 @@ describe('StepUpModal and the passkey bridge', () => {
     expect(challengeFactorAction).not.toHaveBeenCalled();
   });
 
+  it('the last passkey was removed and the removal finishes at the next sign-in: the true way out, not support', async () => {
+    listFactors.mockResolvedValue({ data: { totp: [BRIDGE] }, error: null });
+    stepUpMethodsAction.mockResolvedValue({
+      ok: true,
+      data: { apps: [], passkey: false, removalPending: true },
+    });
+    const dialog = await openStepUp(/^confirm it's you$/i);
+    await waitFor(() => expect(stepUpMethodsAction).toHaveBeenCalledTimes(1));
+    expect(
+      screen.getByText(
+        'Your passkey was removed. To finish, sign out and sign in again with your password, then try this again.',
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/support|owner/i);
+    expect(screen.queryByLabelText('Authentication code')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verify' })).not.toBeInTheDocument();
+  });
+
   it('when the request itself fails, the app alone is offered', async () => {
     listFactors.mockResolvedValue({ data: { totp: [BRIDGE, APP] }, error: null });
     stepUpMethodsAction.mockRejectedValue(new Error('network'));

@@ -66,14 +66,15 @@ const ALL_TEXT = [
 const RECORD_REASONS = Object.keys(SECURITY_EVENT_REASON_LABELS).sort();
 
 describe('every reason code of the record has exactly one card', () => {
-  it('the record holds the 46 reasons the content draft was written for, and the five upload reasons of part 6', () => {
-    expect(RECORD_REASONS).toHaveLength(51);
+  it('the record holds the 46 reasons the content draft was written for, and the upload reasons of part 6', () => {
+    expect(RECORD_REASONS).toHaveLength(52);
     for (const reason of [
       'upload_wrong_type',
       'upload_active_content',
       'upload_hidden_file',
       'upload_could_not_check',
       'upload_refused_in_use',
+      'upload_not_fully_checked',
     ]) {
       expect(securityResponseCardIdFor(reason), reason).toBeTruthy();
     }
@@ -166,6 +167,7 @@ describe('the urgency levels', () => {
         'upload-checks',
         'upload-not-checked',
         'upload-refused-in-use',
+        'upload-not-fully-checked',
         'passkey-wrong-site',
         'repeated-wrong-guesses',
         'second-step-paused',
@@ -216,6 +218,14 @@ describe('the general card of each kind', () => {
   });
 });
 
+const UPLOAD_CARDS = [
+  'upload-checks',
+  'upload-refused',
+  'upload-not-checked',
+  'upload-refused-in-use',
+  'upload-not-fully-checked',
+] as const;
+
 describe('the upload cards (part 6)', () => {
   const ownText = (card: SecurityResponseCard): string =>
     cardTexts(card).join(' ');
@@ -257,7 +267,7 @@ describe('the upload cards (part 6)', () => {
   it("the kind's general card describes the kind and claims no outcome", () => {
     expect(SECURITY_RESPONSE_GENERAL_CARD.malware).toBe('upload-checks');
     const card = securityResponseCard('upload-checks');
-    expect(card.title).toBe('A file the upload checks refused or could not check');
+    expect(card.title).toBe('A file the upload checks refused or could not fully check');
     expect(card.reasons).toEqual([]);
     // Its first part says what the console's word means here, and what it does not.
     expect(card.whatThisIs).toMatch(
@@ -290,12 +300,14 @@ describe('the upload cards (part 6)', () => {
   });
 
   it('the outcome sentences claim only what holds on every path that records one (part 6 review)', () => {
-    for (const id of ['upload-checks', 'upload-refused', 'upload-not-checked', 'upload-refused-in-use'] as const) {
+    for (const id of UPLOAD_CARDS) {
       const did = securityResponseCard(id).alreadyDid.join(' ');
       // No card says a refused file was not shown or passed on: a path may keep it (an earlier record still uses it).
       expect(did, id).not.toMatch(/\bshown\b|passed on/);
       // The record also keeps where the request came from.
-      expect(did, id).toMatch(/The record keeps the kind of refusal, the organization when there is one, the place it came from and the time/);
+      expect(did, id).toMatch(
+        /The record keeps the (kind of refusal|reason of each entry|reason), the organization when there is one, the place it came from and the time/,
+      );
     }
     // A name or a stated type can pick the kind expected (the ISBN and PO import paths), never widen it.
     expect(securityResponseCard('upload-refused').alreadyDid.join(' ')).toMatch(
@@ -316,8 +328,22 @@ describe('the upload cards (part 6)', () => {
     expect(card.ifGotThrough.map(securityResponseStepShown).map((s) => s.id)).toContain('look-at-audit');
   });
 
+  it('an accepted file the checks could not fully read has its own card, Look today, which never says it was refused (stage 6d)', () => {
+    expect(securityResponseCardIdFor('upload_not_fully_checked')).toBe('upload-not-fully-checked');
+    expect(securityResponseLevelFor('upload_not_fully_checked')).toBe('look_today');
+    const card = securityResponseCard('upload-not-fully-checked');
+    expect(card.reasons).toEqual(['upload_not_fully_checked']);
+    const did = card.alreadyDid.join(' ');
+    expect(did).toMatch(/^Allowed, not stopped: the file was accepted/);
+    expect(did).not.toMatch(/Blocked:|deleted|not attached|not used/);
+    expect(did).toMatch(/Blocked activity page does not list these; only this console does/);
+    expect(card.whatThisIs).toMatch(/A damaged but honest file/);
+    expect(card.whatThisIs).not.toMatch(/\b(was|is) (harmful|hostile|malicious|dangerous|an attack)\b/i);
+    expect(card.cannotTell).toMatch(/does not say whether the file was harmful/);
+  });
+
   it('no upload card claims every file is checked', () => {
-    for (const id of ['upload-checks', 'upload-refused', 'upload-not-checked', 'upload-refused-in-use'] as const) {
+    for (const id of UPLOAD_CARDS) {
       expect(ownText(securityResponseCard(id)), id).not.toMatch(/\bevery file\b|\ball files\b/i);
     }
   });
@@ -341,7 +367,7 @@ describe('the card text keeps the rules', () => {
   it('the upload cards claim no virus scan: our own checks read how a file is built (part 6)', () => {
     // "Malware" only where the general card says what the word means here.
     const MEANING = securityResponseCard('upload-checks').whatThisIs;
-    for (const id of ['upload-checks', 'upload-refused', 'upload-not-checked', 'upload-refused-in-use'] as const) {
+    for (const id of UPLOAD_CARDS) {
       for (const text of cardTexts(securityResponseCard(id))) {
         expect(text, `${id}: ${text}`).not.toMatch(/antivirus|virus scan|infected|quarantin/i);
         // Stage 6b made a hold real: "held" only in the one sentence that

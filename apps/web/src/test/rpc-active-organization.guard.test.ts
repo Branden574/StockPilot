@@ -766,6 +766,61 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/platform/held-uploads.ts::held_upload_unheld': RO(
     "Reads only: which of the held bucket's keys no held file leads to (the retention job's sweep).",
   ),
+  // Automatic response (part 5, stage 5, migration 0484; service role only).
+  // The platform's own record of the automation's decisions and switches,
+  // never an active organization's rows: an organization it names is the
+  // target of a decision, not the caller's. The decision module runs after a
+  // response, never for a member's request; the console's reads are behind
+  // requirePlatformAdmin and checkPlatformConsoleRead, its presses behind
+  // checkPlatformAdmin; the upkeep behind the cron secret; the network note
+  // only after the console's full gate.
+  'server/security/auto-response/decide.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: automatic response's state and kinds (the decision module's check of an on).",
+  ),
+  'server/security/auto-response/decide.ts::platform_auto_response_decide': [
+    'not_org_data',
+    "Automatic response's one decision: writes the platform's own record of it; an organization it names is the decision's target, not an active organization.",
+  ],
+  'server/security/auto-response/decide.ts::platform_auto_response_followup': [
+    'not_org_data',
+    "Records what became of an acted decision in the platform's own record (no active organization).",
+  ],
+  'server/security/auto-response/in-force.ts::platform_auto_response_in_force': RO(
+    'Reads only: whether an automatic response is in force for a target.',
+  ),
+  'server/security/auto-response/admin-network.ts::platform_admin_network_note': [
+    'not_org_data',
+    "Notes the platform admin's daily source hash, after the console's full gate (no organization).",
+  ],
+  'server/security/auto-response/upkeep.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: automatic response's state and kinds (the upkeep's findings).",
+  ),
+  'server/security/auto-response/upkeep.ts::platform_auto_response_sweep': [
+    'not_org_data',
+    "The alert job behind the cron secret lapses ended actions in the platform's own record (no active organization).",
+  ],
+  'server/security/auto-response/upkeep.ts::platform_auto_response_purge': [
+    'not_org_data',
+    "The retention job behind the cron secret deletes old decisions from the platform's own record (no active organization).",
+  ],
+  'server/services/platform/auto-response.ts::platform_auto_response_list': RO(
+    "Reads only: the console's view of automatic response across every organization.",
+  ),
+  'server/actions/platform/auto-response.ts::platform_auto_response_set': [
+    'not_org_data',
+    "The platform console changes one of automatic response's own settings (no organization).",
+  ],
+  'server/services/platform/auto-response-off.ts::platform_auto_response_set': [
+    'not_org_data',
+    "The platform console turns all of automatic response off, its own setting (no organization).",
+  ],
+  'server/actions/platform/auto-response.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: the database's epoch, read in the same request an on is signed in.",
+  ),
+  'server/actions/platform/auto-response.ts::platform_auto_response_undo': [
+    'not_org_data',
+    "The platform console undoes a decision in the platform's own record (no active organization).",
+  ],
   'server/services/platform/orgs.ts::platform_member_activity': RO(),
   'server/services/platform/permission-exceptions.ts::platform_set_permission_exception': [
     'takes_org',

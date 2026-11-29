@@ -759,7 +759,8 @@ export const RELEASES: Release[] = [
     //   Unknown place), from the request's network location headers
     //   (lib/client-ip.ts clientPlaceFromHeaders).
     // - 90 days: purge_security_events deletes rows older than 90 days, run
-    //   daily (app/api/cron/security-events-retention, vercel.json 30 4 * * *).
+    //   four times a day (app/api/cron/security-events-retention, vercel.json
+    //   35 */6 * * *).
     // No thresholds, caps or matched paths are told (nothing a guesser could
     // tune to). Who is told: owners and admins, the roles the page checks; no
     // module gates it.

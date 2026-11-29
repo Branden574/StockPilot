@@ -155,6 +155,8 @@ const MODULES: Record<string, ModuleRule> = {
       'next/server': ['NextResponse'],
       '@/lib/env': ['env'],
       '@/server/security/alerts-job': ['runSecurityAlerts', 'SECURITY_ALERTS_TAG'],
+      // Part 5, stage 5: automatic response's sweep, run beside the job.
+      '@/server/security/auto-response/upkeep': ['runAutoResponseSweep'],
       '@/server/services/lib/system-context': ['secretsEqual'],
     },
     rpc: [],
@@ -183,6 +185,8 @@ const MODULES: Record<string, ModuleRule> = {
       '@/lib/env': ['env'],
       '@/lib/error-reporter': ['reportError'],
       '@/lib/supabase/admin': ['createAdminClient'],
+      // Part 5, stage 5: automatic response's purge, run beside the purges.
+      '@/server/security/auto-response/upkeep': ['runAutoResponsePurge'],
       '@/server/security/passkey-maintenance': ['runPasskeyMaintenance'],
       // Part 6, stage 6b: the held files' retention step, run beside the purges.
       '@/server/services/platform/held-uploads': ['runHeldUploadsRetention'],
@@ -354,6 +358,8 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/supabase/admin',
     '@/lib/supabase/server',
     '@stockpilot/core',
+    // The account's status, for the route handler's gate (automatic response, review R2-M1).
+    './account-status',
     './session',
     './passkey-bridge-name',
     './verified-claims',
@@ -375,6 +381,16 @@ const ONE_LEVEL_DEEP: Record<string, string[]> = {
     '@/lib/env',
     '@/lib/supabase/url-length-guard.server',
     '@stockpilot/core',
+  ],
+  // Part 5, stage 5: automatic response's upkeep (the alert job runs its
+  // sweep, the retention job its purge). It calls only platform_auto_response_*
+  // functions (auto-response.guard.test.ts holds its callers) and sends nothing.
+  'server/security/auto-response/upkeep.ts': [
+    'server-only',
+    '@/lib/error-reporter',
+    '@/lib/supabase/admin',
+    '@stockpilot/core',
+    './calls',
   ],
   'server/security/passkey-maintenance.ts': [
     'server-only',

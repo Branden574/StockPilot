@@ -19,6 +19,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * And the held files section (part 6, stage 6b): after the briefing and
  * before the events list, inside a <Suspense> of its own.
  *
+ * And the automatic response section (part 5, stage 5): below the held files
+ * and before the events list, and NOT inside a page <Suspense>: its off switch
+ * is drawn with the page (review M1); the section holds its record's own
+ * boundary (platform-auto-response-section.test.tsx).
+ *
  * And the events list on its own: the page body answers its tree without
  * reading the events (so the gate, the header, the Passkeys section and the
  * briefing never wait for them); the list is the last part, inside a
@@ -34,6 +39,7 @@ const h = vi.hoisted(() => ({
   briefingProps: [] as Array<Record<string, unknown>>,
   passkeysProps: [] as Array<Record<string, unknown>>,
   heldProps: [] as Array<Record<string, unknown>>,
+  autoResponseProps: [] as Array<Record<string, unknown>>,
   zone: null as string | null,
   samples: vi.fn(),
 }));
@@ -118,12 +124,21 @@ vi.mock('@/components/platform/platform-held-uploads-section', () => ({
     return <section aria-label="Held files section" />;
   },
 }));
+// Automatic response (part 5, stage 5): its own tests read it; here only its place.
+vi.mock('@/components/platform/platform-auto-response-section', () => ({
+  PlatformAutoResponseSection: (props: Record<string, unknown>) => {
+    h.order.push('auto-response');
+    h.autoResponseProps.push(props);
+    return <section aria-label="Automatic response section" />;
+  },
+}));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
 }));
 
+import { PlatformAutoResponseSection } from '@/components/platform/platform-auto-response-section';
 import { PlatformHeldUploadsSection } from '@/components/platform/platform-held-uploads-section';
 import { PlatformPasskeysSection } from '@/components/platform/platform-passkeys-section';
 import { PlatformSecurityBriefingSection } from '@/components/platform/platform-security-briefing-section';
@@ -186,6 +201,7 @@ beforeEach(() => {
   h.briefingProps = [];
   h.passkeysProps = [];
   h.heldProps = [];
+  h.autoResponseProps = [];
   h.zone = null;
   h.report.mockReset();
   h.gate.mockResolvedValue({ userId: 'p1', email: 'owner@example.com' });
@@ -199,7 +215,7 @@ describe('the gate', () => {
     await renderPage();
     // The gate first. (The events read is second here only because this
     // test awaits the streamed parts before it draws anything.)
-    expect(h.order).toEqual(['gate', 'zone', 'read', 'passkeys', 'briefing', 'held']);
+    expect(h.order).toEqual(['gate', 'zone', 'read', 'passkeys', 'briefing', 'held', 'auto-response']);
     expect(h.list).toHaveBeenCalledWith({ limit: 200 });
   });
 
@@ -738,6 +754,8 @@ describe('the security briefing section', () => {
 
     const held = tree.find((e) => e.el.type === PlatformHeldUploadsSection);
     expect(held).toBeDefined();
+    const autoResponse = tree.find((e) => e.el.type === PlatformAutoResponseSection);
+    expect(autoResponse).toBeDefined();
 
     const boundaries = tree.filter((e) => e.el.type === Suspense).map((e) => e.el);
     expect(boundaries).toHaveLength(3);
@@ -749,10 +767,15 @@ describe('the security briefing section', () => {
     expect(ofHeld).toEqual([boundaries[1]]);
     expect(ofBriefing).toEqual([boundaries[0]]);
     expect(passkeys!.inside.some((e) => e.type === Suspense)).toBe(false);
-    // The order on the page: Passkeys, the briefing, the held files, the events.
+    // Automatic response is drawn with the page: its off switch never waits
+    // for a page boundary (its record has a boundary of its own inside).
+    expect(autoResponse!.inside.some((e) => e.type === Suspense)).toBe(false);
+    // The order on the page: Passkeys, the briefing, the held files,
+    // automatic response, the events.
     expect(tree.indexOf(passkeys!)).toBeLessThan(tree.indexOf(briefing!));
     expect(tree.indexOf(briefing!)).toBeLessThan(tree.indexOf(held!));
-    expect(tree.indexOf(held!)).toBeLessThan(tree.indexOf(list!));
+    expect(tree.indexOf(held!)).toBeLessThan(tree.indexOf(autoResponse!));
+    expect(tree.indexOf(autoResponse!)).toBeLessThan(tree.indexOf(list!));
 
     // What is shown while the held files are being read.
     render(<>{(boundaries[1] as ReactElement<{ fallback: ReactNode }>).props.fallback}</>);
@@ -762,6 +785,13 @@ describe('the security briefing section', () => {
     const fallback = (boundaries[2] as ReactElement<{ fallback: ReactNode }>).props.fallback;
     render(<>{fallback}</>);
     expect(screen.getByText('Loading security events...')).toBeInTheDocument();
+  });
+
+  it("the automatic response section is handed the viewer's zone and nothing else, after the gate", async () => {
+    h.zone = 'America/Los_Angeles';
+    await renderPage();
+    expect(h.autoResponseProps).toEqual([{ timeZone: 'America/Los_Angeles' }]);
+    expect(h.order.indexOf('gate')).toBeLessThan(h.order.indexOf('auto-response'));
   });
 
   it('the held files section is handed the viewer\'s zone and nothing else, after the gate', async () => {
