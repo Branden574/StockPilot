@@ -92,8 +92,8 @@ const uploadMsgRead = {
   release_id: UPLOAD_MSG_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-29T08:31:00Z',
-  read_at: '2026-11-29T08:31:00Z',
+  opened_at: '2026-11-29T07:15:00Z',
+  read_at: '2026-11-29T07:15:00Z',
 };
 const policyPhoneRead = {
   release_id: POLICY_PHONE_ID,
@@ -123,7 +123,7 @@ const PHONE_SET_UP_ID = 'phone-authenticator-set-up-2026-11';
 // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: SIGNIN_AT = '2026-11-22T06:08:00Z'): the Liquid Glass draft placeholder is now the minute of the phone large text release, published later, above this one.
 // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: VENDOR_AT = '2026-11-28T11:30:00Z'): the Liquid Glass draft placeholder is now the minute of the policy sign-off release, published later, above this one.
 // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: POLICY_PHONE_AT = '2026-11-28T17:25:00Z'): the Liquid Glass draft placeholder is now the minute of the clearer upload messages release, published later, above this one.
-const UPLOAD_MSG_AT = '2026-11-29T08:30:00Z';
+const UPLOAD_MSG_AT = '2026-11-29T07:09:00Z';
 const phoneSetUpRead = {
   release_id: PHONE_SET_UP_ID,
   revision: 1,

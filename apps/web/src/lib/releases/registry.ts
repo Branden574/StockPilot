@@ -172,8 +172,8 @@ export const RELEASES: Release[] = [
     // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
     // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-upload-messages (2026-11-29; was: '2026-11-28T17:25:00Z'): the clearer
-    // upload messages release below is dated 2026-11-29T08:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-29T08:30:00Z',
+    // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-29T07:09:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -271,13 +271,16 @@ export const RELEASES: Release[] = [
     // as written there. The page is Bulk ISBN import ((dashboard)/dashboard/books/import/page.tsx, title
     // 'Bulk ISBN import'). Server side, so the website and the phone show the message with no app update.
     // Left out on purpose: what the checks look at and any size or limit.
+    // Second entry, Active sessions naming the browser (Settings, Security; labels checked against
+    // lib/auth/user-agent.ts: "Chrome on macOS", "Safari on iOS", "Unknown device"). No link: the page checks
+    // only the session, but a link needs an audience, which would hide the release from some members.
     // No link and no audience: the picture message reaches every member who uploads a photo, and a link
     // would need an audience that hides the entry from them. Platform: web and phone, through the server.
     status: 'published',
-    title: 'Clearer messages when a file or a picture is too large to add',
+    title: 'Clearer upload messages, and Active sessions names your browser',
     summary:
-      'Two messages are clearer now. A Word or Excel file that is too large to check, for example on Bulk ISBN import, says so and tells you to save a smaller copy or use Print to PDF. A picture whose dimensions are too large says so and tells you to export a smaller copy. Nothing else changed.',
-    publishedAt: '2026-11-29T08:30:00Z',
+      'Two upload messages are clearer: a Word or Excel file that is too large to check, for example on Bulk ISBN import, says so and tells you to save a smaller copy or use Print to PDF, and a picture whose dimensions are too large tells you to export a smaller copy. Separately, in Settings, Security, Active sessions, a new sign-in is now named by its browser and system, for example "Chrome on macOS". Nothing else changed.',
+    publishedAt: '2026-11-29T07:09:00Z',
     entries: [
       {
         id: 'upload-too-large-messages',
@@ -292,6 +295,18 @@ export const RELEASES: Release[] = [
           'You only see these messages when a file or a picture is over the limit. Nothing else about uploads changed.',
         whatToDo:
           'For a document, save a smaller copy or use Print to PDF, then upload that. For a picture, export a smaller copy and upload that.',
+      },
+      {
+        id: 'active-sessions-browser-name',
+        category: 'improved',
+        area: 'Account',
+        title: 'Active sessions now names the browser and system you signed in on',
+        whatChanged:
+          'Active sessions, under Settings and Security, names each new sign-in by its browser and system, for example "Chrome on macOS" or "Safari on iOS". Sessions that were started before this update may read "Unknown device", because the browser was not recorded for them.',
+        whyItMatters: 'You can tell your own devices apart and spot one you do not recognize.',
+        howItAffectsYou:
+          'Nothing changes in how you sign in. A browser that presents itself as Chrome, such as Brave, is shown as Chrome.',
+        whatToDo: 'No action needed. Sign out any session you do not recognize.',
       },
     ],
   },

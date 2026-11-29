@@ -106,8 +106,8 @@ const uploadMsgRead = {
   release_id: UPLOAD_MSG_ID,
   revision: 1,
   dismissed_at: null,
-  opened_at: '2026-11-29T08:31:00Z',
-  read_at: '2026-11-29T08:31:00Z',
+  opened_at: '2026-11-29T07:15:00Z',
+  read_at: '2026-11-29T07:15:00Z',
 };
 const policyPhoneRead = {
   release_id: POLICY_PHONE_ID,
