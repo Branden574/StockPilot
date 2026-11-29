@@ -164,6 +164,22 @@ const PLATFORM_CONSOLE =
   "The platform console: checkPlatformAdmin({ requireStepUp: true }) answers first, on the platform admin's own session.";
 const AUTO_RESPONSE_CONSOLE =
   "The platform console's automatic response: checkPlatformAdmin answers first on the platform admin's own session, with a fresh code where the press asks one; it writes only the platform's own automatic-response record.";
+/**
+ * Release S5-R3a: an entry whose detector asks automatic response for a
+ * decision (scheduleAutoResponseDecision) reaches the decision's two writes.
+ * They run after the response, never on the request's path, through the
+ * service-role-only database functions, and write only the platform's own
+ * automatic-response record (record only: enforce/ is empty, so nothing is
+ * applied to the account or the organization). Pinned on each entry, not
+ * listed in NOT_WRITES, so a later release that makes the decision write
+ * anything else fails here until it is read.
+ */
+const AUTO_RESPONSE_RECORD =
+  " After the response it also asks automatic response for a decision, which writes only the platform's own automatic-response record (record only; nothing is applied).";
+const AUTO_RESPONSE_RECORD_WRITES = [
+  'rpc:platform_auto_response_decide',
+  'rpc:platform_auto_response_followup',
+] as const;
 const PLATFORM_SERVICE =
   'Called only by the platform console actions, after checkPlatformAdmin answered (server/actions/platform*).';
 const NOTIFY_HELPER =
@@ -174,13 +190,16 @@ const REVIEWED: Record<string, Reviewed> = {
   // ── signing in ──
   'server/actions/auth.ts#signInAction': {
     kind: 'sign-in',
-    reason: 'Creates the session from the password; a failed attempt writes its audit row.',
+    reason:
+      'Creates the session from the password; a failed attempt writes its audit row.' +
+      AUTO_RESPONSE_RECORD,
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
       'integration_deliveries.update',
       'integration_deliveries.upsert',
       'integration_endpoints.update',
+      ...AUTO_RESPONSE_RECORD_WRITES,
       'sign_in_alerts.insert',
       'user_login_devices.delete',
       'user_login_devices.insert',
@@ -246,13 +265,16 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   'app/api/v1/auth/signed-in/route.ts#POST': {
     kind: 'sign-in',
-    reason: "The phone's sign-in bookkeeping: one audit row that the person signed in.",
+    reason:
+      "The phone's sign-in bookkeeping: one audit row that the person signed in." +
+      AUTO_RESPONSE_RECORD,
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
       'integration_deliveries.update',
       'integration_deliveries.upsert',
       'integration_endpoints.update',
+      ...AUTO_RESPONSE_RECORD_WRITES,
       'sign_in_alerts.insert',
       'user_login_devices.delete',
       'user_login_devices.insert',
@@ -443,12 +465,14 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/sign-in-alerts.ts#reportSignInAlertAction': {
     kind: 'own-account',
     reason:
-      "The member's own sign-in alert, reported as not theirs: it ends every session of their account, marks the alert and forgets that account's device or country row. It also tells the owners and admins of the member's organizations once per alert (an in-app notice, which their phones are pushed, and an email, in fixed words) and writes an audit row in each of those organizations. It changes nothing else of any organization, and the worst it does to the account is end its sessions, so a session that still owes the authenticator step may do it.",
+      "The member's own sign-in alert, reported as not theirs: it ends every session of their account, marks the alert and forgets that account's device or country row. It also tells the owners and admins of the member's organizations once per alert (an in-app notice, which their phones are pushed, and an email, in fixed words) and writes an audit row in each of those organizations. It changes nothing else of any organization, and the worst it does to the account is end its sessions, so a session that still owes the authenticator step may do it." +
+      AUTO_RESPONSE_RECORD,
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
       'notifications.insert',
       'rpc:admin_revoke_user_sessions',
+      ...AUTO_RESPONSE_RECORD_WRITES,
       'sign_in_alerts.update',
       'user_login_devices.delete',
       'user_sign_in_countries.delete',
@@ -457,12 +481,14 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/sign-in-alert-report.ts#reportSignInAlertNotMe': {
     kind: 'own-account',
     reason:
-      "The not-me report itself, reached from the signed-in action above and from the alert email's signed link: the same writes, about the alert's own account, and the same telling of the owners and admins of that account's organizations once per alert (a notice, an email, an audit row in each organization).",
+      "The not-me report itself, reached from the signed-in action above and from the alert email's signed link: the same writes, about the alert's own account, and the same telling of the owners and admins of that account's organizations once per alert (a notice, an email, an audit row in each organization)." +
+      AUTO_RESPONSE_RECORD,
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
       'notifications.insert',
       'rpc:admin_revoke_user_sessions',
+      ...AUTO_RESPONSE_RECORD_WRITES,
       'sign_in_alerts.update',
       'user_login_devices.delete',
       'user_sign_in_countries.delete',

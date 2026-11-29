@@ -248,6 +248,51 @@ describe('the ask, checked as the database checks it', () => {
       'mass_mutation|2026-11-28T09:59Z',
     );
   });
+
+  // S5-R3a: the account's organization is read when the decision runs; an
+  // account that belongs to none goes in the database's bucket of none.
+  it("an account read as belonging to no organization may name none, for a kind whose organization is the account's", () => {
+    const none = { organizationReadNone: true };
+    for (const kind of [
+      'prove_again_new_place',
+      'hold_invites_after_not_me',
+      'require_code_after_not_me',
+    ] as const) {
+      const checked = checkAutoResponseAsk({ ...GOOD[kind], targetOrgId: null }, NOW, none);
+      expect(checked.ok, kind).toBe(true);
+      if (checked.ok) expect('target_org_id' in checked.ask).toBe(false);
+      // Without the read, none is still refused (requirement 5).
+      expect(checkAutoResponseAsk({ ...GOOD[kind], targetOrgId: null }, NOW)).toEqual({
+        ok: false,
+        refused: 'not_a_target',
+      });
+      // The read said none, so an organization named beside it is not one.
+      expect(checkAutoResponseAsk(GOOD[kind], NOW, none)).toEqual({
+        ok: false,
+        refused: 'not_a_target',
+      });
+    }
+    // A preservation's organization is its target, and a source names none at all.
+    for (const kind of ['keep_restore_point', 'pause_auto_delete', 'slow_public_source'] as const) {
+      expect(
+        checkAutoResponseAsk({ ...GOOD[kind], targetOrgId: undefined }, NOW, none),
+        kind,
+      ).toEqual({ ok: false, refused: 'not_a_target' });
+    }
+  });
+
+  it('the kinds that ask for the code are the ones an account with no second step is skipped for', () => {
+    expect(AUTO_RESPONSE_KINDS.filter((k) => AUTO_RESPONSE_KIND_FACTS[k].secondStepOnly)).toEqual([
+      'prove_again_new_place',
+      'prove_again_export_burst',
+      'require_code_after_not_me',
+    ]);
+    for (const kind of AUTO_RESPONSE_KINDS) {
+      if (AUTO_RESPONSE_KIND_FACTS[kind].secondStepOnly) {
+        expect(AUTO_RESPONSE_KIND_FACTS[kind].action, kind).toMatch(/^(prove_again|require_code_7d)$/);
+      }
+    }
+  });
 });
 
 describe('the signed text (v2, the epoch now)', () => {

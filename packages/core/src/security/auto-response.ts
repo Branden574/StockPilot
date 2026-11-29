@@ -71,6 +71,12 @@ export interface AutoResponseKindFacts {
    * H2's hour is the reporting account's organization's.
    */
   organizationRequired: boolean;
+  /**
+   * Its action asks the account for its authenticator code (design 4.2: I1,
+   * I5, H2). An account with no second step cannot answer one, so the web
+   * passes the skip `no_second_factor` for it and the record counts it.
+   */
+  secondStepOnly: boolean;
 }
 
 /** The kinds as 0484's decide constant (c_kinds) holds them. */
@@ -85,6 +91,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: true,
     organizationRequired: false,
+    secondStepOnly: false,
   },
   slow_public_source: {
     label: 'D1',
@@ -104,6 +111,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: false,
     organizationRequired: false,
+    secondStepOnly: false,
   },
   prove_again_new_place: {
     label: 'I1',
@@ -115,6 +123,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: true,
   },
   prove_again_export_burst: {
     label: 'I5',
@@ -126,6 +135,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: true,
   },
   keep_restore_point: {
     label: 'R1',
@@ -137,6 +147,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: true,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: false,
   },
   pause_auto_delete: {
     label: 'R2',
@@ -148,6 +159,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: true,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: false,
   },
   hold_invites_after_not_me: {
     label: 'E4',
@@ -159,6 +171,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: false,
   },
   require_code_after_not_me: {
     label: 'H2',
@@ -170,6 +183,7 @@ export const AUTO_RESPONSE_KIND_FACTS: Readonly<Record<AutoResponseKind, AutoRes
     preservation: false,
     singleAct: false,
     organizationRequired: true,
+    secondStepOnly: true,
   },
 };
 
@@ -731,14 +745,32 @@ export type AutoResponseAskCheck =
     }
   | { ok: false; refused: AutoResponseDecideRefusal };
 
+export interface AutoResponseAskCheckOptions {
+  /**
+   * The decision module read the target account's current accepted
+   * memberships when the decision ran (an invitation not accepted and an
+   * act-as seat do not count) and found none. A kind whose organization is
+   * the account's may then go without one: the database counts it with the
+   * other decisions that name none (CONTRACT 3, R3-D1). Never a preservation
+   * (its organization is its target), and never together with an
+   * organization.
+   */
+  organizationReadNone?: boolean;
+}
+
 /**
  * Step 1 of a decision (design 2.6): the ask's shape against the kind's
  * table, by fixed formats only, as the database checks it, and more strictly
  * in one place: the organization is required where CONTRACT 4 requirement 5
- * says the web always passes it. A bad ask is refused with the database's
- * own word and nothing is sent.
+ * says the web always passes it, unless the account was read and belongs to
+ * none (options.organizationReadNone). A bad ask is refused with the
+ * database's own word and nothing is sent.
  */
-export function checkAutoResponseAsk(raw: unknown, nowMs: number): AutoResponseAskCheck {
+export function checkAutoResponseAsk(
+  raw: unknown,
+  nowMs: number,
+  options: AutoResponseAskCheckOptions = {},
+): AutoResponseAskCheck {
   const refuse = (refused: AutoResponseDecideRefusal) => ({ ok: false as const, refused });
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return refuse('not_an_ask');
   const a = raw as Record<string, unknown>;
@@ -838,7 +870,14 @@ export function checkAutoResponseAsk(raw: unknown, nowMs: number): AutoResponseA
     }
   })();
   if (!shapeOk) return refuse('not_a_target');
-  if (facts.organizationRequired && org === null) return refuse('not_a_target');
+  if (options.organizationReadNone === true) {
+    // Only an account's own organization can be read as none, and then none is named.
+    if (facts.preservation || facts.target === 'source' || org !== null) {
+      return refuse('not_a_target');
+    }
+  } else if (facts.organizationRequired && org === null) {
+    return refuse('not_a_target');
+  }
   if (facts.target === 'source' && (reason !== `${family}_paused` || refMinute === null)) {
     return refuse('not_a_signal');
   }

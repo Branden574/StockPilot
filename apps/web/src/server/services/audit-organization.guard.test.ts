@@ -51,6 +51,9 @@ const READS_DEFAULT: Record<string, string> = {
   'server/actions/organization.ts': 'Writes the default to the organization the caller just created.',
   'server/actions/platform-admin.ts': 'Writes the default for a platform admin entering a workspace.',
   'server/services/maintenance-requests.ts': 'A comment naming the user_profiles columns.',
+  // Release S5-R3a (2026-11-28).
+  'server/security/auto-response/targets.ts':
+    "readAccountOrganization, for an automatic response decision about an account (record only): the default only when it is one of the account's accepted memberships with no end time, else the oldest such membership, else none (resolveDefaultOrgAndRole's rule); the database checks the membership again before it records anything.",
   'test/step-up-session-fixture.ts': 'A test fixture.',
   'test/legacy-api-context.ts':
     'A test fixture: the profile row its client double answers, with a made-up default that matches the made-up membership.',

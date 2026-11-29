@@ -475,9 +475,14 @@ describe('a raise with no row: that one session ended, a report, a security even
       '@/lib/error-reporter',
       '@/lib/rate-limit',
       '@/lib/supabase/admin',
+      // Release S5-R3a: the decision module's scheduler alone (record only,
+      // after the response; auto-response.guard.test.ts pins what it takes),
+      // and core's minute ref for the signal's place.
+      '@/server/security/auto-response/decide',
       '@/server/services/audit',
       '@/server/services/auth-audit',
       '@/server/services/sessions',
+      '@stockpilot/core',
     ]);
     // Its one write of its own: the memory row, through the audit writer.
     expect([...code.matchAll(/insertAuditRowReported\(/g)]).toHaveLength(1);

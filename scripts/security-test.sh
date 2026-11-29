@@ -3072,8 +3072,9 @@ WEB_TESTS=(
   # the read cannot use never breaks the section; every press that loosens
   # asks for a fresh code and its typed
   # word; every refusal is said in plain words. The guard holds each module's
-  # imports and functions, who imports each (the decision and the in-force
-  # read: no one yet), the acting doors' reviewed callers, an empty enforce/,
+  # imports and functions, who imports each (the decision: only the detectors
+  # pinned from release S5-R3a; the in-force read: no one yet), the acting
+  # doors' reviewed callers, an empty enforce/,
   # the presses' gates, and CONTRACT 6's tripwire over every later migration
   # and the seed (a tripwire, not a proof: review stays the control).
   src/server/security/auto-response/auto-response.guard.test.ts
@@ -3095,6 +3096,26 @@ WEB_TESTS=(
   src/app/api/platform/auto-response/off/route.real-gate.test.ts
   src/lib/auth/platform-admin.route-handler.test.ts
   'src/app/(platform)/layout.test.tsx'
+  # Automatic response, release S5-R3a (record only; still acts on nothing).
+  # The first detectors ask the decision module after the response, each as
+  # its last step: the passkey finding, a sign-in's new-device or
+  # new-country alert, the export limiter's refusal, the hourly mass delete
+  # or archive finding, and the member's "This was not me" report. Each
+  # call site's answer and side effects are the same whether the ask
+  # succeeds, throws or never settles, and nothing is asked when the signal
+  # did not fire. The decision against a database double that counts every
+  # call: with every kind off, one kept kinds read per instance and nothing
+  # else, and a sign-in gains no database call; in record only, core's
+  # words, the admin's exemption first, the organization read from the
+  # account's current memberships (read again on a mismatch), the restore
+  # point from before the burst.
+  src/server/security/auto-response/decide.signals.test.ts
+  src/server/security/passkey-detector.auto-response.test.ts
+  src/lib/auth/login-device.auto-response.test.ts
+  src/lib/auth/login-device.kinds-off.test.ts
+  src/lib/export-rate-limit.auto-response.test.ts
+  src/app/api/cron/audit-anomalies/route.auto-response.test.ts
+  src/server/services/sign-in-alert-report.auto-response.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
