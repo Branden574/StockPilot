@@ -27,6 +27,8 @@ vi.mock('next/headers', () => ({
 }));
 
 import { STORAGE_STEP_LIMIT_MS, UPLOAD_CHECK_BUDGET_MS } from '@/lib/storage-steps';
+import { MAX_OFFICE_PART_EXPANDED_BYTES } from '@/lib/upload-inspect';
+import { tinyPng, tinyZip } from '@/test/upload-fixtures';
 import { recordSecurityEvent } from '@/server/security/events';
 import { audit } from '@/server/services/audit';
 
@@ -39,8 +41,10 @@ import {
   removeUnlessNamed,
   UPLOAD_EMPTY_MESSAGE,
   UPLOAD_NOT_CHECKED_MESSAGE,
+  UPLOAD_PICTURE_TOO_LARGE_MESSAGE,
   UPLOAD_REFUSED_MESSAGE,
   UPLOAD_TOO_LARGE_MESSAGE,
+  UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE,
   UPLOAD_WRONG_TYPE_MESSAGE,
   type StoredUploadBucket,
 } from './upload-checks';
@@ -170,6 +174,34 @@ describe('checkUploadBytes: one event on a refusal, none on a clean file', () =>
       family: 'could_not_check',
       message: UPLOAD_NOT_CHECKED_MESSAGE,
     });
+  });
+
+  it('a size refusal says the file or the picture is too large and what to do, never "try again" (stage 6d)', async () => {
+    const own = { ...base, wrongTypeMessage: 'Pick a real image file.' };
+    // A Word file one of whose parts states more than the check reads.
+    const docx = tinyZip([
+      { name: '[Content_Types].xml', body: '<Types><Default Extension="xml" ContentType="application/xml"/></Types>' },
+      { name: 'word/document.xml', body: '<w:document/>' },
+      { name: 'word/media/big.xml', body: 'x' },
+    ]);
+    const central = new DataView(docx.buffer).getUint32(docx.length - 6, true);
+    let at = central;
+    for (let k = 0; k < 2; k += 1) at += 46 + new DataView(docx.buffer).getUint16(at + 28, true);
+    new DataView(docx.buffer).setUint32(at + 24, MAX_OFFICE_PART_EXPANDED_BYTES + 1, true);
+    const word = await checkUploadBytes(docx, { ...own, accept: ['docx'] });
+    expect(word).toEqual({ ok: false, family: 'could_not_check', message: UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE });
+    expect(onlyEvent().event).toMatchObject({ outcome: 'blocked', reason: 'upload_could_not_check' });
+    record.mockClear();
+    // A picture whose stated width and height are past the ceiling, even
+    // where the path has its own wrong-type sentence.
+    const picture = await checkUploadBytes(tinyPng(20_000, 20_000), { ...own, accept: ['png'] });
+    expect(picture).toEqual({ ok: false, family: 'wrong_type', message: UPLOAD_PICTURE_TOO_LARGE_MESSAGE });
+    expect(onlyEvent().event).toMatchObject({ outcome: 'blocked', reason: 'upload_wrong_type' });
+    for (const sentence of [UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE, UPLOAD_PICTURE_TOO_LARGE_MESSAGE]) {
+      expect(sentence).toMatch(/too large/);
+      expect(sentence).toMatch(/so it was not added\. (Save|Export) a smaller copy/);
+      expect(sentence).not.toMatch(/try again|\d/i);
+    }
   });
 
   it('no sentence says what the check looks for, and each says what to do (lab walk 5, F3)', () => {

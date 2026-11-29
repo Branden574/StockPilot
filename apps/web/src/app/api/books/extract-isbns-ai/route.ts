@@ -10,11 +10,16 @@ import {
   ISBN_FILE_WRONG_TYPE_MESSAGE,
   uploadKindsForIsbnFile,
 } from '@/lib/books/isbn-extract';
+import { isOfficeKind, withOfficeParseSlot } from '@/lib/books/office-parse-slot';
 import { reportError } from '@/lib/error-reporter';
 import { classifyAiError } from '@/lib/ai/errors';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { answerModuleState } from '@/server/lib/api-error-response';
-import { checkUploadBytes, UPLOAD_EMPTY_MESSAGE } from '@/server/security/upload-checks';
+import {
+  checkUploadBytes,
+  UPLOAD_EMPTY_MESSAGE,
+  UPLOAD_NOT_CHECKED_MESSAGE,
+} from '@/server/security/upload-checks';
 import {
   assertModuleEnabled,
   assertPermission,
@@ -170,8 +175,14 @@ export async function POST(req: Request) {
       });
     }
 
-    const text = await fileToText(buffer, kind);
-    const result = await aiExtractIsbns(text, { organizationId: ctx.organizationId });
+    // One Word or Excel file parsed at a time on this instance (stage 6d).
+    const parsed = isOfficeKind(kind)
+      ? await withOfficeParseSlot(() => fileToText(buffer, kind))
+      : { ran: true as const, value: await fileToText(buffer, kind) };
+    if (!parsed.ran) {
+      return NextResponse.json({ error: 'busy', message: UPLOAD_NOT_CHECKED_MESSAGE }, { status: 503 });
+    }
+    const result = await aiExtractIsbns(parsed.value, { organizationId: ctx.organizationId });
     return NextResponse.json({
       ok: true,
       kind,

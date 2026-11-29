@@ -820,17 +820,18 @@ describe('every upload reason code has a producer (part 6)', () => {
   );
   const UPLOAD_REASONS = Object.keys(UPLOAD_SECURITY_EVENT_REASON_LABELS).sort();
 
-  it('the five reasons, each with words', () => {
+  it('the six reasons, each with words', () => {
     expect(UPLOAD_REASONS).toEqual([
       'upload_active_content',
       'upload_could_not_check',
       'upload_hidden_file',
+      'upload_not_fully_checked',
       'upload_refused_in_use',
       'upload_wrong_type',
     ]);
   });
 
-  it('each one is written, as a literal, by the one upload check: malware, blocked (flagged for a file kept in use), straight to recordSecurityEvent', () => {
+  it('each one is written, as a literal, by the one upload check: malware, blocked (flagged for a file kept in use, allowed for an accepted file the checks could not fully read), straight to recordSecurityEvent', () => {
     for (const reason of UPLOAD_REASONS) {
       const producers = sites.filter((s) => s.reason === reason);
       expect(producers.length, `${reason} has no producer: a label must never stand for a kind nothing records`).toBeGreaterThan(0);
@@ -838,7 +839,12 @@ describe('every upload reason code has a producer (part 6)', () => {
         expect(p, reason).toMatchObject({
           file: `${W}server/security/upload-checks.ts`,
           category: 'malware',
-          outcome: reason === 'upload_refused_in_use' ? 'flagged' : 'blocked',
+          outcome:
+            reason === 'upload_refused_in_use'
+              ? 'flagged'
+              : reason === 'upload_not_fully_checked'
+                ? 'allowed'
+                : 'blocked',
           recorded: true,
         });
       }

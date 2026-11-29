@@ -595,7 +595,10 @@ export const SECURITY_CATEGORIES_WITH_DETECTOR: Readonly<
   },
   malware: {
     shown: true,
-    firesNow: ['files refused by the upload checks'],
+    firesNow: [
+      'files refused by the upload checks',
+      'files accepted that the checks could not fully read',
+    ],
   },
 };
 

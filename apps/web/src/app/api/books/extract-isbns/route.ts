@@ -7,9 +7,14 @@ import {
   ISBN_FILE_WRONG_TYPE_MESSAGE,
   uploadKindsForIsbnFile,
 } from '@/lib/books/isbn-extract';
+import { isOfficeKind, withOfficeParseSlot } from '@/lib/books/office-parse-slot';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
-import { checkUploadBytes, UPLOAD_EMPTY_MESSAGE } from '@/server/security/upload-checks';
+import {
+  checkUploadBytes,
+  UPLOAD_EMPTY_MESSAGE,
+  UPLOAD_NOT_CHECKED_MESSAGE,
+} from '@/server/security/upload-checks';
 import { ServiceError } from '@/server/services/context';
 
 export const runtime = 'nodejs';
@@ -98,7 +103,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'validation_error', message: checked.message }, { status: 400 });
       }
     }
-    const result = await extractIsbnsFromFile(buffer, file.name, file.type || null);
+    const parse = () => extractIsbnsFromFile(buffer, file.name, file.type || null);
+    // One Word or Excel file parsed at a time on this instance (stage 6d).
+    const parsed = isOfficeKind(claimed)
+      ? await withOfficeParseSlot(parse)
+      : { ran: true as const, value: await parse() };
+    if (!parsed.ran) {
+      return NextResponse.json({ error: 'busy', message: UPLOAD_NOT_CHECKED_MESSAGE }, { status: 503 });
+    }
+    const result = parsed.value;
     if (result.kind === 'image') {
       // Regex can't read images. Tell the client to use the AI path.
       return NextResponse.json(
