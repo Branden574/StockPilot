@@ -218,6 +218,50 @@ class PdfFiles(unittest.TestCase):
         self.assertEqual(walk(tk.pdf_many_streams(1200), max_files=1000), "too_many_members")
 
 
+class PdfDecoders(unittest.TestCase):
+    """The ASCII decoders read at least what the engine decodes, in bounded memory."""
+
+    def setUp(self):
+        self.w = walker._Walk(walker.Limits(), float("inf"), time.monotonic)
+
+    def a85(self, data):
+        out = bytes(walker._pdf_a85(self.w, memoryview(data), 1))
+        self.assertEqual(self.w.held, 0)
+        return out
+
+    def test_a85_agrees_with_the_standard_library(self):
+        import base64
+        rnd = random.Random(85)
+        for n in list(range(0, 30)) + [4096, 100003]:
+            raw = bytes(rnd.getrandbits(8) for _ in range(n))
+            raw = raw[:n // 2] + bytes(12) + raw[n // 2:]
+            self.assertEqual(self.a85(base64.a85encode(raw, wrapcol=50) + b"~>"), raw, n)
+
+    def test_a85_as_the_engine(self):
+        import base64
+        self.assertEqual(self.a85(b"zz~>"), bytes(8))
+        self.assertEqual(self.a85(b"!!z!!!~>"), b"")                                 # z inside a group stops
+        self.assertEqual(self.a85(b"uuuuu~>"), ((85 ** 5 - 1) % 2 ** 32).to_bytes(4, "big"))  # kept modulo 2**32
+        self.assertEqual(self.a85(base64.a85encode(b"abcdef")), b"abcd")             # no end marker: last part dropped
+        self.assertEqual(self.a85(base64.a85encode(b"abcd") + b"\x00" + base64.a85encode(b"efgh") + b"~>"), b"abcd")
+
+    def test_hex(self):
+        self.assertEqual(bytes(walker._pdf_ahx(self.w, memoryview(b"48 65\n6c6c6f>"), 1)), b"Hello")
+
+    def test_large_streams_are_quick_and_bounded(self):
+        import tracemalloc
+        for f in ("ASCII85Decode", "ASCIIHexDecode"):
+            data = tk.pdf_with_stream(os.urandom(8 * MIB), (f,))
+            tracemalloc.start()
+            t = time.monotonic()
+            self.assertIsNone(walker.walk(data, walker.Limits(), strict_errors=True), f)
+            secs = time.monotonic() - t
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            self.assertLess(secs, 3.0, f)
+            self.assertLess(peak, 4 * len(data), f)
+
+
 class Budgets(unittest.TestCase):
     def test_wall_clock(self):
         t = [0.0]

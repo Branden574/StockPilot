@@ -11,7 +11,7 @@ only in part) or one reason word from REASONS.
 """
 
 import array
-import base64
+import binascii
 import bisect
 import re
 import struct
@@ -947,34 +947,99 @@ def _inflate_zlib(w, data):
     return out
 
 
+_PDF_SPACE = b"\x00\t\n\x0b\x0c\r "
+_AHX_DIGITS = re.compile(rb"[0-9A-Fa-f]*")
+
+
 def _pdf_ahx(w, src, _early):
+    """Hex pairs up to `>`. Reads at least what the engine decodes (it also stops at other characters)."""
     data = bytes(src)
     end = data.find(b">")
-    data = re.sub(rb"[\x00\t\n\x0c\r ]", b"", data if end < 0 else data[:end])
-    m = re.match(rb"[0-9A-Fa-f]*", data)
-    digits = m.group(0)
+    if end >= 0:
+        data = data[:end]
+    data = data.translate(None, _PDF_SPACE)
+    digits = _AHX_DIGITS.match(data).group(0)
+    del data
     if len(digits) % 2:
         digits += b"0"
     if len(digits) // 2 > w.lim.max_member:
         raise Unscannable(TOO_LARGE)
-    return bytearray(bytes.fromhex(digits.decode("ascii")))
+    w.tick()
+    return bytearray(binascii.a2b_hex(digits))
+
+
+_A85_BAD = re.compile(rb"[^!-uz\t\n\x0b\x0c\r ]")      # the engine stops with an error at any other byte
+_A85_RUNS = re.compile(rb"z+|[!-u]+")
+_A85_VALUES = bytes.maketrans(bytes(range(33, 118)), bytes(range(85)))
+_A85_STEP = 1 << 18                                     # groups per big-integer step
+
+
+def _a85_groups(values, out):
+    """Append the 4-byte groups for `values` (digits 0..84, a multiple of 5 long) to `out`.
+
+    Each group is computed in a 64-bit lane of one big integer, so the work runs at C
+    speed; like the engine, a group's value is kept modulo 2**32.
+    """
+    for at in range(0, len(values), 5 * _A85_STEP):
+        part = values[at:at + 5 * _A85_STEP]
+        k = len(part) // 5
+        total = 0
+        for i, mult in enumerate((52200625, 614125, 7225, 85, 1)):
+            lanes = bytearray(8 * k)
+            lanes[0::8] = part[i::5]
+            total += int.from_bytes(lanes, "little") * mult
+        le = total.to_bytes(8 * k, "little")
+        group = bytearray(4 * k)
+        group[0::4] = le[3::8]
+        group[1::4] = le[2::8]
+        group[2::4] = le[1::8]
+        group[3::4] = le[0::8]
+        out += group
 
 
 def _pdf_a85(w, src, _early):
+    """ASCII85 decoded the way the engine decodes it (on its errors, the part before them)."""
     data = bytes(src)
     end = data.find(b"~>")
-    data = re.sub(rb"[\x00\t\n\x0c\r ]", b"", data if end < 0 else data[:end])
-    data = re.match(rb"[!-uz]*", data).group(0)
+    eof = end >= 0
+    if eof:
+        data = data[:end]
+    bad = _A85_BAD.search(data)
+    if bad:
+        data, eof = data[:bad.start()], False
+    data = data.translate(None, b"\t\n\x0b\x0c\r ")
     zs = data.count(b"z")
-    if 4 * zs + (len(data) - zs) * 4 // 5 > w.lim.max_member:
+    if 4 * zs + (len(data) - zs) // 5 * 4 + 4 > w.lim.max_member:
         raise Unscannable(TOO_LARGE)
-    w.tick()
-    for cut in (0, 1, 2, 3, 4):
-        try:
-            return bytearray(base64.a85decode(data[:len(data) - cut] if cut else data))
-        except ValueError:
-            continue
-    return bytearray()
+    w.take(4 * zs + (len(data) - zs) // 5 * 4 + 4)
+    out = bytearray()
+    carry = b""
+    try:
+        for m in _A85_RUNS.finditer(data):
+            w.light_tick()
+            run = m.group(0)
+            if run[0] == 0x7A:                          # z
+                if carry:
+                    return out                          # z inside a group: the engine stops
+                out += bytes(4 * len(run))
+                continue
+            if carry:
+                run = carry + run
+            n = len(run) - len(run) % 5
+            if n:
+                _a85_groups(run[:n].translate(_A85_VALUES), out)
+            carry = run[n:]
+        if carry and eof and len(carry) > 1:
+            q = len(carry)
+            total = 0
+            for c in carry:
+                total = total * 85 + (c - 33)
+            total = total * 85 ** (5 - q) + (0xFFFFFF >> ((q - 2) * 8))
+            for i in range(q - 1):
+                out.append((total >> (24 - 8 * i)) & 0xFF)
+        return out
+    finally:
+        w.held -= 4 * zs + (len(data) - zs) // 5 * 4 + 4
 
 
 def _pdf_rl(w, src, _early):
