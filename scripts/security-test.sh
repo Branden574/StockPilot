@@ -1258,6 +1258,42 @@ PGTAP_TESTS=(
   # lock_timeout. The two-session checks are
   # scripts/db-concurrency/0483_held_uploads_race.sh.
   supabase/tests/0483_held_uploads.test.sql
+  # Automatic response, the foundation (0484): nothing acts. Seven tables, RLS
+  # on with no policy, no privilege for anon, authenticated or service_role;
+  # service_role EXECUTE on the ten functions and nothing else, nobody on the
+  # helpers and trigger functions, PUBLIC nothing; no body names a gate word,
+  # so INV-25 names every one if EXECUTE reached authenticated, and the second
+  # lock still refuses a member and a signed-out caller. The eight kinds start
+  # off. The decision answers acted only when every condition holds (armed,
+  # the signature, the kind on under the database's current epoch, all-off
+  # not pressed, not tripped, every cap with room, the admin checks clear);
+  # its body writes neither all_off nor a mode. A kind goes on only through
+  # the setter (7 days of record only, a REVIEW-nnnn reference, one kind in 72
+  # hours, a fresh step-up, a well-formed signature with its change id, time
+  # and epoch; every refusal a fixed word) and the guards refuse an on, a
+  # released all-off and a cleared trip written any other way, also by the
+  # tables' owner with the flag raised by hand. Pressing all-off, lowering, an
+  # undo and a decision of a kind that is off never wait on a decision;
+  # lowering a preservation needs a fresh code. The live caps count actions
+  # only, the shadow tally the decisions that would not act; a source or
+  # people kind's hour trips the kind, a pool's hour the pool's kinds that are
+  # on, never another pool or a kind off or in record only. The two "not me"
+  # kinds are in no pool and never trip: their hour is one organization's,
+  # the account's own as its memberships say (a full one stops one decision);
+  # across organizations 200 an hour flags the kind and 1,000 stops it for
+  # the hour. A preservation's hour is one
+  # organization's, its runaway bound across organizations stops new ones and
+  # flags; nothing trips one. The per-target cap is per kind; an undo and an
+  # applied of one decision never cross. The in-force read: a
+  # restriction is not in force once undone or expired, its kind not on,
+  # all-off pressed, decided before the last release, on the admin or when the
+  # list cannot be read; a preservation until it is undone with a fresh code
+  # or expires. The record holds no email, address, name, path, long number or
+  # typed words; follow-ups once per step, apply_failed at most 10; the source
+  # hash cleared 24 hours after expiry; the purge 400 days for an action, 90
+  # for the rest. The two-session checks are
+  # scripts/db-concurrency/0484_platform_auto_response_race.sh.
+  supabase/tests/0484_platform_auto_response.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as

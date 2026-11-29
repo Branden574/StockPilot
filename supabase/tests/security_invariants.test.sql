@@ -500,7 +500,8 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.idempotency_write', 'ledger.post_receipt_v2',   'raises the flag (the transaction id) around its own retry key insert, and puts the previous value back (0464; also 0464 P6, F1)'),
   ('stockpilot.idempotency_write', 'ledger.distribute_bundle', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back (0464; also 0464 P6, F1)'),
   ('stockpilot.idempotency_write', 'public.start_targeted_recount',    'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0466; also 0466 P3)'),
-  ('stockpilot.idempotency_write', 'public.draft_order_shortfall_pos', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0466; also 0466 P3)');
+  ('stockpilot.idempotency_write', 'public.draft_order_shortfall_pos', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0466; also 0466 P3)'),
+  ('stockpilot.auto_response_set', 'public.platform_auto_response_set', 'raises the flag (the transaction id) around its one write of the automatic response state or a kind, and clears it; the two guards admit a raised mode or a released all_off only under it and only from that statement; service_role only (0484; also 0484 test)');
 
 -- ── N. Inlinable row predicates: an SQL-standard body and no SET clause
 --       (T23, 0470) ─────────────────────────────────────────────────────────

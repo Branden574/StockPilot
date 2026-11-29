@@ -45,7 +45,7 @@ create temporary table expected_junctions (junction text, a text, b text, a_fk t
 create temporary table expected_pairs (a text, b text, relationships text) on commit drop;
 
 -- BEGIN GENERATED: scripts/gen-postgrest-embed-snapshot.mjs from scripts/postgrest-embeds/relationships.snapshot.json. Do not edit by hand.
--- 433 foreign keys, 9 junctions, 37 ambiguous pairs.
+-- 434 foreign keys, 9 junctions, 37 ambiguous pairs.
 insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('activity_logs', 'activity_logs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('activity_logs', 'activity_logs_user_id_fkey', 'user_profiles', 'user_id', 'id'),
@@ -274,6 +274,7 @@ insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('platform_admin_audit', 'platform_admin_audit_actor_user_id_fkey', 'user_profiles', 'actor_user_id', 'id'),
   ('platform_admin_audit', 'platform_admin_audit_target_organization_id_fkey', 'organizations', 'target_organization_id', 'id'),
   ('platform_admin_audit', 'platform_admin_audit_target_user_id_fkey', 'user_profiles', 'target_user_id', 'id'),
+  ('platform_auto_response_followups', 'platform_auto_response_followups_response_id_fkey', 'platform_auto_responses', 'response_id', 'id'),
   ('platform_impersonation_sessions', 'platform_impersonation_sessions_admin_user_id_fkey', 'user_profiles', 'admin_user_id', 'id'),
   ('platform_impersonation_sessions', 'platform_impersonation_sessions_previous_organization_id_fkey', 'organizations', 'previous_organization_id', 'id'),
   ('platform_impersonation_sessions', 'platform_impersonation_sessions_target_organization_id_fkey', 'organizations', 'target_organization_id', 'id'),
