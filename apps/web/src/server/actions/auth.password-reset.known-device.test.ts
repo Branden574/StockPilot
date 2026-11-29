@@ -90,11 +90,15 @@ describe('requestPasswordResetAction: known device allowance', () => {
     const res = await requestPasswordResetAction({ email: 'Member@Example.com' });
 
     expect(res).toEqual({ ok: true, data: { ok: true } });
-    expect(keys()).toEqual([`pwreset-req-known:${addressDigest(EMAIL)}:${device.deviceId}`]);
+    expect(keys()).toEqual([
+      `pwreset-req-known:${addressDigest(EMAIL)}:${device.deviceId}`,
+      `pwreset-req-devices:${addressDigest(EMAIL)}`,
+    ]);
     expect(checkRateLimit).toHaveBeenCalledWith(keys()[0], 3, 15 * 60_000, 'closed');
+    expect(checkRateLimit).toHaveBeenCalledWith(keys()[1], 6, 15 * 60_000, 'closed');
     expect(sendPasswordResetEmail).toHaveBeenCalledTimes(1);
     // No raw address in the key.
-    expect(keys()[0]).not.toContain('member@');
+    expect(keys().join(' ')).not.toContain('member@');
   });
 
   it('with no cookie counts on the shared key', async () => {
@@ -145,5 +149,58 @@ describe('requestPasswordResetAction: known device allowance', () => {
     expect(res.ok).toBe(true);
     expect(sendPasswordResetEmail).not.toHaveBeenCalled();
     expect(keys().some((k) => k.startsWith('pwreset-req:'))).toBe(false);
+  });
+
+  it('a refusal by the ceiling across devices sends nothing, answers the same, and skips the shared key', async () => {
+    jar.value = cookieFor(EMAIL);
+    checkRateLimit.mockImplementation(async (key: string) => ({
+      allowed: !key.startsWith('pwreset-req-devices:'),
+    }));
+
+    const res = await requestPasswordResetAction({ email: EMAIL });
+
+    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(keys().some((k) => k.startsWith('pwreset-req:'))).toBe(false);
+  });
+
+  it('a device over its own limit does not spend the ceiling', async () => {
+    jar.value = cookieFor(EMAIL);
+    checkRateLimit.mockImplementation(async (key: string) => ({
+      allowed: !key.startsWith('pwreset-req-known:'),
+    }));
+    await requestPasswordResetAction({ email: EMAIL });
+    expect(keys().some((k) => k.startsWith('pwreset-req-devices:'))).toBe(false);
+  });
+
+  it('many different valid devices for one address: only 6 requests in the window send an email', async () => {
+    // A counting limiter, so the keys behave as the real ones do.
+    const counts = new Map<string, number>();
+    checkRateLimit.mockImplementation(async (key: string, limit: number) => {
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return { allowed: n <= limit };
+    });
+
+    const answers: unknown[] = [];
+    for (let i = 0; i < 9; i++) {
+      jar.value = cookieFor(EMAIL); // a fresh device each time
+      answers.push(await requestPasswordResetAction({ email: EMAIL }));
+    }
+
+    expect(sendPasswordResetEmail).toHaveBeenCalledTimes(6);
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+  });
+
+  it('one device still sends only 3 in the window', async () => {
+    const counts = new Map<string, number>();
+    checkRateLimit.mockImplementation(async (key: string, limit: number) => {
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return { allowed: n <= limit };
+    });
+    jar.value = cookieFor(EMAIL);
+    for (let i = 0; i < 6; i++) await requestPasswordResetAction({ email: EMAIL });
+    expect(sendPasswordResetEmail).toHaveBeenCalledTimes(3);
   });
 });

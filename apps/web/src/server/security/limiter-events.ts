@@ -72,15 +72,15 @@ export const LIMITER_BOT_PREFIXES: Readonly<Record<string, BotPrefix>> = {
   'support:email:': { family: 'support', source: 'web' },
   // Password reset: the web form and its link, and the mobile app's request.
   // pwreset-req: the form's allowance shared by an address; pwreset-req-known:
-  // a browser that has signed in to the address before, on its own allowance.
-  // pwreset-admin: and pwreset-admin-by: are an organization admin's reset for
-  // a member (actions/team.ts), counted per member and per admin. None of the
-  // keys' subjects (address, device) is stored: an event holds a reason, a
-  // source, a place and a source hash only.
+  // a browser that has signed in to the address before, on its own allowance;
+  // pwreset-req-devices: all such browsers of one address together. None of
+  // the keys' subjects (address, device) is stored: an event holds a reason, a
+  // source, a place and a source hash only. An organization admin's reset for
+  // a member (pwreset-admin:, pwreset-admin-by:) is a signed-in member's own
+  // limit and is on the other list.
   'pwreset-req:': { family: 'password_reset', source: 'web' },
   'pwreset-req-known:': { family: 'password_reset', source: 'web' },
-  'pwreset-admin:': { family: 'password_reset', source: 'web' },
-  'pwreset-admin-by:': { family: 'password_reset', source: 'web' },
+  'pwreset-req-devices:': { family: 'password_reset', source: 'web' },
   'pwreset-complete:': { family: 'password_reset', source: 'web' },
   'pwreset-ip:': { family: 'password_reset', source: 'phone' },
   // The public API by address, before a key is looked up.
@@ -133,6 +133,10 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'mfa-step-up-methods:': SIGNED_IN,
   'mfa-step-up-methods-account:': SIGNED_IN,
   'pwchange:': SIGNED_IN,
+  // An organization admin's reset email for a member (actions/team.ts): per
+  // member in the organization, and per acting admin.
+  'pwreset-admin:': SIGNED_IN,
+  'pwreset-admin-by:': SIGNED_IN,
   'emailchange:': SIGNED_IN,
   'emailchange-target:': SIGNED_IN,
   'emailchange-resend:': SIGNED_IN,

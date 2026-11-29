@@ -192,7 +192,7 @@ const sendMemberPasswordResetSchema = z.object({ targetUserId: z.string().uuid()
  * form's shared per-address key (`pwreset-req:<email>`), so a stranger typing a
  * member's address there cannot use up this action, and this action cannot
  * use up the member's own request. Both are closed (a DB outage refuses):
- * `pwreset-admin:<org id>:<email>` 3/15min for one member of one organization,
+ * `pwreset-admin:<org id>:<member user id>` 3/15min for one member of one organization,
  * and `pwreset-admin-by:<admin user id>` 20/15min for one acting admin. They
  * are checked only AFTER the caller is authorized for this member. Unlike the public form
  * there is NO anti-enumeration theater here — the admin already knows the
@@ -235,22 +235,30 @@ export async function sendMemberPasswordResetAction(
     const email = (profile?.email as string | null | undefined) ?? null;
     if (!email) return err('validation_error', 'That member has no email on file.');
 
-    const tooMany = () =>
-      err('rate_limited', 'Too many reset emails for this member. Try again in 15 minutes.');
-    const targetRl = await checkRateLimit(
-      `pwreset-admin:${ctx.organizationId}:${email.toLowerCase()}`,
-      3,
-      15 * 60_000,
-      'closed',
-    );
-    if (!targetRl.allowed) return tooMany();
+    // The acting admin's own limit first, so an admin over it does not spend
+    // the member's allowance; then the member's, per organization and by user
+    // id (no address in the key).
     const adminRl = await checkRateLimit(
       `pwreset-admin-by:${ctx.userId}`,
       20,
       15 * 60_000,
       'closed',
     );
-    if (!adminRl.allowed) return tooMany();
+    if (!adminRl.allowed) {
+      return err(
+        'rate_limited',
+        'You have sent too many reset emails. Try again in a few minutes.',
+      );
+    }
+    const targetRl = await checkRateLimit(
+      `pwreset-admin:${ctx.organizationId}:${parsed.data.targetUserId}`,
+      3,
+      15 * 60_000,
+      'closed',
+    );
+    if (!targetRl.allowed) {
+      return err('rate_limited', 'Too many reset emails for this member. Try again in 15 minutes.');
+    }
 
     const sent = await sendPasswordResetEmail(email);
     if (!sent) return err('internal_error', 'Email failed to send — check Resend.');

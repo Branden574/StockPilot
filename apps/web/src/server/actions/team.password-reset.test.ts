@@ -188,7 +188,7 @@ describe('sendMemberPasswordResetAction', () => {
 
     // Keys of its own, apart from the form's shared per-address key.
     expect(checkRateLimit).toHaveBeenCalledWith(
-      'pwreset-admin:org-1:member@example.com',
+      `pwreset-admin:org-1:${TARGET}`,
       3,
       15 * 60_000,
       'closed',
@@ -234,7 +234,7 @@ describe('sendMemberPasswordResetAction', () => {
     }
   });
 
-  it('is refused past its own per-member limit with the same wording, and sends nothing', async () => {
+  it('is refused past its own per-member limit with the member wording, and sends nothing', async () => {
     checkRateLimit.mockImplementation(async (key: string) => ({
       allowed: !key.startsWith('pwreset-admin:'),
     }));
@@ -252,7 +252,7 @@ describe('sendMemberPasswordResetAction', () => {
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
-  it('is refused past the acting admin limit with the same wording, and sends nothing', async () => {
+  it('is refused past the acting admin limit with its own wording, never touching the member key', async () => {
     checkRateLimit.mockImplementation(async (key: string) => ({
       allowed: !key.startsWith('pwreset-admin-by:'),
     }));
@@ -263,11 +263,20 @@ describe('sendMemberPasswordResetAction', () => {
     if (!res.ok) {
       expect(res.error.code).toBe('rate_limited');
       expect(res.error.message).toBe(
-        'Too many reset emails for this member. Try again in 15 minutes.',
+        'You have sent too many reset emails. Try again in a few minutes.',
       );
     }
+    const keys = checkRateLimit.mock.calls.map((c) => String(c[0]));
+    expect(keys).toEqual(['pwreset-admin-by:admin-1']);
     expect(generateLink).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('checks the acting admin first, then the member, keyed by user id and never by address', async () => {
+    await sendMemberPasswordResetAction(TARGET);
+    const keys = checkRateLimit.mock.calls.map((c) => String(c[0]));
+    expect(keys).toEqual(['pwreset-admin-by:admin-1', `pwreset-admin:org-1:${TARGET}`]);
+    expect(keys.join(' ')).not.toContain('@');
   });
 
   it('surfaces a real send failure (unlike the anti-enumeration public form)', async () => {

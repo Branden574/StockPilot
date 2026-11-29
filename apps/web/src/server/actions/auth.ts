@@ -516,24 +516,40 @@ export async function requestPasswordResetAction(
   //
   // The allowance is shared by everyone who types the address, unless the
   // request carries a known-device cookie that checks out for this address
-  // (lib/auth/known-device.ts, issued only by a completed sign-in): that
-  // browser counts on its own allowance instead. The cookie is only read
-  // here, never set, refreshed or cleared, and the answer is the same ok()
-  // on every path.
+  // (lib/auth/known-device.ts, issued after a correct password, before any
+  // second step): that browser counts on its own allowance instead, and all
+  // known browsers of the address together on one more (as sign-in pairs
+  // signin-device: with signin-devices:). The cookie is only read here, never
+  // set, refreshed or cleared, and the answer is the same ok() on every path.
   const emailKey = parsed.data.email.toLowerCase();
   const knownDevice = readKnownDeviceValue(
     (await cookies()).get(KNOWN_DEVICE_COOKIE)?.value,
     emailKey,
   );
-  const rl = knownDevice
-    ? await checkRateLimit(
-        `pwreset-req-known:${addressDigest(emailKey)}:${knownDevice.deviceId}`,
-        3,
+  let allowed: boolean;
+  if (knownDevice) {
+    const addressKey = addressDigest(emailKey);
+    const deviceRl = await checkRateLimit(
+      `pwreset-req-known:${addressKey}:${knownDevice.deviceId}`,
+      3,
+      15 * 60_000,
+      'closed',
+    );
+    allowed = deviceRl.allowed;
+    if (allowed) {
+      const devicesRl = await checkRateLimit(
+        `pwreset-req-devices:${addressKey}`,
+        6,
         15 * 60_000,
         'closed',
-      )
-    : await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
-  if (!rl.allowed) {
+      );
+      allowed = devicesRl.allowed;
+    }
+  } else {
+    const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
+    allowed = rl.allowed;
+  }
+  if (!allowed) {
     return ok({ ok: true });
   }
 
