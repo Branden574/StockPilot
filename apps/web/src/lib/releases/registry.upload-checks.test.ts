@@ -16,7 +16,7 @@ describe('the upload checks release', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[1]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[2]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    expect(RELEASES[4]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe(ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

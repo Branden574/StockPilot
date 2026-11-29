@@ -6,6 +6,14 @@ import { inflate } from 'node:zlib';
 import type { Sharp } from 'sharp';
 
 import { sniffImage } from '@/lib/image-signature';
+import { avifCodedSize, scanDataEnd, webpCanvasSize } from '@/lib/image-structure';
+
+/** The AVIF box limits, read by the box reader both decoders share (lib/image-structure.ts). */
+export {
+  AVIF_MAX_BOXES_INSIDE,
+  AVIF_MAX_ITEMS,
+  AVIF_MAX_TOP_LEVEL_BOXES,
+} from '@/lib/image-structure';
 
 /**
  * The one capped image decoder for stored photos and logos (S45): the PDF
@@ -68,18 +76,6 @@ export const DECODE_TIMEOUT_SECONDS = 20;
  *  that small starts with 00 00, which no other loader claims. */
 const AVIF_FTYP_MAX_BYTES = 2048;
 
-/**
- * The most boxes an AVIF may hold at its top level (ftyp included), and
- * inside each of meta, iprp and ipco. Files sharp and libavif write hold 3
- * at the top level and under 20 in each of the others. The header read runs
- * on the main thread before any decode, and without a limit 8 MiB of empty
- * boxes took it 0.24 s each time the photo was read.
- */
-export const AVIF_MAX_TOP_LEVEL_BOXES = 64;
-export const AVIF_MAX_BOXES_INSIDE = 256;
-/** The most items an AVIF may describe (iinf, iloc and ipma entries): a
- *  4096 x 4096 grid of 256 x 256 tiles, with an alpha grid as well, is 514. */
-export const AVIF_MAX_ITEMS = 1024;
 
 /** A refusal by the decoder's own checks, before sharp is called. */
 export class DecodeRefused extends Error {
@@ -219,33 +215,12 @@ function jpegHeader(bytes: Uint8Array): ImageHeader | null {
   return { kind: 'jpeg', width: sniffed.width, height: sniffed.height, heavy: !light };
 }
 
-/** The canvas of the first chunk: VP8X (24-29), VP8L (14-bit sizes after the
- *  0x2F signature at 20) or VP8 (14-bit sizes after the start code at 23). */
+/** The canvas of the first chunk: VP8X, VP8L or VP8 (lib/image-structure.ts
+ *  webpCanvasSize, the same read the upload check makes). */
 function webpHeader(bytes: Uint8Array): ImageHeader | null {
-  const view = viewOf(bytes);
-  const chunk = ascii(bytes, 12, 4);
-  let width: number;
-  let height: number;
-  if (chunk === 'VP8X') {
-    if (bytes.length < 30) return null;
-    width = 1 + (view.getUint16(24, true) | (bytes[26]! << 16));
-    height = 1 + (view.getUint16(27, true) | (bytes[29]! << 16));
-  } else if (chunk === 'VP8L') {
-    if (bytes.length < 25 || bytes[20] !== 0x2f) return null;
-    const bits = view.getUint32(21, true);
-    width = 1 + (bits & 0x3fff);
-    height = 1 + ((bits >>> 14) & 0x3fff);
-  } else if (chunk === 'VP8 ') {
-    if (bytes.length < 30 || bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
-      return null;
-    }
-    width = view.getUint16(26, true) & 0x3fff;
-    height = view.getUint16(28, true) & 0x3fff;
-    if (width < 1 || height < 1) return null;
-  } else {
-    return null;
-  }
-  return { kind: 'webp', width, height, heavy: false };
+  const size = webpCanvasSize(bytes);
+  if (!size) return null;
+  return { kind: 'webp', width: size.width, height: size.height, heavy: false };
 }
 
 /** The logical screen size (6-9, little-endian). */
@@ -258,312 +233,6 @@ function gifHeader(bytes: Uint8Array): ImageHeader | null {
   return { kind: 'gif', width, height, heavy: true };
 }
 
-interface IsoBox {
-  type: string;
-  /** Where the box's contents start, after its size and type. */
-  body: number;
-  end: number;
-}
-
-/** The boxes that exactly fill `start` to `end`, or null when a box's size
- *  is under its header or runs past `end`, or there are more than
- *  `maxBoxes`. A size of 0 runs to `end`; a 64-bit size must fit in 32 bits. */
-function isoBoxes(
-  bytes: Uint8Array,
-  start: number,
-  end: number,
-  maxBoxes: number,
-): IsoBox[] | null {
-  const view = viewOf(bytes);
-  const boxes: IsoBox[] = [];
-  for (let at = start; at < end;) {
-    if (boxes.length === maxBoxes || at + 8 > end) return null;
-    let size = view.getUint32(at);
-    let header = 8;
-    if (size === 1) {
-      if (at + 16 > end || view.getUint32(at + 8) !== 0) return null;
-      size = view.getUint32(at + 12);
-      header = 16;
-    } else if (size === 0) {
-      size = end - at;
-    }
-    if (size < header || at + size > end) return null;
-    boxes.push({ type: ascii(bytes, at + 4, 4), body: at + header, end: at + size });
-    at += size;
-  }
-  return boxes;
-}
-
-type Size = { width: number; height: number };
-
-function larger(a: Size | null, b: Size): Size {
-  return a && a.width * a.height >= b.width * b.height ? a : b;
-}
-
-/** The ispe property's size (a full box: version and flags, width,
- *  height), or null when it is too short or a side is 0. */
-function ispeSize(bytes: Uint8Array, ispe: IsoBox): Size | null {
-  if (ispe.end - ispe.body < 12) return null;
-  const view = viewOf(bytes);
-  const width = view.getUint32(ispe.body + 4);
-  const height = view.getUint32(ispe.body + 8);
-  return width < 1 || height < 1 ? null : { width, height };
-}
-
-/** A reader of big-endian fields from `at` up to `end`; each read gives
- *  null past `end`. A field of 8 bytes must fit in 32 bits. */
-function fieldReader(bytes: Uint8Array, at: number, end: number) {
-  const view = viewOf(bytes);
-  return {
-    get at() {
-      return at;
-    },
-    skip(size: number): boolean {
-      at += size;
-      return at <= end;
-    },
-    read(size: number): number | null {
-      if (at + size > end) return null;
-      const start = at;
-      at += size;
-      switch (size) {
-        case 0:
-          return 0;
-        case 1:
-          return bytes[start]!;
-        case 2:
-          return view.getUint16(start);
-        case 4:
-          return view.getUint32(start);
-        case 8:
-          return view.getUint32(start) === 0 ? view.getUint32(start + 4) : null;
-        default:
-          return null;
-      }
-    },
-  };
-}
-
-/** The id and type of every item iinf describes as a grid or an overlay
- *  (iovl), or null when its entries do not read. Entries of version 0 and 1
- *  state no item type, so they are no image. */
-function avifDerivedItems(
-  bytes: Uint8Array,
-  inMeta: IsoBox[],
-): Array<{ id: number; type: string }> | null {
-  const iinf = inMeta.find((b) => b.type === 'iinf');
-  if (!iinf) return [];
-  const header = fieldReader(bytes, iinf.body, iinf.end);
-  const version = header.read(1);
-  if (version === null || !header.skip(3) || header.read(version === 0 ? 2 : 4) === null) {
-    return null;
-  }
-  const entries = isoBoxes(bytes, header.at, iinf.end, AVIF_MAX_ITEMS);
-  if (!entries) return null;
-  const derived: Array<{ id: number; type: string }> = [];
-  for (const infe of entries.filter((b) => b.type === 'infe')) {
-    const entry = fieldReader(bytes, infe.body, infe.end);
-    const infeVersion = entry.read(1);
-    if (infeVersion === null) return null;
-    if (infeVersion < 2) continue;
-    entry.skip(3);
-    const id = entry.read(infeVersion === 2 ? 2 : 4);
-    if (id === null || !entry.skip(2) || entry.at + 4 > infe.end) return null;
-    const type = ascii(bytes, entry.at, 4);
-    if (type === 'grid' || type === 'iovl') derived.push({ id, type });
-  }
-  return derived;
-}
-
-/** Where each item's data is, by its iloc entry: one extent of a stated
- *  length, in the file (construction method 0) or in idat (1), in this file
- *  (data reference 0), or null for an entry of any other kind. null for the
- *  whole map when iloc does not read or holds two entries for one item (the
- *  size counted must come from the data libheif reads). One pass, so a file
- *  of many grids costs no more than its size. */
-function avifItemData(
-  bytes: Uint8Array,
-  inMeta: IsoBox[],
-): Map<number, { start: number; end: number } | null> | null {
-  const iloc = inMeta.find((b) => b.type === 'iloc');
-  if (!iloc) return null;
-  const r = fieldReader(bytes, iloc.body, iloc.end);
-  const version = r.read(1);
-  if (version === null || version > 2 || !r.skip(3)) return null;
-  const sizes = r.read(2);
-  if (sizes === null) return null;
-  const offsetSize = sizes >> 12;
-  const lengthSize = (sizes >> 8) & 0xf;
-  const baseSize = (sizes >> 4) & 0xf;
-  const indexSize = version > 0 ? sizes & 0xf : 0;
-  if (![offsetSize, lengthSize, baseSize, indexSize].every((n) => n === 0 || n === 4 || n === 8)) {
-    return null;
-  }
-  const idSize = version < 2 ? 2 : 4;
-  const count = r.read(idSize);
-  if (count === null || count > AVIF_MAX_ITEMS) return null;
-  const idat = inMeta.find((b) => b.type === 'idat');
-  const located = new Map<number, { start: number; end: number } | null>();
-  for (let i = 0; i < count; i += 1) {
-    const id = r.read(idSize);
-    // 12 reserved bits, then the construction method.
-    const method = version > 0 ? r.read(2) : 0;
-    const dataReference = r.read(2);
-    const base = r.read(baseSize);
-    const extents = r.read(2);
-    if (id === null || method === null || dataReference === null || base === null) return null;
-    if (extents === null || located.has(id)) return null;
-    if (dataReference !== 0 || extents !== 1) {
-      located.set(id, null);
-      if (!r.skip(extents * (indexSize + offsetSize + lengthSize))) return null;
-      continue;
-    }
-    if (!r.skip(indexSize)) return null;
-    const offset = r.read(offsetSize);
-    const length = r.read(lengthSize);
-    if (offset === null || length === null) return null;
-    let start: number | null = null;
-    let end = bytes.length;
-    if (method === 0) {
-      start = base + offset;
-    } else if (method === 1 && idat) {
-      start = idat.body + base + offset;
-      end = idat.end;
-    }
-    located.set(
-      id,
-      start !== null && start + length <= end ? { start, end: start + length } : null,
-    );
-  }
-  return located;
-}
-
-/** The size each item's first associated ispe states (ipma, its property
- *  indexes counted from 1 into ipco), by item id. null when ipma does not
- *  read, or its boxes hold more than AVIF_MAX_ITEMS entries between them.
- *  One pass over every ipma box (libheif merges them). */
-function avifItemIspes(
-  bytes: Uint8Array,
-  inIprp: IsoBox[],
-  properties: IsoBox[],
-): Map<number, Size> | null {
-  const ispes = new Map<number, Size>();
-  let entries = 0;
-  for (const ipma of inIprp.filter((b) => b.type === 'ipma')) {
-    const r = fieldReader(bytes, ipma.body, ipma.end);
-    const version = r.read(1);
-    // The low byte of the 24 flag bits.
-    const flags = r.skip(2) ? r.read(1) : null;
-    const count = r.read(4);
-    if (version === null || flags === null || count === null) return null;
-    entries += count;
-    if (entries > AVIF_MAX_ITEMS) return null;
-    const wideIndex = (flags & 1) === 1;
-    for (let i = 0; i < count; i += 1) {
-      const id = r.read(version < 1 ? 2 : 4);
-      const associations = r.read(1);
-      if (id === null || associations === null) return null;
-      for (let j = 0; j < associations; j += 1) {
-        const association = r.read(wideIndex ? 2 : 1);
-        if (association === null) return null;
-        if (ispes.has(id)) continue;
-        const property = properties[(association & (wideIndex ? 0x7fff : 0x7f)) - 1];
-        const size = property?.type === 'ispe' ? ispeSize(bytes, property) : null;
-        if (size) ispes.set(id, size);
-      }
-    }
-  }
-  return ispes;
-}
-
-/** The one box of `type` among `boxes`, or null when there is none or more
- *  than one. */
-function onlyBox(boxes: IsoBox[], type: string): IsoBox | null {
-  const found = boxes.filter((b) => b.type === type);
-  return found.length === 1 ? found[0]! : null;
-}
-
-/** Whether `boxes` hold at most one box of each of `types`. */
-function atMostOneOf(boxes: IsoBox[], types: readonly string[]): boolean {
-  return types.every((type) => boxes.filter((b) => b.type === type).length <= 1);
-}
-
-/**
- * The size a grid item's data states (ImageGrid: version 0, flags, rows and
- * columns less one, then the output width and height in 16 bits, or 32 when
- * flags bit 0 is set), or null when it cannot be read.
- */
-function avifGridOutput(bytes: Uint8Array, data: { start: number; end: number }): Size | null {
-  const r = fieldReader(bytes, data.start, data.end);
-  const version = r.read(1);
-  const flags = r.read(1);
-  if (version !== 0 || flags === null || !r.skip(2)) return null;
-  const size = (flags & 1) === 1 ? 4 : 2;
-  const width = r.read(size);
-  const height = r.read(size);
-  if (!width || !height) return null;
-  return { width, height };
-}
-
-/**
- * The largest size libheif may decode any item of an AVIF at. That is
- * every ispe property in meta > iprp > ipco (meta and ispe are full boxes,
- * so their contents start after 4 bytes of version and flags): libheif
- * decodes a coded item at its ispe and refuses data of any other size, then
- * applies a crop (clap), while sharp's pixel limit compares against the size
- * after the crop, so a 64 x 64 crop of an 8192 x 8192 image would pass it.
- *
- * A derived item is made at the size its own data states, not at its ispe:
- * libheif 1.23 allocates a grid's output size, or an overlay's canvas,
- * before it reads a tile. So each grid's output size counts as well, and a
- * file is refused (null) when a grid's data cannot be read or states a
- * larger width or height than the grid's own ispe, and when it holds an
- * overlay (iovl) at all: overlays are rare, and refusing them keeps their
- * canvas and offsets out of reach.
- *
- * The boxes read must be the ones libheif decodes. It reads the LAST meta
- * box at the top level, and the first iinf, iloc, iprp, idat and ipco, so a
- * file with a harmless meta before a second one would read here as the
- * harmless one and decode as the other. A file is refused when it holds
- * more than one meta, or a meta more than one of those boxes (files sharp
- * and libavif write hold one of each).
- *
- * null as well when the boxes do not fill their parents, are more than
- * AVIF_MAX_TOP_LEVEL_BOXES or AVIF_MAX_BOXES_INSIDE, or there is no ispe.
- */
-function avifCodedSize(bytes: Uint8Array): Size | null {
-  const top = isoBoxes(bytes, 0, bytes.length, AVIF_MAX_TOP_LEVEL_BOXES);
-  const meta = top && onlyBox(top, 'meta');
-  if (!meta) return null;
-  const inMeta = isoBoxes(bytes, meta.body + 4, meta.end, AVIF_MAX_BOXES_INSIDE);
-  if (!inMeta || !atMostOneOf(inMeta, ['iinf', 'iloc', 'iprp', 'idat'])) return null;
-  const iprp = onlyBox(inMeta, 'iprp');
-  const inIprp = iprp && isoBoxes(bytes, iprp.body, iprp.end, AVIF_MAX_BOXES_INSIDE);
-  const ipco = inIprp && onlyBox(inIprp, 'ipco');
-  const properties = ipco && isoBoxes(bytes, ipco.body, ipco.end, AVIF_MAX_BOXES_INSIDE);
-  if (!inIprp || !properties) return null;
-  let largest: Size | null = null;
-  for (const ispe of properties.filter((b) => b.type === 'ispe')) {
-    const size = ispeSize(bytes, ispe);
-    if (!size) return null;
-    largest = larger(largest, size);
-  }
-  const derived = avifDerivedItems(bytes, inMeta);
-  if (!derived) return null;
-  if (derived.length === 0) return largest;
-  if (derived.some((item) => item.type === 'iovl')) return null;
-  const located = avifItemData(bytes, inMeta);
-  const ispes = avifItemIspes(bytes, inIprp, properties);
-  if (!located || !ispes) return null;
-  for (const item of derived) {
-    const data = located.get(item.id);
-    const output = data && avifGridOutput(bytes, data);
-    const ispe = ispes.get(item.id);
-    if (!output || !ispe || output.width > ispe.width || output.height > ispe.height) return null;
-    largest = larger(largest, output);
-  }
-  return largest;
-}
 
 /** An ftyp box the upload sniffer calls AVIF, of 16 to AVIF_FTYP_MAX_BYTES
  *  bytes, a multiple of 4, inside the buffer, and the largest coded size of
@@ -755,17 +424,6 @@ export async function pngPassesUnchanged(
  */
 export const JPEG_MAX_PARSED_PARTS = 256;
 
-/** Where a scan's entropy-coded data, from `start`, ends: at the first FF
- *  followed by anything but 00 or a restart marker (RST0-7), as jay-peg
- *  looks for it. -1 when there is no such FF. */
-function scanDataEnd(bytes: Uint8Array, start: number): number {
-  const whole = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let at = whole.indexOf(0xff, start); at !== -1; at = whole.indexOf(0xff, at + 1)) {
-    const next = whole[at + 1];
-    if (next === undefined || (next !== 0x00 && (next < 0xd0 || next > 0xd7))) return at;
-  }
-  return -1;
-}
 
 /**
  * A JPEG's frame when the whole file, SOI to EOI, reads exactly as jay-peg

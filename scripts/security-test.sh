@@ -1443,6 +1443,19 @@ WEB_TESTS=(
   src/components/platform/held-uploads-panel.test.tsx
   src/app/api/orders/sign/route.test.ts
   src/server/services/security-events.test.ts
+  # More of our own structural checks (part 6, stage 6d): a picture walked
+  # forward to the end its own structure states, a file that begins there
+  # refused, its stated pixels held to a ceiling; HEIC and AVIF boxes; a PDF
+  # stream read by its own /Length and filters (LZW, RunLength) and refused
+  # only when a text filter it names decodes none of it; a Word or Excel
+  # file's expansion bounded before any parser, from the directory the
+  # parsers read; what is noted and never refused counted; no path takes an
+  # SVG.
+  src/lib/image-structure.test.ts
+  src/lib/document-threat-scan.6d.test.ts
+  src/lib/upload-inspect.office.test.ts
+  src/server/security/upload-checks.notes.test.ts
+  src/server/security/upload-svg.guard.test.ts
 
   # AI boundaries: org-scoped tool reads, prompt-injection containment, SSRF.
   src/lib/ai/tools.security.test.ts

@@ -25,7 +25,11 @@ vi.mock('./context', async (importOriginal) => {
 });
 
 import { mfaGateError, ServiceError } from './context';
-import { SECURITY_ACTIVITY_ROW_LIMIT, SecurityEventsService } from './security-events';
+import {
+  SECURITY_ACTIVITY_ROW_LIMIT,
+  SECURITY_ACTIVITY_ROWS_READ,
+  SecurityEventsService,
+} from './security-events';
 
 const ORG = '0f1e2d3c-4b5a-4968-8776-655443322110';
 
@@ -83,7 +87,7 @@ describe('the gate', () => {
     const db = client();
     await service(db, { role }).activity();
     expect(db.rpc.mock.calls).toEqual([
-      ['security_events_for_organization', { p_organization_id: ORG, p_limit: 100 }],
+      ['security_events_for_organization', { p_organization_id: ORG, p_limit: 500 }],
       ['security_event_totals_for_organization', { p_organization_id: ORG, p_from: null, p_to: null }],
     ]);
   });
@@ -262,11 +266,49 @@ describe('the database’s answers', () => {
     expect(rows).toHaveLength(SECURITY_ACTIVITY_ROW_LIMIT);
     expect(rows.map((r) => r.id)).toEqual(many.slice(0, SECURITY_ACTIVITY_ROW_LIMIT).map((r) => r.id));
     expect(new Set(rows.map((r) => r.category))).toEqual(new Set(['malware', 'password_guessing']));
-    // The function is asked for exactly the rows the page shows.
+    // The function is asked for its own most, so rows the page leaves out do not crowd its rows out.
     expect(db.rpc).toHaveBeenCalledWith('security_events_for_organization', {
       p_organization_id: ORG,
-      p_limit: SECURITY_ACTIVITY_ROW_LIMIT,
+      p_limit: SECURITY_ACTIVITY_ROWS_READ,
     });
+  });
+
+  // Stage 6d: a file accepted that the checks could not fully read is for the
+  // platform console only. The organization's page lists and counts none.
+  it('a console-only reason is in neither the rows nor the totals, and never crowds the rows out', async () => {
+    const accepted = (i: number) => ({
+      ...ROW,
+      id: `a1b2c3d4-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      category: 'malware',
+      outcome: 'allowed',
+      reason: 'upload_not_fully_checked',
+      event_count: 1,
+    });
+    const refused = (i: number) => ({ ...accepted(i), outcome: 'blocked', reason: 'upload_wrong_type' });
+    const data = [
+      ...Array.from({ length: 150 }, (_, i) => accepted(i)),
+      ...Array.from({ length: SECURITY_ACTIVITY_ROW_LIMIT + 5 }, (_, i) => refused(1000 + i)),
+    ];
+    const db = client(
+      { data, error: null },
+      {
+        data: [
+          { category: 'malware', outcome: 'allowed', reason: 'upload_not_fully_checked', source: 'web', country: null, events: 9 },
+          { category: 'malware', outcome: 'blocked', reason: 'upload_wrong_type', source: 'web', country: null, events: 2 },
+        ],
+        error: null,
+      },
+    );
+    const { rows, totals } = await service(db).activity();
+    expect(rows).toHaveLength(SECURITY_ACTIVITY_ROW_LIMIT);
+    expect(new Set(rows.map((r) => r.reason))).toEqual(new Set(['upload_wrong_type']));
+    expect(totals).toEqual([{ category: 'malware', events: 2 }]);
+    // Only that: nothing else is counted when it is all there is.
+    const only = client({ data: [accepted(1)], error: null }, {
+      data: [{ category: 'malware', outcome: 'allowed', reason: 'upload_not_fully_checked', source: 'web', country: null, events: 1 }],
+      error: null,
+    });
+    expect(await service(only).activity()).toEqual({ totals: [], rows: [] });
   });
 
   it('no row carries a file name, a path or anything else the function might add', async () => {

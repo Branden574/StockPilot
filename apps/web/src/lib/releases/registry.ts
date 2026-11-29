@@ -171,7 +171,9 @@ export const RELEASES: Release[] = [
     // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
     // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T17:25:00Z',
+    // Moved again by docs/whats-new-upload-messages (2026-11-29; was: '2026-11-28T17:25:00Z'): the clearer
+    // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-29T07:09:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -256,6 +258,55 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'upload-messages-2026-11',
+    revision: 1,
+    // Two clearer messages when an upload is over a limit (PR #675). publishedAt is the whole minute the
+    // change was live, a stand-in until the integrator sets the real minute.
+    // Claims checked against feat/upload-checks-6d (server/security/upload-checks.ts,
+    // UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE and UPLOAD_PICTURE_TOO_LARGE_MESSAGE): the two sentences are quoted
+    // as written there. The page is Bulk ISBN import ((dashboard)/dashboard/books/import/page.tsx, title
+    // 'Bulk ISBN import'). Server side, so the website and the phone show the message with no app update.
+    // Left out on purpose: what the checks look at and any size or limit.
+    // Second entry, Active sessions naming the browser (Settings, Security; labels checked against
+    // lib/auth/user-agent.ts: "Chrome on macOS", "Safari on iOS", "Unknown device"). No link: the page checks
+    // only the session, but a link needs an audience, which would hide the release from some members.
+    // No link and no audience: the picture message reaches every member who uploads a photo, and a link
+    // would need an audience that hides the entry from them. Platform: web and phone, through the server.
+    status: 'published',
+    title: 'Clearer upload messages, and Active sessions names your browser',
+    summary:
+      'Two upload messages are clearer: a Word or Excel file that is too large to check, for example on Bulk ISBN import, says so and tells you to save a smaller copy or use Print to PDF, and a picture whose dimensions are too large tells you to export a smaller copy. Separately, in Settings, Security, Active sessions, a new sign-in is now named by its browser and system, for example "Chrome on macOS". Nothing else changed.',
+    publishedAt: '2026-11-29T07:09:00Z',
+    entries: [
+      {
+        id: 'upload-too-large-messages',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Clearer messages when a file or a picture is too large to add',
+        whatChanged:
+          'On the website and in the mobile app, a Word or Excel file that is too large to check, for example when you use Extract from file on Bulk ISBN import, now says "This file is too large for us to check, so it was not added. Save a smaller copy of the file (or use Print to PDF) and upload that." A picture whose dimensions are too large, on any photo upload, now says "This picture\'s dimensions are too large, so it was not added. Export a smaller copy of the picture and upload that." The mobile app shows the same message.',
+        whyItMatters:
+          'The file or picture was not added, and the message now says why and what to try.',
+        howItAffectsYou:
+          'You only see these messages when a file or a picture is over the limit. Nothing else about uploads changed.',
+        whatToDo:
+          'For a document, save a smaller copy or use Print to PDF, then upload that. For a picture, export a smaller copy and upload that.',
+      },
+      {
+        id: 'active-sessions-browser-name',
+        category: 'improved',
+        area: 'Account',
+        title: 'Active sessions now names the browser and system you signed in on',
+        whatChanged:
+          'Active sessions, under Settings and Security, names each new sign-in by its browser and system, for example "Chrome on macOS" or "Safari on iOS". Sessions that were started before this update may read "Unknown device", because the browser was not recorded for them.',
+        whyItMatters: 'You can tell your own devices apart and spot one you do not recognize.',
+        howItAffectsYou:
+          'Nothing changes in how you sign in. A browser that presents itself as Chrome, such as Brave, is shown as Chrome.',
+        whatToDo: 'No action needed. Sign out any session you do not recognize.',
       },
     ],
   },

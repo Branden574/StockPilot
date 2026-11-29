@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SECURITY_BOT_FAMILIES,
   SECURITY_EVENT_CATEGORIES,
+  SECURITY_EVENT_CONSOLE_ONLY_REASONS,
   SECURITY_EVENT_OUTCOMES,
   SECURITY_EVENT_REASON_LABELS,
   SECURITY_EVENT_REASON_RE,
@@ -17,6 +18,7 @@ import {
   securityEventPlaceLabel,
   securityEventReasonLabel,
   securityEventSourceLabel,
+  isConsoleOnlySecurityEventReason,
 } from './security-events';
 
 /**
@@ -78,6 +80,7 @@ describe('security events: the lists the database checks', () => {
       'upload_hidden_file',
       'upload_could_not_check',
       'upload_refused_in_use',
+      'upload_not_fully_checked',
       ...SECURITY_PROBE_KINDS,
       ...SECURITY_BOT_FAMILIES.map(securityBotReason),
     ];
@@ -111,6 +114,17 @@ describe('security events: the lists the database checks', () => {
     );
     expect(securityEventCategoryLabel('malware')).toBe('Malware');
     expect(securityConsoleCategoryLabel('malware')).toBe('Malware');
+  });
+
+  it('names an accepted file the checks could not fully read, which only the console reads (stage 6d)', () => {
+    expect(securityEventReasonLabel('upload_not_fully_checked')).toBe(
+      'A file the checks could not fully read was accepted',
+    );
+    expect(SECURITY_EVENT_CONSOLE_ONLY_REASONS).toEqual(['upload_not_fully_checked']);
+    expect(isConsoleOnlySecurityEventReason('upload_not_fully_checked')).toBe(true);
+    for (const reason of ['upload_could_not_check', 'wrong_password', '', null, 42]) {
+      expect(isConsoleOnlySecurityEventReason(reason)).toBe(false);
+    }
   });
 
   it('the two overflow rows read the same', () => {

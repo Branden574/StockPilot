@@ -15,8 +15,11 @@
  *   - Word and Excel files (.docx, .xlsx) as ZIP containers: the file must
  *     start as a ZIP, its central directory must list the parts of the kind
  *     it claims to be, and it is refused when it lists a macro part (or its
- *     content types declare one). The parts are never inflated, except the
- *     small content-types part, bounded;
+ *     content types declare one). Stage 6d: the directory must be the one the
+ *     parsers read, its part names may not leave the archive, and what the
+ *     parts expand to is bounded, first by what the directory states and then
+ *     by inflating each part with a ceiling, before any parser sees the file
+ *     (inspectOfficeParts);
  *   - text (CSV, TXT): no NUL byte and no control character a text file does
  *     not hold, and not a PDF in disguise.
  *
@@ -25,7 +28,15 @@
  */
 import { inflateRawSync } from 'node:zlib';
 
-import { scanDocumentBytes, type DocumentThreatCode } from './document-threat-scan';
+import {
+  scanDocumentBytes,
+  spendScanBudget,
+  startScanBudget,
+  type DocumentThreatCode,
+  type ScanBudgetOptions,
+  type ScanNote,
+  type ScanNoteWord,
+} from './document-threat-scan';
 import { MIME_FOR_KIND, sniffImage, type SniffedImage } from './image-signature';
 
 export type UploadImageKind = SniffedImage['kind'];
@@ -68,7 +79,25 @@ export type UploadRefusalCode =
   | 'office_macro'
   | 'office_wrong_parts'
   | 'office_unreadable'
+  // Stage 6d: a directory the parsers would read differently, a part name
+  // that leaves the archive, and parts that expand past the ceilings.
+  | 'office_directory'
+  | 'office_part_name'
+  | 'office_too_large'
   | 'not_text';
+
+/**
+ * What the checks note and do not refuse (stage 6d, record only): the
+ * scanner's words (document-threat-scan.ts ScanNoteWord), a Word or Excel file
+ * that expands unusually far for its size, and a part the inflate could not
+ * read to its end (the parsers stop at the same place). `bytes` is a length,
+ * never content. server/security/upload-checks.ts counts them.
+ */
+export type UploadNoteWord = ScanNoteWord | 'office_high_ratio' | 'office_part_unreadable';
+export interface UploadNote {
+  word: UploadNoteWord;
+  bytes?: number;
+}
 
 export type UploadInspection =
   | {
@@ -103,6 +132,10 @@ export const FAMILY_OF_THREAT: Readonly<Record<DocumentThreatCode, UploadRefusal
   appended_payload: 'hidden_file',
   pdf_encrypted: 'could_not_check',
   pdf_scan_limit: 'could_not_check',
+  pdf_unreadable_stream: 'could_not_check',
+  image_too_many_pixels: 'wrong_type',
+  image_malformed: 'wrong_type',
+  image_scan_limit: 'could_not_check',
   scan_budget: 'could_not_check',
 };
 
@@ -263,22 +296,109 @@ function isMacroPart(name: string): boolean {
 /** The content types a part that carries code is declared under. */
 const MACRO_CONTENT_TYPE = /vbaProject|macroEnabled|activeX|macrosheet|dialogsheet|vbaData/i;
 
+/**
+ * THE EXPANSION CEILINGS (stage 6d). The two ISBN routes hand a Word or Excel
+ * file to mammoth and exceljs, which inflate each part they read WHOLE into
+ * memory (exceljs every part, read or not), and compare a part's stated size
+ * only after inflating it (measured 2026-11-28: a 262 KB file of one 256 MiB
+ * part took either parser to about 800 MiB of memory). So before any parser
+ * sees the file:
+ *   - the sizes the directory states: one part at most
+ *     MAX_OFFICE_PART_EXPANDED_BYTES, all parts together at most
+ *     MAX_OFFICE_EXPANDED_BYTES;
+ *   - each deflated part inflated with a ceiling of its own stated size, so a
+ *     part that expands past what it states is refused when it passes it,
+ *     not after.
+ * Both refuse as too large to check (office_too_large). Generous: a school's
+ * list of titles is a few hundred kilobytes expanded, and an honest sheet of
+ * 20 MiB expanded still passes. The parsers hold several times the expanded
+ * size in memory, and one server instance serves several requests at once,
+ * so the ceilings are 64 MiB for one part and 128 MiB for all parts together
+ * (measured 2026-11-28 at these ceilings: about 280 MiB of memory for one
+ * 64 MiB part in either parser, about 350 MiB for exceljs with two), and the
+ * two ISBN routes parse one Word or Excel file at a time on each instance
+ * (lib/books/office-parse-slot.ts). An unusual ratio of expanded size to file
+ * size alone is noted, never refused.
+ */
+export const MAX_OFFICE_EXPANDED_BYTES = 128 * 1024 * 1024;
+export const MAX_OFFICE_PART_EXPANDED_BYTES = 64 * 1024 * 1024;
+/** Stated expanded size over file size at or above which a file is noted (ordinary XML is about 10). */
+export const OFFICE_NOTE_RATIO = 100;
+/** ...when it states more than this in all. */
+const OFFICE_NOTE_MIN_EXPANDED_BYTES = 1024 * 1024;
+
 interface ZipEntry {
   name: string;
   method: number;
   flags: number;
   compressedSize: number;
+  /** As the central directory states it (the ZIP64 extra field's value when the record says so). */
+  uncompressedSize: number;
   localOffset: number;
 }
 
-type ZipRead = { ok: true; entries: ZipEntry[] } | { ok: false; family: UploadRefusalFamily };
+type ZipRead =
+  | { ok: true; entries: ZipEntry[] }
+  | { ok: false; family: UploadRefusalFamily; code?: UploadRefusalCode };
+
+type ZipSizes = Pick<ZipEntry, 'compressedSize' | 'uncompressedSize' | 'localOffset'>;
 
 /**
- * The central directory of a ZIP, as its readers see it (they locate it from
- * the end record). Refused as the wrong kind when the file does not start as
- * a ZIP or its records do not hold together; not checked (could_not_check)
- * when it is a ZIP64, lists more parts than MAX_OFFICE_PARTS, or encrypts a
- * part.
+ * A central record's sizes with its ZIP64 extra field (id 1) applied, read as
+ * the parsers' zip reader (jszip) reads it: the extra fields one after
+ * another while more than a field header is left, the last field with an id
+ * winning, and from it the expanded size, the compressed size and the local
+ * header's place, in that order, each only when its 32-bit field is all
+ * ones. null when the field is short, runs past the file, or holds a value
+ * of 2^31 or more, which that reader reads as another number (no file under
+ * the upload limits has one).
+ */
+function withZip64Extra(
+  data: Uint8Array,
+  extraStart: number,
+  extraLength: number,
+  sizes: ZipSizes,
+): ZipSizes | null {
+  const extraEnd = extraStart + extraLength;
+  let field: { at: number; end: number } | null = null;
+  for (let at = extraStart; at + 4 < extraEnd; ) {
+    const id = LE16(data, at);
+    const length = LE16(data, at + 2);
+    if (at + 4 + length > data.length) return null;
+    if (id === 1) field = { at: at + 4, end: at + 4 + length };
+    at += 4 + length;
+  }
+  if (!field) return sizes;
+  const out = { ...sizes };
+  let at = field.at;
+  for (const key of ['uncompressedSize', 'compressedSize', 'localOffset'] as const) {
+    if (sizes[key] !== 0xffffffff) continue;
+    if (at + 8 > field.end) return null;
+    const low = LE32(data, at);
+    const high = LE32(data, at + 4);
+    if (high !== 0 || low >= 0x8000_0000) return null;
+    out[key] = low;
+    at += 8;
+  }
+  return out;
+}
+
+/**
+ * The central directory of a ZIP, as its readers see it. Refused as the
+ * wrong kind when the file does not start as a ZIP or its records do not hold
+ * together; not checked (could_not_check) when it is a ZIP64, lists more
+ * parts than MAX_OFFICE_PARTS, or encrypts a part.
+ *
+ * THE DIRECTORY THE PARSERS READ (stage 6d). The end record is the one whose
+ * comment runs exactly to the end of the file. The parsers' reader takes the
+ * LAST end-record signature in the file, moves every offset when the
+ * directory does not end where the end record starts, and reads central
+ * records for as long as their signature follows. So the file is the wrong
+ * kind (office_directory) unless those agree: no end-record signature after
+ * the end record, the directory ending exactly where the end record starts,
+ * no central record after the stated number, and every ZIP64 size read the
+ * same way. Otherwise the limits below would bound a directory no parser
+ * reads.
  */
 function readZipDirectory(data: Uint8Array): ZipRead {
   if (!startsWithAt(data, ZIP_LOCAL, 0)) return { ok: false, family: 'wrong_type' };
@@ -293,6 +413,11 @@ function readZipDirectory(data: Uint8Array): ZipRead {
     }
   }
   if (end === -1) return { ok: false, family: 'wrong_type' };
+  for (let at = end + 1; at + 4 <= data.length; at += 1) {
+    if (startsWithAt(data, ZIP_END, at)) {
+      return { ok: false, family: 'wrong_type', code: 'office_directory' };
+    }
+  }
   const disk = LE16(data, end + 4);
   const cdDisk = LE16(data, end + 6);
   const onDisk = LE16(data, end + 8);
@@ -305,32 +430,48 @@ function readZipDirectory(data: Uint8Array): ZipRead {
   if (disk !== 0 || cdDisk !== 0 || onDisk !== total) return { ok: false, family: 'wrong_type' };
   if (total > MAX_OFFICE_PARTS) return { ok: false, family: 'could_not_check' };
   if (cdOffset + cdSize > end) return { ok: false, family: 'wrong_type' };
+  if (cdOffset + cdSize !== end) {
+    return { ok: false, family: 'wrong_type', code: 'office_directory' };
+  }
   const entries: ZipEntry[] = [];
   let at = cdOffset;
   for (let i = 0; i < total; i += 1) {
     if (at + 46 > end || !startsWithAt(data, ZIP_CENTRAL, at)) return { ok: false, family: 'wrong_type' };
     const flags = LE16(data, at + 8);
     const method = LE16(data, at + 10);
-    const compressedSize = LE32(data, at + 20);
     const nameLength = LE16(data, at + 28);
     const extraLength = LE16(data, at + 30);
     const commentLength = LE16(data, at + 32);
-    const localOffset = LE32(data, at + 42);
     const next = at + 46 + nameLength + extraLength + commentLength;
     if (next > end) return { ok: false, family: 'wrong_type' };
     const name = Buffer.from(data.subarray(at + 46, at + 46 + nameLength)).toString('utf8');
     if ((flags & 0x1) !== 0) return { ok: false, family: 'could_not_check' };
-    entries.push({ name, method, flags, compressedSize, localOffset });
+    const sizes = withZip64Extra(data, at + 46 + nameLength, extraLength, {
+      compressedSize: LE32(data, at + 20),
+      uncompressedSize: LE32(data, at + 24),
+      localOffset: LE32(data, at + 42),
+    });
+    if (!sizes) return { ok: false, family: 'wrong_type', code: 'office_directory' };
+    entries.push({ name, method, flags, ...sizes });
     at = next;
+  }
+  if (startsWithAt(data, ZIP_CENTRAL, at)) {
+    return { ok: false, family: 'wrong_type', code: 'office_directory' };
   }
   return { ok: true, entries };
 }
 
+/** Where a part's data starts, after its local header, or -1 when that header is not there. */
+function partDataStart(data: Uint8Array, entry: ZipEntry): number {
+  const at = entry.localOffset;
+  if (at + 30 > data.length || !startsWithAt(data, ZIP_LOCAL, at)) return -1;
+  return at + 30 + LE16(data, at + 26) + LE16(data, at + 28);
+}
+
 /** The content-types part's text, inflated with a ceiling; null when it cannot be read. */
 function contentTypesText(data: Uint8Array, entry: ZipEntry): string | null {
-  const at = entry.localOffset;
-  if (at + 30 > data.length || !startsWithAt(data, ZIP_LOCAL, at)) return null;
-  const start = at + 30 + LE16(data, at + 26) + LE16(data, at + 28);
+  const start = partDataStart(data, entry);
+  if (start === -1) return null;
   const stop = start + entry.compressedSize;
   if (stop > data.length) return null;
   const raw = data.subarray(start, stop);
@@ -350,20 +491,31 @@ function contentTypesText(data: Uint8Array, entry: ZipEntry): string | null {
 }
 
 /**
- * A Word or Excel file: a ZIP whose central directory lists the main part of
- * the kind it claims (and the content-types part), with no macro part, and
- * whose content types declare none.
+ * A part name that leaves the archive: absolute (a leading slash or
+ * backslash), with a drive letter, or with a parent-directory step. No
+ * Office program writes one (stage 6d).
  */
-export function inspectOfficeContainer(
-  data: Uint8Array,
-  kind: UploadOfficeKind,
-): { ok: true } | { ok: false; family: UploadRefusalFamily; code: UploadRefusalCode } {
+function leavesArchive(name: string): boolean {
+  if (name.startsWith('/') || name.startsWith('\\') || /^[A-Za-z]:/.test(name)) return true;
+  return name.split(/[\\/]/).some((step) => step === '..');
+}
+
+type OfficeRefusal = { ok: false; family: UploadRefusalFamily; code: UploadRefusalCode };
+type OfficeVerdict = { ok: true; entries: ZipEntry[]; statedBytes: number } | OfficeRefusal;
+
+/**
+ * The container rules, from the directory alone (no part inflated but the
+ * small content-types part): the kind it claims, no macro part, and (stage
+ * 6d) no part name that leaves the archive and no stated size past the
+ * expansion ceilings.
+ */
+function officeContainerVerdict(data: Uint8Array, kind: UploadOfficeKind): OfficeVerdict {
   const zip = readZipDirectory(data);
   if (!zip.ok) {
     return {
       ok: false,
       family: zip.family,
-      code: zip.family === 'wrong_type' ? 'not_declared_kind' : 'office_unreadable',
+      code: zip.code ?? (zip.family === 'wrong_type' ? 'not_declared_kind' : 'office_unreadable'),
     };
   }
   const names = zip.entries.map((e) => e.name.toLowerCase());
@@ -377,6 +529,90 @@ export function inspectOfficeContainer(
   if (MACRO_CONTENT_TYPE.test(declared)) {
     return { ok: false, family: 'active_content', code: 'office_macro' };
   }
+  if (zip.entries.some((e) => leavesArchive(e.name))) {
+    return { ok: false, family: 'wrong_type', code: 'office_part_name' };
+  }
+  let statedBytes = 0;
+  for (const e of zip.entries) {
+    if (e.uncompressedSize > MAX_OFFICE_PART_EXPANDED_BYTES) {
+      return { ok: false, family: 'could_not_check', code: 'office_too_large' };
+    }
+    statedBytes += e.uncompressedSize;
+  }
+  if (statedBytes > MAX_OFFICE_EXPANDED_BYTES) {
+    return { ok: false, family: 'could_not_check', code: 'office_too_large' };
+  }
+  return { ok: true, entries: zip.entries, statedBytes };
+}
+
+/**
+ * A Word or Excel file: a ZIP whose central directory lists the main part of
+ * the kind it claims (and the content-types part), with no macro part, and
+ * whose content types declare none; and (stage 6d) whose directory is the
+ * one the parsers read, whose part names stay inside it, and whose stated
+ * sizes are under the ceilings. From the directory alone: what the parts
+ * really inflate to is inspectOfficeParts'.
+ */
+export function inspectOfficeContainer(
+  data: Uint8Array,
+  kind: UploadOfficeKind,
+): { ok: true } | OfficeRefusal {
+  const verdict = officeContainerVerdict(data, kind);
+  return verdict.ok ? { ok: true } : verdict;
+}
+
+/**
+ * The whole Word or Excel check, as a whole-file verdict runs it: the
+ * container rules above, then every deflated part inflated with a ceiling of
+ * the size the directory states for it, inside the scan's time and work
+ * budgets (document-threat-scan.ts). A part that expands past its stated
+ * size is refused when it passes it (could not be checked, office_too_large).
+ * A part that cannot be inflated to its end is noted, not refused: the
+ * parsers fail on the same bytes, so it expands no further for them. Stored
+ * parts are what they state; the parsers read no other method. `notes`
+ * receives what is noted. Never throws.
+ */
+export function inspectOfficeParts(
+  data: Uint8Array,
+  kind: UploadOfficeKind,
+  options?: ScanBudgetOptions,
+  notes: UploadNote[] = [],
+): { ok: true } | OfficeRefusal {
+  const verdict = officeContainerVerdict(data, kind);
+  if (!verdict.ok) return verdict;
+  const budget = startScanBudget(options);
+  const outOfBudget: OfficeRefusal = { ok: false, family: 'could_not_check', code: 'scan_budget' };
+  // The search for the end record and the directory: the file, read once.
+  if (spendScanBudget(budget, data.byteLength)) return outOfBudget;
+  if (
+    verdict.statedBytes > OFFICE_NOTE_MIN_EXPANDED_BYTES &&
+    verdict.statedBytes >= OFFICE_NOTE_RATIO * data.byteLength
+  ) {
+    notes.push({ word: 'office_high_ratio', bytes: verdict.statedBytes });
+  }
+  let unreadable = false;
+  for (const e of verdict.entries) {
+    if (e.method !== 8) continue;
+    if (spendScanBudget(budget, 0)) return outOfBudget;
+    const start = partDataStart(data, e);
+    if (start === -1 || start + e.compressedSize > data.length) {
+      unreadable = true;
+      continue;
+    }
+    let expanded = 0;
+    try {
+      expanded = inflateRawSync(data.subarray(start, start + e.compressedSize), {
+        maxOutputLength: e.uncompressedSize + 1,
+      }).byteLength;
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') {
+        return { ok: false, family: 'could_not_check', code: 'office_too_large' };
+      }
+      unreadable = true;
+    }
+    if (spendScanBudget(budget, e.compressedSize + expanded)) return outOfBudget;
+  }
+  if (unreadable) notes.push({ word: 'office_part_unreadable' });
   return { ok: true };
 }
 
@@ -456,31 +692,52 @@ export function inspectUploadPrefix(
  * the declared MIME when one is given), then the check that kind has:
  *   - PDF and images: the scanner (active content, a hidden file, a file it
  *     could not finish within its budgets);
- *   - Word and Excel: the container check above;
+ *   - Word and Excel: the container check and the bounded inflate above;
  *   - video: the container's signature only;
  *   - text: the text rule only.
  * Never throws: a check that fails in a way nobody wrote for is "could not be
  * checked", which callers refuse.
  */
 export function inspectUpload(data: Uint8Array, options: UploadInspectOptions): UploadInspection {
+  return inspectUploadWithNotes(data, options).inspection;
+}
+
+/**
+ * inspectUpload's verdict, and what the checks noted on the way without
+ * refusing (stage 6d, record only): server/security/upload-checks.ts counts
+ * the notes of a file it accepts. Lengths only, never content.
+ */
+export function inspectUploadWithNotes(
+  data: Uint8Array,
+  options: UploadInspectOptions,
+): { inspection: UploadInspection; notes: UploadNote[] } {
+  const notes: UploadNote[] = [];
   try {
     const found = kindOf(data, options.accept, options.pdfHeader ?? 'at_start');
     if (!found) {
-      return refuse('wrong_type', options.accept.includes('text') ? 'not_text' : 'not_accepted_kind');
+      return {
+        inspection: refuse('wrong_type', options.accept.includes('text') ? 'not_text' : 'not_accepted_kind'),
+        notes,
+      };
     }
     const mime = MIME_FOR_UPLOAD_KIND[found.kind];
     if (options.declaredMime !== undefined && options.declaredMime !== mime) {
-      return refuse('wrong_type', 'not_declared_kind');
+      return { inspection: refuse('wrong_type', 'not_declared_kind'), notes };
     }
     if (found.kind === 'pdf' || (UPLOAD_IMAGE_KINDS as readonly string[]).includes(found.kind)) {
-      const threat = scanDocumentBytes(data, found.kind as 'pdf' | UploadImageKind);
-      if (threat) return refuse(FAMILY_OF_THREAT[threat.code], threat.code);
+      const scanNotes: ScanNote[] = [];
+      const threat = scanDocumentBytes(data, found.kind as 'pdf' | UploadImageKind, { notes: scanNotes });
+      notes.push(...scanNotes);
+      if (threat) return { inspection: refuse(FAMILY_OF_THREAT[threat.code], threat.code), notes };
     } else if (found.kind === 'docx' || found.kind === 'xlsx') {
-      const office = inspectOfficeContainer(data, found.kind);
-      if (!office.ok) return refuse(office.family, office.code);
+      const office = inspectOfficeParts(data, found.kind, undefined, notes);
+      if (!office.ok) return { inspection: refuse(office.family, office.code), notes };
     }
-    return { ok: true, kind: found.kind, mime, width: found.width, height: found.height };
+    return {
+      inspection: { ok: true, kind: found.kind, mime, width: found.width, height: found.height },
+      notes,
+    };
   } catch {
-    return refuse('could_not_check', 'scan_budget');
+    return { inspection: refuse('could_not_check', 'scan_budget'), notes };
   }
 }

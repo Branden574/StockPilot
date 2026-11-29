@@ -49,9 +49,18 @@ vi.mock('@/lib/books/isbn-ai-extract', () => ({
 }));
 
 import { withApiContext } from '@/lib/auth/api-context';
+import {
+  OFFICE_PARSE_MAX_WAITING,
+  officeParseSlotState,
+  withOfficeParseSlot,
+} from '@/lib/books/office-parse-slot';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { recordSecurityEvent } from '@/server/security/events';
-import { UPLOAD_EMPTY_MESSAGE, UPLOAD_REFUSED_MESSAGE } from '@/server/security/upload-checks';
+import {
+  UPLOAD_EMPTY_MESSAGE,
+  UPLOAD_NOT_CHECKED_MESSAGE,
+  UPLOAD_REFUSED_MESSAGE,
+} from '@/server/security/upload-checks';
 
 import { POST as textPass } from '@/app/api/books/extract-isbns/route';
 import { POST as aiPass } from '@/app/api/books/extract-isbns-ai/route';
@@ -183,5 +192,55 @@ describe('the AI pass', () => {
     record.mockRejectedValue(new Error('recorder down'));
     expect((await aiPass(upload('extract-isbns-ai', 'png', 'image/png', HTML_PAGE))).status).toBe(400);
     expect(h.aiFromBuffer).not.toHaveBeenCalled();
+  });
+});
+
+// Stage 6d: one Word or Excel file parsed at a time on each server instance.
+describe('a Word or Excel file while the instance is parsing others', () => {
+  /** Holds the slot, and fills every place in line, until `release` is called. */
+  function holdTheSlot() {
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const all = [
+      withOfficeParseSlot(() => held),
+      ...Array.from({ length: OFFICE_PARSE_MAX_WAITING }, () => withOfficeParseSlot(async () => undefined)),
+    ];
+    return async () => {
+      release();
+      await Promise.all(all);
+    };
+  }
+
+  it.each([
+    ['the text pass', 'extract-isbns'],
+    ['the AI pass', 'extract-isbns-ai'],
+  ])('%s: "try again in a moment", nothing parsed, sent or recorded; another kind is not held up', async (_what, route) => {
+    const pass = route === 'extract-isbns' ? textPass : aiPass;
+    const release = holdTheSlot();
+    try {
+      for (const [ext, type, bytes] of [
+        ['docx', DOCX, TINY_DOCX],
+        ['xlsx', XLSX, TINY_XLSX],
+      ] as const) {
+        const res = await pass(upload(route, ext, type, bytes));
+        expect(res.status, ext).toBe(503);
+        expect(await res.json()).toEqual({ error: 'busy', message: UPLOAD_NOT_CHECKED_MESSAGE });
+      }
+      expect(h.extractFromFile).not.toHaveBeenCalled();
+      expect(h.aiFromText).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+      // A CSV has no Office parser to wait for.
+      expect((await pass(upload(route, 'csv', 'text/csv', ascii('isbn\n9780306406157\n')))).status).toBe(200);
+    } finally {
+      await release();
+    }
+    expect(officeParseSlotState()).toEqual({ held: false, waiting: 0 });
+    // Once the slot is free the same file goes on to its parser (whose own
+    // answer, for this made-up file, is not the wait's).
+    const after = await pass(upload(route, 'docx', DOCX, TINY_DOCX));
+    expect(after.status).not.toBe(503);
+    expect(((await after.json()) as { error?: string }).error).not.toBe('busy');
   });
 });
