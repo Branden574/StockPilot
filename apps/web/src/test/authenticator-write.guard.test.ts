@@ -900,6 +900,36 @@ const REVIEWED: Record<string, Reviewed> = {
       'rpc:admin_revoke_user_sessions',
     ],
   },
+  // The organization tools on an organization's security details (S5-R2b
+  // part 2). Each action hands its input to its service, which asks
+  // checkPlatformAdmin({ requireStepUp: true }) first, then reads its target
+  // again in the organization the view was opened from, before its one
+  // guarded write.
+  'server/actions/platform/organization-tools.ts#pauseOrgApiKeyAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/actions/platform/organization-tools.ts#releaseOrgApiKeyAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/actions/platform/organization-tools.ts#revokeOrgApiKeyAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/actions/platform/organization-tools.ts#requireOrgAuthenticatorAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['organizations.update', 'platform_admin_audit.insert'],
+  },
+  'server/actions/platform/organization-tools.ts#restoreOrgAuthenticatorRuleAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['organizations.update', 'platform_admin_audit.insert'],
+  },
   'server/actions/support-tickets.ts#updateSupportTicketAction': {
     kind: 'platform',
     reason:
@@ -1118,6 +1148,34 @@ const REVIEWED: Record<string, Reviewed> = {
       'platform_admin_audit.insert',
       'rpc:admin_revoke_user_sessions',
     ],
+  },
+  // The organization tools' services (S5-R2b part 2): each asks
+  // checkPlatformAdmin({ requireStepUp: true }) itself, first, so a caller
+  // cannot skip it.
+  'server/services/platform/organization-tools.ts#pauseOrgApiKey': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/services/platform/organization-tools.ts#releaseOrgApiKey': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/services/platform/organization-tools.ts#revokeOrgApiKey': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+  },
+  'server/services/platform/organization-tools.ts#requireOrgAuthenticator': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['organizations.update', 'platform_admin_audit.insert'],
+  },
+  'server/services/platform/organization-tools.ts#restoreOrgAuthenticatorRule': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['organizations.update', 'platform_admin_audit.insert'],
   },
   'server/services/platform/users.ts#sendPasswordResetForUser': {
     kind: 'platform',

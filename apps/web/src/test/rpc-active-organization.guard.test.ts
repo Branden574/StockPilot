@@ -1292,6 +1292,31 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Platform console: a platform setting (the passkey switches), the one settings row, only while it holds the value read; no organization's row.",
   ],
+  // The platform console's organization tools (S5-R2b part 2; service role,
+  // behind checkPlatformAdmin with a fresh step-up): no active organization;
+  // the press names the organization the view was opened from, and each
+  // write is filtered to it and to the value just read.
+  'server/services/platform/organization-tools.ts#pauseOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): pauses one key of the organization the press names, read there just before, only while it holds the expiry read.',
+  ],
+  'server/services/platform/organization-tools.ts#releaseOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): puts back the expiry of one key the platform paused, in the organization the press names, only while it holds the expiry read.',
+  ],
+  'server/services/platform/organization-tools.ts#revokeOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed prefix): revokes one key of the organization the press names, read there just before, only while not yet revoked.',
+  ],
+  'server/services/platform/organization-tools.ts#requireOrgAuthenticator::organizations.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed name): the authenticator rule of the organization the press names, only while it holds the rule read.',
+  ],
+  'server/services/platform/organization-tools.ts#restoreOrgAuthenticatorRule::organizations.update':
+    [
+      'not_org_data',
+      'Platform console (platform administrators, fresh step-up): puts back the authenticator rule the platform raised, in the organization the press names, only while it is still Required for everyone.',
+    ],
   'server/actions/profile.ts#setAvatarUrlAction::user_profiles.update': [
     'own_row',
     "The caller's own profile.",
@@ -3447,11 +3472,14 @@ describe('every table write in apps/web/src stays in the active organization and
     // and sign-up writes today (the 56th: the weekly digest re-signing its
     // week's claim row; the 57th: a scheduled job claiming its own attempt
     // row for an organization; the 58th and 59th: the platform console's
-    // passkey switches, a platform setting and one organization's switch row).
+    // passkey switches, a platform setting and one organization's switch row;
+    // the 60th to 64th: the platform console's organization tools, pause,
+    // release and revoke one key and raise and restore the authenticator
+    // rule, each in the organization the press names).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(59);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(64);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

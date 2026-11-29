@@ -357,6 +357,34 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the member's typed email.",
   },
+  // The organization tools on an organization's security details (S5-R2b
+  // part 2): the service each calls asks checkPlatformAdmin({ requireStepUp:
+  // true }) first.
+  'server/actions/platform/organization-tools.ts#pauseOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/organization-tools.ts#releaseOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/organization-tools.ts#revokeOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the key's typed prefix.",
+  },
+  'server/actions/platform/organization-tools.ts#requireOrgAuthenticatorAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the organization's typed name.",
+  },
+  'server/actions/platform/organization-tools.ts#restoreOrgAuthenticatorRuleAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
   'server/actions/support-tickets.ts#updateSupportTicketAction': {
     kind: 'platform',
     reason:
