@@ -1,4 +1,5 @@
 import { ApiError, api } from './api';
+import { SIGN_IN_AGAIN_COPY, statusSentence } from './api-error-body';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
 import { UploadError, uploadSignedPhoto } from './signed-photo-upload';
 
@@ -49,6 +50,17 @@ export const ITEM_PHOTO_PUT_TIMEOUT_MS = 60_000;
 
 /** The finalize's time limit: the server reads the photo whole and makes the thumbnail. */
 export const ITEM_PHOTO_FINALIZE_TIMEOUT_MS = 60_000;
+
+/**
+ * A lost answer is asked for again, never started over: the finalize is sent
+ * again with the SAME path (the server answers the row it already wrote, so
+ * a photo is never saved twice) up to this many times in all. The first send
+ * can have finished on the server while its answer was lost or slow.
+ */
+export const ITEM_PHOTO_FINALIZE_ATTEMPTS = 4;
+
+/** How long to wait before sending again when the server says this photo is still being saved. */
+export const ITEM_PHOTO_BEING_SAVED_WAIT_MS = 5_000;
 
 /** What the mint answers. */
 export interface ItemPhotoTicket {
@@ -105,11 +117,54 @@ export function finalizeItemPhoto(
   });
 }
 
+/**
+ * The sentence for an answer the server gave: its own words, except where
+ * those are a code word or nothing a person can act on. A 401 (the routes
+ * answer a bare `unauthenticated`) reads as "Sign in again to continue."; a
+ * message that is only the error code reads as the status's sentence.
+ */
+export function itemPhotoServerSentence(e: ApiError): string {
+  if (e.status === 401) return SIGN_IN_AGAIN_COPY;
+  if (!e.message || (e.code !== undefined && e.message === e.code)) return statusSentence(e.status);
+  return e.message;
+}
+
 /** The sentence for a failure: the server's own words, or the connection sentence. */
 export function itemPhotoFailureSentence(e: unknown): string {
-  if (e instanceof UploadError || e instanceof ApiError) return e.message;
+  if (e instanceof ApiError) return itemPhotoServerSentence(e);
+  if (e instanceof UploadError) return e.message;
   if (e instanceof Error && /timed out/i.test(e.message)) return e.message;
   return CONNECTION_FAILURE_COPY;
+}
+
+/**
+ * The finalize, sent again with the same path when its answer did not come:
+ * the request timed out or the connection dropped (the server may have
+ * finished anyway), or the server says this photo is still being saved (409,
+ * after a wait). Any 200 means saved: a repeat answers the row the first send
+ * wrote. Any other answer from the server is final and thrown as it is.
+ * `wait` is injectable for tests.
+ */
+export async function finalizeItemPhotoWithResend(
+  itemId: string,
+  args: { path: string; placement: ItemPhotoPlacement },
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<ItemPhotoRecorded> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= ITEM_PHOTO_FINALIZE_ATTEMPTS; attempt += 1) {
+    try {
+      return await finalizeItemPhoto(itemId, args);
+    } catch (e) {
+      lastError = e;
+      if (e instanceof ApiError) {
+        // 409: this photo is still being saved by an earlier send; ask again shortly.
+        if (e.status !== 409) throw e;
+        if (attempt < ITEM_PHOTO_FINALIZE_ATTEMPTS) await wait(ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+      }
+      // Anything else is no answer at all (a timeout, a dropped connection): send again.
+    }
+  }
+  throw lastError;
 }
 
 /**
@@ -132,14 +187,17 @@ export async function uploadItemPhoto(args: {
         mint: (photo) => mintItemPhotoUpload(args.itemId, photo.ext),
         // The mint's own limit answers 409 (as the maintenance mint).
         mapMintError: (e) =>
-          e instanceof ApiError && e.status === 409 ? new UploadError('rate_limited', e.message) : e,
+          e instanceof ApiError && e.status === 409
+            ? new UploadError('rate_limited', itemPhotoServerSentence(e))
+            : e,
         // No thumbUploadUrl: the server makes the thumbnail.
         finalize: (ticket) =>
-          finalizeItemPhoto(args.itemId, { path: ticket.path, placement: args.placement }),
-        // A 4xx is the server's answer about this photo: its sentence is shown.
+          finalizeItemPhotoWithResend(args.itemId, { path: ticket.path, placement: args.placement }),
+        // A 4xx is the server's answer about this photo: its sentence is shown
+        // (an ended sign-in reads as "Sign in again to continue.").
         mapFinalizeError: (e) =>
           e instanceof ApiError && e.status >= 400 && e.status < 500
-            ? new UploadError('rejected', e.message)
+            ? new UploadError('rejected', itemPhotoServerSentence(e))
             : e,
       },
       { uri: args.uri, fileName: args.fileName },
@@ -207,8 +265,12 @@ export function newItemPhotoFailureAlert(
   }
   const what = opts.sizeRun ? 'The sizes were saved' : 'The item was saved';
   const reason = tally.firstError ? ` ${tally.firstError}` : '';
+  // Add photo opens the item's page with ONE photo to add (the page then offers
+  // Replace photo), so with several failed photos the alert says that.
   const retry = opts.sizeRun
     ? ' Open each size to add its photos again.'
-    : ` Tap Add photo to add ${failed === 1 ? 'it' : 'them'} again on the item's page.`;
+    : failed === 1
+      ? " Tap Add photo to add it again on the item's page."
+      : ' Tap Add photo to add one now. The others can be added on the website.';
   return { title, body: `${what}, but ${which} saved.${reason}${retry}` };
 }

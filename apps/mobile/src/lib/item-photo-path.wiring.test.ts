@@ -33,6 +33,19 @@ import { describe, expect, it } from 'vitest';
  * It reads source text without comments (a comment that names the old calls
  * is not a call). Reading the bucket (signed read URLs for display,
  * image-cache.ts) and reading rows stay allowed.
+ *
+ * THE STRICT RULES (review of 6c-1a, S7) do not look for a write spelled one
+ * way; they allow the two names only where they are READ:
+ *   - the bucket's name may appear in code only in src/lib/image-cache.ts,
+ *     and there only as `.from(BUCKET)` followed by a signed-URL read;
+ *   - the table's name may appear only in the files that read it, each time
+ *     as `.from('item_images').select(` or `idReadSelect(client, 'item_images'`;
+ *   - neither name may be built from pieces;
+ *   - every call of the generic upload helper names one of its two document
+ *     buckets (and the helper itself refuses any other, at run time).
+ * So a write through the generic helper, a bucket handle kept in a variable,
+ * a bucket name held in a constant or built in code, and a table handle kept
+ * in a variable all fail, whichever way they are spelled.
  */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE = path.resolve(HERE, '../..');
@@ -145,6 +158,80 @@ function rowWrites(code: string): string[] {
   ].map((m) => m[1]!);
 }
 
+// ── The strict rules (S7): the two names may appear only where they are read ──
+
+/** The only phone files that name the bucket (to sign photos for display). */
+const BUCKET_READ_FILES = ['src/lib/image-cache.ts'];
+/** The only phone files that name the table (to read photo rows). */
+const TABLE_READ_FILES = ['app/(drawer)/(tabs)/scan.tsx', 'app/item/[id].tsx', 'src/lib/id-reads.ts'];
+/** The two buckets the generic upload helper may write to (storage-upload.ts DIRECT_UPLOAD_BUCKETS). */
+const DIRECT_UPLOAD_BUCKETS = ['po-attachments', 'order-attachments'];
+
+/** A name built from its pieces, instead of written out. */
+const NAME_PIECES: RegExp[] = [
+  /['"`]item[-_]['"`]/, // the first half on its own
+  /['"`]item[-_]\$\{/, // a template that starts with it
+  /['"`][-_]images['"`]/, // the second half on its own
+  /\[\s*['"`]item['"`]\s*,\s*['"`]images['"`]\s*\]/, // both pieces, to be joined
+  /['"`]item['"`]\s*\+\s*['"`][-_]/, // 'item' + '-...'
+];
+
+/** Every way `code` breaks the strict rules, for the phone file at `rel`. */
+function strictViolations(rel: string, source: string): string[] {
+  const code = withoutComments(source);
+  const out: string[] = [];
+
+  for (const re of NAME_PIECES) {
+    if (re.test(code)) out.push(`builds a bucket or table name from pieces (${re.source})`);
+  }
+
+  // The bucket: named only where it is read.
+  if (!BUCKET_READ_FILES.includes(rel)) {
+    if (code.includes('item-images')) out.push('names the item-images bucket');
+  } else {
+    for (const m of code.matchAll(/\bBUCKET\b/g)) {
+      const before = code.slice(0, m.index);
+      const after = code.slice(m.index! + m[0].length);
+      const declared = /\b(?:const|let|var)\s+$/.test(before);
+      const signedRead =
+        /\.from\(\s*$/.test(before) && /^\s*\)\s*\.createSignedUrls?\(/.test(after);
+      if (!declared && !signedRead) out.push('uses the bucket handle for something other than a signed read');
+    }
+    for (const m of code.matchAll(/item-images/g)) {
+      const before = code.slice(0, m.index);
+      if (!/\bBUCKET\s*(?::[^=]+)?=\s*['"`]$/.test(before)) out.push('names the item-images bucket outside its constant');
+    }
+  }
+
+  // The table: named only where it is read, and only as a select.
+  for (const m of code.matchAll(/item_images/g)) {
+    if (!TABLE_READ_FILES.includes(rel)) {
+      out.push('names the item_images table');
+      continue;
+    }
+    const before = code.slice(0, m.index);
+    const after = code.slice(m.index! + m[0].length);
+    const fromSelect = /\.from\(\s*['"`]$/.test(before) && /^['"`]\s*\)\s*\.select\(/.test(after);
+    const readerHelper = /\bidReadSelect\(\s*\w+\s*,\s*['"`]$/.test(before) && /^['"`]\s*,/.test(after);
+    if (!fromSelect && !readerHelper) out.push('names the item_images table other than as a select');
+  }
+
+  // The generic upload helper: only for its two document buckets.
+  for (const m of code.matchAll(/(?<!function\s)\buploadFileToBucket\s*\(/g)) {
+    const call = code.slice(m.index!, m.index! + 400);
+    const bucket = call.match(/\bbucket\s*:\s*([^,\n}]+)/)?.[1]?.trim() ?? '';
+    const literal = bucket.match(/^['"`]([^'"`]+)['"`]$/)?.[1];
+    const constant = /^[A-Za-z_$][\w$]*$/.test(bucket)
+      ? code.match(new RegExp(`\\b(?:const|let|var)\\s+${escape(bucket)}\\s*(?::[^=]+)?=\\s*['"\`]([^'"\`]+)['"\`]`))?.[1]
+      : undefined;
+    const named = literal ?? constant;
+    if (!named || !DIRECT_UPLOAD_BUCKETS.includes(named)) {
+      out.push('calls uploadFileToBucket with a bucket that is not one of its two document buckets');
+    }
+  }
+  return out;
+}
+
 describe('the phone writes nothing to the item-images bucket or the item_images table (stage 6c-1a)', () => {
   it('the walk reads the phone source (a walk that reads nothing proves nothing)', () => {
     const files = PHONE_SOURCES().map((f) => path.relative(MOBILE, f));
@@ -179,6 +266,123 @@ describe('the phone writes nothing to the item-images bucket or the item_images 
     // A read is not a write.
     expect(bucketWrites("supabase.storage.from('item-images').createSignedUrl(p, 60)")).toEqual([]);
     expect(rowWrites("supabase.from('item_images').select('id')")).toEqual([]);
+  });
+
+  it('the strict rules hold for every phone source: the two names appear only where they are read', () => {
+    const offenders = PHONE_SOURCES()
+      .map((f) => {
+        const rel = path.relative(MOBILE, f);
+        return { file: rel, violations: strictViolations(rel, readFileSync(f, 'utf8')) };
+      })
+      .filter((o) => o.violations.length > 0);
+    expect(offenders).toEqual([]);
+  });
+
+  it('the allowlists name files that exist and really read the names (a list that matches nothing proves nothing)', () => {
+    const files = new Set(PHONE_SOURCES().map((f) => path.relative(MOBILE, f)));
+    for (const f of [...BUCKET_READ_FILES, ...TABLE_READ_FILES]) expect(files).toContain(f);
+    for (const f of BUCKET_READ_FILES) {
+      expect(withoutComments(readFileSync(path.join(MOBILE, f), 'utf8'))).toContain('item-images');
+    }
+    for (const f of TABLE_READ_FILES) {
+      expect(withoutComments(readFileSync(path.join(MOBILE, f), 'utf8'))).toContain('item_images');
+    }
+  });
+
+  describe('the strict rules fail on each way round them', () => {
+    const OTHER = 'src/lib/some-new-uploader.ts';
+
+    it('the generic upload helper pointed at the bucket, by its name or by a constant', () => {
+      const byName = `await uploadFileToBucket({ bucket: 'item-images', path: p, fileUri: u, contentType: 'image/jpeg' });`;
+      const byConstant = `const PHOTOS = 'item-images';\nawait uploadFileToBucket({\n  bucket: PHOTOS,\n  path: p,\n});`;
+      for (const code of [byName, byConstant]) {
+        const v = strictViolations(OTHER, code);
+        expect(v).toContain('names the item-images bucket');
+        expect(v).toContain('calls uploadFileToBucket with a bucket that is not one of its two document buckets');
+      }
+      // A bucket the helper does not take is refused even when it is not this one.
+      expect(
+        strictViolations(OTHER, `await uploadFileToBucket({ bucket: 'support-attachments', path: p });`),
+      ).toContain('calls uploadFileToBucket with a bucket that is not one of its two document buckets');
+      // Its own two buckets pass, by name and by constant.
+      expect(strictViolations(OTHER, `await uploadFileToBucket({ bucket: 'po-attachments', path: p });`)).toEqual([]);
+      expect(
+        strictViolations(OTHER, `const BUCKET = 'order-attachments';\nawait uploadFileToBucket({ bucket: BUCKET, path: p });`),
+      ).toEqual([]);
+      // A bucket the call does not name outright (a variable of unknown value) is refused too.
+      expect(strictViolations(OTHER, `await uploadFileToBucket({ bucket: pick(), path: p });`)).toContain(
+        'calls uploadFileToBucket with a bucket that is not one of its two document buckets',
+      );
+    });
+
+    it('a bucket handle kept in a variable, in a new file and in the one file that may name the bucket', () => {
+      expect(
+        strictViolations(
+          OTHER,
+          `const handle = supabase.storage.from('item-images');\nawait handle.upload(p, bytes);`,
+        ),
+      ).toContain('names the item-images bucket');
+      expect(
+        strictViolations(
+          'src/lib/image-cache.ts',
+          `const BUCKET = 'item-images';\nconst handle = supabase.storage.from(BUCKET);\nawait handle.upload(p, bytes);`,
+        ),
+      ).toContain('uses the bucket handle for something other than a signed read');
+      expect(
+        strictViolations(
+          'src/lib/image-cache.ts',
+          `const BUCKET = 'item-images';\nawait supabase.storage.from(BUCKET).remove([p]);`,
+        ),
+      ).toContain('uses the bucket handle for something other than a signed read');
+      // The real thing: signed reads, as image-cache.ts does them.
+      expect(
+        strictViolations(
+          'src/lib/image-cache.ts',
+          `const BUCKET = 'item-images';\nconst { data } = await supabase.storage\n  .from(BUCKET)\n  .createSignedUrl(path, 60);\nawait supabase.storage.from(BUCKET).createSignedUrls(paths, 60);`,
+        ),
+      ).toEqual([]);
+    });
+
+    it('a bucket or table name built in code', () => {
+      for (const code of [
+        `const b = ['item', 'images'].join('-');`,
+        `const b = 'item-' + 'images';`,
+        'const b = `item-${suffix}`;',
+        `const t = 'item_' + kind;`,
+        `const t = prefix + '_images';`,
+      ]) {
+        expect(strictViolations(OTHER, code).join()).toMatch(/builds a bucket or table name from pieces/);
+      }
+    });
+
+    it('a table handle kept in a variable, or a write after it', () => {
+      const handle = `const t = supabase.from('item_images');\nawait t.insert({ storage_path: p });`;
+      expect(strictViolations(OTHER, handle)).toContain('names the item_images table');
+      // Even in a file that may read the table: the name must be followed by a select.
+      for (const rel of TABLE_READ_FILES) {
+        expect(strictViolations(rel, handle)).toContain('names the item_images table other than as a select');
+        expect(strictViolations(rel, `await supabase.from('item_images').delete().eq('id', i);`)).toContain(
+          'names the item_images table other than as a select',
+        );
+        expect(strictViolations(rel, `const T = 'item_images';`)).toContain(
+          'names the item_images table other than as a select',
+        );
+      }
+      // The reads the three files do pass.
+      expect(
+        strictViolations(
+          'app/item/[id].tsx',
+          `const { data } = await supabase\n  .from('item_images')\n  .select('storage_path');`,
+        ),
+      ).toEqual([]);
+      expect(
+        strictViolations('src/lib/id-reads.ts', `idReadSelect(client, 'item_images', 'item_id, storage_path')`),
+      ).toEqual([]);
+    });
+
+    it('a comment that names them is not a use', () => {
+      expect(strictViolations(OTHER, `// the item-images bucket and the item_images table\nconst a = 1;`)).toEqual([]);
+    });
   });
 
   it('no phone source writes to the item-images bucket', () => {

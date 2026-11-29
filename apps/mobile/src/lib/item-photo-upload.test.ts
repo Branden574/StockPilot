@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { storedWorkspaceEntries } from './__fixtures__/saved-workspace';
-import { CONNECTION_FAILURE_COPY } from './connection-copy';
+import { SIGN_IN_AGAIN_COPY } from './api-error-body';
+import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import {
   countPhoto,
   emptyPhotoTally,
+  ITEM_PHOTO_BEING_SAVED_WAIT_MS,
+  ITEM_PHOTO_FINALIZE_ATTEMPTS,
+  ITEM_PHOTO_FINALIZE_TIMEOUT_MS,
   ITEM_PHOTO_PUT_TIMEOUT_MS,
   newItemPhotoFailureAlert,
   uploadItemPhoto,
@@ -90,8 +94,11 @@ type Step =
   | { kind: 'put'; url: string; uri: string; options: Record<string, unknown> };
 let steps: Step[] = [];
 
-type Answer = { status: number; body: unknown } | 'offline';
+/** 'hang': no answer until the request's own time limit aborts it (api.ts's timeout). */
+type Answer = { status: number; body: unknown } | 'offline' | 'hang';
 let answers: { mint: Answer; finalize: Answer };
+/** Answers for the next finalize calls, in order, before `answers.finalize` is used. */
+let finalizeQueue: Answer[] = [];
 let putStatus = 200;
 
 const fetchMock = vi.fn(async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -102,8 +109,18 @@ const fetchMock = vi.fn(async (url: string, init: { method: string; headers: Rec
     headers: init.headers,
     body: init.body ? JSON.parse(init.body) : undefined,
   });
-  const answer = url.endsWith('/images/upload-url') ? answers.mint : answers.finalize;
+  const answer = url.endsWith('/images/upload-url')
+    ? answers.mint
+    : (finalizeQueue.shift() ?? answers.finalize);
   if (answer === 'offline') throw new TypeError('Network request failed');
+  if (answer === 'hang') {
+    await new Promise<never>((_resolve, reject) => {
+      (init as { signal?: AbortSignal }).signal?.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      );
+    });
+  }
+  if (answer === 'hang') throw new Error('unreachable');
   return {
     ok: answer.status >= 200 && answer.status < 300,
     status: answer.status,
@@ -116,6 +133,7 @@ const fetchSteps = () => steps.filter((s): s is Extract<Step, { kind: 'fetch' }>
 
 beforeEach(() => {
   steps = [];
+  finalizeQueue = [];
   putStatus = 200;
   state.saved = Object.fromEntries(storedWorkspaceEntries({ orgId: ORG, ownerId: 'u2' }));
   state.session = { access_token: 'token-u2', user: { id: 'u2' } };
@@ -290,6 +308,116 @@ describe('a refusal reads as the server wrote it, and nothing goes further', () 
   });
 });
 
+describe('a lost answer is asked for again, never started over', () => {
+  const sameRow = {
+    status: 200,
+    body: {
+      id: 'img-1',
+      path: MINTED_PATH,
+      thumbPath: MINTED_PATH.replace('.jpg', '-thumb.webp'),
+      alreadyRecorded: true,
+      replaced: 0,
+    },
+  } as const;
+  const finalizes = () => fetchSteps().filter((s) => s.url.endsWith(`/items/${ITEM}/images`));
+
+  async function runWithClock(run: () => Promise<unknown>, ms: number) {
+    vi.useFakeTimers();
+    try {
+      const done = run();
+      await vi.advanceTimersByTimeAsync(ms);
+      return await done;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('the finalize times out, the server finished anyway: the same finalize is sent again and the photo is saved, one mint, one PUT', async () => {
+    finalizeQueue = ['hang', sameRow];
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_FINALIZE_TIMEOUT_MS + 1);
+    expect(res).toEqual({ ok: true, id: 'img-1', path: MINTED_PATH, thumbPath: MINTED_PATH.replace('.jpg', '-thumb.webp') });
+    expect(fetchSteps().filter((s) => s.url.endsWith('/images/upload-url'))).toHaveLength(1);
+    expect(steps.filter((s) => s.kind === 'put')).toHaveLength(1);
+    expect(finalizes()).toHaveLength(2);
+    expect(finalizes()[1]!.body).toEqual(finalizes()[0]!.body);
+    expect(finalizes()[0]!.body).toMatchObject({ path: MINTED_PATH });
+  });
+
+  it('the connection drops on the first finalize: sent again with the same path', async () => {
+    finalizeQueue = ['offline', sameRow];
+    expect((await upload()).ok).toBe(true);
+    expect(finalizes().map((f) => (f.body as { path: string }).path)).toEqual([MINTED_PATH, MINTED_PATH]);
+  });
+
+  it('a replace is sent again as a replace', async () => {
+    finalizeQueue = ['offline', sameRow];
+    expect((await upload({ kind: 'replace_primary' })).ok).toBe(true);
+    expect(finalizes().map((f) => f.body)).toEqual([
+      { path: MINTED_PATH, replacePrimary: true },
+      { path: MINTED_PATH, replacePrimary: true },
+    ]);
+  });
+
+  it('the server says it is still saving this photo (409): waits, then asks again, and the photo is saved', async () => {
+    finalizeQueue = [{ status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } }, sameRow];
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+    expect((res as { ok: boolean }).ok).toBe(true);
+    expect(finalizes()).toHaveLength(2);
+  });
+
+  it('it never asks forever: a bounded number of sends, then the sentence of the last answer', async () => {
+    answers.finalize = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);
+    expect(res).toEqual({ ok: false, error: 'This photo is already being saved.' });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('no answer at all every time: a bounded number of sends, then the connection sentence', async () => {
+    answers.finalize = 'offline';
+    expect(await upload()).toEqual({ ok: false, error: CONNECTION_FAILURE_COPY });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('every send timing out ends with the timeout sentence', async () => {
+    answers.finalize = 'hang';
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_FINALIZE_TIMEOUT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS + 1);
+    expect(res).toEqual({ ok: false, error: REQUEST_TIMED_OUT_COPY });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it("an answer about the photo (a refusal) is final: sent once, never again", async () => {
+    answers.finalize = { status: 400, body: { error: 'validation_error', message: REFUSED } };
+    expect(await upload()).toEqual({ ok: false, error: REFUSED });
+    expect(finalizes()).toHaveLength(1);
+  });
+});
+
+describe('an ended sign-in and a bare code word never reach the person', () => {
+  it('the finalize answers 401 unauthenticated: "Sign in again to continue."', async () => {
+    answers.finalize = { status: 401, body: { error: 'unauthenticated' } };
+    expect(await upload()).toEqual({ ok: false, error: SIGN_IN_AGAIN_COPY });
+    expect(SIGN_IN_AGAIN_COPY).toBe('Sign in again to continue.');
+    expect(fetchSteps().filter((s) => s.url.endsWith(`/items/${ITEM}/images`))).toHaveLength(1);
+  });
+
+  it('the mint answers 401: the same sentence, nothing sent after it', async () => {
+    answers.mint = { status: 401, body: { error: 'unauthenticated' } };
+    expect(await upload()).toEqual({ ok: false, error: SIGN_IN_AGAIN_COPY });
+    expect(steps.map((s) => s.kind)).toEqual(['fetch']);
+  });
+
+  it('an answer whose message is only its code word reads as the status sentence', async () => {
+    answers.finalize = { status: 500, body: { error: 'internal_error' } };
+    const res = await upload();
+    expect(res).toEqual({ ok: false, error: 'The server had a problem. Try again in a moment.' });
+  });
+
+  it('a 403 with no sentence reads as no access, never the code', async () => {
+    answers.mint = { status: 403, body: { error: 'forbidden' } };
+    expect(await upload()).toEqual({ ok: false, error: 'You do not have access to that.' });
+  });
+});
+
 describe('New item tells the person about photos that were not saved', () => {
   const tally = (attempted: number, failed: number, firstError: string | null = null): PhotoTally => ({
     attempted,
@@ -318,11 +446,11 @@ describe('New item tells the person about photos that were not saved', () => {
     );
   });
 
-  it('two of three failed: names two of three, in the plural', () => {
+  it('two of three failed: names two of three, in the plural, and says what Add photo does (one photo)', () => {
     const alert = newItemPhotoFailureAlert(tally(3, 2, CONNECTION_FAILURE_COPY), { sizeRun: false })!;
     expect(alert.title).toBe('2 photos not saved');
     expect(alert.body).toBe(
-      `The item was saved, but 2 of its 3 photos were not saved. ${CONNECTION_FAILURE_COPY} Tap Add photo to add them again on the item's page.`,
+      `The item was saved, but 2 of its 3 photos were not saved. ${CONNECTION_FAILURE_COPY} Tap Add photo to add one now. The others can be added on the website.`,
     );
   });
 
@@ -330,7 +458,7 @@ describe('New item tells the person about photos that were not saved', () => {
     const alert = newItemPhotoFailureAlert(tally(3, 3), { sizeRun: false })!;
     expect(alert.title).toBe('3 photos not saved');
     expect(alert.body).toBe(
-      "The item was saved, but none of its 3 photos were saved. Tap Add photo to add them again on the item's page.",
+      'The item was saved, but none of its 3 photos were saved. Tap Add photo to add one now. The others can be added on the website.',
     );
   });
 
