@@ -60,8 +60,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: a lookup with no workspace
   // known is a failed lookup, said as one, never not found). Before this the pin was
   // ca635064...f401.
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: a captured photo is
+  // sent through the server's mint and finalize, which checks it, makes its thumbnail and writes
+  // its row; the screen no longer writes the row itself). Before this the pin was
+  // b0becc49...abb8.
   'app/(drawer)/(tabs)/scan.tsx':
-    'b0becc49639fdad70da3a2c15d8017f97a4952e6f49552e6c18d4bf8e607abb8',
+    '0571d71d053e0d76e2c34db4cf12677e37a0a8c7f9a8edab93973a3e3e3f2b31',
   // Re-pinned for S75 (Classic is meant to change: the count is read only for a member who may
   // see cycle counts, and the not-available state leaves out the catching-up sentence). Before
   // S75 the projection was 225237c6...e731e, the pin it had.
@@ -96,7 +100,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
-  'app/item/[id].tsx': '17972ab18674dfa991a69767fbc9bcd924d6682ba7e42ee9457a0d915107d2e7',
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: Add photo and Replace
+  // photo go through the server's mint and finalize, the server removes the earlier main photo
+  // after the new one is saved, and New item's Add photo opens the add sheet once). Before this
+  // the pin was 17972ab1...d2e7.
+  'app/item/[id].tsx': '14c76ee853aba77a8a8a1a7542781110abd606bfaeeef6371442375b5f6ed371',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -247,7 +255,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: a member without items:create is told so
   // beside Create and refused before anything is sent). Before B124 the projection was
   // 1869d65f...7806, the pin it had.
-  'app/item/new.tsx': 'fc818785df3aebffb5f58055084ae3532f4f714fef71f59a569fc967449606b9',
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: each photo goes
+  // through the server's mint and finalize, and a photo that was not saved is told in an alert,
+  // with Add photo to add it again on the item's page). Before this the pin was
+  // fc818785...06b9.
+  'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
   'app/order/manage-items.tsx': 'b3ce102b118248db26bd598f835ecc7532a00e46e7dcaf16a0812d0cbf427e45',
   'app/scan-po/index.tsx': '30b004eb8c64674aca62d0e528f9156d8175bd96b85a657a40abb3c7c973ee0c',
   // What's New, the scanner tip and the signature pad's frame (native-core).

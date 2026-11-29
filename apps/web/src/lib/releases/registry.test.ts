@@ -28889,11 +28889,18 @@ describe('the Manage order items, photos and mobile app fixes release (manage-or
       'if (rl.override !== null) return countFromText(rl.override);',
     );
     // A GIF from the library is saved as a JPEG.
+    // Re-pinned by stage 6c-1a (2026-11-29): item photos go through the
+    // server's mint and finalize now, and the conversion is the shared upload
+    // step's (signed-photo-upload.ts preparePhoto), which the item photo
+    // upload hands its three extensions. Both halves are pinned.
     const upload = phone('src/lib/item-photo-upload.ts');
     expect(upload).toContain(
       "export const ITEM_PHOTO_UPLOAD_EXTENSIONS: readonly string[] = ['jpg', 'png', 'webp'];",
     );
-    expect(upload).toContain('format: ImageManipulator.SaveFormat.JPEG,');
+    expect(upload).toContain('acceptedExtensions: ITEM_PHOTO_UPLOAD_EXTENSIONS,');
+    const prepare = phone('src/lib/signed-photo-upload.ts');
+    expect(prepare).toContain('if (acceptedExtensions && !acceptedExtensions.includes(ext)) {');
+    expect(prepare).toContain('format: ImageManipulator.SaveFormat.JPEG,');
     // Signing out removes the photos the app kept.
     expect(phone('src/lib/auth-context.tsx')).toContain(
       'wipeCache: () => wipeWithPhotoCaches(wipeForSignOut),',

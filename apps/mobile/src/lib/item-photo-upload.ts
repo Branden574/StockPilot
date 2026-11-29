@@ -1,194 +1,214 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import * as ImageManipulator from 'expo-image-manipulator';
-import { Image } from 'react-native';
-
-import {
-  ITEM_PHOTO_THUMB,
-  itemPhotoPath,
-  itemPhotoThumbFormat,
-  itemPhotoThumbPath,
-  itemPhotoThumbSize,
-  randomPhotoFileBase,
-  type Database,
-} from '@stockpilot/core';
-
-import { resizeForUpload } from './image-resize';
-import { ITEM_IMAGES_BUCKET } from './item-photo-replace';
+import { ApiError, api } from './api';
+import { CONNECTION_FAILURE_COPY } from './connection-copy';
+import { UploadError, uploadSignedPhoto } from './signed-photo-upload';
 
 /**
- * ONE item photo from the phone into the `item-images` bucket: the photo
- * itself (the master) and, next to it, its thumbnail. The three phone
- * uploaders (new item, replace photo on the item screen, scan capture) all
- * call this, then write the item_images row with BOTH paths:
+ * ONE item photo from the phone, THROUGH THE SERVER (stage 6c-1a). The three
+ * phone uploaders (new item, replace photo on the item screen, scan capture)
+ * all call `uploadItemPhoto`:
  *
- *     storage_path: upload.path, thumb_path: upload.thumbPath
+ *   1. resize / convert on the phone, as before (signed-photo-upload.ts
+ *      preparePhoto: HEIC and anything over 1600 px become JPEG; a GIF
+ *      becomes JPEG, since the bucket takes none);
+ *   2. MINT: POST /api/v1/items/{id}/images/upload-url. The server checks
+ *      items:update and the item, and answers a signed URL for a path it
+ *      chose (`{org}/items/{item}/{uuid}.{ext}`);
+ *   3. PUT the photo to that URL (the native upload task: it reads the file
+ *      off disk, never as a 0-byte JS Blob);
+ *   4. FINALIZE: POST /api/v1/items/{id}/images with the mint's path. The
+ *      server checks the stored bytes with the website's own upload check,
+ *      makes the thumbnail and the blur placeholder itself, and writes the
+ *      item_images row and its audit line.
  *
- * ═══ WHY THE PHONE MAKES THE THUMBNAIL (docket B31) ═══
+ * WHAT CHANGED FROM B31. The phone used to write the photo and a thumbnail it
+ * made into the item-images bucket, and insert the row itself. Now the
+ * server checks every photo the way it checks the website's, and makes the
+ * thumbnail and the row. Nothing in the phone's source writes to that bucket
+ * or that table any more (item-photo-path.wiring.test.ts holds it). Builds
+ * installed before this update keep their own copy of the old code until
+ * they update.
  *
- * Until this, a photo taken on the phone had no thumbnail (thumb_path null),
- * so every list paid for its full-size master instead: the web signed the
- * master, the phone's Items, Books and rentals lists asked Supabase to resize
- * it on demand (billed per photo each month, image-cache.ts), and the phone's
- * order catalog downloaded the master itself.
+ * A REFUSAL READS AS THE SERVER WROTE IT. A photo the checks refuse answers a
+ * plain sentence ("This file did not pass our checks, ..."), which is what
+ * `error` carries; a failed PUT says to check the connection; no answer at
+ * all says the server could not be reached. Never the network layer's text.
  *
- * The phone, not the server, makes it, because that is how the item photo
- * pipeline already works:
- *   - the web makes its thumbnail in the browser (lib/image-variants.ts) and
- *     uploads it next to the master; the server only records the path;
- *   - the phone has no server step at all: it uploads straight to the bucket
- *     and inserts the row itself, under the 0381 policies, which already
- *     accept a thumbnail in the master's item folder;
- *   - maintenance photos are different (B29 had the server make theirs)
- *     because their finalize step already reads and re-encodes the whole
- *     photo on the server for privacy; item photos have no such step, and
- *     adding one would mean a new endpoint, a download and a re-encode on the
- *     server for every phone photo.
- * expo-image-manipulator is already in the app (image-resize.ts), so this
- * ships by OTA.
- *
- * ═══ WHAT IS MADE ═══
- *
- * The web thumbnail's size from core (ITEM_PHOTO_THUMB: 200 px longest edge,
- * aspect kept, never enlarged, quality 0.8), drawn from the photo that was
- * uploaded, so it always shows the same picture. JPEG for a JPEG master, PNG
- * for a PNG or WEBP one, which may be transparent (itemPhotoThumbFormat). It
- * is named `{base}-thumb.{jpg|png}` beside `{base}.{ext}` (core
- * itemPhotoThumbPath), so the name says what the bytes are.
- *
- * ═══ A THUMBNAIL NEVER COSTS THE PHOTO ═══
- *
- * It is made only after the master is stored, and anything that goes wrong
- * with it (the size probe, the encode, its upload) answers `thumbPath: null`:
- * the row is then written exactly as before, and every list falls back to the
- * master as it does today. Phones on older updates send no thumbnail at all
- * and keep working unchanged.
- *
- * ═══ ALSO: ONLY FORMATS THE BUCKET TAKES ═══
- *
- * The bucket accepts PNG, JPEG, WEBP, AVIF and HEIC (migration 0046), and
- * resizeForUpload hands back a small GIF from the photo library unchanged
- * (expo-image-picker keeps a GIF as .gif), which every phone uploader then
- * sent as image/gif and the bucket refused. A GIF is turned into a JPEG
- * first.
- *
- * Injected client (never the module-level `supabase`), so this runs in the
- * node vitest env.
+ * ONLINE ONLY, as it always was (the old direct upload failed at once with no
+ * connection): the PUT runs in a FOREGROUND session with a time limit, so a
+ * stalled upload ends as a failure the screen reports, instead of a
+ * background upload that finishes later after the screen gave up on it.
+ * Stateless: calling it again (a Retry) is a whole new attempt from a new
+ * mint. Never throws.
  */
 
-/** The extensions the bucket accepts that the phone can produce (0046). */
+/** The extensions the mint takes that the phone can produce. */
 export const ITEM_PHOTO_UPLOAD_EXTENSIONS: readonly string[] = ['jpg', 'png', 'webp'];
 
-const MIME_FOR_EXT: Record<string, string> = {
-  jpg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-};
+/** The PUT's time limit: a photo is at most 1600 px (about 0.5 MB) by now. */
+export const ITEM_PHOTO_PUT_TIMEOUT_MS = 60_000;
+
+/** The finalize's time limit: the server reads the photo whole and makes the thumbnail. */
+export const ITEM_PHOTO_FINALIZE_TIMEOUT_MS = 60_000;
+
+/** What the mint answers. */
+export interface ItemPhotoTicket {
+  path: string;
+  signedUrl: string;
+  token: string;
+  contentType: string;
+  maxBytes: number;
+}
+
+/** What the finalize answers. */
+export interface ItemPhotoRecorded {
+  id: string;
+  path: string;
+  thumbPath: string | null;
+  alreadyRecorded: boolean;
+  replaced: number;
+}
 
 export type ItemPhotoUpload =
-  /** The master is stored at `path`; `thumbPath` is its thumbnail, or null when none was stored. */
-  | { ok: true; path: string; thumbPath: string | null }
-  /** The master upload was refused or failed: nothing was stored. */
+  /** The photo is saved: its row is `id`, the stored photo `path`. */
+  | { ok: true; id: string; path: string; thumbPath: string | null }
+  /** Not saved. `error` is the sentence to show. */
   | { ok: false; error: string };
 
-/** The bytes of a local file. NOT `fetch(uri).blob()`: in React Native that
- *  uploads a 0-byte object (reference_mobile_image_push_gotchas). */
-async function readFileBytes(uri: string): Promise<ArrayBuffer> {
-  return await (await fetch(uri)).arrayBuffer();
-}
+/** How the new photo sits among the item's photos. */
+export type ItemPhotoPlacement =
+  /** Added; the item's main photo when `primary` (the web's isFirst). */
+  | { kind: 'add'; primary: boolean }
+  /** Replaces the item's main photo: the server removes the earlier one only after this one is saved. */
+  | { kind: 'replace_primary' };
 
-/** The photo's size in pixels, or null when it cannot be read. */
-function imageSize(uri: string): Promise<{ width: number; height: number } | null> {
-  return new Promise((resolve) => {
-    Image.getSize(
-      uri,
-      (width, height) => resolve(width > 0 && height > 0 ? { width, height } : null),
-      () => resolve(null),
-    );
+/** Step 2: the mint. */
+export function mintItemPhotoUpload(itemId: string, fileExt: string): Promise<ItemPhotoTicket> {
+  return api<ItemPhotoTicket>(`/api/v1/items/${encodeURIComponent(itemId)}/images/upload-url`, {
+    method: 'POST',
+    body: { fileExt },
   });
 }
 
-/** Resized for upload (image-resize.ts), in a format the bucket accepts. */
-async function prepareItemPhoto(uri: string): Promise<{ uri: string; ext: string }> {
-  const resized = await resizeForUpload(uri);
-  const ext = resized.ext === 'jpeg' ? 'jpg' : resized.ext.toLowerCase();
-  if (ITEM_PHOTO_UPLOAD_EXTENSIONS.includes(ext)) return { uri: resized.uri, ext };
-  const converted = await ImageManipulator.manipulateAsync(resized.uri, [], {
-    compress: 0.85,
-    format: ImageManipulator.SaveFormat.JPEG,
+/** Step 4: the finalize. No thumbnail is sent: the server makes it. */
+export function finalizeItemPhoto(
+  itemId: string,
+  args: { path: string; placement: ItemPhotoPlacement },
+): Promise<ItemPhotoRecorded> {
+  const body =
+    args.placement.kind === 'replace_primary'
+      ? { path: args.path, replacePrimary: true }
+      : { path: args.path, primary: args.placement.primary };
+  return api<ItemPhotoRecorded>(`/api/v1/items/${encodeURIComponent(itemId)}/images`, {
+    method: 'POST',
+    body,
+    timeoutMs: ITEM_PHOTO_FINALIZE_TIMEOUT_MS,
   });
-  return { uri: converted.uri, ext: 'jpg' };
+}
+
+/** The sentence for a failure: the server's own words, or the connection sentence. */
+export function itemPhotoFailureSentence(e: unknown): string {
+  if (e instanceof UploadError || e instanceof ApiError) return e.message;
+  if (e instanceof Error && /timed out/i.test(e.message)) return e.message;
+  return CONNECTION_FAILURE_COPY;
 }
 
 /**
- * Make the thumbnail of the photo at `uri` (already uploaded as `{base}.{ext}`)
- * and store it beside it. The stored path, or null for any failure: see "A
- * THUMBNAIL NEVER COSTS THE PHOTO".
+ * Upload one picked or captured photo of an item through the server, and
+ * record it there. Answers whether it was saved; never throws.
  */
-async function storeThumbnail(
-  supabase: SupabaseClient<Database>,
-  args: { orgId: string; itemId: string; base: string; uri: string; ext: string },
-): Promise<string | null> {
+export async function uploadItemPhoto(args: {
+  itemId: string;
+  /** The local file the picker or camera returned. */
+  uri: string;
+  fileName?: string;
+  placement: ItemPhotoPlacement;
+  onProgress?: (fraction: number) => void;
+}): Promise<ItemPhotoUpload> {
   try {
-    const dims = await imageSize(args.uri);
-    if (!dims) {
-      console.warn('[item photo] thumbnail skipped: the photo size could not be read');
-      return null;
-    }
-    const size = itemPhotoThumbSize(dims.width, dims.height);
-    const fits = size.width === dims.width && size.height === dims.height;
-    const format = itemPhotoThumbFormat(args.ext);
-    const thumb = await ImageManipulator.manipulateAsync(args.uri, fits ? [] : [{ resize: size }], {
-      compress: ITEM_PHOTO_THUMB.quality,
-      format: format === 'png' ? ImageManipulator.SaveFormat.PNG : ImageManipulator.SaveFormat.JPEG,
-    });
-    const thumbPath = itemPhotoThumbPath(args.orgId, args.itemId, args.base, format);
-    const bytes = await readFileBytes(thumb.uri);
-    const { error } = await supabase.storage
-      .from(ITEM_IMAGES_BUCKET)
-      .upload(thumbPath, bytes, { contentType: MIME_FOR_EXT[format] });
-    if (error) {
-      console.warn('[item photo] thumbnail upload failed:', error.message);
-      return null;
-    }
-    return thumbPath;
+    const recorded = await uploadSignedPhoto<ItemPhotoTicket, ItemPhotoRecorded>(
+      {
+        acceptedExtensions: ITEM_PHOTO_UPLOAD_EXTENSIONS,
+        putOptions: { foreground: true, timeoutMs: ITEM_PHOTO_PUT_TIMEOUT_MS },
+        mint: (photo) => mintItemPhotoUpload(args.itemId, photo.ext),
+        // The mint's own limit answers 409 (as the maintenance mint).
+        mapMintError: (e) =>
+          e instanceof ApiError && e.status === 409 ? new UploadError('rate_limited', e.message) : e,
+        // No thumbUploadUrl: the server makes the thumbnail.
+        finalize: (ticket) =>
+          finalizeItemPhoto(args.itemId, { path: ticket.path, placement: args.placement }),
+        // A 4xx is the server's answer about this photo: its sentence is shown.
+        mapFinalizeError: (e) =>
+          e instanceof ApiError && e.status >= 400 && e.status < 500
+            ? new UploadError('rejected', e.message)
+            : e,
+      },
+      { uri: args.uri, fileName: args.fileName },
+      args.onProgress ?? (() => {}),
+    );
+    return { ok: true, id: recorded.id, path: recorded.path, thumbPath: recorded.thumbPath };
   } catch (e) {
-    console.warn('[item photo] thumbnail not made:', e instanceof Error ? e.message : String(e));
-    return null;
+    return { ok: false, error: itemPhotoFailureSentence(e) };
+  }
+}
+
+/** The tally New item keeps while it sends an item's photos. */
+export interface PhotoTally {
+  attempted: number;
+  failed: number;
+  /** The first failure's sentence (the server's own words for a refusal). */
+  firstError: string | null;
+}
+
+export function emptyPhotoTally(): PhotoTally {
+  return { attempted: 0, failed: 0, firstError: null };
+}
+
+/** Adds one photo's outcome to a tally. */
+export function countPhoto(tally: PhotoTally, outcome: ItemPhotoUpload): void {
+  tally.attempted += 1;
+  if (!outcome.ok) {
+    tally.failed += 1;
+    tally.firstError ??= outcome.error;
   }
 }
 
 /**
- * Upload one picked or captured photo of an item: the master, then its
- * thumbnail. Writes no row: the caller inserts it with both paths. A failure
- * to read or resize the photo throws, as it did inline before; a refused
- * master upload answers `{ ok: false }`.
+ * What New item tells the person when photos were not saved (stage 6c-1a).
+ * The item is saved before its photos are sent, and a photo that failed used
+ * to be only a console line: the item stood without it and nobody was told.
+ * Now: how many photos, that the item IS saved, the first reason the server
+ * gave, and where to add them again (the item's page, whose Add photo the
+ * screen's button opens). Null when every photo was saved, or none was picked.
  */
-export async function uploadItemPhoto(args: {
-  supabase: SupabaseClient<Database>;
-  orgId: string;
-  itemId: string;
-  /** The local file the picker or camera returned. */
-  uri: string;
-}): Promise<ItemPhotoUpload> {
-  const { supabase, orgId, itemId } = args;
-  // Phone-camera photos are typically 4000 x 3000 (3-5 MB); the bucket only
-  // stores list-friendly sizes (image-resize.ts).
-  const photo = await prepareItemPhoto(args.uri);
-  const base = randomPhotoFileBase();
-  // The one path builder every writer uses; the database (0381) refuses any
-  // other shape (packages/core item-photo-path.test.ts pins it).
-  const path = itemPhotoPath(orgId, itemId, `${base}.${photo.ext}`);
-  const bytes = await readFileBytes(photo.uri);
-  const { error } = await supabase.storage
-    .from(ITEM_IMAGES_BUCKET)
-    .upload(path, bytes, { contentType: MIME_FOR_EXT[photo.ext] ?? 'image/jpeg' });
-  if (error) return { ok: false, error: error.message };
-  const thumbPath = await storeThumbnail(supabase, {
-    orgId,
-    itemId,
-    base,
-    uri: photo.uri,
-    ext: photo.ext,
-  });
-  return { ok: true, path, thumbPath };
+export function newItemPhotoFailureAlert(
+  tally: PhotoTally,
+  opts: { sizeRun: boolean },
+): { title: string; body: string } | null {
+  const { attempted, failed } = tally;
+  if (failed <= 0 || attempted <= 0) return null;
+  const all = failed >= attempted;
+  const verb = failed === 1 ? 'was' : 'were';
+  const title = failed === 1 ? 'Photo not saved' : `${failed} photos not saved`;
+  let which: string;
+  if (opts.sizeRun) {
+    which =
+      attempted === 1
+        ? 'the photo was not'
+        : all
+          ? `none of the ${attempted} photo uploads were`
+          : `${failed} of the ${attempted} photo uploads ${verb} not`;
+  } else {
+    which =
+      attempted === 1
+        ? 'its photo was not'
+        : all
+          ? `none of its ${attempted} photos were`
+          : `${failed} of its ${attempted} photos ${verb} not`;
+  }
+  const what = opts.sizeRun ? 'The sizes were saved' : 'The item was saved';
+  const reason = tally.firstError ? ` ${tally.firstError}` : '';
+  const retry = opts.sizeRun
+    ? ' Open each size to add its photos again.'
+    : ` Tap Add photo to add ${failed === 1 ? 'it' : 'them'} again on the item's page.`;
+  return { title, body: `${what}, but ${which} saved.${reason}${retry}` };
 }

@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 
 import { notifyUnauthorized } from './account-eviction';
 import { resolveApiUrl } from './api-host';
+import { appVersionHeaders } from './app-version-headers';
 import { readErrorBody, statusSentence } from './api-error-body';
 import { REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import { OutboxSessionChangedError } from './outbox-scope';
@@ -173,6 +174,9 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
   const auth = await authHeader(opts.asUserId);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    // Which app sent this, for the server's counts only (app-version-headers.ts).
+    // First, so it can never stand in for the bearer or the workspace below.
+    ...appVersionHeaders(),
     ...auth.headers,
     ...(opts.orgId ? { 'X-Organization-Id': opts.orgId } : await orgHeader(auth.userId)),
   };

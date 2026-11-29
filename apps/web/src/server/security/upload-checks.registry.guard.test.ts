@@ -630,6 +630,12 @@ interface PhoneEntry {
   sites: Partial<Record<Site, number>>;
   what: string;
   finalizedBy?: string;
+  /**
+   * For a module several features share (one signed-upload helper), the
+   * other website files that finalize what it writes: each must be an entry
+   * that calls a check, as finalizedBy must.
+   */
+  alsoFinalizedBy?: readonly string[];
   /** A later stage closes it: the stage and the number of its entry in the private notes. */
   knownGap?: string;
 }
@@ -643,26 +649,36 @@ const PHONE: Readonly<Record<string, PhoneEntry>> = {
   },
   'apps/mobile/src/lib/signed-photo-upload.ts': {
     sites: { writes_signed_url: 2 },
-    what: 'maintenance and exception evidence photos (and a thumbnail), written by the phone',
+    // Stage 6c-1a: item photos (lib/item-photo-upload.ts: new item, replace
+    // photo, scan capture) are PUT here too, to the item photo mint's URL,
+    // and finalized by the phone finalize in item-images.ts.
+    what: 'maintenance, exception evidence and item photos (and a maintenance thumbnail from older flows), written by the phone to a server-minted URL',
     finalizedBy: `${W}server/services/maintenance-attachments.ts`,
+    alsoFinalizedBy: [`${W}server/services/exception-evidence.ts`, `${W}server/services/item-images.ts`],
   },
   'apps/mobile/app/(drawer)/support.tsx': {
     sites: { writes_storage: 1 },
     what: 'support screenshot, written by the phone',
     finalizedBy: `${W}app/api/v1/support/route.ts`,
   },
-  'apps/mobile/src/lib/item-photo-upload.ts': {
-    sites: { writes_storage: 2 },
-    what: 'item photo and thumbnail, written by the phone',
-    knownGap: 'stage 6c, G1',
-  },
 };
 
 /** How a later stage is named: a reference only; what it closes is in the private notes. */
 const LATER_STAGE = /^stage 6c, G\d+$/;
 
-/** Later-stage entries that are not a file of the walk (the detail is in the private notes). */
-const KNOWN_GAPS: readonly string[] = ['stage 6c, G2', 'stage 6c, G3', 'stage 6c, G4', 'stage 6c, G5'];
+/**
+ * Later-stage entries that are not a file of the walk (the detail is in the
+ * private notes). G1 left the PHONE list in stage 6c-1a, when the phone's
+ * item photos moved to the item photo mint and finalize in item-images.ts;
+ * it is listed here until a later stage closes it.
+ */
+const KNOWN_GAPS: readonly string[] = [
+  'stage 6c, G1',
+  'stage 6c, G2',
+  'stage 6c, G3',
+  'stage 6c, G4',
+  'stage 6c, G5',
+];
 
 describe('every way a file comes in is listed with its check (part 6)', () => {
   const web = sourceFiles(WEB_SRC).map((f) => ({ file: rel(f), found: readSource(readFileSync(f, 'utf8'), f, !rel(f).startsWith(`${W}server/security/`)) }));
@@ -773,6 +789,10 @@ describe('every way a file comes in is listed with its check (part 6)', () => {
       if (seen !== want) problems.push(`${file}: listed ${want}, found ${seen}`);
       if (Boolean(entry.finalizedBy) === Boolean(entry.knownGap)) problems.push(`${file}: a finalize or a later stage, exactly one`);
       if (entry.finalizedBy && !REGISTRY[entry.finalizedBy]?.calls?.length) problems.push(`${file}: finalized by ${entry.finalizedBy}, which calls no check`);
+      if (entry.alsoFinalizedBy && !entry.finalizedBy) problems.push(`${file}: alsoFinalizedBy without finalizedBy`);
+      for (const also of entry.alsoFinalizedBy ?? []) {
+        if (!REGISTRY[also]?.calls?.length) problems.push(`${file}: also finalized by ${also}, which calls no check`);
+      }
       if (entry.knownGap !== undefined && !LATER_STAGE.test(entry.knownGap)) problems.push(`${file}: a later stage is named as "stage 6c, G<n>"`);
     }
     expect(problems).toEqual([]);

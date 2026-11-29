@@ -947,9 +947,10 @@ export default function Scan() {
   }
 
   /**
-   * Open the camera, capture a photo, upload to the item-images bucket,
-   * and register a new item_images row. Replaces the displayed thumb so
-   * the user sees their capture immediately.
+   * Open the camera, capture a photo, and send it through the server
+   * (lib/item-photo-upload.ts: the server checks it, makes its thumbnail and
+   * writes its item_images row). Replaces the displayed thumb so the user
+   * sees their capture immediately.
    */
   async function capturePhoto() {
     if (!item || !orgId) return;
@@ -968,13 +969,7 @@ export default function Scan() {
     setBusy(true);
     try {
       const asset = result.assets[0];
-      // The photo, resized on the device (~400 KB JPEGs instead of
-      // multi-megapixel phone photos), and its thumbnail beside it, so lists
-      // never need the full photo (lib/item-photo-upload.ts builds both paths).
-      const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri: asset.uri });
-      if (!upload.ok) throw new Error(upload.error);
-      const path = upload.path;
-
+      // The item's main photo only when it has none yet, as before.
       const { data: existing } = await supabase
         .from('item_images')
         .select('id')
@@ -983,14 +978,17 @@ export default function Scan() {
         .limit(1);
       const isFirst = !existing || existing.length === 0;
 
-      const { error: insErr } = await supabase.from('item_images').insert({
-        organization_id: orgId,
-        item_id: itemId,
-        storage_path: path,
-        thumb_path: upload.thumbPath,
-        is_primary: isFirst,
+      // Resized on the device (~400 KB JPEGs instead of multi-megapixel phone
+      // photos), then mint, upload and finalize: the server checks the photo,
+      // makes its thumbnail and writes its row. A refusal reads as the
+      // server's own sentence.
+      const upload = await uploadItemPhoto({
+        itemId,
+        uri: asset.uri,
+        placement: { kind: 'add', primary: isFirst },
       });
-      if (insErr) throw new Error(insErr.message);
+      if (!upload.ok) throw new Error(upload.error);
+      const path = upload.path;
 
       const signedUrl = await signItemImage(path);
       if (signedUrl) {
