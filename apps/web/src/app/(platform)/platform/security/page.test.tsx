@@ -20,7 +20,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * before the events list, inside a <Suspense> of its own.
  *
  * And the automatic response section (part 5, stage 5): below the held files
- * and before the events list, inside a <Suspense> of its own.
+ * and before the events list, and NOT inside a page <Suspense>: its off switch
+ * is drawn with the page (review M1); the section holds its record's own
+ * boundary (platform-auto-response-section.test.tsx).
  *
  * And the events list on its own: the page body answers its tree without
  * reading the events (so the gate, the header, the Passkeys section and the
@@ -756,17 +758,18 @@ describe('the security briefing section', () => {
     expect(autoResponse).toBeDefined();
 
     const boundaries = tree.filter((e) => e.el.type === Suspense).map((e) => e.el);
-    expect(boundaries).toHaveLength(4);
+    expect(boundaries).toHaveLength(3);
     const ofList = list!.inside.filter((e) => e.type === Suspense);
     const ofBriefing = briefing!.inside.filter((e) => e.type === Suspense);
     const ofHeld = held!.inside.filter((e) => e.type === Suspense);
-    const ofAutoResponse = autoResponse!.inside.filter((e) => e.type === Suspense);
     // One boundary each, and not the same one: none waits for another.
-    expect(ofList).toEqual([boundaries[3]]);
-    expect(ofAutoResponse).toEqual([boundaries[2]]);
+    expect(ofList).toEqual([boundaries[2]]);
     expect(ofHeld).toEqual([boundaries[1]]);
     expect(ofBriefing).toEqual([boundaries[0]]);
     expect(passkeys!.inside.some((e) => e.type === Suspense)).toBe(false);
+    // Automatic response is drawn with the page: its off switch never waits
+    // for a page boundary (its record has a boundary of its own inside).
+    expect(autoResponse!.inside.some((e) => e.type === Suspense)).toBe(false);
     // The order on the page: Passkeys, the briefing, the held files,
     // automatic response, the events.
     expect(tree.indexOf(passkeys!)).toBeLessThan(tree.indexOf(briefing!));
@@ -778,12 +781,8 @@ describe('the security briefing section', () => {
     render(<>{(boundaries[1] as ReactElement<{ fallback: ReactNode }>).props.fallback}</>);
     expect(screen.getByText('Loading held files...')).toBeInTheDocument();
 
-    // What is shown while automatic response is being read.
-    render(<>{(boundaries[2] as ReactElement<{ fallback: ReactNode }>).props.fallback}</>);
-    expect(screen.getByText('Loading automatic response...')).toBeInTheDocument();
-
     // What is shown while the events are being read.
-    const fallback = (boundaries[3] as ReactElement<{ fallback: ReactNode }>).props.fallback;
+    const fallback = (boundaries[2] as ReactElement<{ fallback: ReactNode }>).props.fallback;
     render(<>{fallback}</>);
     expect(screen.getByText('Loading security events...')).toBeInTheDocument();
   });

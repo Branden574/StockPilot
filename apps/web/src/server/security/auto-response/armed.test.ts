@@ -10,10 +10,20 @@ import { isArmed } from './armed';
 
 const NAME = 'STOCKPILOT_AUTO_RESPONSE';
 const before = process.env[NAME];
+/** The host's own settings, which must never arm it (review S5). */
+const OTHERS = ['VERCEL_ENV', 'NODE_ENV', 'VERCEL', 'CI'] as const;
+const othersBefore = Object.fromEntries(OTHERS.map((k) => [k, process.env[k]]));
 
 afterEach(() => {
   if (before === undefined) delete process.env[NAME];
   else process.env[NAME] = before;
+  // NODE_ENV is typed read-only; the test sets and restores it as text.
+  const env = process.env as Record<string, string | undefined>;
+  for (const k of OTHERS) {
+    const was = othersBefore[k];
+    if (was === undefined) delete env[k];
+    else env[k] = was;
+  }
 });
 
 describe('isArmed', () => {
@@ -33,6 +43,20 @@ describe('isArmed', () => {
   it('is false when the variable is missing', () => {
     delete process.env[NAME];
     expect(isArmed()).toBe(false);
+  });
+
+  it('is false in production, on the host and in CI while the variable is missing or not exact', () => {
+    const env = process.env as Record<string, string | undefined>;
+    env.VERCEL_ENV = 'production';
+    env.NODE_ENV = 'production';
+    env.VERCEL = '1';
+    env.CI = 'true';
+    delete process.env[NAME];
+    expect(isArmed()).toBe(false);
+    process.env[NAME] = 'production';
+    expect(isArmed()).toBe(false);
+    process.env[NAME] = 'armed';
+    expect(isArmed()).toBe(true);
   });
 
   it('is read at every call, never kept from an earlier one', () => {

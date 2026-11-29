@@ -76,6 +76,35 @@ export async function callAutoResponse(
   }
 }
 
+/** A step's answer within its time limit, or why there is none. */
+export type AutoResponseLimited<T> = { ok: true; value: T } | { ok: false; why: 'late' | 'failed' };
+
+/**
+ * Waits for work that has no abort of its own (an Auth read, a session
+ * check), at most `ms`: past it the answer is 'late' and the caller goes on
+ * without it (the work is left to finish on its own). A rejection is
+ * 'failed'. Never throws. The off press awaits nothing but this and
+ * callAutoResponse (auto-response.guard.test.ts).
+ */
+export async function withinAutoResponseLimit<T>(
+  ms: number,
+  work: PromiseLike<T>,
+): Promise<AutoResponseLimited<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ ok: false; why: 'late' }>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, why: 'late' }), Math.max(0, ms));
+  });
+  const done = Promise.resolve(work).then(
+    (value): AutoResponseLimited<T> => ({ ok: true, value }),
+    (): AutoResponseLimited<T> => ({ ok: false, why: 'failed' }),
+  );
+  try {
+    return await Promise.race([done, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The platform-admin allowlist as the database takes it (decide and in_force
  * read it at every call, CONTRACT 4 requirement 2): the addresses of the

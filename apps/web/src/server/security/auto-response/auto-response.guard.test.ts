@@ -21,11 +21,15 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  * A reviewer still reads every change to these modules and to this guard;
  * that review is the control.
  *
- * WHAT IT HOLDS (design 2.6 G1 to G8, as CONTRACT section 6 amends G7):
+ * WHAT IT HOLDS (design 2.6 G1 to G8, as CONTRACT section 6 amends G7, and
+ * as the release's review added to them):
  *   G1. ACTING DOORS: the files that name each door that ends sessions or
- *       revokes access are exactly the reviewed ones; a new one fails. No
- *       module of automatic response names any door, and each imports exactly
- *       the modules on its list (so none imports one that acts).
+ *       revokes access are exactly the reviewed ones; a new one fails. That
+ *       includes the Auth server's admin calls through the service client
+ *       (ban, delete, strip a factor, sign out), a realtime broadcast and a
+ *       raw request to the Auth or Realtime servers. No module of automatic
+ *       response names any door, makes any `.auth.`, fetch( or channel call
+ *       off its list, and each imports exactly the modules on its list.
  *   G2. enforce/ holds no module in this release; only decide.ts may import
  *       from it, and decide.ts's table of enforcements is empty.
  *   G3. CALLERS: each database function of migration 0484 is named only in
@@ -34,13 +38,27 @@ import { autoResponseCapChangeNeedsCode, autoResponseModeChangeNeeds } from '@st
  *   G4. NO CALLER YET: the in-force read and the decision module are
  *       imported by nothing but their tests; the network note only by the
  *       console's layout, after its gate.
+ *   M3. NEVER INLINE ON A SIGN-IN PATH: decide.ts exports exactly its list,
+ *       and the only name a caller may take from it is the one that runs the
+ *       decision after the response; a namespace, default or dynamic import
+ *       of it fails.
  *   G5. Only armed.ts (and its own test) names the host setting's variable,
- *       and no configuration in the repository sets it.
- *   G6. Every console press that loosens asks for a fresh code first; only
- *       the all-off press, the lowering and the restriction undo are one tap.
- *   G7. CONTRACT 6: no migration after 0484, and not the seed, changes,
+ *       its function is exactly the one comparison, and no configuration in
+ *       the repository sets it.
+ *   G6. Every console press that loosens asks for a fresh code first, and
+ *       hands the setter the gate's own answer; only the all-off press, the
+ *       lowering and the restriction undo are one tap.
+ *   M1. THE OFF PRESS is its own route (never a Server Action, so never
+ *       queued behind a read): it checks its header and origin before
+ *       anything, bounds the whole press by its deadline, gates before its
+ *       one call of the setter's safe direction, and awaits nothing without
+ *       a time limit.
+ *   G7. CONTRACT 6: no migration after 0484 (every file under
+ *       supabase/migrations whatever its name), and not the seed, changes,
  *       disables, drops, grants or writes past automatic response's guards;
- *       and 0484's two guard-compared statements each appear exactly twice.
+ *       and fail closed: one that so much as names a guarded table or
+ *       function fails until TRIPWIRE_ALLOWED lists it with its review.
+ *       0484's two guard-compared statements each appear exactly twice.
  *   G8. Self-tests plant one violation of each kind, and each must be found.
  *
  * WHAT IT DOES NOT COVER: what a name holds at run time, modules more than
@@ -68,6 +86,20 @@ interface ModuleRule {
   tables: string[];
   /** The only files (apps/web/src, no tests) that may import it. */
   importers: string[];
+  /**
+   * Its runtime exports, exactly (a new export fails). For decide.ts: no
+   * export that decides inline (review M3).
+   */
+  exports?: string[];
+  /**
+   * The only names an importer may take from it (types aside). A namespace,
+   * a default or a dynamic import of it fails: the names must be seen.
+   */
+  entry?: string[];
+  /** The `.auth.` calls it may make (the path after `auth.`), e.g. 'getUser'. None when absent. */
+  auth?: string[];
+  /** The fetch( calls it may make, by the text of their first argument. None when absent. */
+  fetch?: string[];
 }
 
 /** THE MODULES OF AUTOMATIC RESPONSE: what each may import and call, and who may import it. */
@@ -92,7 +124,9 @@ const MODULES: Record<string, ModuleRule> = {
       `${AR}/admin-network.ts`,
       `${AR}/upkeep.ts`,
       'server/services/platform/auto-response.ts',
+      'server/services/platform/auto-response-off.ts',
       'server/actions/platform/auto-response.ts',
+      'app/api/platform/auto-response/off/route.ts',
     ],
   },
   [`${AR}/mode-signature.ts`]: {
@@ -121,6 +155,21 @@ const MODULES: Record<string, ModuleRule> = {
     tables: [],
     // No detector asks for a decision in this release.
     importers: [],
+    // Nothing that decides inline is exported: the only way to a decision is
+    // the one that runs it after the response (review M3).
+    exports: [
+      'AUTO_RESPONSE_ACCOUNT_TIMEOUT_MS',
+      'AUTO_RESPONSE_DECIDE_TIMEOUT_MS',
+      'AUTO_RESPONSE_KINDS_CACHE_MS',
+      'AUTO_RESPONSE_READ_TIMEOUT_MS',
+      '__resetAutoResponseDecideForTests',
+      'isActedDecision',
+      'scheduleAutoResponseDecision',
+    ],
+    // What a detector (a later release's importer) may take from it.
+    entry: ['scheduleAutoResponseDecision'],
+    // The web's half of the admin exemption reads one account's email.
+    auth: ['admin.getUserById'],
   },
   [`${AR}/in-force.ts`]: {
     imports: [
@@ -137,6 +186,12 @@ const MODULES: Record<string, ModuleRule> = {
     tables: [],
     // No enforcement reads it in this release.
     importers: [],
+    exports: [
+      'AUTO_RESPONSE_IN_FORCE_TIMEOUT_MS',
+      '__resetAutoResponseInForceForTests',
+      'autoResponseInForce',
+    ],
+    entry: ['autoResponseInForce'],
   },
   [`${AR}/admin-network.ts`]: {
     imports: [
@@ -177,6 +232,7 @@ const MODULES: Record<string, ModuleRule> = {
       'server-only',
       '@/lib/error-reporter',
       '@/lib/supabase/admin',
+      '@/lib/supplier-risk/reminder-words',
       '@/server/security/auto-response/armed',
       '@/server/security/auto-response/calls',
       '@/server/services/lib/fetch-by-ids',
@@ -211,10 +267,50 @@ const MODULES: Record<string, ModuleRule> = {
     tables: [],
     importers: ['components/platform/auto-response/auto-response-panel.tsx'],
   },
+  // THE OFF PRESS (review M1): its own route, its press, and its button.
+  'server/services/platform/auto-response-off.ts': {
+    imports: [
+      'server-only',
+      '@/lib/auth/platform-admin',
+      '@/lib/error-reporter',
+      '@/lib/supabase/admin',
+      '@/server/security/auto-response/calls',
+      '@stockpilot/core',
+    ],
+    rpc: ['platform_auto_response_set'],
+    tables: [],
+    importers: ['app/api/platform/auto-response/off/route.ts'],
+  },
+  'app/api/platform/auto-response/off/route.ts': {
+    imports: [
+      'next/server',
+      '@/lib/auth/api-context',
+      '@/lib/auth/cross-site-request',
+      '@/lib/supabase/server',
+      '@/server/security/auto-response/calls',
+      '@/server/services/platform/auto-response-off',
+      '@stockpilot/core',
+    ],
+    rpc: [],
+    tables: [],
+    importers: [],
+    // The cookie session's own account, before anything else is read.
+    auth: ['getUser'],
+  },
+  'components/platform/auto-response/auto-response-off-control.tsx': {
+    imports: ['lucide-react', 'react', 'sonner', '@/components/ui/button', '@stockpilot/core'],
+    rpc: [],
+    tables: [],
+    importers: ['components/platform/platform-auto-response-section.tsx'],
+    fetch: ['AUTO_RESPONSE_OFF_ROUTE'],
+  },
   'components/platform/platform-auto-response-section.tsx': {
     imports: [
+      'react',
+      '@/components/patterns/detail-section',
       '@/server/services/platform/auto-response',
       '@stockpilot/core',
+      './auto-response/auto-response-off-control',
       './auto-response/auto-response-panel',
     ],
     rpc: [],
@@ -247,7 +343,7 @@ const MODULES: Record<string, ModuleRule> = {
 };
 
 /** The files of the automatic response directory (beside its tests): a new one fails until it is listed. */
-const AR_FILES = [
+const AR_FILES: string[] = [
   'admin-network.ts',
   'armed.ts',
   'calls.ts',
@@ -281,9 +377,18 @@ const FAMILY_WORDS_ALLOWED: Record<string, string[]> = {
 
 /**
  * G1. THE ACTING DOORS, and the reviewed files that name each (no tests).
- * A door is a function that ends a person's sessions or a sign-in. A new
- * file that names one fails, and so does a module of automatic response that
- * names any. The release that adds enforce/ modules adds them here, by name.
+ * A door is a function that ends a person's sessions or a sign-in, or changes
+ * an account in the Auth server. A new file that names one fails, and so does
+ * a module of automatic response that names any. The release that adds
+ * enforce/ modules adds them here, by name.
+ *
+ * Through the service client every module already holds (review S3): the
+ * Auth server's admin calls that ban, delete or strip an account
+ * (updateUserById, deleteUser, mfa.deleteFactor, admin.signOut), each pinned
+ * below to its reviewed callers; and DOOR_CALLS, the raw requests to the Auth
+ * and Realtime servers. In a module of automatic response, besides, any
+ * `.auth.` call off its list, any fetch( off its list and any realtime
+ * channel fails (moduleProblems).
  */
 const DOORS: Record<string, string[]> = {
   revokeAllSessionsForUser: [
@@ -307,6 +412,37 @@ const DOORS: Record<string, string[]> = {
   admin_revoke_user_sessions: ['server/services/platform/sessions.ts', 'server/services/team.ts'],
   passkey_end_bridge_session: ['server/security/passkey-detector.ts'],
   admin_revoke_session: [],
+  // The Auth server's admin calls, through the service client.
+  updateUserById: ['server/services/platform/account-status.ts'],
+  deleteUser: [
+    'app/api/v1/account/delete/route.ts',
+    'server/actions/platform-admin.ts',
+    'server/actions/profile.ts',
+    'server/lib/account-deletion.ts',
+  ],
+  deleteFactor: [
+    'server/actions/mfa-recovery.ts',
+    'server/security/passkey-maintenance.ts',
+    'server/security/passkeys.ts',
+    'test/passkey-world.ts',
+  ],
+};
+
+/**
+ * G1, the doors that are a CALL, not a name: the Auth admin's sign-out, a
+ * realtime broadcast sent from the server, and a raw request to the Auth or
+ * Realtime servers (fetch( with the server's path), each with the reviewed
+ * files that make it. Read on the syntax tree (doorCallsOf).
+ */
+const DOOR_CALLS: Record<string, string[]> = {
+  // Named only in comments today (auth-js's signOut takes a token, not an id).
+  'auth.admin.signOut': [],
+  'a realtime channel send': [],
+  'a raw request to the Auth server': [
+    'server/security/passkey-auth.ts',
+    'server/security/passkey-maintenance.ts',
+  ],
+  'a raw request to the Realtime server': ['lib/realtime/broadcast.ts'],
 };
 /** Any enforcement function of a later release (platform_auto_response_<kind>_apply): named nowhere yet. */
 const APPLY = /platform_auto_response_[a-z_]+_apply/;
@@ -339,9 +475,28 @@ function sourceFiles(dir: string): string[] {
 const parse = (name: string, text: string) =>
   ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
+interface ImportFact {
+  spec: string;
+  typeOnly: boolean;
+  /** The names taken (not types); a re-export's names too. */
+  names: string[];
+  /** `import * as`, a default import, `export *`, a dynamic import or require: the names cannot be seen. */
+  opaque: boolean;
+}
+
 interface Facts {
   /** Every module imported or re-exported, and dynamic imports ('<not a literal>' when not written out). */
-  imports: Array<{ spec: string; typeOnly: boolean }>;
+  imports: ImportFact[];
+  /** Runtime exports by name (no types). */
+  exports: string[];
+  /** Every `.auth.` call, by the path after `auth.` ('getUser', 'admin.deleteUser'). */
+  authCalls: string[];
+  /** Every fetch( call, by the text of its first argument. */
+  fetchCalls: string[];
+  /** How many realtime channels it opens or sends on (.channel( and .removeChannel(). */
+  channelCalls: number;
+  /** How many .send( calls it makes (a channel's broadcast, with a channel open). */
+  sends: number;
   /** Every string in the code (comments are not code), templates by their written parts. */
   strings: string[];
   /** Every .rpc( call: its first argument when written out, else null. */
@@ -359,6 +514,11 @@ interface Facts {
 function factsOf(name: string, text: string): Facts {
   const facts: Facts = {
     imports: [],
+    exports: [],
+    authCalls: [],
+    fetchCalls: [],
+    channelCalls: 0,
+    sends: 0,
     strings: [],
     rpc: [],
     from: [],
@@ -368,36 +528,112 @@ function factsOf(name: string, text: string): Facts {
   };
   const literal = (e: ts.Expression | undefined) =>
     e && ts.isStringLiteralLike(e) ? e.text : null;
+  const exported = (node: ts.Node) =>
+    ts.canHaveModifiers(node) &&
+    (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
   const visit = (node: ts.Node) => {
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
       node.moduleSpecifier &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
-      const typeOnly = ts.isImportDeclaration(node)
-        ? Boolean(node.importClause?.isTypeOnly) ||
+      let typeOnly: boolean;
+      let names: string[] = [];
+      let opaque = false;
+      if (ts.isImportDeclaration(node)) {
+        const clause = node.importClause;
+        const bindings = clause?.namedBindings;
+        typeOnly =
+          Boolean(clause?.isTypeOnly) ||
           Boolean(
-            node.importClause &&
-            !node.importClause.name &&
-            node.importClause.namedBindings &&
-            ts.isNamedImports(node.importClause.namedBindings) &&
-            node.importClause.namedBindings.elements.length > 0 &&
-            node.importClause.namedBindings.elements.every((e) => e.isTypeOnly),
-          )
-        : Boolean(node.isTypeOnly);
-      facts.imports.push({ spec: node.moduleSpecifier.text, typeOnly });
+            clause &&
+            !clause.name &&
+            bindings &&
+            ts.isNamedImports(bindings) &&
+            bindings.elements.length > 0 &&
+            bindings.elements.every((e) => e.isTypeOnly),
+          );
+        if (!typeOnly && clause) {
+          if (clause.name) opaque = true;
+          if (bindings && ts.isNamespaceImport(bindings)) opaque = true;
+          if (bindings && ts.isNamedImports(bindings)) {
+            names = bindings.elements
+              .filter((e) => !e.isTypeOnly)
+              .map((e) => (e.propertyName ?? e.name).text);
+          }
+        }
+      } else {
+        typeOnly = Boolean(node.isTypeOnly);
+        if (!typeOnly) {
+          const clause = node.exportClause;
+          if (!clause || ts.isNamespaceExport(clause)) opaque = true;
+          else {
+            names = clause.elements
+              .filter((e) => !e.isTypeOnly)
+              .map((e) => (e.propertyName ?? e.name).text);
+            for (const e of clause.elements) if (!e.isTypeOnly) facts.exports.push(e.name.text);
+          }
+        }
+      }
+      facts.imports.push({ spec: node.moduleSpecifier.text, typeOnly, names, opaque });
     } else if (ts.isImportEqualsDeclaration(node)) {
-      facts.imports.push({ spec: '<import equals>', typeOnly: false });
-    } else if (ts.isCallExpression(node)) {
+      facts.imports.push({ spec: '<import equals>', typeOnly: false, names: [], opaque: true });
+    } else if (ts.isExportDeclaration(node) && !node.moduleSpecifier && !node.isTypeOnly) {
+      const clause = node.exportClause;
+      if (clause && ts.isNamedExports(clause)) {
+        for (const e of clause.elements) if (!e.isTypeOnly) facts.exports.push(e.name.text);
+      }
+    } else if (ts.isExportAssignment(node)) {
+      facts.exports.push('default');
+    } else if (
+      (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      exported(node) &&
+      node.name
+    ) {
+      facts.exports.push(node.name.text);
+    } else if (ts.isVariableStatement(node) && exported(node)) {
+      for (const d of node.declarationList.declarations) {
+        if (ts.isIdentifier(d.name)) facts.exports.push(d.name.text);
+        else facts.exports.push('<a destructured export>');
+      }
+    } else if ((ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node)) && exported(node)) {
+      facts.exports.push(node.name.getText());
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const calleeText = callee.getText();
+      const auth = /(?:^|\.)auth\s*\.\s*([\s\S]+)$/.exec(calleeText);
+      if (auth && ts.isPropertyAccessExpression(callee)) {
+        facts.authCalls.push(auth[1]!.replace(/\s+/g, ''));
+      }
+      if (
+        (ts.isIdentifier(callee) && callee.text === 'fetch') ||
+        (ts.isPropertyAccessExpression(callee) && callee.name.text === 'fetch')
+      ) {
+        facts.fetchCalls.push(node.arguments[0]?.getText() ?? '');
+      }
+      if (
+        ts.isPropertyAccessExpression(callee) &&
+        ['channel', 'removeChannel', 'removeAllChannels'].includes(callee.name.text)
+      ) {
+        facts.channelCalls += 1;
+      }
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'send') facts.sends += 1;
+    }
+    if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         facts.imports.push({
           spec: literal(node.arguments[0]) ?? '<not a literal>',
           typeOnly: false,
+          names: [],
+          opaque: true,
         });
       } else if (ts.isIdentifier(node.expression) && node.expression.text === 'require') {
         facts.imports.push({
           spec: literal(node.arguments[0]) ?? '<not a literal>',
           typeOnly: false,
+          names: [],
+          opaque: true,
         });
       } else if (ts.isPropertyAccessExpression(node.expression)) {
         const prop = node.expression.name.text;
@@ -482,7 +718,38 @@ function moduleProblems(file: string, text: string, rule: ModuleRule): string[] 
       problems.push(`${file} names the acting door ${door}`);
     }
   }
+  // G1 through the service client and the network (review S3).
+  for (const call of f.authCalls) {
+    if (!(rule.auth ?? []).includes(call))
+      problems.push(`${file} calls .auth.${call} (not on its list)`);
+  }
+  for (const arg of f.fetchCalls) {
+    if (!(rule.fetch ?? []).includes(arg))
+      problems.push(`${file} calls fetch(${arg}) (not on its list)`);
+  }
+  if (f.channelCalls > 0) problems.push(`${file} opens a realtime channel`);
+  for (const door of doorCallsOf(f)) problems.push(`${file} makes the acting call ${door}`);
+  // Its exports, exactly (decide.ts: nothing that decides inline).
+  if (rule.exports !== undefined) {
+    const got = [...new Set(f.exports)].sort();
+    const want = [...rule.exports].sort();
+    for (const g of got)
+      if (!want.includes(g)) problems.push(`${file} exports ${g} (not on its list)`);
+    for (const w of want) if (!got.includes(w)) problems.push(`${file} no longer exports ${w}`);
+  }
   return problems;
+}
+
+/** The acting calls (DOOR_CALLS) a file makes, read on the syntax tree. */
+function doorCallsOf(f: Facts): string[] {
+  const out = new Set<string>();
+  for (const call of f.authCalls) if (/^admin\.signOut$/.test(call)) out.add('auth.admin.signOut');
+  if (f.channelCalls > 0 && f.sends > 0) out.add('a realtime channel send');
+  for (const arg of f.fetchCalls) {
+    if (arg.includes('/auth/v1')) out.add('a raw request to the Auth server');
+    if (arg.includes('/realtime/v1')) out.add('a raw request to the Realtime server');
+  }
+  return [...out];
 }
 
 /** G3: outside the modules, no code string names the family (but the few words allowed where they stand). */
@@ -498,21 +765,43 @@ function familyProblems(files: Files): string[] {
   return problems;
 }
 
-/** Who imports each module, exactly as listed (G4: decide and in-force by no one yet). */
+/**
+ * Who imports each module, exactly as listed (G4: decide and in-force by no
+ * one yet), and WHICH NAMES (review M3): from a module with an entry list, an
+ * importer takes only those names, never a namespace, a default or a dynamic
+ * import, so the inline form of a decision can never be reached.
+ */
 function importerProblems(files: Files): string[] {
   const found = new Map<string, Set<string>>(
     Object.keys(MODULES).map((m) => [noExt(m), new Set()]),
   );
+  const entryOf = new Map(
+    Object.entries(MODULES)
+      .filter(([, rule]) => rule.entry !== undefined)
+      .map(([module, rule]) => [noExt(module), { module, entry: rule.entry! }] as const),
+  );
   const enforce = new Set<string>();
+  const problems: string[] = [];
   for (const [file, text] of files) {
-    for (const { spec } of factsOf(file, text).imports) {
+    for (const { spec, typeOnly, names, opaque } of factsOf(file, text).imports) {
       const target = resolve(file, spec);
       if (target === null) continue;
       if (target.startsWith(`${AR}/enforce`)) enforce.add(file);
       found.get(target)?.add(file);
+      const entry = entryOf.get(target);
+      if (entry === undefined || typeOnly) continue;
+      if (opaque) {
+        problems.push(`${file} imports ${entry.module} without naming what it takes`);
+      }
+      for (const name of names) {
+        if (!entry.entry.includes(name)) {
+          problems.push(
+            `${file} takes ${name} from ${entry.module} (only ${entry.entry.join(', ')})`,
+          );
+        }
+      }
     }
   }
-  const problems: string[] = [];
   for (const [module, rule] of Object.entries(MODULES)) {
     const got = [...(found.get(noExt(module)) ?? [])].sort();
     const want = [...rule.importers].sort();
@@ -546,6 +835,19 @@ function doorProblems(files: Files): string[] {
   for (const [file, text] of files) {
     if (APPLY.test(text)) problems.push(`${file} names an enforcement function`);
   }
+  // The doors that are a call (read on the syntax tree).
+  const making = new Map<string, string[]>(Object.keys(DOOR_CALLS).map((d) => [d, []]));
+  for (const [file, text] of files) {
+    if (!/signOut|\.send\s*\(|fetch\s*\(/.test(text)) continue;
+    for (const door of doorCallsOf(factsOf(file, text))) making.get(door)?.push(file);
+  }
+  for (const [door, reviewed] of Object.entries(DOOR_CALLS)) {
+    const got = (making.get(door) ?? []).sort();
+    for (const g of got)
+      if (!reviewed.includes(g)) problems.push(`${g} makes ${door} (not reviewed)`);
+    for (const r of reviewed)
+      if (!got.includes(r)) problems.push(`${r} no longer makes ${door} (take it off the list)`);
+  }
   return problems;
 }
 
@@ -576,12 +878,56 @@ function hostSettingProblems(files: Files): string[] {
     }
   }
   const armed = files.get(`${AR}/armed.ts`) ?? '';
-  if (!/process\.env\.STOCKPILOT_AUTO_RESPONSE\s*===\s*'armed'/.test(armed)) {
+  if (!armedIsTheOneComparison(armed)) {
     problems.push('armed.ts does not compare the variable exactly with armed');
   }
   if ((armed.match(/STOCKPILOT_AUTO_RESPONSE/g) ?? []).length < 1)
     problems.push('armed.ts does not read it');
   return problems;
+}
+
+/**
+ * G5, on the syntax tree (review S5): armed.ts is `import 'server-only'` and
+ * one exported function isArmed() whose body is exactly
+ * `return process.env.STOCKPILOT_AUTO_RESPONSE === 'armed';`, so nothing
+ * else (another variable, an `||`, a default, a trim) can arm it.
+ */
+function armedIsTheOneComparison(text: string): boolean {
+  const sf = parse('armed.ts', text);
+  const statements = sf.statements;
+  if (statements.length !== 2) return false;
+  const [first, second] = statements;
+  if (
+    !ts.isImportDeclaration(first!) ||
+    first.importClause !== undefined ||
+    !ts.isStringLiteral(first.moduleSpecifier) ||
+    first.moduleSpecifier.text !== 'server-only'
+  ) {
+    return false;
+  }
+  const fn = second!;
+  if (
+    !ts.isFunctionDeclaration(fn) ||
+    fn.name?.text !== 'isArmed' ||
+    fn.parameters.length !== 0 ||
+    fn.asteriskToken !== undefined ||
+    !(ts.getModifiers(fn) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ||
+    (ts.getModifiers(fn) ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ||
+    !fn.body ||
+    fn.body.statements.length !== 1
+  ) {
+    return false;
+  }
+  const only = fn.body.statements[0]!;
+  if (!ts.isReturnStatement(only) || !only.expression) return false;
+  const e = only.expression;
+  return (
+    ts.isBinaryExpression(e) &&
+    e.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken &&
+    e.left.getText(sf) === `process.env.${HOST_SETTING}` &&
+    ts.isStringLiteral(e.right) &&
+    e.right.text === 'armed'
+  );
 }
 
 /** The body of one exported function of a module. */
@@ -628,9 +974,6 @@ function pressProblems(text: string): string[] {
       /const g = await gate\(autoResponseCapChangeNeedsCode\(kind, name, from, to\), tag\);/,
     undoAutoResponseAction:
       /const g = await gate\(autoResponseUndoNeedsCode\(parsed\.data\.kind\), tag\);/,
-    // The one press that is one tap by design: the safe direction only.
-    turnAllAutoResponseOffAction:
-      /const g = await gate\(false, tag\);[\s\S]*name: 'all_off', kind: null, value: true/,
   };
   for (const [fn, gated] of Object.entries(presses)) {
     const body = bodyOf(text, fn);
@@ -645,12 +988,112 @@ function pressProblems(text: string): string[] {
     if (gateAt < 0 || callAt < 0 || !(gateAt < callAt))
       problems.push(`${fn} calls before its gate`);
   }
-  if (/value: false/.test(bodyOf(text, 'turnAllAutoResponseOffAction') ?? '')) {
-    problems.push('the one-tap press releases all-off');
+  // set() and undo() take the gate's own answer, so the actor and the time of
+  // the code are always the ones the gate verified (review S9).
+  for (const m of text.matchAll(/(?<![A-Za-z0-9_.])(set|undo)\(\s*([^,\s)]+)/g)) {
+    if (m[2] !== 'g' && !/^g\s*:/.test(m[2]!) && m.index !== undefined) {
+      const before = text.slice(Math.max(0, m.index - 20), m.index);
+      if (!/function\s+$/.test(before))
+        problems.push(`${m[1]}() is given ${m[2]}, not the gate's answer`);
+    }
+  }
+  // The all-off press is not a Server Action (review M1): its own route.
+  if (/all_off', kind: null, value: true/.test(text)) {
+    problems.push('a Server Action turns all automatic response off');
   }
   const exported = [...text.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]!).sort();
   const known = [...Object.keys(presses), 'readAutoResponseAction'].sort();
   if (exported.join() !== known.join()) problems.push(`the presses are ${exported.join(', ')}`);
+  return problems;
+}
+
+/**
+ * Every await in a file is a call to one of `allowed` (each a time limit),
+ * read on the syntax tree: the off press never waits without a limit.
+ */
+function unboundedAwaits(file: string, text: string, allowed: string[]): string[] {
+  const sf = parse(file, text);
+  const problems: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isAwaitExpression(node)) {
+      const e = node.expression;
+      const name =
+        ts.isCallExpression(e) && ts.isIdentifier(e.expression) ? e.expression.text : null;
+      if (name === null || !allowed.includes(name)) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        problems.push(`${file}:${line} awaits ${e.getText(sf).slice(0, 60)} without a time limit`);
+      }
+    }
+    if (ts.isForOfStatement(node) && node.awaitModifier) {
+      problems.push(`${file} awaits in a for await loop`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return problems;
+}
+
+const OFF_ROUTE = 'app/api/platform/auto-response/off/route.ts';
+const OFF_PRESS = 'server/services/platform/auto-response-off.ts';
+
+/**
+ * G6, THE OFF PRESS (review M1): its route answers only a page of this origin
+ * with its header, before anything is read, and races the whole press against
+ * the deadline; the press asks the one-tap gate (the console's own rule, the
+ * verified admin, no fresh code) before its one call of the setter, which is
+ * the safe direction only; and neither file awaits anything without a limit.
+ */
+function offPressProblems(route: string, press: string): string[] {
+  const problems: string[] = [];
+  const post = route.slice(route.indexOf('export async function POST'));
+  const header = post.indexOf(
+    "if (request.headers.get(AUTO_RESPONSE_OFF_HEADER) !== '1') return refuse();",
+  );
+  const origin = post.indexOf('if (!isSameOriginBrowserRequest(request)) return refuse();');
+  const firstAwait = post.indexOf('await ');
+  if (header < 0 || origin < 0 || !(header < firstAwait && origin < firstAwait)) {
+    problems.push('the off route reads something before it checks the header and the origin');
+  }
+  if (
+    !/await withinAutoResponseLimit\(AUTO_RESPONSE_OFF_DEADLINE_MS, press\(deadline\)\)/.test(post)
+  ) {
+    problems.push('the off route does not bound the whole press by its deadline');
+  }
+  if (!/cookieSessionOwesStepUp\(supabase, user\)/.test(route)) {
+    problems.push('the off route does not ask for the authenticator code');
+  }
+  problems.push(
+    ...unboundedAwaits(OFF_ROUTE, route, ['withinAutoResponseLimit']),
+    ...unboundedAwaits(OFF_PRESS, press, ['withinAutoResponseLimit', 'callAutoResponse', 'report']),
+  );
+  // The press's report() is itself the bounded form, nothing else.
+  if (
+    !/const report = async \([^)]*\) => \{\s*await withinAutoResponseLimit\(\s*left\(REPORT_MS\),\s*reportError\([^;]*\);\s*\};/.test(
+      press,
+    )
+  ) {
+    problems.push("the off press's report() is not bounded by its limit");
+  }
+  const read = press.indexOf('checkPlatformConsoleRead()');
+  const admin = press.indexOf('checkPlatformAdmin({})');
+  const call = press.indexOf("'platform_auto_response_set'");
+  if (read < 0 || admin < 0 || call < 0 || !(read < call && admin < call)) {
+    problems.push('the off press calls the setter before its gate');
+  }
+  if (/requireStepUp/.test(press)) problems.push('the off press asks for a fresh code');
+  if ((press.match(/'platform_auto_response_set'/g) ?? []).length !== 1) {
+    problems.push('the off press calls the setter more than once');
+  }
+  const args = /\.rpc\('platform_auto_response_set', \{([\s\S]*?)\}\)/.exec(press)?.[1] ?? '';
+  for (const want of [
+    "p_name: 'all_off'",
+    'p_kind: null',
+    'p_value: true',
+    'p_expected: null',
+    'p_step_up_at: null',
+  ]) {
+    if (!args.includes(want)) problems.push(`the off press does not send ${want}`);
+  }
   return problems;
 }
 
@@ -706,37 +1149,159 @@ const OTHER_FUNCTIONS = [
 ];
 
 /**
- * The allowlist of later files that may touch the guards, each with the
- * review that read it attacker-minded. Empty: no later file may.
+ * THE ALLOWLIST of later files that may name automatic response's tables or
+ * functions at all, each by its file name, the review that read it
+ * attacker-minded and the reason it needs to (review S4: fail closed). Empty:
+ * no later file may. A listed file is excused from every rule below.
  */
-const TRIPWIRE_ALLOWED: Array<{ file: string; review: string }> = [];
+const TRIPWIRE_ALLOWED: Array<{ file: string; review: string; reason: string }> = [];
 const REVIEW = /^REVIEW-[0-9]{4}(-[0-9]{1,3})?$/;
 
-/** Lowercased, whitespace collapsed, quotes off identifiers, public. dropped. */
+/**
+ * Comments out (block comments, nested as Postgres nests them, and line
+ * comments), outside quoted text: a comment between a keyword and a name
+ * never hides the name (review S4).
+ */
+function stripComments(sql: string): string {
+  let out = '';
+  let i = 0;
+  let dollar: string | null = null;
+  while (i < sql.length) {
+    const rest = sql.slice(i);
+    if (dollar !== null) {
+      // Inside a dollar-quoted body: kept as text (dynamic SQL is read too).
+      if (rest.startsWith(dollar)) {
+        out += dollar;
+        i += dollar.length;
+        dollar = null;
+        continue;
+      }
+      out += sql[i];
+      i += 1;
+      continue;
+    }
+    const tag = /^\$[A-Za-z_]*\$/.exec(rest);
+    if (tag) {
+      dollar = tag[0];
+      out += dollar;
+      i += dollar.length;
+      continue;
+    }
+    if (rest.startsWith("'")) {
+      const end = /^'(?:[^']|'')*'?/.exec(rest)![0];
+      out += end;
+      i += end.length;
+      continue;
+    }
+    if (rest.startsWith('--')) {
+      const nl = rest.indexOf('\n');
+      i += nl < 0 ? rest.length : nl;
+      out += ' ';
+      continue;
+    }
+    if (rest.startsWith('/*')) {
+      let depth = 0;
+      let j = 0;
+      while (j < rest.length) {
+        if (rest.startsWith('/*', j)) {
+          depth += 1;
+          j += 2;
+        } else if (rest.startsWith('*/', j)) {
+          depth -= 1;
+          j += 2;
+          if (depth === 0) break;
+        } else j += 1;
+      }
+      i += j;
+      out += ' ';
+      continue;
+    }
+    out += sql[i];
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * Comments out, lowercased, whitespace collapsed, quotes off identifiers,
+ * public. dropped, and a name glued from pieces in quoted text
+ * ('platform_auto' || '_response_set') read as the one name.
+ */
 function normalise(sql: string): string {
-  return sql
+  return stripComments(sql)
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/"([a-z_][a-z0-9_]*)"/g, '$1')
-    .replace(/\bpublic\s*\.\s*/g, '');
+    .replace(/\bpublic\s*\.\s*/g, '')
+    .replace(/'\s*\|\|\s*'/g, '');
 }
+
+/** What names automatic response's objects, by a piece of the name (fail closed). */
+const NAMES_AUTO_RESPONSE = /auto_resp|admin_netw/;
 const either = (names: string[]) => `(?:${names.join('|')})`;
 /** Each statement of a normalised file (up to the next ;). */
 const statements = (n: string) => n.split(';');
 
-/** The rules of CONTRACT section 6 a file breaks. */
+/**
+ * The rules of CONTRACT section 6 a file breaks, and rule 0 (review S4, fail
+ * closed): a later file that so much as names automatic response's tables or
+ * functions, in code or in quoted text (dynamic SQL), fails until it is on
+ * TRIPWIRE_ALLOWED. The numbered rules say what it would do.
+ */
 function tripwireProblems(file: string, sql: string): string[] {
   const n = normalise(sql);
   const problems: string[] = [];
   const say = (rule: number, what: string) => problems.push(`${file}: rule ${rule}: ${what}`);
+  if (NAMES_AUTO_RESPONSE.test(n)) {
+    say(
+      0,
+      "names automatic response's tables or functions (list it with its review, or take it out)",
+    );
+  }
+  const anyGuardedFunction = new RegExp(`\\b${either(RULE1_FUNCTIONS)}\\b`);
   if (
     new RegExp(
-      `\\b(?:create or replace|create|alter|drop) function (?:if exists )?${either(RULE1_FUNCTIONS)}\\b`,
+      `\\b(?:create or replace|create|alter|drop) (?:function|procedure|routine) (?:if exists )?${either(RULE1_FUNCTIONS)}\\b`,
     ).test(n)
   ) {
     say(1, 'creates, alters or drops a guarded function');
   }
   for (const st of statements(n)) {
+    // A list of functions to drop, or an ALTER of a routine, naming a guarded one anywhere.
+    if (
+      /^\s*(?:drop|alter) (?:function|procedure|routine)\b/.test(st) &&
+      anyGuardedFunction.test(st)
+    ) {
+      say(1, 'drops or alters a guarded function in a list');
+    }
+    if (
+      new RegExp(`\\balter table (?:if exists )?(?:only )?${either(TABLES)}\\b`).test(st) &&
+      /\brename\b/.test(st)
+    ) {
+      say(2, 'renames a guarded table or its columns');
+    }
+    if (
+      /\bcreate (?:or replace )?(?:constraint )?trigger\b/.test(st) &&
+      (new RegExp(`\\bon ${either(TABLES)}\\b`).test(st) ||
+        /trigger platform_auto_response/.test(st))
+    ) {
+      say(3, 'creates or replaces a trigger on a guarded table');
+    }
+    if (
+      /\bcreate (?:or replace )?rule\b/.test(st) &&
+      new RegExp(`\\bto ${either(TABLES)}\\b`).test(st)
+    ) {
+      say(6, 'creates a rule on a guarded table');
+    }
+    if (
+      /\bgrant\b/.test(st) &&
+      /\bon all (?:functions|tables|routines|procedures|sequences) in schema\b/.test(st)
+    ) {
+      say(7, 'grants on everything in a schema');
+    }
+    if (/\balter default privileges\b/.test(st) && /\bgrant\b/.test(st)) {
+      say(7, 'changes the default grants');
+    }
     if (
       new RegExp(`\\balter table (?:if exists )?(?:only )?${either(GUARDED)}\\b`).test(st) &&
       /(disable trigger|enable replica trigger|enable always trigger|drop constraint|no force row level security|disable row level security)/.test(
@@ -770,10 +1335,32 @@ function tripwireProblems(file: string, sql: string): string[] {
   return problems;
 }
 
-/** The files the tripwire reads: migrations numbered after 0484, and the seed. */
+const MIGRATION_0484 = '0484_platform_auto_response.sql';
+
+/**
+ * Whether a file under supabase/migrations is read as LATER than 0484: every
+ * file whatever its name (a timestamped name, 0484_fix.sql, a file with no
+ * number), but 0484 itself and the ones numbered before it (review S4).
+ */
+function isLaterMigration(relPath: string): boolean {
+  if (relPath === MIGRATION_0484) return false;
+  const m = /^(\d{4})_[^/]*\.sql$/.exec(relPath);
+  return !(m && Number(m[1]) < 484);
+}
+
+/** Every file under a directory, by its path from that directory. */
+function filesUnder(dir: string, prefix = ''): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? filesUnder(path.join(dir, e.name), `${prefix}${e.name}/`)
+      : [`${prefix}${e.name}`],
+  );
+}
+
+/** The files the tripwire reads: every later file under supabase/migrations, and the seed. */
 function laterFiles(): Array<{ file: string; sql: string }> {
-  const out = readdirSync(MIGRATIONS)
-    .filter((f) => /^\d{4}_.*\.sql$/.test(f) && Number(f.slice(0, 4)) > 484)
+  const out = filesUnder(MIGRATIONS)
+    .filter(isLaterMigration)
     .map((f) => ({
       file: `supabase/migrations/${f}`,
       sql: readFileSync(path.join(MIGRATIONS, f), 'utf8'),
@@ -784,12 +1371,13 @@ function laterFiles(): Array<{ file: string; sql: string }> {
 }
 
 function allowlistProblems(
-  list: Array<{ file: string; review: string }>,
+  list: Array<{ file: string; review: string; reason: string }>,
   exists: (f: string) => boolean,
 ): string[] {
   return list.flatMap((e) => [
     ...(REVIEW.test(e.review) ? [] : [`${e.file}: the review ${e.review} is not REVIEW-nnnn`]),
     ...(exists(e.file) ? [] : [`${e.file}: on the allowlist and not there`]),
+    ...(e.reason.trim().length >= 20 ? [] : [`${e.file}: no reason given`]),
   ]);
 }
 
@@ -835,8 +1423,7 @@ function exactlyTwiceProblems(sql0484: string): string[] {
 const allFiles = (): Files =>
   new Map(sourceFiles(WEB_SRC).map((file) => [rel(file), readFileSync(file, 'utf8')] as const));
 const readSrc = (file: string) => readFileSync(path.join(WEB_SRC, file), 'utf8');
-const SQL_0484 = () =>
-  readFileSync(path.join(MIGRATIONS, '0484_platform_auto_response.sql'), 'utf8');
+const SQL_0484 = () => readFileSync(path.join(MIGRATIONS, MIGRATION_0484), 'utf8');
 
 function listDir(dir: string, prefix = ''): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -913,6 +1500,10 @@ describe('release S5-R1 of automatic response acts on nothing', () => {
 
   it("the network note is called only from the console's layout, once, right after its full gate", () => {
     expect(layoutProblems(readSrc('app/(platform)/layout.tsx'))).toEqual([]);
+  });
+
+  it('the off press is its own route, gated before its one safe call, and waits on nothing without a limit (M1)', () => {
+    expect(offPressProblems(readSrc(OFF_ROUTE), readSrc(OFF_PRESS))).toEqual([]);
   });
 
   it('no migration after 0484, and not the seed, reaches past the guards (CONTRACT 6, G7)', () => {
@@ -1110,27 +1701,137 @@ describe('the guard finds each kind of violation (G8)', () => {
     expect(found.some((p) => p.includes(`rule ${rule}:`))).toBe(true);
   });
 
-  it('a later migration that only reads, or names another table, passes', () => {
+  // Review S4: the forms its scratch run got past, each found by its rule.
+  it.each([
+    [
+      1,
+      'a list of functions to drop',
+      'drop function public.other_fn(), public._platform_auto_response_kinds_guard();',
+    ],
+    [
+      1,
+      'a comment between the keyword and the name',
+      'drop function /* tidy */ public._platform_auto_response_kinds_guard();\ncreate or replace function -- note\n public.platform_auto_response_set() returns void language sql as $$ $$;',
+    ],
+    [
+      1,
+      'an alter routine',
+      'alter routine public.platform_auto_response_decide(uuid) owner to postgres;',
+    ],
+    [1, 'an alter procedure', 'alter procedure public._platform_auto_response_live() rename to x;'],
+    [
+      3,
+      'create or replace trigger',
+      'create or replace trigger t before update on public.platform_auto_response_kinds for each row execute function public.f();',
+    ],
+    [
+      2,
+      'alter table ... rename',
+      'alter table public.platform_auto_response_kinds rename to platform_auto_response_kinds_old;',
+    ],
+    [
+      2,
+      'alter table ... rename column',
+      'alter table only public.platform_auto_responses rename column kind to k;',
+    ],
+    [
+      6,
+      'create rule',
+      'create or replace rule r as on update to public.platform_auto_response_kinds do instead nothing;',
+    ],
+    [
+      7,
+      'grant on all functions in schema',
+      'grant execute on all functions in schema public to anon;',
+    ],
+    [
+      7,
+      'grant on all tables in schema',
+      'GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated;',
+    ],
+    [
+      7,
+      'default grants',
+      'alter default privileges in schema public grant execute on functions to anon;',
+    ],
+    [
+      2,
+      'dynamic SQL in a do block',
+      "do $$ begin execute 'alter table ' || 'platform_auto_response_kinds' || ' disable trigger all'; end $$;",
+    ],
+    [
+      6,
+      'dynamic SQL in a do block, its name glued from pieces',
+      "do $x$ begin execute format('update %I set mode = %L', 'platform_auto' || '_response_kinds', 'on'); end $x$;",
+    ],
+  ])('CONTRACT 6 rule %i finds %s', (rule, _what, planted) => {
+    const found = tripwireProblems('supabase/migrations/0999_planted.sql', planted);
+    expect(found.some((p) => p.includes(`rule ${rule}:`))).toBe(true);
+    // And the fail-closed rule, whenever a guarded object is named.
+    if (/auto_resp|admin_netw/i.test(planted)) {
+      expect(found.some((p) => p.includes('rule 0:'))).toBe(true);
+    }
+  });
+
+  it('fail closed: a later file that only names one of the guarded objects fails until it is listed', () => {
+    expect(
+      tripwireProblems(
+        'supabase/migrations/0999_reads.sql',
+        "select mode from public.platform_auto_response_kinds where kind = 'x';",
+      ),
+    ).toEqual([
+      "supabase/migrations/0999_reads.sql: rule 0: names automatic response's tables or functions (list it with its review, or take it out)",
+    ]);
+    // In a comment it is not code, and is not read.
     expect(
       tripwireProblems(
         'supabase/migrations/0999_fine.sql',
-        "create table public.other (id uuid); select mode from public.platform_auto_response_kinds where kind = 'x'; grant select on public.other to authenticated;",
+        '-- platform_auto_response_kinds is not touched here\ncreate table public.other (id uuid); /* nor platform_admin_networks */ grant select on public.other to authenticated;',
       ),
     ).toEqual([]);
   });
 
-  it('an allowlist entry whose file is not there, or whose review is not REVIEW-nnnn', () => {
+  it('every file under the migrations is read, whatever its name', () => {
+    expect(isLaterMigration('0999_next.sql')).toBe(true);
+    expect(isLaterMigration('0484_fix.sql')).toBe(true);
+    expect(isLaterMigration('20261128120000_timestamped.sql')).toBe(true);
+    expect(isLaterMigration('notes.txt')).toBe(true);
+    expect(isLaterMigration('sub/0300_nested.sql')).toBe(true);
+    expect(isLaterMigration('0484_platform_auto_response.sql')).toBe(false);
+    expect(isLaterMigration('0483_held_uploads.sql')).toBe(false);
+    // The real directory: every file but 0484 and the ones before it.
+    const read = laterFiles().map((f) => f.file);
+    for (const f of filesUnder(MIGRATIONS)) {
+      expect(read.includes(`supabase/migrations/${f}`)).toBe(isLaterMigration(f));
+    }
+  });
+
+  it('an allowlist entry whose file is not there, whose review is not REVIEW-nnnn, or with no reason', () => {
     expect(
       allowlistProblems(
         [
-          { file: 'supabase/migrations/0999_gone.sql', review: 'REVIEW-0001' },
-          { file: 'supabase/migrations/0484_platform_auto_response.sql', review: 'reviewed by me' },
+          {
+            file: 'supabase/migrations/0999_gone.sql',
+            review: 'REVIEW-0001',
+            reason: 'reads the kinds for a report, nothing more',
+          },
+          {
+            file: 'supabase/migrations/0484_platform_auto_response.sql',
+            review: 'reviewed by me',
+            reason: 'reads the kinds for a report, nothing more',
+          },
+          {
+            file: 'supabase/migrations/0484_platform_auto_response.sql',
+            review: 'REVIEW-0002',
+            reason: '',
+          },
         ],
         (f) => existsSync(path.join(REPO, f)),
       ),
     ).toEqual([
       'supabase/migrations/0999_gone.sql: on the allowlist and not there',
       'supabase/migrations/0484_platform_auto_response.sql: the review reviewed by me is not REVIEW-nnnn',
+      'supabase/migrations/0484_platform_auto_response.sql: no reason given',
     ]);
   });
 
@@ -1173,5 +1874,279 @@ describe('the guard finds each kind of violation (G8)', () => {
           ),
       ),
     ).toEqual(['the layout does not note the network right after its gate']);
+  });
+
+  it('an import of the inline form of a decision, or one that hides what it takes (M3)', () => {
+    const planted = new Map(files);
+    planted.set(
+      'server/security/passkey-detector.ts',
+      `import { decideAutoResponseNow } from '@/server/security/auto-response/decide';\n${files.get('server/security/passkey-detector.ts')}`,
+    );
+    planted.set(
+      'server/lib/export.ts',
+      "import * as decide from '../security/auto-response/decide';",
+    );
+    planted.set(
+      'server/lib/export-2.ts',
+      "export { scheduleAutoResponseDecision as s, decideNow } from '@/server/security/auto-response/decide';",
+    );
+    planted.set(
+      'server/lib/export-3.ts',
+      "const d = await import('@/server/security/auto-response/decide');",
+    );
+    expect(importerProblems(planted)).toEqual(
+      expect.arrayContaining([
+        `server/security/passkey-detector.ts takes decideAutoResponseNow from ${AR}/decide.ts (only scheduleAutoResponseDecision)`,
+        `server/lib/export.ts imports ${AR}/decide.ts without naming what it takes`,
+        `server/lib/export-2.ts takes decideNow from ${AR}/decide.ts (only scheduleAutoResponseDecision)`,
+        `server/lib/export-3.ts imports ${AR}/decide.ts without naming what it takes`,
+      ]),
+    );
+    // A type taken alone is not a way to a decision.
+    const typesOnly = new Map(files);
+    typesOnly.set(
+      'server/lib/export.ts',
+      "import type { AutoResponseDecision } from '@/server/security/auto-response/decide';",
+    );
+    expect(importerProblems(typesOnly).filter((p) => p.includes('takes'))).toEqual([]);
+  });
+
+  it('decide.ts exporting the inline form, by any spelling', () => {
+    const rule = MODULES[`${AR}/decide.ts`]!;
+    expect(
+      moduleProblems(
+        `${AR}/decide.ts`,
+        decide.replace('\nasync function decideNow(', '\nexport async function decideNow('),
+        rule,
+      ),
+    ).toContain(`${AR}/decide.ts exports decideNow (not on its list)`);
+    expect(
+      moduleProblems(
+        `${AR}/decide.ts`,
+        `${decide}\nexport { decideNow as decideAutoResponseNow };\n`,
+        rule,
+      ),
+    ).toContain(`${AR}/decide.ts exports decideAutoResponseNow (not on its list)`);
+    expect(
+      moduleProblems(
+        `${AR}/decide.ts`,
+        `${decide}\nexport const decideAutoResponseNow = decideNow;\n`,
+        rule,
+      ),
+    ).toContain(`${AR}/decide.ts exports decideAutoResponseNow (not on its list)`);
+  });
+
+  it('a module that reaches the Auth server, the network or a realtime channel (G1)', () => {
+    const rule = MODULES[`${AR}/in-force.ts`]!;
+    expect(
+      moduleProblems(
+        'x.ts',
+        'await admin.auth.admin.updateUserById(id, { ban_duration: "24h" });',
+        rule,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'x.ts calls .auth.admin.updateUserById (not on its list)',
+        'x.ts names the acting door updateUserById',
+      ]),
+    );
+    expect(
+      moduleProblems('x.ts', 'await admin.auth.admin.mfa.deleteFactor({ id, userId });', rule),
+    ).toEqual(
+      expect.arrayContaining([
+        'x.ts calls .auth.admin.mfa.deleteFactor (not on its list)',
+        'x.ts names the acting door deleteFactor',
+      ]),
+    );
+    expect(moduleProblems('x.ts', 'await admin.auth.admin.signOut(jwt);', rule)).toEqual(
+      expect.arrayContaining([
+        'x.ts calls .auth.admin.signOut (not on its list)',
+        'x.ts makes the acting call auth.admin.signOut',
+      ]),
+    );
+    expect(
+      moduleProblems(
+        'x.ts',
+        'await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${id}`, { method: "DELETE" });',
+        rule,
+      ),
+    ).toEqual(
+      expect.arrayContaining(['x.ts makes the acting call a raw request to the Auth server']),
+    );
+    expect(
+      moduleProblems(
+        'x.ts',
+        "await admin.channel('user:' + id).send({ type: 'broadcast' });",
+        rule,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'x.ts opens a realtime channel',
+        'x.ts makes the acting call a realtime channel send',
+      ]),
+    );
+    // decide.ts's one reviewed Auth read stays allowed; another fails.
+    const decideRule = MODULES[`${AR}/decide.ts`]!;
+    expect(
+      moduleProblems('x.ts', 'await admin.auth.admin.getUserById(id);', decideRule).filter((p) =>
+        p.includes('.auth.'),
+      ),
+    ).toEqual([]);
+    expect(moduleProblems('x.ts', 'await admin.auth.admin.listUsers();', decideRule)).toContain(
+      'x.ts calls .auth.admin.listUsers (not on its list)',
+    );
+  });
+
+  it('a new caller of an acting door through the service client, or a raw request (G1)', () => {
+    const planted = new Map(files);
+    planted.set(
+      'server/jobs/ban.ts',
+      'await admin.auth.admin.updateUserById(id, { ban_duration: "24h" });',
+    );
+    planted.set('server/jobs/strip.ts', 'await admin.auth.admin.mfa.deleteFactor({ id, userId });');
+    planted.set('server/jobs/gone.ts', 'await admin.auth.admin.deleteUser(id);');
+    planted.set('server/jobs/out.ts', 'await admin.auth.admin.signOut(jwt, "global");');
+    planted.set(
+      'server/jobs/raw.ts',
+      'await fetch(`${url}/auth/v1/logout?scope=global`, { method: "POST" });',
+    );
+    planted.set(
+      'server/jobs/push.ts',
+      "await admin.channel('user:' + id).send({ type: 'broadcast', event: 'ended' });",
+    );
+    planted.set(
+      'server/jobs/rt.ts',
+      'await fetch(`${url}/realtime/v1/api/broadcast`, { method: "POST" });',
+    );
+    expect(doorProblems(planted)).toEqual(
+      expect.arrayContaining([
+        'server/jobs/ban.ts names the acting door updateUserById (not reviewed)',
+        'server/jobs/strip.ts names the acting door deleteFactor (not reviewed)',
+        'server/jobs/gone.ts names the acting door deleteUser (not reviewed)',
+        'server/jobs/out.ts makes auth.admin.signOut (not reviewed)',
+        'server/jobs/raw.ts makes a raw request to the Auth server (not reviewed)',
+        'server/jobs/push.ts makes a realtime channel send (not reviewed)',
+        'server/jobs/rt.ts makes a raw request to the Realtime server (not reviewed)',
+      ]),
+    );
+  });
+
+  it('armed.ts with anything but the one comparison (G5)', () => {
+    const armed = readSrc(`${AR}/armed.ts`);
+    expect(armedIsTheOneComparison(armed)).toBe(true);
+    for (const planted of [
+      armed.replace(
+        "return process.env.STOCKPILOT_AUTO_RESPONSE === 'armed';",
+        "return process.env.STOCKPILOT_AUTO_RESPONSE === 'armed' || process.env.VERCEL_ENV === 'production';",
+      ),
+      armed.replace(
+        "return process.env.STOCKPILOT_AUTO_RESPONSE === 'armed';",
+        "if (process.env.CI) return true;\n  return process.env.STOCKPILOT_AUTO_RESPONSE === 'armed';",
+      ),
+      armed.replace("=== 'armed'", "== 'armed'"),
+      armed.replace("=== 'armed'", "!== 'off'"),
+      armed.replace(
+        'process.env.STOCKPILOT_AUTO_RESPONSE',
+        "(process.env.STOCKPILOT_AUTO_RESPONSE ?? 'armed')",
+      ),
+      `${armed}\nexport const alsoArmed = true;\n`,
+    ]) {
+      expect(armedIsTheOneComparison(planted), planted).toBe(false);
+    }
+  });
+
+  it("a press that gives the setter anything but the gate's answer, or turns all off as a Server Action (G6)", () => {
+    const fresh = actions.replace(
+      /(export async function resumeAutoResponseKindAction[\s\S]*?)set\(\s*g,/,
+      '$1set({ actorId: g.actorId, stepUpAt: new Date().toISOString() },',
+    );
+    expect(fresh).not.toBe(actions);
+    expect(pressProblems(fresh)).toContain("set() is given {, not the gate's answer");
+    const allOff = `${actions}\nasync function sneak(g: unknown) { return set(g, { name: 'all_off', kind: null, value: true, expected: null }, 1, 'x'); }\n`;
+    expect(pressProblems(allOff)).toContain('a Server Action turns all automatic response off');
+  });
+
+  it('an off press that waits without a limit, reads before its checks, or calls before its gate (M1)', () => {
+    const route = readSrc(OFF_ROUTE);
+    const press = readSrc(OFF_PRESS);
+    expect(
+      offPressProblems(
+        route.replace('await withinAutoResponseLimit(left(), owesStepUp)', 'await owesStepUp'),
+        press,
+      ),
+    ).toEqual([expect.stringMatching(/route\.ts:\d+ awaits owesStepUp without a time limit$/)]);
+    expect(
+      offPressProblems(
+        route,
+        press.replace(
+          'await withinAutoResponseLimit(\n    left(AUTO_RESPONSE_OFF_STEP_MS),\n    checkPlatformConsoleRead(),\n  );',
+          '{ ok: true as const, value: await checkPlatformConsoleRead() };',
+        ),
+      ),
+    ).toEqual([
+      expect.stringMatching(
+        /auto-response-off\.ts:\d+ awaits checkPlatformConsoleRead\(\) without a time limit$/,
+      ),
+    ]);
+    expect(
+      offPressProblems(
+        route,
+        press.replace(
+          /const report = async[\s\S]*?\n  \};/,
+          'const report = async (message: string, extra: Record<string, string>) => {\n    await Promise.resolve(reportError(new Error(message), { tag: TAG, extra }));\n  };',
+        ),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/awaits Promise\.resolve/),
+        "the off press's report() is not bounded by its limit",
+      ]),
+    );
+    expect(
+      offPressProblems(
+        route.replace(
+          "  if (request.headers.get(AUTO_RESPONSE_OFF_HEADER) !== '1') return refuse();\n",
+          '',
+        ),
+        press,
+      ),
+    ).toContain('the off route reads something before it checks the header and the origin');
+    expect(
+      offPressProblems(
+        route.replace(
+          'await withinAutoResponseLimit(AUTO_RESPONSE_OFF_DEADLINE_MS, press(deadline))',
+          'await withinAutoResponseLimit(60_000, press(deadline))',
+        ),
+        press,
+      ),
+    ).toContain('the off route does not bound the whole press by its deadline');
+    expect(
+      offPressProblems(
+        route,
+        press.replace('checkPlatformAdmin({})', 'checkPlatformAdmin({ requireStepUp: true })'),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'the off press calls the setter before its gate',
+        'the off press asks for a fresh code',
+      ]),
+    );
+    expect(offPressProblems(route, press.replace('p_value: true', 'p_value: false'))).toContain(
+      'the off press does not send p_value: true',
+    );
+    // The gate moved after the call.
+    const moved = press
+      .replace(
+        /  const read = await[\s\S]*?if \(!read\.value\.ok\) return AUTO_RESPONSE_OFF_REFUSED;\n/,
+        '',
+      )
+      .replace(
+        '  const answer = readAutoResponseSetAnswer(call.data);',
+        '  const read = await withinAutoResponseLimit(left(1), checkPlatformConsoleRead());\n  if (!read.ok) return AUTO_RESPONSE_OFF_FAILED;\n  const answer = readAutoResponseSetAnswer(call.data);',
+      );
+    expect(moved).not.toBe(press);
+    expect(offPressProblems(route, moved)).toContain(
+      'the off press calls the setter before its gate',
+    );
   });
 });

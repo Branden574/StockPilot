@@ -1039,23 +1039,47 @@ describe("automatic response's purge (part 5, stage 5): beside the loops, in the
     expect(body).toMatchObject({ ok: true, deleted: 2, autoResponse: missing });
   });
 
-  it('a failed purge answers 500, and the loops still ran', async () => {
-    h.rpc.mockResolvedValueOnce(counts(1, 1));
-    h.autoResponse.mockResolvedValueOnce({ ...AR_DONE, ok: false });
-    expect(await run()).toEqual({ status: 500, body: { error: 'internal_error' } });
-    expect(h.rpc).toHaveBeenCalledTimes(1);
-    expect(h.held).toHaveBeenCalledTimes(1);
+  it('its own failure, a slow or a busy purge never turns the answer 500: it is said in its answer', async () => {
+    for (const result of [
+      { ...AR_DONE, ok: false },
+      { ...AR_DONE, stop: 'timeout', calls: 1 },
+      { ...AR_DONE, stop: 'busy', calls: 2 },
+    ]) {
+      h.rpc.mockResolvedValueOnce(counts(1, 1));
+      h.autoResponse.mockResolvedValueOnce(result);
+      const { status, body } = await run();
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ ok: true, deleted: 1, autoResponse: result });
+    }
+    expect(h.held).toHaveBeenCalledTimes(3);
+  });
+
+  it('another purge failing still answers 500, as before', async () => {
+    h.rpc.mockResolvedValueOnce({ data: null, error: { code: 'XX000' } });
+    expect((await run()).status).toBe(500);
   });
 });
 
 describe('the schedule', () => {
-  it('vercel.json runs it four times a day, at half past every sixth hour (UTC)', () => {
+  it('vercel.json runs it four times a day, at 35 past every sixth hour (UTC)', () => {
     const vercel = JSON.parse(
       readFileSync(path.resolve(__dirname, '../../../../../vercel.json'), 'utf8'),
     ) as { crons: Array<{ path: string; schedule: string }> };
     expect(vercel.crons.filter((c) => c.path === '/api/cron/security-events-retention')).toEqual([
-      { path: '/api/cron/security-events-retention', schedule: '30 */6 * * *' },
+      { path: '/api/cron/security-events-retention', schedule: '35 */6 * * *' },
     ]);
+  });
+
+  it("never on a minute of the security alert job, whose sweep holds automatic response's upkeep lock", () => {
+    const vercel = JSON.parse(
+      readFileSync(path.resolve(__dirname, '../../../../../vercel.json'), 'utf8'),
+    ) as { crons: Array<{ path: string; schedule: string }> };
+    const minuteOf = (p: string) => vercel.crons.find((c) => c.path === p)!.schedule.split(' ')[0]!;
+    // The alert job: every tenth minute (0, 10, ..., 50).
+    expect(minuteOf('/api/cron/security-alerts')).toBe('*/10');
+    const retention = Number(minuteOf('/api/cron/security-events-retention'));
+    expect(Number.isInteger(retention)).toBe(true);
+    expect(retention % 10).not.toBe(0);
   });
 
   it('four runs a day take more than the writer can admit with no organization in a day', () => {

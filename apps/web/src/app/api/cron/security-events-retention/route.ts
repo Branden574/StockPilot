@@ -70,8 +70,10 @@ function countOf(value: unknown): number | null {
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * SECURITY EVENTS RETENTION, four times a day at half past the hour, every
- * sixth hour UTC (vercel.json): calls purge_security_events() (migration
+ * SECURITY EVENTS RETENTION, four times a day at 35 minutes past the hour,
+ * every sixth hour UTC (vercel.json; five minutes clear of the security alert
+ * job, which runs every ten minutes and holds automatic response's upkeep
+ * lock for its sweep, so the two never meet on the same minute): calls purge_security_events() (migration
  * security_events), which deletes rows older than 90 days and clears the
  * source hash from rows older than 24 hours, at most 5,000 of each per call,
  * until both counts come back under 5,000: at most MAX_CALLS calls and
@@ -150,10 +152,12 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * server/security/auto-response/upkeep.ts) also runs alongside, started after
  * the secret check: platform_auto_response_purge() while it says there is
  * more, within its own budget, stopping at once when the sweep holds their
- * shared lock. It never throws. Its answer is `autoResponse`, counts only;
- * its function missing is `autoResponse: { ok: false, missing: true, ... }`
- * (reported inside) and leaves the answer 200; any other failure is reported
- * and answers 500, like the held files.
+ * shared lock (once more after a short pause, within its budget). It never
+ * throws. Its answer is `autoResponse`, counts only, with why it stopped. ITS
+ * OWN FAILURE IS CONTAINED (review S6): busy, slow, its function missing or an
+ * error is reported inside and carried in `autoResponse` (ok, stop, missing);
+ * it never turns this job's answer 500, so it can never hide or be mistaken
+ * for a failure of the purges above.
  *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset (as purge-ai-chat-history): an unauthenticated GET must
@@ -281,8 +285,7 @@ export async function GET(req: Request) {
     signInAlerts === null ||
     eventSamples === null ||
     securityAlerts === null ||
-    heldUploads === null ||
-    (!autoResponse.ok && !autoResponse.missing)
+    heldUploads === null
   ) {
     await passkeyUpkeep;
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });

@@ -3066,7 +3066,10 @@ WEB_TESTS=(
   # preservation when it cannot read. The admin's network is noted only after
   # the console's full gate. The upkeep's sweep and purge run beside the
   # existing jobs with counts only. The console's all-off press is one tap
-  # with no code; every press that loosens asks for a fresh code and its typed
+  # with no code, on its own route so it never waits behind a read, bounded
+  # end to end, and shown whatever the record's read does; a name or a row
+  # the read cannot use never breaks the section; every press that loosens
+  # asks for a fresh code and its typed
   # word; every refusal is said in plain words. The guard holds each module's
   # imports and functions, who imports each (the decision and the in-force
   # read: no one yet), the acting doors' reviewed callers, an empty enforce/,
@@ -3081,6 +3084,9 @@ WEB_TESTS=(
   src/server/services/platform/auto-response.test.ts
   src/server/actions/platform/auto-response.test.ts
   src/components/platform/auto-response/auto-response-panel.test.tsx
+  src/components/platform/auto-response/auto-response-off-control.test.tsx
+  src/components/platform/platform-auto-response-section.test.tsx
+  src/app/api/platform/auto-response/off/route.test.ts
   'src/app/(platform)/layout.test.tsx'
 )
 

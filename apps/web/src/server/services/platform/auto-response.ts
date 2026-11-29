@@ -2,11 +2,13 @@ import 'server-only';
 
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { supplierNameAsText } from '@/lib/supplier-risk/reminder-words';
 import { isArmed } from '@/server/security/auto-response/armed';
 import { callAutoResponse } from '@/server/security/auto-response/calls';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 
 import {
+  isAutoResponseUnreadableRow,
   readAutoResponseList,
   type AutoResponseKind,
   type AutoResponseListView,
@@ -30,6 +32,15 @@ import {
  * email, an address or anything typed. A name that cannot be read is left
  * out (the page says "an account" or "a platform admin"). The answer is core's
  * view of the database's answer and nothing else. Never throws.
+ *
+ * TEXT FROM OUTSIDE THE PLATFORM (review S8, M2): a member's full name and an
+ * organization's name are typed by people the console does not trust. Each
+ * is cleaned with the cleaner the vendor-risk pages use for a supplier's
+ * name (supplierNameAsText: hidden, control, format and direction characters
+ * out, line breaks and runs of spaces one space, cut by characters), and the
+ * panel shows it inside <bdi>. A full name shaped like an address is not
+ * shown. A row core could not read is passed on as such (it says so in its
+ * place); it never fails the read.
  */
 
 export const AUTO_RESPONSE_READ_BUDGET_MS = 6_000;
@@ -74,7 +85,7 @@ async function namesOf(ids: string[]): Promise<Record<string, string>> {
     ]);
     if (rows === 'late') throw new Error('the names took too long');
     for (const row of rows) {
-      const name = typeof row.full_name === 'string' ? row.full_name.trim().slice(0, 120) : '';
+      const name = typeof row.full_name === 'string' ? supplierNameAsText(row.full_name) : '';
       // A name only; something shaped like an address is not shown.
       if (typeof row.id === 'string' && name && !name.includes('@')) names[row.id] = name;
     }
@@ -117,8 +128,8 @@ export async function readAutoResponseConsole(opts: {
       });
       return { ok: false };
     }
-    const list = readAutoResponseList(call.data);
-    if (list === null) {
+    const read = readAutoResponseList(call.data);
+    if (read === null) {
       await reportError(
         new Error('platform_auto_response_list answered a shape this build does not read'),
         {
@@ -128,6 +139,15 @@ export async function readAutoResponseConsole(opts: {
       );
       return { ok: false };
     }
+    // An organization's name as the console shows it: cleaned, or none.
+    const list: AutoResponseListView = {
+      ...read,
+      responses: read.responses.map((r) =>
+        isAutoResponseUnreadableRow(r)
+          ? r
+          : { ...r, organizationName: supplierNameAsText(r.organizationName) || null },
+      ),
+    };
     const ids = new Set<string>();
     const add = (id: string | null) => {
       if (id !== null) ids.add(id);
@@ -135,10 +155,13 @@ export async function readAutoResponseConsole(opts: {
     add(list.state.allOffBy);
     for (const k of list.kinds) add(k.modeChangedBy);
     for (const r of list.responses) {
+      if (isAutoResponseUnreadableRow(r)) continue;
       add(r.targetUserId);
       add(r.undoneBy);
     }
-    for (const c of [...list.changes, ...list.latestChanges]) add(c.actorUserId);
+    for (const c of [...list.changes, ...list.latestChanges]) {
+      if (!isAutoResponseUnreadableRow(c)) add(c.actorUserId);
+    }
     return {
       ok: true,
       view: { list, hostArmed: isArmed(), names: await namesOf([...ids]) },

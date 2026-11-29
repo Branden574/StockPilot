@@ -322,12 +322,13 @@ async function handleActed(
 }
 
 /**
- * One decision, now. For this module's tests and for
- * scheduleAutoResponseDecision only: no other module may call it
- * (auto-response.guard.test.ts), so no caller can run it inline. Never
- * throws.
+ * One decision, now. NOT EXPORTED (review M3): the only way in is
+ * scheduleAutoResponseDecision, which runs it after the response, so no
+ * caller can run it inline on a sign-in path. auto-response.guard.test.ts
+ * pins this module's exports and the names each importer may take from it.
+ * Never throws.
  */
-export async function decideAutoResponseNow(raw: AutoResponseAsk): Promise<AutoResponseDecision> {
+async function decideNow(raw: AutoResponseAsk): Promise<AutoResponseDecision> {
   const checked = checkAutoResponseAsk(raw, Date.now());
   if (!checked.ok) {
     reportOnce(
@@ -418,20 +419,21 @@ export async function decideAutoResponseNow(raw: AutoResponseAsk): Promise<AutoR
 }
 
 /**
- * THE WAY A DETECTOR ASKS FOR A DECISION: after the response, never inline
- * (CONTRACT 4, requirement 4). When there is no response to run after (a
- * call outside a request), the decision is dropped and reported: it never
- * runs on the caller's path. Returns at once; never throws.
+ * THE WAY A DETECTOR ASKS FOR A DECISION, and the only export that decides:
+ * after the response, never inline (CONTRACT 4, requirement 4). When there is
+ * no response to run after (a call outside a request), the decision is
+ * dropped and reported: it never runs on the caller's path. Returns at once;
+ * never throws. (The work handed to after() resolves with the decision, which
+ * after() ignores; this module's tests read it there.)
  */
 export function scheduleAutoResponseDecision(ask: AutoResponseAsk): void {
   try {
-    after(async () => {
-      try {
-        await decideAutoResponseNow(ask);
-      } catch {
+    after(() =>
+      decideNow(ask).catch((): AutoResponseDecision => {
         reportOnce('threw', 'An automatic response decision failed', {}, 'warning');
-      }
-    });
+        return { status: 'did_not_act', why: 'error' };
+      }),
+    );
   } catch {
     reportOnce(
       'not_scheduled',

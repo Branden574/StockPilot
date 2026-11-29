@@ -810,6 +810,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The platform console changes one of automatic response's own settings (no organization).",
   ],
+  'server/services/platform/auto-response-off.ts::platform_auto_response_set': [
+    'not_org_data',
+    "The platform console turns all of automatic response off, its own setting (no organization).",
+  ],
   'server/actions/platform/auto-response.ts::platform_auto_response_kinds_read': RO(
     "Reads only: the database's epoch, read in the same request an on is signed in.",
   ),

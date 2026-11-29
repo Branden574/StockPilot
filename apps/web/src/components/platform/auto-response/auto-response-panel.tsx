@@ -27,7 +27,6 @@ import {
   resumeAutoResponseKindAction,
   setAutoResponseCapAction,
   setAutoResponseModeAction,
-  turnAllAutoResponseOffAction,
   undoAutoResponseAction,
   undoEverythingInForceAction,
   type AutoResponsePressed,
@@ -35,6 +34,7 @@ import {
 import type { AutoResponseConsoleView } from '@/server/services/platform/auto-response';
 
 import {
+  AUTO_RESPONSE_ALL_OFF_EVENT,
   AUTO_RESPONSE_ARM_WORD,
   AUTO_RESPONSE_CAP_LABEL,
   AUTO_RESPONSE_KIND_CAP_NAMES,
@@ -57,6 +57,7 @@ import {
   autoResponseRunawayState,
   autoResponseTargetWords,
   autoResponseUndoNeedsCode,
+  isAutoResponseUnreadableRow,
   type ActionResult,
   type AutoResponseCapName,
   type AutoResponseKind,
@@ -102,15 +103,24 @@ function followUpWords(row: AutoResponseRecordRow, names: Record<string, string>
 
 /**
  * AUTOMATIC RESPONSE (part 5, stage 5, release S5-R1), the console's client
- * half on /platform/security: the state (all-off, the host setting, the
- * database epoch), each kind with its mode, limits, flags and days of record
- * only, the record of decisions with their follow-ups, and the changes.
+ * half on /platform/security, below the off switch: the state (all-off, the
+ * host setting, the database epoch), each kind with its mode, limits, flags
+ * and days of record only, the record of decisions with their follow-ups, and
+ * the changes.
  *
- * "Turn all automatic response off" is one tap: no dialog, no code, and its
- * answer is shown here at once. Everything that loosens asks first: a typed
- * word or the kind's name in a dialog, and a fresh authenticator code, asked
- * for in place (useStepUp) when the press answers that it needs one. Every
- * press goes through server/actions/platform/auto-response.ts.
+ * "Turn all automatic response off" is NOT here: it is above, outside this
+ * read (auto-response-off-control.tsx, review M1), and it tells this panel
+ * when it was pressed (AUTO_RESPONSE_ALL_OFF_EVENT) so the state line turns
+ * at once. Everything that loosens asks first: a typed word or the kind's
+ * name in a dialog, and a fresh authenticator code, asked for in place
+ * (useStepUp) when the press answers that it needs one. Every press goes
+ * through server/actions/platform/auto-response.ts.
+ *
+ * A read that fails keeps the filters (applied in the database's read, so a
+ * flood of one kind can be filtered away) and a Try again. A row that could
+ * not be read says so in its place; the rest of the record shows. Names stand
+ * inside <bdi>, already cleaned of hidden and direction characters by the
+ * service.
  */
 export function AutoResponsePanel({
   initial,
@@ -127,7 +137,6 @@ export function AutoResponsePanel({
   const [limit, setLimit] = React.useState(PAGE);
   const [loading, startLoading] = React.useTransition();
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [offPressing, setOffPressing] = React.useState(false);
   const [said, setSaid] = React.useState<string | null>(null);
   const [ask, setAsk] = React.useState<Ask | null>(null);
   const [typed, setTyped] = React.useState('');
@@ -140,32 +149,52 @@ export function AutoResponsePanel({
   const names = view?.names ?? {};
   const now = Date.parse(list?.generatedAt ?? '') || 0;
 
-  function reload(next?: {
-    kind?: AutoResponseKind | null;
-    outcome?: AutoResponseOutcome | null;
-    limit?: number;
-  }) {
-    const kind = next && 'kind' in next ? (next.kind ?? null) : kindFilter;
-    const outcome = next && 'outcome' in next ? (next.outcome ?? null) : outcomeFilter;
-    const lim = next?.limit ?? limit;
-    startLoading(async () => {
-      try {
-        const read = await readAutoResponseAction({ kind, outcome, limit: lim });
-        if (!read.ok) {
+  /** One read, filtered by kind and outcome IN THE DATABASE'S READ (not here). */
+  const reload = React.useCallback(
+    (next?: {
+      kind?: AutoResponseKind | null;
+      outcome?: AutoResponseOutcome | null;
+      limit?: number;
+    }) => {
+      const kind = next && 'kind' in next ? (next.kind ?? null) : kindFilter;
+      const outcome = next && 'outcome' in next ? (next.outcome ?? null) : outcomeFilter;
+      const lim = next?.limit ?? limit;
+      // The choice shows at once, also when the read then fails.
+      setKindFilter(kind);
+      setOutcomeFilter(outcome);
+      startLoading(async () => {
+        try {
+          const read = await readAutoResponseAction({ kind, outcome, limit: lim });
+          if (!read.ok) {
+            setFailed(true);
+            return;
+          }
+          setFailed(false);
+          setLimit(lim);
+          setView(read.view);
+        } catch (e) {
+          if (isControlFlow(e)) throw e;
           setFailed(true);
-          return;
         }
-        setFailed(false);
-        setKindFilter(kind);
-        setOutcomeFilter(outcome);
-        setLimit(lim);
-        setView(read.view);
-      } catch (e) {
-        if (isControlFlow(e)) throw e;
-        setFailed(true);
-      }
-    });
-  }
+      });
+    },
+    [kindFilter, outcomeFilter, limit],
+  );
+
+  // The off switch above was pressed: the state line turns at once, then the
+  // list is read again.
+  React.useEffect(() => {
+    const onAllOff = () => {
+      setView((was) =>
+        was === null
+          ? was
+          : { ...was, list: { ...was.list, state: { ...was.list.state, allOff: true } } },
+      );
+      reload();
+    };
+    window.addEventListener(AUTO_RESPONSE_ALL_OFF_EVENT, onAllOff);
+    return () => window.removeEventListener(AUTO_RESPONSE_ALL_OFF_EVENT, onAllOff);
+  }, [reload]);
 
   /** One press: asks for a fresh code in place when the answer says so, then says the result. */
   async function press(
@@ -196,32 +225,6 @@ export function AutoResponsePanel({
       return false;
     } finally {
       setBusy(null);
-    }
-  }
-
-  /** THE ALL-OFF PRESS: no dialog, no code; its answer is shown at once. */
-  async function turnAllOff() {
-    setOffPressing(true);
-    try {
-      const res = await turnAllAutoResponseOffAction();
-      const words = res.ok ? res.data.message : res.error.message;
-      setSaid(words);
-      if (res.ok && (res.data.changed || res.data.refused === 'unchanged')) {
-        toast.success(words);
-        // Shown at once, before the list is read again.
-        setView((was) =>
-          was === null
-            ? was
-            : { ...was, list: { ...was.list, state: { ...was.list.state, allOff: true } } },
-        );
-      } else toast.error(words);
-      reload();
-    } catch (e) {
-      if (isControlFlow(e)) throw e;
-      setSaid(W.failedOff);
-      toast.error(W.failedOff);
-    } finally {
-      setOffPressing(false);
     }
   }
 
@@ -288,14 +291,68 @@ export function AutoResponsePanel({
     (ask?.kind === 'cap' ? capValid : askWord !== null && typed === askWord) &&
     (ask?.kind !== 'switch_on' || review.trim() !== '');
 
-  if (failed && list === null) {
+  // The record's filters: kept usable when the read fails, so a flood of one
+  // kind (or a row that will not read) can be filtered away.
+  const filters = (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Filter the record">
+      <select
+        aria-label="Kind"
+        className="border-border bg-background h-9 rounded-md border px-2 text-[13px] max-sm:h-11"
+        value={kindFilter ?? ''}
+        disabled={loading}
+        onChange={(e) =>
+          reload({ kind: (e.target.value || null) as AutoResponseKind | null, limit: PAGE })
+        }
+      >
+        <option value="">{W.allKinds}</option>
+        {AUTO_RESPONSE_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {AUTO_RESPONSE_KIND_NAME[k]}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Outcome"
+        className="border-border bg-background h-9 rounded-md border px-2 text-[13px] max-sm:h-11"
+        value={outcomeFilter ?? ''}
+        disabled={loading}
+        onChange={(e) =>
+          reload({
+            outcome: (e.target.value || null) as AutoResponseOutcome | null,
+            limit: PAGE,
+          })
+        }
+      >
+        <option value="">{W.allOutcomes}</option>
+        {AUTO_RESPONSE_OUTCOMES.map((o) => (
+          <option key={o} value={o}>
+            {AUTO_RESPONSE_OUTCOME_LABEL[o]}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  if (list === null) {
     return (
-      <DetailSection title={W.title}>
-        <p className="text-muted-foreground text-[13px]">{W.readFailed}</p>
+      <DetailSection title={W.record}>
+        <div className="space-y-3">
+          {filters}
+          <p className="text-muted-foreground text-[13px]">{W.readFailed}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="max-sm:h-11"
+            disabled={loading}
+            onClick={() => reload()}
+          >
+            {W.tryAgain}
+          </Button>
+        </div>
       </DetailSection>
     );
   }
-  if (list === null) return null;
 
   const anyOn = list.kinds.some((k) => k.mode === 'on');
   const epochWords = !anyOn
@@ -407,10 +464,8 @@ export function AutoResponsePanel({
   return (
     <>
       {stepUp.modal}
-      <DetailSection title={W.title}>
+      <DetailSection title={W.stateTitle}>
         <div className="space-y-4">
-          <p className="text-muted-foreground max-w-3xl text-[12.5px]">{W.subline}</p>
-
           <dl
             className="grid gap-x-6 gap-y-1 text-[12.5px] sm:grid-cols-2"
             data-slot="auto-response-state"
@@ -458,18 +513,6 @@ export function AutoResponsePanel({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="destructive"
-              className="max-sm:h-11"
-              onClick={() => void turnAllOff()}
-              disabled={offPressing}
-              data-needs-code="no"
-            >
-              {offPressing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-              {W.turnAllOff}
-            </Button>
-            <span className="text-muted-foreground text-[12px]">{W.noCode}</span>
             {list.state.allOff ? (
               <Button
                 type="button"
@@ -596,43 +639,7 @@ export function AutoResponsePanel({
       </DetailSection>
 
       <DetailSection title={W.record}>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter the record">
-          <select
-            aria-label="Kind"
-            className="border-border bg-background h-9 rounded-md border px-2 text-[13px] max-sm:h-11"
-            value={kindFilter ?? ''}
-            disabled={loading}
-            onChange={(e) =>
-              reload({ kind: (e.target.value || null) as AutoResponseKind | null, limit: PAGE })
-            }
-          >
-            <option value="">{W.allKinds}</option>
-            {AUTO_RESPONSE_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {AUTO_RESPONSE_KIND_NAME[k]}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Outcome"
-            className="border-border bg-background h-9 rounded-md border px-2 text-[13px] max-sm:h-11"
-            value={outcomeFilter ?? ''}
-            disabled={loading}
-            onChange={(e) =>
-              reload({
-                outcome: (e.target.value || null) as AutoResponseOutcome | null,
-                limit: PAGE,
-              })
-            }
-          >
-            <option value="">{W.allOutcomes}</option>
-            {AUTO_RESPONSE_OUTCOMES.map((o) => (
-              <option key={o} value={o}>
-                {AUTO_RESPONSE_OUTCOME_LABEL[o]}
-              </option>
-            ))}
-          </select>
-        </div>
+        {filters}
         {failed ? <p className="text-muted-foreground text-[13px]">{W.readFailed}</p> : null}
       </DetailSection>
 
@@ -657,42 +664,52 @@ export function AutoResponsePanel({
               </TableCell>
             </TableRow>
           ) : (
-            list.responses.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="text-muted-foreground whitespace-nowrap text-[12.5px]">
-                  <ConsoleMoment at={r.decidedAt} timeZone={timeZone} />
-                </TableCell>
-                <TableCell>{AUTO_RESPONSE_KIND_NAME[r.kind]}</TableCell>
-                <TableCell>
-                  {autoResponseTargetWords(
-                    r,
-                    r.targetUserId === null ? null : (names[r.targetUserId] ?? null),
-                  )}
-                </TableCell>
-                <TableCell>{autoResponseOutcomeWords(r)}</TableCell>
-                <TableCell className="text-[12.5px]">{followUpWords(r, names)}</TableCell>
-                <TableCell className="whitespace-nowrap text-right">
-                  {r.outcome === 'acted' && r.inForce && r.undoneAt === null ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="max-sm:h-11"
-                      disabled={busy !== null}
-                      title={autoResponseUndoNeedsCode(r.kind) ? W.stepUp : W.noCode}
-                      data-needs-code={autoResponseUndoNeedsCode(r.kind) ? 'yes' : 'no'}
-                      onClick={() =>
-                        void press(`undo:${r.id}`, () =>
-                          undoAutoResponseAction({ responseId: r.id, kind: r.kind }),
-                        )
-                      }
-                    >
-                      {W.undo}
-                    </Button>
-                  ) : null}
-                </TableCell>
-              </TableRow>
-            ))
+            list.responses.map((r, i) =>
+              isAutoResponseUnreadableRow(r) ? (
+                <TableRow key={r.id ?? `unreadable-${i}`} data-unreadable="yes">
+                  <TableCell colSpan={6} className="text-muted-foreground text-[13px]">
+                    {W.rowUnreadable}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                <TableRow key={r.id}>
+                  <TableCell className="text-muted-foreground whitespace-nowrap text-[12.5px]">
+                    <ConsoleMoment at={r.decidedAt} timeZone={timeZone} />
+                  </TableCell>
+                  <TableCell>{AUTO_RESPONSE_KIND_NAME[r.kind]}</TableCell>
+                  <TableCell>
+                    <bdi>
+                      {autoResponseTargetWords(
+                        r,
+                        r.targetUserId === null ? null : (names[r.targetUserId] ?? null),
+                      )}
+                    </bdi>
+                  </TableCell>
+                  <TableCell>{autoResponseOutcomeWords(r)}</TableCell>
+                  <TableCell className="text-[12.5px]">{followUpWords(r, names)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
+                    {r.outcome === 'acted' && r.inForce && r.undoneAt === null ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="max-sm:h-11"
+                        disabled={busy !== null}
+                        title={autoResponseUndoNeedsCode(r.kind) ? W.stepUp : W.noCode}
+                        data-needs-code={autoResponseUndoNeedsCode(r.kind) ? 'yes' : 'no'}
+                        onClick={() =>
+                          void press(`undo:${r.id}`, () =>
+                            undoAutoResponseAction({ responseId: r.id, kind: r.kind }),
+                          )
+                        }
+                      >
+                        {W.undo}
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ),
+            )
           )}
         </TableBody>
       </PlatformTable>
@@ -720,16 +737,24 @@ export function AutoResponsePanel({
           <p className="text-muted-foreground text-[13px]">{W.changesEmpty}</p>
         ) : (
           <ul className="space-y-1 text-[12.5px]" aria-label={W.changes}>
-            {list.changes.map((c) => (
-              <li key={c.id}>
-                {autoResponseChangeLabel(c)}: {autoResponseChangeValueWords(c.name, c.oldValue)} to{' '}
-                {autoResponseChangeValueWords(c.name, c.newValue)}, by{' '}
-                {c.via === 'database'
-                  ? 'the database'
-                  : personName(c.actorUserId, names, 'a platform admin')}
-                , <ConsoleMoment at={c.changedAt} timeZone={timeZone} />
-              </li>
-            ))}
+            {list.changes.map((c, i) =>
+              isAutoResponseUnreadableRow(c) ? (
+                <li key={c.id ?? `unreadable-${i}`} className="text-muted-foreground">
+                  {W.changeUnreadable}
+                </li>
+              ) : (
+                <li key={c.id}>
+                  {autoResponseChangeLabel(c)}: {autoResponseChangeValueWords(c.name, c.oldValue)}{' '}
+                  to {autoResponseChangeValueWords(c.name, c.newValue)}, by{' '}
+                  {c.via === 'database' ? (
+                    'the database'
+                  ) : (
+                    <bdi>{personName(c.actorUserId, names, 'a platform admin')}</bdi>
+                  )}
+                  , <ConsoleMoment at={c.changedAt} timeZone={timeZone} />
+                </li>
+              ),
+            )}
           </ul>
         )}
       </DetailSection>

@@ -942,11 +942,26 @@ function wordOrNull<T extends string>(o: Obj, k: string, words: readonly T[]): T
   if (typeof v !== 'string' || !(words as readonly string[]).includes(v)) throw new ShapeError(k);
   return v as T;
 }
+/** Characters as the database counts them (code points), never UTF-16 units. */
+function chars(v: string): number {
+  return Array.from(v).length;
+}
 function textOrNull(o: Obj, k: string, max: number, re?: RegExp): string | null {
   const v = o[k];
   if (v === null || v === undefined) return null;
-  if (typeof v !== 'string' || v.length > max || (re && !re.test(v))) throw new ShapeError(k);
+  if (typeof v !== 'string' || chars(v) > max || (re && !re.test(v))) throw new ShapeError(k);
   return v;
+}
+/**
+ * Free text someone else typed (an organization's name): its first `max`
+ * characters, never a refusal of the row for its length. Cleaning for the
+ * screen is the console's (the web strips hidden and direction characters).
+ */
+function shownTextOrNull(o: Obj, k: string, max: number): string | null {
+  const v = o[k];
+  if (v === null || v === undefined) return null;
+  if (typeof v !== 'string') throw new ShapeError(k);
+  return chars(v) > max ? Array.from(v).slice(0, max).join('') : v;
 }
 
 function attempt<T>(fn: () => T): T | null {
@@ -1363,6 +1378,26 @@ export interface AutoResponseChange {
   reviewRef: string | null;
 }
 
+/**
+ * One row of the record or of the changes that could not be read (a field of
+ * a shape this build does not read). The rest of the list still shows; the
+ * console says this row could not be read. Its id when that much was readable.
+ */
+export interface AutoResponseUnreadableRow {
+  unreadable: true;
+  id: string | null;
+}
+
+/** True for a row the reader could not read. */
+export function isAutoResponseUnreadableRow(row: unknown): row is AutoResponseUnreadableRow {
+  return (
+    typeof row === 'object' && row !== null && (row as { unreadable?: unknown }).unreadable === true
+  );
+}
+
+/** The most characters of an organization's name the list carries (0484 sends left(name, 200)). */
+export const AUTO_RESPONSE_ORGANIZATION_NAME_MOST = 200;
+
 export interface AutoResponseListView {
   generatedAt: string;
   clusterEpoch: string | null;
@@ -1378,11 +1413,30 @@ export interface AutoResponseListView {
   };
   kinds: AutoResponseListKind[];
   evidence: AutoResponseEvidence[];
-  responses: AutoResponseRecordRow[];
+  /** Newest first; a row that could not be read stands in its place. */
+  responses: Array<AutoResponseRecordRow | AutoResponseUnreadableRow>;
   responsesTruncated: boolean;
-  changes: AutoResponseChange[];
+  changes: Array<AutoResponseChange | AutoResponseUnreadableRow>;
   changesTruncated: boolean;
-  latestChanges: AutoResponseChange[];
+  latestChanges: Array<AutoResponseChange | AutoResponseUnreadableRow>;
+}
+
+/**
+ * One row read on its own: a row of a shape this build does not read is
+ * that row only ("could not be read"), never the whole list. Something
+ * typed by people outside the platform reaches these rows (an organization's
+ * name), so one row can never blind the section.
+ */
+function eachRow<T>(raw: unknown, read: (row: unknown) => T): T | AutoResponseUnreadableRow {
+  try {
+    return read(raw);
+  } catch {
+    const id =
+      typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+        ? (attempt(() => uuidOrNull(raw as Obj, 'id')) ?? null)
+        : null;
+    return { unreadable: true, id };
+  }
 }
 
 function readChange(raw: unknown): AutoResponseChange {
@@ -1430,7 +1484,7 @@ function readRecordRow(raw: unknown): AutoResponseRecordRow {
     targetKind,
     targetUserId: uuidOrNull(r, 'target_user_id'),
     targetOrgId: uuidOrNull(r, 'target_org_id'),
-    organizationName: textOrNull(r, 'organization_name', 200),
+    organizationName: shownTextOrNull(r, 'organization_name', AUTO_RESPONSE_ORGANIZATION_NAME_MOST),
     targetObjectId: uuidOrNull(r, 'target_object_id'),
     source: textOrNull(r, 'source', 6, /^[0-9a-f]{1,6}$/),
     family,
@@ -1494,38 +1548,10 @@ export function readAutoResponseList(data: unknown): AutoResponseListView | null
     if (kinds.map((k) => k.kind).join() !== AUTO_RESPONSE_KINDS.join()) {
       throw new ShapeError('kinds');
     }
-    const evidence = (o.evidence === null ? [] : arr(o.evidence, 'evidence')).map((raw) => {
-      const e = obj(raw, 'evidence');
-      const kind = wordOrNull(e, 'kind', AUTO_RESPONSE_KINDS);
-      if (kind === null) throw new ShapeError('evidence');
-      const by = obj(e.by_why_not ?? {}, 'by_why_not');
-      const byWhyNot: Record<string, number> = {};
-      for (const key of Object.keys(by)) {
-        if (!/^[a-z_]{1,32}$/.test(key)) throw new ShapeError('by_why_not');
-        byWhyNot[key] = count(by, key);
-      }
-      const busy = e.busiest_hour;
-      const busiestHour =
-        busy === null || busy === undefined
-          ? null
-          : (() => {
-              const b = obj(busy, 'busiest_hour');
-              return { hour: time(b, 'hour'), rows: count(b, 'rows') };
-            })();
-      return {
-        kind,
-        rows: count(e, 'rows'),
-        acted: count(e, 'acted'),
-        wouldHave: count(e, 'would_have'),
-        skipped: count(e, 'skipped'),
-        byWhyNot,
-        targets: count(e, 'targets'),
-        people: count(e, 'people'),
-        busiestHour,
-        firstCapAt: timeOrNull(e, 'first_cap_at'),
-        wouldHaveTrippedAt: timeOrNull(e, 'would_have_tripped_at'),
-        overflowDecisions: count(e, 'overflow_decisions'),
-      };
+    // An evidence row that cannot be read is left out: its kind shows "—".
+    const evidence = (o.evidence === null ? [] : arr(o.evidence, 'evidence')).flatMap((raw) => {
+      const one = attempt(() => readEvidence(raw));
+      return one === null ? [] : [one];
     });
     return {
       generatedAt: time(o, 'generated_at'),
@@ -1542,13 +1568,47 @@ export function readAutoResponseList(data: unknown): AutoResponseListView | null
       },
       kinds,
       evidence,
-      responses: arr(o.responses, 'responses').map(readRecordRow),
+      responses: arr(o.responses, 'responses').map((raw) => eachRow(raw, readRecordRow)),
       responsesTruncated: bool(o, 'responses_truncated'),
-      changes: arr(o.changes, 'changes').map(readChange),
+      changes: arr(o.changes, 'changes').map((raw) => eachRow(raw, readChange)),
       changesTruncated: bool(o, 'changes_truncated'),
-      latestChanges: arr(o.latest_changes, 'latest_changes').map(readChange),
+      latestChanges: arr(o.latest_changes, 'latest_changes').map((raw) => eachRow(raw, readChange)),
     };
   });
+}
+
+function readEvidence(raw: unknown): AutoResponseEvidence {
+  const e = obj(raw, 'evidence');
+  const kind = wordOrNull(e, 'kind', AUTO_RESPONSE_KINDS);
+  if (kind === null) throw new ShapeError('evidence');
+  const by = obj(e.by_why_not ?? {}, 'by_why_not');
+  const byWhyNot: Record<string, number> = {};
+  for (const key of Object.keys(by)) {
+    if (!/^[a-z_]{1,32}$/.test(key)) throw new ShapeError('by_why_not');
+    byWhyNot[key] = count(by, key);
+  }
+  const busy = e.busiest_hour;
+  const busiestHour =
+    busy === null || busy === undefined
+      ? null
+      : (() => {
+          const b = obj(busy, 'busiest_hour');
+          return { hour: time(b, 'hour'), rows: count(b, 'rows') };
+        })();
+  return {
+    kind,
+    rows: count(e, 'rows'),
+    acted: count(e, 'acted'),
+    wouldHave: count(e, 'would_have'),
+    skipped: count(e, 'skipped'),
+    byWhyNot,
+    targets: count(e, 'targets'),
+    people: count(e, 'people'),
+    busiestHour,
+    firstCapAt: timeOrNull(e, 'first_cap_at'),
+    wouldHaveTrippedAt: timeOrNull(e, 'would_have_tripped_at'),
+    overflowDecisions: count(e, 'overflow_decisions'),
+  };
 }
 
 /* ───────────────────────────────── runaway, epoch ───────────────────────────────── */
@@ -1736,6 +1796,14 @@ export const AUTO_RESPONSE_WORDS = {
   failed: 'That could not be done just now. Try again.',
   failedOff:
     'The switch did not answer in time. Press again, or turn it off from the database (see the runbook).',
+  offRefused:
+    'This session cannot turn it off. Sign in again with your authenticator, or turn it off from the database (see the runbook).',
+  restoreFirst:
+    'After any database restore or failover, press "Turn all automatic response off" first, then check each kind before turning it back on.',
+  rowUnreadable: 'This decision could not be read.',
+  changeUnreadable: 'A change that could not be read.',
+  stateTitle: 'Switches and state',
+  tryAgain: 'Try again',
   noEpochForOn: 'The database epoch cannot be read, so no kind can be switched on now.',
   record: 'Record',
   recordEmpty: 'Nothing recorded yet.',
@@ -1755,6 +1823,48 @@ export const AUTO_RESPONSE_WORDS = {
   caps: 'Limits',
   poolCaps: 'Shared limits',
 } as const;
+
+/* ───────────────────────────────── the off press ───────────────────────────────── */
+
+/**
+ * THE ALL-OFF PRESS travels on its own route, a plain request: never a
+ * Server Action, which the browser's router runs one at a time behind any
+ * read still in flight. The console sends AUTO_RESPONSE_OFF_HEADER, which a
+ * form, a link or an image cannot.
+ */
+export const AUTO_RESPONSE_OFF_ROUTE = '/api/platform/auto-response/off';
+export const AUTO_RESPONSE_OFF_HEADER = 'x-sp-auto-response-off';
+/** Sent on the window when the switch was pressed, so the state line turns at once. */
+export const AUTO_RESPONSE_ALL_OFF_EVENT = 'stockpilot:auto-response-all-off';
+/** The server's limit for the whole press, its gate included. */
+export const AUTO_RESPONSE_OFF_DEADLINE_MS = 8_000;
+/** How long the console waits for an answer before it shows the runbook's words. */
+export const AUTO_RESPONSE_OFF_CLIENT_WAIT_MS = 10_000;
+
+export type AutoResponseOffAnswer =
+  | { ok: true; changed: boolean; message: string }
+  | { ok: false; reason: 'refused' | 'failed'; message: string };
+
+const OFF_MESSAGES: readonly string[] = [
+  AUTO_RESPONSE_WORDS.turnAllOffDone,
+  AUTO_RESPONSE_WORDS.turnAllOffAlready,
+  AUTO_RESPONSE_WORDS.offRefused,
+  AUTO_RESPONSE_WORDS.failedOff,
+];
+
+/** The off route's answer, or null when it is not one (the console then shows the runbook's words). */
+export function readAutoResponseOffAnswer(data: unknown): AutoResponseOffAnswer | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const o = data as Obj;
+  if (typeof o.message !== 'string' || !OFF_MESSAGES.includes(o.message)) return null;
+  if (o.ok === true && typeof o.changed === 'boolean') {
+    return { ok: true, changed: o.changed, message: o.message };
+  }
+  if (o.ok === false && (o.reason === 'refused' || o.reason === 'failed')) {
+    return { ok: false, reason: o.reason, message: o.message };
+  }
+  return null;
+}
 
 export const AUTO_RESPONSE_OUTCOME_LABEL: Readonly<Record<AutoResponseOutcome, string>> = {
   acted: 'Acted',

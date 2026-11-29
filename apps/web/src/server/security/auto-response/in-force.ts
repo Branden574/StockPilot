@@ -56,17 +56,24 @@ export type AutoResponseInForce =
 const REPORT_EVERY_MS = 60 * 60 * 1000;
 const reported = new Map<string, number>();
 
-function reportOnce(key: string, message: string): void {
+function reportOnce(key: string, message: string, level: 'warning' | 'error'): void {
   const now = Date.now();
   const last = reported.get(key);
   if (last !== undefined && now - last < REPORT_EVERY_MS) return;
   reported.set(key, now);
   void reportError(new Error(message), {
     tag: 'auto-response.in-force',
-    level: 'warning',
+    level,
     extra: { what: key },
   });
 }
+
+/**
+ * A caller's mistake, not the database's weather (review S7): a target of the
+ * wrong shape, or a refusal of the ask. An ERROR, so a wrong call (one that
+ * would hold every organization's automatic deletion, say) is seen at once.
+ */
+const CALLER_MISTAKES = new Set(['not_a_target', 'not_a_kind']);
 
 /** For this module's tests: forget the report times. */
 export function __resetAutoResponseInForceForTests(): void {
@@ -88,10 +95,27 @@ export async function autoResponseInForce(
 ): Promise<AutoResponseInForce> {
   const preservation = AUTO_RESPONSE_KIND_FACTS[kind]?.preservation === true;
   const keep = (why: string): AutoResponseInForce => {
-    reportOnce(why, 'An automatic response preservation could not be read; kept');
+    if (CALLER_MISTAKES.has(why)) {
+      reportOnce(
+        `preservation:${why}`,
+        'An automatic response preservation was asked about wrongly; kept',
+        'error',
+      );
+    } else {
+      reportOnce(why, 'An automatic response preservation could not be read; kept', 'warning');
+    }
     return { inForce: true, known: false, rows: [] };
   };
-  const not = (why: string): AutoResponseInForce => ({ inForce: false, why });
+  const not = (why: string): AutoResponseInForce => {
+    if (CALLER_MISTAKES.has(why)) {
+      reportOnce(
+        `restriction:${why}`,
+        'An automatic response restriction was asked about wrongly; not in force',
+        'error',
+      );
+    }
+    return { inForce: false, why };
+  };
 
   if (AUTO_RESPONSE_KIND_FACTS[kind] === undefined) return not('not_a_kind');
   if (!targetFits(kind, target)) {

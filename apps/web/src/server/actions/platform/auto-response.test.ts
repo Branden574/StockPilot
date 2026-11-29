@@ -60,7 +60,6 @@ import {
   resumeAutoResponseKindAction,
   setAutoResponseCapAction,
   setAutoResponseModeAction,
-  turnAllAutoResponseOffAction,
   undoAutoResponseAction,
   undoEverythingInForceAction,
 } from './auto-response';
@@ -185,59 +184,12 @@ describe('the read', () => {
 });
 
 describe('turn all automatic response off', () => {
-  it('is one tap with no code: the console rule and the verified actor, then the safe direction', async () => {
-    const res = await turnAllAutoResponseOffAction();
-    expect(res).toEqual({
-      ok: true,
-      data: { changed: true, refused: null, message: W.turnAllOffDone },
-    });
-    expect(askedForCode()).toBe(false);
-    expect(h.consoleRead).toHaveBeenCalledTimes(1);
-    expect(setCalls()).toEqual([
-      expect.objectContaining({
-        p_actor_user_id: ACTOR,
-        p_name: 'all_off',
-        p_kind: null,
-        p_value: true,
-        p_expected: null,
-        p_step_up_at: null,
-      }),
-    ]);
-  });
-
-  it('already off is said as such', async () => {
-    h.rpc.mockResolvedValue(refusedSet('unchanged'));
-    const res = await turnAllAutoResponseOffAction();
-    expect(res).toMatchObject({ ok: true, data: { changed: false, message: W.turnAllOffAlready } });
-  });
-
-  it('a switch that does not answer says how else to turn it off', async () => {
-    h.rpc.mockResolvedValue({ data: null, error: { code: '55P03' } });
-    const res = await turnAllAutoResponseOffAction();
-    expect(res).toMatchObject({ ok: false, error: { message: W.failedOff } });
-  });
-
-  it('refuses, and changes nothing, outside the console rule', async () => {
-    h.consoleRead.mockResolvedValue({ ok: false });
-    expect(await turnAllAutoResponseOffAction()).toMatchObject({
-      ok: false,
-      error: { code: 'forbidden' },
-    });
-    expect(h.rpc).not.toHaveBeenCalled();
-  });
-
-  it('refuses when the verified id is not the session id', async () => {
-    h.admin.mockResolvedValue({
-      ok: true,
-      session: { userId: '00000000-0000-4000-8000-0000000000ff' },
-      verifiedEmail: 'admin@example.test',
-      verifiedUserId: ACTOR,
-    });
-    expect(await turnAllAutoResponseOffAction()).toMatchObject({
-      ok: false,
-      error: { code: 'forbidden' },
-    });
-    expect(h.rpc).not.toHaveBeenCalled();
+  it('is not a Server Action: the press is its own route, never queued behind a read', async () => {
+    const actions = await import('./auto-response');
+    expect(Object.keys(actions)).not.toContain('turnAllAutoResponseOffAction');
+    expect(
+      Object.keys(actions).some((k) => /all.?off/i.test(k) && k !== 'releaseAllOffAction'),
+    ).toBe(false);
   });
 });
 
@@ -501,6 +453,28 @@ describe('resume and limits', () => {
       to: 60,
     });
     expect(askedForCode()).toBe(true);
+  });
+
+  it('no change is said only after the gate, so a signed-out caller hears nothing', async () => {
+    h.consoleRead.mockResolvedValue({ ok: false });
+    expect(
+      await setAutoResponseCapAction({
+        kind: 'slow_public_source',
+        name: 'per_hour',
+        from: 5,
+        to: 5,
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    h.consoleRead.mockResolvedValue({ ok: true });
+    expect(
+      await setAutoResponseCapAction({
+        kind: 'slow_public_source',
+        name: 'per_hour',
+        from: 5,
+        to: 5,
+      }),
+    ).toMatchObject({ ok: true, data: { changed: false, refused: 'unchanged' } });
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
   it("a kind's limit without its kind, or a shared one with a kind, is refused", async () => {

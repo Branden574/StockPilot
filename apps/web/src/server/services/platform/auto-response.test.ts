@@ -37,6 +37,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { readAutoResponseConsole } from './auto-response';
 
 const PERSON = '0c000000-0000-4000-8000-000000000001';
+type Loose = Record<string, unknown> & { responses: Array<Record<string, unknown>> };
 const ADMIN = '0c000000-0000-4000-8000-000000000002';
 
 function listAnswer() {
@@ -157,6 +158,58 @@ describe('readAutoResponseConsole', () => {
       ok: false,
     });
     expect(h.report).toHaveBeenCalledTimes(2);
+  });
+
+  it("cleans an organization's name and a member's name of hidden and direction characters", async () => {
+    const answer = listAnswer() as unknown as Loose;
+    const row = answer.responses[0]!;
+    answer.responses = [
+      {
+        ...row,
+        kind: 'hold_invites_after_not_me',
+        target_kind: 'invite_set',
+        target_org_id: '0e000000-0000-4000-8000-000000000001',
+        organization_name: 'Example‮ Supplies​\n\nCo',
+      },
+    ];
+    h.rpc.mockResolvedValue({ data: answer, error: null });
+    h.profiles.mockResolvedValue({
+      data: [{ id: PERSON, full_name: 'Pat⁦ Example‏' }],
+      error: null,
+    });
+    const read = await readAutoResponseConsole({ kind: null, outcome: null, limit: 50 });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.view.list.responses[0]).toMatchObject({ organizationName: 'Example Supplies Co' });
+    expect(read.view.names).toEqual({ [PERSON]: 'Pat Example' });
+  });
+
+  it('an organization name of 150 emoji and a row of an unexpected field: the list still reads', async () => {
+    const answer = listAnswer() as unknown as Loose;
+    const row = answer.responses[0]!;
+    const emoji = '\u{1F600}'.repeat(150);
+    answer.responses = [
+      {
+        ...row,
+        id: '0d000000-0000-4000-8000-000000000002',
+        kind: 'hold_invites_after_not_me',
+        target_kind: 'invite_set',
+        target_org_id: '0e000000-0000-4000-8000-000000000001',
+        organization_name: emoji,
+      },
+      { ...row, id: '0d000000-0000-4000-8000-000000000003', outcome: 'exploded' },
+      row,
+    ];
+    h.rpc.mockResolvedValue({ data: answer, error: null });
+    const read = await readAutoResponseConsole({ kind: null, outcome: null, limit: 50 });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const [named, bad, good] = read.view.list.responses;
+    // Shown cut to the vendor-risk cleaner's length, by characters.
+    expect(Array.from((named as { organizationName: string }).organizationName)).toHaveLength(120);
+    expect(bad).toEqual({ unreadable: true, id: '0d000000-0000-4000-8000-000000000003' });
+    expect(good).toMatchObject({ id: row.id as string });
+    expect(h.report).not.toHaveBeenCalled();
   });
 
   it('names that cannot be read are left out; the list still shows', async () => {

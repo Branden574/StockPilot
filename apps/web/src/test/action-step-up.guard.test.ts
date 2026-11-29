@@ -267,11 +267,6 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Automatic response's read: checkPlatformConsoleRead first, the console page's own rule (the verified allowlisted email and aal2 outright), answering one fixed refusal.",
   },
-  'server/actions/platform/auto-response.ts#turnAllAutoResponseOffAction': {
-    kind: 'platform',
-    reason:
-      'Turn all automatic response off, the safe direction, one tap with no code on purpose: checkPlatformConsoleRead (aal2 outright) and checkPlatformAdmin, the verified actor.',
-  },
   'server/actions/platform/auto-response.ts#releaseAllOffAction': {
     kind: 'platform',
     reason:

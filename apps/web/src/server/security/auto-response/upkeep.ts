@@ -34,6 +34,15 @@ import { callAutoResponse } from './calls';
  * that finds the other holding it answers busy at once and does nothing),
  * never the decisions'. Their answers hold counts and fixed words only:
  * never an id, a hash, an email or a name. Neither ever throws.
+ *
+ * THE TWO NEVER MEET ON THE SAME MINUTE (review S6): the sweep runs at minutes
+ * 0, 10, 20, 30, 40 and 50 and is done within its budget (seconds); the
+ * retention job runs at minute 35 (apps/web/vercel.json, pinned by both
+ * routes' tests). Should one ever still find the lock held, the purge waits
+ * AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS once and tries again, within its budget.
+ * A purge that is busy or slow is a STOP, never a failure: the retention
+ * job's answer carries its counts and why it stopped, and never turns 500
+ * for it.
  */
 
 /** No sweep call starts after this long (the alert job's run ends within 60 s). */
@@ -44,10 +53,14 @@ export const AUTO_RESPONSE_PURGE_BUDGET_MS = 15_000;
 export const AUTO_RESPONSE_UPKEEP_CALL_MS = 5_000;
 /** Calls a run makes at most. */
 export const AUTO_RESPONSE_UPKEEP_MAX_CALLS = 10;
+/** A busy purge waits this long, once, and tries again (within its budget). */
+export const AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS = 2_000;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const TAG = 'auto-response.upkeep';
 
-type Stop = 'call_limit' | 'time_limit' | 'busy' | null;
+type Stop = 'call_limit' | 'time_limit' | 'busy' | 'timeout' | null;
 
 export interface AutoResponseSweepRun {
   /** False when the sweep could not run (the function missing, or a failure). */
@@ -63,6 +76,7 @@ export interface AutoResponseSweepRun {
 }
 
 export interface AutoResponsePurgeRun {
+  /** False only when the purge could not run at all (no database, its function missing, an error). */
   ok: boolean;
   deleted: number;
   overflowDeleted: number;
@@ -198,6 +212,17 @@ export async function runAutoResponseSweep(): Promise<AutoResponseSweepRun> {
 /** The purge of old decisions. Never throws. */
 export async function runAutoResponsePurge(): Promise<AutoResponsePurgeRun> {
   const started = Date.now();
+  let pausedOnce = false;
+  /** Busy: one pause and one more try, while the budget allows. */
+  const waitOnceWhenBusy = async (): Promise<boolean> => {
+    if (pausedOnce) return false;
+    if (Date.now() - started + AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS >= AUTO_RESPONSE_PURGE_BUDGET_MS) {
+      return false;
+    }
+    pausedOnce = true;
+    await pause(AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS);
+    return true;
+  };
   const run: AutoResponsePurgeRun = {
     ok: true,
     deleted: 0,
@@ -232,7 +257,13 @@ export async function runAutoResponsePurge(): Promise<AutoResponsePurgeRun> {
     );
     if (!call.ok) {
       if (call.failure === 'busy') {
+        if (await waitOnceWhenBusy()) continue;
         run.stop = 'busy';
+        break;
+      }
+      if (call.failure === 'timeout') {
+        // Slow is a stop: what is left, the next run takes.
+        run.stop = 'timeout';
         break;
       }
       run.ok = false;
@@ -260,12 +291,13 @@ export async function runAutoResponsePurge(): Promise<AutoResponsePurgeRun> {
     run.deleted += answer.deleted;
     run.overflowDeleted += answer.overflowDeleted;
     if (answer.busy) {
+      if (await waitOnceWhenBusy()) continue;
       run.stop = 'busy';
       break;
     }
     if (!answer.more) break;
   }
-  if (run.stop === 'call_limit' || run.stop === 'time_limit') {
+  if (run.stop !== null) {
     await reportError(new Error('Automatic response purge stopped with work left'), {
       tag: TAG,
       level: 'warning',

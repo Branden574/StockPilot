@@ -53,16 +53,18 @@ import {
  * change row, the undone follow-up). Nothing is written to any
  * organization's audit log, and no platform audit word is added.
  *
+ * THE ALL-OFF PRESS IS NOT HERE (review M1): the browser runs Server Actions
+ * one at a time, so a press here would wait behind a read still in flight.
+ * It is its own route, app/api/platform/auto-response/off/route.ts, with the
+ * same one-tap gate (server/services/platform/auto-response-off.ts) and a
+ * deadline for the whole press.
+ *
  * The gates, by what the press is (the setter holds the same rules itself,
  * and refuses a press the console let through by mistake):
- *   - THE ALL-OFF PRESS: one tap, no code. The console's own rule
- *     (checkPlatformConsoleRead: the allowlist and AAL2 outright) and the
- *     verified actor (checkPlatformAdmin without the fresh code), then the
- *     setter's safe direction, which takes no lock of the decisions and
- *     never waits on one. One call with a short time limit; its answer is
- *     shown at once.
  *   - One tap, no code: off to record only, lowering a mode or a cap (but a
- *     preservation's), undoing a restriction. The same two checks.
+ *     preservation's), undoing a restriction. The console's own rule
+ *     (checkPlatformConsoleRead: the allowlist and AAL2 outright) and the
+ *     verified actor (checkPlatformAdmin without the fresh code).
  *   - A fresh code: releasing all-off (and the typed word ARM), a resume,
  *     raising a cap, lowering a preservation's mode or cap or its runaway
  *     bound, undoing a preservation, undoing everything in force (and the
@@ -85,9 +87,8 @@ import {
  */
 
 const W = AUTO_RESPONSE_WORDS;
-/** A press's time limit. The all-off press is a single short call. */
+/** A press's time limit. */
 const PRESS_TIMEOUT_MS = 5_000;
-const ALL_OFF_TIMEOUT_MS = 4_000;
 const TAG = 'actions.platform.auto-response';
 
 const kindSchema = z.enum(AUTO_RESPONSE_KINDS);
@@ -219,7 +220,7 @@ async function set(
         extra: { code: call.code, name: a.name },
       },
     );
-    return err('internal_error', a.name === 'all_off' && a.value === true ? W.failedOff : W.failed);
+    return err('internal_error', W.failed);
   }
   const answer = readAutoResponseSetAnswer(call.data);
   if (answer === null) {
@@ -252,27 +253,6 @@ export async function readAutoResponseAction(raw: unknown): Promise<AutoResponse
   const parsed = readInput.safeParse(raw);
   if (!parsed.success) return { ok: false };
   return readAutoResponseConsole(parsed.data);
-}
-
-/**
- * TURN ALL AUTOMATIC RESPONSE OFF: one tap, no code, never waits on a
- * decision (the setter's safe direction). Already off is said as such.
- */
-export async function turnAllAutoResponseOffAction(): Promise<ActionResult<AutoResponsePressed>> {
-  const tag = `${TAG}.all_off`;
-  const g = await gate(false, tag);
-  if (!g.ok) return g.result;
-  const res = await set(
-    g,
-    { name: 'all_off', kind: null, value: true, expected: null },
-    ALL_OFF_TIMEOUT_MS,
-    tag,
-  );
-  if (res.ok && res.data.refused === 'unchanged') {
-    return ok({ ...res.data, message: W.turnAllOffAlready });
-  }
-  if (res.ok && res.data.changed) return ok({ ...res.data, message: W.turnAllOffDone });
-  return res;
 }
 
 /** Turn automatic response back on: a fresh code and the typed word ARM. */
@@ -392,14 +372,15 @@ export async function setAutoResponseCapAction(
     return err('validation_error', W.invalid);
   const range = autoResponseCapRange(kind, name);
   if (range === null) return err('validation_error', W.invalid);
+  const g = await gate(autoResponseCapChangeNeedsCode(kind, name, from, to), tag);
+  if (!g.ok) return g.result;
+  // Nothing to change: said after the gate, so only the platform admin hears it.
   if (to === from)
     return ok({
       changed: false,
       refused: 'unchanged',
       message: AUTO_RESPONSE_SET_REFUSAL_WORDS.unchanged,
     });
-  const g = await gate(autoResponseCapChangeNeedsCode(kind, name, from, to), tag);
-  if (!g.ok) return g.result;
   return set(g, { name, kind, value: to, expected: from }, PRESS_TIMEOUT_MS, tag);
 }
 

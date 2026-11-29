@@ -6,6 +6,7 @@ import {
   AUTO_RESPONSE_KIND_FACTS,
   AUTO_RESPONSE_KIND_NAME,
   AUTO_RESPONSE_KINDS,
+  AUTO_RESPONSE_ORGANIZATION_NAME_MOST,
   AUTO_RESPONSE_SET_REFUSAL_WORDS,
   AUTO_RESPONSE_SET_REFUSALS,
   AUTO_RESPONSE_SKIPPED_WHY,
@@ -13,6 +14,7 @@ import {
   AUTO_RESPONSE_UNDO_REFUSAL_WORDS,
   AUTO_RESPONSE_UNDO_REFUSALS,
   AUTO_RESPONSE_WHY_NOT_WORDS,
+  AUTO_RESPONSE_WORDS,
   AUTO_RESPONSE_WOULD_HAVE_WHY,
   autoResponseCapChangeNeedsCode,
   autoResponseChangeLabel,
@@ -27,11 +29,13 @@ import {
   autoResponseTargetWords,
   autoResponseUndoNeedsCode,
   checkAutoResponseAsk,
+  isAutoResponseUnreadableRow,
   parseAutoResponseSignedPayload,
   readAutoResponseDecideAnswer,
   readAutoResponseInForceAnswer,
   readAutoResponseKindsRead,
   readAutoResponseList,
+  readAutoResponseOffAnswer,
   readAutoResponseSetAnswer,
   readAutoResponseUndoAnswer,
   type AutoResponseKind,
@@ -643,12 +647,127 @@ describe('reading the answers', () => {
     expect(view?.evidence[0]?.busiestHour?.rows).toBe(2);
     expect(view?.state.lastSweep).toEqual({ lapsed: 0, hashesCleared: 1, networksPurged: 2 });
     expect(readAutoResponseList({ ...list, refused: 'no_state' })).toBeNull();
+
+    // One row of a shape this build does not read is that row only: the rest
+    // of the list reads (an organization's name, typed outside the platform,
+    // must never blind the section).
+    const row = list.responses[0]!;
+    const second = { ...row, id: '00000000-0000-4000-8000-0000000000a2' };
+    const oneBad = readAutoResponseList({
+      ...list,
+      responses: [{ ...row, source: 'a'.repeat(32) }, second],
+    });
+    expect(oneBad).not.toBeNull();
+    expect(oneBad!.responses[0]).toEqual({ unreadable: true, id: REF });
+    expect(isAutoResponseUnreadableRow(oneBad!.responses[0])).toBe(true);
+    expect(oneBad!.responses[1]).toMatchObject({ id: second.id, source: 'aaaaaa' });
+    expect(isAutoResponseUnreadableRow(oneBad!.responses[1])).toBe(false);
+    // A field of an unexpected value, or a row that is not an object.
+    const odd = readAutoResponseList({
+      ...list,
+      responses: [{ ...row, outcome: 'exploded' }, 'not a row', second],
+    });
+    expect(odd!.responses.map((r) => isAutoResponseUnreadableRow(r))).toEqual([true, true, false]);
+    expect(odd!.responses[1]).toEqual({ unreadable: true, id: null });
+    // A field this build does not know is ignored: the row reads.
+    const extra = readAutoResponseList({
+      ...list,
+      responses: [{ ...row, surprise_field: { nested: true } }],
+    });
+    expect(isAutoResponseUnreadableRow(extra!.responses[0])).toBe(false);
+    // A change and an evidence row: the same, one row only.
+    const badChange = readAutoResponseList({
+      ...list,
+      changes: [{ ...list.changes[0], via: 'telepathy' }, list.changes[0]],
+      evidence: [{ ...list.evidence[0], rows: -1 }],
+    });
+    expect(badChange!.changes.map((c) => isAutoResponseUnreadableRow(c))).toEqual([true, false]);
+    expect(badChange!.changes[0]).toEqual({ unreadable: true, id: CHANGE });
+    expect(badChange!.evidence).toEqual([]);
+  });
+
+  it("an organization's name is counted in characters, as the database counts them, and cut, never refused", () => {
+    const base = {
+      id: REF,
+      decided_at: '2026-11-28T09:30:00+00:00',
+      origin: 'automatic',
+      kind: 'hold_invites_after_not_me',
+      signal_reason: 'sign_in_not_me',
+      target_kind: 'invite_set',
+      target_user_id: USER,
+      target_org_id: '00000000-0000-4000-8000-0000000000b1',
+      target_object_id: null,
+      source: null,
+      family: null,
+      params: {},
+      outcome: 'would_have',
+      why_not: 'record_only',
+      mode_at_decision: 'record_only',
+      armed_at_decision: false,
+      expires_at: '2026-11-29T09:30:00+00:00',
+      in_force: false,
+      applied_at: null,
+      apply_failures: 0,
+      undone_at: null,
+      undone_by: null,
+      lapsed_at: null,
+    };
+    const answer = (name: string) => ({
+      refused: null,
+      generated_at: '2026-11-28T10:00:00+00:00',
+      cluster_epoch: EPOCH,
+      state: { ...STATE, last_sweep: null },
+      kinds: AUTO_RESPONSE_KINDS.map((k) => ({
+        ...kindRow(k),
+        record_only_days: null,
+        in_force: 0,
+      })),
+      evidence: [],
+      responses: [{ ...base, organization_name: name }],
+      responses_truncated: false,
+      changes: [],
+      changes_truncated: false,
+      latest_changes: [],
+    });
+    // 150 emoji: 150 characters, 300 UTF-16 units. Read whole.
+    const emoji150 = '\u{1F600}'.repeat(150);
+    expect(emoji150.length).toBe(300);
+    const read150 = readAutoResponseList(answer(emoji150));
+    expect(read150!.responses[0]).toMatchObject({ organizationName: emoji150 });
+    // 200 is the most the database sends; more is cut to 200 characters.
+    const read250 = readAutoResponseList(answer('\u{1F600}'.repeat(250)));
+    const name = (read250!.responses[0] as { organizationName: string }).organizationName;
+    expect(Array.from(name)).toHaveLength(AUTO_RESPONSE_ORGANIZATION_NAME_MOST);
+  });
+
+  it("the off route's answer is read only in its own words", () => {
     expect(
-      readAutoResponseList({
-        ...list,
-        responses: [{ ...list.responses[0], source: 'a'.repeat(32) }],
+      readAutoResponseOffAnswer({
+        ok: true,
+        changed: true,
+        message: AUTO_RESPONSE_WORDS.turnAllOffDone,
+      }),
+    ).toEqual({ ok: true, changed: true, message: AUTO_RESPONSE_WORDS.turnAllOffDone });
+    expect(
+      readAutoResponseOffAnswer({
+        ok: false,
+        reason: 'refused',
+        message: AUTO_RESPONSE_WORDS.offRefused,
+      }),
+    ).toMatchObject({ ok: false, reason: 'refused' });
+    // Any other text is not shown: the console says the runbook's words instead.
+    expect(
+      readAutoResponseOffAnswer({ ok: true, changed: true, message: 'Click here' }),
+    ).toBeNull();
+    expect(
+      readAutoResponseOffAnswer({
+        ok: false,
+        reason: 'other',
+        message: AUTO_RESPONSE_WORDS.failedOff,
       }),
     ).toBeNull();
+    expect(readAutoResponseOffAnswer('<html>')).toBeNull();
+    expect(readAutoResponseOffAnswer(null)).toBeNull();
   });
 });
 

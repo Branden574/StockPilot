@@ -26,6 +26,8 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: h.reportError }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: h.createAdminClient }));
 
 import {
+  AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS,
+  AUTO_RESPONSE_UPKEEP_CALL_MS,
   AUTO_RESPONSE_UPKEEP_MAX_CALLS,
   runAutoResponsePurge,
   runAutoResponseSweep,
@@ -266,13 +268,48 @@ describe('runAutoResponsePurge', () => {
     });
   });
 
-  it('stops at once when busy', async () => {
+  it('a busy purge waits once and tries again, then stops without failing', async () => {
+    vi.useFakeTimers();
     database({
       platform_auto_response_purge: [
         ok({ deleted: 0, overflow_deleted: 0, more: false, busy: true }),
       ],
     });
-    expect(await runAutoResponsePurge()).toMatchObject({ ok: true, stop: 'busy', calls: 1 });
+    const pending = runAutoResponsePurge();
+    await vi.advanceTimersByTimeAsync(AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS);
+    expect(await pending).toMatchObject({ ok: true, stop: 'busy', calls: 2 });
+    vi.useRealTimers();
+  });
+
+  it('a busy purge that is free on the second try carries on', async () => {
+    vi.useFakeTimers();
+    database({
+      platform_auto_response_purge: [
+        fail('55P03'),
+        ok({ deleted: 7, overflow_deleted: 0, more: false, busy: false }),
+      ],
+    });
+    const pending = runAutoResponsePurge();
+    await vi.advanceTimersByTimeAsync(AUTO_RESPONSE_PURGE_BUSY_PAUSE_MS);
+    expect(await pending).toMatchObject({ ok: true, stop: null, deleted: 7, calls: 2 });
+    vi.useRealTimers();
+  });
+
+  it('a slow purge is a stop, not a failure', async () => {
+    // A call that never answers: its time limit aborts it.
+    h.createAdminClient.mockImplementation(() => ({
+      rpc: () => ({
+        abortSignal: (signal: AbortSignal) =>
+          new Promise<Answer>((_resolve, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      }),
+    }));
+    vi.useFakeTimers();
+    const pending = runAutoResponsePurge();
+    await vi.advanceTimersByTimeAsync(AUTO_RESPONSE_UPKEEP_CALL_MS);
+    expect(await pending).toMatchObject({ ok: true, stop: 'timeout', calls: 1 });
+    vi.useRealTimers();
   });
 
   it('a stop with work left is reported', async () => {

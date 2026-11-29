@@ -345,6 +345,12 @@ const OWN_SESSION: Record<string, OwnSession> = {
     reason:
       "Liquid Glass (reviewed 2026-11-11): reads the signed-in person's own Design and Theme row. It builds no organization context (a portal customer has none), so it validates the cookie session with getUser and asks cookieSessionOwesStepUp right after, answering 'unauthenticated' before the row is read.",
   },
+  'api/platform/auto-response/off/route.ts': {
+    methods: ['POST'],
+    actsInAnOrganization: false,
+    reason:
+      "Automatic response's \"Turn all automatic response off\" (stage 5, reviewed 2026-11-28): a route, not a Server Action, so the press never waits behind a read. It builds no organization context: it validates the cookie session with getUser and asks cookieSessionOwesStepUp right after, refusing before anything else is read; then the console's own rule and the verified platform admin. Its one write is the setter's safe direction (all off), every step within a time limit.",
+  },
   'api/integrations/quickbooks/callback/route.ts': {
     methods: ['GET'],
     actsInAnOrganization: true,

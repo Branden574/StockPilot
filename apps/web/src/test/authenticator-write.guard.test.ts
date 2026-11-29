@@ -926,11 +926,6 @@ const REVIEWED: Record<string, Reviewed> = {
   // platform-admin check answers first on the admin's own session, with a
   // fresh code wherever the press asks one (the safe directions, all off and
   // a lowering, ask none so that they are never held up).
-  'server/actions/platform/auto-response.ts#turnAllAutoResponseOffAction': {
-    kind: 'platform',
-    reason: AUTO_RESPONSE_CONSOLE,
-    writes: ['rpc:platform_auto_response_set'],
-  },
   'server/actions/platform/auto-response.ts#releaseAllOffAction': {
     kind: 'platform',
     reason: AUTO_RESPONSE_CONSOLE,
@@ -965,6 +960,16 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
     writes: ['rpc:platform_set_permission_exception'],
+  },
+  // The all-off press, reached only from its own route
+  // (app/api/platform/auto-response/off/route.ts), which asks
+  // cookieSessionOwesStepUp right after getUser and refuses before this runs;
+  // then checkPlatformConsoleRead and checkPlatformAdmin, each within a time
+  // limit, before its one write: the setter's safe direction.
+  'server/services/platform/auto-response-off.ts#turnAllAutoResponseOff': {
+    kind: 'platform',
+    reason: AUTO_RESPONSE_CONSOLE,
+    writes: ['rpc:platform_auto_response_set'],
   },
   'server/services/platform/permission-exceptions.ts#PermissionExceptionsService.set': {
     kind: 'platform',

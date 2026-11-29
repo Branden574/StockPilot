@@ -59,11 +59,26 @@ import {
   AUTO_RESPONSE_DECIDE_TIMEOUT_MS,
   AUTO_RESPONSE_KINDS_CACHE_MS,
   __resetAutoResponseDecideForTests,
-  decideAutoResponseNow,
   isActedDecision,
   scheduleAutoResponseDecision,
+  type AutoResponseDecision,
 } from './decide';
 import { signAutoResponseModeOn } from './mode-signature';
+
+/**
+ * One decision as a detector gets it: scheduled, then the work handed to
+ * after() run here (the inline form is not exported: review M3). The work
+ * resolves with the decision.
+ */
+async function decideAutoResponseNow(
+  ask: Parameters<typeof scheduleAutoResponseDecision>[0],
+): Promise<AutoResponseDecision> {
+  const before = h.after.mock.calls.length;
+  scheduleAutoResponseDecision(ask);
+  const work = h.after.mock.calls[before]?.[0] as (() => Promise<AutoResponseDecision>) | undefined;
+  if (work === undefined) throw new Error('the decision was not handed to after()');
+  return work();
+}
 
 /* ── tiny made-up data ── */
 const USER = '00000000-0000-4000-8000-000000000001';
@@ -795,6 +810,19 @@ describe('reports', () => {
 });
 
 describe('scheduleAutoResponseDecision', () => {
+  it('is the only way to a decision: nothing that decides inline is exported', async () => {
+    const decide = await import('./decide');
+    expect(Object.keys(decide).sort()).toEqual([
+      'AUTO_RESPONSE_ACCOUNT_TIMEOUT_MS',
+      'AUTO_RESPONSE_DECIDE_TIMEOUT_MS',
+      'AUTO_RESPONSE_KINDS_CACHE_MS',
+      'AUTO_RESPONSE_READ_TIMEOUT_MS',
+      '__resetAutoResponseDecideForTests',
+      'isActedDecision',
+      'scheduleAutoResponseDecision',
+    ]);
+  });
+
   it("runs nothing on the caller's path: the decision is handed to after()", () => {
     scheduleAutoResponseDecision(holdInvites);
     expect(h.after).toHaveBeenCalledTimes(1);
@@ -805,8 +833,8 @@ describe('scheduleAutoResponseDecision', () => {
   it('the work handed to after() decides, and never throws', async () => {
     database({ platform_auto_response_decide: [() => ok(decided('skipped', 'kind_off'))] });
     scheduleAutoResponseDecision(holdInvites);
-    const work = h.after.mock.calls[0]![0] as () => Promise<void>;
-    await expect(work()).resolves.toBeUndefined();
+    const work = h.after.mock.calls[0]![0] as () => Promise<unknown>;
+    await expect(work()).resolves.toMatchObject({ status: 'decided', outcome: 'skipped' });
     expect(callsOf('platform_auto_response_decide')).toHaveLength(1);
   });
 

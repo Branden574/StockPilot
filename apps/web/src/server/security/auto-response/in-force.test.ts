@@ -212,12 +212,16 @@ describe('a restriction', () => {
     expect(await autoResponseInForce(kind, target)).toEqual({ inForce: false, why: 'unreadable' });
   });
 
-  it('is not in force for a target of the wrong shape, and reads nothing', async () => {
+  it('is not in force for a target of the wrong shape, reads nothing, and reports it as an error', async () => {
     expect(await autoResponseInForce(kind, { organization_id: ORG })).toEqual({
       inForce: false,
       why: 'not_a_target',
     });
     expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: 'error', extra: { what: 'restriction:not_a_target' } }),
+    );
   });
 
   it('is not in force when the database says so', async () => {
@@ -293,6 +297,50 @@ describe('a preservation', () => {
       known: false,
       rows: [],
     });
+  });
+
+  it('keeps on a target of the wrong shape, reads nothing, and reports it as an error', async () => {
+    expect(await autoResponseInForce(kind, { user_id: ORG })).toEqual({
+      inForce: true,
+      known: false,
+      rows: [],
+    });
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: 'error', extra: { what: 'preservation:not_a_target' } }),
+    );
+  });
+
+  it("keeps on the database's refusal of the ask, reported as an error", async () => {
+    h.rpc.mockImplementation(() =>
+      ok({
+        refused: 'not_a_target',
+        in_force: false,
+        why_not: null,
+        kind,
+        preservation: true,
+        rows: [],
+      }),
+    );
+    expect(await autoResponseInForce(kind, target)).toEqual({
+      inForce: true,
+      known: false,
+      rows: [],
+    });
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: 'error' }),
+    );
+  });
+
+  it('a read that times out keeps, reported only as a warning (the weather, not a mistake)', async () => {
+    h.rpc.mockImplementation(() => fail('55P03'));
+    await autoResponseInForce(kind, target);
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ level: 'warning' }),
+    );
   });
 
   it('a restore point is read by organization, or by organization and object', async () => {

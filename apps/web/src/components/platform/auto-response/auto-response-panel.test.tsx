@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AUTO_RESPONSE_ALL_OFF_EVENT,
   AUTO_RESPONSE_KINDS,
   AUTO_RESPONSE_KIND_CAP_DEFAULTS,
   AUTO_RESPONSE_KIND_NAME,
@@ -12,14 +13,17 @@ import {
   type AutoResponseListKind,
   type AutoResponseListView,
   type AutoResponseRecordRow,
+  type AutoResponseUnreadableRow,
 } from '@stockpilot/core';
 
 /**
  * Automatic response on the console's Security page (part 5, stage 5).
  * Pinned: the state in plain words (all-off, the host setting, the database
- * epoch), each kind's mode and flags; "Turn all automatic response off" is
- * one press with no dialog and no code, and its answer is shown at once;
- * turning back on, switching a kind on and undoing everything each ask for
+ * epoch), each kind's mode and flags; "Turn all automatic response off" is NOT
+ * here (it is above, outside the read: auto-response-off-control.tsx), and
+ * when it is pressed the state line turns at once; a read that fails keeps the
+ * filters (applied in the database's read) and a Try again; a row that could
+ * not be read says so in its place and the rest shows; turning back on, switching a kind on and undoing everything each ask for
  * their typed word first and a fresh code in place when the press says so;
  * the one-tap and the code-needing controls are marked as such; the record
  * names people by name, never an address. Made-up ids and names only.
@@ -31,7 +35,6 @@ const ROW = '0d000000-0000-4000-8000-000000000001';
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
-  allOff: vi.fn(),
   release: vi.fn(),
   mode: vi.fn(),
   resume: vi.fn(),
@@ -47,7 +50,6 @@ vi.mock('@/components/auth/step-up-modal', () => ({
 }));
 vi.mock('@/server/actions/platform/auto-response', () => ({
   readAutoResponseAction: (...a: unknown[]) => h.read(...a),
-  turnAllAutoResponseOffAction: (...a: unknown[]) => h.allOff(...a),
   releaseAllOffAction: (...a: unknown[]) => h.release(...a),
   setAutoResponseModeAction: (...a: unknown[]) => h.mode(...a),
   resumeAutoResponseKindAction: (...a: unknown[]) => h.resume(...a),
@@ -115,7 +117,7 @@ function view(
     hostArmed?: boolean;
     epoch?: string | null;
     kinds?: Partial<Record<AutoResponseKind, Partial<AutoResponseListKind>>>;
-    responses?: AutoResponseRecordRow[];
+    responses?: Array<AutoResponseRecordRow | AutoResponseUnreadableRow>;
   } = {},
 ): AutoResponseConsoleView {
   const list: AutoResponseListView = {
@@ -169,17 +171,7 @@ function rowOf(k: AutoResponseKind) {
 }
 
 beforeEach(() => {
-  for (const f of [
-    h.read,
-    h.allOff,
-    h.release,
-    h.mode,
-    h.resume,
-    h.cap,
-    h.undo,
-    h.undoAll,
-    h.ensure,
-  ]) {
+  for (const f of [h.read, h.release, h.mode, h.resume, h.cap, h.undo, h.undoAll, h.ensure]) {
     f.mockReset();
   }
   h.read.mockResolvedValue({ ok: true, view: view() });
@@ -269,41 +261,118 @@ describe('the state in plain words', () => {
     expect(within(row).getByText(W.dayOf(3))).toBeInTheDocument();
   });
 
-  it('a read that failed says so, in words', () => {
+  it('a read that failed says so, keeps the filters, and offers Try again', async () => {
+    h.read.mockResolvedValue({ ok: false });
     render(<AutoResponsePanel initial={null} timeZone={null} />);
     expect(screen.getByText(W.readFailed)).toBeInTheDocument();
+    // The filters are there, applied in the database's read.
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Kind' }),
+      'slow_public_source',
+    );
+    await waitFor(() =>
+      expect(h.read).toHaveBeenCalledWith({ kind: 'slow_public_source', outcome: null, limit: 50 }),
+    );
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('slow_public_source');
+    h.read.mockResolvedValue({ ok: true, view: view() });
+    await userEvent.click(screen.getByRole('button', { name: W.tryAgain }));
+    await waitFor(() => expect(screen.getByText(W.allOffOff)).toBeInTheDocument());
+  });
+
+  it('a flood of one kind in the newest rows: the outcome filter asks the database, so an older row of another kind is found', async () => {
+    const flood = Array.from({ length: 50 }, (_, i) =>
+      record({
+        id: `0d000000-0000-4000-8000-${String(i + 100).padStart(12, '0')}`,
+        kind: 'slow_public_source',
+        targetKind: 'source',
+        targetUserId: null,
+        source: 'a'.repeat(64),
+      }),
+    );
+    const older = record({
+      id: '0d000000-0000-4000-8000-000000000999',
+      kind: 'pause_auto_delete',
+      decidedAt: '2026-11-20T12:00:00.000Z',
+      outcome: 'acted',
+      whyNot: null,
+      inForce: true,
+    });
+    h.read.mockResolvedValue({ ok: true, view: view({ responses: [older] }) });
+    render(<AutoResponsePanel initial={view({ responses: flood })} timeZone={null} />);
+    // The kind's name shows in the kinds' table; in the record, not yet.
+    const named = () => screen.getAllByText(AUTO_RESPONSE_KIND_NAME.pause_auto_delete).length;
+    const before = named();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Outcome' }), 'acted');
+    await waitFor(() =>
+      expect(h.read).toHaveBeenCalledWith({ kind: null, outcome: 'acted', limit: 50 }),
+    );
+    await waitFor(() => expect(named()).toBe(before + 1));
+  });
+
+  it('does not hold the off switch: it is drawn above, outside this read', () => {
+    render(<AutoResponsePanel initial={view()} timeZone={null} />);
+    expect(screen.queryByRole('button', { name: W.turnAllOff })).not.toBeInTheDocument();
   });
 });
 
-describe('turn all automatic response off', () => {
-  it('is one press: no dialog, no code, and its answer is shown at once', async () => {
-    let finish: (v: unknown) => void = () => undefined;
-    h.allOff.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
-    // The list is read again after the press; here that read never answers.
+describe('when the off switch above is pressed', () => {
+  it('the state line turns at once, then the list is read again', async () => {
     h.read.mockImplementation(() => new Promise(() => undefined));
     render(<AutoResponsePanel initial={view()} timeZone={null} />);
-    const button = screen.getByRole('button', { name: W.turnAllOff });
-    expect(button).toHaveAttribute('data-needs-code', 'no');
-    await userEvent.click(button);
-    expect(h.allOff).toHaveBeenCalledTimes(1);
-    expect(h.allOff).toHaveBeenCalledWith();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    finish(pressed(W.turnAllOffDone));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(W.turnAllOffDone));
-    // The state turns at once, before the list is read again.
+    expect(screen.getByText(W.allOffOff)).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new CustomEvent(AUTO_RESPONSE_ALL_OFF_EVENT));
+    });
     expect(screen.getByText(W.allOffOn)).toBeInTheDocument();
-    expect(h.ensure).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.read).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('a row that cannot be read', () => {
+  it('says so in its place; the rest of the record shows', () => {
+    render(
+      <AutoResponsePanel
+        initial={view({
+          responses: [
+            { unreadable: true, id: '0d000000-0000-4000-8000-0000000000aa' },
+            record(),
+            { unreadable: true, id: null },
+          ],
+        })}
+        timeZone={null}
+      />,
+    );
+    expect(screen.getAllByText(W.rowUnreadable)).toHaveLength(2);
+    expect(screen.getByText('Pat Example')).toBeInTheDocument();
   });
 
-  it('a press that did not answer says how else to turn it off', async () => {
-    h.allOff.mockResolvedValue({
-      ok: false,
-      error: { code: 'internal_error', message: W.failedOff },
-    });
-    render(<AutoResponsePanel initial={view()} timeZone={null} />);
-    await userEvent.click(screen.getByRole('button', { name: W.turnAllOff }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(W.failedOff));
-    expect(screen.getByText(W.allOffOff)).toBeInTheDocument();
+  it("an organization's name of 150 emoji shows, isolated in <bdi>", () => {
+    const name = '\u{1F600}'.repeat(150);
+    render(
+      <AutoResponsePanel
+        initial={view({
+          responses: [
+            record({
+              kind: 'hold_invites_after_not_me',
+              targetKind: 'invite_set',
+              targetOrgId: '0e000000-0000-4000-8000-0000000000b1',
+              organizationName: name,
+            }),
+            record({
+              id: '0d000000-0000-4000-8000-0000000000b2',
+              kind: 'pause_auto_delete',
+              targetKind: 'organization',
+              targetUserId: null,
+              targetOrgId: '0e000000-0000-4000-8000-0000000000b1',
+              organizationName: name,
+            }),
+          ],
+        })}
+        timeZone={null}
+      />,
+    );
+    const cell = screen.getByText(name);
+    expect(cell.tagName).toBe('BDI');
   });
 });
 
