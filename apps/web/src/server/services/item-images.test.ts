@@ -1227,10 +1227,11 @@ describe('ItemImagesService — no item_images read without the item embed', () 
       readFileSync(join(__dirname, 'item-images.ts'), 'utf8'),
     );
     expect(problems).toEqual([]);
-    // Six reads today: list, primaryImagesForItems,
+    // Seven reads today: list, primaryImagesForItems,
     // primaryImagesWithThumbsForItems, resolvePrimaryImageUrls,
-    // primaryMasterUrlsForItems, remove.
-    expect(embeddedReads).toBe(6);
+    // primaryMasterUrlsForItems, remove, and removeEarlierPrimaries (the
+    // phone's Replace photo, stage 6c-1a).
+    expect(embeddedReads).toBe(7);
   });
 
   it('SOURCE: the check refuses every other way of writing a read, and passes the embedded ones', () => {

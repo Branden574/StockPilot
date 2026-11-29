@@ -340,9 +340,22 @@ const REGISTRY: Readonly<Record<string, Entry>> = {
 
   // ── upload URLs minted by the server; each finalize checks ──────────────
   [`${W}server/services/item-images.ts`]: {
-    sites: { mints_upload_url: 2, records_object_path: 1 },
-    what: 'item photo and thumbnail: mint, then the web finalize records the checked paths',
+    // Stage 6c-1a: the phone's mint (one URL, the photo only) and finalize,
+    // which checks the stored photo with the web finalize's own check and
+    // writes the thumbnail it made itself from the checked bytes.
+    sites: { mints_upload_url: 3, records_object_path: 1, writes_storage: 1 },
+    what: 'item photo and thumbnail: the web mint and finalize, and the phone mint and finalize (the server makes the phone photo thumbnail)',
     calls: ['checkStoredUpload'],
+  },
+  [`${W}app/api/v1/items/[id]/images/upload-url/route.ts`]: {
+    sites: {},
+    what: 'item photo from the phone: the mint route (stage 6c-1a)',
+    checkedBy: `${W}server/services/item-images.ts`,
+  },
+  [`${W}app/api/v1/items/[id]/images/route.ts`]: {
+    sites: {},
+    what: 'item photo from the phone: the finalize route, which checks the stored photo (stage 6c-1a)',
+    checkedBy: `${W}server/services/item-images.ts`,
   },
   [`${W}server/services/maintenance-attachments.ts`]: {
     sites: { mints_upload_url: 2, reads_raw_bytes: 1, reads_stored_object: 1, records_object_path: 1, writes_storage: 2 },

@@ -1,0 +1,847 @@
+// @vitest-environment node
+// Node, not a DOM: the routes read the request's own headers.
+import { randomUUID } from 'node:crypto';
+
+import { NextRequest } from 'next/server';
+import sharp from 'sharp';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * SECURITY TEST (stage 6c-1a): the phone's item photo routes, the mint
+ * (POST /api/v1/items/[id]/images/upload-url) and the finalize
+ * (POST /api/v1/items/[id]/images), run for real behind the REAL API context
+ * wrapper (withApiContext on its legacy reads, apiContextGate) and the real
+ * ItemImagesService and upload check. Only the lowest-level inputs are
+ * doubles: the database (src/test/legacy-api-context.ts for the context
+ * reads, a small in-memory item_images / inventory_items here), storage
+ * (src/test/storage-double.ts, with its signed URLs served by a stubbed fetch
+ * that honours a Range read), the rate limiter (an in-memory count) and the
+ * service-role client that holds a refused file.
+ *
+ * What it holds:
+ *   - a member who can change items is answered one signed URL for a path
+ *     the server chose, and a finalize that writes one row, with the
+ *     thumbnail and the blur placeholder the SERVER made from the stored bytes;
+ *   - a member without items:update, a member of another organization, an
+ *     item of another organization and a signed-out caller are refused before
+ *     any storage read or write;
+ *   - a finalize whose path the mint did not make is refused before anything
+ *     is read;
+ *   - a refused file leaves no row and no object where it was uploaded (it is
+ *     held, as the website's finalize holds it), with one security event;
+ *   - a finalize sent again makes one row; two at once make one row;
+ *   - the app version headers are recorded on the audit event, and garbage
+ *     in them is recorded as nothing.
+ * Made-up ids, addresses and tiny images built here only.
+ */
+
+const refs = vi.hoisted(() => ({
+  client: null as unknown,
+  admin: null as unknown,
+  /** The request being served, for next/headers (as in a real request). */
+  requestHeaders: null as Headers | null,
+  /** Made-up values: the client double ignores both. */
+  projectUrl: 'https://example.supabase.co',
+  publicValue: 'test-public-value',
+}));
+
+/** The limiter's counts: a key is refused once its count reaches its limit. */
+const limiter = vi.hoisted(() => ({
+  counts: new Map<string, number>(),
+  calls: [] as unknown[][],
+}));
+
+vi.mock('@/lib/env', () => ({
+  env: {
+    NEXT_PUBLIC_SUPABASE_URL: refs.projectUrl,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: refs.publicValue,
+  },
+}));
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => refs.client }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => refs.client }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => refs.admin }));
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+vi.mock('next/headers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/headers')>()),
+  headers: vi.fn(async () => refs.requestHeaders ?? new Headers()),
+}));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async (key: string, limit: number, windowMs: number, mode?: string) => {
+    limiter.calls.push([key, limit, windowMs, mode]);
+    const used = limiter.counts.get(key) ?? 0;
+    if (used >= limit) return { allowed: false, count: used, resetAt: Date.now() + windowMs };
+    limiter.counts.set(key, used + 1);
+    return { allowed: true, count: used + 1, resetAt: Date.now() + windowMs };
+  }),
+}));
+
+import { reportError } from '@/lib/error-reporter';
+import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
+import { recordSecurityEvent } from '@/server/security/events';
+import {
+  resetHeldMemoryForTests,
+  UPLOAD_REFUSED_MESSAGE,
+  UPLOAD_WRONG_TYPE_MESSAGE,
+} from '@/server/security/upload-checks';
+import { audit } from '@/server/services/audit';
+import {
+  LEGACY_ORG_ID,
+  LEGACY_USER_ID,
+  legacyContextClient,
+  legacyContextWorld,
+  legacyPhoneHeaders,
+  routeWork,
+  type LegacyContextWorld,
+} from '@/test/legacy-api-context';
+import { BucketDouble, rpcAnswer, StorageDouble } from '@/test/storage-double';
+import { expectOneRefusal, HTML_PAGE, PNG_WITH_ARCHIVE, TINY_JPEG } from '@/test/upload-fixtures';
+
+import { POST as FINALIZE } from './route';
+import { POST as MINT } from './upload-url/route';
+
+const ORG = LEGACY_ORG_ID;
+const USER = LEGACY_USER_ID;
+const OTHER_ORG = '77777777-0000-4000-8000-00000000000b';
+const ITEM = '22222222-0000-4000-8000-000000000004';
+const SECOND_ITEM = '44444444-0000-4000-8000-000000000006';
+const OTHER_ORG_ITEM = '33333333-0000-4000-8000-000000000005';
+const DELETED_ITEM = '66666666-0000-4000-8000-000000000008';
+const FILE = '55555555-0000-4000-8000-000000000007';
+const PATH = `${ORG}/items/${ITEM}/${FILE}.jpg`;
+const THUMB = `${ORG}/items/${ITEM}/${FILE}-thumb.webp`;
+const STORAGE = 'https://storage.example.test';
+const HELD = 'held-uploads';
+const UPDATE_ID = '0d000000-0000-4000-8000-000000000004';
+
+/** The headers the phone sends with every call (lib/app-version-headers.ts). */
+const APP = { 'x-app-version': '1.4.0', 'x-app-build': '57', 'x-app-update': UPDATE_ID };
+
+// ── The database: the context reads (legacy double) and two tables here ──
+
+type Row = Record<string, unknown>;
+
+interface Db {
+  inventory_items: Row[];
+  item_images: Row[];
+  /** The item_images insert answers an error. */
+  failImageInsert: boolean;
+}
+
+/**
+ * A PostgREST-shaped builder over one in-memory table: eq / neq / in / is
+ * filters, limit, insert (with item_images' one-row-per-path rule), delete,
+ * and the item embed every item_images read carries (`!inner`: rows whose
+ * item exists and is not deleted).
+ */
+function tableBuilder(db: Db, table: string): unknown {
+  const rows = ((db as unknown as Record<string, Row[] | undefined>)[table] ??= []);
+  const filters: Array<(r: Row) => boolean> = [];
+  let op: 'select' | 'insert' | 'delete' = 'select';
+  let payload: Row[] = [];
+  let embedsItem = false;
+  let limit: number | null = null;
+
+  const matching = () => {
+    let out = rows.filter((r) => filters.every((f) => f(r)));
+    if (embedsItem) {
+      out = out
+        .filter((r) =>
+          db.inventory_items.some(
+            (i) => i.id === r.item_id && i.organization_id === r.organization_id && !i.deleted_at,
+          ),
+        )
+        .map((r) => ({ ...r, item: { id: r.item_id } }));
+    }
+    return limit === null ? out : out.slice(0, limit);
+  };
+
+  const run = (): { data: unknown; error: unknown } => {
+    if (op === 'insert') {
+      if (table === 'item_images' && db.failImageInsert) {
+        return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
+      }
+      const written: Row[] = [];
+      for (const p of payload) {
+        if (
+          table === 'item_images' &&
+          rows.some((r) => r.organization_id === p.organization_id && r.storage_path === p.storage_path)
+        ) {
+          return { data: null, error: { code: '23505', message: 'duplicate key value' } };
+        }
+        const row = { id: randomUUID(), sort_order: 0, alt: null, ...p };
+        rows.push(row);
+        written.push({ ...row });
+      }
+      return { data: written, error: null };
+    }
+    if (op === 'delete') {
+      const gone = new Set(matching().map((r) => r.id));
+      for (let i = rows.length - 1; i >= 0; i -= 1) if (gone.has(rows[i]!.id)) rows.splice(i, 1);
+      return { data: null, error: null };
+    }
+    return { data: matching().map((r) => ({ ...r })), error: null };
+  };
+
+  const builder = {
+    select(columns?: string) {
+      if (op === 'select' && String(columns ?? '').includes('inventory_items!item_id!inner')) embedsItem = true;
+      return builder;
+    },
+    eq(column: string, value: unknown) {
+      filters.push((r) => r[column] === value);
+      return builder;
+    },
+    neq(column: string, value: unknown) {
+      filters.push((r) => r[column] !== value);
+      return builder;
+    },
+    in(column: string, values: unknown[]) {
+      filters.push((r) => values.includes(r[column]));
+      return builder;
+    },
+    is(column: string, value: unknown) {
+      filters.push((r) => (r[column] ?? null) === value);
+      return builder;
+    },
+    limit(n: number) {
+      limit = n;
+      return builder;
+    },
+    order() {
+      return builder;
+    },
+    abortSignal() {
+      return builder;
+    },
+    insert(value: Row | Row[]) {
+      op = 'insert';
+      payload = Array.isArray(value) ? value : [value];
+      return builder;
+    },
+    delete() {
+      op = 'delete';
+      return builder;
+    },
+    async maybeSingle() {
+      const answer = run();
+      if (answer.error) return answer;
+      return { data: (answer.data as Row[])[0] ?? null, error: null };
+    },
+    async single() {
+      const answer = run();
+      if (answer.error) return answer;
+      const first = (answer.data as Row[])[0];
+      return first ? { data: first, error: null } : { data: null, error: { code: 'PGRST116', message: 'no rows' } };
+    },
+    then(ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) {
+      return Promise.resolve().then(run).then(ok, fail);
+    },
+  };
+  return builder;
+}
+
+// ── Storage: one project's buckets, its signed URLs served by fetch ──
+
+let world: LegacyContextWorld;
+let db: Db;
+let storage: StorageDouble;
+let images: BucketDouble;
+let held: BucketDouble;
+let adminCalls: string[];
+let signedOut: boolean;
+let fetchMock: ReturnType<typeof vi.fn>;
+const createSignedUploadUrl = vi.fn(async (path: string) => ({
+  data: { signedUrl: `${STORAGE}/object/upload/sign/item-images/${path}?token=made-up`, token: 'made-up', path },
+  error: null,
+}));
+const holdRecord = vi.fn(async (_args: unknown) => ({
+  data: {
+    held: true,
+    already_held: false,
+    refused: null,
+    id: randomUUID(),
+    held_key: randomUUID(),
+    held_bucket: HELD,
+    original_bucket: 'item-images',
+    releasable: true,
+    held_at: '2026-11-29T12:00:00.000Z',
+  },
+  error: null,
+}));
+
+/** A signed URL read, as storage serves it: a Range read answers 206 with its Content-Range. */
+async function storageFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const url = new URL(String(input));
+  const m = url.pathname.match(/^\/sign\/([^/]+)\/(.+)$/);
+  const obj = m ? storage.bucket(m[1]!).objects.get(decodeURIComponent(m[2]!)) : undefined;
+  if (!obj) return new Response('not found', { status: 404 });
+  const total = obj.bytes.byteLength;
+  const range = new Headers(init?.headers).get('range')?.match(/^bytes=(\d+)-(\d+)$/);
+  if (range) {
+    const start = Number(range[1]);
+    const end = Math.min(Number(range[2]), total - 1);
+    return new Response(obj.bytes.slice(start, end + 1), {
+      status: 206,
+      headers: { 'content-range': `bytes ${start}-${end}/${total}` },
+    });
+  }
+  return new Response(obj.bytes.slice(), { status: 200, headers: { 'content-length': String(total) } });
+}
+
+function memberClient() {
+  const legacy = legacyContextClient(world);
+  return {
+    ...legacy,
+    from(table: string) {
+      if (table === 'inventory_items' || table === 'item_images') {
+        world.calls.push(`from:${table}`);
+        return tableBuilder(db, table);
+      }
+      return legacy.from(table);
+    },
+    auth: {
+      getUser: async () =>
+        signedOut
+          ? { data: { user: null }, error: { status: 401, message: 'invalid token' } }
+          : legacy.auth.getUser(),
+    },
+    storage,
+  };
+}
+
+/** Every storage call of the request (reads, writes, signed URLs, the fetches behind them). */
+function storageCalls(): number {
+  let n = fetchMock.mock.calls.length + storage.from.mock.calls.length;
+  for (const b of storage.buckets.values()) {
+    n +=
+      b.upload.mock.calls.length +
+      b.remove.mock.calls.length +
+      b.info.mock.calls.length +
+      b.download.mock.calls.length +
+      b.list.mock.calls.length +
+      b.createSignedUrl.mock.calls.length +
+      b.createSignedUrls.mock.calls.length;
+  }
+  return n + createSignedUploadUrl.mock.calls.length;
+}
+
+let photo: Buffer;
+beforeAll(async () => {
+  photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#4a7' } })
+    .jpeg()
+    .toBuffer();
+});
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  resetHeldMemoryForTests();
+  limiter.counts = new Map();
+  limiter.calls = [];
+  signedOut = false;
+  world = legacyContextWorld({ role: 'staff' });
+  db = {
+    inventory_items: [
+      { id: ITEM, organization_id: ORG, deleted_at: null },
+      { id: SECOND_ITEM, organization_id: ORG, deleted_at: null },
+      { id: DELETED_ITEM, organization_id: ORG, deleted_at: '2026-11-01T00:00:00.000Z' },
+      { id: OTHER_ORG_ITEM, organization_id: OTHER_ORG, deleted_at: null },
+    ],
+    item_images: [],
+    failImageInsert: false,
+  };
+  storage = new StorageDouble();
+  images = storage.bucket('item-images');
+  held = storage.bucket(HELD);
+  for (const b of [images, held]) {
+    Object.assign(b, {
+      createSignedUrl: vi.fn(async (path: string) => ({
+        data: { signedUrl: `${STORAGE}/sign/${b.id}/${encodeURIComponent(path)}` },
+        error: null,
+      })),
+    });
+  }
+  Object.assign(images, { createSignedUploadUrl });
+  adminCalls = [];
+  refs.client = memberClient();
+  refs.admin = {
+    from(table: string) {
+      adminCalls.push(`from:${table}`);
+      return tableBuilder(db, table);
+    },
+    rpc(name: string, args?: unknown) {
+      adminCalls.push(`rpc:${name}`);
+      return rpcAnswer(() =>
+        name === 'held_upload_record' ? holdRecord(args) : { data: null, error: { message: 'unknown function' } },
+      );
+    },
+    storage,
+  };
+  fetchMock = vi.fn(storageFetch);
+  vi.stubGlobal('fetch', fetchMock);
+  // The doubles' own calls are counted per request: none so far.
+  storage.from.mockClear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  refs.requestHeaders = null;
+});
+
+// ── Requests ──
+
+function phonePost(url: string, body: unknown, headers: Record<string, string> = {}): NextRequest {
+  const req = new NextRequest(`https://app.example.test${url}`, {
+    method: 'POST',
+    headers: { ...legacyPhoneHeaders({ 'content-type': 'application/json', ...APP }), ...headers },
+    body: JSON.stringify(body),
+  });
+  refs.requestHeaders = req.headers;
+  return req;
+}
+
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+
+function mint(itemId = ITEM, fileExt = 'jpg', headers: Record<string, string> = {}) {
+  return MINT(phonePost(`/api/v1/items/${itemId}/images/upload-url`, { fileExt }, headers), params(itemId));
+}
+
+function finalize(body: Record<string, unknown>, itemId = ITEM, headers: Record<string, string> = {}) {
+  return FINALIZE(phonePost(`/api/v1/items/${itemId}/images`, body, headers), params(itemId));
+}
+
+/** The phone's whole upload: the mint, its PUT to the signed URL, the finalize. */
+async function upload(bytes: Uint8Array, opts: { body?: Record<string, unknown>; fileExt?: string } = {}) {
+  const minted = await mint(ITEM, opts.fileExt ?? 'jpg');
+  expect(minted.status).toBe(200);
+  const ticket = (await minted.json()) as { path: string; contentType: string };
+  images.put(ticket.path, new Uint8Array(bytes), undefined, ticket.contentType);
+  const res = await finalize({ path: ticket.path, primary: true, ...(opts.body ?? {}) });
+  return { res, path: ticket.path, stem: ticket.path.replace(/\.[a-z]+$/, '') };
+}
+
+const photoAddedAudits = () =>
+  vi
+    .mocked(audit)
+    .mock.calls.map(([p]) => p as { event: string; entityId?: string; extra?: Record<string, unknown> })
+    .filter((p) => p.event === 'inventory.item.updated' && p.extra?.image_added === true);
+
+/** Who is calling, for the refusals that must reach no storage. */
+const REFUSED_CALLERS: Array<[string, () => void, string, number]> = [
+  ['a member without items:update (a viewer)', () => void (world.role = 'viewer'), ITEM, 403],
+  [
+    'a member of another organization only',
+    () => void (world.memberships = [{ organization_id: OTHER_ORG, role: 'admin' }]),
+    ITEM,
+    401,
+  ],
+  ['a member asking about an item of another organization', () => {}, OTHER_ORG_ITEM, 404],
+  ['a member asking about a deleted item', () => {}, DELETED_ITEM, 404],
+  ['a signed-out caller', () => void (signedOut = true), ITEM, 401],
+];
+
+describe('POST /api/v1/items/[id]/images/upload-url (the mint)', () => {
+  it('a member who can change items: ONE signed URL, for a path the server chose, and nothing else', async () => {
+    const res = await mint();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const body = await res.json();
+    expect(body).toEqual({
+      path: expect.stringMatching(
+        new RegExp(`^${ORG}/items/${ITEM}/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`),
+      ),
+      signedUrl: expect.stringContaining('/object/upload/sign/item-images/'),
+      token: 'made-up',
+      contentType: 'image/jpeg',
+      maxBytes: ITEM_IMAGE_MAX_BYTES,
+    });
+    // One upload URL, for the photo only: no thumbnail URL (the server makes it).
+    expect(createSignedUploadUrl.mock.calls).toEqual([[body.path]]);
+    expect(storageCalls()).toBe(2); // storage.from and the one signed upload URL
+    expect(images.objects.size).toBe(0);
+    expect(routeWork(world)).toEqual(['from:inventory_items']);
+    expect(adminCalls).toEqual([]);
+    expect(limiter.calls).toContainEqual([`item-images:mint:${USER}`, 240, 60_000, 'closed']);
+  });
+
+  it.each([
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['png', 'image/png'],
+    ['webp', 'image/webp'],
+    ['.JPG', 'image/jpeg'],
+  ])('the extension %s is taken, as %s', async (ext, type) => {
+    const res = await mint(ITEM, ext);
+    expect(res.status).toBe(200);
+    expect((await res.json()).contentType).toBe(type);
+  });
+
+  it.each(['heic', 'gif', 'svg', 'html', 'valueOf', 'toString'])(
+    'the extension %s is refused with a plain sentence, before any storage call',
+    async (ext) => {
+      const res = await mint(ITEM, ext);
+      expect(res.status).toBe(400);
+      expect((await res.json()).message).toBe(
+        'Photos must be JPEG, PNG or WEBP. HEIC is converted on your device before upload.',
+      );
+      expect(storageCalls()).toBe(0);
+    },
+  );
+
+  it.each(['', 'constructor', '__proto__'])('the extension "%s" (empty or too long) is refused before any storage call', async (ext) => {
+    const res = await mint(ITEM, ext);
+    expect(res.status).toBe(400);
+    expect(storageCalls()).toBe(0);
+  });
+
+  it.each(REFUSED_CALLERS)('%s is refused before any storage call', async (_who, arrange, itemId, status) => {
+    arrange();
+    const res = await mint(itemId);
+    expect(res.status).toBe(status);
+    expect(storageCalls()).toBe(0);
+    expect(adminCalls).toEqual([]);
+    expect(routeWork(world).filter((c) => c !== 'from:inventory_items')).toEqual([]);
+  });
+
+  it('the per-person limit answers 409 with a plain sentence, and mints nothing', async () => {
+    limiter.counts.set(`item-images:mint:${USER}`, 240);
+    const res = await mint();
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toBe(
+      'Too many photos in the last minute. Please wait a moment and try again.',
+    );
+    expect(createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it('a body that is not JSON, or an id that is not a uuid: 400, before any storage call', async () => {
+    const bad = new NextRequest(`https://app.example.test/api/v1/items/${ITEM}/images/upload-url`, {
+      method: 'POST',
+      headers: legacyPhoneHeaders({ 'content-type': 'application/json' }),
+      body: '{',
+    });
+    expect((await MINT(bad, params(ITEM))).status).toBe(400);
+    expect((await mint('not-an-item')).status).toBe(400);
+    expect(storageCalls()).toBe(0);
+  });
+});
+
+describe('POST /api/v1/items/[id]/images (the finalize)', () => {
+  it('end to end: one row, the thumbnail and the placeholder made by the server, and the audit event with the app version', async () => {
+    const { res, path, stem } = await upload(photo);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({
+      id: expect.any(String),
+      path,
+      thumbPath: `${stem}-thumb.webp`,
+      alreadyRecorded: false,
+      replaced: 0,
+    });
+
+    expect(db.item_images).toHaveLength(1);
+    const row = db.item_images[0]!;
+    expect(row).toMatchObject({
+      id: body.id,
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: path,
+      thumb_path: `${stem}-thumb.webp`,
+      is_primary: true,
+    });
+
+    // The thumbnail is the server's: a 200 px WEBP made from the stored photo.
+    const thumb = images.objects.get(`${stem}-thumb.webp`);
+    expect(thumb?.contentType).toBe('image/webp');
+    const meta = await sharp(Buffer.from(thumb!.bytes)).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(['webp', 200, 150]);
+    // The placeholder is the server's too: a tiny WEBP data URL.
+    expect(String(row.lqip)).toMatch(/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/);
+    const lqip = await sharp(Buffer.from(String(row.lqip).split(',')[1]!, 'base64')).metadata();
+    expect([lqip.format, lqip.width, lqip.height]).toEqual(['webp', 16, 12]);
+    // The photo itself stays as uploaded.
+    expect(Buffer.from(images.objects.get(path)!.bytes).equals(photo)).toBe(true);
+
+    expect(photoAddedAudits()).toEqual([
+      expect.objectContaining({
+        entityId: ITEM,
+        extra: {
+          changed_keys: ['images'],
+          image_added: true,
+          via: 'phone',
+          app_version: '1.4.0',
+          app_build: '57',
+          app_update: UPDATE_ID,
+        },
+      }),
+    ]);
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+    // The finalize's claim on this one upload, closed.
+    expect(limiter.calls).toContainEqual([`item-images:finalize-upload:${stem}`, 1, 15 * 60 * 1000, 'closed']);
+  });
+
+  it('garbage in the app version headers is recorded as nothing, and changes nothing else', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    const res = await finalize({ path: minted.path, primary: false }, ITEM, {
+      'x-app-version': '1.4.0 beta; drop',
+      'x-app-build': '9'.repeat(200),
+      'x-app-update': 'versión',
+    });
+    expect(res.status).toBe(200);
+    expect(db.item_images[0]).toMatchObject({ storage_path: minted.path, is_primary: false });
+    expect(photoAddedAudits()[0]!.extra).toMatchObject({
+      via: 'phone',
+      app_version: null,
+      app_build: null,
+      app_update: null,
+    });
+  });
+
+  it('no app headers at all (an older build): the photo is saved, the version recorded as unknown', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    const req = new NextRequest(`https://app.example.test/api/v1/items/${ITEM}/images`, {
+      method: 'POST',
+      headers: legacyPhoneHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ path: minted.path, primary: true }),
+    });
+    refs.requestHeaders = req.headers;
+    expect((await FINALIZE(req, params(ITEM))).status).toBe(200);
+    expect(photoAddedAudits()[0]!.extra).toMatchObject({ app_version: null, app_build: null, app_update: null });
+  });
+
+  it.each(REFUSED_CALLERS)('%s is refused before any storage read or write', async (_who, arrange, itemId, status) => {
+    const path = `${ORG}/items/${itemId}/${FILE}.jpg`;
+    images.put(path, new Uint8Array(photo));
+    arrange();
+    const res = await finalize({ path, primary: true }, itemId);
+    expect(res.status).toBe(status);
+    expect(storageCalls()).toBe(0);
+    expect(adminCalls).toEqual([]);
+    expect(routeWork(world).filter((c) => c !== 'from:inventory_items')).toEqual([]);
+    expect(images.objects.has(path)).toBe(true);
+    expect(db.item_images).toEqual([]);
+  });
+
+  it.each([
+    ['a name the phone chose (the old way)', `${ORG}/items/${ITEM}/abc123def456.jpg`],
+    ["another item's folder", `${ORG}/items/${SECOND_ITEM}/${FILE}.jpg`],
+    ["another organization's folder", `${OTHER_ORG}/items/${ITEM}/${FILE}.jpg`],
+    ['a thumbnail name', THUMB],
+    ['a type the bucket does not take', `${ORG}/items/${ITEM}/${FILE}.gif`],
+    ['a step out of the folder', `${ORG}/items/${ITEM}/../${SECOND_ITEM}/${FILE}.jpg`],
+    ['a path with no folder', `${FILE}.jpg`],
+    ['a sub-folder', `${ORG}/items/${ITEM}/x/${FILE}.jpg`],
+  ])('a path the mint did not make (%s) is refused before anything is read', async (_what, path) => {
+    images.put(path, new Uint8Array(photo));
+    const res = await finalize({ path, primary: true });
+    expect(res.status).toBe(403);
+    expect((await res.json()).message).toBe('Invalid upload path.');
+    expect(storageCalls()).toBe(0);
+    expect(adminCalls).toEqual([]);
+    expect(images.objects.has(path)).toBe(true);
+    expect(db.item_images).toEqual([]);
+  });
+
+  it('a path of the right shape that nothing was uploaded to: a plain sentence, no row, nothing removed', async () => {
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe('This photo could not be read. Try uploading it again.');
+    expect(db.item_images).toEqual([]);
+    expect(images.remove).not.toHaveBeenCalled();
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a web page called a photo', HTML_PAGE, 'upload_wrong_type', UPLOAD_WRONG_TYPE_MESSAGE],
+    ['an archive after a picture', PNG_WITH_ARCHIVE, 'upload_hidden_file', UPLOAD_REFUSED_MESSAGE],
+  ])(
+    'a refused file (%s): the plain sentence, no row, nothing left where it was uploaded, held as the website holds it, one event',
+    async (_what, bytes, reason, sentence) => {
+      const { res, path, stem } = await upload(bytes);
+      expect(res.status).toBe(400);
+      expect((await res.json()).message).toBe(sentence);
+      expect(db.item_images).toEqual([]);
+      expect(images.objects.has(path)).toBe(false);
+      expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+      // Held: one copy of exactly those bytes in the held bucket, recorded as an item photo.
+      expect([...held.objects.values()].map((o) => Buffer.from(o.bytes).equals(Buffer.from(bytes)))).toEqual([
+        true,
+      ]);
+      expect(holdRecord).toHaveBeenCalledTimes(1);
+      expect(holdRecord.mock.calls[0]![0]).toMatchObject({
+        p_organization_id: ORG,
+        p_surface: 'item_photo',
+        p_uploaded_by: USER,
+      });
+      expectOneRefusal(
+        vi.mocked(recordSecurityEvent),
+        { reason, organizationId: ORG, source: 'phone' },
+        [path, ITEM, 'items/'],
+      );
+      expect(photoAddedAudits()).toEqual([]);
+    },
+  );
+
+  it('a finalize sent again after the photo was recorded answers the same row: one row, nothing read or written again', async () => {
+    const { res, path } = await upload(photo);
+    const first = await res.json();
+    const fetchesBefore = fetchMock.mock.calls.length;
+    const uploadsBefore = images.upload.mock.calls.length;
+
+    const again = await finalize({ path, primary: true });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ ...first, alreadyRecorded: true });
+    expect(db.item_images).toHaveLength(1);
+    expect(fetchMock.mock.calls.length).toBe(fetchesBefore);
+    expect(images.upload.mock.calls.length).toBe(uploadsBefore);
+    expect(images.remove).not.toHaveBeenCalled();
+    expect(photoAddedAudits()).toHaveLength(1);
+  });
+
+  it('two finalizes of one upload at once: one row; the other is refused before it reads or removes anything', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    const answers = await Promise.all([
+      finalize({ path: minted.path, primary: true }),
+      finalize({ path: minted.path, primary: true }),
+    ]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    const refused = answers.find((r) => r.status === 409)!;
+    expect((await refused.json()).message).toBe('This photo is already being saved.');
+    expect(db.item_images).toHaveLength(1);
+    expect(images.objects.has(minted.path)).toBe(true);
+    expect(images.remove).not.toHaveBeenCalled();
+  });
+
+  it("this upload's name already recorded for another item (a duplicated item's row): refused, and the file a row names is kept", async () => {
+    images.put(PATH, new Uint8Array(photo));
+    db.item_images.push({
+      id: randomUUID(),
+      organization_id: ORG,
+      item_id: SECOND_ITEM,
+      storage_path: PATH,
+      thumb_path: null,
+      lqip: null,
+      is_primary: true,
+    });
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(403);
+    expect(db.item_images).toHaveLength(1);
+    expect(images.objects.has(PATH)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("another extension of this upload's name recorded: refused, the recorded file kept, this upload's own file removed", async () => {
+    const recordedPng = `${ORG}/items/${ITEM}/${FILE}.png`;
+    images.put(recordedPng, new Uint8Array(photo));
+    images.put(PATH, new Uint8Array(photo));
+    db.item_images.push({
+      id: randomUUID(),
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: recordedPng,
+      thumb_path: THUMB,
+      lqip: null,
+      is_primary: true,
+    });
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(403);
+    expect(db.item_images).toHaveLength(1);
+    expect(images.objects.has(recordedPng)).toBe(true);
+    expect(images.objects.has(PATH)).toBe(false);
+    expect(images.upload).not.toHaveBeenCalled();
+  });
+
+  it("Replace photo: the new photo is the item's main photo, and only then is the earlier one removed, by the website's removal", async () => {
+    const OLD = `${ORG}/items/${ITEM}/${randomUUID()}.jpg`;
+    const OLD_THUMB = OLD.replace(/\.jpg$/, '-thumb.webp');
+    const oldId = randomUUID();
+    images.put(OLD, new Uint8Array(photo));
+    images.put(OLD_THUMB, new Uint8Array(TINY_JPEG));
+    db.item_images.push({
+      id: oldId,
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: OLD,
+      thumb_path: OLD_THUMB,
+      lqip: null,
+      is_primary: true,
+    });
+
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(1);
+    expect(db.item_images).toEqual([expect.objectContaining({ storage_path: path, is_primary: true })]);
+    expect(images.objects.has(OLD)).toBe(false);
+    expect(images.objects.has(OLD_THUMB)).toBe(false);
+    const removals = vi
+      .mocked(audit)
+      .mock.calls.map(([p]) => p as { extra?: Record<string, unknown> })
+      .filter((p) => p.extra?.image_added === false);
+    expect(removals).toHaveLength(1);
+  });
+
+  it('Replace photo with a refused file: nothing of the earlier main photo is touched', async () => {
+    const OLD = `${ORG}/items/${ITEM}/${randomUUID()}.jpg`;
+    images.put(OLD, new Uint8Array(photo));
+    db.item_images.push({
+      id: randomUUID(),
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: OLD,
+      thumb_path: null,
+      lqip: null,
+      is_primary: true,
+    });
+    const { res } = await upload(HTML_PAGE, { body: { replacePrimary: true } });
+    expect(res.status).toBe(400);
+    expect(db.item_images).toEqual([expect.objectContaining({ storage_path: OLD, is_primary: true })]);
+    expect(images.objects.has(OLD)).toBe(true);
+  });
+
+  it('a photo the server cannot make a thumbnail of is still saved, with no thumbnail', async () => {
+    const { res, path } = await upload(TINY_JPEG);
+    expect(res.status).toBe(200);
+    expect((await res.json()).thumbPath).toBeNull();
+    expect(db.item_images[0]).toMatchObject({ storage_path: path, thumb_path: null, lqip: null });
+  });
+
+  it('a thumbnail that cannot be stored never costs the photo: saved without one, reported', async () => {
+    images.failNext.set('upload', 1);
+    const { res, path } = await upload(photo);
+    expect(res.status).toBe(200);
+    expect((await res.json()).thumbPath).toBeNull();
+    expect(db.item_images[0]).toMatchObject({ storage_path: path, thumb_path: null });
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'item_images.phone_thumb_failed' }),
+    );
+  });
+
+  it("a row that cannot be written leaves no file behind and never sends the database's words", async () => {
+    db.failImageInsert = true;
+    const { res, path, stem } = await upload(photo);
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain('statement timeout');
+    expect(db.item_images).toEqual([]);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+    expect(photoAddedAudits()).toEqual([]);
+  });
+
+  it('a body without the path is refused before anything is read', async () => {
+    expect((await finalize({ primary: true })).status).toBe(400);
+    expect(storageCalls()).toBe(0);
+  });
+
+  it("a thumbnail name sent by the phone is not part of the body: ignored, the server's own name used", async () => {
+    images.put(PATH, new Uint8Array(photo));
+    const sent = `${ORG}/items/${ITEM}/${randomUUID()}-thumb.webp`;
+    const res = await finalize({ path: PATH, primary: true, thumbPath: sent });
+    expect(res.status).toBe(200);
+    expect((await res.json()).thumbPath).toBe(THUMB);
+    expect(images.objects.has(sent)).toBe(false);
+  });
+});
