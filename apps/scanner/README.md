@@ -9,28 +9,66 @@ The app's server calls it with a short-lived signed link to one object. The
 scanner fetches the object itself into memory, has the engine scan it, reads it
 itself as well, and never keeps it.
 
-## What `clean` means
+## What the answers mean
 
-`clean` means the engine was given every byte of the object, found nothing, and
-read every part of it in full. The service does not take the engine's word for
-the last part: after the engine answers, the service reads the same bytes itself
-and answers `clean` only when it can show that nothing in the file was cut short,
-skipped or left unread. Otherwise the answer is `unscannable` with a reason. A
-detection always wins.
+- `found`: the engine matched a malware signature in the file. A heuristic alert
+  of the engine is not a signature and is never `found` (see below).
+- `clean`: all three hold. The engine read the file and answered that it found
+  nothing, with no alert of any kind. The file is one of the types on the list
+  below. And the service's own strict reader for that type accounted for the
+  whole file and for every part inside it.
+- `unscannable`: anything else that is not an error, with a reason. When in
+  doubt, the answer is `unscannable`.
 
-What the service reads itself, in time, memory and size budgets of its own:
+A signature scanner finds **known** malware. It cannot find malware nobody has a
+signature for yet, and a file built on purpose to get past a signature scanner
+can do so. `clean` means "no known malware was found in a file the engine read
+in full", not "safe".
 
-- A zip archive (this includes .docx, .xlsx, .pptx and .jar) must be one complete,
-  consistent archive that starts at the first byte and ends at the last. Its
-  members must be stored or deflated; the service unpacks each one, measures its
-  real size against the engine's limits, and reads what is inside, nested
-  archives included, down to the engine's depth limit.
-- Office 97-2003 files (and other compound files) are opened stream by stream,
-  with the same size limits; a password-protected one is `encrypted`.
-- PDF streams are decoded the way the engine decodes them and read the same way;
-  an encrypted PDF is `encrypted`.
-- Any other archive or compressed format is `unscannable` /
-  `archive_format_not_supported` unless the engine finds something in it.
+### The types on the list
+
+- Images: JPEG, PNG, GIF, WebP, and HEIC, HEIF and AVIF.
+- Video in the ISO base media format: MP4, MOV, M4V.
+- PDF.
+- Office Open XML: .docx, .xlsx, .pptx, their templates and macro-enabled forms.
+- Office 97-2003 compound files: .doc, .xls, .ppt.
+- Plain text and CSV (UTF-8, ASCII or another 8-bit encoding).
+
+Everything else is `unscannable` / `type_not_supported` unless the engine finds
+a signature in it: archives (a bare .zip included), executables, disk images, scripts, RTF,
+OpenDocument, TIFF, BMP and the rest. The same list applies to every part inside
+a file (an embedded object, a package part, a PDF attachment), except that parts
+of a document may also be data the document format itself defines.
+
+### What the service reads itself
+
+Each reader is part of the service (Python standard library only), works within
+time and memory budgets of its own, and refuses whatever it cannot account for:
+
+- Images: the structure must run from the first byte to the image's own end;
+  after it, at most 4 KiB of zero padding. Metadata (comments, profiles, text
+  chunks) is limited to 8 MiB per image.
+- ISO media: the box tree must account for the whole file, and the offsets it
+  gives must point inside the file.
+- Office Open XML: one complete, consistent zip package from the first byte to
+  the last, with no comment, known header fields only, and stored or deflated
+  parts. Every part is unpacked, its real size checked against the engine's
+  limits, and read as a file of its own: embedded documents, objects and
+  packages are walked too.
+- Office 97-2003: every sector of the compound file must belong to exactly one
+  stream or table, the header and directory must be consistent, and every
+  stream (and every embedded object or package) is read.
+- Office files of either kind with macros are `unscannable` / `macros`; a
+  password-protected one is `encrypted`.
+- PDF: the whole file is read by a tokenizer into its objects. Every stream is
+  decoded by strict decoders that refuse malformed or ambiguous data, and the
+  decoded bytes are read as a part of their own; attachments are read as files
+  of their own. Constructs that the engine and a PDF reader may read
+  differently are refused with one of the `pdf_*` reasons below.
+- Text: no NUL or other control bytes. Markup that carries `data:` addresses,
+  mail messages, encoded attachments and PDF objects outside a PDF are refused.
+  Markup with `data:` addresses and PDF objects are refused in the data parts
+  of other files too.
 
 ## The contract
 
@@ -64,24 +102,37 @@ Always JSON with `verdict`, `bytes` (bytes read), `ms`, `engine` (for example
 `ClamAV 1.4.6`) and `db` (the virus library: `main`, `daily` and `bytecode`
 versions, the `date` of the daily file and its `age_days`).
 
-| verdict       | extra field | meaning                                                              |
-| ------------- | ----------- | -------------------------------------------------------------------- |
-| `clean`       |             | read completely, nothing known found (see above)                     |
-| `found`       | `signature` | a known signature matched                                            |
-| `unscannable` | `reason`    | the file could not be fully examined; never treat this as clean      |
-| `error`       | `reason`    | nothing could be decided; try again later, never treat this as clean |
+| verdict       | extra field              | meaning                                                              |
+| ------------- | ------------------------ | -------------------------------------------------------------------- |
+| `clean`       |                          | see "What the answers mean"                                          |
+| `found`       | `signature`              | a known malware signature matched                                    |
+| `unscannable` | `reason` (`heuristic`)   | the file could not be fully examined; never treat this as clean      |
+| `error`       | `reason`                 | nothing could be decided; try again later, never treat this as clean |
 
 `unscannable` reasons:
 
+- `type_not_supported`: the file, or a part inside it, is not a type on the list.
 - `too_large`: the object is over `max_bytes` or the 64 MiB ceiling.
 - `encrypted`: a part needs a password.
+- `engine_heuristic`: the engine raised a heuristic alert (not a signature);
+  its name is in `heuristic`.
+- `macros`: an Office document with macros.
 - `archive_member_too_large`, `archive_too_large`, `too_many_members`,
   `archive_too_deep`: a part, all parts together, the number of parts, or the
   nesting is over the engine's limits, measured on the real unpacked bytes.
-- `archive_unreadable`: an archive structure that is not one complete,
-  consistent archive.
-- `archive_format_not_supported`: a container or compression the service does
-  not read itself.
+- `archive_unreadable`, `archive_format_not_supported`: a package or compound
+  file that is not one complete, consistent structure, or a form of it the
+  service does not read itself.
+- `trailing_data`, `image_unreadable`, `media_unreadable`, `metadata_too_large`:
+  bytes after the end of an image or document, an image or media file whose
+  structure does not read to its end, or more metadata than the bound.
+- `embedded_object`, `embedded_data_uri`: a container the engine would unpack
+  from inside another part, or markup with `data:` addresses.
+- `engine_partial_read`: a part the engine would read only in part.
+- `pdf_structure`, `pdf_length_mismatch`, `pdf_filter_ambiguous`,
+  `pdf_filter_not_supported`, `pdf_filter_error`, `pdf_stream_not_read`,
+  `pdf_javascript`, `pdf_xfa`, `pdf_too_many_objects`: a PDF the service cannot
+  show the engine read the way a PDF reader reads it.
 - `walk_budget`: the service's own reading ran out of time or memory.
 - `limit_max_file_size`, `limit_max_scan_size`, `limit_max_recursion`,
   `limit_max_files`, `limit_max_scan_time`, `limit_other`: the engine reported
@@ -150,8 +201,9 @@ The engine and the service read the same limits: the service takes them from
 `clamd.conf` when it starts, and refuses to start if `MaxScanTime` does not fit
 well inside its own deadline.
 
-The service's own reading has a budget of 20 seconds and 64 MiB of unpacked data
-held at once; past either it answers `unscannable` / `walk_budget`.
+The service's own reading has a budget of 20 seconds and of the engine's
+per-file limit plus 8 MiB of unpacked data held at once; past either it answers
+`unscannable` / `walk_budget`.
 
 ## Load
 
