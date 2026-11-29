@@ -136,7 +136,7 @@ describe('a refused current password is recorded', () => {
   });
 
   it('a right password records nothing', async () => {
-    h.signInWithPassword.mockResolvedValue({ data: { session: {} }, error: null });
+    h.signInWithPassword.mockResolvedValue({ data: { user: { id: USER }, session: {} }, error: null });
     await expect(verifyPasswordSideChannel(EMAIL, TYPED_VALUE, USER)).resolves.toEqual({
       ok: true,
     });

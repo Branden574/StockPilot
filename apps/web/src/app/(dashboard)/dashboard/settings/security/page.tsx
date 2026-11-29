@@ -21,7 +21,7 @@ import { getVerifiedSessionClaimsForRequest } from '@/lib/auth/verified-claims';
 import { POLICY_ADMIN_PATH, POLICY_MEMBER_PATH } from '@/lib/policies/policy-links';
 import { createClient } from '@/lib/supabase/server';
 import { getMfaRecoveryCodeStatus } from '@/server/actions/mfa-recovery';
-import { passkeysPanelFor } from '@/server/security/passkeys';
+import { passkeysPanelFor, servingPasskeyIds } from '@/server/security/passkeys';
 import { withContext } from '@/server/services/context';
 import { SessionsService } from '@/server/services/sessions';
 import { SignInAlertsService } from '@/server/services/sign-in-alerts';
@@ -99,6 +99,19 @@ export default async function SecuritySettingsPage({
     status: 'verified' as const,
     friendlyName: f.friendly_name ?? null,
   }));
+
+  // A passkey that serves as the second step now (the passkey core's own
+  // rule, the one the sign-in page and the last-method rule use). Asked only
+  // when no app is listed, the one case the card words differently; unknown
+  // (null) reads as no, so the card keeps its plain wording.
+  const passkeySecondStep =
+    !factorsUnreadable && appFactors.length === 0
+      ? (
+          (await contextFactorsOf(serviceContext, ctx.userId)
+            .then((factors) => servingPasskeyIds(ctx.userId, factors))
+            .catch(() => null)) ?? []
+        ).length > 0
+      : false;
 
   // Same rule as the gates that send people here and the action behind the
   // Remove button: a row this member cannot read is held to the strictest
@@ -198,7 +211,11 @@ export default async function SecuritySettingsPage({
             </div>
           </div>
         ) : (
-          <MfaEnrollment verifiedFactors={appFactors} policyRequired={policyRequired} />
+          <MfaEnrollment
+            verifiedFactors={appFactors}
+            policyRequired={policyRequired}
+            passkeySecondStep={passkeySecondStep}
+          />
         )}
       </SettingsPanel>
 

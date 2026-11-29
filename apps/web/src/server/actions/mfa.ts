@@ -748,7 +748,13 @@ export async function stepUpMethodsAction(): Promise<
     // Stage 4: whether the account's passkey answers here (every condition of
     // server/security/passkeys.ts passkeyGate, and a healthy bridge). False
     // keeps the modal exactly as stage 2 left it.
-    const passkey = (await passkeyStepFor(claims.userId, verified)) === 'ready';
+    // 'ready' also answers for a removal the member started and the sign-in
+    // page finishes (a leftover bridge, no passkey): right there, and wrong
+    // here, where the modal would offer a passkey the account no longer has
+    // (F1). The modal offers it only when a passkey can serve now, by the
+    // same rule the last-method check uses.
+    const ready = (await passkeyStepFor(claims.userId, verified)) === 'ready';
+    const passkey = ready && ((await servingPasskeyIds(claims.userId, factors)) ?? []).length > 0;
     return ok({
       // Never the recorded bridge, nor any other factor that carries the
       // reserved name, whatever the record read answered (appFactorsForCode).

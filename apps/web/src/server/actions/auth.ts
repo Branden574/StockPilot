@@ -171,7 +171,10 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
   const ipRl = await checkRateLimit(`signin-ip:${ip}`, 30, 60_000, 'closed');
   if (!ipRl.allowed) return refuse(ipRl);
 
-  const supabase = await createClient({ rememberSession: parsed.data.rememberMe });
+  const supabase = await createClient({
+    rememberSession: parsed.data.rememberMe,
+    userAgent: requestHeaders.get('user-agent'),
+  });
   const { data: signInData, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,

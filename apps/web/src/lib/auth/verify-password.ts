@@ -106,7 +106,7 @@ export async function verifyPasswordSideChannel(
         },
       },
     );
-    const { error } = await client.auth.signInWithPassword({ email, password });
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error) {
       await recordRefusedPassword(error, email, userId, source === 'phone' ? 'phone' : 'web');
       return { ok: false, reason: 'invalid_password', message: 'Password is incorrect.' };
@@ -141,6 +141,15 @@ export async function verifyPasswordSideChannel(
       await client.auth.signOut({ scope: 'local' });
     } catch (e) {
       console.warn('[verifyPasswordSideChannel] ghost-session cleanup failed:', e);
+    }
+
+    // The password belongs to the account the caller means. `email` can come
+    // from a request header for an account with no profile row, which a caller
+    // may name freely: a password of another account the caller owns would
+    // otherwise pass. The session it minted is already revoked above.
+    const signedInId = data?.user?.id ?? data?.session?.user?.id;
+    if (signedInId !== userId) {
+      return { ok: false, reason: 'invalid_password', message: 'Password is incorrect.' };
     }
 
     return { ok: true };

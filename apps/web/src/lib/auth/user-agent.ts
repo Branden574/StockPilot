@@ -17,6 +17,11 @@ export function parseUserAgent(ua: string | null): {
   }
 
   const { browser, os } = browserAndSystem(ua);
+  // An agent that names neither (a server's own "node", a bot) says nothing
+  // about the device: a plain neutral label, as for no agent at all.
+  if (browser === 'Unknown browser' && os === 'Unknown OS') {
+    return { browser: 'Unknown', os: 'Unknown', label: 'Unknown device' };
+  }
   return { browser, os, label: `${browser} on ${os}` };
 }
 
@@ -34,11 +39,15 @@ function browserAndSystem(ua: string): { browser: string; os: string } {
     : 'Unknown OS';
 
   const browser =
-    /Edg\//i.test(ua) ? 'Edge'
+    /Edg\/|EdgA\/|EdgiOS\//i.test(ua) ? 'Edge'
     : /OPR\/|Opera/i.test(ua) ? 'Opera'
+    // Brave presents itself as Chrome: the agent cannot tell them apart, so
+    // "Chrome" is the truthful word. (This only matches an agent that spells
+    // the name out, which Brave does not.)
     : /Brave/i.test(ua) ? 'Brave'
-    : /Chrome\//i.test(ua) ? 'Chrome'
-    : /Firefox\//i.test(ua) ? 'Firefox'
+    // Chrome and Firefox on iOS are WebKit under their own names.
+    : /Chrome\/|CriOS\//i.test(ua) ? 'Chrome'
+    : /Firefox\/|FxiOS\//i.test(ua) ? 'Firefox'
     : /Safari\//i.test(ua) ? 'Safari'
     : 'Unknown browser';
 
