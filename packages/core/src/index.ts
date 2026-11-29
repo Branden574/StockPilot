@@ -141,6 +141,7 @@ export * from './security/request-scrub';
 export * from './security/security-event-samples';
 export * from './security/security-alerts';
 export * from './security/held-uploads';
+export * from './security/auto-response';
 export * from './vendor-risk/questions';
 export * from './vendor-risk/rules';
 export * from './vendor-risk/words';

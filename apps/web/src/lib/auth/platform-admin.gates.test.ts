@@ -183,6 +183,20 @@ describe('platform gates, real session reads', () => {
     });
   });
 
+  it('a dangerous action carries when its step-up was asserted; a plain check does not', async () => {
+    await signIn(sessionClaims({ aal: 'aal2', totpAgeSeconds: 60 }));
+    const before = Date.now();
+    const withStepUp = await checkPlatformAdmin({ requireStepUp: true });
+    expect(withStepUp.ok).toBe(true);
+    const at = withStepUp.ok ? Date.parse(withStepUp.stepUpAt ?? '') : NaN;
+    expect(Number.isFinite(at)).toBe(true);
+    // About a minute ago, by the verified claims' own clock (whole seconds).
+    expect(before - at).toBeGreaterThanOrEqual(55_000);
+    expect(before - at).toBeLessThanOrEqual(65_000);
+    const plain = await checkPlatformAdmin();
+    expect(plain.ok && 'stepUpAt' in plain).toBe(false);
+  });
+
   it('a dangerous action is refused when the step-up is 20 minutes old', async () => {
     await signIn(sessionClaims({ aal: 'aal2', totpAgeSeconds: 20 * 60 }));
     await expect(checkPlatformAdmin({ requireStepUp: true })).resolves.toEqual({

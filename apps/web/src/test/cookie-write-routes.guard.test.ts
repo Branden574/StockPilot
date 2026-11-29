@@ -89,6 +89,13 @@ const EXEMPT: Record<string, Exemption> = {
     reason:
       "Liquid Glass: reads the signed-in person's own Design and Theme row and writes nothing (a POST only so the id travels in the body, never in the URL). It builds no organization context (a portal customer has none), so it applies this rule itself, and more: it refuses, before the cookie client exists, a request the browser does not place on this origin (isSameOriginBrowserRequest, the same judgment as refusesCrossSiteCookieWrite without the Bearer way in) or that lacks x-sp-appearance: 1. Reviewed 2026-11-11.",
   },
+  'api/platform/auto-response/off/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'own',
+    reason:
+      'Automatic response\'s "Turn all automatic response off" on the platform console (a route so the press never waits behind a read). It builds no organization context, so it applies this rule itself, and more: it refuses, before the cookie client exists, a request that lacks x-sp-auto-response-off: 1 or that the browser does not place on this origin (isSameOriginBrowserRequest); then the cookie session, its authenticator code, and the console\'s one-tap rule read from that cookie session alone (checkPlatformAdminInRouteHandler; the proxy sets no identity header under /api, and one the client sends is never read). Its one write turns automation off, never on. Reviewed 2026-11-28.',
+  },
   'api/appearance/style/route.ts': {
     methods: ['POST'],
     auth: 'none',

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { runAutoResponsePurge } from '@/server/security/auto-response/upkeep';
 import { runPasskeyMaintenance } from '@/server/security/passkey-maintenance';
 import { runHeldUploadsRetention } from '@/server/services/platform/held-uploads';
 import { secretsEqual } from '@/server/services/lib/system-context';
@@ -20,7 +21,10 @@ export const dynamic = 'force-dynamic';
  * 120 s (95 s of budgets and four calls in flight). The held files' step
  * (part 6, stage 6b) runs beside those loops from the start, not after them:
  * no call of it starts after its own 40 s, and it ends within about 72 s
- * (server/services/platform/held-uploads.ts).
+ * (server/services/platform/held-uploads.ts). Automatic response's purge
+ * (part 5, stage 5) also runs beside them from the start: no call of it
+ * starts after its own 15 s, and each call is cut at 5 s
+ * (server/security/auto-response/upkeep.ts).
  */
 export const maxDuration = 120;
 
@@ -66,8 +70,10 @@ function countOf(value: unknown): number | null {
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * SECURITY EVENTS RETENTION, four times a day at half past the hour, every
- * sixth hour UTC (vercel.json): calls purge_security_events() (migration
+ * SECURITY EVENTS RETENTION, four times a day at 35 minutes past the hour,
+ * every sixth hour UTC (vercel.json; five minutes clear of the security alert
+ * job, which runs every ten minutes and holds automatic response's upkeep
+ * lock for its sweep, so the two never meet on the same minute): calls purge_security_events() (migration
  * security_events), which deletes rows older than 90 days and clears the
  * source hash from rows older than 24 hours, at most 5,000 of each per call,
  * until both counts come back under 5,000: at most MAX_CALLS calls and
@@ -142,6 +148,17 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * missing: true, ... }` (reported once as a warning) and leaves the answer
  * 200; any other failure is reported and answers 500, like the loops above.
  *
+ * AUTOMATIC RESPONSE (part 5, stage 5; runAutoResponsePurge in
+ * server/security/auto-response/upkeep.ts) also runs alongside, started after
+ * the secret check: platform_auto_response_purge() while it says there is
+ * more, within its own budget, stopping at once when the sweep holds their
+ * shared lock (once more after a short pause, within its budget). It never
+ * throws. Its answer is `autoResponse`, counts only, with why it stopped. ITS
+ * OWN FAILURE IS CONTAINED (review S6): busy, slow, its function missing or an
+ * error is reported inside and carried in `autoResponse` (ok, stop, missing);
+ * it never turns this job's answer 500, so it can never hide or be mistaken
+ * for a failure of the purges above.
+ *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset (as purge-ai-chat-history): an unauthenticated GET must
  * never reach the service-role client.
@@ -158,6 +175,7 @@ export async function GET(req: Request) {
   const passkeyUpkeep = runPasskeyMaintenance();
   // Started now, beside the loops below; awaited before the answer.
   const heldUploadsStep = runHeldUploadsRetention();
+  const autoResponseStep = runAutoResponsePurge();
   const started = Date.now();
   let deleted = 0;
   let hashesCleared = 0;
@@ -259,6 +277,9 @@ export async function GET(req: Request) {
   if (heldUploads !== null) {
     console.info(`[${TAG}]`, JSON.stringify({ table: 'held_uploads', ...heldUploads }));
   }
+  // Part 5, stage 5: automatic response's purge, started beside the loops above.
+  const autoResponse = await autoResponseStep;
+  console.info(`[${TAG}]`, JSON.stringify({ table: 'platform_auto_responses', ...autoResponse }));
   if (
     failed ||
     signInAlerts === null ||
@@ -278,6 +299,7 @@ export async function GET(req: Request) {
     eventSamples,
     securityAlerts,
     heldUploads,
+    autoResponse,
   });
 }
 

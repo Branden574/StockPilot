@@ -5,6 +5,7 @@ import { PlatformNav } from '@/components/platform/platform-nav';
 import { buttonVariants } from '@/components/ui/button';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
 import { cn } from '@/lib/utils';
+import { noteAdminNetworkAfterConsoleGate } from '@/server/security/auto-response/admin-network';
 
 /**
  * Platform Super-Admin Console shell. This layout is the single hard gate
@@ -24,6 +25,10 @@ import { cn } from '@/lib/utils';
  */
 export default async function PlatformLayout({ children }: { children: ReactNode }) {
   const session = await requirePlatformAdmin();
+  // Only after the full gate above (the allowlist and the second factor):
+  // automatic response never slows the source the admin works from. Runs
+  // after the response; never throws.
+  await noteAdminNetworkAfterConsoleGate();
 
   return (
     <div data-glass-page="platform" className="bg-background min-h-screen">
