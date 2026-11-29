@@ -157,6 +157,14 @@ describe('the off switch', () => {
     expect(walk(boundary.el).some((e) => e.el.type === AutoResponseOffControl)).toBe(false);
   });
 
+  it('cannot widen the page on a phone: the section clips its own sideways overflow', () => {
+    const root = section() as ReactElement<{ className?: string }>;
+    const cls = root.props.className ?? '';
+    expect(cls).toContain('min-w-0');
+    expect(cls).toContain('max-w-full');
+    expect(cls).toContain('overflow-x-clip');
+  });
+
   it('shows while the read is pending', () => {
     h.read.mockImplementation(() => new Promise(() => undefined));
     render(<>{swap(section(), isRecord, <Pending />)}</>);

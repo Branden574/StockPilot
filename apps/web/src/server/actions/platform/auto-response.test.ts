@@ -521,6 +521,20 @@ describe('undo', () => {
     ]);
   });
 
+  it('an undo with nothing to undo says so; an undo that changed something says recorded', async () => {
+    h.rpc.mockResolvedValue(undoAnswer({ undone: 0, was_in_force: false }));
+    const none = await undoEverythingInForceAction({ confirm: 'UNDO' });
+    expect(none).toMatchObject({
+      ok: true,
+      data: { changed: false, message: 'Nothing was in force, so nothing was undone.' },
+    });
+    h.rpc.mockResolvedValue(undoAnswer({ undone: 2 }));
+    expect(await undoEverythingInForceAction({ confirm: 'UNDO' })).toMatchObject({
+      ok: true,
+      data: { changed: true, message: 'Recorded in the automatic response history.' },
+    });
+  });
+
   it('everything in force needs a fresh code and the typed word UNDO', async () => {
     h.rpc.mockResolvedValue(undoAnswer({ undone: 3 }));
     expect(await undoEverythingInForceAction({ confirm: 'undo' })).toMatchObject({ ok: false });

@@ -33,7 +33,11 @@ export function PlatformAutoResponseSection({
   timeZone = null,
 }: { timeZone?: string | null } = {}) {
   return (
-    <section aria-label={W.title} data-slot="platform-auto-response" className="min-w-0 space-y-4">
+    <section
+      aria-label={W.title}
+      data-slot="platform-auto-response"
+      className="min-w-0 max-w-full space-y-4 overflow-x-clip"
+    >
       <DetailSection title={W.title}>
         <div className="space-y-3">
           <p className="text-muted-foreground max-w-3xl text-[12.5px]">{W.subline}</p>

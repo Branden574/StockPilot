@@ -743,9 +743,12 @@ export function AutoResponsePanel({
                   {W.changeUnreadable}
                 </li>
               ) : (
-                <li key={c.id}>
-                  {autoResponseChangeLabel(c)}: {autoResponseChangeValueWords(c.name, c.oldValue)}{' '}
-                  to {autoResponseChangeValueWords(c.name, c.newValue)}, by{' '}
+                <li key={c.id} className="[overflow-wrap:anywhere]">
+                  {autoResponseChangeLabel(c)}
+                  {c.name === 'all_off' && typeof c.newValue === 'boolean'
+                    ? ''
+                    : `: ${autoResponseChangeValueWords(c.name, c.oldValue)} to ${autoResponseChangeValueWords(c.name, c.newValue)}`}
+                  , by{' '}
                   {c.via === 'database' ? (
                     'the database'
                   ) : (

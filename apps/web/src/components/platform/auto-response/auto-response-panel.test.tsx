@@ -625,4 +625,40 @@ describe('the record', () => {
     expect(within(table).getByText(W.anAccount)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: W.changes }).textContent).toContain('by Sam Admin');
   });
+
+  it('each direction of the all-off switch has its own title in the changes list', () => {
+    const base = view();
+    const change = (id: string, oldValue: boolean, newValue: boolean) => ({
+      changedAt: '2026-11-27T10:00:00.000Z',
+      via: 'console',
+      actorUserId: ADMIN,
+      stepUpAt: null,
+      reviewRef: null,
+      id,
+      name: 'all_off',
+      kind: null,
+      oldValue,
+      newValue,
+    });
+    render(
+      <AutoResponsePanel
+        initial={{
+          ...base,
+          list: {
+            ...base.list,
+            changes: [
+              change('0e000000-0000-4000-8000-000000000011', false, true),
+              change('0e000000-0000-4000-8000-000000000012', true, false),
+            ],
+          },
+        }}
+        timeZone={null}
+      />,
+    );
+    const text = screen.getByRole('list', { name: W.changes }).textContent ?? '';
+    expect(text).toContain('All automatic response turned off, by');
+    expect(text).toContain('All automatic response allowed again, by');
+    expect(text).not.toContain('pressed');
+    expect(text).not.toContain('released');
+  });
 });

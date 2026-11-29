@@ -846,6 +846,12 @@ describe("the console's words", () => {
     expect(autoResponseChangeLabel({ name: 'all_off', kind: null })).toBe(
       'Turn all automatic response off',
     );
+    expect(autoResponseChangeLabel({ name: 'all_off', kind: null, newValue: true })).toBe(
+      'All automatic response turned off',
+    );
+    expect(autoResponseChangeLabel({ name: 'all_off', kind: null, newValue: false })).toBe(
+      'All automatic response allowed again',
+    );
     expect(autoResponseChangeLabel({ name: 'per_hour', kind: 'keep_restore_point' })).toBe(
       'Actions an hour of Keep a restore point after a mass delete',
     );

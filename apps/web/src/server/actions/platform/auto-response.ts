@@ -428,7 +428,7 @@ async function undo(
   return ok({
     changed: answer.undone > 0,
     refused: null,
-    message: W.recorded,
+    message: answer.undone > 0 ? W.recorded : W.nothingToUndo,
     undone: answer.undone,
   });
 }

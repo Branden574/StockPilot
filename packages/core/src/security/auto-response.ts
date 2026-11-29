@@ -1789,6 +1789,7 @@ export const AUTO_RESPONSE_WORDS = {
   switchOnBody:
     'The database refuses unless the kind has been record only for 7 days, no other kind went on in the last 72 hours, and the review reference is given. Nothing acts in this release while the host setting is not armed.',
   recorded: 'Recorded in the automatic response history.',
+  nothingToUndo: 'Nothing was in force, so nothing was undone.',
   notAuthorized: 'Only a platform admin can do this.',
   stepUpAgain: 'Enter a fresh authenticator code to do this.',
   invalid: 'Something in the request was not right. Refresh and try again.',
@@ -1931,9 +1932,15 @@ export function autoResponseChangeValueWords(name: string, value: unknown): stri
 }
 
 /** A change row's setting in plain words. */
-export function autoResponseChangeLabel(change: Pick<AutoResponseChange, 'name' | 'kind'>): string {
+export function autoResponseChangeLabel(
+  change: Pick<AutoResponseChange, 'name' | 'kind'> & { newValue?: unknown },
+): string {
   const of = change.kind === null ? '' : ` of ${AUTO_RESPONSE_KIND_NAME[change.kind]}`;
-  if (change.name === 'all_off') return 'Turn all automatic response off';
+  if (change.name === 'all_off') {
+    if (change.newValue === true) return 'All automatic response turned off';
+    if (change.newValue === false) return 'All automatic response allowed again';
+    return 'Turn all automatic response off';
+  }
   if (change.name === 'mode') return `Mode${of}`;
   if (change.name === 'resume') return `Resume${of}`;
   const label = AUTO_RESPONSE_CAP_LABEL[change.name as AutoResponseCapName] ?? 'A limit';
