@@ -132,7 +132,13 @@ export async function readMemberSecurityView(
   const blocks = await readMemberSecurityBlocks({ userId: target.member.userId }, now);
   if (blocks.state === 'refused') return blocks;
   const { state: _blocks, ...rest } = blocks;
-  return { state: 'read', organization: target.organization, member: target.member, ...rest };
+  return {
+    state: 'read',
+    organization: target.organization,
+    member: target.member,
+    ...rest,
+    readAt: new Date(now).toISOString(),
+  };
 }
 
 /**
@@ -161,10 +167,24 @@ export async function readOrganizationSecurityView(
   );
   if (blocks.state === 'refused') return blocks;
   const { state: _blocks, ...rest } = blocks;
-  return { state: 'read', organization: target.organization, ...rest };
+  return {
+    state: 'read',
+    organization: target.organization,
+    ...rest,
+    readAt: new Date(now).toISOString(),
+  };
 }
 
 // ── What every view shares ─────────────────────────────────────────────────
+
+/** When the server read this view: a cached page shows its old time. */
+function ReadAt({ at, timeZone }: { at: string; timeZone: string | null }) {
+  return (
+    <p className={QUIET}>
+      Read at <ConsoleMoment at={at} timeZone={timeZone} />
+    </p>
+  );
+}
 
 /** A view that stopped before its blocks: one sentence; nothing for a refusal. */
 function Stopped({ stop, what }: { stop: SecurityDetailsStop; what: string }) {
@@ -321,13 +341,14 @@ export function MemberView({
             The account&apos;s details, the same in every organization it belongs to. {READ_ONLY}{' '}
             {consoleZoneNote(timeZone)}
           </p>
+          <ReadAt at={read.readAt} timeZone={timeZone} />
         </div>
       </DetailSection>
 
       <DetailSection title="Active sessions" headingLevel={3}>
         <p className="text-muted-foreground text-[13px]">
           Not shown in this release: listing another member&apos;s sessions needs a database
-          function that a later release adds. The newest sign-in renewal is on the Users tab, under
+          function that does not exist yet. The newest sign-in renewal is on the Users tab, under
           Last active.
         </p>
       </DetailSection>
@@ -456,6 +477,7 @@ export function OrganizationView({
           {READ_ONLY} A member&apos;s own details open from their row on the Users tab.{' '}
           {consoleZoneNote(timeZone)}
         </p>
+        <ReadAt at={read.readAt} timeZone={timeZone} />
       </DetailSection>
 
       <Block
@@ -512,8 +534,8 @@ export function OrganizationView({
       </Block>
       {signInAlerts.state === 'ok' && signInAlerts.membersCapped ? (
         <p className={QUIET}>
-          This organization has at least {ORG_ALERT_MEMBER_CAP.toLocaleString('en-US')} members: the
-          alerts above are of the first {ORG_ALERT_MEMBER_CAP.toLocaleString('en-US')} to join.
+          Showing alerts for the {ORG_ALERT_MEMBER_CAP.toLocaleString('en-US')} most recently added
+          members.
         </p>
       ) : null}
 

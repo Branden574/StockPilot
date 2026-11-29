@@ -77,6 +77,7 @@ import {
 function memberRead(over: Partial<MemberSecurityDetails> = {}): MemberSecurityDetails {
   return {
     state: 'read',
+    readAt: '2026-11-29T21:30:00.000Z',
     organization: { id: ORG, name: 'Example Learning Co' },
     member: {
       userId: MEMBER,
@@ -138,6 +139,7 @@ function memberRead(over: Partial<MemberSecurityDetails> = {}): MemberSecurityDe
 function orgRead(over: Partial<OrganizationSecurityDetails> = {}): OrganizationSecurityDetails {
   return {
     state: 'read',
+    readAt: '2026-11-29T21:30:00.000Z',
     organization: { id: ORG, name: 'Example Learning Co' },
     apiKeys: {
       state: 'ok',
@@ -278,7 +280,7 @@ describe('one view, in its order: the lookup, the ONE viewed_org row, the blocks
       detail: { name: 'Example Learning Co', tab: 'security', view: 'member' },
     });
     expect(h.memberBlocks).toHaveBeenCalledWith({ userId: MEMBER }, expect.any(Number));
-    expect(answer).toEqual(memberRead());
+    expect(answer).toEqual({ ...memberRead(), readAt: expect.any(String) });
   });
 
   it("an organization's view: lookup, then the row, then its blocks", async () => {
@@ -449,6 +451,22 @@ describe("MemberView: one member's details", () => {
     expect(document.querySelector('form')).toBeNull();
   });
 
+  it('the read time comes from the server (taken once), not the browser clock', async () => {
+    const now = Date.parse('2026-11-29T21:30:00Z');
+    const m = await readMemberSecurityView({ organizationId: ORG, userId: MEMBER }, now);
+    const o = await readOrganizationSecurityView({ organizationId: ORG }, now);
+    expect(m.state === 'read' && m.readAt).toBe('2026-11-29T21:30:00.000Z');
+    expect(o.state === 'read' && o.readAt).toBe('2026-11-29T21:30:00.000Z');
+  });
+
+  it("both views say when they were read, in the viewer's zone on the 12-hour clock", () => {
+    const { unmount } = render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
+    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 1:30 PM PST');
+    unmount();
+    render(<OrganizationView read={orgRead()} timeZone="America/Los_Angeles" />);
+    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 1:30 PM PST');
+  });
+
   it("times are in the viewer's zone on the 12-hour clock, with the exact UTC in the title", () => {
     render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
     const alerts = sectionOf('Sign-in alerts');
@@ -578,9 +596,7 @@ describe("OrganizationView: one organization's details", () => {
       />,
     );
     expect(
-      screen.getByText(
-        /This organization has at least 1,000 members: the alerts above are of the first 1,000 to join\./,
-      ),
+      screen.getByText('Showing alerts for the 1,000 most recently added members.'),
     ).toBeInTheDocument();
   });
 

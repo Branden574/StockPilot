@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * Made-up organizations and people only.
  */
 
-type Answer = { data: unknown; error: unknown };
+type Answer = { data: unknown; error: unknown; count?: number };
 interface Query {
   table: string;
   ops: Array<[string, unknown[]]>;
@@ -352,11 +352,16 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     const answer = await read();
     if (answer.state !== 'blocks') throw new Error(answer.state);
     const members = tableReads('organization_members')[0];
-    expect(opsOf(members, 'select')).toEqual([['user_id']]);
+    expect(opsOf(members, 'select')).toEqual([['user_id', { count: 'exact' }]]);
     expect(opsOf(members, 'eq')).toEqual([['organization_id', ORG]]);
     expect(opsOf(members, 'not')).toEqual([['accepted_at', 'is', null]]);
     expect(opsOf(members, 'is')).toEqual([['impersonation_expires_at', null]]);
     expect(opsOf(members, 'limit')).toEqual([[1000]]);
+    // Newest members first, with an id tiebreak.
+    expect(opsOf(members, 'order')).toEqual([
+      ['accepted_at', { ascending: false }],
+      ['user_id', { ascending: false }],
+    ]);
     const alerts = tableReads('sign_in_alerts')[0];
     expect(opsOf(alerts, 'select')).toEqual([[ORG_SIGN_IN_ALERT_COLUMNS]]);
     expect(opsOf(alerts, 'in')).toEqual([['user_id', [uuidN(1), uuidN(2)]]]);
@@ -424,15 +429,27 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     expect(times[0]).toBe(NOW);
   });
 
-  it('a thousand members or more: only theirs are read, and the answer says so', async () => {
+  it('past a thousand members: the flag is set, and only the first page (newest first) is read', async () => {
     answers.organization_members = () => ({
       data: rows(1000, (i) => ({ user_id: uuidN(i + 1) })),
+      count: 1001,
       error: null,
     });
     const answer = await read();
     if (answer.state !== 'blocks') throw new Error(answer.state);
     expect(answer.signInAlerts.state === 'ok' && answer.signInAlerts.membersCapped).toBe(true);
     expect(tableReads('sign_in_alerts')).toHaveLength(10);
+  });
+
+  it('exactly a thousand members: the flag is not set', async () => {
+    answers.organization_members = () => ({
+      data: rows(1000, (i) => ({ user_id: uuidN(i + 1) })),
+      count: 1000,
+      error: null,
+    });
+    const answer = await read();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.signInAlerts.state === 'ok' && answer.signInAlerts.membersCapped).toBe(false);
   });
 
   it('caps hold: 100 keys and 50 audit entries, each saying it was cut', async () => {

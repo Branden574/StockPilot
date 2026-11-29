@@ -42,7 +42,7 @@ import { isDeletedPerson, isUuid } from '@stockpilot/core';
  *     and each member's name and email, as sign_in_alerts_for_organization
  *     answers the organization's own admins. Never a session id, the device
  *     row or the member's full device label. The members are read first (at
- *     most 1,000, the oldest memberships first) and their alerts in batches
+ *     most 1,000, the newest memberships first) and their alerts in batches
  *     of 100 accounts; the page says so when the member cap is reached.
  */
 
@@ -113,13 +113,17 @@ export interface OrganizationSecurityBlocks {
   state: 'blocks';
   apiKeys: SecurityDetailsBlock<OrgApiKey>;
   audit: SecurityDetailsBlock<OrgAuditRow>;
-  /** `membersCapped`: the organization has at least ORG_ALERT_MEMBER_CAP members; only theirs were read. */
+  /** `membersCapped`: the organization has more than ORG_ALERT_MEMBER_CAP members; only the most recently added ORG_ALERT_MEMBER_CAP were read. */
   signInAlerts: SecurityDetailsBlock<OrgSignInAlert> & { membersCapped?: boolean };
 }
 
 /** A whole view: the organization and the blocks, after the view was recorded. */
 export type OrganizationSecurityDetails = Omit<OrganizationSecurityTarget, 'state'> &
-  Omit<OrganizationSecurityBlocks, 'state'> & { state: 'read' };
+  Omit<OrganizationSecurityBlocks, 'state'> & {
+    state: 'read';
+    /** When the server read the blocks (ISO), taken once for the whole view. */
+    readAt: string;
+  };
 
 export type OrganizationSecurityRead = SecurityDetailsStop | OrganizationSecurityDetails;
 
@@ -334,12 +338,14 @@ async function readSignInAlerts(
   try {
     const membersAnswer = await admin
       .from('organization_members')
-      .select('user_id')
+      .select('user_id', { count: 'exact' })
       .eq('organization_id', organizationId)
       .not('accepted_at', 'is', null)
       .is('impersonation_expires_at', null)
-      .order('accepted_at', { ascending: true })
-      .order('user_id', { ascending: true })
+      // Newest members first: past the cap, the accounts left out are the
+      // oldest, never the most recently added.
+      .order('accepted_at', { ascending: false })
+      .order('user_id', { ascending: false })
       .limit(ORG_ALERT_MEMBER_CAP);
     const memberRows = rowsOf(membersAnswer);
     if (memberRows === null) {
@@ -349,7 +355,11 @@ async function readSignInAlerts(
     const userIds = memberRows
       .map((r) => textOrNull(r.user_id))
       .filter((id): id is string => id !== null);
-    const membersCapped = memberRows.length >= ORG_ALERT_MEMBER_CAP;
+    // The exact total says whether there are more than the cap (a page can
+    // never hold more than the cap); without a total, a full page is not proof.
+    const total = typeof membersAnswer.count === 'number' ? membersAnswer.count : null;
+    const membersCapped =
+      total !== null ? total > ORG_ALERT_MEMBER_CAP : memberRows.length > ORG_ALERT_MEMBER_CAP;
     if (userIds.length === 0) return { state: 'ok', rows: [], capped: false, membersCapped };
 
     const since = daysBefore(now, ORG_SIGN_IN_ALERT_DAYS);

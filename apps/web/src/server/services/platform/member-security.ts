@@ -125,7 +125,11 @@ export interface MemberSecurityBlocks {
 
 /** A whole view: the member and the blocks, after the view was recorded. */
 export type MemberSecurityDetails = Omit<MemberSecurityTarget, 'state'> &
-  Omit<MemberSecurityBlocks, 'state'> & { state: 'read' };
+  Omit<MemberSecurityBlocks, 'state'> & {
+    state: 'read';
+    /** When the server read the blocks (ISO), taken once for the whole view. */
+    readAt: string;
+  };
 
 export type MemberSecurityRead = SecurityDetailsStop | MemberSecurityDetails;
 
