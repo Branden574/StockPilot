@@ -262,6 +262,45 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word REMOVE.',
   },
+  'server/actions/platform/auto-response.ts#readAutoResponseAction': {
+    kind: 'platform',
+    reason:
+      "Automatic response's read: checkPlatformConsoleRead first, the console page's own rule (the verified allowlisted email and aal2 outright), answering one fixed refusal.",
+  },
+  'server/actions/platform/auto-response.ts#turnAllAutoResponseOffAction': {
+    kind: 'platform',
+    reason:
+      'Turn all automatic response off, the safe direction, one tap with no code on purpose: checkPlatformConsoleRead (aal2 outright) and checkPlatformAdmin, the verified actor.',
+  },
+  'server/actions/platform/auto-response.ts#releaseAllOffAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word ARM; the setter checks the step-up age again.',
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseModeAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only: a fresh step-up for an on (with the typed kind and a review) and for lowering a preservation; the safe directions one tap behind checkPlatformConsoleRead (aal2 outright). The setter holds the same rules.',
+  },
+  'server/actions/platform/auto-response.ts#resumeAutoResponseKindAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseCapAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only: a fresh step-up to raise a limit or lower a preservation's; lowering one tap behind checkPlatformConsoleRead (aal2 outright). The setter holds the same rules.",
+  },
+  'server/actions/platform/auto-response.ts#undoAutoResponseAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only: undoing a restriction one tap behind checkPlatformConsoleRead (aal2 outright); a preservation with a fresh step-up, which the undo function checks again.',
+  },
+  'server/actions/platform/auto-response.ts#undoEverythingInForceAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word UNDO.',
+  },
   'server/actions/platform/passkeys.ts#setNewPasskeysSwitchAction': {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',

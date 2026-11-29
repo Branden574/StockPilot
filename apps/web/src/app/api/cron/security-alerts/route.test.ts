@@ -42,10 +42,17 @@ const h = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> | undefined }>,
   report: vi.fn(async (_e: unknown, _c: unknown) => undefined),
   adminThrows: false,
+  sweep: vi.fn(),
 }));
 
 vi.mock('@/lib/env', () => ({ env: h.env }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
+// Automatic response's sweep (part 5, stage 5) has its own tests
+// (server/security/auto-response/upkeep.test.ts); here only its place in the
+// run and in the answer.
+vi.mock('@/server/security/auto-response/upkeep', () => ({
+  runAutoResponseSweep: () => h.sweep(),
+}));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => {
     if (h.adminThrows) throw new Error('supabaseUrl is required');
@@ -410,11 +417,25 @@ class FakeDb {
 
 let db: FakeDb;
 
+/** Automatic response's sweep with nothing to do. */
+const SWEEP_DONE = {
+  ok: true,
+  lapsed: 0,
+  hashesCleared: 0,
+  networksPurged: 0,
+  calls: 1,
+  stop: null,
+  missing: false,
+  findings: 0,
+};
+
 beforeEach(() => {
   h.env.CRON_SECRET = 'cron-secret-for-tests';
   h.env.STOCKPILOT_PLATFORM_ADMIN_EMAILS = 'owner@example.test,second@example.test';
   h.calls = [];
   h.adminThrows = false;
+  h.sweep.mockReset();
+  h.sweep.mockResolvedValue(SWEEP_DONE);
   db = new FakeDb();
   h.answer = vi.fn((fn: string, args: unknown) => db.answer(fn, args as Record<string, unknown>));
   h.report.mockReset();
@@ -1346,6 +1367,34 @@ describe('the finish, always closed once the start answered', () => {
       expect(text).not.toContain(ORG_B);
     }
     expect(vi.mocked(console.info).mock.calls[0]![0]).toBe('[cron.security-alerts]');
+  });
+});
+
+/* ─────────────────────────── automatic response's sweep ─────────────────────────── */
+
+describe("automatic response's sweep (part 5, stage 5)", () => {
+  it('runs beside the job, once, and is in the answer and the one log line', async () => {
+    db.inputs = rawInputs();
+    let callsWhenStarted = -1;
+    const swept = { ...SWEEP_DONE, lapsed: 2 };
+    h.sweep.mockImplementation(async () => {
+      callsWhenStarted = h.calls.length;
+      return swept;
+    });
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(h.sweep).toHaveBeenCalledTimes(1);
+    // Started before the job's first call: beside it, not after it.
+    expect(callsWhenStarted).toBe(0);
+    expect(body.autoResponse).toEqual(swept);
+    expect(vi.mocked(console.info)).toHaveBeenCalledTimes(1);
+    const line = JSON.parse(String(vi.mocked(console.info).mock.calls[0]![1])) as Record<string, unknown>;
+    expect(line.autoResponse).toEqual(swept);
+  });
+
+  it('is never started before the secret is checked', async () => {
+    expect((await run(req({ authorization: 'Bearer not-the-secret' }))).status).toBe(401);
+    expect(h.sweep).not.toHaveBeenCalled();
   });
 });
 

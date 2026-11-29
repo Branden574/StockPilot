@@ -3053,6 +3053,35 @@ WEB_TESTS=(
   src/components/platform/platform-security-alerts-section.test.tsx
   src/components/platform/security-alerts/security-alerts-client.test.tsx
   'src/app/(platform)/platform/security/alerts/page.test.tsx'
+
+  # Automatic response, the foundation (part 5, stage 5, release S5-R1): NOTHING
+  # ACTS. The host setting arms only on the exact word, read at every call and
+  # named by armed.ts alone. The one decision module checks the ask's shape,
+  # passes the allowlist on every call, verifies an on's signature over the
+  # database's epoch now (a kept read only ever says no), takes a lock wait or
+  # a time limit as "did not act" (one retry for the two "not me" kinds), runs
+  # only after the response, and applies nothing: its table of enforcements is
+  # empty and an acted answer is recorded as not applied. The in-force read
+  # holds a restriction in force only when armed and signed, and keeps a
+  # preservation when it cannot read. The admin's network is noted only after
+  # the console's full gate. The upkeep's sweep and purge run beside the
+  # existing jobs with counts only. The console's all-off press is one tap
+  # with no code; every press that loosens asks for a fresh code and its typed
+  # word; every refusal is said in plain words. The guard holds each module's
+  # imports and functions, who imports each (the decision and the in-force
+  # read: no one yet), the acting doors' reviewed callers, an empty enforce/,
+  # the presses' gates, and CONTRACT 6's tripwire over every later migration
+  # and the seed (a tripwire, not a proof: review stays the control).
+  src/server/security/auto-response/auto-response.guard.test.ts
+  src/server/security/auto-response/armed.test.ts
+  src/server/security/auto-response/decide.test.ts
+  src/server/security/auto-response/in-force.test.ts
+  src/server/security/auto-response/admin-network.test.ts
+  src/server/security/auto-response/upkeep.test.ts
+  src/server/services/platform/auto-response.test.ts
+  src/server/actions/platform/auto-response.test.ts
+  src/components/platform/auto-response/auto-response-panel.test.tsx
+  'src/app/(platform)/layout.test.tsx'
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3463,6 +3492,13 @@ CORE_TESTS=(
   # word that offers a preview or a download.
   src/security/held-uploads.test.ts
   src/security/held-uploads.parity.test.ts
+  # Automatic response (part 5, stage 5): the eight kinds, their pools, lives,
+  # signal words, caps, ranges and every fixed word held equal to migration
+  # 0484 (the parity test reads the newest definition of each function), the
+  # signed text of an on (version 2, with the epoch) as the database writes
+  # it, what each console change needs, and strict readers of every answer.
+  src/security/auto-response.test.ts
+  src/security/auto-response.parity.test.ts
   # Policy sign-off's text (web and phone): the normal form the database
   # stores, the refused invisible and direction-changing characters, and a
   # parser that knows headings, bullets and paragraphs only, so the words are

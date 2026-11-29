@@ -282,6 +282,12 @@ export type PlatformAdminCheck =
        * one (and may refuse when the two differ).
        */
       verifiedUserId: string;
+      /**
+       * With requireStepUp only: when the fresh second factor was asserted
+       * (ISO, from the same verified claims). A database function that checks
+       * a step-up's age itself (automatic response's setter) takes this.
+       */
+      stepUpAt?: string;
     }
   | { ok: false; reason: 'forbidden' | 'aal2_required' };
 
@@ -298,6 +304,7 @@ export async function checkPlatformAdmin(
   const session = await requireSession();
   const admin = await verifiedPlatformAdmin();
   if (!admin) return { ok: false, reason: 'forbidden' };
+  let stepUpAt: string | undefined;
   if (opts.requireStepUp) {
     // Dangerous actions need a FRESH step-up: AAL2 must be present AND the MFA
     // assertion recent (not just "reached AAL2 at login hours ago"). A stale
@@ -306,12 +313,21 @@ export async function checkPlatformAdmin(
     const claims = await currentVerifiedClaims(admin.id);
     if (claims?.aal !== 'aal2') return { ok: false, reason: 'aal2_required' };
     if (!stepUpIsFresh(claims)) return { ok: false, reason: 'aal2_required' };
+    const nowSec = Math.floor(Date.now() / 1000);
+    const age = mfaAssertionAgeFromAmr(claims.amr, nowSec);
+    if (age !== null) stepUpAt = new Date((nowSec - age) * 1000).toISOString();
   } else if (await owesStepUp(admin)) {
     return { ok: false, reason: 'aal2_required' };
   }
   if (!(await holdsNoRecordedBridge(admin))) return { ok: false, reason: 'forbidden' };
   // isPlatformAdmin passed on this email, so it is a non-empty string.
-  return { ok: true, session, verifiedEmail: admin.email ?? '', verifiedUserId: admin.id };
+  return {
+    ok: true,
+    session,
+    verifiedEmail: admin.email ?? '',
+    verifiedUserId: admin.id,
+    ...(stepUpAt !== undefined ? { stepUpAt } : {}),
+  };
 }
 
 /** The one answer checkPlatformConsoleRead() gives every caller it turns away. */

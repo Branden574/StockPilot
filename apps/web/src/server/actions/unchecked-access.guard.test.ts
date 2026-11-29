@@ -354,6 +354,18 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     count: 2,
     why: 'around creating the service client, and one account of a clean-up loop (counted and reported): the platform console, no organization context',
   },
+  'platform/auto-response.ts#set': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
+  'platform/auto-response.ts#setAutoResponseModeAction': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
+  'platform/auto-response.ts#undo': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
   'profile.ts#removeOrphanAvatar': {
     count: 1,
     why: 'a best-effort storage clean-up that logs and returns nothing',
