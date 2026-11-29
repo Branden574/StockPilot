@@ -121,6 +121,19 @@ describe('the map', () => {
     expect(both).toEqual([]);
   });
 
+  it('the password-reset prefixes are filed where their callers belong', () => {
+    // The form's keys are anonymous traffic; the admin's are a signed-in member's own limit.
+    for (const prefix of ['pwreset-req-known:', 'pwreset-req-devices:']) {
+      expect(LIMITER_BOT_PREFIXES[prefix], prefix).toEqual({ family: 'password_reset', source: 'web' });
+      expect(LIMITER_NOT_SECURITY_EVENTS, prefix).not.toHaveProperty(prefix);
+    }
+    for (const prefix of ['pwreset-admin:', 'pwreset-admin-by:']) {
+      expect(LIMITER_BOT_PREFIXES, prefix).not.toHaveProperty(prefix);
+      expect(LIMITER_NOT_SECURITY_EVENTS[prefix], prefix).toMatch(/signed-in member/);
+      expect(limiterSecurityEvent(`${prefix}x`)).toBeNull();
+    }
+  });
+
   it('every "not" entry gives a reason', () => {
     for (const [prefix, reason] of Object.entries(LIMITER_NOT_SECURITY_EVENTS)) {
       expect(reason.length, prefix).toBeGreaterThan(20);

@@ -509,13 +509,47 @@ export async function requestPasswordResetAction(
   const parsed = requestPasswordResetSchema.safeParse(input);
   if (!parsed.success) return err('validation_error', 'Invalid email');
 
-  // 3 requests / 15 min / email. Closed mode — a DB outage must NOT
-  // unlock unlimited reset-email blasts (which would spam the user
-  // and burn through Resend quota). Same generic ok() return on rate
-  // hit to keep account-enumeration resistance.
+  // 3 requests / 15 min, closed mode: a DB outage must NOT unlock unlimited
+  // reset-email blasts (which would spam the user and burn through Resend
+  // quota). Same generic ok() return on a refusal to keep account-enumeration
+  // resistance.
+  //
+  // The allowance is shared by everyone who types the address, unless the
+  // request carries a known-device cookie that checks out for this address
+  // (lib/auth/known-device.ts, issued after a correct password, before any
+  // second step): that browser counts on its own allowance instead, and all
+  // known browsers of the address together on one more (as sign-in pairs
+  // signin-device: with signin-devices:). The cookie is only read here, never
+  // set, refreshed or cleared, and the answer is the same ok() on every path.
   const emailKey = parsed.data.email.toLowerCase();
-  const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
-  if (!rl.allowed) {
+  const knownDevice = readKnownDeviceValue(
+    (await cookies()).get(KNOWN_DEVICE_COOKIE)?.value,
+    emailKey,
+  );
+  let allowed: boolean;
+  if (knownDevice) {
+    const addressKey = addressDigest(emailKey);
+    const deviceRl = await checkRateLimit(
+      `pwreset-req-known:${addressKey}:${knownDevice.deviceId}`,
+      3,
+      15 * 60_000,
+      'closed',
+    );
+    allowed = deviceRl.allowed;
+    if (allowed) {
+      const devicesRl = await checkRateLimit(
+        `pwreset-req-devices:${addressKey}`,
+        6,
+        15 * 60_000,
+        'closed',
+      );
+      allowed = devicesRl.allowed;
+    }
+  } else {
+    const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
+    allowed = rl.allowed;
+  }
+  if (!allowed) {
     return ok({ ok: true });
   }
 
