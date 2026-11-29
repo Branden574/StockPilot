@@ -285,7 +285,31 @@ export type AutoResponseDecision =
 
 /* ───────────────────────────────── reports ───────────────────────────────── */
 
-const reported = new Map<string, number>();
+/**
+ * ONE state per server instance. A production build can put this module in
+ * more than one chunk (a server action's and a route handler's), and each
+ * copy evaluates it again; with the state in module variables each copy kept
+ * its own read of the kinds and its own report times. The state is kept on
+ * globalThis under a registered symbol instead, so every copy in the instance
+ * reads and writes the same one (decide.shared-state.test.ts).
+ */
+type DecideState = {
+  /** When each report was last made, for the once-an-hour limit. */
+  reported: Map<string, number>;
+  kept: { at: number; read: AutoResponseKindsRead } | null;
+  /** When the last read for kindModeNow failed: for the cache's life it is not tried again. */
+  failedAt: number | null;
+  /** The read kindModeNow started, shared by the decisions that start while it runs. */
+  reading: Promise<AutoResponseKindsRead | null> | null;
+};
+
+const DECIDE_STATE = Symbol.for('stockpilot.autoResponse.decideState.v1');
+const state: DecideState = ((globalThis as { [DECIDE_STATE]?: DecideState })[DECIDE_STATE] ??= {
+  reported: new Map(),
+  kept: null,
+  failedAt: null,
+  reading: null,
+});
 
 function reportOnce(
   key: string,
@@ -294,26 +318,20 @@ function reportOnce(
   level: 'warning' | 'error',
 ): void {
   const now = Date.now();
-  const last = reported.get(key);
+  const last = state.reported.get(key);
   if (last !== undefined && now - last < REPORT_EVERY_MS) return;
-  reported.set(key, now);
+  state.reported.set(key, now);
   void reportError(new Error(message), { tag: `auto-response.${key.split(':')[0]}`, level, extra });
 }
 
 /* ───────────────────────────────── the kinds ───────────────────────────────── */
 
-let kept: { at: number; read: AutoResponseKindsRead } | null = null;
-/** When the last read for kindModeNow failed: for the cache's life it is not tried again. */
-let failedAt: number | null = null;
-/** The read kindModeNow started, shared by the decisions that start while it runs. */
-let reading: Promise<AutoResponseKindsRead | null> | null = null;
-
 /** For this module's tests: forget the kept read, a failed one, and the report times. */
 export function __resetAutoResponseDecideForTests(): void {
-  kept = null;
-  failedAt = null;
-  reading = null;
-  reported.clear();
+  state.kept = null;
+  state.failedAt = null;
+  state.reading = null;
+  state.reported.clear();
 }
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -324,14 +342,15 @@ async function readKinds(admin: AdminClient): Promise<AutoResponseKindsRead | nu
   );
   if (!call.ok) return null;
   const read = readAutoResponseKindsRead(call.data);
-  if (read !== null) kept = { at: Date.now(), read };
+  if (read !== null) state.kept = { at: Date.now(), read };
   return read;
 }
 
 /** The kind's mode in the read kept less than AUTO_RESPONSE_KINDS_CACHE_MS ago; null when none is. */
 function keptMode(kind: AutoResponseKind): AutoResponseMode | null {
-  if (kept === null || Date.now() - kept.at >= AUTO_RESPONSE_KINDS_CACHE_MS) return null;
-  return kept.read.kinds.find((k) => k.kind === kind)?.mode ?? null;
+  if (state.kept === null || Date.now() - state.kept.at >= AUTO_RESPONSE_KINDS_CACHE_MS)
+    return null;
+  return state.kept.read.kinds.find((k) => k.kind === kind)?.mode ?? null;
 }
 
 /**
@@ -351,23 +370,23 @@ async function kindModeNow(
   const modeIn = (read: AutoResponseKindsRead) =>
     read.kinds.find((k) => k.kind === kind)?.mode ?? null;
   const now = Date.now();
-  if (kept !== null && now - kept.at < AUTO_RESPONSE_KINDS_CACHE_MS) {
-    return { mode: modeIn(kept.read), readNow: null };
+  if (state.kept !== null && now - state.kept.at < AUTO_RESPONSE_KINDS_CACHE_MS) {
+    return { mode: modeIn(state.kept.read), readNow: null };
   }
-  if (failedAt !== null && now - failedAt < AUTO_RESPONSE_KINDS_CACHE_MS) {
+  if (state.failedAt !== null && now - state.failedAt < AUTO_RESPONSE_KINDS_CACHE_MS) {
     return { mode: null, readNow: null };
   }
-  if (reading === null) {
-    reading = readKinds(admin).finally(() => {
-      reading = null;
+  if (state.reading === null) {
+    state.reading = readKinds(admin).finally(() => {
+      state.reading = null;
     });
   }
-  const read = await reading;
+  const read = await state.reading;
   if (read === null) {
-    failedAt = Date.now();
+    state.failedAt = Date.now();
     return { mode: null, readNow: null };
   }
-  failedAt = null;
+  state.failedAt = null;
   return { mode: modeIn(read), readNow: read };
 }
 
@@ -408,8 +427,8 @@ async function signatureOk(
   readNow: AutoResponseKindsRead | null,
 ): Promise<boolean> {
   if (readNow !== null) return onVerifies(readNow, kind);
-  if (kept !== null && Date.now() - kept.at < AUTO_RESPONSE_KINDS_CACHE_MS) {
-    if (!onVerifies(kept.read, kind)) return false;
+  if (state.kept !== null && Date.now() - state.kept.at < AUTO_RESPONSE_KINDS_CACHE_MS) {
+    if (!onVerifies(state.kept.read, kind)) return false;
   }
   const fresh = await readKinds(admin);
   return fresh !== null && onVerifies(fresh, kind);
@@ -449,7 +468,8 @@ async function readTargetAccount(
   const secondStep =
     Array.isArray(found.factors) &&
     found.factors.some(
-      (f) => typeof f === 'object' && f !== null && (f as { status?: unknown }).status === 'verified',
+      (f) =>
+        typeof f === 'object' && f !== null && (f as { status?: unknown }).status === 'verified',
     );
   const email = found.email;
   // No email to compare is not an admin: the allowlist is of addresses.

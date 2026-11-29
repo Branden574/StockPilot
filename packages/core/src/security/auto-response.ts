@@ -1934,7 +1934,7 @@ export function autoResponseTargetWords(
     case 'account':
       return account;
     case 'invite_set':
-      return `the invites ${account} sent`;
+      return `invites sent by ${account}`;
     case 'organization':
       return org;
     case 'restore_point':
