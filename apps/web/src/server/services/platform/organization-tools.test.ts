@@ -59,7 +59,6 @@ import {
   restoreOrgAuthenticatorRule,
   revokeOrgApiKey,
 } from './organization-tools';
-import { PAUSE_CLOCK_ALLOWANCE_MS } from './org-security';
 
 // ── The model ──────────────────────────────────────────────────────────────
 
@@ -71,6 +70,10 @@ let beforeWrite: Partial<Record<Table, () => void>> = {};
 let failRead: Partial<Record<Table, () => Answer | 'throw'>> = {};
 let failWrite: Partial<Record<Table, () => Answer | 'throw'>> = {};
 let auditError: unknown = null;
+/** What the readiness probe (0485's session list) answers: rows, an error, or a throw. */
+let probe: Answer | 'throw' = { data: [], error: null };
+let rpcCalls: string[] = [];
+const MISSING_FUNCTION: Answer = { data: null, error: { code: '42883', message: 'no function' } };
 
 const now = () => new Date(Date.now()).toISOString();
 /** The database's clock moves on a second after every write it stamps. */
@@ -88,17 +91,35 @@ function valueOf(row: Row, column: string): unknown {
   return row[column];
 }
 
+const TIMES = new Set(['expires_at', 'revoked_at']);
+/** The database compares times as instants, and writes them its own way. */
+function sameValue(col: string, stored: unknown, wanted: unknown): boolean {
+  if (TIMES.has(col) && typeof stored === 'string' && typeof wanted === 'string') {
+    return Date.parse(stored) === Date.parse(wanted);
+  }
+  return stored === wanted;
+}
+
+/** A time the way the database hands it back: "+00:00", trailing zeros of the fraction dropped. */
+function dbTime(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z$/.exec(v);
+  if (!m) return v;
+  const frac = (m[2] ?? '').replace(/0+$/, '');
+  return `${m[1]}${frac ? `.${frac}` : ''}+00:00`;
+}
+
 function matches(row: Row, ops: Query['ops']): boolean {
   for (const [m, args] of ops) {
     const [col, a, b] = args as [string, unknown, unknown];
-    if (m === 'eq' && valueOf(row, col) !== a) return false;
+    if (m === 'eq' && !sameValue(col, valueOf(row, col), a)) return false;
     if (m === 'is' && a === null && valueOf(row, col) != null) return false;
     if (m === 'in' && !(a as unknown[]).includes(valueOf(row, col))) return false;
     if (m === 'gt' && !(Date.parse(String(valueOf(row, col))) > Date.parse(String(a))))
       return false;
     if (m === 'filter') {
       if (a === 'is' && b === 'null' && valueOf(row, col) != null) return false;
-      if (a === 'eq' && valueOf(row, col) !== b) return false;
+      if (a === 'eq' && !sameValue(col, valueOf(row, col), b)) return false;
       if (a !== 'is' && a !== 'eq') throw new Error(`unmodelled filter ${String(a)}`);
     }
   }
@@ -107,7 +128,10 @@ function matches(row: Row, ops: Query['ops']): boolean {
 
 function project(row: Row, columns: string): Row {
   const out: Row = {};
-  for (const c of columns.split(',').map((s) => s.trim())) out[c] = row[c] ?? null;
+  for (const c of columns.split(',').map((s) => s.trim())) {
+    const name = c.split(':')[0]!;
+    out[name] = (TIMES.has(name) ? dbTime(row[name]) : row[name]) ?? null;
+  }
   return out;
 }
 
@@ -139,6 +163,8 @@ function run(q: Query): Answer {
           organization_id: r.id,
           event: 'organization.mfa_policy.changed',
           user_id: null,
+          made_as: 'service_role',
+          after_policy: r.mfa_policy,
           created_at: now(),
         });
       }
@@ -190,8 +216,12 @@ function fakeAdmin() {
       );
       return builder;
     },
-    rpc: vi.fn(async () => {
-      throw new Error('no database function is called by these tools');
+    // The only function these tools call: 0485's session list, as the readiness probe.
+    rpc: vi.fn(async (fn: string) => {
+      rpcCalls.push(fn);
+      if (fn !== 'admin_list_user_sessions') throw new Error(`unexpected function ${fn}`);
+      if (probe === 'throw') throw new Error('socket hang up');
+      return probe;
     }),
     auth: new Proxy(
       {},
@@ -272,6 +302,8 @@ beforeEach(() => {
   failRead = {};
   failWrite = {};
   auditError = null;
+  probe = { data: [], error: null };
+  rpcCalls = [];
   db = {
     api_keys: [
       key(),
@@ -374,6 +406,31 @@ for (const tool of TOOLS) {
       expect(h.createAdmin).not.toHaveBeenCalled();
     });
 
+    it('tools in place: on a database older than 0485 it refuses not_available before any read, and nothing is changed', async () => {
+      probe = MISSING_FUNCTION;
+      await expect(tool.run()).resolves.toEqual({ ok: false, code: 'not_available' });
+      expect(rpcCalls).toEqual(['admin_list_user_sessions']);
+      // The probe came before every read: no table was touched at all.
+      expect(queries).toEqual([]);
+      expectNothingWritten();
+      expect(h.report.mock.calls[0]?.[1]).toMatchObject({
+        extra: { step: 'not_in_place', code: '42883' },
+      });
+    });
+
+    it('tools in place: PostgREST\'s "no such function" answer refuses the same way', async () => {
+      probe = { data: null, error: { code: 'PGRST202', message: 'x' } };
+      await expect(tool.run()).resolves.toEqual({ ok: false, code: 'not_available' });
+      expect(queries).toEqual([]);
+    });
+
+    it('tools in place: any other failure of the probe does not stop the press (the press stops on its own record)', async () => {
+      probe = 'throw';
+      const res = await tool.run();
+      expect(res).not.toMatchObject({ code: 'not_available' });
+      expect(rpcCalls).toEqual(['admin_list_user_sessions']);
+    });
+
     it('no automatic response row and no word to the organization, whatever happens', async () => {
       await tool.run();
       expect(queries.some((q) => q.table === 'platform_auto_responses')).toBe(false);
@@ -385,17 +442,23 @@ for (const tool of TOOLS) {
 
 // ── T4: pause ─────────────────────────────────────────────────────────────
 
-describe('pauseOrgApiKey (T4): until released', () => {
-  it('pauses an active key with no expiry: one guarded write, ONE record with the prefix and the previous expiry', async () => {
+/** The time the database hands back for an instant written as ISO. */
+const stored = (iso: string) => dbTime(iso) as string;
+const PAUSED_AT = new Date(T0).toISOString();
+/** The order the queries ran in: the record BEFORE the change. */
+const orderOf = () => queries.filter((q) => q.ops.some(([m]) => m === 'insert' || m === 'update'));
+
+describe('pauseOrgApiKey (T4): the record first, until released', () => {
+  it('pauses an active key with no expiry: the record, THEN one guarded write of the same time; ONE row in all', async () => {
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: true,
       previousExpiresAt: null,
     });
-    expect(keyRow().expires_at).toBe(new Date(T0).toISOString());
+    expect(keyRow().expires_at).toBe(PAUSED_AT);
     const [write] = keyWrites();
     expect(write!.ops).toEqual([
-      ['update', [{ expires_at: new Date(T0).toISOString() }]],
+      ['update', [{ expires_at: PAUSED_AT }]],
       ['eq', ['organization_id', ORG]],
       ['eq', ['id', KEY]],
       ['is', ['revoked_at', null]],
@@ -403,6 +466,7 @@ describe('pauseOrgApiKey (T4): until released', () => {
       ['select', ['id']],
     ]);
     expect(keyWrites()).toHaveLength(1);
+    // Exactly one row for a pause that took effect, written BEFORE the change.
     expect(inserts()).toEqual([
       expect.objectContaining({
         actor_user_id: ADMIN,
@@ -410,23 +474,30 @@ describe('pauseOrgApiKey (T4): until released', () => {
         action: 'api_key_paused',
         target_organization_id: ORG,
         target_user_id: null,
-        detail: { key_id: KEY, prefix: PREFIX, previous_expires_at: null },
+        detail: {
+          key_id: KEY,
+          prefix: PREFIX,
+          previous_expires_at: null,
+          paused_at: PAUSED_AT,
+        },
       }),
     ]);
+    expect(orderOf().map((q) => q.table)).toEqual(['platform_admin_audit', 'api_keys']);
   });
 
-  it('a key with an expiry ahead: written only where it still holds that expiry, which is recorded', async () => {
+  it('a key with an expiry ahead: written only where it still holds that expiry (as the database wrote it), which is recorded', async () => {
     const ahead = '2027-01-01T00:00:00.000Z';
     Object.assign(keyRow(), { expires_at: ahead });
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
       ok: true,
-      previousExpiresAt: ahead,
+      previousExpiresAt: stored(ahead),
     });
-    expect(keyWrites()[0]!.ops).toContainEqual(['filter', ['expires_at', 'eq', ahead]]);
+    expect(keyWrites()[0]!.ops).toContainEqual(['filter', ['expires_at', 'eq', stored(ahead)]]);
     expect(inserts()[0]!.detail).toEqual({
       key_id: KEY,
       prefix: PREFIX,
-      previous_expires_at: ahead,
+      previous_expires_at: stored(ahead),
+      paused_at: PAUSED_AT,
     });
   });
 
@@ -455,13 +526,17 @@ describe('pauseOrgApiKey (T4): until released', () => {
     expectNothingWritten();
   });
 
-  it("a key already under the platform's open pause (its expiry still within the clocks' allowance) is not paused twice", async () => {
-    // The pause's record a moment ago; the key's expiry a second ahead of it.
-    const since = T0 - 500;
+  it("a key whose expiry is exactly the platform's pause (not released) is not paused twice, told it is paused rather than expired", async () => {
+    const pausedAt = new Date(T0 - 60_000).toISOString();
     db.platform_admin_audit.push(
-      trail('api_key_paused', since, { key_id: KEY, prefix: PREFIX, previous_expires_at: null }),
+      trail('api_key_paused', T0 - 60_100, {
+        key_id: KEY,
+        prefix: PREFIX,
+        previous_expires_at: null,
+        paused_at: pausedAt,
+      }),
     );
-    Object.assign(keyRow(), { expires_at: new Date(since + 1000).toISOString() });
+    Object.assign(keyRow(), { expires_at: pausedAt });
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: false,
       code: 'already_paused',
@@ -469,15 +544,20 @@ describe('pauseOrgApiKey (T4): until released', () => {
     expectNothingWritten();
   });
 
-  it('a key paused a minute ago (its expiry the pause, now past), pressed again from a page out of date: told it is already paused, not that it expired', async () => {
-    const since = T0 - 60_000;
+  it('a key whose expiry is one millisecond off the pause is not "paused": it is just expired', async () => {
+    const pausedAt = T0 - 60_000;
     db.platform_admin_audit.push(
-      trail('api_key_paused', since, { key_id: KEY, prefix: PREFIX, previous_expires_at: null }),
+      trail('api_key_paused', pausedAt - 100, {
+        key_id: KEY,
+        prefix: PREFIX,
+        previous_expires_at: null,
+        paused_at: new Date(pausedAt).toISOString(),
+      }),
     );
-    Object.assign(keyRow(), { expires_at: new Date(since - 200).toISOString() });
+    Object.assign(keyRow(), { expires_at: new Date(pausedAt + 1).toISOString() });
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: false,
-      code: 'already_paused',
+      code: 'key_expired',
     });
     expectNothingWritten();
   });
@@ -491,7 +571,28 @@ describe('pauseOrgApiKey (T4): until released', () => {
     expectNothingWritten();
   });
 
-  it('a concurrent change (the organization set an expiry between the read and the write): nothing written, no record', async () => {
+  it('the record REFUSED: nothing is changed (no write to the key), the key still works, and the admin is told', async () => {
+    auditError = { code: '23514', message: 'check constraint' };
+    await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: false,
+      code: 'record_refused',
+    });
+    expect(keyWrites()).toEqual([]);
+    expect(keyRow().expires_at).toBeNull();
+    expect(db.platform_admin_audit).toEqual([]);
+  });
+
+  it('the record got NO ANSWER: nothing is changed either, said apart from a refusal', async () => {
+    auditError = { message: 'TypeError: fetch failed' };
+    await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: false,
+      code: 'record_no_answer',
+    });
+    expect(keyWrites()).toEqual([]);
+    expect(keyRow().expires_at).toBeNull();
+  });
+
+  it('the record written but the change finds zero rows (the organization set an expiry meanwhile): NOT paused; a compensating record; TWO rows in all', async () => {
     beforeWrite.api_keys = () =>
       Object.assign(keyRow(), { expires_at: '2027-06-01T00:00:00.000Z' });
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
@@ -499,10 +600,20 @@ describe('pauseOrgApiKey (T4): until released', () => {
       code: 'changed',
     });
     expect(keyRow().expires_at).toBe('2027-06-01T00:00:00.000Z');
-    expect(inserts()).toEqual([]);
+    expect(inserts()).toEqual([
+      expect.objectContaining({
+        action: 'api_key_paused',
+        detail: expect.objectContaining({ paused_at: PAUSED_AT }),
+      }),
+      expect.objectContaining({
+        action: 'api_key_released',
+        target_organization_id: ORG,
+        detail: { key_id: KEY, prefix: PREFIX, by: 'pause_not_applied', paused_at: PAUSED_AT },
+      }),
+    ]);
   });
 
-  it('a concurrent revoke: nothing written, no record', async () => {
+  it('a concurrent revoke: not paused, the same two rows', async () => {
     beforeWrite.api_keys = () =>
       Object.assign(keyRow(), { revoked_at: '2026-11-29T11:59:59.000Z' });
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
@@ -510,10 +621,10 @@ describe('pauseOrgApiKey (T4): until released', () => {
       code: 'changed',
     });
     expect(keyRow().expires_at).toBeNull();
-    expect(inserts()).toEqual([]);
+    expect(inserts().map((r) => r.action)).toEqual(['api_key_paused', 'api_key_released']);
   });
 
-  it('a write the database REFUSED: nothing changed, no record', async () => {
+  it('a change the database REFUSED: nothing changed, the same two rows, nothing leaks', async () => {
     failWrite.api_keys = () => ({
       data: null,
       error: { code: '42501', message: 'raw database text' },
@@ -522,7 +633,7 @@ describe('pauseOrgApiKey (T4): until released', () => {
       ok: false,
       code: 'write_failed',
     });
-    expect(inserts()).toEqual([]);
+    expect(inserts().map((r) => r.action)).toEqual(['api_key_paused', 'api_key_released']);
     expect(JSON.stringify(h.report.mock.calls)).not.toContain('raw database text');
     expect(h.report.mock.calls[0]?.[1]).toMatchObject({
       tag: 'platform.organization-tools',
@@ -530,7 +641,7 @@ describe('pauseOrgApiKey (T4): until released', () => {
     });
   });
 
-  it('NO ANSWER (a throw, or an error without a code): unknown, ONE record of the attempt with what Release would need', async () => {
+  it('NO ANSWER (a throw, or an error without a code): unknown; the record BEFORE the change plus one record of the attempt', async () => {
     for (const answer of [
       (): Answer | 'throw' => 'throw',
       (): Answer | 'throw' => ({
@@ -545,7 +656,18 @@ describe('pauseOrgApiKey (T4): until released', () => {
         code: 'pause_unknown',
         recorded: true,
       });
+      const at = String((inserts()[0]!.detail as Row).paused_at);
+      expect(at).toMatch(/Z$/);
       expect(inserts()).toEqual([
+        expect.objectContaining({
+          action: 'api_key_paused',
+          detail: {
+            key_id: KEY,
+            prefix: PREFIX,
+            previous_expires_at: null,
+            paused_at: at,
+          },
+        }),
         expect.objectContaining({
           action: 'api_key_paused',
           detail: {
@@ -554,18 +676,22 @@ describe('pauseOrgApiKey (T4): until released', () => {
             key_id: KEY,
             prefix: PREFIX,
             previous_expires_at: null,
+            paused_at: at,
           },
         }),
       ]);
     }
   });
 
-  it('paused, but the record could not be written: said, never hidden', async () => {
-    auditError = { code: '23514', message: 'check constraint' };
+  it('the database format of a stored time round-trips: a key paused at a time with milliseconds is found paused again', async () => {
+    vi.setSystemTime(T0 + 123);
+    await pauseOrgApiKey({ organizationId: ORG, keyId: KEY });
+    const at = new Date(T0 + 123).toISOString();
+    expect(keyRow().expires_at).toBe(at);
+    vi.setSystemTime(T0 + 60_000);
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
-      ok: true,
-      recorded: false,
-      previousExpiresAt: null,
+      ok: false,
+      code: 'already_paused',
     });
   });
 
@@ -641,10 +767,10 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     await pausedByTool();
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
       ok: true,
-      restoredExpiresAt: '2027-01-01T00:00:00.000Z',
+      restoredExpiresAt: stored('2027-01-01T00:00:00.000Z'),
       stillExpired: false,
     });
-    expect(keyRow().expires_at).toBe('2027-01-01T00:00:00.000Z');
+    expect(Date.parse(String(keyRow().expires_at))).toBe(Date.parse('2027-01-01T00:00:00.000Z'));
   });
 
   it('an expiry that passed while paused is put back anyway, and the answer says it stays expired', async () => {
@@ -653,10 +779,10 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     vi.setSystemTime(Date.parse('2026-11-30T00:00:00.000Z'));
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
       ok: true,
-      restoredExpiresAt: '2026-11-29T13:00:00.000Z',
+      restoredExpiresAt: stored('2026-11-29T13:00:00.000Z'),
       stillExpired: true,
     });
-    expect(keyRow().expires_at).toBe('2026-11-29T13:00:00.000Z');
+    expect(Date.parse(String(keyRow().expires_at))).toBe(Date.parse('2026-11-29T13:00:00.000Z'));
   });
 
   it('paused, released, paused again: the newest pause is the one released, with ITS previous expiry', async () => {
@@ -708,7 +834,7 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
   it('a pause that got no answer but did act can be released from its record', async () => {
     failWrite.api_keys = () => {
       // The write lands, but its answer is lost.
-      Object.assign(keyRow(), { expires_at: now() });
+      Object.assign(keyRow(), { expires_at: PAUSED_AT });
       return 'throw';
     };
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
@@ -751,14 +877,14 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     expect(db.platform_admin_audit.length).toBe(before);
   });
 
-  it('an expiry the organization set after the pause (later than the pause, or cleared) is never overwritten', async () => {
-    for (const changed of ['2027-03-01T00:00:00.000Z', null]) {
+  it('an expiry the organization set after the pause (later, earlier, or cleared) is never overwritten', async () => {
+    for (const changed of ['2027-03-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', null]) {
       await pausedByTool();
       Object.assign(keyRow(), { expires_at: changed });
       const before = db.platform_admin_audit.length;
       await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
         ok: false,
-        code: 'expiry_changed',
+        code: 'not_paused',
       });
       expect(keyRow().expires_at).toBe(changed);
       expect(keyWrites()).toEqual([]);
@@ -769,25 +895,65 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     }
   });
 
-  it("an expiry a little after the pause's record (the two clocks) is still the pause's own", async () => {
+  it("an expiry one millisecond off the pause's own time is not the pause's: no Release, nothing written", async () => {
     await pausedByTool();
-    const since = Date.parse(String(db.platform_admin_audit.at(-1)!.created_at));
-    Object.assign(keyRow(), {
-      expires_at: new Date(since + PAUSE_CLOCK_ALLOWANCE_MS).toISOString(),
-    });
+    const pausedAt = Date.parse(String(keyRow().expires_at));
+    for (const off of [1, -1]) {
+      Object.assign(keyRow(), { expires_at: new Date(pausedAt + off).toISOString() });
+      queries = [];
+      await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+        ok: false,
+        code: 'not_paused',
+      });
+      expect(keyWrites()).toEqual([]);
+    }
+    Object.assign(keyRow(), { expires_at: new Date(pausedAt).toISOString() });
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
       ok: true,
     });
-    Object.assign(keyRow(), { expires_at: null });
+  });
+
+  it('a release that worked but whose record could not be written: said, the key works, and it cannot be released twice', async () => {
     await pausedByTool();
-    const since2 = Date.parse(String(db.platform_admin_audit.at(-1)!.created_at));
-    Object.assign(keyRow(), {
-      expires_at: new Date(since2 + PAUSE_CLOCK_ALLOWANCE_MS + 1).toISOString(),
+    auditError = { code: '57014', message: 'timeout' };
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: true,
+      recorded: false,
+      restoredExpiresAt: null,
+      stillExpired: false,
     });
+    expect(keyRow().expires_at).toBeNull();
+    // The pause row is unpaired, yet the key no longer holds its time: not paused.
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: false,
-      code: 'expiry_changed',
+      code: 'not_paused',
     });
+  });
+
+  it('a pause that was not applied (its compensating record) is not released, and the one that took effect is', async () => {
+    await pausedByTool();
+    const winner = db.platform_admin_audit.at(-1)!;
+    // A second admin pressed at the same moment; their change found zero rows.
+    const other = new Date(Date.parse(String(winner.created_at)) + 5).toISOString();
+    db.platform_admin_audit.push(
+      trail('api_key_paused', Date.now() - 2000, {
+        key_id: KEY,
+        prefix: PREFIX,
+        previous_expires_at: null,
+        paused_at: other,
+      }),
+      trail('api_key_released', Date.now() - 1000, {
+        key_id: KEY,
+        prefix: PREFIX,
+        by: 'pause_not_applied',
+        paused_at: other,
+      }),
+    );
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
+      ok: true,
+      restoredExpiresAt: null,
+    });
+    expect(keyRow().expires_at).toBeNull();
   });
 
   it('a concurrent change between the read and the write: nothing written, no record', async () => {
@@ -835,6 +1001,7 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
         key_id: KEY,
         prefix: PREFIX,
         previous_expires_at: null,
+        paused_at: new Date(T0 - 100_000).toISOString(),
       }),
     );
     for (let i = 0; i < 20; i += 1) {
@@ -934,6 +1101,14 @@ describe("revokeOrgApiKey (T5): the typed prefix, then ApiKeysService.revoke's w
     ).resolves.toMatchObject({ ok: true });
   });
 
+  it('revoked, but the record could not be written: the key IS revoked, and the answer says the record is missing', async () => {
+    auditError = { code: '57014', message: 'timeout' };
+    await expect(
+      revokeOrgApiKey({ organizationId: ORG, keyId: KEY, confirmPrefix: PREFIX }),
+    ).resolves.toEqual({ ok: true, recorded: false });
+    expect(keyRow().revoked_at).not.toBeNull();
+  });
+
   it('refused vs no answer', async () => {
     failWrite.api_keys = () => ({ data: null, error: { code: '42501', message: 'x' } });
     await expect(
@@ -967,6 +1142,7 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
       ['eq', ['mfa_policy', 'admins_required']],
       ['select', ['id']],
     ]);
+    // ONE row for a raise that took effect, written BEFORE the change.
     expect(inserts()).toEqual([
       expect.objectContaining({
         action: 'org_mfa_required',
@@ -975,6 +1151,7 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
         detail: { previous_policy: 'admins_required' },
       }),
     ]);
+    expect(orderOf().map((q) => q.table)).toEqual(['platform_admin_audit', 'organizations']);
     // The other organization is untouched.
     expect(db.organizations.find((r) => r.id === OTHER_ORG)!.mfa_policy).toBe('optional');
   });
@@ -999,7 +1176,21 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
     expectNothingWritten();
   });
 
-  it('a concurrent change by the organization: nothing written, no record', async () => {
+  it('the record REFUSED, or no answer: the rule is not touched, and the two are told apart', async () => {
+    auditError = { code: '23514', message: 'check constraint' };
+    await expect(
+      requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
+    ).resolves.toEqual({ ok: false, code: 'record_refused' });
+    auditError = { message: 'fetch failed' };
+    await expect(
+      requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
+    ).resolves.toEqual({ ok: false, code: 'record_no_answer' });
+    expect(orgWrites()).toEqual([]);
+    expect(orgRow().mfa_policy).toBe('admins_required');
+    expect(db.audit_logs).toEqual([]);
+  });
+
+  it('the record written but the rule changed meanwhile (zero rows): NOT raised; a compensating record; TWO rows in all', async () => {
     beforeWrite.organizations = () => {
       orgRow().mfa_policy = 'optional';
     };
@@ -1007,7 +1198,21 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
       requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
     ).resolves.toEqual({ ok: false, code: 'changed' });
     expect(orgRow().mfa_policy).toBe('optional');
-    expect(inserts()).toEqual([]);
+    expect(inserts()).toEqual([
+      expect.objectContaining({
+        action: 'org_mfa_required',
+        detail: { previous_policy: 'admins_required' },
+      }),
+      expect.objectContaining({
+        action: 'org_mfa_requirement_restored',
+        detail: { restored_policy: 'admins_required', by: 'not_applied' },
+      }),
+    ]);
+    // The raise reads as closed: nothing to restore.
+    await expect(restoreOrgAuthenticatorRule({ organizationId: ORG })).resolves.toEqual({
+      ok: false,
+      code: 'not_raised',
+    });
   });
 
   it('no such organization, one that cannot be read, a rule that is not one of the three: nothing written', async () => {
@@ -1034,12 +1239,20 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
     await expect(
       requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
     ).resolves.toEqual({ ok: false, code: 'write_failed' });
-    expect(inserts()).toEqual([]);
+    expect(inserts().map((r) => r.action)).toEqual([
+      'org_mfa_required',
+      'org_mfa_requirement_restored',
+    ]);
+    db.platform_admin_audit = [];
     failWrite.organizations = () => ({ data: null, error: { message: 'aborted' } });
     await expect(
       requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
     ).resolves.toEqual({ ok: false, code: 'require_unknown', recorded: true });
     expect(inserts()).toEqual([
+      expect.objectContaining({
+        action: 'org_mfa_required',
+        detail: { previous_policy: 'admins_required' },
+      }),
       expect.objectContaining({
         action: 'org_mfa_required',
         detail: { outcome: 'unknown', step: 'require', previous_policy: 'admins_required' },
@@ -1161,7 +1374,7 @@ describe('restoreOrgAuthenticatorRule (T6): the newest raise, untouched since, p
     expect(look.ops.find(([m]) => m === 'gt')?.[1][0]).toBe('created_at');
   });
 
-  it("the raise's own change (written before its record) does not count as a later change", async () => {
+  it("the raise's own change (its row is later than the platform's record, written by the service role with no actor) does not count as a later change", async () => {
     await raisedByTool();
     expect(db.audit_logs).toHaveLength(1);
     await expect(restoreOrgAuthenticatorRule({ organizationId: ORG })).resolves.toMatchObject({
@@ -1196,6 +1409,17 @@ describe('restoreOrgAuthenticatorRule (T6): the newest raise, untouched since, p
       code: 'not_raised',
     });
     expectNothingWritten();
+  });
+
+  it('restored, but the record could not be written: the rule is back, said, and not restorable twice', async () => {
+    await raisedByTool();
+    auditError = { code: '57014', message: 'timeout' };
+    await expect(restoreOrgAuthenticatorRule({ organizationId: ORG })).resolves.toEqual({
+      ok: true,
+      recorded: false,
+      restoredPolicy: 'admins_required',
+    });
+    expect(orgRow().mfa_policy).toBe('admins_required');
   });
 
   it('a concurrent change between the read and the write: nothing written, no record', async () => {

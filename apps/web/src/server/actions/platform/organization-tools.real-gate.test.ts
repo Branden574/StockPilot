@@ -148,9 +148,16 @@ function answerFor(c: Call): Answer {
   }
 }
 
+/** The readiness probe (0485's session list): an account that does not exist has no sessions. */
+const rpc = async (fn: string) => {
+  if (fn !== 'admin_list_user_sessions') throw new Error(`unexpected function ${fn}`);
+  return { data: [], error: null };
+};
+
 /** A service client whose every query is recorded; no Auth admin or function call exists on it. */
 function fakeAdmin() {
   return {
+    rpc,
     from(table: string) {
       const c: Call = { kind: 'from', table, ops: [] };
       calls.push(c);
@@ -244,7 +251,12 @@ const ENTRY_POINTS: ReadonlyArray<{
       expect(w?.ops).toContainEqual(['filter', ['expires_at', 'is', 'null']]);
     },
     word: 'api_key_paused',
-    detail: { key_id: KEY, prefix: PREFIX, previous_expires_at: null },
+    detail: {
+      key_id: KEY,
+      prefix: PREFIX,
+      previous_expires_at: null,
+      paused_at: expect.stringMatching(/Z$/),
+    },
   },
   {
     name: 'releaseOrgApiKeyAction (release a paused key)',
@@ -255,7 +267,12 @@ const ENTRY_POINTS: ReadonlyArray<{
         {
           action: 'api_key_paused',
           created_at: '2026-11-29T10:00:00.400Z',
-          detail: { key_id: KEY, prefix: PREFIX, previous_expires_at: null },
+          detail: {
+            key_id: KEY,
+            prefix: PREFIX,
+            previous_expires_at: null,
+            paused_at: PAUSED_AT,
+          },
         },
       ];
     },

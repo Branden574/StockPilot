@@ -74,30 +74,25 @@ export const API_KEY_COLUMNS =
   'id, name, key_prefix, scopes, created_at, last_used_at, expires_at, revoked_at';
 
 /**
- * The platform's own records of its key pauses (T4) read for the view: the
- * organization's api_key_paused and api_key_released rows, newest first, at
- * most this many. A key whose last record is older than these shows no
- * Release, and the page says the cap was reached.
+ * The most keys of one organization whose pause records the view reads (one
+ * read per key, only for keys that could be paused: an expiry set and already
+ * passed, not revoked). The view shows at most ORG_API_KEY_LIMIT keys, so this
+ * equals it: no shown key is left unread. If it were ever lower, the keys
+ * beyond it say so on their own row.
  */
-export const ORG_KEY_PAUSE_RECORD_LIMIT = 200;
+export const ORG_KEY_PAUSE_READ_LIMIT = 100;
 /** One key's pause and release records read by the key tools, newest first. */
 export const KEY_PAUSE_RECORD_LIMIT = 20;
 /** The organization's raise and restore records (T6) read, newest first. */
 export const ORG_MFA_RECORD_LIMIT = 20;
+/** The organization's own rule-change rows after a raise that are read (the platform's own change's row is among them). */
+export const ORG_MFA_LATER_CHANGE_LIMIT = 50;
 /** The platform audit columns the key and rule tools read: never the actor. */
 export const PLATFORM_RECORD_COLUMNS = 'action, created_at, detail';
 export const KEY_PAUSE_ACTIONS = ['api_key_paused', 'api_key_released'] as const;
 export const MFA_RAISE_ACTIONS = ['org_mfa_required', 'org_mfa_requirement_restored'] as const;
 /** The organization's own audit event for a change of its mfa_policy (written by 0467's trigger). */
 export const MFA_POLICY_CHANGED_EVENT = 'organization.mfa_policy.changed';
-
-/**
- * A pause sets the key's expiry to the app server's clock; its record is
- * stamped by the database's clock a moment later. A paused key's expiry may
- * read up to this much later than its record (the two clocks), and still be
- * the pause's own value. A later expiry was set by someone else.
- */
-export const PAUSE_CLOCK_ALLOWANCE_MS = 5_000;
 
 /** The audit_logs columns read: the entity's type from the metadata, not the metadata. */
 export const ORG_AUDIT_COLUMNS =
@@ -109,8 +104,10 @@ export const ORG_SIGN_IN_ALERT_COLUMNS =
 
 /** The platform's pause of one key that Release would undo (T4). */
 export interface PlatformKeyPause {
-  /** When the pause was recorded (its platform audit row). */
+  /** When the pause took effect: the instant the key's expiry was set to (its record's `paused_at`). */
   since: string;
+  /** The same instant as the record holds it. */
+  pausedAt: string;
   /** The key's expiry before the pause, which Release puts back (null: none). */
   previousExpiresAt: string | null;
 }
@@ -127,6 +124,11 @@ export interface OrgApiKey {
   /** `paused`: paused by the platform and not released (platformPause says since when). */
   status: 'active' | 'revoked' | 'expired' | 'paused';
   platformPause: PlatformKeyPause | null;
+  /**
+   * The platform's records for this key could not be read in full, so whether
+   * the platform paused it is not known here: Release key is not offered.
+   */
+  pauseUnread?: true;
 }
 
 /**
@@ -148,9 +150,9 @@ export interface AuthenticatorRule {
 }
 
 /**
- * The key block's pause records: read (`read`), read but cut at the cap
- * (`capped`: a key paused before the newest ORG_KEY_PAUSE_RECORD_LIMIT
- * records shows no Release), or not read (`failed`: no key shows Release).
+ * The key block's pause records: read in full (`read`), read in full for some
+ * keys only (`capped`: the keys that say so on their own row show no Release
+ * key), or not read (`failed`: those keys show no Release key).
  */
 export type KeyPauseRecordsState = 'read' | 'capped' | 'failed';
 
@@ -292,6 +294,12 @@ export interface KeyPauseRecord {
    * undefined when the record does not carry a readable one.
    */
   previousExpiresAt?: string | null;
+  /**
+   * A pause's record: the exact instant the pause set the key's expiry to
+   * (undefined when the record carries no readable one). A release's record
+   * written because a pause was not applied names the same instant.
+   */
+  pausedAt?: string;
 }
 
 /** One raise or restore record of the organization's rule (T6). */
@@ -328,6 +336,8 @@ export function keyPauseRecordOf(r: Record<string, unknown>): KeyPauseRecord | n
     keyId: keyId.toLowerCase(),
     unknown: detail.outcome === 'unknown',
   };
+  const pausedAt = instantOrNull(detail.paused_at);
+  if (typeof pausedAt === 'string') record.pausedAt = pausedAt;
   if (action === 'api_key_paused') {
     record.previousExpiresAt = Object.prototype.hasOwnProperty.call(detail, 'previous_expires_at')
       ? instantOrNull(detail.previous_expires_at)
@@ -352,31 +362,76 @@ export function mfaRaiseRecordOf(r: Record<string, unknown>): MfaRaiseRecord | n
 }
 
 /**
- * THE PAIRING (T4), from records NEWEST FIRST: for each key, its newest
- * record that says something. A pause (whatever its outcome: one that got no
- * answer may have acted, and platformPauseOf checks the key itself) opens
- * it. A release closes it, unless the release got no answer: that one is
- * passed over, so a release that may not have happened never hides the
- * pause it was meant to end. A pause whose record carries no readable
- * expiry is not offered (nothing to put back). Paused, released, paused
- * again: the last pause is open.
+ * An instant as exact digits, so two readings of one stored time compare equal
+ * whatever way they are written ("Z" or "+00:00", a "T" or a space, trailing
+ * zeros kept or dropped) and two times a microsecond apart do not. Null when
+ * it is not a time.
  */
-export function openKeyPauses(records: readonly KeyPauseRecord[]): Map<string, PlatformKeyPause> {
-  const decided = new Set<string>();
-  const open = new Map<string, PlatformKeyPause>();
-  for (const r of records) {
-    if (decided.has(r.keyId)) continue;
-    if (r.action === 'api_key_released') {
-      if (r.unknown) continue;
-      decided.add(r.keyId);
-      continue;
-    }
-    decided.add(r.keyId);
-    if (r.previousExpiresAt !== undefined) {
-      open.set(r.keyId, { since: r.at, previousExpiresAt: r.previousExpiresAt });
-    }
+export function instantKey(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const m =
+    /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(
+      v.trim(),
+    );
+  if (!m) return null;
+  let zone = m[4]!.toUpperCase();
+  if (zone !== 'Z') {
+    zone =
+      zone.length === 3
+        ? `${zone}:00`
+        : zone.length === 5
+          ? `${zone.slice(0, 3)}:${zone.slice(3)}`
+          : zone;
   }
-  return open;
+  const whole = Date.parse(`${m[1]}T${m[2]}${zone}`);
+  if (!Number.isFinite(whole)) return null;
+  return `${whole}.${(m[3] ?? '').padEnd(9, '0')}`;
+}
+
+/** Whether two stored times are exactly the same instant. */
+export function sameInstant(a: unknown, b: unknown): boolean {
+  const x = instantKey(a);
+  return x !== null && x === instantKey(b);
+}
+
+/**
+ * THE PAIRING (T4). A key is paused by the platform ONLY while its
+ * `expires_at` is exactly the `paused_at` of one of its `api_key_paused`
+ * records (the instant the pause wrote, compared as instants) that no later
+ * `api_key_released` record closes, and the key is not revoked. The newest
+ * such record decides. A release record closes the pauses before it: a
+ * release written because a pause was not applied names that pause's
+ * `paused_at` and closes only that one (so two admins pressing at once never
+ * hide the one that took effect); any other release closes every earlier
+ * pause. A release that got no answer is passed over. A pause record without
+ * a readable `paused_at` or previous expiry is never offered. There is no
+ * allowance for clocks: nothing but the pause itself writes that exact value.
+ * `records` are the key's, NEWEST FIRST.
+ */
+export function platformPauseOf(
+  key: { expires_at?: unknown; revoked_at?: unknown },
+  records: readonly KeyPauseRecord[],
+): PlatformKeyPause | null {
+  if (textOrNull(key.revoked_at) !== null) return null;
+  const expires = textOrNull(key.expires_at);
+  if (expires === null) return null;
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i]!;
+    if (r.action !== 'api_key_paused') continue;
+    if (r.pausedAt === undefined || r.previousExpiresAt === undefined) continue;
+    if (!sameInstant(expires, r.pausedAt)) continue;
+    const closed = records
+      .slice(0, i)
+      .some(
+        (later) =>
+          later.action === 'api_key_released' &&
+          !later.unknown &&
+          (later.pausedAt === undefined || sameInstant(later.pausedAt, r.pausedAt)),
+      );
+    if (closed) continue;
+    return { since: r.pausedAt, pausedAt: r.pausedAt, previousExpiresAt: r.previousExpiresAt };
+  }
+  return null;
 }
 
 /**
@@ -399,26 +454,6 @@ export function openMfaRaise(
 }
 
 /**
- * Whether a key is still under the platform's open pause: the key is not
- * revoked, and its expiry is set and no later than the pause's record (with
- * the clocks' allowance). An expiry cleared or moved later means someone
- * changed the key after the pause; a revoked key stays revoked.
- */
-export function platformPauseOf(
-  key: { expires_at?: unknown; revoked_at?: unknown },
-  open: PlatformKeyPause | undefined,
-): PlatformKeyPause | null {
-  if (!open) return null;
-  if (textOrNull(key.revoked_at) !== null) return null;
-  const expires = textOrNull(key.expires_at);
-  if (expires === null) return null;
-  const at = Date.parse(expires);
-  const since = Date.parse(open.since);
-  if (!Number.isFinite(at) || !Number.isFinite(since)) return null;
-  return at <= since + PAUSE_CLOCK_ALLOWANCE_MS ? open : null;
-}
-
-/**
  * A failed read's code only (the database's code, or an HTTP status), for a
  * report: never the error itself, nor its text.
  */
@@ -431,27 +466,30 @@ export function readFailureCode(failure: unknown): string | null {
 }
 
 /**
- * The organization's pause and release records, newest first: every key's
- * (the view), or one key's (the key tools, `keyId`). Never throws; a failed
- * read answers its code only.
+ * One key's pause and release records, newest first (at most
+ * KEY_PAUSE_RECORD_LIMIT; `capped`: there are older ones). Read for the key
+ * itself, never as a window over the organization's whole trail, so a key's
+ * pause cannot be pushed out of view by other keys' records. Never throws; a
+ * failed read answers its code only.
  */
 export async function readKeyPauseRecords(
   admin: Admin,
   organizationId: string,
-  keyId?: string,
+  keyId: string,
 ): Promise<
   { ok: true; records: KeyPauseRecord[]; capped: boolean } | { ok: false; code: string | null }
 > {
-  const limit = keyId === undefined ? ORG_KEY_PAUSE_RECORD_LIMIT : KEY_PAUSE_RECORD_LIMIT;
+  const limit = KEY_PAUSE_RECORD_LIMIT;
   try {
-    let q = admin
+    const answer = await admin
       .from('platform_admin_audit')
       .select(PLATFORM_RECORD_COLUMNS)
       .eq('target_organization_id', organizationId)
       // in-list-bound: the two fixed action names of a pause and a release
-      .in('action', [...KEY_PAUSE_ACTIONS]);
-    if (keyId !== undefined) q = q.eq('detail->>key_id', keyId);
-    const answer = await q.order('created_at', { ascending: false }).limit(limit + 1);
+      .in('action', [...KEY_PAUSE_ACTIONS])
+      .eq('detail->>key_id', keyId)
+      .order('created_at', { ascending: false })
+      .limit(limit + 1);
     const rows = rowsOf(answer);
     if (rows === null) return { ok: false, code: readFailureCode(answer.error) };
     const records = rows
@@ -505,17 +543,29 @@ export async function readAuthenticatorRule(
     );
     if (!open) return { ok: true, rule: { policy, raise: { state: 'none' } } };
 
+    // The platform's own raise writes its record BEFORE it changes the rule,
+    // so 0467's row for that very change is later than the record. That row
+    // is the one made by the service role with no actor, to Required for
+    // everyone; it is not the organization's change. Anything else after the
+    // record is.
     const later = await admin
       .from('audit_logs')
-      .select('created_at')
+      .select(
+        'created_at, user_id, made_as:metadata->>made_as, after_policy:metadata->after->>mfa_policy',
+      )
       .eq('organization_id', organizationId)
       .eq('event', MFA_POLICY_CHANGED_EVENT)
       .gt('created_at', open.since)
-      .limit(1);
+      .order('created_at', { ascending: false })
+      .limit(ORG_MFA_LATER_CHANGE_LIMIT);
     const laterRows = rowsOf(later);
     if (laterRows === null)
       return { ok: false, missing: false, code: readFailureCode(later.error) };
-    if (laterRows.length > 0) {
+    const byOrg = laterRows.some(
+      (r) =>
+        !(r.user_id === null && r.made_as === 'service_role' && r.after_policy === 'all_required'),
+    );
+    if (byOrg) {
       return { ok: true, rule: { policy, raise: { state: 'changed_by_org', ...open } } };
     }
     // No change since the raise, yet not Required for everyone: the raise
@@ -549,6 +599,15 @@ function keyStatusOf(
   return 'active';
 }
 
+/** A key that could be under the platform's pause: not revoked, its expiry set and already passed. */
+function couldBePaused(row: Record<string, unknown>, now: number): boolean {
+  if (textOrNull(row.revoked_at) !== null) return false;
+  const expires = textOrNull(row.expires_at);
+  if (expires === null) return false;
+  const at = Date.parse(expires);
+  return Number.isFinite(at) && at <= now;
+}
+
 /** The organization's API keys, never their hash, each with the platform's open pause. */
 async function readApiKeys(
   admin: Admin,
@@ -556,27 +615,51 @@ async function readApiKeys(
   now: number,
 ): Promise<OrganizationSecurityBlocks['apiKeys']> {
   try {
-    const [answer, pauses] = await Promise.all([
-      admin
-        .from('api_keys')
-        .select(API_KEY_COLUMNS)
-        .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: true })
-        .limit(ORG_API_KEY_LIMIT + 1),
-      readKeyPauseRecords(admin, organizationId),
-    ]);
+    const answer = await admin
+      .from('api_keys')
+      .select(API_KEY_COLUMNS)
+      .eq('organization_id', organizationId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .limit(ORG_API_KEY_LIMIT + 1);
     const rows = rowsOf(answer);
     if (rows === null) {
       reportBlockFailure(VIEW, 'api_keys', answer.error);
       return { state: 'failed' };
     }
-    if (!pauses.ok) reportBlockFailure(VIEW, 'api_key_pauses', { code: pauses.code });
-    const open = pauses.ok ? openKeyPauses(pauses.records) : new Map<string, PlatformKeyPause>();
-    const keys = rows.map((r): OrgApiKey => {
+    const shown = rows.slice(0, ORG_API_KEY_LIMIT);
+
+    // The pause records are read for the keys that could be paused, one key
+    // at a time, so the read is bounded by those keys and a pause can never
+    // be pushed out of view by other keys' records.
+    const candidates = shown
+      .filter((r) => couldBePaused(r, now))
+      .map((r) => textOrNull(r.id))
+      .filter((id): id is string => id !== null && isUuid(id))
+      .map((id) => id.toLowerCase());
+    const toRead = candidates.slice(0, ORG_KEY_PAUSE_READ_LIMIT);
+    const reads = await Promise.all(
+      toRead.map(async (id) => [id, await readKeyPauseRecords(admin, organizationId, id)] as const),
+    );
+    const recordsOf = new Map(reads);
+    let anyFailed = false;
+    let anyUnread = candidates.length > toRead.length;
+    const keys = shown.map((r): OrgApiKey => {
       const id = textOrNull(r.id);
       const keyId = id !== null && isUuid(id) ? id.toLowerCase() : null;
-      const platformPause = keyId ? platformPauseOf(r, open.get(keyId)) : null;
+      const read = keyId ? recordsOf.get(keyId) : undefined;
+      let platformPause: PlatformKeyPause | null = null;
+      let unread = keyId !== null && couldBePaused(r, now) && read === undefined;
+      if (read && !read.ok) {
+        anyFailed = true;
+        unread = true;
+        reportBlockFailure(VIEW, 'api_key_pauses', { code: read.code });
+      } else if (read?.ok) {
+        platformPause = platformPauseOf(r, read.records);
+        // Older records exist and the newest ones show no pause: not known.
+        if (read.capped && !platformPause) unread = true;
+      }
+      if (unread) anyUnread = true;
       return {
         id: keyId,
         name: textOrNull(r.name) ?? 'API key',
@@ -589,13 +672,14 @@ async function readApiKeys(
         expiresAt: textOrNull(r.expires_at),
         status: keyStatusOf(r, platformPause, now),
         platformPause,
+        ...(unread ? { pauseUnread: true as const } : {}),
       };
     });
     return {
       state: 'ok',
-      rows: keys.slice(0, ORG_API_KEY_LIMIT),
-      capped: keys.length > ORG_API_KEY_LIMIT,
-      pauseRecords: !pauses.ok ? 'failed' : pauses.capped ? 'capped' : 'read',
+      rows: keys,
+      capped: rows.length > ORG_API_KEY_LIMIT,
+      pauseRecords: anyFailed ? 'failed' : anyUnread ? 'capped' : 'read',
     };
   } catch (e) {
     reportBlockFailure(VIEW, 'api_keys', e);

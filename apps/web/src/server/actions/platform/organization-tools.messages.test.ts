@@ -136,7 +136,29 @@ describe('successes', () => {
     h.revoke.mockResolvedValue({ ok: true, recorded: false });
     const done = await message(revokeOrgApiKeyAction({ ...KEY_INPUT, confirmPrefix: 'x' }));
     expect(done.complete).toBe(false);
-    expect(done.message).toMatch(/It could not be written to the platform audit trail\.$/);
+    expect(done.message).toMatch(
+      /The key IS revoked, but the record of it could not be written to the platform audit trail\. Press nothing again\.$/,
+    );
+  });
+
+  it('a release or a restore that acted but whose record failed says the change stands and not to press again', async () => {
+    h.release.mockResolvedValue({
+      ok: true,
+      recorded: false,
+      restoredExpiresAt: null,
+      stillExpired: false,
+    });
+    const released = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(released.complete).toBe(false);
+    expect(released.message).toMatch(/Press nothing again: the change stands\.$/);
+    h.restore.mockResolvedValue({ ok: true, recorded: false, restoredPolicy: 'optional' });
+    const restored = await message(restoreOrgAuthenticatorRuleAction({ organizationId: ORG }));
+    expect(restored.message).toMatch(/Press nothing again: the change stands\.$/);
+  });
+
+  it('a pause or a raise that is reported done always has its record (it is written first)', async () => {
+    h.pause.mockResolvedValue({ ok: true, recorded: true, previousExpiresAt: null });
+    expect((await message(pauseOrgApiKeyAction(KEY_INPUT))).complete).toBe(true);
   });
 });
 
@@ -169,6 +191,9 @@ describe('refusals and no answer', () => {
       'policy_changed',
       'changed',
       'write_failed',
+      'not_available',
+      'record_refused',
+      'record_no_answer',
     ];
     for (const code of codes) {
       h.revoke.mockResolvedValueOnce({ ok: false, code });
@@ -191,6 +216,15 @@ describe('refusals and no answer', () => {
     );
     expect(await said('changed')).toBe(
       'It changed while you were pressing, so nothing was changed. The page has been reloaded. Check it, and press again if it is still needed.',
+    );
+    expect(await said('record_refused')).toBe(
+      'The platform audit trail refused the record of this change, so nothing was changed. Try again.',
+    );
+    expect(await said('record_no_answer')).toBe(
+      'No answer came back from the platform audit trail, so nothing was changed. A record of the attempt may exist. Try again.',
+    );
+    expect(await said('not_available')).toBe(
+      'This tool is not available yet: the database update it needs is not in place. Nothing was changed.',
     );
     expect(await said('prefix_mismatch')).toBe(
       "That is not this key's prefix. Nothing was changed.",

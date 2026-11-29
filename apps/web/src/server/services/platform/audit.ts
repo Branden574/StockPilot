@@ -100,10 +100,22 @@ export interface RecordPlatformAuditInput {
   targetOrganizationId?: string | null;
   targetUserId?: string | null;
   detail?: Record<string, unknown>;
+  /**
+   * Told how the insert ended: the row landed, the database refused it (its
+   * error carries a code: nothing was written), or no answer came back (a
+   * timeout or a dropped connection: the row may or may not exist). For a
+   * caller that must NOT act before its record exists and tells the two
+   * failures apart (the console's key and rule tools).
+   */
+  onOutcome?: (outcome: PlatformAuditOutcome) => void;
 }
+
+/** How an audit insert ended. */
+export type PlatformAuditOutcome = 'written' | 'refused' | 'no_answer';
 
 /** @returns true when the audit row landed, false when it was reported instead. */
 export async function recordPlatformAudit(input: RecordPlatformAuditInput): Promise<boolean> {
+  let answered = false;
   try {
     const admin = createAdminClient();
     const { error } = await admin.from('platform_admin_audit').insert({
@@ -114,13 +126,19 @@ export async function recordPlatformAudit(input: RecordPlatformAuditInput): Prom
       target_user_id: input.targetUserId ?? null,
       detail: input.detail ?? {},
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      const code = (error as { code?: unknown }).code;
+      answered = typeof code === 'string' && code.length > 0;
+      throw new Error(error.message);
+    }
+    input.onOutcome?.('written');
     return true;
   } catch (e) {
     await reportError(e, {
       tag: 'platform-audit.record',
       extra: { action: input.action, targetOrg: input.targetOrganizationId ?? null },
     });
+    input.onOutcome?.(answered ? 'refused' : 'no_answer');
     return false;
   }
 }
@@ -221,7 +239,11 @@ export async function listPlatformAudit(
     return {
       id: r.id as string,
       actorEmail: r.actor_email as string,
-      actorDeleted: isDeletedPerson((r.actor_user_id as string | null) ?? null, r.deleted_users, 'actor_user_id'),
+      actorDeleted: isDeletedPerson(
+        (r.actor_user_id as string | null) ?? null,
+        r.deleted_users,
+        'actor_user_id',
+      ),
       action: r.action as PlatformAuditAction,
       targetOrganizationId: (r.target_organization_id as string | null) ?? null,
       targetUserId,

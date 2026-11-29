@@ -6,9 +6,9 @@ import { checkPlatformAdmin } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-import { recordPlatformAudit, type PlatformAuditAction } from './audit';
+import { recordPlatformAudit, type PlatformAuditAction, type PlatformAuditOutcome } from './audit';
+import { readAccountSessions } from './member-security';
 import {
-  openKeyPauses,
   platformPauseOf,
   readAuthenticatorRule,
   readFailureCode,
@@ -48,11 +48,21 @@ import { isUuid, readOrganizationMfaPolicy, type OrganizationMfaPolicy } from '@
  *      case aside).
  *   5. The state the press needs, from that read (and, for a release or a
  *      restore, the platform's own records).
+ *   0. Before step 2: the database is ready for the record
+ *      (checkToolsInPlace): migration 0485's words are accepted. Not ready
+ *      answers `not_available`, nothing changed.
  * Then ONE guarded write (it changes the row only where it still holds the
- * value just read: zero rows is "it changed meanwhile", nothing written, no
- * record), its ONE platform_admin_audit row, and the answer. A record that
- * could not be written is said (`recorded: false`), never hidden. A write
- * that got NO ANSWER writes ONE record of the attempt
+ * value just read: zero rows is "it changed meanwhile") and its record. The
+ * ORDER is by what each press can strand:
+ *   - Pause and Require write their record FIRST (the record is the only
+ *     memory of what to put back). A record that is refused or gets no
+ *     answer stops the press with NOTHING changed. If the guarded write then
+ *     changes nothing (or is refused), one compensating record says the
+ *     press was not applied, so the trail reads truthfully.
+ *   - Release, Restore and Revoke act first and record second (a failed
+ *     record leaves the state in place and is said plainly, never hidden:
+ *     `recorded: false`).
+ * A write that got NO ANSWER writes ONE record of the attempt
  * (`{ outcome: 'unknown', step, ... }`) and says it may or may not have
  * happened. No row in the automatic response record (ruling M1). The
  * organization's admins are not told (design 7.1 Q8): no event is sent and
@@ -64,18 +74,20 @@ import { isUuid, readOrganizationMfaPolicy, type OrganizationMfaPolicy } from '@
  * by its tool, its step and its code only.
  *
  * THE PAUSE (T4, integrator ruling for S5-R2b part 2): pause until released,
- * no timer. A pause sets `expires_at` to now; withApiKey (lib/auth/api-key.ts)
- * reads the key's row on every request (no cache) and answers a past expiry
- * 401 "API key expired.", so the key is refused from its next request. Its
- * record holds the previous expiry; Release reads the newest record of that
- * key (openKeyPauses) and puts it back.
+ * no timer. The server takes ONE time, `paused_at`, writes the record
+ * `{ key_id, prefix, previous_expires_at, paused_at }`, and only then sets
+ * `expires_at` to that exact value; withApiKey (lib/auth/api-key.ts) reads
+ * the key's row on every request (no cache) and answers a past expiry 401
+ * "API key expired.", so the key is refused from its next request. A key is
+ * "paused by the platform" only while its expiry is exactly that `paused_at`
+ * (platformPauseOf); Release puts the record's previous expiry back.
  *
- * THE RULE (T6): mfa_policy := 'all_required'. 0467's trigger records the
- * change in the organization's own audit log with no actor (the service
- * role's token names no account), shown there as "System". Restore reads
- * the newest raise and puts its previous policy back, unless the
- * organization's audit log records a change of the rule since
- * (readAuthenticatorRule).
+ * THE RULE (T6): the record `org_mfa_required { previous_policy }` first, then
+ * mfa_policy := 'all_required'. 0467's trigger records the change in the
+ * organization's own audit log with no actor (the service role's token names
+ * no account), shown there as "System". Restore reads the newest raise and
+ * puts its previous policy back, unless the organization's audit log records
+ * another change of the rule since (readAuthenticatorRule).
  *
  * There is no organization of the platform's own in this product (no flag
  * or setting names one, and the remove-organization tool treats every
@@ -120,6 +132,12 @@ export type OrgToolRefusal =
   | 'not_raised'
   /** T6 restore: the organization changed its rule after the raise. */
   | 'policy_changed'
+  /** The database is not ready for these presses' records (migration 0485 is not in place). */
+  | 'not_available'
+  /** Pause, Require: the record was REFUSED, so nothing was changed. */
+  | 'record_refused'
+  /** Pause, Require: the record got NO ANSWER, so nothing was changed. */
+  | 'record_no_answer'
   /** The guarded write changed nothing: the row changed meanwhile. */
   | 'changed'
   /** The write was refused (an error answer): nothing was changed. */
@@ -317,12 +335,66 @@ function thrownWrite(tool: Tool, error: unknown): WriteOutcome {
   return 'no_answer';
 }
 
+/** The "older than 0485" answers of a database function: Postgres's and PostgREST's. */
+const FUNCTION_MISSING = new Set(['42883', 'PGRST202']);
+
+/** An account that does not exist: the readiness probe asks about it and is answered with no rows. */
+const PROBE_ACCOUNT = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * Before any read or write: migration 0485 is in place, so the platform audit
+ * table accepts the words these presses record. Probed the way the session
+ * tools probe it (./session-tools.ts checkToolsInPlace): 0485's own list
+ * function (read-only, STABLE, asked about an account that does not exist, so
+ * it answers an empty list) is missing (42883, PGRST202) on an older
+ * database, which refuses `not_available`, reported. Any other failure of the
+ * probe does not stop the press: Pause and Require write their record first
+ * and stop on their own if it is refused, and the other presses say plainly
+ * when theirs could not be written.
+ */
+async function checkToolsInPlace(tool: Tool, admin: Admin): Promise<OrgToolRefused | null> {
+  const probe = await readAccountSessions(admin, PROBE_ACCOUNT);
+  if (probe.ok || probe.code === null || !FUNCTION_MISSING.has(probe.code)) return null;
+  reportToolFailure(tool, 'not_in_place', { code: probe.code });
+  return refused('not_available');
+}
+
+/**
+ * A record that must exist BEFORE the change: written first, and a refusal
+ * (the database answered no) or no answer stops the press, nothing changed.
+ */
+async function recordFirst(
+  actor: Actor,
+  action: PlatformAuditAction,
+  organizationId: string,
+  detail: Record<string, unknown>,
+): Promise<OrgToolRefused | null> {
+  const result: { outcome: PlatformAuditOutcome } = { outcome: 'no_answer' };
+  await recordPlatformAudit({
+    actorUserId: actor.userId,
+    actorEmail: actor.email,
+    action,
+    targetOrganizationId: organizationId,
+    detail,
+    onOutcome: (o) => {
+      result.outcome = o;
+    },
+  });
+  if (result.outcome === 'written') return null;
+  return refused(result.outcome === 'refused' ? 'record_refused' : 'record_no_answer');
+}
+
 /**
  * T4: PAUSE one API key until released. The key must be active (not
  * revoked, no expiry or one still ahead) and not already under the
- * platform's open pause. ONE guarded update sets expires_at to now where the
- * key still has the expiry just read; ONE record `api_key_paused` with
- * `{ key_id, prefix, previous_expires_at }`.
+ * platform's pause. The record comes FIRST: ONE time `paused_at` is taken
+ * here, ONE record `api_key_paused` with
+ * `{ key_id, prefix, previous_expires_at, paused_at }` is written (refused or
+ * no answer: stop, nothing changed), and only then ONE guarded update sets
+ * expires_at to exactly that `paused_at` where the key still has the expiry
+ * just read. No row changed (or a refusal): the key is NOT paused, and ONE
+ * record `api_key_released { key_id, prefix, by: 'pause_not_applied',
+ * paused_at }` closes that pause record.
  */
 export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
   const gated = await gate();
@@ -334,25 +406,22 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
 
   const admin = client('pause');
   if (!admin) return refused('not_checked');
+  const missing = await checkToolsInPlace('pause', admin);
+  if (missing) return missing;
   const read = await readKey('pause', admin, organizationId, keyId);
   if (!read.ok) return read;
   const { key } = read;
   if (key.revokedAt !== null) return refused('key_revoked');
-  // Never a second pause over an open one: its record would keep the first
-  // pause's time as "the previous expiry", and Release would put that back.
-  // Asked before the expiry: a paused key's expiry is the pause's own time,
-  // already past, and it is told it is paused, not that it expired.
+  // Never a second pause over a pause still in force: its record would keep
+  // the first pause's time as "the previous expiry", and Release would put
+  // that back. Asked before the expiry: a paused key's expiry is the pause's
+  // own time, already past, and it is told it is paused, not that it expired.
   const records = await readKeyPauseRecords(admin, organizationId, keyId);
   if (!records.ok) {
     reportToolFailure('pause', 'records', { code: records.code });
     return refused('not_checked');
   }
-  if (
-    platformPauseOf(
-      { expires_at: key.expiresAt, revoked_at: key.revokedAt },
-      openKeyPauses(records.records).get(keyId),
-    )
-  ) {
+  if (platformPauseOf({ expires_at: key.expiresAt, revoked_at: key.revokedAt }, records.records)) {
     return refused('already_paused');
   }
   if (key.expiresAt !== null) {
@@ -365,13 +434,23 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
   }
 
   const previous = key.expiresAt;
-  const detail = { key_id: keyId, prefix: key.prefix, previous_expires_at: previous };
+  // ONE time: the value the record holds and the update writes.
+  const pausedAt = new Date().toISOString();
+  const detail = {
+    key_id: keyId,
+    prefix: key.prefix,
+    previous_expires_at: previous,
+    paused_at: pausedAt,
+  };
+  const notRecorded = await recordFirst(gated.actor, 'api_key_paused', organizationId, detail);
+  if (notRecorded) return notRecorded;
+
   // Only where the key still holds the expiry just read (none: `is null`).
   let outcome: WriteOutcome;
   try {
     const { data: changed, error } = await admin
       .from('api_keys')
-      .update({ expires_at: new Date().toISOString() })
+      .update({ expires_at: pausedAt })
       .eq('organization_id', organizationId)
       .eq('id', keyId)
       .is('revoked_at', null)
@@ -385,8 +464,9 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
   } catch (e) {
     outcome = thrownWrite('pause', e);
   }
-  if (outcome === 'refused') return refused('write_failed');
   if (outcome === 'no_answer') {
+    // The record before the change already holds everything Release needs;
+    // the attempt's own row says the outcome is not known.
     return {
       ok: false,
       code: 'pause_unknown',
@@ -397,21 +477,30 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
       }),
     };
   }
-  if (outcome === 'none') return refused('changed');
-
-  const recorded = await record(gated.actor, 'api_key_paused', organizationId, detail);
-  return { ok: true, recorded, previousExpiresAt: previous };
+  if (outcome !== 'done') {
+    // Not paused: the record before the change must not read as a pause.
+    await record(gated.actor, 'api_key_released', organizationId, {
+      key_id: keyId,
+      prefix: key.prefix,
+      by: 'pause_not_applied',
+      paused_at: pausedAt,
+    });
+    return refused(outcome === 'refused' ? 'write_failed' : 'changed');
+  }
+  return { ok: true, recorded: true, previousExpiresAt: previous };
 }
 
 /**
- * T4: RELEASE a key the platform paused. The newest record of that key must
- * be an open pause (openKeyPauses), and the key must still be as the pause
- * left it (platformPauseOf: not revoked, its expiry no later than the
- * pause's record). A change by the organization's own admins since is never
- * overwritten. ONE guarded update puts the pause's previous expiry back
- * (null stays null; one that has passed is put back too, and the answer says
- * the key stays expired); ONE record `api_key_released` with
- * `{ key_id, prefix, by: 'admin' }`.
+ * T4: RELEASE a key the platform paused: its expiry must be exactly the
+ * `paused_at` of a pause record no release closes, and it must not be
+ * revoked (platformPauseOf). A change by the organization's own admins since
+ * is never overwritten. ONE guarded update (where expires_at still equals
+ * that `paused_at`) puts the pause's previous expiry back (null stays null;
+ * one that has passed is put back too, and the answer says the key stays
+ * expired); THEN ONE record `api_key_released` with
+ * `{ key_id, prefix, by: 'admin' }`. The act comes first here: a record that
+ * fails after it leaves the key working, and the pause already reads as not
+ * in force (its expiry is no longer the pause's), so nothing is stranded.
  */
 export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> {
   const gated = await gate();
@@ -423,6 +512,8 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
 
   const admin = client('release');
   if (!admin) return refused('not_checked');
+  const missing = await checkToolsInPlace('release', admin);
+  if (missing) return missing;
   const read = await readKey('release', admin, organizationId, keyId);
   if (!read.ok) return read;
   const { key } = read;
@@ -432,18 +523,21 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
     reportToolFailure('release', 'records', { code: records.code });
     return refused('not_checked');
   }
-  const open = openKeyPauses(records.records).get(keyId);
-  if (!open) return refused('not_paused');
-  if (key.revokedAt !== null) return refused('revoked_since_pause');
-  if (!platformPauseOf({ expires_at: key.expiresAt, revoked_at: key.revokedAt }, open)) {
-    return refused('expiry_changed');
+  const open = platformPauseOf(
+    { expires_at: key.expiresAt, revoked_at: key.revokedAt },
+    records.records,
+  );
+  if (!open) {
+    // Revoked after the pause: said apart from "not paused".
+    const wasPaused =
+      key.revokedAt !== null &&
+      platformPauseOf({ expires_at: key.expiresAt, revoked_at: null }, records.records) !== null;
+    return refused(wasPaused ? 'revoked_since_pause' : 'not_paused');
   }
-  const current = key.expiresAt;
-  if (current === null) return refused('expiry_changed');
 
   const restored = open.previousExpiresAt;
   const detail = { key_id: keyId, prefix: key.prefix, by: 'admin' };
-  // Only where the key still holds the expiry just read.
+  // Only where the key still holds the pause's own expiry.
   let outcome: WriteOutcome;
   try {
     const { data: changed, error } = await admin
@@ -452,7 +546,7 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
       .eq('organization_id', organizationId)
       .eq('id', keyId)
       .is('revoked_at', null)
-      .eq('expires_at', current)
+      .eq('expires_at', open.pausedAt)
       .select('id');
     outcome = error
       ? failedWrite('release', error)
@@ -506,6 +600,8 @@ export async function revokeOrgApiKey(raw: unknown): Promise<RevokeKeyResult> {
 
   const admin = client('revoke');
   if (!admin) return refused('not_checked');
+  const missing = await checkToolsInPlace('revoke', admin);
+  if (missing) return missing;
   const read = await readKey('revoke', admin, organizationId, keyId);
   if (!read.ok) return read;
   const { key } = read;
@@ -592,9 +688,14 @@ const normalName = (name: string) => name.trim().toLowerCase();
 /**
  * T6: REQUIRE THE AUTHENTICATOR for everyone in one organization. The name
  * the admin TYPED must be the organization's (trimmed, case aside); the rule
- * must not already be Required for everyone. ONE guarded update sets
- * mfa_policy to 'all_required' where it still holds the policy just read;
- * ONE record `org_mfa_required` with `{ previous_policy }`.
+ * must not already be Required for everyone. The record comes FIRST: ONE
+ * record `org_mfa_required` with `{ previous_policy }` (refused or no answer:
+ * stop, nothing changed), then ONE guarded update sets mfa_policy to
+ * 'all_required' where it still holds the policy just read. No row changed
+ * (or a refusal): the rule was not raised, and ONE record
+ * `org_mfa_requirement_restored { restored_policy, by: 'not_applied' }`
+ * closes the raise. The organization's own audit row for the change (0467) is
+ * later than the record, which readAuthenticatorRule knows.
  */
 export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuthenticatorResult> {
   const gated = await gate();
@@ -605,6 +706,8 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
 
   const admin = client('require');
   if (!admin) return refused('not_checked');
+  const missing = await checkToolsInPlace('require', admin);
+  if (missing) return missing;
   const org = await readOrganization('require', admin, organizationId);
   if (!org.ok) return org;
   if (
@@ -616,6 +719,11 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
   if (org.policy === 'all_required') return refused('already_required');
 
   const previous = org.policy;
+  const notRecorded = await recordFirst(gated.actor, 'org_mfa_required', organizationId, {
+    previous_policy: previous,
+  });
+  if (notRecorded) return notRecorded;
+
   // Only where the organization still holds the policy just read.
   let outcome: WriteOutcome;
   try {
@@ -633,7 +741,6 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
   } catch (e) {
     outcome = thrownWrite('require', e);
   }
-  if (outcome === 'refused') return refused('write_failed');
   if (outcome === 'no_answer') {
     return {
       ok: false,
@@ -645,12 +752,15 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
       }),
     };
   }
-  if (outcome === 'none') return refused('changed');
-
-  const recorded = await record(gated.actor, 'org_mfa_required', organizationId, {
-    previous_policy: previous,
-  });
-  return { ok: true, recorded, previousPolicy: previous };
+  if (outcome !== 'done') {
+    // Not raised: the record before the change must not read as a raise.
+    await record(gated.actor, 'org_mfa_requirement_restored', organizationId, {
+      restored_policy: previous,
+      by: 'not_applied',
+    });
+    return refused(outcome === 'refused' ? 'write_failed' : 'changed');
+  }
+  return { ok: true, recorded: true, previousPolicy: previous };
 }
 
 /**
@@ -670,6 +780,8 @@ export async function restoreOrgAuthenticatorRule(raw: unknown): Promise<Restore
 
   const admin = client('restore');
   if (!admin) return refused('not_checked');
+  const missing = await checkToolsInPlace('restore', admin);
+  if (missing) return missing;
   const read = await readAuthenticatorRule(admin, organizationId);
   if (!read.ok) {
     if (read.missing) return refused('org_not_found');

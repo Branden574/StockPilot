@@ -103,6 +103,21 @@ const REFUSALS: Record<OrgToolRefusal, { code: ActionErrorCode; message: string 
     code: 'conflict',
     message: `It changed while you were pressing, so nothing was changed. ${RELOADED} Check it, and press again if it is still needed.`,
   },
+  not_available: {
+    code: 'internal_error',
+    message:
+      'This tool is not available yet: the database update it needs is not in place. Nothing was changed.',
+  },
+  record_refused: {
+    code: 'internal_error',
+    message:
+      'The platform audit trail refused the record of this change, so nothing was changed. Try again.',
+  },
+  record_no_answer: {
+    code: 'internal_error',
+    message:
+      'No answer came back from the platform audit trail, so nothing was changed. A record of the attempt may exist. Try again.',
+  },
   write_failed: {
     code: 'internal_error',
     message: 'The database refused the change, so nothing was changed. Try again.',
@@ -160,6 +175,14 @@ function refusal(res: OrgToolRefused): ActionResult<never> {
 
 const NOT_RECORDED = ' It could not be written to the platform audit trail.';
 
+/**
+ * What the presses that act FIRST say when their record could not be written
+ * afterwards: the change stands, so the admin is told plainly not to press
+ * again.
+ */
+const ACTED_NOT_RECORDED =
+  ' The record of it could not be written to the platform audit trail. Press nothing again: the change stands.';
+
 /** What a press answers when it acted: the sentence, and whether every step finished. */
 export interface OrgToolDone {
   message: string;
@@ -167,8 +190,8 @@ export interface OrgToolDone {
   complete: boolean;
 }
 
-function done(message: string, recorded: boolean): OrgToolDone {
-  return { message: message + (recorded ? '' : NOT_RECORDED), complete: recorded };
+function done(message: string, recorded: boolean, unrecorded = NOT_RECORDED): OrgToolDone {
+  return { message: message + (recorded ? '' : unrecorded), complete: recorded };
 }
 
 /** The rule in the words the organization's own settings page uses. */
@@ -204,7 +227,7 @@ export async function releaseOrgApiKeyAction(input: {
       : res.stillExpired
         ? 'Key released, and its expiry from before the pause was put back. That expiry has already passed, so the key remains expired: the organization must make a new key.'
         : 'Key released. It works again until its own expiry, as before the pause.';
-  return ok(done(message, res.recorded));
+  return ok(done(message, res.recorded, ACTED_NOT_RECORDED));
 }
 
 /** T5: revoke one API key, confirmed by the typed prefix. */
@@ -219,6 +242,7 @@ export async function revokeOrgApiKeyAction(input: {
     done(
       'Key revoked. The public API answers "API key revoked." to it from its next request. This cannot be undone: the organization must make a new key for anything that used it.',
       res.recorded,
+      ' The key IS revoked, but the record of it could not be written to the platform audit trail. Press nothing again.',
     ),
   );
 }
@@ -248,6 +272,7 @@ export async function restoreOrgAuthenticatorRuleAction(input: {
     done(
       `The rule is back to ${ruleWords(res.restoredPolicy)}, as it was before the platform raised it.`,
       res.recorded,
+      ACTED_NOT_RECORDED,
     ),
   );
 }

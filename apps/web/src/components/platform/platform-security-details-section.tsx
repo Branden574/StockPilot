@@ -38,7 +38,6 @@ import {
   findSecurityDetailsOrganization,
   ORG_ALERT_MEMBER_CAP,
   ORG_AUDIT_LIMIT,
-  ORG_KEY_PAUSE_RECORD_LIMIT,
   ORG_SIGN_IN_ALERT_DAYS,
   ORG_SIGN_IN_ALERT_LIMIT,
   readOrganizationSecurityBlocks,
@@ -635,7 +634,7 @@ function pauseRecordsNote(state: 'read' | 'capped' | 'failed' | undefined): stri
     return 'Whether a key was paused by the platform could not be read, so Release key is not offered. Reload this page to try again.';
   }
   if (state === 'capped') {
-    return `Only the newest ${ORG_KEY_PAUSE_RECORD_LIMIT} pause and release records were read: a key paused before them shows no Release key.`;
+    return "The platform's pause records were not read in full for some keys. Those keys say so below and show no Release key. Reload this page to try again.";
   }
   return null;
 }
@@ -758,6 +757,12 @@ export function OrganizationView({
               </span>
               <When label="Made" at={k.createdAt} timeZone={timeZone} />
               <When label="Last used" at={k.lastUsedAt} timeZone={timeZone} />
+              {k.pauseUnread ? (
+                <span className="text-muted-foreground text-[12.5px]">
+                  Whether the platform paused this key could not be read in full, so Release key is
+                  not offered.
+                </span>
+              ) : null}
               {k.platformPause ? (
                 <span className="text-foreground text-[12.5px]">
                   Paused by the platform since{' '}

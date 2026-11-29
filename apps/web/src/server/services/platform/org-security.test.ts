@@ -33,11 +33,12 @@ import {
   findSecurityDetailsOrganization,
   keyPauseRecordOf,
   MFA_POLICY_CHANGED_EVENT,
-  openKeyPauses,
+  instantKey,
   openMfaRaise,
   mfaRaiseRecordOf,
   ORG_AUDIT_COLUMNS,
-  ORG_KEY_PAUSE_RECORD_LIMIT,
+  ORG_KEY_PAUSE_READ_LIMIT,
+  sameInstant,
   ORG_SIGN_IN_ALERT_COLUMNS,
   platformPauseOf,
   PLATFORM_RECORD_COLUMNS,
@@ -589,7 +590,13 @@ function pauseRow(
   return {
     action: 'api_key_paused',
     created_at: at,
-    detail: { key_id: keyId, prefix: 'sk_live_00000000', previous_expires_at: previous, ...over },
+    detail: {
+      key_id: keyId,
+      prefix: 'sk_live_00000000',
+      previous_expires_at: previous,
+      paused_at: at,
+      ...over,
+    },
   };
 }
 function releaseRow(keyId: string, at: string, over: Record<string, unknown> = {}) {
@@ -628,7 +635,8 @@ const isKeyPauseRead = (q: Query) =>
 const isRuleRaiseRead = (q: Query) =>
   ((opsOf(q, 'in')[0]?.[1] as string[] | undefined) ?? []).includes('org_mfa_required');
 /** The rule's later-change read of audit_logs (the audit block selects its own columns). */
-const isLaterChangeRead = (q: Query) => opsOf(q, 'select')[0]?.[0] === 'created_at';
+const isLaterChangeRead = (q: Query) =>
+  String(opsOf(q, 'select')[0]?.[0]).startsWith('created_at,');
 
 describe('the pairing of pause and release records (T4)', () => {
   it('a record is read only when it names one key by its id; the id lowercased; an unknown outcome kept', () => {
@@ -646,6 +654,7 @@ describe('the pairing of pause and release records (T4)', () => {
       keyId: KEY_A,
       unknown: true,
       previousExpiresAt: null,
+      pausedAt: T1,
     });
     // A pause whose record holds no readable expiry: nothing to put back.
     const { previous_expires_at: _, ...noExpiry } = pauseRow(KEY_A, T1, null).detail;
@@ -656,91 +665,112 @@ describe('the pairing of pause and release records (T4)', () => {
     expect(keyPauseRecordOf(pauseRow(KEY_A, T1, 'not a time'))?.previousExpiresAt).toBe(undefined);
   });
 
-  it('paused: open since the record, with the expiry to put back', () => {
-    const open = openKeyPauses(keyRecords(pauseRow(KEY_A, T1, '2027-01-01T00:00:00.000Z')));
-    expect(open.get(KEY_A)).toEqual({ since: T1, previousExpiresAt: '2027-01-01T00:00:00.000Z' });
-  });
-
-  it('paused then released: closed', () => {
-    expect(
-      openKeyPauses(keyRecords(releaseRow(KEY_A, T2), pauseRow(KEY_A, T1, null))).has(KEY_A),
-    ).toBe(false);
-  });
-
-  it('paused, released, paused again: the LAST pause is open', () => {
-    const open = openKeyPauses(
-      keyRecords(
-        pauseRow(KEY_A, T3, '2027-03-01T00:00:00.000Z'),
-        releaseRow(KEY_A, T2),
-        pauseRow(KEY_A, T1, null),
-      ),
+  it('a pause record carries its exact time; one without a readable paused_at has none', () => {
+    expect(keyPauseRecordOf(pauseRow(KEY_A, T1, null))?.pausedAt).toBe(T1);
+    expect(keyPauseRecordOf(pauseRow(KEY_A, T1, null, { paused_at: 'soon' }))?.pausedAt).toBe(
+      undefined,
     );
-    expect(open.get(KEY_A)).toEqual({ since: T3, previousExpiresAt: '2027-03-01T00:00:00.000Z' });
-  });
-
-  it("a release of ANOTHER key does not close this key's pause", () => {
-    const open = openKeyPauses(keyRecords(releaseRow(KEY_B, T2), pauseRow(KEY_A, T1, null)));
-    expect(open.get(KEY_A)).toEqual({ since: T1, previousExpiresAt: null });
-    expect(open.has(KEY_B)).toBe(false);
-  });
-
-  it('a release that got no answer is passed over; a later answered release closes it', () => {
-    expect(
-      openKeyPauses(
-        keyRecords(releaseRow(KEY_A, T2, { outcome: 'unknown' }), pauseRow(KEY_A, T1, null)),
-      ).get(KEY_A),
-    ).toEqual({ since: T1, previousExpiresAt: null });
-    expect(
-      openKeyPauses(
-        keyRecords(
-          releaseRow(KEY_A, T3),
-          releaseRow(KEY_A, T2, { outcome: 'unknown' }),
-          pauseRow(KEY_A, T1, null),
-        ),
-      ).has(KEY_A),
-    ).toBe(false);
-  });
-
-  it('a pause that got no answer still opens it (the key itself decides); one with no expiry to put back does not', () => {
-    expect(
-      openKeyPauses(keyRecords(pauseRow(KEY_A, T1, null, { outcome: 'unknown' }))).has(KEY_A),
-    ).toBe(true);
-    expect(
-      openKeyPauses(keyRecords(pauseRow(KEY_A, T2, 'not a time'), pauseRow(KEY_A, T1, null))).has(
-        KEY_A,
-      ),
-    ).toBe(false);
+    expect(keyPauseRecordOf(releaseRow(KEY_A, T2, { paused_at: T1 }))?.pausedAt).toBe(T1);
   });
 });
 
-describe('platformPauseOf: is the key still under that pause (T4)', () => {
-  const OPEN = { since: '2026-11-29T11:30:01.000Z', previousExpiresAt: null };
-  it('an expiry at or before the record (within the clocks’ allowance): still paused', () => {
-    expect(
-      platformPauseOf({ expires_at: '2026-11-29T11:30:00.000Z', revoked_at: null }, OPEN),
-    ).toBe(OPEN);
-    expect(
-      platformPauseOf({ expires_at: '2026-11-29T11:30:06.000Z', revoked_at: null }, OPEN),
-    ).toBe(OPEN);
+describe('instants are compared exactly, not as text (T4)', () => {
+  it('one stored time written the database way equals the one the server wrote', () => {
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29T11:30:00.123+00:00')).toBe(true);
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29T11:30:00.123000+00:00')).toBe(true);
+    expect(sameInstant('2026-11-29T11:30:00.000Z', '2026-11-29T11:30:00+00:00')).toBe(true);
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29 11:30:00.123+00')).toBe(true);
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29T12:30:00.123+01:00')).toBe(true);
   });
-  it('an expiry moved later, cleared, a revoked key, or no open pause: not', () => {
+  it('a millisecond or a microsecond apart is not the same instant; a non-time never is', () => {
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29T11:30:00.124Z')).toBe(false);
+    expect(sameInstant('2026-11-29T11:30:00.123Z', '2026-11-29T11:30:00.123001+00:00')).toBe(false);
+    expect(sameInstant('soon', 'soon')).toBe(false);
+    expect(instantKey(null)).toBeNull();
+    expect(instantKey('2026-11-29')).toBeNull();
+  });
+});
+
+describe('platformPauseOf: the key is paused by the platform only while it holds the pause (T4)', () => {
+  const PAUSED = '2026-11-29T11:30:00.123Z';
+  const KEY = { expires_at: '2026-11-29T11:30:00.123+00:00', revoked_at: null };
+  const paused = (over: Record<string, unknown> = {}, prev: string | null = null) =>
+    pauseRow(KEY_A, '2026-11-29T11:30:00.100Z', prev, { paused_at: PAUSED, ...over });
+  const pair = (...rs: Array<Record<string, unknown>>) => platformPauseOf(KEY, keyRecords(...rs));
+
+  it("its expiry is exactly the record's paused_at (the database's way of writing it): paused, with what Release puts back", () => {
+    expect(pair(paused({}, '2027-01-01T00:00:00.000Z'))).toEqual({
+      since: PAUSED,
+      pausedAt: PAUSED,
+      previousExpiresAt: '2027-01-01T00:00:00.000Z',
+    });
+  });
+  it('one millisecond off, in either direction, or no expiry: not paused', () => {
+    const records = keyRecords(paused());
+    for (const expires_at of [
+      '2026-11-29T11:30:00.122+00:00',
+      '2026-11-29T11:30:00.124+00:00',
+      '2026-11-29T11:30:05.000+00:00',
+      null,
+    ]) {
+      expect(platformPauseOf({ expires_at, revoked_at: null }, records)).toBeNull();
+    }
+  });
+  it('revoked: not paused', () => {
     expect(
-      platformPauseOf({ expires_at: '2026-11-29T11:30:06.001Z', revoked_at: null }, OPEN),
+      platformPauseOf({ ...KEY, revoked_at: '2026-11-29T11:40:00Z' }, keyRecords(paused())),
     ).toBeNull();
-    expect(platformPauseOf({ expires_at: null, revoked_at: null }, OPEN)).toBeNull();
+  });
+  it('a release after the pause closes it; one that got no answer is passed over', () => {
+    expect(pair(releaseRow(KEY_A, T3), paused())).toBeNull();
+    expect(pair(releaseRow(KEY_A, T3, { outcome: 'unknown' }), paused())).not.toBeNull();
+  });
+  it('a release written because a pause was not applied closes only that pause', () => {
+    const notApplied = (pausedAt: string) =>
+      releaseRow(KEY_A, T3, { by: 'pause_not_applied', paused_at: pausedAt });
+    // Two admins pressed at once: the older pause took effect, the newer did not.
+    const winner = paused();
+    const loser = pauseRow(KEY_A, '2026-11-29T11:30:00.200Z', null, {
+      paused_at: '2026-11-29T11:30:00.150Z',
+    });
+    expect(pair(notApplied('2026-11-29T11:30:00.150Z'), loser, winner)).toMatchObject({
+      pausedAt: PAUSED,
+    });
+    expect(pair(notApplied(PAUSED), winner)).toBeNull();
+  });
+  it('paused, released, paused again: the last pause counts', () => {
+    const second = '2026-11-29T11:30:00.500Z';
     expect(
       platformPauseOf(
-        { expires_at: '2026-11-29T11:30:00.000Z', revoked_at: '2026-11-29T11:40:00.000Z' },
-        OPEN,
+        { expires_at: second, revoked_at: null },
+        keyRecords(
+          pauseRow(KEY_A, T3, '2027-03-01T00:00:00.000Z', { paused_at: second }),
+          releaseRow(KEY_A, T2),
+          pauseRow(KEY_A, T1, null),
+        ),
       ),
-    ).toBeNull();
-    expect(
-      platformPauseOf({ expires_at: '2026-11-29T11:30:00.000Z', revoked_at: null }, undefined),
-    ).toBeNull();
+    ).toMatchObject({ pausedAt: second, previousExpiresAt: '2027-03-01T00:00:00.000Z' });
+  });
+  it('a pause that got no answer still counts (the key itself decides); one with no readable time or previous expiry never', () => {
+    expect(pair(paused({ outcome: 'unknown' }))).not.toBeNull();
+    expect(pair(paused({ paused_at: undefined }))).toBeNull();
+    expect(pair(paused({ previous_expires_at: 'not a time' }))).toBeNull();
   });
 });
 
 describe("the key block's pauses on the view (T4)", () => {
+  /** The trail answers a read for one key with that key's records only, newest first. */
+  const forKey =
+    (records: Array<Record<string, unknown>>) =>
+    (q: Query): Answer => {
+      if (!isKeyPauseRead(q)) return { data: [], error: null };
+      const id = opsOf(q, 'eq').find(([c]) => c === 'detail->>key_id')?.[1];
+      const mine = records
+        .filter((r) => (r.detail as { key_id?: string }).key_id === id)
+        .sort((x, y) => Date.parse(String(y.created_at)) - Date.parse(String(x.created_at)));
+      const limit = (opsOf(q, 'limit')[0]?.[0] as number | undefined) ?? mine.length;
+      return { data: mine.slice(0, limit), error: null };
+    };
   function withPausedKeyA(
     records: Array<Record<string, unknown>>,
     keyA: Record<string, unknown> = {},
@@ -755,41 +785,92 @@ describe("the key block's pauses on the view (T4)", () => {
         ),
       };
     };
-    answers.platform_admin_audit = (q) =>
-      isKeyPauseRead(q) ? { data: records, error: null } : { data: [], error: null };
+    answers.platform_admin_audit = forKey(records);
   }
+  const PAUSED = '2026-11-29T11:30:00.123Z';
 
-  it("ONE capped read of the organization's pause and release records: the named columns, newest first", async () => {
+  it('the records are read ONLY for keys that could be paused (expiry set and passed, not revoked), one read each: the named columns, that key, newest first', async () => {
     expect(PLATFORM_RECORD_COLUMNS).toBe('action, created_at, detail');
     await read();
     const reads = tableReads('platform_admin_audit').filter(isKeyPauseRead);
+    // KEY_A has no expiry, KEY_B is revoked: only KEY_C (expiry passed) is read.
     expect(reads).toHaveLength(1);
     expect(opsOf(reads[0], 'select')).toEqual([[PLATFORM_RECORD_COLUMNS]]);
-    expect(opsOf(reads[0], 'eq')).toEqual([['target_organization_id', ORG]]);
+    expect(opsOf(reads[0], 'eq')).toEqual([
+      ['target_organization_id', ORG],
+      ['detail->>key_id', KEY_C],
+    ]);
     expect(opsOf(reads[0], 'in')).toEqual([['action', ['api_key_paused', 'api_key_released']]]);
     expect(opsOf(reads[0], 'order')).toEqual([['created_at', { ascending: false }]]);
-    expect(opsOf(reads[0], 'limit')).toEqual([[ORG_KEY_PAUSE_RECORD_LIMIT + 1]]);
-    expect(ORG_KEY_PAUSE_RECORD_LIMIT).toBe(200);
+    expect(opsOf(reads[0], 'limit')).toEqual([[21]]);
+    // As many reads as keys that could be paused, never more than the keys shown.
+    expect(ORG_KEY_PAUSE_READ_LIMIT).toBe(100);
   });
 
-  it('a key the platform paused: Paused, since the record, with what Release puts back', async () => {
-    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null)], {
-      expires_at: '2026-11-29T11:30:00.000Z',
+  it('a key the platform paused: Paused, since the pause took effect, with what Release puts back', async () => {
+    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:00.100Z', null, { paused_at: PAUSED })], {
+      expires_at: '2026-11-29T11:30:00.123+00:00',
     });
     const answer = await read();
     if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
     expect(answer.apiKeys.rows[0]).toMatchObject({
       id: KEY_A,
       status: 'paused',
-      expiresAt: '2026-11-29T11:30:00.000Z',
-      platformPause: { since: '2026-11-29T11:30:01.000Z', previousExpiresAt: null },
+      platformPause: { since: PAUSED, pausedAt: PAUSED, previousExpiresAt: null },
     });
     expect(answer.apiKeys.rows.filter((r) => r.platformPause !== null)).toHaveLength(1);
+    expect(answer.apiKeys.pauseRecords).toBe('read');
   });
 
-  it('revoked after the pause: Revoked, no Release; its expiry moved later by the organization: no Release', async () => {
-    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null)], {
-      expires_at: '2026-11-29T11:30:00.000Z',
+  it('a key whose expiry is one millisecond off its pause is Expired, with no Release', async () => {
+    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:00.100Z', null, { paused_at: PAUSED })], {
+      expires_at: '2026-11-29T11:30:00.124+00:00',
+    });
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'expired', platformPause: null });
+  });
+
+  it('a pause buried under hundreds of records of OTHER keys still shows Release (no window over the whole trail)', async () => {
+    const others = rows(450, (i) =>
+      i % 2 === 0
+        ? releaseRow(uuidN(900 + i), new Date(NOW - i * 1000).toISOString())
+        : pauseRow(uuidN(900 + i), new Date(NOW - i * 1000).toISOString(), null),
+    );
+    withPausedKeyA(
+      [pauseRow(KEY_A, '2026-10-01T00:00:00.100Z', null, { paused_at: PAUSED }), ...others],
+      { expires_at: PAUSED },
+    );
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'paused' });
+    expect(answer.apiKeys.rows[0]?.pauseUnread).toBeUndefined();
+    expect(answer.apiKeys.pauseRecords).toBe('read');
+  });
+
+  it('a key with more records than are read and no pause among the newest says so on its row; one whose pause is among them does not', async () => {
+    const many = rows(25, (i) =>
+      releaseRow(KEY_A, new Date(NOW - 60_000 * (i + 1)).toISOString(), { outcome: 'unknown' }),
+    );
+    withPausedKeyA(many, { expires_at: PAUSED });
+    let answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'expired', pauseUnread: true });
+    expect(answer.apiKeys.pauseRecords).toBe('capped');
+
+    withPausedKeyA(
+      [pauseRow(KEY_A, new Date(NOW - 5000).toISOString(), null, { paused_at: PAUSED }), ...many],
+      { expires_at: PAUSED },
+    );
+    answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'paused' });
+    expect(answer.apiKeys.rows[0]?.pauseUnread).toBeUndefined();
+  });
+
+  it('revoked after the pause: Revoked, no Release; its expiry moved by the organization: no Release', async () => {
+    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:00.100Z', null, { paused_at: PAUSED })], {
+      expires_at: PAUSED,
       revoked_at: '2026-11-29T11:45:00.000Z',
     });
     let answer = await read();
@@ -814,24 +895,7 @@ describe("the key block's pauses on the view (T4)", () => {
     expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'active', platformPause: null });
   });
 
-  it('more than 200 records: cut, and the block says so; exactly 200: not', async () => {
-    const many = (n: number) =>
-      rows(n, (i) => pauseRow(uuidN(500 + i), new Date(NOW - i * 60_000).toISOString(), null));
-    answers.platform_admin_audit = (q) =>
-      isKeyPauseRead(q) ? { data: many(201), error: null } : { data: [], error: null };
-    let answer = await read();
-    expect(
-      answer.state === 'blocks' && answer.apiKeys.state === 'ok' && answer.apiKeys.pauseRecords,
-    ).toBe('capped');
-    answers.platform_admin_audit = (q) =>
-      isKeyPauseRead(q) ? { data: many(200), error: null } : { data: [], error: null };
-    answer = await read();
-    expect(
-      answer.state === 'blocks' && answer.apiKeys.state === 'ok' && answer.apiKeys.pauseRecords,
-    ).toBe('read');
-  });
-
-  it('the records cannot be read: the keys still show, none offered Release, reported once by its code', async () => {
+  it('the records cannot be read: the keys still show, none offered Release, the row says so, reported once by its code', async () => {
     answers.api_keys = () => ({
       data: [
         {
@@ -850,7 +914,11 @@ describe("the key block's pauses on the view (T4)", () => {
     if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
     expect(answer.apiKeys.pauseRecords).toBe('failed');
     expect(answer.apiKeys.rows).toHaveLength(1);
-    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'expired', platformPause: null });
+    expect(answer.apiKeys.rows[0]).toMatchObject({
+      status: 'expired',
+      platformPause: null,
+      pauseUnread: true,
+    });
     expect(h.report).toHaveBeenCalledTimes(1);
     expect(h.report.mock.calls[0]?.[1]).toMatchObject({
       extra: { view: 'organization', block: 'api_key_pauses', code: '57014' },
@@ -860,11 +928,12 @@ describe("the key block's pauses on the view (T4)", () => {
   it('the pause records never carry the hash out, even if a record held one', async () => {
     withPausedKeyA(
       [pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null, { key_hash: 'e'.repeat(64) })],
-      {
-        expires_at: '2026-11-29T11:30:00.000Z',
-      },
+      { expires_at: '2026-11-29T11:30:01.000Z' },
     );
     const answer = await read();
+    expect(
+      answer.state === 'blocks' && answer.apiKeys.state === 'ok' && answer.apiKeys.rows[0]?.status,
+    ).toBe('paused');
     expect(JSON.stringify(answer)).not.toContain('e'.repeat(64));
     expect(JSON.stringify(answer)).not.toContain('key_hash');
   });
@@ -900,11 +969,19 @@ describe('the pairing of raise and restore records (T6)', () => {
   });
 });
 
+/** 0467's row for the platform's own raise: the service role, no actor, to Required for everyone. */
+const OWN_RAISE_ROW = {
+  created_at: '2026-11-29T09:00:01.000Z',
+  user_id: null,
+  made_as: 'service_role',
+  after_policy: 'all_required',
+};
+
 describe('the authenticator rule block on the view (T6)', () => {
   function withRule(
     policy: string,
     records: Array<Record<string, unknown>>,
-    laterChange: boolean | 'fail' = false,
+    laterChange: boolean | 'fail' | 'own' = false,
   ) {
     answers.organizations = () => ({
       data: { id: ORG, name: 'Example Learning Co', mfa_policy: policy },
@@ -917,7 +994,22 @@ describe('the authenticator rule block on the view (T6)', () => {
       isLaterChangeRead(q)
         ? laterChange === 'fail'
           ? { data: null, error: { code: '57014' } }
-          : { data: laterChange ? [{ created_at: '2026-11-29T11:00:00Z' }] : [], error: null }
+          : {
+              data:
+                laterChange === 'own'
+                  ? [OWN_RAISE_ROW]
+                  : laterChange
+                    ? [
+                        {
+                          created_at: '2026-11-29T11:00:00Z',
+                          user_id: uuidN(1),
+                          made_as: 'authenticated',
+                          after_policy: 'optional',
+                        },
+                      ]
+                    : [],
+              error: null,
+            }
         : audit(q);
   }
 
@@ -957,7 +1049,7 @@ describe('the authenticator rule block on the view (T6)', () => {
       ['event', MFA_POLICY_CHANGED_EVENT],
     ]);
     expect(opsOf(later[0], 'gt')).toEqual([['created_at', T1]]);
-    expect(opsOf(later[0], 'limit')).toEqual([[1]]);
+    expect(opsOf(later[0], 'limit')).toEqual([[50]]);
     expect(MFA_POLICY_CHANGED_EVENT).toBe('organization.mfa_policy.changed');
   });
 
@@ -971,6 +1063,14 @@ describe('the authenticator rule block on the view (T6)', () => {
       since: T1,
       previousPolicy: 'optional',
     });
+  });
+
+  it("the database's own row for the platform's raise (later than its record, no actor, to Required for everyone) is not the organization's change", async () => {
+    withRule('all_required', [raiseRow(T1, 'optional')], 'own');
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.authenticatorRule.state !== 'ok')
+      throw new Error('not read');
+    expect(answer.authenticatorRule.rule.raise).toMatchObject({ state: 'open', since: T1 });
   });
 
   it('a raise that got no answer and never took effect (no change since, not Required for everyone): none', async () => {

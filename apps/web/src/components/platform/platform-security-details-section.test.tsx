@@ -815,7 +815,11 @@ describe("OrganizationView: one organization's details", () => {
                 ...base.rows[0]!,
                 status: 'paused',
                 expiresAt: '2026-11-29T20:00:00.000Z',
-                platformPause: { since: '2026-11-29T20:00:01.000Z', previousExpiresAt: null },
+                platformPause: {
+                  since: '2026-11-29T20:00:01.000Z',
+                  pausedAt: '2026-11-29T20:00:01.000Z',
+                  previousExpiresAt: null,
+                },
               },
             ],
           },
@@ -871,6 +875,28 @@ describe("OrganizationView: one organization's details", () => {
     expect(within(oddRow).queryAllByRole('button')).toEqual([]);
   });
 
+  it('a key whose pause records were not read in full says so on its own row', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            pauseRecords: 'capped',
+            rows: [{ ...base.rows[0]!, pauseUnread: true }, base.rows[1]!],
+          },
+        })}
+        timeZone={null}
+      />,
+    );
+    const keys = sectionOf('API keys');
+    const first = within(keys).getByText(base.rows[0]!.name).closest('li') as HTMLElement;
+    expect(first).toHaveTextContent('could not be read in full, so Release key is not offered');
+    const second = within(keys).getByText(base.rows[1]!.name).closest('li') as HTMLElement;
+    expect(second).not.toHaveTextContent('could not be read in full');
+  });
+
   it('the pause records: cut says the cap, unread says no Release is offered; read says nothing', () => {
     const base = orgRead().apiKeys;
     if (base.state !== 'ok') throw new Error('fixture');
@@ -881,7 +907,7 @@ describe("OrganizationView: one organization's details", () => {
       />,
     );
     expect(sectionOf('API keys')).toHaveTextContent(
-      'Only the newest 200 pause and release records were read: a key paused before them shows no Release key.',
+      "The platform's pause records were not read in full for some keys. Those keys say so below and show no Release key.",
     );
     capped.unmount();
     const failed = render(
