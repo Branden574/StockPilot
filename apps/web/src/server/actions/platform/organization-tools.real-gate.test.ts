@@ -311,7 +311,12 @@ const ENTRY_POINTS: ReadonlyArray<{
       ]);
     },
     word: 'org_mfa_required',
-    detail: { previous_policy: 'admins_required' },
+    detail: {
+      previous_policy: 'admins_required',
+      press_id: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      ),
+    },
   },
   {
     name: 'restoreOrgAuthenticatorRuleAction (restore the rule)',
@@ -322,7 +327,7 @@ const ENTRY_POINTS: ReadonlyArray<{
         {
           action: 'org_mfa_required',
           created_at: '2026-11-29T10:00:00.000Z',
-          detail: { previous_policy: 'optional' },
+          detail: { previous_policy: 'optional', press_id: '0f100000-0000-4000-8000-0000000000d1' },
         },
       ];
     },
@@ -332,7 +337,7 @@ const ENTRY_POINTS: ReadonlyArray<{
       expect(w?.ops).toContainEqual(['eq', ['mfa_policy', 'all_required']]);
     },
     word: 'org_mfa_requirement_restored',
-    detail: { restored_policy: 'optional' },
+    detail: { restored_policy: 'optional', press_id: '0f100000-0000-4000-8000-0000000000d1' },
   },
 ];
 

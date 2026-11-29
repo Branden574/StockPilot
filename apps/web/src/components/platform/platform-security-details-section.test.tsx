@@ -951,6 +951,7 @@ describe("OrganizationView: one organization's details", () => {
           state: 'open',
           since: '2026-11-29T20:00:00.000Z',
           previousPolicy: 'admins_required',
+          pressId: '0d000000-0000-4000-8000-000000000001',
         },
       },
     });
@@ -975,6 +976,7 @@ describe("OrganizationView: one organization's details", () => {
           state: 'changed_by_org',
           since: '2026-11-29T20:00:00.000Z',
           previousPolicy: 'optional',
+          pressId: '0d000000-0000-4000-8000-000000000001',
         },
       },
     });

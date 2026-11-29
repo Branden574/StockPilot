@@ -35,11 +35,12 @@ import {
  *     include key_hash: the row's id (what the key tools name a key by), the
  *     name, the display prefix the organization's own admins see, the
  *     scopes, when made, last used, set to expire and revoked. Beside them,
- *     whether the platform paused the key (release S5-R2b, T4): the
- *     organization's pause and release records in the platform audit trail,
- *     newest first, at most ORG_KEY_PAUSE_RECORD_LIMIT (openKeyPauses,
- *     platformPauseOf). When that read fails or is cut, the keys still show,
- *     and the page says so;
+ *     whether the platform paused the key (release S5-R2b, T4): for the keys
+ *     that could be paused (an expiry set and passed, not revoked), ONE read
+ *     of their pause records in the platform audit trail, newest first, with
+ *     a hard cap (readPauseRecordsForKeys, platformPauseOf). A key whose
+ *     records may have been cut, or whose read failed, says so on its own
+ *     row and shows no Release; the keys still show;
  *   - authenticator rule (release S5-R2b, T6): the organization's
  *     mfa_policy, and whether the platform raised it and may restore it
  *     (readAuthenticatorRule);
@@ -146,7 +147,12 @@ export interface AuthenticatorRule {
   policy: OrganizationMfaPolicy;
   raise:
     | { state: 'none' }
-    | { state: 'open' | 'changed_by_org'; since: string; previousPolicy: OrganizationMfaPolicy };
+    | {
+        state: 'open' | 'changed_by_org';
+        since: string;
+        previousPolicy: OrganizationMfaPolicy;
+        pressId: string;
+      };
 }
 
 /**
@@ -309,6 +315,12 @@ export interface MfaRaiseRecord {
   unknown: boolean;
   /** A raise's record: the policy before it; undefined when not readable. */
   previousPolicy?: OrganizationMfaPolicy;
+  /**
+   * The press this record belongs to (a uuid made on the server for each
+   * Require press): a raise's own, and the one a restore closes. Undefined
+   * when the row names none.
+   */
+  pressId?: string;
 }
 
 function detailOf(v: unknown): Record<string, unknown> | null {
@@ -354,6 +366,8 @@ export function mfaRaiseRecordOf(r: Record<string, unknown>): MfaRaiseRecord | n
   const detail = detailOf(r.detail);
   if (!at || !detail) return null;
   const record: MfaRaiseRecord = { action, at, unknown: detail.outcome === 'unknown' };
+  const pressId = textOrNull(detail.press_id);
+  if (pressId && isUuid(pressId)) record.pressId = pressId.toLowerCase();
   if (action === 'org_mfa_required') {
     record.previousPolicy =
       readOrganizationMfaPolicy({ mfa_policy: detail.previous_policy }) ?? undefined;
@@ -395,18 +409,14 @@ export function sameInstant(a: unknown, b: unknown): boolean {
 }
 
 /**
- * THE PAIRING (T4). A key is paused by the platform ONLY while its
- * `expires_at` is exactly the `paused_at` of one of its `api_key_paused`
- * records (the instant the pause wrote, compared as instants) that no later
- * `api_key_released` record closes, and the key is not revoked. The newest
- * such record decides. A release record closes the pauses before it: a
- * release written because a pause was not applied names that pause's
- * `paused_at` and closes only that one (so two admins pressing at once never
- * hide the one that took effect); any other release closes every earlier
- * pause. A release that got no answer is passed over. A pause record without
- * a readable `paused_at` or previous expiry is never offered. There is no
- * allowance for clocks: nothing but the pause itself writes that exact value.
- * `records` are the key's, NEWEST FIRST.
+ * THE PAIRING (T4). A key is paused by the platform exactly when it is not
+ * revoked and its `expires_at` is the same instant (instantKey) as the
+ * `paused_at` of SOME `api_key_paused` record of that key that carries a
+ * readable previous expiry; if several match, the newest decides. Release
+ * and "not applied" records are the trail only and decide nothing: a
+ * release that acted moved the key off that instant, and a pause that did
+ * not act never put the key on it. A pause that got no answer counts like
+ * any other (the key itself decides). `records` are the key's, NEWEST FIRST.
  */
 export function platformPauseOf(
   key: { expires_at?: unknown; revoked_at?: unknown },
@@ -415,40 +425,37 @@ export function platformPauseOf(
   if (textOrNull(key.revoked_at) !== null) return null;
   const expires = textOrNull(key.expires_at);
   if (expires === null) return null;
-  for (let i = 0; i < records.length; i++) {
-    const r = records[i]!;
+  for (const r of records) {
     if (r.action !== 'api_key_paused') continue;
     if (r.pausedAt === undefined || r.previousExpiresAt === undefined) continue;
     if (!sameInstant(expires, r.pausedAt)) continue;
-    const closed = records
-      .slice(0, i)
-      .some(
-        (later) =>
-          later.action === 'api_key_released' &&
-          !later.unknown &&
-          (later.pausedAt === undefined || sameInstant(later.pausedAt, r.pausedAt)),
-      );
-    if (closed) continue;
     return { since: r.pausedAt, pausedAt: r.pausedAt, previousExpiresAt: r.previousExpiresAt };
   }
   return null;
 }
 
 /**
- * The platform's raise that is still open (T6), from records NEWEST FIRST:
- * the newest raise with no later restore. A restore that got no answer is
- * passed over (as a release is above). Null: none open, or the newest raise
- * carries no readable previous policy.
+ * The platform's raise that is still open (T6), from records NEWEST FIRST: a
+ * raise (with a `press_id` and a readable previous policy) that no answered
+ * restore record names. A restore closes only the raise whose `press_id` it
+ * names, never another, so a late or "not applied" restore cannot hide a
+ * raise in force. A restore that got no answer closes nothing. A raise row
+ * without a `press_id` is not open. Null: none open. The newest open raise
+ * is returned.
  */
 export function openMfaRaise(
   records: readonly MfaRaiseRecord[],
-): { since: string; previousPolicy: OrganizationMfaPolicy } | null {
+): { since: string; previousPolicy: OrganizationMfaPolicy; pressId: string } | null {
+  const closed = new Set<string>();
   for (const r of records) {
-    if (r.action === 'org_mfa_requirement_restored') {
-      if (r.unknown) continue;
-      return null;
+    if (r.action === 'org_mfa_requirement_restored' && !r.unknown && r.pressId) {
+      closed.add(r.pressId);
     }
-    return r.previousPolicy ? { since: r.at, previousPolicy: r.previousPolicy } : null;
+  }
+  for (const r of records) {
+    if (r.action !== 'org_mfa_required') continue;
+    if (!r.pressId || !r.previousPolicy || closed.has(r.pressId)) continue;
+    return { since: r.at, previousPolicy: r.previousPolicy, pressId: r.pressId };
   }
   return null;
 }
@@ -465,28 +472,28 @@ export function readFailureCode(failure: unknown): string | null {
   return null;
 }
 
+/** The columns of a pause record's row are PLATFORM_RECORD_COLUMNS; only pause rows are read for pairing. */
+type PauseRead =
+  { ok: true; records: KeyPauseRecord[]; capped: boolean } | { ok: false; code: string | null };
+
 /**
- * One key's pause and release records, newest first (at most
- * KEY_PAUSE_RECORD_LIMIT; `capped`: there are older ones). Read for the key
- * itself, never as a window over the organization's whole trail, so a key's
- * pause cannot be pushed out of view by other keys' records. Never throws; a
- * failed read answers its code only.
+ * One key's pause records, newest first (at most KEY_PAUSE_RECORD_LIMIT;
+ * `capped`: there are older ones). Release records are not read: they decide
+ * nothing (platformPauseOf). Never throws; a failed read answers its code
+ * only.
  */
 export async function readKeyPauseRecords(
   admin: Admin,
   organizationId: string,
   keyId: string,
-): Promise<
-  { ok: true; records: KeyPauseRecord[]; capped: boolean } | { ok: false; code: string | null }
-> {
+): Promise<PauseRead> {
   const limit = KEY_PAUSE_RECORD_LIMIT;
   try {
     const answer = await admin
       .from('platform_admin_audit')
       .select(PLATFORM_RECORD_COLUMNS)
       .eq('target_organization_id', organizationId)
-      // in-list-bound: the two fixed action names of a pause and a release
-      .in('action', [...KEY_PAUSE_ACTIONS])
+      .eq('action', 'api_key_paused')
       .eq('detail->>key_id', keyId)
       .order('created_at', { ascending: false })
       .limit(limit + 1);
@@ -502,13 +509,59 @@ export async function readKeyPauseRecords(
   }
 }
 
+/** The most pause rows the view reads in its one read. */
+export const ORG_KEY_PAUSE_ROW_CAP = 1000;
+
+/**
+ * The view's ONE read of pause records, for the candidate keys of the
+ * organization (at most ORG_KEY_PAUSE_READ_LIMIT of them), newest first with
+ * a hard cap. Grouped per key (each key's newest KEY_PAUSE_RECORD_LIMIT);
+ * `cut`: the cap was reached, so a key's rows may be missing.
+ */
+async function readPauseRecordsForKeys(
+  admin: Admin,
+  organizationId: string,
+  keyIds: readonly string[],
+): Promise<
+  | { ok: true; byKey: Map<string, { records: KeyPauseRecord[]; more: boolean }>; cut: boolean }
+  | { ok: false; code: string | null }
+> {
+  const cap = Math.min(keyIds.length * KEY_PAUSE_RECORD_LIMIT, ORG_KEY_PAUSE_ROW_CAP);
+  try {
+    const answer = await admin
+      .from('platform_admin_audit')
+      .select(PLATFORM_RECORD_COLUMNS)
+      .eq('target_organization_id', organizationId)
+      .eq('action', 'api_key_paused')
+      // in-list-bound: the candidate keys of one organization, at most ORG_KEY_PAUSE_READ_LIMIT
+      .in('detail->>key_id', [...keyIds])
+      .order('created_at', { ascending: false })
+      .limit(cap + 1);
+    const rows = rowsOf(answer);
+    if (rows === null) return { ok: false, code: readFailureCode(answer.error) };
+    const byKey = new Map<string, { records: KeyPauseRecord[]; more: boolean }>();
+    for (const r of rows.slice(0, cap)) {
+      const rec = keyPauseRecordOf(r);
+      if (!rec) continue;
+      const g = byKey.get(rec.keyId) ?? { records: [], more: false };
+      if (g.records.length < KEY_PAUSE_RECORD_LIMIT) g.records.push(rec);
+      else g.more = true;
+      byKey.set(rec.keyId, g);
+    }
+    return { ok: true, byKey, cut: rows.length > cap };
+  } catch (e) {
+    return { ok: false, code: readFailureCode(e) };
+  }
+}
+
 /**
  * The organization's authenticator rule (T6), for the view and the rule
  * tools: its policy as stored, the platform's open raise (openMfaRaise), and
  * whether the organization's own audit log records a change of the rule
  * after that raise (0467's trigger writes one row for every change, by
- * anyone, in the change's own transaction; the platform's record is written
- * after its change, so its own change's row is never later than its record).
+ * anyone, in the change's own transaction). The platform writes its record
+ * BEFORE its change, so the row for its own change is later than the record;
+ * exactly one such row per raise is set aside (see below).
  * Never throws. `missing`: the organization is not there.
  */
 export async function readAuthenticatorRule(
@@ -544,27 +597,31 @@ export async function readAuthenticatorRule(
     if (!open) return { ok: true, rule: { policy, raise: { state: 'none' } } };
 
     // The platform's own raise writes its record BEFORE it changes the rule,
-    // so 0467's row for that very change is later than the record. That row
-    // is the one made by the service role with no actor, to Required for
-    // everyone; it is not the organization's change. Anything else after the
-    // record is.
+    // so 0467's row for that very change is later than the record. Exactly
+    // ONE row is set aside for it: the earliest later row made by the service
+    // role with no actor, from the policy the raise replaced to Required for
+    // everyone. Every other later row is the organization's change.
     const later = await admin
       .from('audit_logs')
       .select(
-        'created_at, user_id, made_as:metadata->>made_as, after_policy:metadata->after->>mfa_policy',
+        'created_at, user_id, made_as:metadata->>made_as, before_policy:metadata->before->>mfa_policy, after_policy:metadata->after->>mfa_policy',
       )
       .eq('organization_id', organizationId)
       .eq('event', MFA_POLICY_CHANGED_EVENT)
       .gt('created_at', open.since)
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
       .limit(ORG_MFA_LATER_CHANGE_LIMIT);
     const laterRows = rowsOf(later);
     if (laterRows === null)
       return { ok: false, missing: false, code: readFailureCode(later.error) };
-    const byOrg = laterRows.some(
+    const own = laterRows.findIndex(
       (r) =>
-        !(r.user_id === null && r.made_as === 'service_role' && r.after_policy === 'all_required'),
+        r.user_id === null &&
+        r.made_as === 'service_role' &&
+        r.before_policy === open.previousPolicy &&
+        r.after_policy === 'all_required',
     );
+    const byOrg = laterRows.length - (own >= 0 ? 1 : 0) > 0;
     if (byOrg) {
       return { ok: true, rule: { policy, raise: { state: 'changed_by_org', ...open } } };
     }
@@ -638,26 +695,26 @@ async function readApiKeys(
       .filter((id): id is string => id !== null && isUuid(id))
       .map((id) => id.toLowerCase());
     const toRead = candidates.slice(0, ORG_KEY_PAUSE_READ_LIMIT);
-    const reads = await Promise.all(
-      toRead.map(async (id) => [id, await readKeyPauseRecords(admin, organizationId, id)] as const),
-    );
-    const recordsOf = new Map(reads);
-    let anyFailed = false;
+    const read =
+      toRead.length > 0 ? await readPauseRecordsForKeys(admin, organizationId, toRead) : null;
+    if (read && !read.ok) reportBlockFailure(VIEW, 'api_key_pauses', { code: read.code });
+    const readable = new Set(toRead);
+    const anyFailed = read !== null && !read.ok;
     let anyUnread = candidates.length > toRead.length;
     const keys = shown.map((r): OrgApiKey => {
       const id = textOrNull(r.id);
       const keyId = id !== null && isUuid(id) ? id.toLowerCase() : null;
-      const read = keyId ? recordsOf.get(keyId) : undefined;
       let platformPause: PlatformKeyPause | null = null;
-      let unread = keyId !== null && couldBePaused(r, now) && read === undefined;
-      if (read && !read.ok) {
-        anyFailed = true;
-        unread = true;
-        reportBlockFailure(VIEW, 'api_key_pauses', { code: read.code });
-      } else if (read?.ok) {
-        platformPause = platformPauseOf(r, read.records);
-        // Older records exist and the newest ones show no pause: not known.
-        if (read.capped && !platformPause) unread = true;
+      let unread = keyId !== null && couldBePaused(r, now) && !readable.has(keyId);
+      if (keyId && readable.has(keyId)) {
+        if (!read || !read.ok) {
+          unread = true;
+        } else {
+          const group = read.byKey.get(keyId);
+          platformPause = group ? platformPauseOf(r, group.records) : null;
+          // No pause among the rows read, yet rows may have been cut: not known.
+          if (!platformPause && (read.cut || group?.more)) unread = true;
+        }
       }
       if (unread) anyUnread = true;
       return {

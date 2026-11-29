@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
+
 import { z } from 'zod';
 
 import { checkPlatformAdmin } from '@/lib/auth/platform-admin';
@@ -719,8 +721,11 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
   if (org.policy === 'all_required') return refused('already_required');
 
   const previous = org.policy;
+  // One id for this press: its restore (or its "not applied" record) names it.
+  const pressId = randomUUID();
   const notRecorded = await recordFirst(gated.actor, 'org_mfa_required', organizationId, {
     previous_policy: previous,
+    press_id: pressId,
   });
   if (notRecorded) return notRecorded;
 
@@ -749,6 +754,7 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
         outcome: 'unknown',
         step: 'require',
         previous_policy: previous,
+        press_id: pressId,
       }),
     };
   }
@@ -757,6 +763,7 @@ export async function requireOrgAuthenticator(raw: unknown): Promise<RequireAuth
     await record(gated.actor, 'org_mfa_requirement_restored', organizationId, {
       restored_policy: previous,
       by: 'not_applied',
+      press_id: pressId,
     });
     return refused(outcome === 'refused' ? 'write_failed' : 'changed');
   }
@@ -819,6 +826,7 @@ export async function restoreOrgAuthenticatorRule(raw: unknown): Promise<Restore
         outcome: 'unknown',
         step: 'restore',
         restored_policy: restored,
+        press_id: raise.pressId,
       }),
     };
   }
@@ -826,6 +834,7 @@ export async function restoreOrgAuthenticatorRule(raw: unknown): Promise<Restore
 
   const recorded = await record(gated.actor, 'org_mfa_requirement_restored', organizationId, {
     restored_policy: restored,
+    press_id: raise.pressId,
   });
   return { ok: true, recorded, restoredPolicy: restored };
 }

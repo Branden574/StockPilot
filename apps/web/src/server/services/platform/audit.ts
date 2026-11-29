@@ -116,6 +116,7 @@ export type PlatformAuditOutcome = 'written' | 'refused' | 'no_answer';
 /** @returns true when the audit row landed, false when it was reported instead. */
 export async function recordPlatformAudit(input: RecordPlatformAuditInput): Promise<boolean> {
   let answered = false;
+  let outcome: PlatformAuditOutcome = 'no_answer';
   try {
     const admin = createAdminClient();
     const { error } = await admin.from('platform_admin_audit').insert({
@@ -131,16 +132,21 @@ export async function recordPlatformAudit(input: RecordPlatformAuditInput): Prom
       answered = typeof code === 'string' && code.length > 0;
       throw new Error(error.message);
     }
-    input.onOutcome?.('written');
-    return true;
+    outcome = 'written';
   } catch (e) {
     await reportError(e, {
       tag: 'platform-audit.record',
       extra: { action: input.action, targetOrg: input.targetOrganizationId ?? null },
     });
-    input.onOutcome?.(answered ? 'refused' : 'no_answer');
-    return false;
+    outcome = answered ? 'refused' : 'no_answer';
   }
+  // Outside the try: a callback that throws cannot make a written row read as failed.
+  try {
+    input.onOutcome?.(outcome);
+  } catch {
+    // The callback is the caller's; the row's own answer stands.
+  }
+  return outcome === 'written';
 }
 
 export interface PlatformAuditRow {

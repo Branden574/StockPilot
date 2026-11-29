@@ -70,6 +70,8 @@ let beforeWrite: Partial<Record<Table, () => void>> = {};
 let failRead: Partial<Record<Table, () => Answer | 'throw'>> = {};
 let failWrite: Partial<Record<Table, () => Answer | 'throw'>> = {};
 let auditError: unknown = null;
+/** Runs once just before the next audit insert is stored (another admin's press lands first). */
+let beforeInsert: (() => void) | null = null;
 /** What the readiness probe (0485's session list) answers: rows, an error, or a throw. */
 let probe: Answer | 'throw' = { data: [], error: null };
 let rpcCalls: string[] = [];
@@ -143,6 +145,11 @@ function run(q: Query): Answer {
   if (insert) {
     if (table !== 'platform_admin_audit') throw new Error(`unexpected insert into ${table}`);
     if (auditError) return { data: null, error: auditError };
+    if (beforeInsert) {
+      const hook = beforeInsert;
+      beforeInsert = null;
+      hook();
+    }
     db.platform_admin_audit.push({ ...(insert[1][0] as Row), created_at: now() });
     tick();
     return { data: null, error: null };
@@ -164,6 +171,7 @@ function run(q: Query): Answer {
           event: 'organization.mfa_policy.changed',
           user_id: null,
           made_as: 'service_role',
+          before_policy: before,
           after_policy: r.mfa_policy,
           created_at: now(),
         });
@@ -302,6 +310,7 @@ beforeEach(() => {
   failRead = {};
   failWrite = {};
   auditError = null;
+  beforeInsert = null;
   probe = { data: [], error: null };
   rpcCalls = [];
   db = {
@@ -445,6 +454,9 @@ for (const tool of TOOLS) {
 /** The time the database hands back for an instant written as ISO. */
 const stored = (iso: string) => dbTime(iso) as string;
 const PAUSED_AT = new Date(T0).toISOString();
+const PRESS = expect.stringMatching(
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+);
 /** The order the queries ran in: the record BEFORE the change. */
 const orderOf = () => queries.filter((q) => q.ops.some(([m]) => m === 'insert' || m === 'update'));
 
@@ -755,7 +767,7 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     expect(read.ops).toEqual([
       ['select', ['action, created_at, detail']],
       ['eq', ['target_organization_id', ORG]],
-      ['in', ['action', ['api_key_paused', 'api_key_released']]],
+      ['eq', ['action', 'api_key_paused']],
       ['eq', ['detail->>key_id', KEY]],
       ['order', ['created_at', { ascending: false }]],
       ['limit', [21]],
@@ -930,6 +942,35 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     });
   });
 
+  it("a Release whose record lands AFTER a second admin's Pause completed: the new pause still shows Release and restores the expiry from before it", async () => {
+    await pausedByTool();
+    // The second admin pauses between the release's change and its record.
+    const second = new Date(Date.now() + 5000).toISOString();
+    beforeInsert = () => {
+      db.platform_admin_audit.push(
+        trail('api_key_paused', Date.now() + 5000, {
+          key_id: KEY,
+          prefix: PREFIX,
+          previous_expires_at: null,
+          paused_at: second,
+        }),
+      );
+      Object.assign(keyRow(), { expires_at: second });
+    };
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
+      ok: true,
+      recorded: true,
+    });
+    // Newest record is now the first release's (by admin, naming no pause).
+    expect(keyRow().expires_at).toBe(second);
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
+      ok: true,
+      restoredExpiresAt: null,
+    });
+    expect(keyRow().expires_at).toBeNull();
+  });
+
   it('a pause that was not applied (its compensating record) is not released, and the one that took effect is', async () => {
     await pausedByTool();
     const winner = db.platform_admin_audit.at(-1)!;
@@ -995,7 +1036,7 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     ]);
   });
 
-  it('the cap: only the newest 20 records of the key are read; a pause behind 20 unknown releases is not offered', async () => {
+  it('the cap: only the newest 20 pause records of the key are read; a pause behind 20 newer ones that the key does not hold is not offered', async () => {
     db.platform_admin_audit.push(
       trail('api_key_paused', T0 - 100_000, {
         key_id: KEY,
@@ -1006,12 +1047,11 @@ describe('releaseOrgApiKey (T4): the newest pause of THAT key, put back', () => 
     );
     for (let i = 0; i < 20; i += 1) {
       db.platform_admin_audit.push(
-        trail('api_key_released', T0 - 50_000 + i, {
-          outcome: 'unknown',
-          step: 'release',
+        trail('api_key_paused', T0 - 50_000 + i, {
           key_id: KEY,
           prefix: PREFIX,
-          by: 'admin',
+          previous_expires_at: null,
+          paused_at: new Date(T0 - 90_000 + i).toISOString(),
         }),
       );
     }
@@ -1148,7 +1188,7 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
         action: 'org_mfa_required',
         target_organization_id: ORG,
         target_user_id: null,
-        detail: { previous_policy: 'admins_required' },
+        detail: { previous_policy: 'admins_required', press_id: PRESS },
       }),
     ]);
     expect(orderOf().map((q) => q.table)).toEqual(['platform_admin_audit', 'organizations']);
@@ -1201,11 +1241,11 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
     expect(inserts()).toEqual([
       expect.objectContaining({
         action: 'org_mfa_required',
-        detail: { previous_policy: 'admins_required' },
+        detail: { previous_policy: 'admins_required', press_id: PRESS },
       }),
       expect.objectContaining({
         action: 'org_mfa_requirement_restored',
-        detail: { restored_policy: 'admins_required', by: 'not_applied' },
+        detail: { restored_policy: 'admins_required', by: 'not_applied', press_id: PRESS },
       }),
     ]);
     // The raise reads as closed: nothing to restore.
@@ -1251,11 +1291,16 @@ describe('requireOrgAuthenticator (T6): the typed name, then one guarded write',
     expect(inserts()).toEqual([
       expect.objectContaining({
         action: 'org_mfa_required',
-        detail: { previous_policy: 'admins_required' },
+        detail: { previous_policy: 'admins_required', press_id: PRESS },
       }),
       expect.objectContaining({
         action: 'org_mfa_required',
-        detail: { outcome: 'unknown', step: 'require', previous_policy: 'admins_required' },
+        detail: {
+          outcome: 'unknown',
+          step: 'require',
+          previous_policy: 'admins_required',
+          press_id: PRESS,
+        },
       }),
     ]);
   });
@@ -1291,7 +1336,7 @@ describe('restoreOrgAuthenticatorRule (T6): the newest raise, untouched since, p
       expect.objectContaining({
         action: 'org_mfa_requirement_restored',
         target_organization_id: ORG,
-        detail: { restored_policy: 'admins_required' },
+        detail: { restored_policy: 'admins_required', press_id: PRESS },
       }),
     ]);
   });
@@ -1436,6 +1481,46 @@ describe('restoreOrgAuthenticatorRule (T6): the newest raise, untouched since, p
     expect(db.platform_admin_audit.length).toBe(before);
   });
 
+  it("two Require presses at once (one applied, one not applied): Restore is offered with the APPLIED press's previous rule and closes that press", async () => {
+    const pressA = '0c000000-0000-4000-8000-0000000000e1';
+    // B reads the rule, writes its record, and finds the rule already raised by A.
+    beforeWrite.organizations = () => {
+      beforeWrite = {};
+      db.platform_admin_audit.push(
+        trail('org_mfa_required', Date.now(), {
+          previous_policy: 'admins_required',
+          press_id: pressA,
+        }),
+      );
+      tick();
+      orgRow().mfa_policy = 'all_required';
+      db.audit_logs.push({
+        organization_id: ORG,
+        event: 'organization.mfa_policy.changed',
+        user_id: null,
+        made_as: 'service_role',
+        before_policy: 'admins_required',
+        after_policy: 'all_required',
+        created_at: now(),
+      });
+      tick();
+    };
+    await expect(
+      requireOrgAuthenticator({ organizationId: ORG, confirmName: 'Example Learning Co' }),
+    ).resolves.toEqual({ ok: false, code: 'changed' });
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(restoreOrgAuthenticatorRule({ organizationId: ORG })).resolves.toEqual({
+      ok: true,
+      recorded: true,
+      restoredPolicy: 'admins_required',
+    });
+    expect(orgRow().mfa_policy).toBe('admins_required');
+    expect(db.platform_admin_audit.at(-1)!.detail).toEqual({
+      restored_policy: 'admins_required',
+      press_id: pressA,
+    });
+  });
+
   it('no organization, and a read that fails', async () => {
     await expect(
       restoreOrgAuthenticatorRule({ organizationId: '0c000000-0000-4000-8000-000000000009' }),
@@ -1460,7 +1545,12 @@ describe('restoreOrgAuthenticatorRule (T6): the newest raise, untouched since, p
     expect(db.platform_admin_audit.slice(before)).toEqual([
       expect.objectContaining({
         action: 'org_mfa_requirement_restored',
-        detail: { outcome: 'unknown', step: 'restore', restored_policy: 'admins_required' },
+        detail: {
+          outcome: 'unknown',
+          step: 'restore',
+          restored_policy: 'admins_required',
+          press_id: PRESS,
+        },
       }),
     ]);
   });

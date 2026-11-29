@@ -606,18 +606,21 @@ function releaseRow(keyId: string, at: string, over: Record<string, unknown> = {
     detail: { key_id: keyId, prefix: 'sk_live_00000000', by: 'admin', ...over },
   };
 }
+const PRESS_A = '0d000000-0000-4000-8000-00000000000a';
+const PRESS_B = '0d000000-0000-4000-8000-00000000000b';
+
 function raiseRow(at: string, previous: unknown, over: Record<string, unknown> = {}) {
   return {
     action: 'org_mfa_required',
     created_at: at,
-    detail: { previous_policy: previous, ...over },
+    detail: { previous_policy: previous, press_id: PRESS_A, ...over },
   };
 }
 function restoreRow(at: string, over: Record<string, unknown> = {}) {
   return {
     action: 'org_mfa_requirement_restored',
     created_at: at,
-    detail: { restored_policy: 'optional', ...over },
+    detail: { restored_policy: 'optional', press_id: PRESS_A, ...over },
   };
 }
 const keyRecords = (...rs: Array<Record<string, unknown>>) =>
@@ -631,7 +634,7 @@ const T3 = '2026-11-29T11:00:00.000Z';
 
 /** Which platform_admin_audit read a query is: the key pauses' or the rule's. */
 const isKeyPauseRead = (q: Query) =>
-  ((opsOf(q, 'in')[0]?.[1] as string[] | undefined) ?? []).includes('api_key_paused');
+  opsOf(q, 'eq').some(([c, v]) => c === 'action' && v === 'api_key_paused');
 const isRuleRaiseRead = (q: Query) =>
   ((opsOf(q, 'in')[0]?.[1] as string[] | undefined) ?? []).includes('org_mfa_required');
 /** The rule's later-change read of audit_logs (the audit block selects its own columns). */
@@ -721,22 +724,40 @@ describe('platformPauseOf: the key is paused by the platform only while it holds
       platformPauseOf({ ...KEY, revoked_at: '2026-11-29T11:40:00Z' }, keyRecords(paused())),
     ).toBeNull();
   });
-  it('a release after the pause closes it; one that got no answer is passed over', () => {
-    expect(pair(releaseRow(KEY_A, T3), paused())).toBeNull();
-    expect(pair(releaseRow(KEY_A, T3, { outcome: 'unknown' }), paused())).not.toBeNull();
+  it('release rows decide nothing: a release record that lands AFTER a newer pause does not hide the newer pause', () => {
+    // Newest first: the late release (by admin, no paused_at), the newer pause, the older pause.
+    const second = '2026-11-29T11:30:00.500Z';
+    expect(
+      platformPauseOf(
+        { expires_at: second, revoked_at: null },
+        keyRecords(
+          releaseRow(KEY_A, T3),
+          pauseRow(KEY_A, T2, '2027-03-01T00:00:00.000Z', { paused_at: second }),
+          paused(),
+        ),
+      ),
+    ).toMatchObject({ pausedAt: second, previousExpiresAt: '2027-03-01T00:00:00.000Z' });
   });
-  it('a release written because a pause was not applied closes only that pause', () => {
-    const notApplied = (pausedAt: string) =>
-      releaseRow(KEY_A, T3, { by: 'pause_not_applied', paused_at: pausedAt });
-    // Two admins pressed at once: the older pause took effect, the newer did not.
-    const winner = paused();
-    const loser = pauseRow(KEY_A, '2026-11-29T11:30:00.200Z', null, {
-      paused_at: '2026-11-29T11:30:00.150Z',
-    });
-    expect(pair(notApplied('2026-11-29T11:30:00.150Z'), loser, winner)).toMatchObject({
-      pausedAt: PAUSED,
-    });
-    expect(pair(notApplied(PAUSED), winner)).toBeNull();
+  it('two pauses in the same millisecond: the winning one still shows Release, whatever the loser wrote after it', () => {
+    const winner = paused({}, '2027-01-01T00:00:00.000Z');
+    const loser = pauseRow(KEY_A, '2026-11-29T11:30:00.200Z', null, { paused_at: PAUSED });
+    const notApplied = releaseRow(KEY_A, T3, { by: 'pause_not_applied', paused_at: PAUSED });
+    expect(pair(notApplied, loser, winner)).toMatchObject({ pausedAt: PAUSED });
+    // Equal instants: the newest row that matches decides.
+    expect(pair(notApplied, loser, winner)?.previousExpiresAt).toBe(null);
+  });
+  it('after a real release (the expiry restored) the key is not paused although its pause row has no closing row', () => {
+    for (const expires_at of [null, '2027-01-01T00:00:00.000Z']) {
+      expect(platformPauseOf({ expires_at, revoked_at: null }, keyRecords(paused()))).toBeNull();
+    }
+  });
+  it('a release record, a pause that was not applied, or a release that got no answer: records only', () => {
+    expect(pair(releaseRow(KEY_A, T3), paused())).not.toBeNull();
+    expect(pair(releaseRow(KEY_A, T3, { outcome: 'unknown' }), paused())).not.toBeNull();
+    expect(
+      pair(releaseRow(KEY_A, T3, { by: 'pause_not_applied', paused_at: PAUSED }), paused()),
+    ).not.toBeNull();
+    expect(pair(releaseRow(KEY_A, T3))).toBeNull();
   });
   it('paused, released, paused again: the last pause counts', () => {
     const second = '2026-11-29T11:30:00.500Z';
@@ -759,14 +780,16 @@ describe('platformPauseOf: the key is paused by the platform only while it holds
 });
 
 describe("the key block's pauses on the view (T4)", () => {
-  /** The trail answers a read for one key with that key's records only, newest first. */
+  /** The trail answers the ONE read for the candidate keys with their pause rows, newest first, cut at the limit. */
   const forKey =
     (records: Array<Record<string, unknown>>) =>
     (q: Query): Answer => {
       if (!isKeyPauseRead(q)) return { data: [], error: null };
-      const id = opsOf(q, 'eq').find(([c]) => c === 'detail->>key_id')?.[1];
+      const wanted = opsOf(q, 'in').find(([c]) => c === 'detail->>key_id')?.[1] as
+        string[] | undefined;
       const mine = records
-        .filter((r) => (r.detail as { key_id?: string }).key_id === id)
+        .filter((r) => r.action === 'api_key_paused')
+        .filter((r) => wanted?.includes((r.detail as { key_id?: string }).key_id ?? ''))
         .sort((x, y) => Date.parse(String(y.created_at)) - Date.parse(String(x.created_at)));
       const limit = (opsOf(q, 'limit')[0]?.[0] as number | undefined) ?? mine.length;
       return { data: mine.slice(0, limit), error: null };
@@ -789,22 +812,60 @@ describe("the key block's pauses on the view (T4)", () => {
   }
   const PAUSED = '2026-11-29T11:30:00.123Z';
 
-  it('the records are read ONLY for keys that could be paused (expiry set and passed, not revoked), one read each: the named columns, that key, newest first', async () => {
+  it('ONE read of pause rows, only for the keys that could be paused (expiry set and passed, not revoked): the named columns, those keys, newest first, capped', async () => {
     expect(PLATFORM_RECORD_COLUMNS).toBe('action, created_at, detail');
     await read();
     const reads = tableReads('platform_admin_audit').filter(isKeyPauseRead);
-    // KEY_A has no expiry, KEY_B is revoked: only KEY_C (expiry passed) is read.
+    // KEY_A has no expiry, KEY_B is revoked: only KEY_C (expiry passed) is a candidate.
     expect(reads).toHaveLength(1);
     expect(opsOf(reads[0], 'select')).toEqual([[PLATFORM_RECORD_COLUMNS]]);
     expect(opsOf(reads[0], 'eq')).toEqual([
       ['target_organization_id', ORG],
-      ['detail->>key_id', KEY_C],
+      ['action', 'api_key_paused'],
     ]);
-    expect(opsOf(reads[0], 'in')).toEqual([['action', ['api_key_paused', 'api_key_released']]]);
+    expect(opsOf(reads[0], 'in')).toEqual([['detail->>key_id', [KEY_C]]]);
     expect(opsOf(reads[0], 'order')).toEqual([['created_at', { ascending: false }]]);
     expect(opsOf(reads[0], 'limit')).toEqual([[21]]);
-    // As many reads as keys that could be paused, never more than the keys shown.
     expect(ORG_KEY_PAUSE_READ_LIMIT).toBe(100);
+  });
+
+  it('several candidate keys are still ONE read, its cap 20 rows for each of them', async () => {
+    const dated = (id: string, n: number) => ({
+      id,
+      name: `Key ${n}`,
+      key_prefix: `sk_live_${n}`,
+      scopes: [],
+      created_at: '2026-10-01T10:00:00Z',
+      expires_at: '2026-11-29T11:00:00Z',
+      revoked_at: null,
+    });
+    answers.api_keys = () => ({
+      data: [dated(KEY_A, 1), dated(KEY_B, 2), dated(KEY_C, 3)],
+      error: null,
+    });
+    await read();
+    const reads = tableReads('platform_admin_audit').filter(isKeyPauseRead);
+    expect(reads).toHaveLength(1);
+    expect(opsOf(reads[0], 'in')).toEqual([['detail->>key_id', [KEY_A, KEY_B, KEY_C]]]);
+    expect(opsOf(reads[0], 'limit')).toEqual([[61]]);
+  });
+
+  it('no candidate key: no read of the trail at all', async () => {
+    answers.api_keys = () => ({
+      data: [
+        {
+          id: KEY_A,
+          name: 'A',
+          key_prefix: 'sk_live_1',
+          created_at: '2026-10-01T10:00:00Z',
+          expires_at: null,
+          revoked_at: null,
+        },
+      ],
+      error: null,
+    });
+    await read();
+    expect(tableReads('platform_admin_audit').filter(isKeyPauseRead)).toEqual([]);
   });
 
   it('a key the platform paused: Paused, since the pause took effect, with what Release puts back', async () => {
@@ -848,9 +909,11 @@ describe("the key block's pauses on the view (T4)", () => {
     expect(answer.apiKeys.pauseRecords).toBe('read');
   });
 
-  it('a key with more records than are read and no pause among the newest says so on its row; one whose pause is among them does not', async () => {
+  it('a key with more pause rows than are read and none holding its expiry says so on its row; one whose pause is among them does not', async () => {
     const many = rows(25, (i) =>
-      releaseRow(KEY_A, new Date(NOW - 60_000 * (i + 1)).toISOString(), { outcome: 'unknown' }),
+      pauseRow(KEY_A, new Date(NOW - 60_000 * (i + 1)).toISOString(), null, {
+        paused_at: new Date(NOW - 7_200_000 - 1000 * i).toISOString(),
+      }),
     );
     withPausedKeyA(many, { expires_at: PAUSED });
     let answer = await read();
@@ -866,6 +929,20 @@ describe("the key block's pauses on the view (T4)", () => {
     if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
     expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'paused' });
     expect(answer.apiKeys.rows[0]?.pauseUnread).toBeUndefined();
+  });
+
+  it('the one read reaching its cap: a candidate with no pause among the rows read says so', async () => {
+    const cap = 20; // one candidate (KEY_C): the cap is 20 rows
+    const flood = rows(cap + 5, (i) =>
+      pauseRow(KEY_C, new Date(NOW - 60_000 * (i + 1)).toISOString(), null, {
+        paused_at: new Date(NOW - 7_200_000 - 1000 * i).toISOString(),
+      }),
+    );
+    answers.platform_admin_audit = forKey(flood);
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.pauseRecords).toBe('capped');
+    expect(answer.apiKeys.rows.find((r) => r.id === KEY_C)).toMatchObject({ pauseUnread: true });
   });
 
   it('revoked after the pause: Revoked, no Release; its expiry moved by the organization: no Release', async () => {
@@ -944,17 +1021,23 @@ describe('the pairing of raise and restore records (T6)', () => {
     expect(openMfaRaise(raiseRecords(raiseRow(T1, 'admins_required')))).toEqual({
       since: T1,
       previousPolicy: 'admins_required',
+      pressId: PRESS_A,
     });
   });
   it('raised then restored: none; raised, restored, raised again: the last raise', () => {
     expect(openMfaRaise(raiseRecords(restoreRow(T2), raiseRow(T1, 'optional')))).toBeNull();
     expect(
       openMfaRaise(
-        raiseRecords(raiseRow(T3, 'admins_required'), restoreRow(T2), raiseRow(T1, 'optional')),
+        raiseRecords(
+          raiseRow(T3, 'admins_required', { press_id: PRESS_B }),
+          restoreRow(T2),
+          raiseRow(T1, 'optional'),
+        ),
       ),
     ).toEqual({
       since: T3,
       previousPolicy: 'admins_required',
+      pressId: PRESS_B,
     });
   });
   it('a restore that got no answer is passed over; a raise with no readable rule before it is not offered', () => {
@@ -963,9 +1046,42 @@ describe('the pairing of raise and restore records (T6)', () => {
     ).toEqual({
       since: T1,
       previousPolicy: 'optional',
+      pressId: PRESS_A,
     });
     expect(openMfaRaise(raiseRecords(raiseRow(T1, 'nonsense')))).toBeNull();
     expect(openMfaRaise([])).toBeNull();
+  });
+  it('a restore closes only the raise whose press_id it names: a not-applied or late restore never hides another raise', () => {
+    // Two Require presses at once: A applied, B did not and wrote its own closing row, later than A's raise.
+    const applied = raiseRow(T1, 'admins_required', { press_id: PRESS_A });
+    const loser = raiseRow(T2, 'admins_required', { press_id: PRESS_B });
+    const loserClosed = restoreRow(T3, { by: 'not_applied', press_id: PRESS_B });
+    expect(openMfaRaise(raiseRecords(loserClosed, loser, applied))).toEqual({
+      since: T1,
+      previousPolicy: 'admins_required',
+      pressId: PRESS_A,
+    });
+    // A Restore of the first raise whose record lands after a newer raise: the newer one stays open.
+    const newer = raiseRow(T2, 'optional', { press_id: PRESS_B });
+    const lateRestoreOfA = restoreRow(T3, { press_id: PRESS_A });
+    expect(openMfaRaise(raiseRecords(lateRestoreOfA, newer, applied))).toMatchObject({
+      pressId: PRESS_B,
+      previousPolicy: 'optional',
+    });
+  });
+  it('a raise row without a press_id is not open, and a restore without one closes nothing', () => {
+    const { press_id: _a, ...noId } = raiseRow(T1, 'optional').detail;
+    const legacy = { action: 'org_mfa_required', created_at: T1, detail: noId };
+    expect(openMfaRaise(raiseRecords(legacy))).toBeNull();
+    const { press_id: _b, ...noRestoreId } = restoreRow(T2).detail;
+    const legacyRestore = {
+      action: 'org_mfa_requirement_restored',
+      created_at: T2,
+      detail: noRestoreId,
+    };
+    expect(openMfaRaise(raiseRecords(legacyRestore, raiseRow(T1, 'optional')))).toMatchObject({
+      pressId: PRESS_A,
+    });
   });
 });
 
@@ -974,6 +1090,7 @@ const OWN_RAISE_ROW = {
   created_at: '2026-11-29T09:00:01.000Z',
   user_id: null,
   made_as: 'service_role',
+  before_policy: 'optional',
   after_policy: 'all_required',
 };
 
@@ -981,7 +1098,7 @@ describe('the authenticator rule block on the view (T6)', () => {
   function withRule(
     policy: string,
     records: Array<Record<string, unknown>>,
-    laterChange: boolean | 'fail' | 'own' = false,
+    laterChange: boolean | 'fail' | 'own' | Array<Record<string, unknown>> = false,
   ) {
     answers.organizations = () => ({
       data: { id: ORG, name: 'Example Learning Co', mfa_policy: policy },
@@ -995,8 +1112,9 @@ describe('the authenticator rule block on the view (T6)', () => {
         ? laterChange === 'fail'
           ? { data: null, error: { code: '57014' } }
           : {
-              data:
-                laterChange === 'own'
+              data: Array.isArray(laterChange)
+                ? laterChange
+                : laterChange === 'own'
                   ? [OWN_RAISE_ROW]
                   : laterChange
                     ? [
@@ -1039,7 +1157,7 @@ describe('the authenticator rule block on the view (T6)', () => {
       state: 'ok',
       rule: {
         policy: 'all_required',
-        raise: { state: 'open', since: T1, previousPolicy: 'optional' },
+        raise: { state: 'open', since: T1, previousPolicy: 'optional', pressId: PRESS_A },
       },
     });
     const later = tableReads('audit_logs').filter(isLaterChangeRead);
@@ -1049,6 +1167,7 @@ describe('the authenticator rule block on the view (T6)', () => {
       ['event', MFA_POLICY_CHANGED_EVENT],
     ]);
     expect(opsOf(later[0], 'gt')).toEqual([['created_at', T1]]);
+    expect(opsOf(later[0], 'order')).toEqual([['created_at', { ascending: true }]]);
     expect(opsOf(later[0], 'limit')).toEqual([[50]]);
     expect(MFA_POLICY_CHANGED_EVENT).toBe('organization.mfa_policy.changed');
   });
@@ -1062,6 +1181,7 @@ describe('the authenticator rule block on the view (T6)', () => {
       state: 'changed_by_org',
       since: T1,
       previousPolicy: 'optional',
+      pressId: PRESS_A,
     });
   });
 
@@ -1071,6 +1191,26 @@ describe('the authenticator rule block on the view (T6)', () => {
     if (answer.state !== 'blocks' || answer.authenticatorRule.state !== 'ok')
       throw new Error('not read');
     expect(answer.authenticatorRule.rule.raise).toMatchObject({ state: 'open', since: T1 });
+  });
+
+  it("only ONE row is set aside for the platform's own change: a second service-role row to Required for everyone, or one from another policy, is a change by someone else", async () => {
+    const own = { ...OWN_RAISE_ROW };
+    const another = { ...OWN_RAISE_ROW, created_at: '2026-11-29T09:30:00.000Z' };
+    const fromOther = { ...OWN_RAISE_ROW, before_policy: 'admins_required' };
+    for (const rowsLater of [[own, another], [fromOther], [own, { ...own, user_id: uuidN(1) }]]) {
+      withRule('all_required', [raiseRow(T1, 'optional')], rowsLater);
+      const answer = await read();
+      if (answer.state !== 'blocks' || answer.authenticatorRule.state !== 'ok')
+        throw new Error('not read');
+      expect(answer.authenticatorRule.rule.raise).toMatchObject({ state: 'changed_by_org' });
+    }
+    withRule('all_required', [raiseRow(T1, 'optional')], [own]);
+    const answer = await read();
+    expect(
+      answer.state === 'blocks' &&
+        answer.authenticatorRule.state === 'ok' &&
+        answer.authenticatorRule.rule.raise.state,
+    ).toBe('open');
   });
 
   it('a raise that got no answer and never took effect (no change since, not Required for everyone): none', async () => {
@@ -1101,6 +1241,7 @@ describe('the authenticator rule block on the view (T6)', () => {
       state: 'open',
       since: T1,
       previousPolicy: 'optional',
+      pressId: PRESS_A,
     });
   });
 
