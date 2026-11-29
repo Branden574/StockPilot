@@ -119,6 +119,8 @@ import { findSecurityDetailsOrganization, readOrganizationSecurityBlocks } from 
 let projectKey: SigningKey;
 let server: FakeAuthServer;
 let queries: Query[] = [];
+/** The database functions called (the sessions block's admin_list_user_sessions). */
+let rpcCalls: string[] = [];
 const listFactors = vi.fn(async (_p: { userId: string }) => ({
   data: {
     factors: [
@@ -135,8 +137,13 @@ const listFactors = vi.fn(async (_p: { userId: string }) => ({
 
 const ANSWERS: Record<string, (q: Query) => Answer> = {
   passkey_bridges: () => ({ data: null, error: null }),
-  platform_admin_audit: () => ({ data: null, error: null }),
-  organizations: () => ({ data: { id: ORG, name: 'Example Learning Co' }, error: null }),
+  // The viewed_org insert; the key pauses' and the rule raises' reads (none).
+  platform_admin_audit: (q) =>
+    q.ops.some(([m]) => m === 'insert') ? { data: null, error: null } : { data: [], error: null },
+  organizations: () => ({
+    data: { id: ORG, name: 'Example Learning Co', mfa_policy: 'optional' },
+    error: null,
+  }),
   organization_members: (q) =>
     q.ops.some(([m]) => m === 'maybeSingle')
       ? {
@@ -179,6 +186,10 @@ function fakeAdmin() {
       );
       return builder;
     },
+    rpc: async (fn: string, _args: unknown) => {
+      rpcCalls.push(fn);
+      return { data: [], error: null };
+    },
     auth: { admin: { mfa: { listFactors } } },
   };
 }
@@ -190,6 +201,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jar = new Map();
   queries = [];
+  rpcCalls = [];
   h.session = 'none';
   h.createAdmin.mockReset();
   h.createAdmin.mockImplementation(() => fakeAdmin());
@@ -250,7 +262,7 @@ const ENTRY_POINTS: ReadonlyArray<{
     name: 'readOrganizationSecurityView',
     run: () => readOrganizationSecurityView({ organizationId: ORG }),
     allowed: 'read',
-    reads: ['organizations', 'api_keys', 'audit_logs', 'sign_in_alerts'],
+    reads: ['organizations', 'api_keys', 'audit_logs', 'sign_in_alerts', 'platform_admin_audit'],
     writes: 1,
     factors: false,
   },
@@ -282,7 +294,9 @@ const ENTRY_POINTS: ReadonlyArray<{
     name: 'readOrganizationSecurityBlocks',
     run: () => readOrganizationSecurityBlocks({ organizationId: ORG }),
     allowed: 'blocks',
-    reads: ['api_keys', 'audit_logs', 'sign_in_alerts'],
+    // The organization row again for its authenticator rule, and the
+    // platform's own pause and raise records (S5-R2b part 2).
+    reads: ['api_keys', 'audit_logs', 'sign_in_alerts', 'organizations', 'platform_admin_audit'],
     writes: 0,
     factors: false,
   },
@@ -321,6 +335,17 @@ for (const entry of ENTRY_POINTS) {
         );
       }
       if (entry.factors) expect(listFactors).toHaveBeenCalledWith({ userId: TARGET });
+      // Every block of an organization's view answered (the key pauses and the rule too).
+      if (entry.name.includes('Organization') && answer.state !== 'found') {
+        const blocks = answer as unknown as {
+          apiKeys: { state: string; pauseRecords?: string };
+          authenticatorRule: { state: string };
+        };
+        expect(blocks.apiKeys).toMatchObject({ state: 'ok', pauseRecords: 'read' });
+        expect(blocks.authenticatorRule.state).toBe('ok');
+      }
+      // The member's sessions block: the one database function, a read.
+      expect(rpcCalls).toEqual(entry.factors ? ['admin_list_user_sessions'] : []);
     });
 
     it('a signed-in member who is not on the allowlist is refused, at aal2 too: no service client, nothing written', async () => {
@@ -331,6 +356,7 @@ for (const entry of ENTRY_POINTS) {
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
       expect(listFactors).not.toHaveBeenCalled();
+      expect(rpcCalls).toEqual([]);
     });
 
     it('signed out is refused: no service client, nothing written, nothing asked of Auth', async () => {
@@ -338,6 +364,7 @@ for (const entry of ENTRY_POINTS) {
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
       expect(server.calls['/user'] ?? 0).toBe(0);
+      expect(rpcCalls).toEqual([]);
     });
 
     it('the allowlisted admin on a session that has not entered its code (aal1) is refused: nothing read or written', async () => {
@@ -345,6 +372,7 @@ for (const entry of ENTRY_POINTS) {
       await expect(entry.run()).resolves.toEqual({ state: 'refused' });
       expect(h.createAdmin).not.toHaveBeenCalled();
       expect(queries).toEqual([]);
+      expect(rpcCalls).toEqual([]);
     });
   });
 }

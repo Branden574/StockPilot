@@ -12,7 +12,9 @@ import type { OrganizationSecurityDetails } from '@/server/services/platform/org
  * refusal: nothing), every block on its own ("Could not load" for one, the
  * rest still shown), the API key prefix as the organization's own admins see
  * it, times in the viewer's zone on the 12-hour clock, links never
- * prefetched, no control that changes anything, and rows that wrap rather
+ * prefetched, no control that changes anything but the console's tools (the
+ * session tools on a member's view; the key tools and the authenticator
+ * rule's tools on an organization's, S5-R2b part 2), and rows that wrap rather
  * than widen the page. The reads are stubbed here; their own tests cover them,
  * and security-details.real-gate.test.ts runs the views through the real
  * gate. Made-up people only.
@@ -20,6 +22,8 @@ import type { OrganizationSecurityDetails } from '@/server/services/platform/org
 
 const ORG = '0d000000-0000-4000-8000-000000000001';
 const MEMBER = '0d000000-0000-4000-8000-0000000000b1';
+const KEY_A = '0d000000-0000-4000-8000-0000000000a1';
+const KEY_B = '0d000000-0000-4000-8000-0000000000a2';
 
 const ADMIN = {
   userId: '0d000000-0000-4000-8000-0000000000ad',
@@ -65,6 +69,25 @@ vi.mock('@/server/services/platform/org-security', async (importOriginal) => ({
 vi.mock('@/server/services/platform/audit', () => ({ recordPlatformAudit: h.record }));
 vi.mock('@/lib/auth/session', () => ({ getServerSession: h.session }));
 vi.mock('@/lib/platform/viewer-time-zone', () => ({ readPlatformViewerTimeZone: h.zone }));
+// The session tools' client half (its own test: member-session-tools.test.tsx).
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/components/auth/step-up-modal', () => ({
+  useStepUp: () => ({ ensure: vi.fn(async () => true), modal: null }),
+}));
+vi.mock('@/server/actions/platform/session-tools', () => ({
+  endMemberSessionAction: vi.fn(),
+  endAllMemberSessionsAction: vi.fn(),
+  forceMemberPasswordResetAction: vi.fn(),
+}));
+// The organization tools' client half (its own test: organization-tools.test.tsx).
+vi.mock('@/server/actions/platform/organization-tools', () => ({
+  pauseOrgApiKeyAction: vi.fn(),
+  releaseOrgApiKeyAction: vi.fn(),
+  revokeOrgApiKeyAction: vi.fn(),
+  requireOrgAuthenticatorAction: vi.fn(),
+  restoreOrgAuthenticatorRuleAction: vi.fn(),
+}));
 
 import {
   MemberView,
@@ -86,7 +109,33 @@ function memberRead(over: Partial<MemberSecurityDetails> = {}): MemberSecurityDe
       role: 'staff',
       disabled: false,
     },
-    sessions: { state: 'not_available' },
+    signInEmail: 'riley@example.test',
+    sessions: {
+      state: 'ok',
+      rows: [
+        {
+          ref: '5e550001',
+          device: 'Chrome on macOS',
+          customName: 'Work laptop',
+          ip: '203.0.113.7',
+          signedInAt: '2026-11-28T17:00:00+00:00',
+          lastActiveAt: '2026-11-29T20:00:00+00:00',
+          secondStep: true,
+          endsAt: null,
+        },
+        {
+          ref: '5e550002',
+          device: 'StockPilot app on iOS',
+          customName: null,
+          ip: null,
+          signedInAt: '2026-11-20T17:00:00+00:00',
+          lastActiveAt: '2026-11-20T17:00:00+00:00',
+          secondStep: false,
+          endsAt: '2026-12-20T17:00:00+00:00',
+        },
+      ],
+      capped: false,
+    },
     factors: {
       state: 'ok',
       rows: [
@@ -145,24 +194,32 @@ function orgRead(over: Partial<OrganizationSecurityDetails> = {}): OrganizationS
       state: 'ok',
       rows: [
         {
+          id: KEY_A,
           name: 'Warehouse sync',
           keyPrefix: 'sk_live_00000000',
           scopes: ['inventory:read', 'orders:read'],
           createdAt: '2026-11-01T18:00:00Z',
           lastUsedAt: null,
+          expiresAt: null,
           status: 'active',
+          platformPause: null,
         },
         {
+          id: KEY_B,
           name: 'Old export',
           keyPrefix: 'sk_live_11111111',
           scopes: [],
           createdAt: '2026-10-01T18:00:00Z',
           lastUsedAt: '2026-10-02T18:00:00Z',
+          expiresAt: null,
           status: 'revoked',
+          platformPause: null,
         },
       ],
       capped: false,
+      pauseRecords: 'read',
     },
+    authenticatorRule: { state: 'ok', rule: { policy: 'optional', raise: { state: 'none' } } },
     audit: {
       state: 'ok',
       rows: [
@@ -428,11 +485,31 @@ describe('PlatformSecurityDetailsSection: which read, and what a stop shows', ()
 });
 
 describe("MemberView: one member's details", () => {
-  it('every block, sessions said to be not in this release, and nothing that changes anything', () => {
+  it('every block; the only buttons are the session tools under Active sessions; no form', () => {
     render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
-    expect(sectionOf('Active sessions')).toHaveTextContent(
-      "Not shown in this release: listing another member's sessions needs a database function",
-    );
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Work laptop');
+    expect(sessions).toHaveTextContent('Chrome on macOS');
+    expect(sessions).toHaveTextContent('Second step');
+    expect(sessions).toHaveTextContent('203.0.113.7');
+    expect(sessions).toHaveTextContent('Session 5e550001');
+    expect(sessions).toHaveTextContent('StockPilot app on iOS');
+    expect(sessions).toHaveTextContent('unknown IP');
+    expect(sessions).toHaveTextContent('Session 5e550002');
+    expect(sessions).toHaveTextContent('Newest activity first');
+    // Every button on the view is a session tool, inside Active sessions.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'End this session',
+      'End this session',
+      'End all sessions',
+      'Sign out everywhere and require a new password',
+    ]);
+    for (const b of buttons) expect(sessions).toContainElement(b);
+    expect(document.querySelector('form')).toBeNull();
+    for (const title of ['Authenticators', 'Passkeys', 'Recovery codes', 'Sign-in alerts']) {
+      expect(within(sectionOf(title)).queryAllByRole('button')).toEqual([]);
+    }
     const factors = sectionOf('Authenticators');
     expect(factors).toHaveTextContent("Under the passkey second step's reserved name");
     expect(factors).toHaveTextContent('Work phone');
@@ -446,9 +523,99 @@ describe("MemberView: one member's details", () => {
     expect(alerts).toHaveTextContent('Chrome on macOS');
     expect(alerts).toHaveTextContent('Example Falls, Canada');
     expect(alerts).toHaveTextContent('Reported: not them');
-    // Read only: no button and no form anywhere.
-    expect(screen.queryAllByRole('button')).toEqual([]);
-    expect(document.querySelector('form')).toBeNull();
+  });
+
+  it("sessions: times in the viewer's zone, signed in, last active and an end time when set", () => {
+    render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Signed in 28 Nov 2026, 9:00 AM PST');
+    expect(sessions).toHaveTextContent('Last active 29 Nov 2026, 12:00 PM PST');
+    expect(sessions).toHaveTextContent('Ends 20 Dec 2026, 9:00 AM PST');
+  });
+
+  it('sessions that could not be read: "Could not load" for that block alone; End all sessions stays offered', () => {
+    render(<MemberView read={memberRead({ sessions: { state: 'failed' } })} timeZone={null} />);
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('Could not load. Reload this page to try again.');
+    expect(sectionOf('Authenticators')).toHaveTextContent('Work phone');
+    expect(within(sessions).queryByRole('button', { name: 'End this session' })).toBeNull();
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeEnabled();
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeEnabled();
+  });
+
+  it('no session: said, and End all sessions is disabled with its reason (the new password still offered)', () => {
+    render(
+      <MemberView
+        read={memberRead({ sessions: { state: 'ok', rows: [], capped: false } })}
+        timeZone={null}
+      />,
+    );
+    const sessions = sectionOf('Active sessions');
+    expect(sessions).toHaveTextContent('No active sessions.');
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(sessions).toHaveTextContent('No active sessions to end.');
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeEnabled();
+  });
+
+  it('exactly 50 sessions back: "Showing the 50 most recent sessions."', () => {
+    const base = memberRead().sessions;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <MemberView read={memberRead({ sessions: { ...base, capped: true } })} timeZone={null} />,
+    );
+    expect(sectionOf('Active sessions')).toHaveTextContent('Showing the 50 most recent sessions.');
+  });
+
+  it("a platform administrator's account: no End this session, and the tools disabled with the reason", () => {
+    render(<MemberView read={memberRead()} timeZone={null} protectedAdmin />);
+    const sessions = sectionOf('Active sessions');
+    expect(within(sessions).queryByRole('button', { name: 'End this session' })).toBeNull();
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(
+      within(sessions).getByRole('button', {
+        name: 'Sign out everywhere and require a new password',
+      }),
+    ).toBeDisabled();
+    expect(sessions).toHaveTextContent("Not offered for a platform administrator's account.");
+  });
+
+  it('no email on file: the typed-email tools are disabled with the reason; End this session stays', () => {
+    const read = memberRead();
+    render(
+      <MemberView
+        read={{ ...read, signInEmail: null, member: { ...read.member, email: null } }}
+        timeZone={null}
+      />,
+    );
+    const sessions = sectionOf('Active sessions');
+    expect(within(sessions).getAllByRole('button', { name: 'End this session' })).toHaveLength(2);
+    expect(within(sessions).getByRole('button', { name: 'End all sessions' })).toBeDisabled();
+    expect(sessions).toHaveTextContent('no sign-in email to type');
+  });
+
+  it('session rows wrap instead of widening a phone screen (390 px)', () => {
+    const { container } = render(<MemberView read={memberRead()} timeZone={null} />);
+    const items = sectionOf('Active sessions').querySelectorAll('li');
+    expect(items).toHaveLength(2);
+    for (const li of items) {
+      expect(li.className).toContain('flex-wrap');
+      expect(li.className).toContain('[overflow-wrap:anywhere]');
+      expect(li.className).toContain('min-w-0');
+    }
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('[style*="min-width"]')).toBeNull();
+    // The tools' buttons wrap their words instead of holding one line.
+    for (const b of within(sectionOf('Active sessions')).getAllByRole('button')) {
+      expect(b.className).toContain('whitespace-normal');
+    }
   });
 
   it('the read time comes from the server (taken once), not the browser clock', async () => {
@@ -600,9 +767,27 @@ describe("OrganizationView: one organization's details", () => {
     ).toBeInTheDocument();
   });
 
-  it('read only, links never prefetched, and rows that wrap instead of widening a phone screen', () => {
+  it('read only but for the tools, links never prefetched, and rows that wrap instead of widening a phone screen', () => {
     const { container } = render(<OrganizationView read={orgRead()} timeZone={null} />);
-    expect(screen.queryAllByRole('button')).toEqual([]);
+    // The only buttons: the key tools on the active key's row, and the rule's tool.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Pause key',
+      'Revoke key',
+      'Require authenticator for everyone',
+    ]);
+    const activeRow = within(sectionOf('API keys')).getByText('Warehouse sync').closest('li');
+    expect(activeRow).toContainElement(buttons[0]!);
+    expect(activeRow).toContainElement(buttons[1]!);
+    expect(sectionOf('Authenticator rule')).toContainElement(buttons[2]!);
+    for (const title of ['Sign-in alerts', 'Audit log']) {
+      expect(within(sectionOf(title)).queryAllByRole('button')).toEqual([]);
+    }
+    expect(document.querySelector('form')).toBeNull();
+    for (const b of buttons) expect(b.className).toContain('whitespace-normal');
+    expect(sectionOf('Security details: Example Learning Co')).toHaveTextContent(
+      "Read only, except the key tools on each API key and the authenticator rule's tools, which ask for your authenticator code and a confirmation, and are recorded in the platform audit trail.",
+    );
     for (const a of screen.getAllByRole('link'))
       expect(a).toHaveAttribute('data-prefetch', 'false');
     // No table with a minimum width, no nowrap row: every row wraps and breaks long words.
@@ -615,5 +800,196 @@ describe("OrganizationView: one organization's details", () => {
       expect(li.className).toContain('[overflow-wrap:anywhere]');
       expect(li.className).toContain('min-w-0');
     }
+  });
+
+  it('a key the platform paused: Paused, since when, and Release key; its expiry is not shown as its own', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            rows: [
+              {
+                ...base.rows[0]!,
+                status: 'paused',
+                expiresAt: '2026-11-29T20:00:00.000Z',
+                platformPause: {
+                  since: '2026-11-29T20:00:01.000Z',
+                  pausedAt: '2026-11-29T20:00:01.000Z',
+                  previousExpiresAt: null,
+                },
+              },
+            ],
+          },
+        })}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+    const keys = sectionOf('API keys');
+    expect(within(keys).getByText('Paused')).toBeInTheDocument();
+    expect(keys).toHaveTextContent('Paused by the platform since 29 Nov 2026, 12:00 PM PST');
+    expect(keys).not.toHaveTextContent('Expires');
+    expect(
+      within(keys)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Release key', 'Revoke key']);
+  });
+
+  it('a key with its own expiry says it; an expired key offers only Revoke; a row with no id offers no tool', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            rows: [
+              { ...base.rows[0]!, expiresAt: '2027-01-01T08:00:00.000Z' },
+              {
+                ...base.rows[0]!,
+                id: KEY_B,
+                name: 'Expired export',
+                status: 'expired',
+                expiresAt: '2026-11-01T08:00:00.000Z',
+              },
+              { ...base.rows[0]!, id: null, name: 'Odd row' },
+            ],
+          },
+        })}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+    const keys = sectionOf('API keys');
+    expect(keys).toHaveTextContent('Expires 1 Jan 2027, 12:00 AM PST');
+    expect(keys).toHaveTextContent('Expired 1 Nov 2026, 1:00 AM PDT');
+    const expiredRow = within(keys).getByText('Expired export').closest('li') as HTMLElement;
+    expect(
+      within(expiredRow)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Revoke key']);
+    const oddRow = within(keys).getByText('Odd row').closest('li') as HTMLElement;
+    expect(within(oddRow).queryAllByRole('button')).toEqual([]);
+  });
+
+  it('a key whose pause records were not read in full says so on its own row', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            pauseRecords: 'capped',
+            rows: [{ ...base.rows[0]!, pauseUnread: true }, base.rows[1]!],
+          },
+        })}
+        timeZone={null}
+      />,
+    );
+    const keys = sectionOf('API keys');
+    const first = within(keys).getByText(base.rows[0]!.name).closest('li') as HTMLElement;
+    expect(first).toHaveTextContent('could not be read in full, so Release key is not offered');
+    const second = within(keys).getByText(base.rows[1]!.name).closest('li') as HTMLElement;
+    expect(second).not.toHaveTextContent('could not be read in full');
+  });
+
+  it('the pause records: cut says the cap, unread says no Release is offered; read says nothing', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    const capped = render(
+      <OrganizationView
+        read={orgRead({ apiKeys: { ...base, pauseRecords: 'capped' } })}
+        timeZone={null}
+      />,
+    );
+    expect(sectionOf('API keys')).toHaveTextContent(
+      "The platform's pause records were not read in full for some keys. Those keys say so below and show no Release key.",
+    );
+    capped.unmount();
+    const failed = render(
+      <OrganizationView
+        read={orgRead({ apiKeys: { ...base, pauseRecords: 'failed' } })}
+        timeZone={null}
+      />,
+    );
+    expect(sectionOf('API keys')).toHaveTextContent(
+      'Whether a key was paused by the platform could not be read, so Release key is not offered. Reload this page to try again.',
+    );
+    failed.unmount();
+    render(<OrganizationView read={orgRead()} timeZone={null} />);
+    expect(sectionOf('API keys')).not.toHaveTextContent('pause and release records');
+    expect(sectionOf('API keys')).not.toHaveTextContent('could not be read');
+  });
+
+  it('the authenticator rule in plain words, each rule; the raise, open or changed since', () => {
+    const rule = (r: OrganizationSecurityDetails['authenticatorRule']) =>
+      render(
+        <OrganizationView
+          read={orgRead({ authenticatorRule: r })}
+          timeZone="America/Los_Angeles"
+        />,
+      );
+    let v = rule({ state: 'ok', rule: { policy: 'optional', raise: { state: 'none' } } });
+    expect(sectionOf('Authenticator rule')).toHaveTextContent(
+      'Now: Optional. Members choose whether to use an authenticator.',
+    );
+    v.unmount();
+    v = rule({ state: 'ok', rule: { policy: 'admins_required', raise: { state: 'none' } } });
+    expect(sectionOf('Authenticator rule')).toHaveTextContent(
+      'Now: Required for admins. Owners and admins must use an authenticator; other members choose.',
+    );
+    v.unmount();
+    v = rule({
+      state: 'ok',
+      rule: {
+        policy: 'all_required',
+        raise: {
+          state: 'open',
+          since: '2026-11-29T20:00:00.000Z',
+          previousPolicy: 'admins_required',
+          pressId: '0d000000-0000-4000-8000-000000000001',
+        },
+      },
+    });
+    let block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent(
+      'Now: Required for everyone. Every member must use an authenticator.',
+    );
+    expect(block).toHaveTextContent(
+      'Raised to Required for everyone by the platform on 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC); before that it was Required for admins.',
+    );
+    expect(
+      within(block)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Restore previous rule (Required for admins)']);
+    v.unmount();
+    v = rule({
+      state: 'ok',
+      rule: {
+        policy: 'all_required',
+        raise: {
+          state: 'changed_by_org',
+          since: '2026-11-29T20:00:00.000Z',
+          previousPolicy: 'optional',
+          pressId: '0d000000-0000-4000-8000-000000000001',
+        },
+      },
+    });
+    block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent(
+      'The platform raised this rule on 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC), and it has been changed in the organization since (see the audit log below), so Restore is not offered.',
+    );
+    expect(within(block).queryAllByRole('button')).toEqual([]);
+    v.unmount();
+    rule({ state: 'failed' });
+    block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent('Could not load. Reload this page to try again.');
+    expect(within(block).queryAllByRole('button')).toEqual([]);
+    expect(sectionOf('API keys')).toHaveTextContent('Warehouse sync');
   });
 });

@@ -5,9 +5,16 @@ import {
   DetailSectionLink,
   DetailSectionMeta,
 } from '@/components/patterns/detail-section';
+import {
+  EndSessionButton,
+  MemberSessionTools,
+  type SessionsKnown,
+} from '@/components/platform/member-session-tools';
+import { ApiKeyTools, AuthenticatorRuleTools } from '@/components/platform/organization-tools';
 import { ConsoleMoment, consoleZoneNote } from '@/components/platform/zoned-time';
 import { Badge } from '@/components/ui/badge';
 import { formatAuditEvent, formatEntityType } from '@/lib/audit/format';
+import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import {
   signInAlertAnswerWords,
   signInAlertKindWords,
@@ -18,12 +25,14 @@ import { readPlatformViewerTimeZone } from '@/lib/platform/viewer-time-zone';
 import { recordPlatformAudit } from '@/server/services/platform/audit';
 import {
   findSecurityDetailsMember,
+  MEMBER_SESSION_LIMIT,
   MEMBER_SIGN_IN_ALERT_DAYS,
   MEMBER_SIGN_IN_ALERT_LIMIT,
   readMemberSecurityBlocks,
   type MemberFactor,
   type MemberSecurityDetails,
   type MemberSecurityRead,
+  type MemberSession,
 } from '@/server/services/platform/member-security';
 import {
   findSecurityDetailsOrganization,
@@ -32,6 +41,8 @@ import {
   ORG_SIGN_IN_ALERT_DAYS,
   ORG_SIGN_IN_ALERT_LIMIT,
   readOrganizationSecurityBlocks,
+  type AuthenticatorRule,
+  type OrgApiKey,
   type OrganizationSecurityDetails,
   type OrganizationSecurityRead,
 } from '@/server/services/platform/org-security';
@@ -40,7 +51,7 @@ import type {
   SecurityDetailsStop,
 } from '@/server/services/platform/security-details';
 
-import { DELETED_USER_LABEL } from '@stockpilot/core';
+import { briefingPolicyLabel, DELETED_USER_LABEL } from '@stockpilot/core';
 
 /**
  * SECURITY DETAILS on an organization's console page (?tab=security), part 5,
@@ -60,7 +71,18 @@ import { DELETED_USER_LABEL } from '@stockpilot/core';
  * Each opened view writes one row: the page renders it once per request and
  * its links are never prefetched.
  *
- * READ ONLY: no button here changes anything. The links go to other console
+ * Both views are READ ONLY but for the platform's tools (release S5-R2b).
+ * On a member's view, its Active sessions block: "End this session" on each
+ * row, and "End all sessions" and "Sign out everywhere and require a new
+ * password" under the list (components/platform/member-session-tools.tsx;
+ * server/services/platform/session-tools.ts). On the organization's view
+ * (part 2): "Pause key", "Release key" and "Revoke key" on each API key
+ * row, and "Require authenticator for everyone" or "Restore previous rule"
+ * under the authenticator rule (components/platform/organization-tools.tsx;
+ * server/services/platform/organization-tools.ts). Each is pressed by hand,
+ * confirmed in a dialog, and checked again on the server with a fresh code.
+ * A session's full id is never part of this page (a row carries the id's
+ * first 8 characters only), nor a key's hash. The links go to other console
  * views and are never prefetched (opening one writes a viewed_org row).
  *
  * Every block answers on its own: one that could not be read says "Could not
@@ -71,8 +93,10 @@ import { DELETED_USER_LABEL } from '@stockpilot/core';
  */
 
 const COULD_NOT_LOAD = 'Could not load. Reload this page to try again.';
-const READ_ONLY =
-  'Read only: nothing here changes anything. Opening this view is recorded in the platform audit trail.';
+const ORG_READ_ONLY =
+  "Read only, except the key tools on each API key and the authenticator rule's tools, which ask for your authenticator code and a confirmation, and are recorded in the platform audit trail. Opening this view is recorded there too.";
+const MEMBER_READ_ONLY =
+  'Read only, except the session tools under Active sessions, which ask for your authenticator code and a confirmation, and are recorded in the platform audit trail. Opening this view is recorded there too.';
 
 const ROW =
   'flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 px-[18px] py-2.5 text-[13px] [overflow-wrap:anywhere]';
@@ -214,6 +238,7 @@ function Block<T>({
   block,
   empty,
   cappedWords,
+  note,
   children,
 }: {
   title: string;
@@ -221,6 +246,8 @@ function Block<T>({
   block: SecurityDetailsBlock<T>;
   empty: string;
   cappedWords?: string;
+  /** A sentence under the rows, when there are rows. */
+  note?: string | null;
   children: (rows: T[]) => React.ReactNode;
 }) {
   return (
@@ -239,6 +266,9 @@ function Block<T>({
           <ul className="divide-border divide-y">{children(block.rows)}</ul>
           {block.capped && cappedWords ? (
             <p className={`${QUIET} border-border border-t px-[18px] py-2.5`}>{cappedWords}</p>
+          ) : null}
+          {note ? (
+            <p className={`${QUIET} border-border border-t px-[18px] py-2.5`}>{note}</p>
           ) : null}
         </>
       )}
@@ -297,16 +327,65 @@ async function MemberDetails({
     return <Stopped stop={read} what="That member of this organization" />;
   }
   const timeZone = await readPlatformViewerTimeZone();
-  return <MemberView read={read} timeZone={timeZone} />;
+  // A courtesy, as the Users tab's menu: the tools are not offered for an
+  // allowlisted address. The server refuses on Auth's own address regardless.
+  return (
+    <MemberView
+      read={read}
+      timeZone={timeZone}
+      protectedAdmin={isPlatformAdmin(
+        read.signInEmail !== undefined ? read.signInEmail : read.member.email,
+      )}
+    />
+  );
+}
+
+/**
+ * The member's addresses: one line when the profile email is the sign-in
+ * email (or Auth was not read), both, labeled, when they differ. The tools
+ * ask for the SIGN-IN email.
+ */
+function MemberEmails({
+  profile,
+  signIn,
+}: {
+  profile: string | null;
+  signIn: string | null | undefined;
+}) {
+  const single = <span className="text-foreground">{profile ?? 'No email on file'}</span>;
+  if (signIn === undefined) return single;
+  if (signIn === null && profile === null) return single;
+  if (
+    signIn !== null &&
+    profile !== null &&
+    signIn.trim().toLowerCase() === profile.trim().toLowerCase()
+  ) {
+    return single;
+  }
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-foreground">
+        <span className="text-ink-2">Sign-in email: </span>
+        {signIn ?? 'none'}
+      </span>
+      <span className="text-foreground">
+        <span className="text-ink-2">Profile email: </span>
+        {profile ?? 'none'}
+      </span>
+    </span>
+  );
 }
 
 /** The member's view, from its read: exported for its tests. */
 export function MemberView({
   read,
   timeZone,
+  protectedAdmin = false,
 }: {
   read: MemberSecurityDetails;
   timeZone: string | null;
+  /** The member's email is on the platform allowlist: the session tools are not offered. */
+  protectedAdmin?: boolean;
 }) {
   const { member, organization } = read;
   const who = member.name ?? member.email ?? 'This member';
@@ -333,25 +412,19 @@ export function MemberView({
       >
         <div className="flex min-w-0 flex-col gap-2 text-[13px] [overflow-wrap:anywhere]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-foreground">{member.email ?? 'No email on file'}</span>
+            <MemberEmails profile={member.email} signIn={read.signInEmail} />
             {member.role ? <span className="text-ink-2">{member.role}</span> : null}
             {member.disabled ? <Badge variant="destructive">Disabled</Badge> : null}
           </div>
           <p className={QUIET}>
-            The account&apos;s details, the same in every organization it belongs to. {READ_ONLY}{' '}
-            {consoleZoneNote(timeZone)}
+            The account&apos;s details, the same in every organization it belongs to.{' '}
+            {MEMBER_READ_ONLY} {consoleZoneNote(timeZone)}
           </p>
           <ReadAt at={read.readAt} timeZone={timeZone} />
         </div>
       </DetailSection>
 
-      <DetailSection title="Active sessions" headingLevel={3}>
-        <p className="text-muted-foreground text-[13px]">
-          Not shown in this release: listing another member&apos;s sessions needs a database
-          function that does not exist yet. The newest sign-in renewal is on the Users tab, under
-          Last active.
-        </p>
-      </DetailSection>
+      <SessionsBlock read={read} who={who} timeZone={timeZone} protectedAdmin={protectedAdmin} />
 
       <Block
         title="Authenticators"
@@ -436,16 +509,202 @@ export function MemberView({
   );
 }
 
+/**
+ * Active sessions (release S5-R2b): what the member's own Active sessions list
+ * shows, plus the session id's first 8 characters, newest activity first,
+ * with "End this session" on each row and the account-wide tools under the
+ * list. The tools stay in the footer whatever the list answered (a list that
+ * could not be read does not stop "End all sessions", which does not need it).
+ */
+function SessionsBlock({
+  read,
+  who,
+  timeZone,
+  protectedAdmin,
+}: {
+  read: MemberSecurityDetails;
+  who: string;
+  timeZone: string | null;
+  protectedAdmin: boolean;
+}) {
+  const { member, organization, sessions } = read;
+  const known: SessionsKnown =
+    sessions.state === 'failed' ? 'unknown' : sessions.rows.length === 0 ? 'none' : 'some';
+  return (
+    <DetailSection
+      title="Active sessions"
+      headingLevel={3}
+      aside={<DetailSectionMeta>Newest activity first</DetailSectionMeta>}
+      flush
+      footer={
+        <MemberSessionTools
+          organizationId={organization.id}
+          userId={member.userId}
+          signInEmail={read.signInEmail}
+          who={who}
+          sessions={known}
+          protectedAdmin={protectedAdmin}
+        />
+      }
+    >
+      {sessions.state === 'failed' ? (
+        <p className="text-destructive px-[18px] py-3 text-[13px]">{COULD_NOT_LOAD}</p>
+      ) : sessions.rows.length === 0 ? (
+        <p className="text-muted-foreground px-[18px] py-3 text-[13px]">No active sessions.</p>
+      ) : (
+        <>
+          <ul className="divide-border divide-y">
+            {sessions.rows.map((s, i) => (
+              <SessionRow
+                key={i}
+                session={s}
+                organizationId={organization.id}
+                userId={member.userId}
+                who={who}
+                timeZone={timeZone}
+                protectedAdmin={protectedAdmin}
+              />
+            ))}
+          </ul>
+          {sessions.capped ? (
+            <p className={`${QUIET} border-border border-t px-[18px] py-2.5`}>
+              Showing the {MEMBER_SESSION_LIMIT} most recent sessions.
+            </p>
+          ) : null}
+        </>
+      )}
+    </DetailSection>
+  );
+}
+
+function SessionRow({
+  session: s,
+  organizationId,
+  userId,
+  who,
+  timeZone,
+  protectedAdmin,
+}: {
+  session: MemberSession;
+  organizationId: string;
+  userId: string;
+  who: string;
+  timeZone: string | null;
+  protectedAdmin: boolean;
+}) {
+  const shown = s.customName ?? s.device;
+  return (
+    <li className={ROW}>
+      <span className="text-foreground font-medium">{shown}</span>
+      {s.customName ? <span className="text-ink-2">{s.device}</span> : null}
+      {s.secondStep ? <Badge variant="success">Second step</Badge> : null}
+      <span className="text-muted-foreground font-mono text-[12px]">{s.ip ?? 'unknown IP'}</span>
+      <When label="Signed in" at={s.signedInAt} timeZone={timeZone} />
+      <When label="Last active" at={s.lastActiveAt} timeZone={timeZone} />
+      {s.endsAt ? <When label="Ends" at={s.endsAt} timeZone={timeZone} /> : null}
+      <span className="text-muted-foreground font-mono text-[12px]">Session {s.ref}</span>
+      {protectedAdmin ? null : (
+        <EndSessionButton
+          organizationId={organizationId}
+          userId={userId}
+          session={{ ref: s.ref, signedInAt: s.signedInAt }}
+          device={shown}
+          who={who}
+        />
+      )}
+    </li>
+  );
+}
+
 // ── One organization ───────────────────────────────────────────────────────
 
 const KEY_STATUS: Record<
-  'active' | 'revoked' | 'expired',
-  { words: string; variant: 'success' | 'destructive' | 'secondary' }
+  OrgApiKey['status'],
+  { words: string; variant: 'success' | 'destructive' | 'secondary' | 'warning' }
 > = {
   active: { words: 'Active', variant: 'success' },
   revoked: { words: 'Revoked', variant: 'destructive' },
   expired: { words: 'Expired', variant: 'secondary' },
+  paused: { words: 'Paused', variant: 'warning' },
 };
+
+/** The sentence under the keys about the platform's pause records, when there is one. */
+function pauseRecordsNote(state: 'read' | 'capped' | 'failed' | undefined): string | null {
+  if (state === 'failed') {
+    return 'Whether a key was paused by the platform could not be read, so Release key is not offered. Reload this page to try again.';
+  }
+  if (state === 'capped') {
+    return "The platform's pause records were not read in full for some keys. Those keys say so below and show no Release key. Reload this page to try again.";
+  }
+  return null;
+}
+
+/** What each rule asks, in plain words. */
+const RULE_MEANS: Record<AuthenticatorRule['policy'], string> = {
+  optional: 'Members choose whether to use an authenticator.',
+  admins_required: 'Owners and admins must use an authenticator; other members choose.',
+  all_required: 'Every member must use an authenticator.',
+};
+
+function ruleWords(policy: AuthenticatorRule['policy']): string {
+  return briefingPolicyLabel(policy) ?? policy;
+}
+
+/**
+ * The organization's authenticator rule (T6): the rule now, in plain words;
+ * the platform's raise, if there is one; and the tools.
+ */
+function AuthenticatorRuleBlock({
+  read,
+  timeZone,
+}: {
+  read: OrganizationSecurityDetails;
+  timeZone: string | null;
+}) {
+  const { organization, authenticatorRule: block } = read;
+  if (block.state === 'failed') {
+    return (
+      <DetailSection title="Authenticator rule" headingLevel={3}>
+        <p className="text-destructive text-[13px]">{COULD_NOT_LOAD}</p>
+      </DetailSection>
+    );
+  }
+  const { policy, raise } = block.rule;
+  return (
+    <DetailSection
+      title="Authenticator rule"
+      headingLevel={3}
+      footer={
+        <AuthenticatorRuleTools
+          organizationId={organization.id}
+          organizationName={organization.name}
+          policy={policy}
+          raise={raise}
+          timeZone={timeZone}
+        />
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-1 text-[13px] [overflow-wrap:anywhere]">
+        <p className="text-foreground">
+          <span className="font-medium">Now: {ruleWords(policy)}.</span> {RULE_MEANS[policy]}
+        </p>
+        {raise.state === 'open' ? (
+          <p className={QUIET}>
+            Raised to {ruleWords('all_required')} by the platform on{' '}
+            <ConsoleMoment at={raise.since} timeZone={timeZone} />; before that it was{' '}
+            {ruleWords(raise.previousPolicy)}.
+          </p>
+        ) : raise.state === 'changed_by_org' ? (
+          <p className={QUIET}>
+            The platform raised this rule on <ConsoleMoment at={raise.since} timeZone={timeZone} />,
+            and it has been changed in the organization since (see the audit log below), so Restore
+            is not offered.
+          </p>
+        ) : null}
+      </div>
+    </DetailSection>
+  );
+}
 
 async function OrganizationDetails({ organizationId }: { organizationId: string }) {
   const read = await readOrganizationSecurityView({ organizationId });
@@ -474,7 +733,7 @@ export function OrganizationView({
         }
       >
         <p className={`${QUIET} [overflow-wrap:anywhere]`}>
-          {READ_ONLY} A member&apos;s own details open from their row on the Users tab.{' '}
+          {ORG_READ_ONLY} A member&apos;s own details open from their row on the Users tab.{' '}
           {consoleZoneNote(timeZone)}
         </p>
         <ReadAt at={read.readAt} timeZone={timeZone} />
@@ -486,10 +745,11 @@ export function OrganizationView({
         block={read.apiKeys}
         empty="No API keys."
         cappedWords="Showing the newest 100."
+        note={read.apiKeys.state === 'ok' ? pauseRecordsNote(read.apiKeys.pauseRecords) : null}
       >
         {(rows) =>
           rows.map((k, i) => (
-            <li key={i} className={ROW}>
+            <li key={k.id ?? `row-${i}`} className={ROW}>
               <span className="text-foreground font-medium">{k.name}</span>
               <Badge variant={KEY_STATUS[k.status].variant}>{KEY_STATUS[k.status].words}</Badge>
               <span className="text-muted-foreground font-mono text-[12px]">
@@ -497,10 +757,53 @@ export function OrganizationView({
               </span>
               <When label="Made" at={k.createdAt} timeZone={timeZone} />
               <When label="Last used" at={k.lastUsedAt} timeZone={timeZone} />
+              {k.pauseUnread ? (
+                <span className="text-muted-foreground text-[12.5px]">
+                  Whether the platform paused this key could not be read in full, so Release key is
+                  not offered.
+                </span>
+              ) : null}
+              {k.platformPause ? (
+                <span className="text-foreground text-[12.5px]">
+                  Paused by the platform since{' '}
+                  <ConsoleMoment at={k.platformPause.since} timeZone={timeZone} />
+                </span>
+              ) : k.status !== 'revoked' && k.expiresAt ? (
+                <When
+                  label={k.status === 'expired' ? 'Expired' : 'Expires'}
+                  at={k.expiresAt}
+                  timeZone={timeZone}
+                />
+              ) : null}
+              {k.id ? (
+                <ApiKeyTools
+                  organizationId={organization.id}
+                  organizationName={organization.name}
+                  apiKey={{
+                    id: k.id,
+                    name: k.name,
+                    prefix: k.keyPrefix,
+                    status: k.status,
+                    expiresAt: k.expiresAt,
+                    platformPause: k.platformPause
+                      ? {
+                          ...k.platformPause,
+                          previousPassed:
+                            k.platformPause.previousExpiresAt !== null &&
+                            Date.parse(k.platformPause.previousExpiresAt) <=
+                              Date.parse(read.readAt),
+                        }
+                      : null,
+                  }}
+                  timeZone={timeZone}
+                />
+              ) : null}
             </li>
           ))
         }
       </Block>
+
+      <AuthenticatorRuleBlock read={read} timeZone={timeZone} />
 
       <Block
         title="Sign-in alerts"
