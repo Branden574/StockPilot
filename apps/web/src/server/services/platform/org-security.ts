@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { checkPlatformConsoleRead } from '@/lib/auth/platform-admin';
-import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mapIdBatches } from '@/server/services/lib/fetch-by-ids';
 
@@ -157,10 +156,8 @@ export async function findSecurityDetailsOrganization(input: {
       organization: { id: row.id, name: textOrNull(row.name) ?? 'This organization' },
     };
   } catch (e) {
-    void reportError(e, {
-      tag: 'platform.security-details',
-      extra: { view: VIEW, block: 'target' },
-    });
+    // By its code only: a database error's own text is not sent on.
+    reportBlockFailure(VIEW, 'target', e);
     return { state: 'failed' };
   }
 }

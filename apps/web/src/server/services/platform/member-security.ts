@@ -2,7 +2,6 @@ import 'server-only';
 
 import { checkPlatformConsoleRead } from '@/lib/auth/platform-admin';
 import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
-import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import {
@@ -159,10 +158,8 @@ export async function findSecurityDetailsMember(input: {
     );
     return found === null ? { state: 'not_found' } : { state: 'found', ...found };
   } catch (e) {
-    void reportError(e, {
-      tag: 'platform.security-details',
-      extra: { view: VIEW, block: 'target' },
-    });
+    // By its code only: a database error's own text is not sent on.
+    reportBlockFailure(VIEW, 'target', e);
     return { state: 'failed' };
   }
 }
