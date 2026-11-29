@@ -103,7 +103,7 @@ function renderTools(
 }
 
 describe('End this session (T2a)', () => {
-  it('says what happens in the ruled words: cannot be undone, no longer renewed, within about an hour, and what to use under attack', async () => {
+  it('says what happens in the ruled words: cannot be undone, no longer renewed, open pages signed out right away and closed devices on their next page load, and what to use under attack', async () => {
     const user = userEvent.setup();
     renderRow();
     await user.click(screen.getByRole('button', { name: 'End this session' }));
@@ -112,7 +112,10 @@ describe('End this session (T2a)', () => {
     expect(dialog).toHaveTextContent('Riley Example: Work laptop, session 5e550001.');
     expect(dialog).toHaveTextContent('This cannot be undone.');
     expect(dialog).toHaveTextContent('The session can no longer be renewed');
-    expect(dialog).toHaveTextContent('signed out within about an hour');
+    expect(dialog).toHaveTextContent(
+      'The session can no longer be renewed. A page that is open is signed out right away; a device that is not open is signed out the next time it loads a page.',
+    );
+    expect(dialog.textContent).not.toMatch(/hour/i);
     expect(dialog).toHaveTextContent(
       'If this account is under attack, use Sign out everywhere and require a new password, or Disable the account on the Users tab, instead.',
     );
@@ -219,7 +222,10 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
     expect(dialog).toHaveTextContent('in every organization they belong to, not just this one');
     expect(dialog).toHaveTextContent('This cannot be undone.');
     expect(dialog).toHaveTextContent('The sessions can no longer be renewed');
-    expect(dialog).toHaveTextContent('within about an hour');
+    expect(dialog).toHaveTextContent(
+      'The sessions can no longer be renewed. Pages that are open are signed out right away; devices that are not open are signed out the next time they load a page.',
+    );
+    expect(dialog.textContent).not.toMatch(/hour/i);
     expect(dialog).toHaveTextContent('Their password is not changed');
     expect(dialog.textContent).not.toMatch(/signed out (now|immediately|at once)/i);
     const confirm = within(dialog).getByRole('button', { name: 'End all sessions' });
@@ -254,7 +260,10 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
     expect(steps).toHaveLength(3);
     expect(steps[0]).toMatch(/password is replaced with a random one nobody knows/);
     expect(steps[1]).toMatch(/Every session is ended: the sessions can no longer be renewed/);
-    expect(steps[1]).toMatch(/within about an hour/);
+    expect(steps[1]).toMatch(
+      /Pages that are open are signed out right away; devices that are not open are signed out the next time they load a page\./,
+    );
+    expect(steps[1]).not.toMatch(/hour/i);
     expect(steps[2]).toMatch(`A password-reset email is sent to ${EMAIL}, the sign-in email.`);
     expect(dialog).toHaveTextContent('authenticator, passkeys and recovery codes are not changed');
     expect(dialog).toHaveTextContent('This emails a real person.');
@@ -278,7 +287,7 @@ describe('End all sessions (T2b) and Sign out everywhere and require a new passw
 
   it('a press that did not finish every step: its whole sentence stays on screen, as an error', async () => {
     const sentence =
-      'The password was replaced with one nobody knows, so the old one no longer works. The account had 1 session when you pressed, and it was ended; each device is signed out within about an hour. The reset email could NOT be sent: press Send password reset on the Users tab, or they cannot set a new password.';
+      'The password was replaced with one nobody knows, so the old one no longer works. The account had 1 session when you pressed, and it was ended; open pages are signed out right away, and other devices the next time they load a page. The reset email could NOT be sent: press Send password reset on the Users tab, or they cannot set a new password.';
     h.force.mockResolvedValueOnce({
       ok: true,
       data: { message: sentence, complete: false, steps: {} },

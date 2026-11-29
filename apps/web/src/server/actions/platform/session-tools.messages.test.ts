@@ -70,7 +70,7 @@ describe('Sign out everywhere and require a new password: the sessions sentence'
     const done = await forced({});
     expect(done.message).toBe(
       'The password was replaced with one nobody knows, so the old one no longer works. ' +
-        'The account had 2 sessions when you pressed, and they were ended; each device is signed out within about an hour. ' +
+        'The account had 2 sessions when you pressed, and they were ended; open pages are signed out right away, and other devices the next time they load a page. ' +
         'A password-reset email was sent to riley@example.test.',
     );
     expect(done.complete).toBe(true);
@@ -86,14 +86,14 @@ describe('Sign out everywhere and require a new password: the sessions sentence'
     );
     expect((await forced({ sessionsCount: 0 })).message).toContain('No session was active.');
     expect((await forced({ sessionsCount: null })).message).toContain(
-      'Every session was ended; each device is signed out within about an hour.',
+      'Every session was ended; open pages are signed out right away, and other devices the next time they load a page.',
     );
   });
 
   it('ended by the password change but open devices were not told: said as it is, no "press End all sessions"', async () => {
     const done = await forced({ devicesTold: false });
     expect(done.message).toContain(
-      'The account had 2 sessions when you pressed, and they were ended; open devices were not told, so each signs out within about an hour.',
+      'The account had 2 sessions when you pressed, and they were ended; open pages were not told, so every device is signed out the next time it loads a page.',
     );
     expect(done.message).not.toContain('press End all sessions');
     expect(done.complete).toBe(true);

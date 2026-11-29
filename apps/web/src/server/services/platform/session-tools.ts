@@ -67,7 +67,7 @@ import { isUuid } from '@stockpilot/core';
  *
  * ENDING A SESSION (M5): the session can no longer be renewed. A device that
  * already holds an access token keeps it until it expires (the project's JWT
- * expiry, an hour by default); a tab that is open and listening is told at
+ * expiry, a setting not readable here); a tab that is open and listening is told at
  * once and checks with Auth before it signs out.
  */
 
@@ -142,7 +142,7 @@ export interface ForcedResetSteps {
   sessionsCount: number | null;
   /** The list's cap was reached: the account had `sessionsCount` or more. */
   sessionsCapped: boolean;
-  /** The end step itself answered, so open tabs were told. False: they sign out within about an hour. */
+  /** The end step itself answered, so open tabs were told. False: they sign out the next time they load a page. */
   devicesTold: boolean;
   /** With `sessionsEnded` false: how many remain (null: could not be checked). */
   sessionsRemaining: number | null;

@@ -130,7 +130,7 @@ export async function endMemberSessionAction(input: {
   if (!res.ok) return refusal(res);
   return ok({
     message:
-      'Session ended. It can no longer be renewed; the device is signed out within about an hour.' +
+      'Session ended. It can no longer be renewed; open pages are signed out right away, and other devices the next time they load a page.' +
       (res.recorded ? '' : NOT_RECORDED),
     complete: res.recorded,
   });
@@ -153,7 +153,7 @@ export async function endAllMemberSessionsAction(input: {
   return ok({
     message:
       `${res.ended} session${res.ended === 1 ? '' : 's'} ended. They can no longer be renewed; ` +
-      'each device is signed out within about an hour. The password was not changed.' +
+      'open pages are signed out right away, and other devices the next time they load a page. The password was not changed.' +
       (res.recorded ? '' : NOT_RECORDED),
     complete: res.recorded,
   });
@@ -168,8 +168,8 @@ function sessionsSentence(steps: ForcedResetSteps): string {
       : `${steps.sessionsCapped ? `${n} or more` : n} session${n === 1 && !steps.sessionsCapped ? '' : 's'}`;
   if (steps.sessionsEnded) {
     const told = steps.devicesTold
-      ? 'each device is signed out within about an hour'
-      : 'open devices were not told, so each signs out within about an hour';
+      ? 'open pages are signed out right away, and other devices the next time they load a page'
+      : 'open pages were not told, so every device is signed out the next time it loads a page';
     if (had === null) return `Every session was ended; ${told}.`;
     if (n === 0) return 'No session was active.';
     return `The account had ${had} when you pressed, and ${n === 1 && !steps.sessionsCapped ? 'it was' : 'they were'} ended; ${told}.`;

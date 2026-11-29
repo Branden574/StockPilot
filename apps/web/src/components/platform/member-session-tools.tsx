@@ -50,8 +50,9 @@ import type { ActionResult } from '@stockpilot/core';
  * holds a session's full id.
  *
  * What the dialogs promise about an ended session (ruling M5): it can no
- * longer be renewed, and the device is signed out within about an hour, when
- * its current access runs out. Never "signed out now".
+ * longer be renewed; a page that is open is signed out right away, and a
+ * device that is not open is signed out the next time it loads a page. No time
+ * is promised: how long current access keeps working is a project setting.
  *
  * Every control wraps and the dialogs scroll, so nothing here makes a 390 px
  * screen scroll sideways.
@@ -63,8 +64,8 @@ export interface SessionRowHandle {
   signedInAt: string | null;
 }
 
-const RENEW_AND_HOUR =
-  'The session can no longer be renewed, and the device is signed out within about an hour, when its current access runs out.';
+const RENEW_AND_SIGN_OUT =
+  'The session can no longer be renewed. A page that is open is signed out right away; a device that is not open is signed out the next time it loads a page.';
 const UNDER_ATTACK =
   'If this account is under attack, use Sign out everywhere and require a new password, or Disable the account on the Users tab, instead.';
 const CANNOT_UNDO = 'This cannot be undone.';
@@ -256,7 +257,7 @@ export function EndSessionButton({
           <span className="font-mono">{session.ref}</span>. {CANNOT_UNDO}
         </p>
         <p>
-          {RENEW_AND_HOUR} Their other sessions and their password are not changed, so they can sign
+          {RENEW_AND_SIGN_OUT} Their other sessions and their password are not changed, so they can sign
           in again.
         </p>
         <p>{UNDER_ATTACK}</p>
@@ -380,8 +381,8 @@ export function MemberSessionTools({
               belong to, not just this one. {CANNOT_UNDO}
             </p>
             <p>
-              The sessions can no longer be renewed, and each device is signed out within about an
-              hour, when its current access runs out. Their password is not changed: anyone who
+              The sessions can no longer be renewed. Pages that are open are signed out right away;
+              devices that are not open are signed out the next time they load a page. Their password is not changed: anyone who
               knows it can sign in again.
             </p>
             <p>{UNDER_ATTACK}</p>
@@ -406,8 +407,9 @@ export function MemberSessionTools({
                 working at once.
               </li>
               <li>
-                Every session is ended: the sessions can no longer be renewed, and each device is
-                signed out within about an hour, when its current access runs out.
+                Every session is ended: the sessions can no longer be renewed. Pages that are open are
+                signed out right away; devices that are not open are signed out the next time they
+                load a page.
               </li>
               <li>
                 A password-reset email is sent to {typed}, the sign-in email. They set a new
