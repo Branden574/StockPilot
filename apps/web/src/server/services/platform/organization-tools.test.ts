@@ -469,6 +469,28 @@ describe('pauseOrgApiKey (T4): until released', () => {
     expectNothingWritten();
   });
 
+  it('a key paused a minute ago (its expiry the pause, now past), pressed again from a page out of date: told it is already paused, not that it expired', async () => {
+    const since = T0 - 60_000;
+    db.platform_admin_audit.push(
+      trail('api_key_paused', since, { key_id: KEY, prefix: PREFIX, previous_expires_at: null }),
+    );
+    Object.assign(keyRow(), { expires_at: new Date(since - 200).toISOString() });
+    await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: false,
+      code: 'already_paused',
+    });
+    expectNothingWritten();
+  });
+
+  it('a key that expired on its own (no pause of the platform): key_expired', async () => {
+    Object.assign(keyRow(), { expires_at: new Date(T0 - 60_000).toISOString() });
+    await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: false,
+      code: 'key_expired',
+    });
+    expectNothingWritten();
+  });
+
   it('a concurrent change (the organization set an expiry between the read and the write): nothing written, no record', async () => {
     beforeWrite.api_keys = () =>
       Object.assign(keyRow(), { expires_at: '2027-06-01T00:00:00.000Z' });

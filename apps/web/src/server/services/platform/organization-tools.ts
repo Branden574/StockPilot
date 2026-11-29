@@ -338,16 +338,10 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
   if (!read.ok) return read;
   const { key } = read;
   if (key.revokedAt !== null) return refused('key_revoked');
-  if (key.expiresAt !== null) {
-    const at = Date.parse(key.expiresAt);
-    if (!Number.isFinite(at)) {
-      reportToolFailure('pause', 'key', { code: 'expiry_unreadable' });
-      return refused('not_checked');
-    }
-    if (at <= Date.now()) return refused('key_expired');
-  }
   // Never a second pause over an open one: its record would keep the first
   // pause's time as "the previous expiry", and Release would put that back.
+  // Asked before the expiry: a paused key's expiry is the pause's own time,
+  // already past, and it is told it is paused, not that it expired.
   const records = await readKeyPauseRecords(admin, organizationId, keyId);
   if (!records.ok) {
     reportToolFailure('pause', 'records', { code: records.code });
@@ -360,6 +354,14 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
     )
   ) {
     return refused('already_paused');
+  }
+  if (key.expiresAt !== null) {
+    const at = Date.parse(key.expiresAt);
+    if (!Number.isFinite(at)) {
+      reportToolFailure('pause', 'key', { code: 'expiry_unreadable' });
+      return refused('not_checked');
+    }
+    if (at <= Date.now()) return refused('key_expired');
   }
 
   const previous = key.expiresAt;
