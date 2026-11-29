@@ -12,7 +12,9 @@ import type { OrganizationSecurityDetails } from '@/server/services/platform/org
  * refusal: nothing), every block on its own ("Could not load" for one, the
  * rest still shown), the API key prefix as the organization's own admins see
  * it, times in the viewer's zone on the 12-hour clock, links never
- * prefetched, no control that changes anything, and rows that wrap rather
+ * prefetched, no control that changes anything but the console's tools (the
+ * session tools on a member's view; the key tools and the authenticator
+ * rule's tools on an organization's, S5-R2b part 2), and rows that wrap rather
  * than widen the page. The reads are stubbed here; their own tests cover them,
  * and security-details.real-gate.test.ts runs the views through the real
  * gate. Made-up people only.
@@ -20,6 +22,8 @@ import type { OrganizationSecurityDetails } from '@/server/services/platform/org
 
 const ORG = '0d000000-0000-4000-8000-000000000001';
 const MEMBER = '0d000000-0000-4000-8000-0000000000b1';
+const KEY_A = '0d000000-0000-4000-8000-0000000000a1';
+const KEY_B = '0d000000-0000-4000-8000-0000000000a2';
 
 const ADMIN = {
   userId: '0d000000-0000-4000-8000-0000000000ad',
@@ -75,6 +79,14 @@ vi.mock('@/server/actions/platform/session-tools', () => ({
   endMemberSessionAction: vi.fn(),
   endAllMemberSessionsAction: vi.fn(),
   forceMemberPasswordResetAction: vi.fn(),
+}));
+// The organization tools' client half (its own test: organization-tools.test.tsx).
+vi.mock('@/server/actions/platform/organization-tools', () => ({
+  pauseOrgApiKeyAction: vi.fn(),
+  releaseOrgApiKeyAction: vi.fn(),
+  revokeOrgApiKeyAction: vi.fn(),
+  requireOrgAuthenticatorAction: vi.fn(),
+  restoreOrgAuthenticatorRuleAction: vi.fn(),
 }));
 
 import {
@@ -182,24 +194,32 @@ function orgRead(over: Partial<OrganizationSecurityDetails> = {}): OrganizationS
       state: 'ok',
       rows: [
         {
+          id: KEY_A,
           name: 'Warehouse sync',
           keyPrefix: 'sk_live_00000000',
           scopes: ['inventory:read', 'orders:read'],
           createdAt: '2026-11-01T18:00:00Z',
           lastUsedAt: null,
+          expiresAt: null,
           status: 'active',
+          platformPause: null,
         },
         {
+          id: KEY_B,
           name: 'Old export',
           keyPrefix: 'sk_live_11111111',
           scopes: [],
           createdAt: '2026-10-01T18:00:00Z',
           lastUsedAt: '2026-10-02T18:00:00Z',
+          expiresAt: null,
           status: 'revoked',
+          platformPause: null,
         },
       ],
       capped: false,
+      pauseRecords: 'read',
     },
+    authenticatorRule: { state: 'ok', rule: { policy: 'optional', raise: { state: 'none' } } },
     audit: {
       state: 'ok',
       rows: [
@@ -747,9 +767,27 @@ describe("OrganizationView: one organization's details", () => {
     ).toBeInTheDocument();
   });
 
-  it('read only, links never prefetched, and rows that wrap instead of widening a phone screen', () => {
+  it('read only but for the tools, links never prefetched, and rows that wrap instead of widening a phone screen', () => {
     const { container } = render(<OrganizationView read={orgRead()} timeZone={null} />);
-    expect(screen.queryAllByRole('button')).toEqual([]);
+    // The only buttons: the key tools on the active key's row, and the rule's tool.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Pause key',
+      'Revoke key',
+      'Require authenticator for everyone',
+    ]);
+    const activeRow = within(sectionOf('API keys')).getByText('Warehouse sync').closest('li');
+    expect(activeRow).toContainElement(buttons[0]!);
+    expect(activeRow).toContainElement(buttons[1]!);
+    expect(sectionOf('Authenticator rule')).toContainElement(buttons[2]!);
+    for (const title of ['Sign-in alerts', 'Audit log']) {
+      expect(within(sectionOf(title)).queryAllByRole('button')).toEqual([]);
+    }
+    expect(document.querySelector('form')).toBeNull();
+    for (const b of buttons) expect(b.className).toContain('whitespace-normal');
+    expect(sectionOf('Security details: Example Learning Co')).toHaveTextContent(
+      "Read only, except the key tools on each API key and the authenticator rule's tools, which ask for your authenticator code and a confirmation, and are recorded in the platform audit trail.",
+    );
     for (const a of screen.getAllByRole('link'))
       expect(a).toHaveAttribute('data-prefetch', 'false');
     // No table with a minimum width, no nowrap row: every row wraps and breaks long words.
@@ -762,5 +800,168 @@ describe("OrganizationView: one organization's details", () => {
       expect(li.className).toContain('[overflow-wrap:anywhere]');
       expect(li.className).toContain('min-w-0');
     }
+  });
+
+  it('a key the platform paused: Paused, since when, and Release key; its expiry is not shown as its own', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            rows: [
+              {
+                ...base.rows[0]!,
+                status: 'paused',
+                expiresAt: '2026-11-29T20:00:00.000Z',
+                platformPause: { since: '2026-11-29T20:00:01.000Z', previousExpiresAt: null },
+              },
+            ],
+          },
+        })}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+    const keys = sectionOf('API keys');
+    expect(within(keys).getByText('Paused')).toBeInTheDocument();
+    expect(keys).toHaveTextContent('Paused by the platform since 29 Nov 2026, 12:00 PM PST');
+    expect(keys).not.toHaveTextContent('Expires');
+    expect(
+      within(keys)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Release key', 'Revoke key']);
+  });
+
+  it('a key with its own expiry says it; an expired key offers only Revoke; a row with no id offers no tool', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            rows: [
+              { ...base.rows[0]!, expiresAt: '2027-01-01T08:00:00.000Z' },
+              {
+                ...base.rows[0]!,
+                id: KEY_B,
+                name: 'Expired export',
+                status: 'expired',
+                expiresAt: '2026-11-01T08:00:00.000Z',
+              },
+              { ...base.rows[0]!, id: null, name: 'Odd row' },
+            ],
+          },
+        })}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+    const keys = sectionOf('API keys');
+    expect(keys).toHaveTextContent('Expires 1 Jan 2027, 12:00 AM PST');
+    expect(keys).toHaveTextContent('Expired 1 Nov 2026, 1:00 AM PDT');
+    const expiredRow = within(keys).getByText('Expired export').closest('li') as HTMLElement;
+    expect(
+      within(expiredRow)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Revoke key']);
+    const oddRow = within(keys).getByText('Odd row').closest('li') as HTMLElement;
+    expect(within(oddRow).queryAllByRole('button')).toEqual([]);
+  });
+
+  it('the pause records: cut says the cap, unread says no Release is offered; read says nothing', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    const capped = render(
+      <OrganizationView
+        read={orgRead({ apiKeys: { ...base, pauseRecords: 'capped' } })}
+        timeZone={null}
+      />,
+    );
+    expect(sectionOf('API keys')).toHaveTextContent(
+      'Only the newest 200 pause and release records were read: a key paused before them shows no Release key.',
+    );
+    capped.unmount();
+    const failed = render(
+      <OrganizationView
+        read={orgRead({ apiKeys: { ...base, pauseRecords: 'failed' } })}
+        timeZone={null}
+      />,
+    );
+    expect(sectionOf('API keys')).toHaveTextContent(
+      'Whether a key was paused by the platform could not be read, so Release key is not offered. Reload this page to try again.',
+    );
+    failed.unmount();
+    render(<OrganizationView read={orgRead()} timeZone={null} />);
+    expect(sectionOf('API keys')).not.toHaveTextContent('pause and release records');
+    expect(sectionOf('API keys')).not.toHaveTextContent('could not be read');
+  });
+
+  it('the authenticator rule in plain words, each rule; the raise, open or changed since', () => {
+    const rule = (r: OrganizationSecurityDetails['authenticatorRule']) =>
+      render(
+        <OrganizationView
+          read={orgRead({ authenticatorRule: r })}
+          timeZone="America/Los_Angeles"
+        />,
+      );
+    let v = rule({ state: 'ok', rule: { policy: 'optional', raise: { state: 'none' } } });
+    expect(sectionOf('Authenticator rule')).toHaveTextContent(
+      'Now: Optional. Members choose whether to use an authenticator.',
+    );
+    v.unmount();
+    v = rule({ state: 'ok', rule: { policy: 'admins_required', raise: { state: 'none' } } });
+    expect(sectionOf('Authenticator rule')).toHaveTextContent(
+      'Now: Required for admins. Owners and admins must use an authenticator; other members choose.',
+    );
+    v.unmount();
+    v = rule({
+      state: 'ok',
+      rule: {
+        policy: 'all_required',
+        raise: {
+          state: 'open',
+          since: '2026-11-29T20:00:00.000Z',
+          previousPolicy: 'admins_required',
+        },
+      },
+    });
+    let block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent(
+      'Now: Required for everyone. Every member must use an authenticator.',
+    );
+    expect(block).toHaveTextContent(
+      'Raised to Required for everyone by the platform on 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC); before that it was Required for admins.',
+    );
+    expect(
+      within(block)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Restore previous rule (Required for admins)']);
+    v.unmount();
+    v = rule({
+      state: 'ok',
+      rule: {
+        policy: 'all_required',
+        raise: {
+          state: 'changed_by_org',
+          since: '2026-11-29T20:00:00.000Z',
+          previousPolicy: 'optional',
+        },
+      },
+    });
+    block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent(
+      'The platform raised this rule on 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC), and it has been changed in the organization since (see the audit log below), so Restore is not offered.',
+    );
+    expect(within(block).queryAllByRole('button')).toEqual([]);
+    v.unmount();
+    rule({ state: 'failed' });
+    block = sectionOf('Authenticator rule');
+    expect(block).toHaveTextContent('Could not load. Reload this page to try again.');
+    expect(within(block).queryAllByRole('button')).toEqual([]);
+    expect(sectionOf('API keys')).toHaveTextContent('Warehouse sync');
   });
 });

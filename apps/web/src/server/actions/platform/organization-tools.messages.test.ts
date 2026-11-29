@@ -1,0 +1,247 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * What the console's organization tools tell the admin (S5-R2b part 2):
+ * each success in plain words (a released key whose own expiry has passed
+ * says it stays expired), a record that could not be written is said, a
+ * REFUSAL says nothing was changed, and a press that got NO ANSWER says it
+ * may or may not have happened (never "nothing was changed"). No sentence
+ * carries a key, a hash or a time. The services are stubs here; their own
+ * tests hold what they do. Made-up organizations only.
+ */
+
+const h = vi.hoisted(() => ({
+  pause: vi.fn(),
+  release: vi.fn(),
+  revoke: vi.fn(),
+  require: vi.fn(),
+  restore: vi.fn(),
+}));
+
+vi.mock('@/server/services/platform/organization-tools', () => ({
+  pauseOrgApiKey: h.pause,
+  releaseOrgApiKey: h.release,
+  revokeOrgApiKey: h.revoke,
+  requireOrgAuthenticator: h.require,
+  restoreOrgAuthenticatorRule: h.restore,
+}));
+
+import {
+  pauseOrgApiKeyAction,
+  releaseOrgApiKeyAction,
+  requireOrgAuthenticatorAction,
+  restoreOrgAuthenticatorRuleAction,
+  revokeOrgApiKeyAction,
+} from './organization-tools';
+
+const ORG = '0e100000-0000-4000-8000-000000000001';
+const KEY = '0e100000-0000-4000-8000-0000000000a1';
+const KEY_INPUT = { organizationId: ORG, keyId: KEY };
+
+beforeEach(() => vi.clearAllMocks());
+
+async function message(
+  p: Promise<{
+    ok: boolean;
+    data?: { message: string; complete: boolean };
+    error?: { message: string };
+  }>,
+) {
+  const res = await p;
+  if (!res.ok) throw new Error(`expected ok, got ${res.error?.message}`);
+  return res.data!;
+}
+
+async function refusal(p: Promise<unknown>) {
+  const res = (await p) as {
+    ok: boolean;
+    error?: { code: string; message: string; details?: Record<string, unknown> };
+  };
+  if (res.ok) throw new Error('expected a refusal');
+  return res.error!;
+}
+
+describe('successes', () => {
+  it('pause: refused as expired from its next request, until released', async () => {
+    h.pause.mockResolvedValue({ ok: true, recorded: true, previousExpiresAt: null });
+    const done = await message(pauseOrgApiKeyAction(KEY_INPUT));
+    expect(done).toEqual({
+      message:
+        'Key paused. The public API answers "API key expired." to it from its next request, until you release it. Its expiry before the pause is kept in the platform audit trail for Release key.',
+      complete: true,
+    });
+    // The service gets exactly what the page sent.
+    expect(h.pause).toHaveBeenCalledWith(KEY_INPUT);
+  });
+
+  it('release: no expiry, an expiry ahead, and an expiry that has passed (stays expired)', async () => {
+    h.release.mockResolvedValueOnce({
+      ok: true,
+      recorded: true,
+      restoredExpiresAt: null,
+      stillExpired: false,
+    });
+    expect((await message(releaseOrgApiKeyAction(KEY_INPUT))).message).toBe(
+      'Key released. It works again, with no expiry, as before the pause.',
+    );
+    h.release.mockResolvedValueOnce({
+      ok: true,
+      recorded: true,
+      restoredExpiresAt: '2027-01-01T00:00:00.000Z',
+      stillExpired: false,
+    });
+    expect((await message(releaseOrgApiKeyAction(KEY_INPUT))).message).toBe(
+      'Key released. It works again until its own expiry, as before the pause.',
+    );
+    h.release.mockResolvedValueOnce({
+      ok: true,
+      recorded: true,
+      restoredExpiresAt: '2026-11-01T00:00:00.000Z',
+      stillExpired: true,
+    });
+    const passed = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(passed.message).toBe(
+      'Key released, and its expiry from before the pause was put back. That expiry has already passed, so the key remains expired: the organization must make a new key.',
+    );
+    expect(passed.message).not.toContain('2026');
+  });
+
+  it('revoke: cannot be undone, the organization makes a new key; the TYPED prefix goes to the service', async () => {
+    h.revoke.mockResolvedValue({ ok: true, recorded: true });
+    const input = { ...KEY_INPUT, confirmPrefix: ' sk_live_0a1b2c3d ' };
+    expect((await message(revokeOrgApiKeyAction(input))).message).toBe(
+      'Key revoked. The public API answers "API key revoked." to it from its next request. This cannot be undone: the organization must make a new key for anything that used it.',
+    );
+    expect(h.revoke).toHaveBeenCalledWith(input);
+  });
+
+  it("require: the rule now and before, in the settings page's words; nobody signed out; the TYPED name goes to the service", async () => {
+    h.require.mockResolvedValue({ ok: true, recorded: true, previousPolicy: 'admins_required' });
+    const input = { organizationId: ORG, confirmName: 'example learning co' };
+    expect((await message(requireOrgAuthenticatorAction(input))).message).toBe(
+      'The rule is now Required for everyone (it was Required for admins). Members without an authenticator are sent to set one up on their next page; nobody was signed out.',
+    );
+    expect(h.require).toHaveBeenCalledWith(input);
+  });
+
+  it('restore: back to the previous rule', async () => {
+    h.restore.mockResolvedValue({ ok: true, recorded: true, restoredPolicy: 'optional' });
+    expect(
+      (await message(restoreOrgAuthenticatorRuleAction({ organizationId: ORG }))).message,
+    ).toBe('The rule is back to Optional, as it was before the platform raised it.');
+  });
+
+  it('a record that could not be written is said, and the press is not complete', async () => {
+    h.revoke.mockResolvedValue({ ok: true, recorded: false });
+    const done = await message(revokeOrgApiKeyAction({ ...KEY_INPUT, confirmPrefix: 'x' }));
+    expect(done.complete).toBe(false);
+    expect(done.message).toMatch(/It could not be written to the platform audit trail\.$/);
+  });
+});
+
+describe('refusals and no answer', () => {
+  it('a stale code: the step-up answer, so the dialog asks for the code', async () => {
+    h.pause.mockResolvedValue({ ok: false, code: 'not_authorized', stepUp: true });
+    expect(await refusal(pauseOrgApiKeyAction(KEY_INPUT))).toEqual({
+      code: 'forbidden',
+      message: 'Enter your authenticator code to continue.',
+      details: { code: 'not_authorized', reason: 'aal2_required' },
+    });
+  });
+
+  it('every REFUSAL says nothing was changed, and names its code', async () => {
+    const codes = [
+      'not_checked',
+      'key_not_found',
+      'org_not_found',
+      'key_revoked',
+      'key_expired',
+      'already_paused',
+      'not_paused',
+      'revoked_since_pause',
+      'expiry_changed',
+      'prefix_mismatch',
+      'already_revoked',
+      'name_mismatch',
+      'already_required',
+      'not_raised',
+      'policy_changed',
+      'changed',
+      'write_failed',
+    ];
+    for (const code of codes) {
+      h.revoke.mockResolvedValueOnce({ ok: false, code });
+      const e = await refusal(revokeOrgApiKeyAction({ ...KEY_INPUT, confirmPrefix: 'x' }));
+      expect(e.message).toMatch(/nothing was changed/i);
+      expect(e.details).toEqual({ code });
+    }
+  });
+
+  it('the words of the ones the admin acts on', async () => {
+    const said = async (code: string) => {
+      h.release.mockResolvedValueOnce({ ok: false, code });
+      return (await refusal(releaseOrgApiKeyAction(KEY_INPUT))).message;
+    };
+    expect(await said('revoked_since_pause')).toBe(
+      'This key was revoked after it was paused, so it stays revoked. Nothing was changed. The page has been reloaded.',
+    );
+    expect(await said('expiry_changed')).toBe(
+      "This key's expiry was changed after the platform paused it, so the earlier expiry was not put back. Nothing was changed. The page has been reloaded.",
+    );
+    expect(await said('changed')).toBe(
+      'It changed while you were pressing, so nothing was changed. The page has been reloaded. Check it, and press again if it is still needed.',
+    );
+    expect(await said('prefix_mismatch')).toBe(
+      "That is not this key's prefix. Nothing was changed.",
+    );
+    expect(await said('name_mismatch')).toBe(
+      "That is not this organization's name. Nothing was changed.",
+    );
+    expect(await said('policy_changed')).toBe(
+      'The rule was changed in the organization after the platform raised it, so it was not restored. Nothing was changed. The page has been reloaded.',
+    );
+  });
+
+  it('NO ANSWER: may or may not have happened, never "nothing was changed"; an unwritten attempt is said', async () => {
+    const cases: Array<[string, () => Promise<unknown>, RegExp]> = [
+      ['pause_unknown', () => pauseOrgApiKeyAction(KEY_INPUT), /whether the key was paused/],
+      ['release_unknown', () => releaseOrgApiKeyAction(KEY_INPUT), /whether the key was released/],
+      [
+        'revoke_unknown',
+        () => revokeOrgApiKeyAction({ ...KEY_INPUT, confirmPrefix: 'x' }),
+        /whether the key was revoked/,
+      ],
+      [
+        'require_unknown',
+        () => requireOrgAuthenticatorAction({ organizationId: ORG, confirmName: 'x' }),
+        /whether the rule was raised/,
+      ],
+      [
+        'restore_unknown',
+        () => restoreOrgAuthenticatorRuleAction({ organizationId: ORG }),
+        /whether the rule was restored/,
+      ],
+    ];
+    for (const [code, run, words] of cases) {
+      for (const fn of [h.pause, h.release, h.revoke, h.require, h.restore]) {
+        fn.mockResolvedValueOnce({ ok: false, code, recorded: true });
+      }
+      const e = await refusal(run());
+      expect(e.message).toMatch(/^No answer came back/);
+      expect(e.message).toMatch(words);
+      expect(e.message).toContain('It may or may not have been.');
+      expect(e.message).not.toMatch(/nothing was changed/i);
+      expect(e.message).not.toContain('platform audit trail');
+      for (const fn of [h.pause, h.release, h.revoke, h.require, h.restore]) fn.mockReset();
+      for (const fn of [h.pause, h.release, h.revoke, h.require, h.restore]) {
+        fn.mockResolvedValueOnce({ ok: false, code, recorded: false });
+      }
+      const unwritten = await refusal(run());
+      expect(unwritten.message).toMatch(
+        / The attempt could not be written to the platform audit trail\.$/,
+      );
+      for (const fn of [h.pause, h.release, h.revoke, h.require, h.restore]) fn.mockReset();
+    }
+  });
+});

@@ -31,13 +31,24 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 import {
   API_KEY_COLUMNS,
   findSecurityDetailsOrganization,
+  keyPauseRecordOf,
+  MFA_POLICY_CHANGED_EVENT,
+  openKeyPauses,
+  openMfaRaise,
+  mfaRaiseRecordOf,
   ORG_AUDIT_COLUMNS,
+  ORG_KEY_PAUSE_RECORD_LIMIT,
   ORG_SIGN_IN_ALERT_COLUMNS,
+  platformPauseOf,
+  PLATFORM_RECORD_COLUMNS,
   readOrganizationSecurityBlocks,
 } from './org-security';
 
 const ORG = '0a000000-0000-4000-8000-000000000001';
 const NOW = Date.parse('2026-11-29T12:00:00Z');
+const KEY_A = '0a000000-0000-4000-8000-0000000000a1';
+const KEY_B = '0a000000-0000-4000-8000-0000000000b2';
+const KEY_C = '0a000000-0000-4000-8000-0000000000c3';
 
 let queries: Query[] = [];
 let answers: Record<string, (q: Query) => Answer> = {};
@@ -108,10 +119,14 @@ beforeEach(() => {
   h.gate.mockResolvedValue({ ok: true });
   h.createAdmin.mockImplementation(() => fakeAdmin());
   answers = {
-    organizations: () => ({ data: { id: ORG, name: 'Example Learning Co' }, error: null }),
+    organizations: () => ({
+      data: { id: ORG, name: 'Example Learning Co', mfa_policy: 'optional' },
+      error: null,
+    }),
     api_keys: () => ({
       data: [
         {
+          id: KEY_A,
           name: 'Warehouse sync',
           key_prefix: 'sk_live_00000000',
           scopes: ['inventory:read'],
@@ -121,6 +136,7 @@ beforeEach(() => {
           revoked_at: null,
         },
         {
+          id: KEY_B,
           name: 'Old export',
           key_prefix: 'sk_live_11111111',
           scopes: ['orders:read'],
@@ -130,6 +146,7 @@ beforeEach(() => {
           revoked_at: '2026-10-05T10:00:00Z',
         },
         {
+          id: KEY_C,
           name: 'Paused',
           key_prefix: 'sk_live_22222222',
           scopes: [],
@@ -230,12 +247,22 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     expect(h.createAdmin).not.toHaveBeenCalled();
   });
 
-  it('reads the three blocks and not the organization row again', async () => {
+  it('reads the blocks; the organization row again only for its authenticator rule', async () => {
     const answer = await read();
     expect(answer.state).toBe('blocks');
-    expect(tableReads('organizations')).toEqual([]);
+    const orgReads = tableReads('organizations');
+    expect(orgReads).toHaveLength(1);
+    expect(opsOf(orgReads[0], 'select')).toEqual([['mfa_policy']]);
+    expect(opsOf(orgReads[0], 'eq')).toEqual([['id', ORG]]);
     expect(new Set(queries.map((q) => q.table))).toEqual(
-      new Set(['api_keys', 'audit_logs', 'organization_members', 'sign_in_alerts']),
+      new Set([
+        'api_keys',
+        'audit_logs',
+        'organization_members',
+        'sign_in_alerts',
+        'organizations',
+        'platform_admin_audit',
+      ]),
     );
   });
 
@@ -243,6 +270,7 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     expect(API_KEY_COLUMNS).not.toContain('key_hash');
     expect(API_KEY_COLUMNS).not.toContain('*');
     expect(API_KEY_COLUMNS.split(',').map((c) => c.trim())).toEqual([
+      'id',
       'name',
       'key_prefix',
       'scopes',
@@ -264,31 +292,42 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
       state: 'ok',
       rows: [
         {
+          id: KEY_A,
           name: 'Warehouse sync',
           keyPrefix: 'sk_live_00000000',
           scopes: ['inventory:read'],
           createdAt: '2026-11-01T10:00:00Z',
           lastUsedAt: '2026-11-28T10:00:00Z',
+          expiresAt: null,
           status: 'active',
+          platformPause: null,
         },
         {
+          id: KEY_B,
           name: 'Old export',
           keyPrefix: 'sk_live_11111111',
           scopes: ['orders:read'],
           createdAt: '2026-10-01T10:00:00Z',
           lastUsedAt: null,
+          expiresAt: null,
           status: 'revoked',
+          platformPause: null,
         },
         {
+          // An expiry in the past with no pause of the platform's: expired.
+          id: KEY_C,
           name: 'Paused',
           keyPrefix: 'sk_live_22222222',
           scopes: [],
           createdAt: '2026-09-01T10:00:00Z',
           lastUsedAt: null,
+          expiresAt: '2026-11-29T11:00:00Z',
           status: 'expired',
+          platformPause: null,
         },
       ],
       capped: false,
+      pauseRecords: 'read',
     });
   });
 
@@ -526,6 +565,8 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     expect(answer.apiKeys).toEqual({ state: 'failed' });
     expect(answer.audit).toEqual({ state: 'failed' });
     expect(answer.signInAlerts).toEqual({ state: 'failed' });
+    // The rule's own reads answered, so it still shows.
+    expect(answer.authenticatorRule.state).toBe('ok');
     expect(h.report).toHaveBeenCalledTimes(3);
   });
 
@@ -534,5 +575,465 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
     await find();
     expect(queries.length).toBeGreaterThan(0);
     expectNoWrites();
+  });
+});
+
+// ── The platform's key pauses (T4) and rule raises (T6) on the view ────────
+
+function pauseRow(
+  keyId: string,
+  at: string,
+  previous: string | null,
+  over: Record<string, unknown> = {},
+) {
+  return {
+    action: 'api_key_paused',
+    created_at: at,
+    detail: { key_id: keyId, prefix: 'sk_live_00000000', previous_expires_at: previous, ...over },
+  };
+}
+function releaseRow(keyId: string, at: string, over: Record<string, unknown> = {}) {
+  return {
+    action: 'api_key_released',
+    created_at: at,
+    detail: { key_id: keyId, prefix: 'sk_live_00000000', by: 'admin', ...over },
+  };
+}
+function raiseRow(at: string, previous: unknown, over: Record<string, unknown> = {}) {
+  return {
+    action: 'org_mfa_required',
+    created_at: at,
+    detail: { previous_policy: previous, ...over },
+  };
+}
+function restoreRow(at: string, over: Record<string, unknown> = {}) {
+  return {
+    action: 'org_mfa_requirement_restored',
+    created_at: at,
+    detail: { restored_policy: 'optional', ...over },
+  };
+}
+const keyRecords = (...rs: Array<Record<string, unknown>>) =>
+  rs.map(keyPauseRecordOf).filter((r): r is NonNullable<typeof r> => r !== null);
+const raiseRecords = (...rs: Array<Record<string, unknown>>) =>
+  rs.map(mfaRaiseRecordOf).filter((r): r is NonNullable<typeof r> => r !== null);
+
+const T1 = '2026-11-29T09:00:00.000Z';
+const T2 = '2026-11-29T10:00:00.000Z';
+const T3 = '2026-11-29T11:00:00.000Z';
+
+/** Which platform_admin_audit read a query is: the key pauses' or the rule's. */
+const isKeyPauseRead = (q: Query) =>
+  ((opsOf(q, 'in')[0]?.[1] as string[] | undefined) ?? []).includes('api_key_paused');
+const isRuleRaiseRead = (q: Query) =>
+  ((opsOf(q, 'in')[0]?.[1] as string[] | undefined) ?? []).includes('org_mfa_required');
+/** The rule's later-change read of audit_logs (the audit block selects its own columns). */
+const isLaterChangeRead = (q: Query) => opsOf(q, 'select')[0]?.[0] === 'created_at';
+
+describe('the pairing of pause and release records (T4)', () => {
+  it('a record is read only when it names one key by its id; the id lowercased; an unknown outcome kept', () => {
+    expect(keyPauseRecordOf({ action: 'api_key_paused', created_at: T1, detail: {} })).toBeNull();
+    expect(keyPauseRecordOf(pauseRow('not-a-uuid', T1, null))).toBeNull();
+    expect(
+      keyPauseRecordOf({ ...pauseRow(KEY_A, T1, null), action: 'api_key_revoked_by_platform' }),
+    ).toBeNull();
+    expect(keyPauseRecordOf({ ...pauseRow(KEY_A, T1, null), detail: 'x' })).toBeNull();
+    expect(
+      keyPauseRecordOf(pauseRow(KEY_A.toUpperCase(), T1, null, { outcome: 'unknown' })),
+    ).toEqual({
+      action: 'api_key_paused',
+      at: T1,
+      keyId: KEY_A,
+      unknown: true,
+      previousExpiresAt: null,
+    });
+    // A pause whose record holds no readable expiry: nothing to put back.
+    const { previous_expires_at: _, ...noExpiry } = pauseRow(KEY_A, T1, null).detail;
+    expect(
+      keyPauseRecordOf({ action: 'api_key_paused', created_at: T1, detail: noExpiry })
+        ?.previousExpiresAt,
+    ).toBe(undefined);
+    expect(keyPauseRecordOf(pauseRow(KEY_A, T1, 'not a time'))?.previousExpiresAt).toBe(undefined);
+  });
+
+  it('paused: open since the record, with the expiry to put back', () => {
+    const open = openKeyPauses(keyRecords(pauseRow(KEY_A, T1, '2027-01-01T00:00:00.000Z')));
+    expect(open.get(KEY_A)).toEqual({ since: T1, previousExpiresAt: '2027-01-01T00:00:00.000Z' });
+  });
+
+  it('paused then released: closed', () => {
+    expect(
+      openKeyPauses(keyRecords(releaseRow(KEY_A, T2), pauseRow(KEY_A, T1, null))).has(KEY_A),
+    ).toBe(false);
+  });
+
+  it('paused, released, paused again: the LAST pause is open', () => {
+    const open = openKeyPauses(
+      keyRecords(
+        pauseRow(KEY_A, T3, '2027-03-01T00:00:00.000Z'),
+        releaseRow(KEY_A, T2),
+        pauseRow(KEY_A, T1, null),
+      ),
+    );
+    expect(open.get(KEY_A)).toEqual({ since: T3, previousExpiresAt: '2027-03-01T00:00:00.000Z' });
+  });
+
+  it("a release of ANOTHER key does not close this key's pause", () => {
+    const open = openKeyPauses(keyRecords(releaseRow(KEY_B, T2), pauseRow(KEY_A, T1, null)));
+    expect(open.get(KEY_A)).toEqual({ since: T1, previousExpiresAt: null });
+    expect(open.has(KEY_B)).toBe(false);
+  });
+
+  it('a release that got no answer is passed over; a later answered release closes it', () => {
+    expect(
+      openKeyPauses(
+        keyRecords(releaseRow(KEY_A, T2, { outcome: 'unknown' }), pauseRow(KEY_A, T1, null)),
+      ).get(KEY_A),
+    ).toEqual({ since: T1, previousExpiresAt: null });
+    expect(
+      openKeyPauses(
+        keyRecords(
+          releaseRow(KEY_A, T3),
+          releaseRow(KEY_A, T2, { outcome: 'unknown' }),
+          pauseRow(KEY_A, T1, null),
+        ),
+      ).has(KEY_A),
+    ).toBe(false);
+  });
+
+  it('a pause that got no answer still opens it (the key itself decides); one with no expiry to put back does not', () => {
+    expect(
+      openKeyPauses(keyRecords(pauseRow(KEY_A, T1, null, { outcome: 'unknown' }))).has(KEY_A),
+    ).toBe(true);
+    expect(
+      openKeyPauses(keyRecords(pauseRow(KEY_A, T2, 'not a time'), pauseRow(KEY_A, T1, null))).has(
+        KEY_A,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('platformPauseOf: is the key still under that pause (T4)', () => {
+  const OPEN = { since: '2026-11-29T11:30:01.000Z', previousExpiresAt: null };
+  it('an expiry at or before the record (within the clocks’ allowance): still paused', () => {
+    expect(
+      platformPauseOf({ expires_at: '2026-11-29T11:30:00.000Z', revoked_at: null }, OPEN),
+    ).toBe(OPEN);
+    expect(
+      platformPauseOf({ expires_at: '2026-11-29T11:30:06.000Z', revoked_at: null }, OPEN),
+    ).toBe(OPEN);
+  });
+  it('an expiry moved later, cleared, a revoked key, or no open pause: not', () => {
+    expect(
+      platformPauseOf({ expires_at: '2026-11-29T11:30:06.001Z', revoked_at: null }, OPEN),
+    ).toBeNull();
+    expect(platformPauseOf({ expires_at: null, revoked_at: null }, OPEN)).toBeNull();
+    expect(
+      platformPauseOf(
+        { expires_at: '2026-11-29T11:30:00.000Z', revoked_at: '2026-11-29T11:40:00.000Z' },
+        OPEN,
+      ),
+    ).toBeNull();
+    expect(
+      platformPauseOf({ expires_at: '2026-11-29T11:30:00.000Z', revoked_at: null }, undefined),
+    ).toBeNull();
+  });
+});
+
+describe("the key block's pauses on the view (T4)", () => {
+  function withPausedKeyA(
+    records: Array<Record<string, unknown>>,
+    keyA: Record<string, unknown> = {},
+  ) {
+    const before = answers.api_keys!;
+    answers.api_keys = (q) => {
+      const a = before(q);
+      return {
+        ...a,
+        data: (a.data as Array<Record<string, unknown>>).map((r) =>
+          r.id === KEY_A ? { ...r, ...keyA } : r,
+        ),
+      };
+    };
+    answers.platform_admin_audit = (q) =>
+      isKeyPauseRead(q) ? { data: records, error: null } : { data: [], error: null };
+  }
+
+  it("ONE capped read of the organization's pause and release records: the named columns, newest first", async () => {
+    expect(PLATFORM_RECORD_COLUMNS).toBe('action, created_at, detail');
+    await read();
+    const reads = tableReads('platform_admin_audit').filter(isKeyPauseRead);
+    expect(reads).toHaveLength(1);
+    expect(opsOf(reads[0], 'select')).toEqual([[PLATFORM_RECORD_COLUMNS]]);
+    expect(opsOf(reads[0], 'eq')).toEqual([['target_organization_id', ORG]]);
+    expect(opsOf(reads[0], 'in')).toEqual([['action', ['api_key_paused', 'api_key_released']]]);
+    expect(opsOf(reads[0], 'order')).toEqual([['created_at', { ascending: false }]]);
+    expect(opsOf(reads[0], 'limit')).toEqual([[ORG_KEY_PAUSE_RECORD_LIMIT + 1]]);
+    expect(ORG_KEY_PAUSE_RECORD_LIMIT).toBe(200);
+  });
+
+  it('a key the platform paused: Paused, since the record, with what Release puts back', async () => {
+    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null)], {
+      expires_at: '2026-11-29T11:30:00.000Z',
+    });
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({
+      id: KEY_A,
+      status: 'paused',
+      expiresAt: '2026-11-29T11:30:00.000Z',
+      platformPause: { since: '2026-11-29T11:30:01.000Z', previousExpiresAt: null },
+    });
+    expect(answer.apiKeys.rows.filter((r) => r.platformPause !== null)).toHaveLength(1);
+  });
+
+  it('revoked after the pause: Revoked, no Release; its expiry moved later by the organization: no Release', async () => {
+    withPausedKeyA([pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null)], {
+      expires_at: '2026-11-29T11:30:00.000Z',
+      revoked_at: '2026-11-29T11:45:00.000Z',
+    });
+    let answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'revoked', platformPause: null });
+
+    queries = [];
+    answers.api_keys = () => ({
+      data: [
+        {
+          id: KEY_A,
+          name: 'Warehouse sync',
+          key_prefix: 'sk_live_00000000',
+          expires_at: '2027-06-01T00:00:00Z',
+          revoked_at: null,
+        },
+      ],
+      error: null,
+    });
+    answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'active', platformPause: null });
+  });
+
+  it('more than 200 records: cut, and the block says so; exactly 200: not', async () => {
+    const many = (n: number) =>
+      rows(n, (i) => pauseRow(uuidN(500 + i), new Date(NOW - i * 60_000).toISOString(), null));
+    answers.platform_admin_audit = (q) =>
+      isKeyPauseRead(q) ? { data: many(201), error: null } : { data: [], error: null };
+    let answer = await read();
+    expect(
+      answer.state === 'blocks' && answer.apiKeys.state === 'ok' && answer.apiKeys.pauseRecords,
+    ).toBe('capped');
+    answers.platform_admin_audit = (q) =>
+      isKeyPauseRead(q) ? { data: many(200), error: null } : { data: [], error: null };
+    answer = await read();
+    expect(
+      answer.state === 'blocks' && answer.apiKeys.state === 'ok' && answer.apiKeys.pauseRecords,
+    ).toBe('read');
+  });
+
+  it('the records cannot be read: the keys still show, none offered Release, reported once by its code', async () => {
+    answers.api_keys = () => ({
+      data: [
+        {
+          id: KEY_A,
+          name: 'Warehouse sync',
+          key_prefix: 'sk_live_00000000',
+          expires_at: '2026-11-29T11:30:00Z',
+          revoked_at: null,
+        },
+      ],
+      error: null,
+    });
+    answers.platform_admin_audit = (q) =>
+      isKeyPauseRead(q) ? { data: null, error: { code: '57014' } } : { data: [], error: null };
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    expect(answer.apiKeys.pauseRecords).toBe('failed');
+    expect(answer.apiKeys.rows).toHaveLength(1);
+    expect(answer.apiKeys.rows[0]).toMatchObject({ status: 'expired', platformPause: null });
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.report.mock.calls[0]?.[1]).toMatchObject({
+      extra: { view: 'organization', block: 'api_key_pauses', code: '57014' },
+    });
+  });
+
+  it('the pause records never carry the hash out, even if a record held one', async () => {
+    withPausedKeyA(
+      [pauseRow(KEY_A, '2026-11-29T11:30:01.000Z', null, { key_hash: 'e'.repeat(64) })],
+      {
+        expires_at: '2026-11-29T11:30:00.000Z',
+      },
+    );
+    const answer = await read();
+    expect(JSON.stringify(answer)).not.toContain('e'.repeat(64));
+    expect(JSON.stringify(answer)).not.toContain('key_hash');
+  });
+});
+
+describe('the pairing of raise and restore records (T6)', () => {
+  it('raised: open since the record, with the rule before it', () => {
+    expect(openMfaRaise(raiseRecords(raiseRow(T1, 'admins_required')))).toEqual({
+      since: T1,
+      previousPolicy: 'admins_required',
+    });
+  });
+  it('raised then restored: none; raised, restored, raised again: the last raise', () => {
+    expect(openMfaRaise(raiseRecords(restoreRow(T2), raiseRow(T1, 'optional')))).toBeNull();
+    expect(
+      openMfaRaise(
+        raiseRecords(raiseRow(T3, 'admins_required'), restoreRow(T2), raiseRow(T1, 'optional')),
+      ),
+    ).toEqual({
+      since: T3,
+      previousPolicy: 'admins_required',
+    });
+  });
+  it('a restore that got no answer is passed over; a raise with no readable rule before it is not offered', () => {
+    expect(
+      openMfaRaise(raiseRecords(restoreRow(T2, { outcome: 'unknown' }), raiseRow(T1, 'optional'))),
+    ).toEqual({
+      since: T1,
+      previousPolicy: 'optional',
+    });
+    expect(openMfaRaise(raiseRecords(raiseRow(T1, 'nonsense')))).toBeNull();
+    expect(openMfaRaise([])).toBeNull();
+  });
+});
+
+describe('the authenticator rule block on the view (T6)', () => {
+  function withRule(
+    policy: string,
+    records: Array<Record<string, unknown>>,
+    laterChange: boolean | 'fail' = false,
+  ) {
+    answers.organizations = () => ({
+      data: { id: ORG, name: 'Example Learning Co', mfa_policy: policy },
+      error: null,
+    });
+    answers.platform_admin_audit = (q) =>
+      isRuleRaiseRead(q) ? { data: records, error: null } : { data: [], error: null };
+    const audit = answers.audit_logs!;
+    answers.audit_logs = (q) =>
+      isLaterChangeRead(q)
+        ? laterChange === 'fail'
+          ? { data: null, error: { code: '57014' } }
+          : { data: laterChange ? [{ created_at: '2026-11-29T11:00:00Z' }] : [], error: null }
+        : audit(q);
+  }
+
+  it('never raised: the policy, nothing to restore, and no look for a later change', async () => {
+    const answer = await read();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.authenticatorRule).toEqual({
+      state: 'ok',
+      rule: { policy: 'optional', raise: { state: 'none' } },
+    });
+    const raises = tableReads('platform_admin_audit').filter(isRuleRaiseRead);
+    expect(raises).toHaveLength(1);
+    expect(opsOf(raises[0], 'select')).toEqual([[PLATFORM_RECORD_COLUMNS]]);
+    expect(opsOf(raises[0], 'eq')).toEqual([['target_organization_id', ORG]]);
+    expect(opsOf(raises[0], 'in')).toEqual([
+      ['action', ['org_mfa_required', 'org_mfa_requirement_restored']],
+    ]);
+    expect(opsOf(raises[0], 'order')).toEqual([['created_at', { ascending: false }]]);
+    expect(tableReads('audit_logs').filter(isLaterChangeRead)).toEqual([]);
+  });
+
+  it("raised, still Required for everyone, no change since: open; the later-change look is the organization's own event after the raise", async () => {
+    withRule('all_required', [raiseRow(T1, 'optional')]);
+    const answer = await read();
+    if (answer.state !== 'blocks') throw new Error(answer.state);
+    expect(answer.authenticatorRule).toEqual({
+      state: 'ok',
+      rule: {
+        policy: 'all_required',
+        raise: { state: 'open', since: T1, previousPolicy: 'optional' },
+      },
+    });
+    const later = tableReads('audit_logs').filter(isLaterChangeRead);
+    expect(later).toHaveLength(1);
+    expect(opsOf(later[0], 'eq')).toEqual([
+      ['organization_id', ORG],
+      ['event', MFA_POLICY_CHANGED_EVENT],
+    ]);
+    expect(opsOf(later[0], 'gt')).toEqual([['created_at', T1]]);
+    expect(opsOf(later[0], 'limit')).toEqual([[1]]);
+    expect(MFA_POLICY_CHANGED_EVENT).toBe('organization.mfa_policy.changed');
+  });
+
+  it('the organization changed the rule after the raise: changed_by_org, even if it is Required for everyone again', async () => {
+    withRule('all_required', [raiseRow(T1, 'optional')], true);
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.authenticatorRule.state !== 'ok')
+      throw new Error('not read');
+    expect(answer.authenticatorRule.rule.raise).toEqual({
+      state: 'changed_by_org',
+      since: T1,
+      previousPolicy: 'optional',
+    });
+  });
+
+  it('a raise that got no answer and never took effect (no change since, not Required for everyone): none', async () => {
+    withRule('optional', [raiseRow(T1, 'optional', { outcome: 'unknown' })]);
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.authenticatorRule.state !== 'ok')
+      throw new Error('not read');
+    expect(answer.authenticatorRule.rule).toEqual({ policy: 'optional', raise: { state: 'none' } });
+  });
+
+  it('restored: none; a restore that got no answer: still open', async () => {
+    withRule('optional', [restoreRow(T2), raiseRow(T1, 'optional')]);
+    let answer = await read();
+    expect(
+      answer.state === 'blocks' &&
+        answer.authenticatorRule.state === 'ok' &&
+        answer.authenticatorRule.rule.raise,
+    ).toEqual({
+      state: 'none',
+    });
+    withRule('all_required', [restoreRow(T2, { outcome: 'unknown' }), raiseRow(T1, 'optional')]);
+    answer = await read();
+    expect(
+      answer.state === 'blocks' &&
+        answer.authenticatorRule.state === 'ok' &&
+        answer.authenticatorRule.rule.raise,
+    ).toEqual({
+      state: 'open',
+      since: T1,
+      previousPolicy: 'optional',
+    });
+  });
+
+  it('a read that fails (the policy, unreadable, the records or the later look): the block fails alone, reported once', async () => {
+    const cases: Array<() => void> = [
+      () => {
+        answers.organizations = () => ({ data: null, error: { code: '57014' } });
+      },
+      () => withRule('strict', []),
+      () => {
+        answers.platform_admin_audit = (q) =>
+          isRuleRaiseRead(q) ? { data: null, error: { code: '57014' } } : { data: [], error: null };
+      },
+      () => withRule('all_required', [raiseRow(T1, 'optional')], 'fail'),
+    ];
+    for (const arrange of cases) {
+      vi.clearAllMocks();
+      h.gate.mockResolvedValue({ ok: true });
+      arrange();
+      const answer = await read();
+      if (answer.state !== 'blocks') throw new Error(answer.state);
+      expect(answer.authenticatorRule).toEqual({ state: 'failed' });
+      expect(answer.apiKeys.state).toBe('ok');
+      expect(answer.audit.state).toBe('ok');
+      expect(h.report).toHaveBeenCalledTimes(1);
+      expect(h.report.mock.calls[0]?.[1]).toMatchObject({
+        extra: { view: 'organization', block: 'authenticator_rule' },
+      });
+      answers.organizations = () => ({
+        data: { id: ORG, name: 'Example Learning Co', mfa_policy: 'optional' },
+        error: null,
+      });
+      answers.platform_admin_audit = () => ({ data: [], error: null });
+    }
   });
 });

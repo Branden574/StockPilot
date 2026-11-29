@@ -1,0 +1,253 @@
+'use server';
+
+import {
+  pauseOrgApiKey,
+  releaseOrgApiKey,
+  requireOrgAuthenticator,
+  restoreOrgAuthenticatorRule,
+  revokeOrgApiKey,
+  type OrgToolRefusal,
+  type OrgToolRefused,
+} from '@/server/services/platform/organization-tools';
+
+import {
+  briefingPolicyLabel,
+  err,
+  ok,
+  type ActionErrorCode,
+  type ActionResult,
+} from '@stockpilot/core';
+
+/**
+ * THE CONSOLE'S ORGANIZATION TOOLS, as Server Actions: the five presses on
+ * one organization's security details (components/platform/
+ * organization-tools.tsx). Each hands its input to its service
+ * (server/services/platform/organization-tools.ts), which asks the console's
+ * gate with a fresh code FIRST and then checks everything else before it
+ * changes anything; here its answer becomes the console's sentence. A stale
+ * code answers details.reason 'aal2_required', so useStepUp() asks for the
+ * code in place and presses once more. No sentence carries a key, its hash
+ * or a time (the page shows the times, in the viewer's zone).
+ */
+
+const RELOADED = 'The page has been reloaded.';
+
+/** Each refusal: its transport code and the sentence the admin reads. */
+const REFUSALS: Record<OrgToolRefusal, { code: ActionErrorCode; message: string }> = {
+  not_authorized: { code: 'forbidden', message: 'Not authorized.' },
+  invalid: {
+    code: 'validation_error',
+    message: 'That request was not valid. Reload this page and try again.',
+  },
+  not_checked: {
+    code: 'internal_error',
+    message: 'It could not be checked first, so nothing was changed. Try again.',
+  },
+  key_not_found: {
+    code: 'not_found',
+    message: `That API key is not one of this organization's keys. Nothing was changed. ${RELOADED}`,
+  },
+  org_not_found: {
+    code: 'not_found',
+    message: 'This organization was not found. Nothing was changed.',
+  },
+  key_revoked: {
+    code: 'conflict',
+    message: `This key is revoked, so nothing was changed. ${RELOADED}`,
+  },
+  key_expired: {
+    code: 'conflict',
+    message: `This key has already expired, so it was not paused. Nothing was changed. ${RELOADED}`,
+  },
+  already_paused: {
+    code: 'conflict',
+    message: `This key is already paused by the platform. Nothing was changed. ${RELOADED}`,
+  },
+  not_paused: {
+    code: 'conflict',
+    message: `This key is not paused by the platform, so there is nothing to release. Nothing was changed. ${RELOADED}`,
+  },
+  revoked_since_pause: {
+    code: 'conflict',
+    message: `This key was revoked after it was paused, so it stays revoked. Nothing was changed. ${RELOADED}`,
+  },
+  expiry_changed: {
+    code: 'conflict',
+    message: `This key's expiry was changed after the platform paused it, so the earlier expiry was not put back. Nothing was changed. ${RELOADED}`,
+  },
+  prefix_mismatch: {
+    code: 'validation_error',
+    message: "That is not this key's prefix. Nothing was changed.",
+  },
+  already_revoked: {
+    code: 'conflict',
+    message: `This key was already revoked. Nothing was changed or recorded. ${RELOADED}`,
+  },
+  name_mismatch: {
+    code: 'validation_error',
+    message: "That is not this organization's name. Nothing was changed.",
+  },
+  already_required: {
+    code: 'conflict',
+    message: `Everyone in this organization must already use an authenticator. Nothing was changed. ${RELOADED}`,
+  },
+  not_raised: {
+    code: 'conflict',
+    message: `The platform has no raise of this rule to undo (it was never raised here, or it was already restored). Nothing was changed. ${RELOADED}`,
+  },
+  policy_changed: {
+    code: 'conflict',
+    message: `The rule was changed in the organization after the platform raised it, so it was not restored. Nothing was changed. ${RELOADED}`,
+  },
+  changed: {
+    code: 'conflict',
+    message: `It changed while you were pressing, so nothing was changed. ${RELOADED} Check it, and press again if it is still needed.`,
+  },
+  write_failed: {
+    code: 'internal_error',
+    message: 'The database refused the change, so nothing was changed. Try again.',
+  },
+  pause_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the key was paused. It may or may not have been. Reload this page: the key shows as Paused if it was.',
+  },
+  release_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the key was released. It may or may not have been. Reload this page: the key still shows as Paused if it was not.',
+  },
+  revoke_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the key was revoked. It may or may not have been. Reload this page: the key shows as Revoked if it was; if not, press Revoke key again.',
+  },
+  require_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the rule was raised. It may or may not have been. Reload this page: the rule shows as Required for everyone if it was.',
+  },
+  restore_unknown: {
+    code: 'internal_error',
+    message:
+      'No answer came back, so it is not known whether the rule was restored. It may or may not have been. Reload this page to see the rule as it is now.',
+  },
+};
+
+/** Refusals of a press that gave no answer: the attempt's record is said, never hidden. */
+const UNKNOWN_OUTCOMES = new Set<OrgToolRefusal>([
+  'pause_unknown',
+  'release_unknown',
+  'revoke_unknown',
+  'require_unknown',
+  'restore_unknown',
+]);
+
+function refusal(res: OrgToolRefused): ActionResult<never> {
+  if (res.code === 'not_authorized' && res.stepUp) {
+    return err('forbidden', 'Enter your authenticator code to continue.', {
+      code: res.code,
+      reason: 'aal2_required',
+    });
+  }
+  const mapped = REFUSALS[res.code];
+  const note =
+    UNKNOWN_OUTCOMES.has(res.code) && res.recorded === false
+      ? ' The attempt could not be written to the platform audit trail.'
+      : '';
+  return err(mapped.code, mapped.message + note, { code: res.code });
+}
+
+const NOT_RECORDED = ' It could not be written to the platform audit trail.';
+
+/** What a press answers when it acted: the sentence, and whether every step finished. */
+export interface OrgToolDone {
+  message: string;
+  /** False when its record could not be written (the message says so). */
+  complete: boolean;
+}
+
+function done(message: string, recorded: boolean): OrgToolDone {
+  return { message: message + (recorded ? '' : NOT_RECORDED), complete: recorded };
+}
+
+/** The rule in the words the organization's own settings page uses. */
+function ruleWords(policy: string): string {
+  return briefingPolicyLabel(policy) ?? policy;
+}
+
+/** T4: pause one API key until released. */
+export async function pauseOrgApiKeyAction(input: {
+  organizationId: string;
+  keyId: string;
+}): Promise<ActionResult<OrgToolDone>> {
+  const res = await pauseOrgApiKey(input);
+  if (!res.ok) return refusal(res);
+  return ok(
+    done(
+      'Key paused. The public API answers "API key expired." to it from its next request, until you release it. Its expiry before the pause is kept in the platform audit trail for Release key.',
+      res.recorded,
+    ),
+  );
+}
+
+/** T4: release a key the platform paused: its expiry before the pause is put back. */
+export async function releaseOrgApiKeyAction(input: {
+  organizationId: string;
+  keyId: string;
+}): Promise<ActionResult<OrgToolDone>> {
+  const res = await releaseOrgApiKey(input);
+  if (!res.ok) return refusal(res);
+  const message =
+    res.restoredExpiresAt === null
+      ? 'Key released. It works again, with no expiry, as before the pause.'
+      : res.stillExpired
+        ? 'Key released, and its expiry from before the pause was put back. That expiry has already passed, so the key remains expired: the organization must make a new key.'
+        : 'Key released. It works again until its own expiry, as before the pause.';
+  return ok(done(message, res.recorded));
+}
+
+/** T5: revoke one API key, confirmed by the typed prefix. */
+export async function revokeOrgApiKeyAction(input: {
+  organizationId: string;
+  keyId: string;
+  confirmPrefix: string;
+}): Promise<ActionResult<OrgToolDone>> {
+  const res = await revokeOrgApiKey(input);
+  if (!res.ok) return refusal(res);
+  return ok(
+    done(
+      'Key revoked. The public API answers "API key revoked." to it from its next request. This cannot be undone: the organization must make a new key for anything that used it.',
+      res.recorded,
+    ),
+  );
+}
+
+/** T6: require the authenticator for everyone, confirmed by the typed name. */
+export async function requireOrgAuthenticatorAction(input: {
+  organizationId: string;
+  confirmName: string;
+}): Promise<ActionResult<OrgToolDone>> {
+  const res = await requireOrgAuthenticator(input);
+  if (!res.ok) return refusal(res);
+  return ok(
+    done(
+      `The rule is now ${ruleWords('all_required')} (it was ${ruleWords(res.previousPolicy)}). Members without an authenticator are sent to set one up on their next page; nobody was signed out.`,
+      res.recorded,
+    ),
+  );
+}
+
+/** T6: put the rule back as it was before the platform raised it. */
+export async function restoreOrgAuthenticatorRuleAction(input: {
+  organizationId: string;
+}): Promise<ActionResult<OrgToolDone>> {
+  const res = await restoreOrgAuthenticatorRule(input);
+  if (!res.ok) return refusal(res);
+  return ok(
+    done(
+      `The rule is back to ${ruleWords(res.restoredPolicy)}, as it was before the platform raised it.`,
+      res.recorded,
+    ),
+  );
+}

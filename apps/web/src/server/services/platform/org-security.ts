@@ -13,7 +13,12 @@ import {
   type SecurityDetailsStop,
 } from './security-details';
 
-import { isDeletedPerson, isUuid } from '@stockpilot/core';
+import {
+  isDeletedPerson,
+  isUuid,
+  readOrganizationMfaPolicy,
+  type OrganizationMfaPolicy,
+} from '@stockpilot/core';
 
 /**
  * ONE ORGANIZATION'S SECURITY DETAILS for the platform console, without
@@ -27,9 +32,17 @@ import { isDeletedPerson, isUuid } from '@stockpilot/core';
  * The blocks, each with its source, cap and order:
  *   - API keys: public.api_keys of the organization, newest first, at most
  *     100. The columns are named one by one (API_KEY_COLUMNS) and never
- *     include key_hash: the name, the display prefix the organization's own
- *     admins see, the scopes, when made, last used, set to expire and
- *     revoked.
+ *     include key_hash: the row's id (what the key tools name a key by), the
+ *     name, the display prefix the organization's own admins see, the
+ *     scopes, when made, last used, set to expire and revoked. Beside them,
+ *     whether the platform paused the key (release S5-R2b, T4): the
+ *     organization's pause and release records in the platform audit trail,
+ *     newest first, at most ORG_KEY_PAUSE_RECORD_LIMIT (openKeyPauses,
+ *     platformPauseOf). When that read fails or is cut, the keys still show,
+ *     and the page says so;
+ *   - authenticator rule (release S5-R2b, T6): the organization's
+ *     mfa_policy, and whether the platform raised it and may restore it
+ *     (readAuthenticatorRule);
  *   - audit log: public.audit_logs of the organization, the newest 50 (a
  *     fixed cap, no "more"): when, the event, who (name and email, or System,
  *     or Deleted user), the entity's type and the request address, as the
@@ -54,10 +67,37 @@ export const ORG_ALERT_MEMBER_CAP = 1000;
 
 /**
  * The api_keys columns read, named one by one. NEVER key_hash: the hash is
- * what a key is checked against, not something to show.
+ * what a key is checked against, not something to show. The id is the row's
+ * own id (what the key tools name a key by), not key material.
  */
 export const API_KEY_COLUMNS =
-  'name, key_prefix, scopes, created_at, last_used_at, expires_at, revoked_at';
+  'id, name, key_prefix, scopes, created_at, last_used_at, expires_at, revoked_at';
+
+/**
+ * The platform's own records of its key pauses (T4) read for the view: the
+ * organization's api_key_paused and api_key_released rows, newest first, at
+ * most this many. A key whose last record is older than these shows no
+ * Release, and the page says the cap was reached.
+ */
+export const ORG_KEY_PAUSE_RECORD_LIMIT = 200;
+/** One key's pause and release records read by the key tools, newest first. */
+export const KEY_PAUSE_RECORD_LIMIT = 20;
+/** The organization's raise and restore records (T6) read, newest first. */
+export const ORG_MFA_RECORD_LIMIT = 20;
+/** The platform audit columns the key and rule tools read: never the actor. */
+export const PLATFORM_RECORD_COLUMNS = 'action, created_at, detail';
+export const KEY_PAUSE_ACTIONS = ['api_key_paused', 'api_key_released'] as const;
+export const MFA_RAISE_ACTIONS = ['org_mfa_required', 'org_mfa_requirement_restored'] as const;
+/** The organization's own audit event for a change of its mfa_policy (written by 0467's trigger). */
+export const MFA_POLICY_CHANGED_EVENT = 'organization.mfa_policy.changed';
+
+/**
+ * A pause sets the key's expiry to the app server's clock; its record is
+ * stamped by the database's clock a moment later. A paused key's expiry may
+ * read up to this much later than its record (the two clocks), and still be
+ * the pause's own value. A later expiry was set by someone else.
+ */
+export const PAUSE_CLOCK_ALLOWANCE_MS = 5_000;
 
 /** The audit_logs columns read: the entity's type from the metadata, not the metadata. */
 export const ORG_AUDIT_COLUMNS =
@@ -67,14 +107,52 @@ export const ORG_AUDIT_COLUMNS =
 export const ORG_SIGN_IN_ALERT_COLUMNS =
   'new_device, new_country, client, device_family, country, city, status, resolved_at, created_at, member:user_id (full_name, email)';
 
+/** The platform's pause of one key that Release would undo (T4). */
+export interface PlatformKeyPause {
+  /** When the pause was recorded (its platform audit row). */
+  since: string;
+  /** The key's expiry before the pause, which Release puts back (null: none). */
+  previousExpiresAt: string | null;
+}
+
 export interface OrgApiKey {
+  /** The row's id (null only for a row that came back without one: no tools then). */
+  id: string | null;
   name: string;
   keyPrefix: string;
   scopes: string[];
   createdAt: string | null;
   lastUsedAt: string | null;
-  status: 'active' | 'revoked' | 'expired';
+  expiresAt: string | null;
+  /** `paused`: paused by the platform and not released (platformPause says since when). */
+  status: 'active' | 'revoked' | 'expired' | 'paused';
+  platformPause: PlatformKeyPause | null;
 }
+
+/**
+ * The organization's authenticator rule (T6): its policy, and the platform's
+ * raise that Restore would undo, if there is one.
+ *   - `none`: no raise of the platform's is open (never raised, already
+ *     restored, or a raise that never took effect);
+ *   - `open`: the platform raised it, it is still Required for everyone, and
+ *     nobody changed it since: Restore is offered;
+ *   - `changed_by_org`: the platform raised it, and the organization's own
+ *     audit log records a change of the rule after that: Restore is not
+ *     offered, so the organization's change is never overwritten.
+ */
+export interface AuthenticatorRule {
+  policy: OrganizationMfaPolicy;
+  raise:
+    | { state: 'none' }
+    | { state: 'open' | 'changed_by_org'; since: string; previousPolicy: OrganizationMfaPolicy };
+}
+
+/**
+ * The key block's pause records: read (`read`), read but cut at the cap
+ * (`capped`: a key paused before the newest ORG_KEY_PAUSE_RECORD_LIMIT
+ * records shows no Release), or not read (`failed`: no key shows Release).
+ */
+export type KeyPauseRecordsState = 'read' | 'capped' | 'failed';
 
 export interface OrgAuditRow {
   event: string;
@@ -110,7 +188,8 @@ export interface OrganizationSecurityTarget {
 /** The organization's blocks, each answering on its own. */
 export interface OrganizationSecurityBlocks {
   state: 'blocks';
-  apiKeys: SecurityDetailsBlock<OrgApiKey>;
+  apiKeys: SecurityDetailsBlock<OrgApiKey> & { pauseRecords?: KeyPauseRecordsState };
+  authenticatorRule: { state: 'ok'; rule: AuthenticatorRule } | { state: 'failed' };
   audit: SecurityDetailsBlock<OrgAuditRow>;
   /** `membersCapped`: the organization has more than ORG_ALERT_MEMBER_CAP members; only the most recently added ORG_ALERT_MEMBER_CAP were read. */
   signInAlerts: SecurityDetailsBlock<OrgSignInAlert> & { membersCapped?: boolean };
@@ -185,58 +264,338 @@ export async function readOrganizationSecurityBlocks(
     return {
       state: 'blocks',
       apiKeys: { state: 'failed' },
+      authenticatorRule: { state: 'failed' },
       audit: { state: 'failed' },
       signInAlerts: { state: 'failed' },
     };
   }
-  const [apiKeys, audit, signInAlerts] = await Promise.all([
+  const [apiKeys, authenticatorRule, audit, signInAlerts] = await Promise.all([
     readApiKeys(admin, organizationId, now),
+    readRuleBlock(admin, organizationId),
     readAudit(admin, organizationId),
     readSignInAlerts(admin, organizationId, now),
   ]);
-  return { state: 'blocks', apiKeys, audit, signInAlerts };
+  return { state: 'blocks', apiKeys, authenticatorRule, audit, signInAlerts };
 }
 
-function keyStatusOf(row: Record<string, unknown>, now: number): OrgApiKey['status'] {
+// ── The platform's own records of its key pauses and rule raises ──────────
+
+/** One pause or release record of one key (T4), as the platform audit trail holds it. */
+export interface KeyPauseRecord {
+  action: (typeof KEY_PAUSE_ACTIONS)[number];
+  at: string;
+  keyId: string;
+  /** The press got no answer: whether it acted is not known. */
+  unknown: boolean;
+  /**
+   * A pause's record: the expiry the key had before it (null: none);
+   * undefined when the record does not carry a readable one.
+   */
+  previousExpiresAt?: string | null;
+}
+
+/** One raise or restore record of the organization's rule (T6). */
+export interface MfaRaiseRecord {
+  action: (typeof MFA_RAISE_ACTIONS)[number];
+  at: string;
+  unknown: boolean;
+  /** A raise's record: the policy before it; undefined when not readable. */
+  previousPolicy?: OrganizationMfaPolicy;
+}
+
+function detailOf(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/** A timestamp that parses, or null; undefined for anything else. */
+function instantOrNull(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  if (typeof v === 'string' && Number.isFinite(Date.parse(v))) return v;
+  return undefined;
+}
+
+/** A pause or release row as the trail holds it, or null when it names no key. */
+export function keyPauseRecordOf(r: Record<string, unknown>): KeyPauseRecord | null {
+  const action = r.action;
+  if (action !== 'api_key_paused' && action !== 'api_key_released') return null;
+  const at = textOrNull(r.created_at);
+  const detail = detailOf(r.detail);
+  const keyId = textOrNull(detail?.key_id);
+  if (!at || !detail || !keyId || !isUuid(keyId)) return null;
+  const record: KeyPauseRecord = {
+    action,
+    at,
+    keyId: keyId.toLowerCase(),
+    unknown: detail.outcome === 'unknown',
+  };
+  if (action === 'api_key_paused') {
+    record.previousExpiresAt = Object.prototype.hasOwnProperty.call(detail, 'previous_expires_at')
+      ? instantOrNull(detail.previous_expires_at)
+      : undefined;
+  }
+  return record;
+}
+
+/** A raise or restore row as the trail holds it, or null. */
+export function mfaRaiseRecordOf(r: Record<string, unknown>): MfaRaiseRecord | null {
+  const action = r.action;
+  if (action !== 'org_mfa_required' && action !== 'org_mfa_requirement_restored') return null;
+  const at = textOrNull(r.created_at);
+  const detail = detailOf(r.detail);
+  if (!at || !detail) return null;
+  const record: MfaRaiseRecord = { action, at, unknown: detail.outcome === 'unknown' };
+  if (action === 'org_mfa_required') {
+    record.previousPolicy =
+      readOrganizationMfaPolicy({ mfa_policy: detail.previous_policy }) ?? undefined;
+  }
+  return record;
+}
+
+/**
+ * THE PAIRING (T4), from records NEWEST FIRST: for each key, its newest
+ * record that says something. A pause (whatever its outcome: one that got no
+ * answer may have acted, and platformPauseOf checks the key itself) opens
+ * it. A release closes it, unless the release got no answer: that one is
+ * passed over, so a release that may not have happened never hides the
+ * pause it was meant to end. A pause whose record carries no readable
+ * expiry is not offered (nothing to put back). Paused, released, paused
+ * again: the last pause is open.
+ */
+export function openKeyPauses(records: readonly KeyPauseRecord[]): Map<string, PlatformKeyPause> {
+  const decided = new Set<string>();
+  const open = new Map<string, PlatformKeyPause>();
+  for (const r of records) {
+    if (decided.has(r.keyId)) continue;
+    if (r.action === 'api_key_released') {
+      if (r.unknown) continue;
+      decided.add(r.keyId);
+      continue;
+    }
+    decided.add(r.keyId);
+    if (r.previousExpiresAt !== undefined) {
+      open.set(r.keyId, { since: r.at, previousExpiresAt: r.previousExpiresAt });
+    }
+  }
+  return open;
+}
+
+/**
+ * The platform's raise that is still open (T6), from records NEWEST FIRST:
+ * the newest raise with no later restore. A restore that got no answer is
+ * passed over (as a release is above). Null: none open, or the newest raise
+ * carries no readable previous policy.
+ */
+export function openMfaRaise(
+  records: readonly MfaRaiseRecord[],
+): { since: string; previousPolicy: OrganizationMfaPolicy } | null {
+  for (const r of records) {
+    if (r.action === 'org_mfa_requirement_restored') {
+      if (r.unknown) continue;
+      return null;
+    }
+    return r.previousPolicy ? { since: r.at, previousPolicy: r.previousPolicy } : null;
+  }
+  return null;
+}
+
+/**
+ * Whether a key is still under the platform's open pause: the key is not
+ * revoked, and its expiry is set and no later than the pause's record (with
+ * the clocks' allowance). An expiry cleared or moved later means someone
+ * changed the key after the pause; a revoked key stays revoked.
+ */
+export function platformPauseOf(
+  key: { expires_at?: unknown; revoked_at?: unknown },
+  open: PlatformKeyPause | undefined,
+): PlatformKeyPause | null {
+  if (!open) return null;
+  if (textOrNull(key.revoked_at) !== null) return null;
+  const expires = textOrNull(key.expires_at);
+  if (expires === null) return null;
+  const at = Date.parse(expires);
+  const since = Date.parse(open.since);
+  if (!Number.isFinite(at) || !Number.isFinite(since)) return null;
+  return at <= since + PAUSE_CLOCK_ALLOWANCE_MS ? open : null;
+}
+
+/**
+ * A failed read's code only (the database's code, or an HTTP status), for a
+ * report: never the error itself, nor its text.
+ */
+export function readFailureCode(failure: unknown): string | null {
+  if (!failure || typeof failure !== 'object') return null;
+  const f = failure as { code?: unknown; status?: unknown };
+  if (typeof f.code === 'string' && f.code.length > 0) return f.code;
+  if (typeof f.status === 'number') return String(f.status);
+  return null;
+}
+
+/**
+ * The organization's pause and release records, newest first: every key's
+ * (the view), or one key's (the key tools, `keyId`). Never throws; a failed
+ * read answers its code only.
+ */
+export async function readKeyPauseRecords(
+  admin: Admin,
+  organizationId: string,
+  keyId?: string,
+): Promise<
+  { ok: true; records: KeyPauseRecord[]; capped: boolean } | { ok: false; code: string | null }
+> {
+  const limit = keyId === undefined ? ORG_KEY_PAUSE_RECORD_LIMIT : KEY_PAUSE_RECORD_LIMIT;
+  try {
+    let q = admin
+      .from('platform_admin_audit')
+      .select(PLATFORM_RECORD_COLUMNS)
+      .eq('target_organization_id', organizationId)
+      // in-list-bound: the two fixed action names of a pause and a release
+      .in('action', [...KEY_PAUSE_ACTIONS]);
+    if (keyId !== undefined) q = q.eq('detail->>key_id', keyId);
+    const answer = await q.order('created_at', { ascending: false }).limit(limit + 1);
+    const rows = rowsOf(answer);
+    if (rows === null) return { ok: false, code: readFailureCode(answer.error) };
+    const records = rows
+      .slice(0, limit)
+      .map(keyPauseRecordOf)
+      .filter((r): r is KeyPauseRecord => r !== null);
+    return { ok: true, records, capped: rows.length > limit };
+  } catch (e) {
+    return { ok: false, code: readFailureCode(e) };
+  }
+}
+
+/**
+ * The organization's authenticator rule (T6), for the view and the rule
+ * tools: its policy as stored, the platform's open raise (openMfaRaise), and
+ * whether the organization's own audit log records a change of the rule
+ * after that raise (0467's trigger writes one row for every change, by
+ * anyone, in the change's own transaction; the platform's record is written
+ * after its change, so its own change's row is never later than its record).
+ * Never throws. `missing`: the organization is not there.
+ */
+export async function readAuthenticatorRule(
+  admin: Admin,
+  organizationId: string,
+): Promise<
+  { ok: true; rule: AuthenticatorRule } | { ok: false; missing: boolean; code: string | null }
+> {
+  try {
+    const org = await admin
+      .from('organizations')
+      .select('mfa_policy')
+      .eq('id', organizationId)
+      .maybeSingle();
+    if (org.error) return { ok: false, missing: false, code: readFailureCode(org.error) };
+    if (!org.data) return { ok: false, missing: true, code: null };
+    const policy = readOrganizationMfaPolicy(org.data as { mfa_policy?: unknown });
+    if (policy === null) return { ok: false, missing: false, code: 'policy_unreadable' };
+
+    const answer = await admin
+      .from('platform_admin_audit')
+      .select(PLATFORM_RECORD_COLUMNS)
+      .eq('target_organization_id', organizationId)
+      // in-list-bound: the two fixed action names of a raise and a restore
+      .in('action', [...MFA_RAISE_ACTIONS])
+      .order('created_at', { ascending: false })
+      .limit(ORG_MFA_RECORD_LIMIT);
+    const rows = rowsOf(answer);
+    if (rows === null) return { ok: false, missing: false, code: readFailureCode(answer.error) };
+    const open = openMfaRaise(
+      rows.map(mfaRaiseRecordOf).filter((r): r is MfaRaiseRecord => r !== null),
+    );
+    if (!open) return { ok: true, rule: { policy, raise: { state: 'none' } } };
+
+    const later = await admin
+      .from('audit_logs')
+      .select('created_at')
+      .eq('organization_id', organizationId)
+      .eq('event', MFA_POLICY_CHANGED_EVENT)
+      .gt('created_at', open.since)
+      .limit(1);
+    const laterRows = rowsOf(later);
+    if (laterRows === null)
+      return { ok: false, missing: false, code: readFailureCode(later.error) };
+    if (laterRows.length > 0) {
+      return { ok: true, rule: { policy, raise: { state: 'changed_by_org', ...open } } };
+    }
+    // No change since the raise, yet not Required for everyone: the raise
+    // never took effect (a press that got no answer and did not act).
+    if (policy !== 'all_required') return { ok: true, rule: { policy, raise: { state: 'none' } } };
+    return { ok: true, rule: { policy, raise: { state: 'open', ...open } } };
+  } catch (e) {
+    return { ok: false, missing: false, code: readFailureCode(e) };
+  }
+}
+
+async function readRuleBlock(
+  admin: Admin,
+  organizationId: string,
+): Promise<OrganizationSecurityBlocks['authenticatorRule']> {
+  const read = await readAuthenticatorRule(admin, organizationId);
+  if (read.ok) return { state: 'ok', rule: read.rule };
+  reportBlockFailure(VIEW, 'authenticator_rule', { code: read.code });
+  return { state: 'failed' };
+}
+
+function keyStatusOf(
+  row: Record<string, unknown>,
+  pause: PlatformKeyPause | null,
+  now: number,
+): OrgApiKey['status'] {
   if (textOrNull(row.revoked_at) !== null) return 'revoked';
+  if (pause) return 'paused';
   const expires = textOrNull(row.expires_at);
   if (expires !== null && Date.parse(expires) <= now) return 'expired';
   return 'active';
 }
 
-/** The organization's API keys, never their hash. */
+/** The organization's API keys, never their hash, each with the platform's open pause. */
 async function readApiKeys(
   admin: Admin,
   organizationId: string,
   now: number,
-): Promise<SecurityDetailsBlock<OrgApiKey>> {
+): Promise<OrganizationSecurityBlocks['apiKeys']> {
   try {
-    const answer = await admin
-      .from('api_keys')
-      .select(API_KEY_COLUMNS)
-      .eq('organization_id', organizationId)
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: true })
-      .limit(ORG_API_KEY_LIMIT + 1);
+    const [answer, pauses] = await Promise.all([
+      admin
+        .from('api_keys')
+        .select(API_KEY_COLUMNS)
+        .eq('organization_id', organizationId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .limit(ORG_API_KEY_LIMIT + 1),
+      readKeyPauseRecords(admin, organizationId),
+    ]);
     const rows = rowsOf(answer);
     if (rows === null) {
       reportBlockFailure(VIEW, 'api_keys', answer.error);
       return { state: 'failed' };
     }
-    const keys = rows.map((r): OrgApiKey => ({
-      name: textOrNull(r.name) ?? 'API key',
-      keyPrefix: textOrNull(r.key_prefix) ?? '',
-      scopes: Array.isArray(r.scopes)
-        ? (r.scopes as unknown[]).filter((s): s is string => typeof s === 'string')
-        : [],
-      createdAt: textOrNull(r.created_at),
-      lastUsedAt: textOrNull(r.last_used_at),
-      status: keyStatusOf(r, now),
-    }));
+    if (!pauses.ok) reportBlockFailure(VIEW, 'api_key_pauses', { code: pauses.code });
+    const open = pauses.ok ? openKeyPauses(pauses.records) : new Map<string, PlatformKeyPause>();
+    const keys = rows.map((r): OrgApiKey => {
+      const id = textOrNull(r.id);
+      const keyId = id !== null && isUuid(id) ? id.toLowerCase() : null;
+      const platformPause = keyId ? platformPauseOf(r, open.get(keyId)) : null;
+      return {
+        id: keyId,
+        name: textOrNull(r.name) ?? 'API key',
+        keyPrefix: textOrNull(r.key_prefix) ?? '',
+        scopes: Array.isArray(r.scopes)
+          ? (r.scopes as unknown[]).filter((s): s is string => typeof s === 'string')
+          : [],
+        createdAt: textOrNull(r.created_at),
+        lastUsedAt: textOrNull(r.last_used_at),
+        expiresAt: textOrNull(r.expires_at),
+        status: keyStatusOf(r, platformPause, now),
+        platformPause,
+      };
+    });
     return {
       state: 'ok',
       rows: keys.slice(0, ORG_API_KEY_LIMIT),
       capped: keys.length > ORG_API_KEY_LIMIT,
+      pauseRecords: !pauses.ok ? 'failed' : pauses.capped ? 'capped' : 'read',
     };
   } catch (e) {
     reportBlockFailure(VIEW, 'api_keys', e);
