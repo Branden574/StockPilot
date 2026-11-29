@@ -77,6 +77,12 @@ const PHOTO_BEING_SAVED_MESSAGE = 'This photo is already being saved.';
 const INVALID_UPLOAD_PATH_MESSAGE = 'Invalid upload path.';
 const PHOTO_NOT_WRITABLE_MESSAGE = "You do not have permission to change this item's photos.";
 const PHOTO_REPLACE_FAILED_MESSAGE = 'The photo could not be replaced. Try again.';
+/**
+ * The `details.reason` of that refusal. The phone reads it: a 409 normally
+ * means "still being saved, ask again", but a replace that was undone will not
+ * fix itself, so the phone shows the sentence and does not send again.
+ */
+export const PHOTO_NOT_REPLACED_REASON = 'not_replaced';
 
 /** What the phone mint answers (POST /api/v1/items/{id}/images/upload-url). */
 export interface PhoneItemPhotoTicket {
@@ -1617,7 +1623,12 @@ export class ItemImagesService {
         { organizationId: this.ctx.organizationId, userId: this.ctx.userId },
       );
     }
-    throw new ServiceError('internal_error', PHOTO_REPLACE_FAILED_MESSAGE);
+    // A conflict, not an internal_error: its words reach the caller (an
+    // internal_error answers the generic sentence), and nothing internal is in
+    // them. The reason tells the phone not to send this again.
+    throw new ServiceError('conflict', PHOTO_REPLACE_FAILED_MESSAGE, {
+      reason: PHOTO_NOT_REPLACED_REASON,
+    });
   }
 
   /**

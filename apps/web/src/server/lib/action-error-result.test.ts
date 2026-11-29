@@ -473,3 +473,15 @@ describe('RowFailures and a check that could not be read', () => {
   });
 });
 
+
+describe('the replace-photo refusal reaches the person', () => {
+  it('an action answers the careful sentence and its reason, as a conflict', () => {
+    const e = new ServiceError('conflict', 'The photo could not be replaced. Try again.', {
+      reason: 'not_replaced',
+    });
+    expect(actionErrorResult(e, 'test.replace')).toMatchObject({
+      ok: false,
+      error: { code: 'conflict', message: 'The photo could not be replaced. Try again.' },
+    });
+  });
+});

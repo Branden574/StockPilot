@@ -365,6 +365,21 @@ describe('a lost answer is asked for again, never started over', () => {
     expect(finalizes()).toHaveLength(2);
   });
 
+  it('the replace was undone (409 not_replaced): its sentence once, no wait, no second send, no second photo', async () => {
+    answers.finalize = {
+      status: 409,
+      body: {
+        error: 'conflict',
+        message: 'The photo could not be replaced. Try again.',
+        details: { reason: 'not_replaced' },
+      },
+    };
+    const res = await upload({ kind: 'replace_primary' });
+    expect(res).toEqual({ ok: false, error: 'The photo could not be replaced. Try again.' });
+    expect(finalizes()).toHaveLength(1);
+    expect(steps.filter((s) => s.kind === 'put')).toHaveLength(1);
+  });
+
   it('it never asks forever: a bounded number of sends, then the sentence of the last answer', async () => {
     answers.finalize = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
     const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);

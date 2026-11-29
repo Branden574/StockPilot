@@ -141,7 +141,7 @@ export function itemPhotoFailureSentence(e: unknown): string {
  * The finalize, sent again with the same path when its answer did not come:
  * the request timed out or the connection dropped (the server may have
  * finished anyway), or the server says this photo is still being saved (409,
- * after a wait). Any 200 means saved: a repeat answers the row the first send
+ * after a wait; not when the server marks it `not_replaced`, which is final). Any 200 means saved: a repeat answers the row the first send
  * wrote. Any other answer from the server is final and thrown as it is.
  * `wait` is injectable for tests.
  */
@@ -159,6 +159,8 @@ export async function finalizeItemPhotoWithResend(
       if (e instanceof ApiError) {
         // 409: this photo is still being saved by an earlier send; ask again shortly.
         if (e.status !== 409) throw e;
+        // 409 with this reason: the replace was undone and will not fix itself; show the sentence, send nothing more.
+        if ((e.details as { reason?: unknown } | undefined)?.reason === 'not_replaced') throw e;
         if (attempt < ITEM_PHOTO_FINALIZE_ATTEMPTS) await wait(ITEM_PHOTO_BEING_SAVED_WAIT_MS);
       }
       // Anything else is no answer at all (a timeout, a dropped connection): send again.

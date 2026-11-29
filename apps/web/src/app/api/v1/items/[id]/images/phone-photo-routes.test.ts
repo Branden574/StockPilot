@@ -920,9 +920,15 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     const old = earlierMain();
     db.failImageUpdates = 1;
     const { res, path, stem } = await upload(photo, { body: { primary: false, replacePrimary: true } });
-    expect(res.status).toBe(500);
-    // (The route answers a fixed sentence for any internal error.)
-    expect(JSON.stringify(await res.json())).not.toContain('statement timeout');
+    expect(res.status).toBe(409);
+    // The careful sentence reaches the caller, marked so the phone does not send again; nothing internal.
+    const answer = await res.json();
+    expect(answer).toEqual({
+      error: 'conflict',
+      message: 'The photo could not be replaced. Try again.',
+      details: { reason: 'not_replaced' },
+    });
+    expect(JSON.stringify(answer)).not.toContain('statement timeout');
     expect(db.item_images.map((r) => r.id)).toEqual([old.id]);
     expect(mains().map((r) => r.id)).toEqual([old.id]);
     expect(images.objects.has(old.OLD)).toBe(true);
@@ -938,7 +944,7 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     db.failImageUpdates = 1;
     db.failImageDelete = true;
     const { res } = await upload(photo, { body: { primary: false, replacePrimary: true } });
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(409);
     expect(db.item_images).toHaveLength(2);
     expect(mains().map((r) => r.id)).toEqual([old.id]);
     noRowPointsAtMissingFiles();
