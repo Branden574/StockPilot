@@ -308,7 +308,7 @@ describe('one view, in its order: the lookup, the ONE viewed_org row, the blocks
       detail: { name: 'Example Learning Co', tab: 'security', view: 'organization' },
     });
     expect(h.orgBlocks).toHaveBeenCalledWith({ organizationId: ORG }, expect.any(Number));
-    expect(answer).toEqual(orgRead());
+    expect(answer).toEqual({ ...orgRead(), readAt: expect.any(String) });
   });
 
   it('a lookup that stops writes no row and reads no block', async () => {
@@ -461,10 +461,10 @@ describe("MemberView: one member's details", () => {
 
   it("both views say when they were read, in the viewer's zone on the 12-hour clock", () => {
     const { unmount } = render(<MemberView read={memberRead()} timeZone="America/Los_Angeles" />);
-    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 1:30 PM PST');
+    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 29 Nov 2026, 1:30 PM PST');
     unmount();
     render(<OrganizationView read={orgRead()} timeZone="America/Los_Angeles" />);
-    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 1:30 PM PST');
+    expect(screen.getByText(/Read at/)).toHaveTextContent('Read at 29 Nov 2026, 1:30 PM PST');
   });
 
   it("times are in the viewer's zone on the 12-hour clock, with the exact UTC in the title", () => {
