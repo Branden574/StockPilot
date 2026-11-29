@@ -9,6 +9,7 @@ import {
   AUTO_RESPONSE_KIND_NAME,
   AUTO_RESPONSE_STATE_CAP_DEFAULTS,
   AUTO_RESPONSE_WORDS as W,
+  type AutoResponseChange,
   type AutoResponseKind,
   type AutoResponseListKind,
   type AutoResponseListView,
@@ -628,7 +629,7 @@ describe('the record', () => {
 
   it('each direction of the all-off switch has its own title in the changes list', () => {
     const base = view();
-    const change = (id: string, oldValue: boolean, newValue: boolean) => ({
+    const change = (id: string, oldValue: boolean, newValue: boolean): AutoResponseChange => ({
       changedAt: '2026-11-27T10:00:00.000Z',
       via: 'console',
       actorUserId: ADMIN,
