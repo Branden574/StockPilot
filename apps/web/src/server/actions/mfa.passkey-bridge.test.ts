@@ -733,12 +733,33 @@ describe('stepUpMethodsAction: the passkey is offered only while one can serve',
     expect(res).toMatchObject({ ok: true, data: { passkey: false, apps: [] } });
   });
 
-  it('does not offer it when whether one serves cannot be told', async () => {
-    h.factors = [BRIDGE, APP];
+  it('does not offer it when whether one serves cannot be told, and says so (try again, not "none")', async () => {
+    h.factors = [BRIDGE];
     vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
     vi.mocked(servingPasskeyIds).mockResolvedValueOnce(null);
     const res = await stepUpMethodsAction();
-    expect(res).toMatchObject({ ok: true, data: { passkey: false } });
+    expect(res).toMatchObject({
+      ok: true,
+      data: { passkey: false, apps: [], recordsUnread: true },
+    });
+    expect(res).not.toMatchObject({ data: { removalPending: true } });
+  });
+
+  it('says the removal is pending only when none serves and that was told', async () => {
+    h.factors = [BRIDGE];
+    vi.mocked(passkeyStepFor).mockResolvedValueOnce('ready');
+    vi.mocked(servingPasskeyIds).mockResolvedValueOnce([]);
+    const res = await stepUpMethodsAction();
+    expect(res).toMatchObject({ ok: true, data: { passkey: false, removalPending: true } });
+    expect(res).not.toMatchObject({ data: { recordsUnread: true } });
+  });
+
+  it('a page that is not ready asks nothing more and flags nothing', async () => {
+    h.factors = [BRIDGE];
+    vi.mocked(servingPasskeyIds).mockClear();
+    const res = await stepUpMethodsAction();
+    expect(servingPasskeyIds).not.toHaveBeenCalled();
+    expect(res).not.toMatchObject({ data: { removalPending: true } });
   });
 });
 

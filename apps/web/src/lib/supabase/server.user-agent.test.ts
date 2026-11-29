@@ -23,29 +23,31 @@ vi.mock('@/lib/env', () => ({
 vi.mock('@/lib/supabase/url-length-guard.server', () => ({ guardedServerSupabaseFetch: vi.fn() }));
 
 import { createClient, forwardableUserAgent } from './server';
+import { guardedServerSupabaseFetch } from '@/lib/supabase/url-length-guard.server';
 
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 
-function globalOptions(): { headers?: Record<string, string> } {
-  return (
-    createServerClient.mock.calls.at(-1)?.[2] as { global: { headers?: Record<string, string> } }
-  ).global;
+function globalOptions(): { fetch: unknown; headers?: unknown } {
+  return (createServerClient.mock.calls.at(-1)?.[2] as { global: { fetch: unknown } }).global;
 }
 
 beforeEach(() => createServerClient.mockReset());
 
 describe('createClient: the browser agent', () => {
-  it('forwards the browser agent to Auth when given', async () => {
+  it('wraps the fetch when an agent is given, and sets no header on every service', async () => {
     await createClient({ userAgent: CHROME_MAC });
-    expect(globalOptions().headers).toEqual({ 'User-Agent': CHROME_MAC });
+    expect(globalOptions().fetch).not.toBe(guardedServerSupabaseFetch);
+    expect(globalOptions().headers).toBeUndefined();
   });
 
-  it('forwards nothing when none is given (every other client is unchanged)', async () => {
+  it('leaves the fetch as it was when none is given (every other client is unchanged)', async () => {
     await createClient();
-    expect(globalOptions().headers).toBeUndefined();
+    expect(globalOptions().fetch).toBe(guardedServerSupabaseFetch);
     await createClient({ userAgent: null });
-    expect(globalOptions().headers).toBeUndefined();
+    expect(globalOptions().fetch).toBe(guardedServerSupabaseFetch);
+    await createClient({ userAgent: '\r\n' });
+    expect(globalOptions().fetch).toBe(guardedServerSupabaseFetch);
   });
 });
 

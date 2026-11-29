@@ -106,6 +106,7 @@ const REVIEWED_CLOSURE = [
   'lib/modules/module-state.ts',
   'lib/redact-urls.ts',
   'lib/share-paths.ts',
+  'lib/supabase/forwarded-user-agent.ts',
   'lib/supabase/middleware.ts',
   'lib/supabase/server.ts',
   'lib/supabase/session-cookies.ts',

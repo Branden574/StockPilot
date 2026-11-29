@@ -706,8 +706,10 @@ export async function stepUpMethodsAction(): Promise<
   ActionResult<{
     apps: Array<{ id: string; friendlyName: string | null }>;
     passkey: boolean;
-    /** Present only when the bridge record could not be read. */
+    /** Present only when the bridge record, or whether a passkey serves, could not be read. */
     recordsUnread?: true;
+    /** Present only when the last passkey was removed and the removal finishes at the next sign-in. */
+    removalPending?: true;
   }>
 > {
   try {
@@ -754,7 +756,14 @@ export async function stepUpMethodsAction(): Promise<
     // (F1). The modal offers it only when a passkey can serve now, by the
     // same rule the last-method check uses.
     const ready = (await passkeyStepFor(claims.userId, verified)) === 'ready';
-    const passkey = ready && ((await servingPasskeyIds(claims.userId, factors)) ?? []).length > 0;
+    const serving = ready ? await servingPasskeyIds(claims.userId, factors) : [];
+    const passkey = (serving ?? []).length > 0;
+    // Whether one serves could not be told: not "none" (the modal would send
+    // the person to support); the same "try again" state as an unread record.
+    const servingUnknown = ready && serving === null;
+    // Ready with no passkey serving: a removal of the last passkey that the
+    // next password sign-in finishes. The modal says so (its own words).
+    const removalPending = ready && serving !== null && serving.length === 0;
     return ok({
       // Never the recorded bridge, nor any other factor that carries the
       // reserved name, whatever the record read answered (appFactorsForCode).
@@ -763,7 +772,8 @@ export async function stepUpMethodsAction(): Promise<
         friendlyName: f.friendly_name ?? null,
       })),
       passkey,
-      ...(passkeyRecordsUnread(bridge) ? { recordsUnread: true as const } : {}),
+      ...(passkeyRecordsUnread(bridge) || servingUnknown ? { recordsUnread: true as const } : {}),
+      ...(removalPending ? { removalPending: true as const } : {}),
     });
   } catch (e) {
     rethrowControlFlow(e);

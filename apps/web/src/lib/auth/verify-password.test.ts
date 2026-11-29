@@ -87,8 +87,19 @@ describe('verifyPasswordSideChannel', () => {
       error: null,
     });
     const res = await verifyPasswordSideChannel('other@example.test', 'pw', 'u1');
-    expect(res).toEqual({ ok: false, reason: 'invalid_password', message: 'Password is incorrect.' });
+    expect(res).toEqual({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Password is incorrect.',
+    });
     expect(refs.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    // One warning, fixed words, nothing about the accounts.
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [err, ctx] = vi.mocked(reportError).mock.calls[0]!;
+    expect(ctx).toEqual({ tag: 'auth.verify_password.other_account', level: 'warning' });
+    expect(JSON.stringify([(err as Error).message, ctx])).not.toMatch(
+      /example\.test|someone-else|u1/,
+    );
   });
 
   it('refuses when the sign-in names no account at all', async () => {
@@ -98,7 +109,10 @@ describe('verifyPasswordSideChannel', () => {
   });
 
   it('accepts the account named (the user of the grant, as GoTrue answers it)', async () => {
-    refs.signInWithPassword.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null });
+    refs.signInWithPassword.mockResolvedValue({
+      data: { user: { id: 'u1' }, session: null },
+      error: null,
+    });
     expect(await verifyPasswordSideChannel('u@example.test', 'pw', 'u1')).toEqual({ ok: true });
   });
 

@@ -15,6 +15,7 @@ import { SettingsPage, SettingsPanel } from '@/components/settings/settings-nav'
 import { Button } from '@/components/ui/button';
 import { contextFactorsOf } from '@/lib/auth/context-factor-list';
 import { enforcedMfaPolicy } from '@/lib/auth/mfa-policy';
+import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
 import { readPasskeyBridge, withoutPasskeyBridge } from '@/lib/auth/passkey-bridge';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getVerifiedSessionClaimsForRequest } from '@/lib/auth/verified-claims';
@@ -102,16 +103,18 @@ export default async function SecuritySettingsPage({
 
   // A passkey that serves as the second step now (the passkey core's own
   // rule, the one the sign-in page and the last-method rule use). Asked only
-  // when no app is listed, the one case the card words differently; unknown
-  // (null) reads as no, so the card keeps its plain wording.
-  const passkeySecondStep =
-    !factorsUnreadable && appFactors.length === 0
-      ? (
-          (await contextFactorsOf(serviceContext, ctx.userId)
-            .then((factors) => servingPasskeyIds(ctx.userId, factors))
-            .catch(() => null)) ?? []
-        ).length > 0
-      : false;
+  // when no app is listed AND the member's factor list carries the reserved
+  // bridge name, exactly as the sign-in step decides it (stepOf): a member
+  // with no passkey causes no passkey read on this page. Unknown (null) reads
+  // as no, so the card keeps its plain wording.
+  let passkeySecondStep = false;
+  if (!factorsUnreadable && appFactors.length === 0) {
+    const listed = await contextFactorsOf(serviceContext, ctx.userId).catch(() => null);
+    if (listed?.some(carriesBridgeName)) {
+      const serving = await servingPasskeyIds(ctx.userId, listed).catch(() => null);
+      passkeySecondStep = (serving ?? []).length > 0;
+    }
+  }
 
   // Same rule as the gates that send people here and the action behind the
   // Remove button: a row this member cannot read is held to the strictest

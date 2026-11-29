@@ -3,6 +3,8 @@ import { cookies } from 'next/headers';
 
 import { env } from '@/lib/env';
 import { applyRememberSession } from '@/lib/supabase/session-cookies';
+import { reportError } from '@/lib/error-reporter';
+import { forwardableUserAgent, forwardingAuthFetch } from '@/lib/supabase/forwarded-user-agent';
 import { guardedServerSupabaseFetch } from '@/lib/supabase/url-length-guard.server';
 
 import type { Database } from '@stockpilot/core';
@@ -13,30 +15,20 @@ interface CookieToSet {
   options?: CookieOptions;
 }
 
+// Kept importable from here (the helper itself lives in forwarded-user-agent).
+export { forwardableUserAgent };
+
 interface CreateClientOptions {
   rememberSession?: boolean;
   /**
    * The signed-in browser's own User-Agent. A sign-in made from the server
    * is recorded by Auth with the server's agent ("node") unless this is
    * forwarded, and Active sessions then names the session "Unknown browser
-   * on Unknown OS". Pass it only where a session is created (the password
-   * sign-in, the emailed link).
+   * on Unknown OS". Pass it where a session is created (the password
+   * sign-in, the invite sign-up, the emailed link, the callback). Sent to
+   * Auth only, with a one-time fallback (lib/supabase/forwarded-user-agent).
    */
   userAgent?: string | null;
-}
-
-/**
- * The browser's agent as a header value Auth may store: printable ASCII only
- * (a header with anything else makes the request throw), at most 400
- * characters, or null (nothing forwarded) when nothing usable is left.
- */
-export function forwardableUserAgent(ua: string | null | undefined): string | null {
-  if (!ua) return null;
-  const clean = ua
-    .replace(/[^\x20-\x7e]/g, '')
-    .trim()
-    .slice(0, 400);
-  return clean.length > 0 ? clean : null;
 }
 
 /**
@@ -70,8 +62,14 @@ export async function createClient(options: CreateClientOptions = {}) {
       // Refuses a PostgREST URL too long to succeed instead of letting it fail
       // after ~7 s of retries (see url-length-guard.ts).
       global: {
-        fetch: guardedServerSupabaseFetch,
-        ...(userAgent ? { headers: { 'User-Agent': userAgent } } : {}),
+        fetch: userAgent
+          ? forwardingAuthFetch(
+              userAgent,
+              `${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/`,
+              guardedServerSupabaseFetch,
+              reportError,
+            )
+          : guardedServerSupabaseFetch,
       },
     },
   );
