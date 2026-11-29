@@ -171,7 +171,9 @@ export const RELEASES: Release[] = [
     // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
     // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-28T17:25:00Z',
+    // Moved again by docs/whats-new-upload-messages (2026-11-29; was: '2026-11-28T17:25:00Z'): the clearer
+    // upload messages release below is dated 2026-11-29T08:30:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-29T08:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -256,6 +258,40 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'upload-messages-2026-11',
+    revision: 1,
+    // Two clearer messages when an upload is over a limit (PR #675). publishedAt is the whole minute the
+    // change was live, a stand-in until the integrator sets the real minute.
+    // Claims checked against feat/upload-checks-6d (server/security/upload-checks.ts,
+    // UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE and UPLOAD_PICTURE_TOO_LARGE_MESSAGE): the two sentences are quoted
+    // as written there. The page is Bulk ISBN import ((dashboard)/dashboard/books/import/page.tsx, title
+    // 'Bulk ISBN import'). Server side, so the website and the phone show the message with no app update.
+    // Left out on purpose: what the checks look at and any size or limit.
+    // No link and no audience: the picture message reaches every member who uploads a photo, and a link
+    // would need an audience that hides the entry from them. Platform: web and phone, through the server.
+    status: 'published',
+    title: 'Clearer messages when a file or a picture is too large to add',
+    summary:
+      'Two messages are clearer now. A Word or Excel file that is too large to check, for example on Bulk ISBN import, says so and tells you to save a smaller copy or use Print to PDF. A picture whose dimensions are too large says so and tells you to export a smaller copy. Nothing else changed.',
+    publishedAt: '2026-11-29T08:30:00Z',
+    entries: [
+      {
+        id: 'upload-too-large-messages',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Clearer messages when a file or a picture is too large to add',
+        whatChanged:
+          'On the website and in the mobile app, a Word or Excel file that is too large to check, for example when you use Extract from file on Bulk ISBN import, now says "This file is too large for us to check, so it was not added. Save a smaller copy of the file (or use Print to PDF) and upload that." A picture whose dimensions are too large, on any photo upload, now says "This picture\'s dimensions are too large, so it was not added. Export a smaller copy of the picture and upload that." The mobile app shows the same message.',
+        whyItMatters:
+          'The file or picture was not added, and the message now says why and what to try.',
+        howItAffectsYou:
+          'You only see these messages when a file or a picture is over the limit. Nothing else about uploads changed.',
+        whatToDo:
+          'For a document, save a smaller copy or use Print to PDF, then upload that. For a picture, export a smaller copy and upload that.',
       },
     ],
   },
