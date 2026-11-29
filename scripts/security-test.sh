@@ -1294,6 +1294,21 @@ PGTAP_TESTS=(
   # for the rest. The two-session checks are
   # scripts/db-concurrency/0484_platform_auto_response_race.sh.
   supabase/tests/0484_platform_auto_response.test.sql
+  # The platform console's next tools (0485): admin_list_user_sessions lists
+  # one account's sessions with exactly list_my_sessions()'s columns (never
+  # a token, a token hash or a key), newest activity first, at most 50;
+  # admin_revoke_session ends a session only when it belongs to the account
+  # named and returns that account (another account's session, a null, an
+  # unknown or an ended id: null, nothing deleted; the account's other
+  # sessions and everyone else's survive; its refresh tokens, claims and
+  # name go with it by Auth's own cascades). Both SECURITY DEFINER with
+  # search_path pg_catalog, pg_temp, EXECUTE for service_role only, and the
+  # second lock refuses a member and a signed-out caller even if a grant
+  # slipped. The platform audit check accepts the fourteen words it had and
+  # the twenty-two for the console's tools, the held files' and automatic
+  # response's presses, and still refuses any other word (by the action
+  # check itself); it is validated; row security stays on with no policy.
+  supabase/tests/0485_platform_console_tools.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as
