@@ -34,6 +34,8 @@ import {
   SHARE_LINK_EXISTS_NOTICE,
   SHARE_LINK_NOTICE,
   SHARE_LINK_REVOKED_NOTICE,
+  SHARE_LINKS_OFF_NOTICE,
+  acceptedPhotosLink,
   draftWithPhotosLink,
   withShareUrl,
 } from './maintenance-email-actions';
@@ -677,12 +679,13 @@ describe('withShareUrl — folds an explicitly handed-out URL into the draft inp
 });
 
 describe('draftWithPhotosLink — the phone asks for the photos link when the draft is opened or copied', () => {
-  const PHOTO_URL = `https://stockpilotusa.com/m/${'d'.repeat(64)}`;
+  const HOST = 'https://stockpilotusa.com';
+  const PHOTO_URL = `${HOST}/m/${'d'.repeat(64)}`;
   const WITH_PHOTOS: MaintenanceEmailInput = { ...INPUT, photoCount: 2, shareUrl: null };
 
   it('REQUIREMENT — asks once, and the opened draft (both transports) and the copied text carry the link', async () => {
     const ask = vi.fn(async () => ({ url: PHOTO_URL }));
-    const { input, url } = await draftWithPhotosLink(WITH_PHOTOS, ask);
+    const { input, url } = await draftWithPhotosLink(WITH_PHOTOS, ask, HOST);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(url).toBe(PHOTO_URL);
     for (const native of [true, false]) {
@@ -695,40 +698,86 @@ describe('draftWithPhotosLink — the phone asks for the photos link when the dr
 
   it('the condensed draft keeps the link', async () => {
     const long = { ...WITH_PHOTOS, description: 'Water is leaking from the ceiling tiles. '.repeat(120) };
-    const { input } = await draftWithPhotosLink(long, async () => ({ url: PHOTO_URL }));
+    const { input } = await draftWithPhotosLink(long, async () => ({ url: PHOTO_URL }), HOST);
     const prepared = prepareMobileMaintenanceEmail(input, false);
     expect(prepared.draft.condensed).toBe(true);
     expect(prepared.draft.body).toContain(PHOTO_URL);
   });
 
   it("REQUIREMENT — a manager's revoke sticks on the phone: the server answers url null and the draft is today's text", async () => {
-    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: null }));
+    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: null }), HOST);
     expect(url).toBeNull();
     // The server spoke: the screen drops an address an earlier open held.
     expect(answered).toBe(true);
-    expect(input).toBe(WITH_PHOTOS);
+    expect(input.shareUrl).toBeNull();
     expect(prepareMobileMaintenanceEmail(input, true).draft.body).not.toContain('/m/');
   });
 
   it('a failed ask (no network, refused) never fails the open: the input comes back unchanged', async () => {
-    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => {
-      throw new Error('offline');
-    });
+    const { input, url, answered } = await draftWithPhotosLink(
+      WITH_PHOTOS,
+      async () => {
+        throw new Error('offline');
+      },
+      HOST,
+    );
     expect(url).toBeNull();
     expect(answered).toBe(false);
-    expect(input).toBe(WITH_PHOTOS);
+    expect(input.shareUrl).toBeNull();
   });
 
   it('a request without photos asks nothing', async () => {
     const ask = vi.fn(async () => ({ url: PHOTO_URL }));
-    const { input } = await draftWithPhotosLink({ ...INPUT, photoCount: 0 }, ask);
+    const { input } = await draftWithPhotosLink({ ...INPUT, photoCount: 0 }, ask, HOST);
     expect(ask).not.toHaveBeenCalled();
-    expect(input.shareUrl).toBe(INPUT.shareUrl);
+    expect(input.shareUrl).toBeNull();
   });
 
   it('a malformed answer is ignored', async () => {
-    const { url } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: '' }));
+    const { url } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: '' }), HOST);
     expect(url).toBeNull();
+  });
+
+  it('ruling 3a — once the server answered, the draft carries ONLY that answer: a link the card made earlier is dropped', async () => {
+    const earlier = `${HOST}/m/${'e'.repeat(64)}`;
+    const held = { ...WITH_PHOTOS, shareUrl: earlier };
+    const none = await draftWithPhotosLink(held, async () => ({ url: null }), HOST);
+    expect(none.answered).toBe(true);
+    expect(none.input.shareUrl).toBeNull();
+    expect(prepareMobileMaintenanceEmail(none.input, true).draft.body).not.toContain(earlier);
+    const other = await draftWithPhotosLink(held, async () => ({ url: PHOTO_URL }), HOST);
+    expect(other.input.shareUrl).toBe(PHOTO_URL);
+    const failed = await draftWithPhotosLink(held, async () => Promise.reject(new Error('offline')), HOST);
+    expect(failed.input.shareUrl).toBeNull();
+  });
+
+  it('ruling 7 — an answer that is not https on the app host with a /m/<64 hex> path behaves as no link', async () => {
+    const bad = [
+      `http://stockpilotusa.com/m/${'d'.repeat(64)}`,
+      `https://elsewhere.example/m/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com.example/m/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com/x/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com/m/${'d'.repeat(63)}`,
+      `https://stockpilotusa.com/m/${'D'.repeat(64)}`,
+      `https://stockpilotusa.com/m/${'d'.repeat(64)}?next=1`,
+      `https://stockpilotusa.com/m/${'d'.repeat(64)}/photo/1`,
+      `https://user@stockpilotusa.com/m/${'d'.repeat(64)}`,
+      'javascript:alert(1)',
+    ];
+    for (const url of bad) {
+      const res = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url }), HOST);
+      expect(res.url, url).toBeNull();
+      expect(res.input.shareUrl, url).toBeNull();
+    }
+    expect(acceptedPhotosLink(PHOTO_URL, HOST)).toBe(PHOTO_URL);
+    expect(acceptedPhotosLink(PHOTO_URL, `${HOST}/`)).toBe(PHOTO_URL);
+    expect(acceptedPhotosLink(PHOTO_URL, 'https://lab.example')).toBeNull();
+    expect(acceptedPhotosLink(42, HOST)).toBeNull();
+  });
+
+  it('ruling 3b — the switched-off notice says links are off and that made links keep working', () => {
+    expect(SHARE_LINKS_OFF_NOTICE).toContain('switched off');
+    expect(SHARE_LINKS_OFF_NOTICE).toContain('keep working until their end date');
   });
 });
 

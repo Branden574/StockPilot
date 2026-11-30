@@ -118,6 +118,7 @@ import {
   type MobileMaintenancePhoto,
   type MobileMaintenanceRequestDetail,
 } from '@/lib/maintenance-api';
+import { API_BASE } from '@/lib/api';
 import {
   BLOCKED_RETRY_MESSAGE,
   CONDENSED_NOTICE,
@@ -127,6 +128,8 @@ import {
   SHARE_LINK_EXISTS_NOTICE,
   SHARE_LINK_NOTICE,
   SHARE_LINK_REVOKED_NOTICE,
+  SHARE_LINKS_OFF_NOTICE,
+  acceptedPhotosLink,
   blockedHeadlineFor,
   maintenanceEmailInputForRouting,
   maintenanceRoutingFromResponse,
@@ -138,7 +141,6 @@ import {
   shouldShowCondensedNotice,
   shouldShowRoutingAdminNotice,
   successMessageFor,
-  withShareUrl,
   type EmailTransport,
   type MaintenanceOpenResult,
   type OutlookPlatform,
@@ -455,7 +457,12 @@ export default function MaintenanceRequestDetailScreen() {
   const [shareLink, setShareLink] = React.useState<{ expiresAt: string; canShow?: boolean } | null>(null);
   const [shareLinkRevoked, setShareLinkRevoked] = React.useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
-  const [draftLinkUrl, setDraftLinkUrl] = React.useState<string | null>(null);
+  // The server's answer to the last draft-link call. Once it answered, the
+  // draft carries ONLY that answer (null = no link), never a link the card
+  // made earlier.
+  const [draftLink, setDraftLink] = React.useState<{ url: string | null } | null>(null);
+  const draftLinkUrl = draftLink?.url ?? null;
+  const [shareLinksEnabled, setShareLinksEnabled] = React.useState(true);
   const [sharePending, setSharePending] = React.useState(false);
   const [openCount, setOpenCount] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
@@ -527,6 +534,7 @@ export default function MaintenanceRequestDetailScreen() {
         setEmailRouting(maintenanceRoutingFromResponse(res.emailRouting));
         setShareLink(res.shareLink);
         setShareLinkRevoked(res.shareLinkRevoked === true);
+        setShareLinksEnabled(res.shareLinksEnabled !== false);
         setOpenCount(res.request.outlookDraftOpenCount);
         setCanManage(res.canManage);
       } catch (e) {
@@ -582,14 +590,14 @@ export default function MaintenanceRequestDetailScreen() {
     const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
     if (!emailInput) return null;
     return prepareMobileMaintenanceEmail(
-      withShareUrl(emailInput, draftLinkUrl ?? generatedShareUrl),
+      { ...emailInput, shareUrl: draftLink ? draftLink.url : generatedShareUrl },
       nativeOutlook,
     );
-  }, [emailContent, emailRouting, draftLinkUrl, generatedShareUrl, nativeOutlook]);
+  }, [emailContent, emailRouting, draftLink, generatedShareUrl, nativeOutlook]);
 
   // The photo link this screen shows and opens: only one an explicit action
-  // handed out.
-  const shareUrl = generatedShareUrl ?? draftLinkUrl;
+  // handed out, and after a draft-link answer only that answer.
+  const shareUrl = draftLink ? draftLinkUrl : generatedShareUrl;
 
   /** The draft as it will open: the photos link asked for now (when the
    *  request has photos), folded into a freshly prepared draft. Null when
@@ -598,16 +606,15 @@ export default function MaintenanceRequestDetailScreen() {
     if (!emailContent || !id) return null;
     const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
     if (!emailInput) return null;
-    const { input, url, answered } = await draftWithPhotosLink(withShareUrl(emailInput, generatedShareUrl), () =>
-      requestMaintenanceDraftLink(id),
+    const { input, url, answered } = await draftWithPhotosLink(
+      emailInput,
+      () => requestMaintenanceDraftLink(id),
+      API_BASE,
     );
-    if (answered) {
-      // The server's answer replaces whatever an earlier open held (a
-      // manager may have revoked the link since).
-      setDraftLinkUrl(url);
-      return prepareMobileMaintenanceEmail(input, nativeOutlook);
-    }
-    return prepareMobileMaintenanceEmail(withShareUrl(input, draftLinkUrl), nativeOutlook);
+    // The server's answer (or, on failure, no link) is the only link the
+    // draft carries: a manager may have revoked the card's earlier link.
+    setDraftLink({ url: answered ? url : null });
+    return prepareMobileMaintenanceEmail(input, nativeOutlook);
   }
 
   async function openCopyBox() {
@@ -629,7 +636,11 @@ export default function MaintenanceRequestDetailScreen() {
     setSharePending(true);
     try {
       const res = await issueMaintenanceShareLink(id);
-      setGeneratedShareUrl(res.url);
+      // Only an address on this app's own host with the expected shape.
+      const url = acceptedPhotosLink(res.url, API_BASE);
+      if (!url) throw new Error('Try again in a moment.');
+      setGeneratedShareUrl(url);
+      setDraftLink(null);
       setShareLink({ expiresAt: res.expiresAt, canShow: true });
       setShareLinkRevoked(false);
     } catch (e) {
@@ -1450,7 +1461,7 @@ export default function MaintenanceRequestDetailScreen() {
                 Copy Email Details
               </Button>
             ) : null}
-            {photos.length > 0 && !shareUrl && !(shareLinkRevoked && !shareLink && !canManage) ? (
+            {photos.length > 0 && shareLinksEnabled && !shareUrl && !(shareLinkRevoked && !shareLink && !canManage) ? (
               <Button
                 block
                 variant="outline"
@@ -1487,7 +1498,7 @@ export default function MaintenanceRequestDetailScreen() {
               {/* Same no-clipboard-module posture as the copy box above
                   (audit Q9): the selectable, read-only input IS the copy
                   affordance. The same link is already in the email drafts
-                  (emailInput.shareUrl, withShareUrl above). */}
+                  (emailInput.shareUrl, set in `prepared` above). */}
               <TextInput
                 editable={false}
                 selectTextOnFocus
@@ -1503,6 +1514,10 @@ export default function MaintenanceRequestDetailScreen() {
                 {COPY_HELPER_TEXT}
               </Body>
             </View>
+          ) : photos.length > 0 && !shareLinksEnabled ? (
+            <Body size={11.5} muted style={{ marginTop: 10 }}>
+              {SHARE_LINKS_OFF_NOTICE}
+            </Body>
           ) : shareLink && shareLink.canShow === false ? (
             <Body size={11.5} muted style={{ marginTop: 10 }}>
               {SHARE_LINK_EXISTS_NOTICE}

@@ -159,6 +159,8 @@ export async function getMaintenanceRequest(id: string): Promise<{
   emailRouting?: unknown;
   shareLink: { expiresAt: string; canShow?: boolean } | null;
   shareLinkRevoked?: boolean;
+  /** False when the organization switched photo share links off. */
+  shareLinksEnabled?: boolean;
   canManage: boolean;
 }> {
   return api(`/api/v1/maintenance-requests/${id}`);

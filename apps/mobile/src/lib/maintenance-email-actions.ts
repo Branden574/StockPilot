@@ -369,27 +369,53 @@ export function withShareUrl<T extends { shareUrl: string | null }>(
 }
 
 /**
+ * The photos link the phone accepts: https, on the host this build talks to
+ * (`base`, the same host the API requests use), with a `/m/` path naming one
+ * link. Anything else is treated as "no link", so an unexpected answer never
+ * reaches an email draft or the copy box.
+ */
+export function acceptedPhotosLink(url: unknown, base: string): string | null {
+  if (typeof url !== 'string') return null;
+  const origin = /^https:\/\/([a-z0-9.-]+(?::\d+)?)(?:\/.*)?$/i.exec(base.trim());
+  if (!origin) return null;
+  const host = origin[1]!.toLowerCase();
+  const m = /^https:\/\/([^/?#]+)\/m\/([0-9a-f]{64})$/.exec(url);
+  if (!m || m[1]!.toLowerCase() !== host) return null;
+  return url;
+}
+
+/**
  * The draft input as it will open: asks the server for the photos link at
  * the moment the person opens the draft or copies it (POST .../draft-link)
- * and folds it in. A request without photos asks nothing. "No link" (share
- * links off, a manager's revoke) or any failure (no network, refused)
- * answers with the input unchanged — today's draft, never a failed open.
- * `answered` tells the screen the server spoke (so it drops an address it
- * held from an earlier open).
+ * and folds it in. A request without photos asks nothing.
+ *
+ * Once the server answers, its answer is the ONLY link the draft carries:
+ * "no link" (links off, a manager's revoke, an address that fails
+ * `acceptedPhotosLink`) gives a draft without one, never a link held from
+ * earlier. A failure (no network, refused) also gives a draft without a
+ * link: today's draft, never a failed open. `answered` tells the screen the
+ * server spoke.
  */
 export async function draftWithPhotosLink<T extends { shareUrl: string | null; photoCount: number }>(
   emailInput: T,
   ask: () => Promise<{ url: string | null }>,
+  base: string,
 ): Promise<{ input: T; url: string | null; answered: boolean }> {
-  if (!(emailInput.photoCount > 0)) return { input: emailInput, url: null, answered: false };
+  const withoutLink = { ...emailInput, shareUrl: null };
+  if (!(emailInput.photoCount > 0)) return { input: withoutLink, url: null, answered: false };
   try {
     const res = await ask();
-    const url = typeof res?.url === 'string' && res.url.length > 0 ? res.url : null;
-    return { input: withShareUrl(emailInput, url), url, answered: true };
+    const url = acceptedPhotosLink(res?.url, base);
+    return { input: { ...emailInput, shareUrl: url }, url, answered: true };
   } catch {
-    return { input: emailInput, url: null, answered: false };
+    return { input: withoutLink, url: null, answered: false };
   }
 }
+
+/** Shown in place of the share-link button when the organization switched
+ *  photo share links off. */
+export const SHARE_LINKS_OFF_NOTICE =
+  'Photo share links are switched off in maintenance settings, so email drafts carry no photos link. Links already made keep working until their end date.';
 
 /** Shown above the selectable share-URL box. */
 export const SHARE_LINK_NOTICE =

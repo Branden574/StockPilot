@@ -1006,4 +1006,26 @@ describe('requestMaintenanceDraftLink (the photos link, asked for when a draft i
     expect(src).toMatch(/async function runOpen[\s\S]*?prepareWithPhotosLink\(\)/);
     expect(src).toMatch(/async function openCopyBox[\s\S]*?prepareWithPhotosLink\(\)/);
   });
+
+  it('ruling 3a/7 — the screen drafts from the server answer alone, checked against its own host, and checks the Get link answer too', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    const prep = src.slice(src.indexOf('async function prepareWithPhotosLink'), src.indexOf('async function openCopyBox'));
+    // The base handed to draftWithPhotosLink is the content's input, never one
+    // carrying the card's earlier link; the answer replaces the held state.
+    expect(prep).toMatch(/draftWithPhotosLink\(\s*emailInput,/);
+    expect(prep).toContain('API_BASE');
+    expect(prep).not.toContain('generatedShareUrl');
+    expect(prep).toMatch(/setDraftLink\(\{ url: answered \? url : null \}\)/);
+    expect(src).toMatch(/shareUrl: draftLink \? draftLink\.url : generatedShareUrl/);
+    const gen = src.slice(src.indexOf('async function generateShareLink'), src.indexOf('async function runOpen'));
+    expect(gen).toMatch(/acceptedPhotosLink\(res\.url, API_BASE\)/);
+    expect(gen.indexOf('acceptedPhotosLink')).toBeLessThan(gen.indexOf('setGeneratedShareUrl'));
+  });
+
+  it('ruling 3b — with links switched off the screen shows the notice and no button that makes a link', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toContain('setShareLinksEnabled(res.shareLinksEnabled !== false)');
+    expect(src).toMatch(/photos\.length > 0 && shareLinksEnabled && !shareUrl/);
+    expect(src).toContain('{SHARE_LINKS_OFF_NOTICE}');
+  });
 });
