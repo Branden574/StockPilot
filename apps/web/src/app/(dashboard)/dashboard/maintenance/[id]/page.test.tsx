@@ -63,6 +63,10 @@ vi.mock('@/server/services/maintenance-attachments', () => ({ MaintenanceAttachm
 
 const getActiveLinkStatus = vi.fn();
 const ensureDraftLink = vi.fn();
+const issueLink = vi.fn();
+// The page reads getLinkState; the shipped tests wire the live part through
+// getActiveLinkStatus.
+const getLinkState = vi.fn(async (id: string) => ({ live: await getActiveLinkStatus(id), revoked: false }));
 // Only the CLASS is mocked (getActiveLinkStatus is wired per-test below) —
 // maintenanceShareLinksEnabled stays the REAL implementation, which reads
 // `ctx.supabase`'s own 'organization_modules.select' canning, the exact
@@ -169,7 +173,7 @@ beforeEach(() => {
   signedViewUrls.mockReset();
   getActiveLinkStatus.mockReset();
   ensureDraftLink.mockReset();
-  ensureDraftLink.mockResolvedValue(null);
+  issueLink.mockReset();
   listTimelineEvents.mockReset();
 
   get.mockResolvedValue(detailFixture());
@@ -222,7 +226,7 @@ beforeEach(() => {
     return { signedViewUrls } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
   });
   vi.mocked(MaintenanceShareLinksService).mockImplementation(function () {
-    return { getActiveLinkStatus, ensureDraftLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
+    return { getLinkState, ensureDraftLink, issueLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
   });
   vi.mocked(withContext).mockResolvedValue(buildCtx() as never);
 });
@@ -344,7 +348,7 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     expect(getActiveLinkStatus).not.toHaveBeenCalled();
   });
 
-  it('a manage-holder with photos sees the ShareLinkPanel; with no draft link (a live link that cannot be shown) no /m/ URL exists anywhere in the page HTML', async () => {
+  it('REQUIREMENT — rendering makes no link and puts no address in the page: a manage-holder with photos sees the panel, emailInput gets shareUrl null, and no /m/ URL exists anywhere in the page HTML', async () => {
     vi.mocked(withContext).mockResolvedValue(
       buildCtx({ userId: 'mgr-1', permissions: ['maintenance_requests:manage'] }) as never,
     );
@@ -352,15 +356,18 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     signedViewUrls.mockResolvedValueOnce([
       { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
     ]);
-    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-01-01T00:00:00.000Z' });
+    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-01-01T00:00:00.000Z', canShow: true });
     render(await MaintenanceRequestDetailPage(args()));
     expect(screen.getByText('Photo share link')).toBeInTheDocument();
-    expect(ensureDraftLink).toHaveBeenCalledWith(VALID_ID);
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(issueLink).not.toHaveBeenCalled();
     expect(emailInput).toHaveBeenCalledWith(VALID_ID, { shareUrl: null });
     expect(document.body.innerHTML).not.toContain('/m/');
+    // A live link whose address can be shown: the explicit Get link button.
+    expect(screen.getByRole('button', { name: 'Get link' })).toBeInTheDocument();
   });
 
-  it('the photos link: the requester with a photo gets the live link in the draft, and the download note says the email links to the photos', async () => {
+  it("after a manager's revoke the requester is told drafts carry no photos link, with no button to turn it back on", async () => {
     vi.mocked(withContext).mockResolvedValue(
       buildCtx({ userId: 'u-1', permissions: ['maintenance_requests:submit'] }) as never,
     );
@@ -368,25 +375,10 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     signedViewUrls.mockResolvedValueOnce([
       { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
     ]);
-    const url = `https://stockpilotusa.com/m/${'d'.repeat(64)}`;
-    ensureDraftLink.mockResolvedValueOnce({ token: 'd'.repeat(64), url, expiresAt: '2027-06-01T00:00:00.000Z' });
-    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-06-01T00:00:00.000Z', url });
+    getLinkState.mockResolvedValueOnce({ live: null, revoked: true });
     render(await MaintenanceRequestDetailPage(args()));
-    expect(ensureDraftLink).toHaveBeenCalledWith(VALID_ID);
-    expect(screen.getByText(/The email links to these photos/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
-  });
-
-  it('a read_all-only viewer of someone else\'s request never causes a draft link to be made', async () => {
-    vi.mocked(withContext).mockResolvedValue(
-      buildCtx({ userId: 'viewer-1', permissions: ['maintenance_requests:read_all'] }) as never,
-    );
-    get.mockResolvedValueOnce(detailFixture({ requesterUserId: 'someone-else' }));
-    signedViewUrls.mockResolvedValueOnce([
-      { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
-    ]);
-    render(await MaintenanceRequestDetailPage(args()));
-    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(screen.getByText(/A manager revoked the share link/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create/ })).not.toBeInTheDocument();
   });
 });
 

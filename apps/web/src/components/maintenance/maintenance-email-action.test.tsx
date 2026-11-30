@@ -10,8 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // zero-parameter function signature. A rest param accepts the spread
 // directly while keeping the exact same return behavior.
 const recordAction = vi.fn(async (..._args: unknown[]) => ({ ok: true as const, openCount: 1 }));
+const draftLinkAction = vi.fn(
+  async (..._args: unknown[]): Promise<{ ok: true; url: string | null } | { error: { message: string } }> => ({
+    ok: true as const,
+    url: null,
+  }),
+);
 vi.mock('@/server/actions/maintenance-requests', () => ({
   recordMaintenanceDraftOpenedAction: (...args: unknown[]) => recordAction(...args),
+  prepareMaintenanceDraftLinkAction: (...args: unknown[]) => draftLinkAction(...args),
 }));
 
 // Minor 10: the .catch() added for IMPORTANT 1 reports a breadcrumb via
@@ -26,6 +33,7 @@ vi.mock('@/lib/error-reporter-core', () => ({
 
 import { MaintenanceEmailAction } from './maintenance-email-action';
 import {
+  brandMaintenanceRecipients,
   DRAFT_URL_LIMIT,
   L4L_MAINTENANCE_RECIPIENTS,
   prepareMaintenanceEmail,
@@ -42,6 +50,9 @@ const TEST_ROUTING = {
   toName: L4L_MAINTENANCE_RECIPIENTS.toName,
   ccName: L4L_MAINTENANCE_RECIPIENTS.ccName,
 };
+
+/** The branded form of TEST_ROUTING, as the component builds it. */
+const TEST_ROUTING_BRANDED = () => brandMaintenanceRecipients(TEST_ROUTING);
 
 const INPUT: MaintenanceEmailContent = {
   requestNumber: 'MR-2026-000123',
@@ -234,7 +245,7 @@ describe('Open in Outlook (component tests 7, 14)', () => {
     renderAction();
     await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
     const msg =
-      'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+      'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
     expect(await screen.findByText(msg)).toBeInTheDocument();
     expect(screen.getByText(msg).closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
   });
@@ -269,7 +280,7 @@ describe('IMPORTANT 1 fix: recordMaintenanceDraftOpenedAction rejection is absor
     renderAction();
     await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
     const msg =
-      'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+      'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
     expect(await screen.findByText(msg)).toBeInTheDocument();
 
     // Flush microtasks so a same-tick 'unhandledRejection' has a chance to
@@ -586,5 +597,78 @@ describe('photo-driven behavior (photo test 11; component test 10)', () => {
   it('does not render a Download Photos group when no photoDownloads are supplied', () => {
     renderAction();
     expect(screen.queryByText('Download Photos for Outlook')).toBeNull();
+  });
+});
+
+describe('the photos link: asked for when the draft is opened or copied, never at render', () => {
+  const PHOTO_URL = `https://stockpilotusa.com/m/${'d'.repeat(64)}`;
+  const WITH_PHOTOS: MaintenanceEmailContent = { ...INPUT, photoCount: 2, shareUrl: null };
+
+  it('REQUIREMENT — Open in Outlook opens an EMPTY tab inside the click, asks for the link, then sends the tab to a draft that carries it; the record follows', async () => {
+    const order: string[] = [];
+    const handle = { opener: {} as unknown, location: { replace: vi.fn((u: string) => order.push(`go:${u}`)) }, close: vi.fn() };
+    openSpy.mockImplementation((...args: unknown[]) => {
+      order.push(`open:${String(args[0])}`);
+      return handle as unknown as Window;
+    });
+    draftLinkAction.mockImplementationOnce(async () => {
+      order.push('ask');
+      return { ok: true as const, url: PHOTO_URL };
+    });
+    recordAction.mockImplementation(async () => {
+      order.push('record');
+      return { ok: true as const, openCount: 1 };
+    });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    await waitFor(() => expect(order).toContain('record'));
+    expect(order[0]).toBe('open:');
+    expect(order[1]).toBe('ask');
+    const expected = prepareMaintenanceEmail({ ...WITH_PHOTOS, shareUrl: PHOTO_URL, recipients: TEST_ROUTING_BRANDED() });
+    expect(handle.location.replace).toHaveBeenCalledWith(expected.outlookUrl);
+    expect(expected.draft.body).toContain(PHOTO_URL);
+    expect(handle.opener).toBeNull();
+    expect(draftLinkAction).toHaveBeenCalledWith('r1');
+  });
+
+  it('no link given (share links off, no requester photo, a manager revoked it): the draft opens with today\'s text', async () => {
+    const handle = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
+    openSpy.mockImplementation(() => handle as unknown as Window);
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: null });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    const plain = prepareMaintenanceEmail({ ...WITH_PHOTOS, recipients: TEST_ROUTING_BRANDED() });
+    await waitFor(() => expect(handle.location.replace).toHaveBeenCalledWith(plain.outlookUrl));
+    expect(plain.draft.body).not.toContain('/m/');
+  });
+
+  it('a refused or failed ask never fails the open: today\'s draft opens', async () => {
+    const handle = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
+    openSpy.mockImplementation(() => handle as unknown as Window);
+    draftLinkAction.mockRejectedValueOnce(new Error('network'));
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    await waitFor(() => expect(handle.location.replace).toHaveBeenCalled());
+  });
+
+  it('Copy Email Details asks for the link and the copied text carries it', async () => {
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: PHOTO_URL });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
+    await waitFor(() =>
+      expect(vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string).toContain(PHOTO_URL),
+    );
+  });
+
+  it('a request without photos asks for nothing (the open stays inside the click, unchanged)', async () => {
+    renderAction();
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    expect(draftLinkAction).not.toHaveBeenCalled();
+    expect(String(openSpy.mock.calls[0]![0])).toContain('outlook.cloud.microsoft');
+  });
+
+  it('nothing is asked at render', () => {
+    renderAction({ emailInput: WITH_PHOTOS });
+    expect(draftLinkAction).not.toHaveBeenCalled();
   });
 });

@@ -36,9 +36,10 @@ import { ShareLinkPanel } from './share-link-panel';
 const TOKEN = 'deadbeefcafe1234deadbeefcafe1234deadbeefcafe1234deadbeefcafe12';
 const GENERATED_URL = `https://stockpilotusa.com/m/${TOKEN}`;
 /** A live link whose address the server cannot show (made before rebuildable links). */
-const STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', url: null };
-/** A live link the server can show (the one email drafts carry). */
-const LIVE_STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', url: GENERATED_URL };
+const STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', canShow: false };
+/** A live link the server can show (the one email drafts carry). The status
+ *  never carries the address itself. */
+const LIVE_STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', canShow: true };
 
 let originalClipboard: PropertyDescriptor | undefined;
 
@@ -82,13 +83,25 @@ describe('ShareLinkPanel (the live link every draft carries)', () => {
     expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
-  it('a live link the server can show: Copy writes ITS url (no step to make it), and no Create/Replace button', async () => {
+  it('REQUIREMENT — a live link the server can show: no address until the explicit Get link press, then Copy writes the answer', async () => {
     render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
-    expect(screen.queryByRole('button', { name: /Create link|Replace link/ })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Copy link/ }));
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain('/m/');
+    await userEvent.click(screen.getByRole('button', { name: 'Get link' }));
+    expect(issue).toHaveBeenCalledWith('r1');
+    await userEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
     expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledWith(GENERATED_URL);
     expect(await screen.findByText('Copied')).toBeInTheDocument();
-    expect(issue).not.toHaveBeenCalled();
+  });
+
+  it("revoked by a manager: a manager is offered Create new link; the requester is told drafts carry none and gets no button", () => {
+    const { unmount } = render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={true} />);
+    expect(screen.getByText(/The share link was revoked/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create new link' })).toBeInTheDocument();
+    unmount();
+    render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={false} />);
+    expect(screen.getByText(/A manager revoked the share link/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
   });
 
   it('a live link the server cannot show: says drafts do not include it, offers Replace, and no URL anywhere', () => {
@@ -110,6 +123,8 @@ describe('ShareLinkPanel (the live link every draft carries)', () => {
 
   it('never renders the raw token as visible page text — only the Copy affordance can reach it', async () => {
     render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Get link' }));
+    await screen.findByRole('button', { name: /Copy link/ });
     expect(document.body.textContent).not.toContain(TOKEN);
     expect(document.body.innerHTML).not.toContain(TOKEN);
   });
@@ -130,12 +145,12 @@ describe('ShareLinkPanel (the live link every draft carries)', () => {
     expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
   });
 
-  it('Revoke opens a confirm dialog that says what it does (ends the link in sent emails too, the next draft gets a new one), then revokes and refreshes', async () => {
+  it('Revoke opens a confirm dialog that says what it does (ends the link in sent emails too, drafts carry none until a manager makes a new one), then revokes and refreshes', async () => {
     render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(screen.getByText('Revoke this share link?')).toBeInTheDocument();
     expect(screen.getByText(/including in emails already sent/)).toBeInTheDocument();
-    expect(screen.getByText(/drafts opened after this get a new link/)).toBeInTheDocument();
+    expect(screen.getByText(/carry no photos link until a manager creates a new one/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
     expect(revoke).toHaveBeenCalledWith('r1');
     expect(refreshMock).toHaveBeenCalled();

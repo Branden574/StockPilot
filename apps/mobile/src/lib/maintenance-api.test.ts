@@ -17,6 +17,7 @@ import {
   listMaintenanceRequests,
   mintPhotoUpload,
   recordDraftOpened,
+  requestMaintenanceDraftLink,
   resolveMaintenanceRequest,
   type MobileMaintenancePhoto,
   type MobileMaintenanceRequestDetail,
@@ -981,5 +982,26 @@ describe('item/[id].tsx "Report a problem" launch point', () => {
     const paramsIdx = src.indexOf('params: { itemId: item.id }', gateIdx);
     expect(pathnameIdx).toBeGreaterThan(gateIdx);
     expect(paramsIdx).toBeGreaterThan(pathnameIdx);
+  });
+});
+
+describe('requestMaintenanceDraftLink (the photos link, asked for when a draft is opened)', () => {
+  it('POSTs the draft-link route for the request (an action, never a read)', async () => {
+    apiMock.api.mockResolvedValueOnce({ url: null, expiresAt: null });
+    await expect(requestMaintenanceDraftLink('11111111-1111-4111-8111-111111111111')).resolves.toEqual({
+      url: null,
+      expiresAt: null,
+    });
+    expect(apiMock.api).toHaveBeenCalledWith(
+      '/api/v1/maintenance-requests/11111111-1111-4111-8111-111111111111/draft-link',
+      { method: 'POST' },
+    );
+  });
+
+  it('the detail screen asks for it from its open and copy paths, and its detail read carries no address', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toContain('() => requestMaintenanceDraftLink(id)');
+    expect(src).toMatch(/async function runOpen[\s\S]*?prepareWithPhotosLink\(\)/);
+    expect(src).toMatch(/async function openCopyBox[\s\S]*?prepareWithPhotosLink\(\)/);
   });
 });
