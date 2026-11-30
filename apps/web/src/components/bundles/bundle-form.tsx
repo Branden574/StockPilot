@@ -224,7 +224,16 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
 
       {/* The recipe: the component search, then one line per component (the
           purchase order line-entry card). */}
-      <DetailSection title="Components" bodyClassName="flex flex-col gap-3">
+      {/* overflow-visible: the section clips with overflow-hidden, which cut the
+          search list (it hangs below the box, up to 288 px) down to a row or two
+          when there are few components. Nothing in this card paints a
+          background that needs the rounded clip: the header and body are
+          transparent and the table clips its own corners. */}
+      <DetailSection
+        title="Components"
+        className="overflow-visible"
+        bodyClassName="flex flex-col gap-3"
+      >
         <p className="text-muted-foreground -mt-1 text-[12px]">
           Items + per-kit quantities. Optional items don't block distribution when stock is short.
           At least one item must be required.
