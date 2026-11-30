@@ -702,17 +702,20 @@ describe('draftWithPhotosLink — the phone asks for the photos link when the dr
   });
 
   it("REQUIREMENT — a manager's revoke sticks on the phone: the server answers url null and the draft is today's text", async () => {
-    const { input, url } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: null }));
+    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: null }));
     expect(url).toBeNull();
+    // The server spoke: the screen drops an address an earlier open held.
+    expect(answered).toBe(true);
     expect(input).toBe(WITH_PHOTOS);
     expect(prepareMobileMaintenanceEmail(input, true).draft.body).not.toContain('/m/');
   });
 
   it('a failed ask (no network, refused) never fails the open: the input comes back unchanged', async () => {
-    const { input, url } = await draftWithPhotosLink(WITH_PHOTOS, async () => {
+    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => {
       throw new Error('offline');
     });
     expect(url).toBeNull();
+    expect(answered).toBe(false);
     expect(input).toBe(WITH_PHOTOS);
   });
 

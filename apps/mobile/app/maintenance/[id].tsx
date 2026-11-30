@@ -598,12 +598,16 @@ export default function MaintenanceRequestDetailScreen() {
     if (!emailContent || !id) return null;
     const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
     if (!emailInput) return null;
-    const { input, url } = await draftWithPhotosLink(
-      withShareUrl(emailInput, draftLinkUrl ?? generatedShareUrl),
-      () => requestMaintenanceDraftLink(id),
+    const { input, url, answered } = await draftWithPhotosLink(withShareUrl(emailInput, generatedShareUrl), () =>
+      requestMaintenanceDraftLink(id),
     );
-    if (url) setDraftLinkUrl(url);
-    return prepareMobileMaintenanceEmail(input, nativeOutlook);
+    if (answered) {
+      // The server's answer replaces whatever an earlier open held (a
+      // manager may have revoked the link since).
+      setDraftLinkUrl(url);
+      return prepareMobileMaintenanceEmail(input, nativeOutlook);
+    }
+    return prepareMobileMaintenanceEmail(withShareUrl(input, draftLinkUrl), nativeOutlook);
   }
 
   async function openCopyBox() {

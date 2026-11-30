@@ -371,23 +371,24 @@ export function withShareUrl<T extends { shareUrl: string | null }>(
 /**
  * The draft input as it will open: asks the server for the photos link at
  * the moment the person opens the draft or copies it (POST .../draft-link)
- * and folds it in. A request without photos asks nothing. Any failure (no
- * network, refused, share links off, a manager's revoke) answers with the
- * input unchanged — today's draft, never a failed open.
+ * and folds it in. A request without photos asks nothing. "No link" (share
+ * links off, a manager's revoke) or any failure (no network, refused)
+ * answers with the input unchanged — today's draft, never a failed open.
+ * `answered` tells the screen the server spoke (so it drops an address it
+ * held from an earlier open).
  */
 export async function draftWithPhotosLink<T extends { shareUrl: string | null; photoCount: number }>(
   emailInput: T,
   ask: () => Promise<{ url: string | null }>,
-): Promise<{ input: T; url: string | null }> {
-  if (!(emailInput.photoCount > 0)) return { input: emailInput, url: null };
-  let url: string | null = null;
+): Promise<{ input: T; url: string | null; answered: boolean }> {
+  if (!(emailInput.photoCount > 0)) return { input: emailInput, url: null, answered: false };
   try {
     const res = await ask();
-    url = typeof res?.url === 'string' && res.url.length > 0 ? res.url : null;
+    const url = typeof res?.url === 'string' && res.url.length > 0 ? res.url : null;
+    return { input: withShareUrl(emailInput, url), url, answered: true };
   } catch {
-    url = null;
+    return { input: emailInput, url: null, answered: false };
   }
-  return { input: withShareUrl(emailInput, url), url };
 }
 
 /** Shown above the selectable share-URL box. */

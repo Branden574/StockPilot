@@ -193,25 +193,26 @@ function MaintenanceEmailActionInner({
   /**
    * The photos link for this draft, asked for at the moment the person opens
    * it or copies it (never at render: the address is not in the page data).
-   * Null on any failure — the draft then goes out with today's text, never
-   * a failed open.
+   * Answers the draft as it will open. When the server answers "no link"
+   * (share links off, a manager's revoke) an address this screen held from
+   * an earlier open is dropped too; on a failure (no answer) the draft keeps
+   * whatever it had — never a failed open.
    */
-  async function askForPhotosLink(): Promise<string | null> {
+  async function askForPhotosLink(): Promise<typeof prepared> {
     try {
       const res = await prepareMaintenanceDraftLinkAction(requestId);
-      const url = 'ok' in res ? res.url : null;
-      if (url) setDraftLinkUrl(url);
-      return url;
+      if ('ok' in res) {
+        setDraftLinkUrl(res.url);
+        return prepareMaintenanceEmail({
+          ...effectiveEmailInput,
+          shareUrl: res.url ?? generatedUrl ?? emailInput.shareUrl,
+        });
+      }
     } catch (e) {
       // A redirect (the session ended): the router is already navigating.
       if (!isControlFlow(e)) void reportError(e, { tag: 'maintenance.draft-link', level: 'warning' });
-      return null;
     }
-  }
-
-  /** The draft as it will open: with the photos link when one was given. */
-  function preparedWith(url: string | null) {
-    return url ? prepareMaintenanceEmail({ ...effectiveEmailInput, shareUrl: url }) : prepared;
+    return prepared;
   }
 
   /**
@@ -272,7 +273,7 @@ function MaintenanceEmailActionInner({
     } catch {
       opened = null;
     }
-    const ready = preparedWith(await askForPhotosLink());
+    const ready = await askForPhotosLink();
     if (!ready.linkFits) {
       try {
         opened?.close();
@@ -379,7 +380,7 @@ function MaintenanceEmailActionInner({
    *  above. Never offered when `!prepared.linkFits` (rendered conditionally
    *  below): the mailto: URL is exactly as oversized as the Outlook one. */
   async function openDefaultEmailApp() {
-    const ready = wantsPhotosLink ? preparedWith(await askForPhotosLink()) : prepared;
+    const ready = wantsPhotosLink ? await askForPhotosLink() : prepared;
     if (!ready.linkFits) {
       setFallbackReason('oversized');
       return;
@@ -395,7 +396,7 @@ function MaintenanceEmailActionInner({
   async function handleCopy() {
     // The copied text carries the photos link too (the clipboard is always
     // the full body, whatever its length).
-    const ready = wantsPhotosLink ? preparedWith(await askForPhotosLink()) : prepared;
+    const ready = wantsPhotosLink ? await askForPhotosLink() : prepared;
     const text = ready.clipboardText;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
