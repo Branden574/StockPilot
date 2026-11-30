@@ -313,8 +313,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/maintenance/new.tsx': 'e98d670b7b43b465ef0f8498459097af3f8b4e54c0a863b3c75abbb2cc315f67',
   // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
-  // da091d81...db5d.
-  'app/po-import/[id].tsx': 'e18a20c685805d2fc788051e4d9b681b4845c0ac2e4647f0bc85f8e4076a6e6d',
+  // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
+  // fails it is shown as unread, with a note) and an empty box meaning generate.
+  'app/po-import/[id].tsx': 'bef95c2949b4feacff469f5f61787b1b23ec122ef259fc5e7937ea8145baf9d7',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.

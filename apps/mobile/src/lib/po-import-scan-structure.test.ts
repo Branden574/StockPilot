@@ -560,7 +560,7 @@ describe('the approve sheet: VoiceOver stays inside it, and every field survives
       'const toCreate = createLineIds(decisions); if (toCreate.length > 0) { await createItemsFromLines(importId, { lineIds: toCreate, vendorId: vendorId!, warehouseId, charterId: ownershipCharterForCreate(charterDraft), locationId: locationId ?? null, }); }',
     );
     expect(code).toContain(
-      'const { poId } = await approvePoImport(importId, { warehouseId: warehouseId!, vendorId: vendorId!, locationId: locationId!, ...buildApproveCharterFields(charterDraft), expectedAt: expected.value, poNumber: poNumberText.trim() || null, lineOverrides: buildLineOverrides(decisions), }); onApproved(poId);',
+      'const { poId } = await approvePoImport(importId, { warehouseId: warehouseId!, vendorId: vendorId!, locationId: locationId!, ...buildApproveCharterFields(charterDraft), expectedAt: expected.value, poNumber: poNumberText.trim(), lineOverrides: buildLineOverrides(decisions), }); onApproved(poId);',
     );
     expect(code).toContain('} finally { setSubmitting(false); submittingRef.current = false; }');
   });

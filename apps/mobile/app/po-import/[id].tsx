@@ -1,5 +1,6 @@
 import {
   can,
+  checkPoNumber,
   isUuid,
   lineNeedsMappingConfirmation,
   poImportUploaderLabel,
@@ -111,6 +112,8 @@ interface ImportHeader {
   po_number: string | null;
   /** PO number typed before the scan; wins over po_number (read off the document). */
   entered_po_number: string | null;
+  /** The document's PO number failed the check, so it counts as unread. */
+  po_number_rejected: boolean;
   po_date: string | null;
   total_amount: number | null;
 }
@@ -166,20 +169,23 @@ interface LineageRef {
 /** parsed_json is untrusted (AI/parser output) — read the header fields defensively. */
 function readParsedHeader(raw: unknown): {
   poNumber: string | null;
+  /** The document had a PO number the app cannot use (hidden characters, too long). */
+  poNumberRejected: boolean;
   enteredPoNumber: string | null;
   poDate: string | null;
   totalAmount: number | null;
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { poNumber: null, enteredPoNumber: null, poDate: null, totalAmount: null };
+    return { poNumber: null, poNumberRejected: false, enteredPoNumber: null, poDate: null, totalAmount: null };
   }
   const r = raw as Record<string, unknown>;
+  // The same check the server applies, so the sheet shows the number it will use.
+  const scanned = checkPoNumber(r.poNumber);
+  const entered = checkPoNumber(r.enteredPoNumber);
   return {
-    poNumber: typeof r.poNumber === 'string' && r.poNumber.trim() ? r.poNumber.trim() : null,
-    enteredPoNumber:
-      typeof r.enteredPoNumber === 'string' && r.enteredPoNumber.trim()
-        ? r.enteredPoNumber.trim()
-        : null,
+    poNumber: scanned.ok ? scanned.value : null,
+    poNumberRejected: !scanned.ok,
+    enteredPoNumber: entered.ok ? entered.value : null,
     poDate: typeof r.poDate === 'string' && r.poDate.trim() ? r.poDate.trim() : null,
     totalAmount:
       typeof r.totalAmount === 'number' && Number.isFinite(r.totalAmount) ? r.totalAmount : null,
@@ -402,6 +408,7 @@ export default function PoImportDetailScreen() {
       superseded_at: (r.superseded_at as string | null) ?? null,
       po_number: parsed.poNumber,
       entered_po_number: parsed.enteredPoNumber,
+      po_number_rejected: parsed.poNumberRejected,
       po_date: parsed.poDate,
       total_amount: parsed.totalAmount,
     });
@@ -932,6 +939,7 @@ export default function PoImportDetailScreen() {
               defaultPoNumber={header.entered_po_number ?? header.po_number}
               scannedPoNumber={header.po_number}
               enteredPoNumber={header.entered_po_number}
+              scannedPoNumberRejected={header.po_number_rejected}
               unmatchedLines={unmatchedLines}
               itemsById={itemsById}
               namesFailed={itemNamesError !== null}
@@ -1105,6 +1113,7 @@ function ApproveSheet({
   defaultPoNumber,
   scannedPoNumber,
   enteredPoNumber,
+  scannedPoNumberRejected,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1120,6 +1129,7 @@ function ApproveSheet({
   defaultPoNumber: string | null;
   scannedPoNumber: string | null;
   enteredPoNumber: string | null;
+  scannedPoNumberRejected: boolean;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1149,6 +1159,7 @@ function ApproveSheet({
         defaultPoNumber={defaultPoNumber}
         scannedPoNumber={scannedPoNumber}
         enteredPoNumber={enteredPoNumber}
+        scannedPoNumberRejected={scannedPoNumberRejected}
         unmatchedLines={unmatchedLines}
         itemsById={itemsById}
         namesFailed={namesFailed}
@@ -1168,6 +1179,7 @@ function ApproveSheetContent({
   defaultPoNumber,
   scannedPoNumber,
   enteredPoNumber,
+  scannedPoNumberRejected,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1183,6 +1195,7 @@ function ApproveSheetContent({
   defaultPoNumber: string | null;
   scannedPoNumber: string | null;
   enteredPoNumber: string | null;
+  scannedPoNumberRejected: boolean;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1387,7 +1400,9 @@ function ApproveSheetContent({
         // values, and itemCharterId is omitted entirely on "Keep as-is".
         ...buildApproveCharterFields(charterDraft),
         expectedAt: expected.value,
-        poNumber: poNumberText.trim() || null,
+        // Always a string: empty means "generate a number"; an older build that
+        // leaves the field out keeps the stored number.
+        poNumber: poNumberText.trim(),
         lineOverrides: buildLineOverrides(decisions),
       });
       onApproved(poId);
@@ -1653,6 +1668,12 @@ function ApproveSheetContent({
                     lg && [glassFieldBox(lg, poNumberFocused), glassFieldInput(lg)],
                   ]}
                 />
+                {scannedPoNumberRejected ? (
+                  <Body muted size={12.5}>
+                    The number printed on the document could not be used (hidden characters or
+                    longer than 64). Type the PO number, or leave this empty to generate one.
+                  </Body>
+                ) : null}
                 {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber ? (
                   <Body muted size={12.5}>
                     You typed {enteredPoNumber}; the document says {scannedPoNumber}.

@@ -15,7 +15,10 @@ describe('mobile PO number wiring', () => {
 
   it('the approve sheet sends the PO number shown on the sheet', () => {
     const src = read('../../app/po-import/[id].tsx');
-    expect(src).toContain('poNumber: poNumberText.trim() || null');
+    // Always a string: empty means generate, and an older build leaves the key out.
+    expect(src).toContain('poNumber: poNumberText.trim(),');
+    expect(src).not.toContain('poNumberText.trim() || null');
+    expect(src).toContain('checkPoNumber(r.poNumber)');
     expect(src).toContain('defaultPoNumber={header.entered_po_number ?? header.po_number}');
   });
 });

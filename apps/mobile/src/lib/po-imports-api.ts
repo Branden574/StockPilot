@@ -29,9 +29,10 @@ export interface ApprovePoImportBody {
    *  every item's ownership untouched; null means an explicit Generic. */
   itemCharterId?: string | null;
   expectedAt?: string | null;
-  /** PO number shown on the review sheet (typed before the scan, read from the
-   *  document, or edited). Blank/absent keeps the stored one. */
-  poNumber?: string | null;
+  /** PO number on the approve sheet (typed before the scan, read from the
+   *  document, or edited). An empty string means "generate a number"; leaving
+   *  the key out keeps the stored one (what an older build does). */
+  poNumber?: string;
   lineOverrides?: ApproveLineOverride[];
 }
 
