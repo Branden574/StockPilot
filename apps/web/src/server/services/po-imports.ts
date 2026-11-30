@@ -1661,11 +1661,11 @@ export class PoImportsService {
    * GENERATED_NUMBER_TRIES looks). The unique index still has the last word.
    */
   private async drawFreeGeneratedPoNumber(): Promise<string> {
-    const { data, error } = await this.ctx.supabase.rpc('next_po_number', {
+    const { data, error: nextNumErr } = await this.ctx.supabase.rpc('next_po_number', {
       p_org_id: this.ctx.organizationId,
     });
-    if (error) {
-      void reportError(new Error(`next_po_number failed: ${error.message}`), {
+    if (nextNumErr) {
+      void reportError(new Error(`next_po_number failed: ${nextNumErr.message}`), {
         tag: 'po-imports.next_po_number',
         organizationId: this.ctx.organizationId,
       });
