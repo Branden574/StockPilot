@@ -270,6 +270,8 @@ describe('anything else is error, never clean', () => {
     ['no verdict', 200, { bytes: 10, ms: 3, engine: ENGINE, db: DB }],
     ['found without a signature name', 200, { ...clean, verdict: 'found' }],
     ['found with a signature that is not a string', 200, { ...clean, verdict: 'found', signature: 42 }],
+    ['found with an empty signature name', 200, { ...clean, verdict: 'found', signature: '' }],
+    ['found with a whitespace-only signature name', 200, { ...clean, verdict: 'found', signature: ' \t\n ' }],
     ['found with a reason', 200, { ...clean, verdict: 'found', signature: 'Eicar-Signature', reason: 'macros' }],
     ['clean with a signature name', 200, { ...clean, signature: 'Eicar-Signature' }],
     ['clean with a reason', 200, { ...clean, reason: 'macros' }],
@@ -286,6 +288,10 @@ describe('anything else is error, never clean', () => {
     ['no engine', 200, { ...clean, engine: undefined }],
     ['a null engine on a verdict', 200, { ...clean, engine: null }],
     ['an engine that is not a string', 200, { ...clean, engine: 146 }],
+    ['a clean whose engine is not in the record’s form', 200, { ...clean, engine: 'ClamAV <b>1</b>' }],
+    ['a clean whose engine is wider than the record’s', 200, { ...clean, engine: 'ClamAV 1.4.6+made.up' }],
+    ['an unscannable whose engine is not in the record’s form', 200, { ...clean, verdict: 'unscannable', reason: 'macros', engine: 'Made Up Engine 2.0' }],
+    ['an unscannable whose engine is wider than the record’s', 200, { ...clean, verdict: 'unscannable', reason: 'macros', engine: 'ClamAV 1.4.6/27833' }],
     ['an error whose engine is not a string', 200, { verdict: 'error', reason: 'timeout', engine: ['ClamAV 1.4.6'] }],
     ['a heuristic name that is not a string', 200, { ...clean, verdict: 'unscannable', reason: 'engine_heuristic', heuristic: 7 }],
     ['no library', 200, { ...clean, db: undefined }],
@@ -385,7 +391,7 @@ describe('anything else is error, never clean', () => {
   });
 });
 
-describe('the engine’s names are fitted to the record; a found stays found', () => {
+describe('a found’s names are fitted to the record; a found with a name stays found', () => {
   const at = (body: unknown) => ask(vi.fn(async () => jsonResponse(200, body)) as unknown as typeof fetch);
   const found = (signature: unknown) => ({ verdict: 'found', signature, bytes: 68, ms: 5, engine: ENGINE, db: DB });
 
@@ -399,7 +405,7 @@ describe('the engine’s names are fitted to the record; a found stays found', (
     ['300 characters', 'A'.repeat(300), 'A'.repeat(128)],
     ['300 characters with a slash every other', 'x/'.repeat(150), 'x_'.repeat(64)],
     ['nothing the record keeps', '{}!/', UPLOAD_SCAN_UNNAMED_SIGNATURE],
-    ['an empty name', '', UPLOAD_SCAN_UNNAMED_SIGNATURE],
+    ['only exclamation marks', '!!!', UPLOAD_SCAN_UNNAMED_SIGNATURE],
   ])('found with %s: found, its name made to fit the record', async (_what, name, fitted) => {
     const answer = await at(found(name));
     expect(answer).toEqual({ verdict: 'found', signature: fitted, engine: ENGINE, libraryDate: DB.date });
@@ -413,7 +419,7 @@ describe('the engine’s names are fitted to the record; a found stays found', (
     }
   });
 
-  it('an engine name wider than the record’s: its start in the record’s form, or none; the verdict stands', async () => {
+  it('a found’s engine name wider than the record’s: its start in the record’s form, or none; the found stands', async () => {
     expect(recordableEngine('ClamAV 1.4.6')).toBe('ClamAV 1.4.6');
     expect(recordableEngine('ClamAV 1.4.6+made.up')).toBe('ClamAV 1.4.6');
     expect(recordableEngine('ClamAV 1.4.6/27833/Mon Nov 30 08:51:00 2026')).toBe('ClamAV 1.4.6');
@@ -425,13 +431,12 @@ describe('the engine’s names are fitted to the record; a found stays found', (
       const fitted = recordableEngine(name)!;
       expect(fitted).toMatch(RECORD_ENGINE);
     }
-    const clean = { verdict: 'clean', bytes: 10, ms: 3, db: DB };
-    expect(await at({ ...clean, engine: 'ClamAV 1.4.6+made.up' })).toEqual({
-      verdict: 'clean',
+    expect(await at({ ...found('Win.Trojan/Agent-1'), engine: 'ClamAV 1.4.6+made.up' })).toEqual({
+      verdict: 'found',
+      signature: 'Win.Trojan_Agent-1',
       engine: 'ClamAV 1.4.6',
       libraryDate: DB.date,
     });
-    expect(await at({ ...clean, engine: 'ClamAV <b>1</b>' })).toEqual({ verdict: 'clean', engine: null, libraryDate: DB.date });
     expect(await at({ ...found('Win.Trojan/Agent-1'), engine: 'Made Up Engine 2.0' })).toEqual({
       verdict: 'found',
       signature: 'Win.Trojan_Agent-1',

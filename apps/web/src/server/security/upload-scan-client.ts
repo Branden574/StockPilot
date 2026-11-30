@@ -37,10 +37,12 @@ import { isIP } from 'node:net';
  * refusal (404, or the platform's own 401 or 403), another status, or an
  * answer that is not the contract's (too long, not JSON, an unknown key, an
  * unknown verdict or reason, a found without a signature name, a status that
- * does not go with its verdict). Never clean by default. The names the engine
- * prints are its own and may use characters the record does not keep: a found
- * stays found, its name made to fit the record (recordableSignature), and an
- * engine name that does not fit is recorded as none (recordableEngine).
+ * does not go with its verdict, a clean or unscannable whose engine is not in
+ * the record's form). Never clean by default. A found's names are the
+ * engine's own and may use characters the record does not keep: a found with
+ * a name stays found, its name made to fit the record (recordableSignature),
+ * and its engine name is recorded only when it fits (recordableEngine); a
+ * found with no name at all (empty or blank) is not the contract's.
  *
  * NEVER LOGGED, never put in an error or a report: the link (it names the
  * object and carries its token), the object's path, a file name, the secret,
@@ -148,11 +150,11 @@ export type UploadScanErrorReason =
   | (typeof UPLOAD_SCAN_SCANNER_ERROR_REASONS)[number]
   | (typeof UPLOAD_SCAN_CLIENT_ERROR_REASONS)[number];
 
-/** What the scanner said about one object, as this server takes it (names already fitted to the record). */
+/** What the scanner said about one object, as this server takes it (a found's names already fitted to the record). */
 export type UploadScanAnswer =
-  | { verdict: 'clean'; engine: string | null; libraryDate: string }
+  | { verdict: 'clean'; engine: string; libraryDate: string }
   | { verdict: 'found'; signature: string; engine: string | null; libraryDate: string }
-  | { verdict: 'unscannable'; reason: UploadScanUnscannableReason; engine: string | null; libraryDate: string }
+  | { verdict: 'unscannable'; reason: UploadScanUnscannableReason; engine: string; libraryDate: string }
   | { verdict: 'error'; reason: UploadScanErrorReason; engine: string | null; libraryDate: string | null };
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -501,31 +503,39 @@ export function readScanAnswer(status: number, body: unknown): UploadScanAnswer 
   if (status !== 200) return null;
   if (!isCount(bytes) || !isCount(ms)) return null;
   if (typeof engine !== 'string') return null;
-  const engineName = recordableEngine(engine);
   const libraryDate = libraryDateOf(db);
   if (typeof libraryDate !== 'string') return null;
 
   if (verdict === 'clean') {
     if (signature !== undefined || reason !== undefined || heuristic !== undefined) return null;
-    return { verdict: 'clean', engine: engineName, libraryDate };
+    if (!ENGINE_RE.test(engine)) return null;
+    return { verdict: 'clean', engine, libraryDate };
   }
   if (verdict === 'found') {
-    // Any name the engine printed: a found is never turned into anything else for its name.
-    if (typeof signature !== 'string') return null;
+    // A name the engine printed, in any characters: a found is never turned
+    // into anything else for its name's characters. No name at all is not
+    // the contract's.
+    if (typeof signature !== 'string' || signature.trim() === '') return null;
     if (reason !== undefined || heuristic !== undefined) return null;
-    return { verdict: 'found', signature: recordableSignature(signature), engine: engineName, libraryDate };
+    return {
+      verdict: 'found',
+      signature: recordableSignature(signature),
+      engine: recordableEngine(engine),
+      libraryDate,
+    };
   }
   if (verdict === 'unscannable') {
     if (typeof reason !== 'string' || !(UPLOAD_SCAN_UNSCANNABLE_REASONS as readonly string[]).includes(reason)) {
       return null;
     }
     if (signature !== undefined) return null;
+    if (!ENGINE_RE.test(engine)) return null;
     // A heuristic's name comes only with engine_heuristic (any name the engine
     // printed: it is read, never kept).
     if (heuristic !== undefined) {
       if (reason !== 'engine_heuristic' || typeof heuristic !== 'string') return null;
     }
-    return { verdict: 'unscannable', reason: reason as UploadScanUnscannableReason, engine: engineName, libraryDate };
+    return { verdict: 'unscannable', reason: reason as UploadScanUnscannableReason, engine, libraryDate };
   }
   return null;
 }
