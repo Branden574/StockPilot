@@ -149,9 +149,11 @@ function detailFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function buildCtx(opts: { userId?: string; permissions?: string[]; membersData?: unknown[] } = {}) {
+function buildCtx(
+  opts: { userId?: string; permissions?: string[]; membersData?: unknown[]; settings?: Record<string, unknown> } = {},
+) {
   const stub = makeSupabaseStub({
-    'organization_modules.select': { data: { settings: {} }, error: null },
+    'organization_modules.select': { data: { settings: opts.settings ?? {} }, error: null },
     'organization_members.select': { data: opts.membersData ?? [], error: null },
   });
   return makeServiceContext(stub.client, {
@@ -365,6 +367,24 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     expect(document.body.innerHTML).not.toContain('/m/');
     // A live link whose address can be shown: the explicit Get link button.
     expect(screen.getByRole('button', { name: 'Get link' })).toBeInTheDocument();
+  });
+
+  it('ruling 3b — links switched off in settings: the card says so and offers nothing that makes a link; no link state is read', async () => {
+    vi.mocked(withContext).mockResolvedValue(
+      buildCtx({
+        userId: 'mgr-1',
+        permissions: ['maintenance_requests:manage'],
+        settings: { includeShareLinksInEmail: false },
+      }) as never,
+    );
+    get.mockResolvedValueOnce(detailFixture());
+    signedViewUrls.mockResolvedValueOnce([
+      { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
+    ]);
+    render(await MaintenanceRequestDetailPage(args()));
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create link|Get link|Replace link/ })).not.toBeInTheDocument();
+    expect(getLinkState).not.toHaveBeenCalled();
   });
 
   it("after a manager's revoke the requester is told drafts carry no photos link, with no button to turn it back on", async () => {

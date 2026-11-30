@@ -155,7 +155,11 @@ export default async function MaintenanceRequestDetailPage({
   // bug) still propagates to the error boundary, same as the route.
   let shareLinkStatus: MaintenanceShareLinkStatus | null = null;
   let shareLinkRevoked = false;
-  if (photos.length > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+  // The organization's off switch: the card then says links are switched
+  // off instead of offering to make one (every path that makes a link
+  // refuses while it is off).
+  const shareLinksOn = photos.length > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
+  if (photos.length > 0 && shareLinksOn) {
     try {
       const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
       shareLinkStatus = state.live;
@@ -533,6 +537,7 @@ export default async function MaintenanceRequestDetailPage({
                 requestId={detail.id}
                 status={shareLinkStatus}
                 revoked={shareLinkRevoked}
+                switchedOff={!shareLinksOn}
                 canRevoke={canManage}
               />
             ) : null}

@@ -229,6 +229,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'items-restore:': SIGNED_IN,
   'items-sized-create:': SIGNED_IN,
   'maintenance:create:': SIGNED_IN,
+  'maintenance:draft-link:': SIGNED_IN,
   'maintenance:finalize-upload:': SIGNED_IN,
   'maintenance:finalize:': SIGNED_IN,
   'maintenance:upload:': SIGNED_IN,

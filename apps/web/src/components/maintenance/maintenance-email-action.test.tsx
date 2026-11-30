@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as React from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +33,7 @@ vi.mock('@/lib/error-reporter-core', () => ({
 }));
 
 import { MaintenanceEmailAction } from './maintenance-email-action';
+import { MaintenanceShareLinkProvider, useMaintenanceShareLink } from './share-link-context';
 import {
   brandMaintenanceRecipients,
   DRAFT_URL_LIMIT,
@@ -606,7 +608,12 @@ describe('the photos link: asked for when the draft is opened or copied, never a
 
   it('REQUIREMENT — Open in Outlook opens an EMPTY tab inside the click, asks for the link, then sends the tab to a draft that carries it; the record follows', async () => {
     const order: string[] = [];
-    const handle = { opener: {} as unknown, location: { replace: vi.fn((u: string) => order.push(`go:${u}`)) }, close: vi.fn() };
+    const handle = {
+      opener: {} as unknown,
+      closed: false,
+      location: { replace: vi.fn((u: string) => order.push(`go:${u}`)) },
+      close: vi.fn(),
+    };
     openSpy.mockImplementation((...args: unknown[]) => {
       order.push(`open:${String(args[0])}`);
       return handle as unknown as Window;
@@ -632,7 +639,7 @@ describe('the photos link: asked for when the draft is opened or copied, never a
   });
 
   it('no link given (share links off, no requester photo, a manager revoked it): the draft opens with today\'s text', async () => {
-    const handle = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
+    const handle = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     openSpy.mockImplementation(() => handle as unknown as Window);
     draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: null });
     renderAction({ emailInput: WITH_PHOTOS });
@@ -642,13 +649,90 @@ describe('the photos link: asked for when the draft is opened or copied, never a
     expect(plain.draft.body).not.toContain('/m/');
   });
 
-  it('a refused or failed ask never fails the open: today\'s draft opens', async () => {
-    const handle = { opener: {}, location: { replace: vi.fn() }, close: vi.fn() };
+  it('ruling 5 — the ask fails (error): the tab is closed, nothing is said to have opened, no draft open is recorded, and an honest message points at Copy', async () => {
+    const handle = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     openSpy.mockImplementation(() => handle as unknown as Window);
     draftLinkAction.mockRejectedValueOnce(new Error('network'));
     renderAction({ emailInput: WITH_PHOTOS });
     await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    expect((await screen.findAllByText(/Outlook was not opened: the email could not be prepared/)).length).toBeGreaterThan(0);
+    expect(handle.close).toHaveBeenCalled();
+    expect(handle.location.replace).not.toHaveBeenCalled();
+    expect(recordAction).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Outlook opened with your maintenance request/)).not.toBeInTheDocument();
+  });
+
+  it('ruling 5 — the person closed the tab before the answer: no navigation, no record, no success message', async () => {
+    const handle = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
+    openSpy.mockImplementation(() => handle as unknown as Window);
+    draftLinkAction.mockImplementationOnce(async () => {
+      handle.closed = true;
+      return { ok: true as const, url: PHOTO_URL };
+    });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    expect((await screen.findAllByText(/the new tab was closed first/)).length).toBeGreaterThan(0);
+    expect(handle.location.replace).not.toHaveBeenCalled();
+    expect(recordAction).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Outlook opened with your maintenance request/)).not.toBeInTheDocument();
+  });
+
+  it('ruling 5 — no answer within 8 seconds: the tab is closed, no record, the honest message', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const handle = { opener: {}, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
+      openSpy.mockImplementation(() => handle as unknown as Window);
+      draftLinkAction.mockImplementationOnce(() => new Promise(() => undefined));
+      renderAction({ emailInput: WITH_PHOTOS });
+      fireEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7999);
+      });
+      expect(handle.close).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(handle.close).toHaveBeenCalled();
+      expect(handle.location.replace).not.toHaveBeenCalled();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.getAllByText(/Outlook was not opened/).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ruling 5 — the opener is severed BEFORE the tab is sent anywhere', async () => {
+    const seen: unknown[] = [];
+    const handle = {
+      opener: {} as unknown,
+      closed: false,
+      location: { replace: vi.fn(() => seen.push(handle.opener)) },
+      close: vi.fn(),
+    };
+    openSpy.mockImplementation(() => handle as unknown as Window);
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: PHOTO_URL });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
     await waitFor(() => expect(handle.location.replace).toHaveBeenCalled());
+    expect(seen).toEqual([null]);
+  });
+
+  it('ruling 3a — once the server has answered "no link", a link the card handed out earlier in this session is NOT used', async () => {
+    function SeedCardLink() {
+      const { setGeneratedUrl } = useMaintenanceShareLink();
+      React.useEffect(() => setGeneratedUrl(PHOTO_URL), [setGeneratedUrl]);
+      return null;
+    }
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: null });
+    render(
+      <MaintenanceShareLinkProvider>
+        <SeedCardLink />
+        <MaintenanceEmailAction requestId="r1" emailInput={WITH_PHOTOS} recipients={TEST_ROUTING} initialOpenCount={0} />
+      </MaintenanceShareLinkProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
+    await waitFor(() => expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalled());
+    expect(vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string).not.toContain('/m/');
   });
 
   it('Copy Email Details asks for the link and the copied text carries it', async () => {

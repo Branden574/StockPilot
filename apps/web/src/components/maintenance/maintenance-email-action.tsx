@@ -91,6 +91,15 @@ const BLOCKED_HEADLINE = 'Outlook could not be opened automatically.';
 const OVERSIZED_MESSAGE =
   'This request is too long for an email link, even shortened. Use Copy Email Details below — it always includes the full text.';
 
+/** How long Open in Outlook waits for the photos link before giving up. */
+const DRAFT_LINK_WAIT_MS = 8000;
+
+const LINK_FAILED_MESSAGE =
+  'Outlook was not opened: the email could not be prepared just now. Try again, or use Copy Email Details.';
+
+const TAB_CLOSED_MESSAGE =
+  'Outlook was not opened: the new tab was closed first. Try again, or use Copy Email Details.';
+
 const COPY_FAILURE_MESSAGE = 'Could not copy the request automatically. Select the text below and copy it manually.';
 
 export function MaintenanceEmailAction({
@@ -146,14 +155,15 @@ function MaintenanceEmailActionInner({
   // The photos link the draft asked for (prepareMaintenanceDraftLinkAction,
   // at the moment of Open in Outlook / default mail app / Copy), held so the
   // shown state (condensed notice, copy text) is the draft that was opened.
-  const [draftLinkUrl, setDraftLinkUrl] = React.useState<string | null>(null);
+  // null until the server has answered; then ONLY its answer is used.
+  const [draftLink, setDraftLink] = React.useState<{ url: string | null } | null>(null);
   const effectiveEmailInput = React.useMemo<MaintenanceEmailInput>(
     () => ({
       ...emailInput,
-      shareUrl: draftLinkUrl ?? generatedUrl ?? emailInput.shareUrl,
+      shareUrl: draftLink ? draftLink.url : (generatedUrl ?? emailInput.shareUrl),
       recipients: branded,
     }),
-    [emailInput, draftLinkUrl, generatedUrl, branded],
+    [emailInput, draftLink, generatedUrl, branded],
   );
   // Only a request with photos can have a photos link; without one every
   // action stays synchronous, exactly as before.
@@ -173,7 +183,8 @@ function MaintenanceEmailActionInner({
   // empty-handed. The lead sentence must name the real cause — never blame
   // a popup blocker for a link-length problem, and never blame link length
   // for an actual blocked popup.
-  const [fallbackReason, setFallbackReason] = React.useState<'blocked' | 'oversized' | null>(null);
+  const [fallbackReason, setFallbackReason] = React.useState<'blocked' | 'oversized' | 'not-opened' | null>(null);
+  const [notOpenedMessage, setNotOpenedMessage] = React.useState('');
   const [manualText, setManualText] = React.useState<string | null>(null);
   const [announcement, setAnnouncement] = React.useState('');
   // How many drafts have been opened for THIS request in this session,
@@ -193,27 +204,43 @@ function MaintenanceEmailActionInner({
   /**
    * The photos link for this draft, asked for at the moment the person opens
    * it or copies it (never at render: the address is not in the page data).
-   * Answers the draft as it will open. When the server answers "no link"
-   * (share links off, a manager's revoke) an address this screen held from
-   * an earlier open is dropped too; on a failure (no answer) the draft keeps
-   * whatever it had — never a failed open.
+   * 'answered': the server spoke, and from then on ONLY its answer is used
+   * (no link from the card earlier in the session: share links may be
+   * switched off, or a manager may have revoked the link). 'failed': no
+   * answer within DRAFT_LINK_WAIT_MS, or an error.
    */
-  async function askForPhotosLink(): Promise<typeof prepared> {
+  async function askForPhotosLink(): Promise<
+    { kind: 'answered'; ready: typeof prepared } | { kind: 'failed' }
+  > {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const res = await prepareMaintenanceDraftLinkAction(requestId);
-      if ('ok' in res) {
-        setDraftLinkUrl(res.url);
-        return prepareMaintenanceEmail({
-          ...effectiveEmailInput,
-          shareUrl: res.url ?? generatedUrl ?? emailInput.shareUrl,
-        });
+      const res = await Promise.race([
+        prepareMaintenanceDraftLinkAction(requestId),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), DRAFT_LINK_WAIT_MS);
+        }),
+      ]);
+      if (res !== 'timeout' && 'ok' in res) {
+        setDraftLink({ url: res.url });
+        return { kind: 'answered', ready: prepareMaintenanceEmail({ ...effectiveEmailInput, shareUrl: res.url }) };
       }
     } catch (e) {
       // A redirect (the session ended): the router is already navigating.
-      if (isControlFlow(e)) return prepared;
+      if (isControlFlow(e)) return { kind: 'failed' };
       void reportError(e, { tag: 'maintenance.draft-link', level: 'warning' });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    return prepared;
+    return { kind: 'failed' };
+  }
+
+  /** The draft for the default mail app and the copy path: the server's
+   *  answer, or on a failure today's draft without a photos link. */
+  async function draftForSecondaryAction(): Promise<typeof prepared> {
+    const answer = await askForPhotosLink();
+    return answer.kind === 'answered'
+      ? answer.ready
+      : prepareMaintenanceEmail({ ...effectiveEmailInput, shareUrl: null });
   }
 
   /**
@@ -261,11 +288,15 @@ function MaintenanceEmailActionInner({
   }
 
   /** Open in Outlook for a request with photos: the empty tab is opened
-   *  inside the click (so no popup blocker sees an asynchronous open), the
-   *  photos link is asked for, and the tab is sent to the compose link of
-   *  the draft that carries it. If the link makes the draft too long for a
-   *  compose link, the tab is closed and the copy path (which carries the
-   *  link) is offered, as for any oversized draft. */
+   *  inside the click (so no popup blocker sees an asynchronous open) and
+   *  its opener severed at once, the photos link is asked for (at most
+   *  DRAFT_LINK_WAIT_MS), and the tab is sent to the compose link of the
+   *  draft that carries it. Nothing is said to have opened, and no draft
+   *  open is recorded, unless the tab really went to Outlook: if the ask
+   *  fails or times out the tab is closed and an honest message points at
+   *  Try again and Copy Email Details; if the person closed the tab first,
+   *  the same. If the link makes the draft too long for a compose link, the
+   *  tab is closed and the copy path (which carries the link) is offered. */
   async function openDraftWithPhotosLink() {
     let opened: Window | null = null;
     try {
@@ -274,29 +305,54 @@ function MaintenanceEmailActionInner({
     } catch {
       opened = null;
     }
-    const ready = await askForPhotosLink();
-    if (!ready.linkFits) {
+    if (opened) {
+      try {
+        opened.opener = null;
+      } catch {
+        // Severing is best-effort.
+      }
+    }
+    const close = () => {
       try {
         opened?.close();
       } catch {
         // Best-effort.
       }
+    };
+
+    const answer = await askForPhotosLink();
+    if (answer.kind === 'failed') {
+      close();
+      showNotOpened(LINK_FAILED_MESSAGE);
+      return;
+    }
+    const ready = answer.ready;
+    if (!ready.linkFits) {
+      close();
       setFallbackReason('oversized');
+      return;
+    }
+    if (opened?.closed) {
+      showNotOpened(TAB_CLOSED_MESSAGE);
       return;
     }
     if (opened) {
       try {
         opened.location.replace(ready.outlookUrl);
-        try {
-          opened.opener = null;
-        } catch {
-          // Cross-origin handles can refuse; severing is best-effort.
-        }
       } catch {
-        opened = null;
+        close();
+        showNotOpened(LINK_FAILED_MESSAGE);
+        return;
       }
     }
     finishOpen(opened, ready);
+  }
+
+  /** An honest "nothing opened" state: no success message, no record. */
+  function showNotOpened(message: string) {
+    setFallbackReason('not-opened');
+    setNotOpenedMessage(message);
+    setAnnouncement(message);
   }
 
   /** What follows an open attempt: the success state and the record, or
@@ -381,7 +437,7 @@ function MaintenanceEmailActionInner({
    *  above. Never offered when `!prepared.linkFits` (rendered conditionally
    *  below): the mailto: URL is exactly as oversized as the Outlook one. */
   async function openDefaultEmailApp() {
-    const ready = wantsPhotosLink ? await askForPhotosLink() : prepared;
+    const ready = wantsPhotosLink ? await draftForSecondaryAction() : prepared;
     if (!ready.linkFits) {
       setFallbackReason('oversized');
       return;
@@ -397,7 +453,7 @@ function MaintenanceEmailActionInner({
   async function handleCopy() {
     // The copied text carries the photos link too (the clipboard is always
     // the full body, whatever its length).
-    const ready = wantsPhotosLink ? await askForPhotosLink() : prepared;
+    const ready = wantsPhotosLink ? await draftForSecondaryAction() : prepared;
     const text = ready.clipboardText;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
@@ -476,6 +532,18 @@ function MaintenanceEmailActionInner({
         <p className="border-warning/30 bg-warning-wash text-foreground rounded-md border px-3 py-2 text-[13px] leading-[19.5px]">
           {OVERSIZED_MESSAGE}
         </p>
+      ) : null}
+
+      {fallbackReason === 'not-opened' ? (
+        <div className="border-warning/30 bg-warning-wash space-y-2 rounded-md border px-3 py-2.5 text-[13px] leading-[19.5px]">
+          <p className="text-foreground font-medium">{notOpenedMessage}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={openDraft}>
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              Try Outlook Again
+            </Button>
+          </div>
+        </div>
       ) : null}
 
       {fallbackReason === 'blocked' ? (

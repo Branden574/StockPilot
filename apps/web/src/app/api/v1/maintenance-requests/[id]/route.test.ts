@@ -264,6 +264,9 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     const body = await res.json();
     expect(body.emailInput.shareUrl).toBeNull();
     expect(body.shareLink).toBeNull();
+    // Ruling 3b: the phone is told links are off, so it says so instead of
+    // offering a button that makes one.
+    expect(body.shareLinksEnabled).toBe(false);
     expect(getActiveLinkStatus).not.toHaveBeenCalled();
   });
 
@@ -273,6 +276,7 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     const body = await res.json();
     expect(body.shareLink).toEqual({ expiresAt: '2027-01-01T00:00:00.000Z' });
     expect(body.emailInput.shareUrl).toBeNull();
+    expect(body.shareLinksEnabled).toBe(true);
   });
 
   it('never reads share-link status for a request with zero photos', async () => {

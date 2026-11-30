@@ -31,10 +31,15 @@ const issueLinkMock = vi.hoisted(() =>
     expiresAt: '2027-01-01T00:00:00Z',
   })),
 );
+const issueLinkMustNotRun = vi.hoisted(() => vi.fn(async () => {
+  throw new Error('resolve() must not call issueLink');
+}));
 vi.mock('@/server/services/maintenance-share-links', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/services/maintenance-share-links')>()),
   MaintenanceShareLinksService: class {
-    issueLink = issueLinkMock;
+    linkForResolvedEmail = issueLinkMock;
+    // resolve() must never use the explicit hand-out (it may end a link).
+    issueLink = issueLinkMustNotRun;
   },
 }));
 

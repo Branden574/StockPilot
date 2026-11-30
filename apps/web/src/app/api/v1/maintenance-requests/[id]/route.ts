@@ -56,7 +56,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     let shareLink: { expiresAt: string; canShow: boolean } | null = null;
     let shareLinkRevoked = false;
-    if (request.photoCount > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+    // The organization's off switch, so the phone can say links are off
+    // instead of offering to make one.
+    const shareLinksEnabled = request.photoCount > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
+    if (request.photoCount > 0 && shareLinksEnabled) {
       try {
         const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
         shareLink = state.live;
@@ -80,6 +83,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       emailRouting,
       shareLink,
       shareLinkRevoked,
+      shareLinksEnabled,
       canManage: can(ctx, 'maintenance_requests:manage'),
     });
   } catch (e) {

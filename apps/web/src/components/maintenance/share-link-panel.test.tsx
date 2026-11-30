@@ -129,12 +129,33 @@ describe('ShareLinkPanel (the live link every draft carries)', () => {
     expect(document.body.innerHTML).not.toContain(TOKEN);
   });
 
-  it('says what the link is: photos without an account (later ones too), in drafts automatically, about 180 days, revocable', () => {
+  it('says what the link is: photos without an account (later ones too), in drafts automatically, revocable', () => {
     render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
     expect(screen.getByText(/including photos added later/)).toBeInTheDocument();
     expect(screen.getByText(/Email drafts include it automatically/)).toBeInTheDocument();
-    expect(screen.getByText(/180 days/)).toBeInTheDocument();
     expect(screen.getByText(/revoke it at any time/)).toBeInTheDocument();
+  });
+
+  it('ruling 4 — states the real rule: the end is fixed 180 days after the link was made, opening a draft does not extend it, and shows the date', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    expect(
+      screen.getByText(/A link stops working 180 days after it was made; opening an email draft does not extend it\./),
+    ).toBeInTheDocument();
+    const day = new Date(LIVE_STATUS.expiresAt).toLocaleDateString();
+    expect(await screen.findByText(`Stops working on ${day}, 180 days after it was made.`)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/last included|extends? the link|after it was last/);
+  });
+
+  it('ruling 3b — links switched off in settings: says so, offers no button that makes a link, and says made links keep working', () => {
+    render(<ShareLinkPanel requestId="r1" status={null} switchedOff canRevoke={true} />);
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
+    expect(screen.getByText(/Links already made keep working until their end date/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
+  });
+
+  it("ruling 8 — a manager on a request whose links were revoked earlier is told Create new link turns them back on", () => {
+    render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={true} />);
+    expect(screen.getByText(/Create new link turns photo links back on for this request/)).toBeInTheDocument();
   });
 
   it('a failed create surfaces via toast and never shows a Copy affordance', async () => {
@@ -224,7 +245,9 @@ describe('ShareLinkPanel hydrates with the server in UTC and the browser in Los 
         inZone('UTC', () => new Date(STATUS.expiresAt).toLocaleDateString()),
       );
       const viewerDay = inZone(BROWSER_ZONE, () => new Date(STATUS.expiresAt).toLocaleDateString());
-      expect(within(run.container).getByText(`Expires ${viewerDay}.`)).toBeInTheDocument();
+      expect(
+        within(run.container).getByText(`Stops working on ${viewerDay}, 180 days after it was made.`),
+      ).toBeInTheDocument();
     } finally {
       run.unmount();
     }

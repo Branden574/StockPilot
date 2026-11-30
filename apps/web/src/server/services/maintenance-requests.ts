@@ -894,10 +894,7 @@ export class MaintenanceRequestsService {
     // already-committed resolution (the email falls back to its in-app
     // line). Mig 0330: the DB now stores only the token's hash, so the
     // PLAINTEXT handed out here must be threaded into the email send below —
-    // the sender does not read it back at send time. issueLink reuses the
-    // live link (it never ends the one in a draft the requester already
-    // sent), makes one only when there is none, and makes none after a
-    // manager's revoke (a conflict here, so the email goes without).
+    // the sender does not read it back at send time.
     let shareToken: string | null = null;
     try {
       const { count: anyPhotos } = await this.db
@@ -906,7 +903,10 @@ export class MaintenanceRequestsService {
         .eq('organization_id', this.ctx.organizationId)
         .eq('maintenance_request_id', id);
       if ((anyPhotos ?? 0) > 0 && (await maintenanceShareLinksEnabled(this.ctx))) {
-        shareToken = (await new MaintenanceShareLinksService(this.ctx).issueLink(id)).token;
+        // Never ends a link (one in a sent draft keeps working); null when
+        // the live link's address cannot be made again, after a revoke, or
+        // with links switched off: the email then goes without photo links.
+        shareToken = (await new MaintenanceShareLinksService(this.ctx).linkForResolvedEmail(id))?.token ?? null;
       }
     } catch (e) {
       if (!(e instanceof ServiceError)) throw e;

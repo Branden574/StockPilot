@@ -33,6 +33,9 @@ interface Props {
   /** A manager revoked the request's link: drafts carry none until a
    *  manager makes a new one. */
   revoked?: boolean;
+  /** The organization switched photo share links off in maintenance
+   *  settings: no link can be made, so no button offers one. */
+  switchedOff?: boolean;
   /**
    * Fix wave Important 2: `issueLink` (maintenance-share-links.ts)
    * deliberately admits the OWNING REQUESTER (submit + owns the request),
@@ -59,7 +62,7 @@ interface Props {
  * and it is never placed into a text node, title, tooltip, or data
  * attribute anywhere in this component.
  */
-export function ShareLinkPanel({ requestId, status, revoked = false, canRevoke }: Props) {
+export function ShareLinkPanel({ requestId, status, revoked = false, switchedOff = false, canRevoke }: Props) {
   const router = useRouter();
   // Local state holds a URL this panel just asked for (the panel must work
   // even without a provider); the context set below lets
@@ -144,14 +147,19 @@ export function ShareLinkPanel({ requestId, status, revoked = false, canRevoke }
     >
       <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
         Opens this request&apos;s photos without a StockPilot account, including photos added later. Email
-        drafts include it automatically. It works for about 180 days after it was last included in an email
-        draft. A maintenance manager can revoke it at any time.
+        drafts include it automatically. A link stops working 180 days after it was made; opening an email
+        draft does not extend it. A maintenance manager can revoke it at any time.
       </p>
 
-      {stopped ? (
+      {switchedOff ? (
+        <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
+          Photo share links are switched off in maintenance settings, so email drafts carry no photos link. Links
+          already made keep working until their end date.
+        </p>
+      ) : stopped ? (
         <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
           {canRevoke
-            ? 'The share link was revoked, so email drafts carry no photos link. Create a new link to turn it back on.'
+            ? 'The share link was revoked, so email drafts carry no photos link. Create new link turns photo links back on for this request.'
             : 'A manager revoked the share link, so email drafts carry no photos link until a manager makes a new one.'}
         </p>
       ) : unreadableLink ? (
@@ -175,7 +183,7 @@ export function ShareLinkPanel({ requestId, status, revoked = false, canRevoke }
             )}
             {copied ? 'Copied' : 'Copy link'}
           </Button>
-        ) : stopped && !canRevoke ? null : (
+        ) : switchedOff || (stopped && !canRevoke) ? null : (
           <Button type="button" variant="outline" size="sm" disabled={generating} onClick={() => void generate()}>
             {generating ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -202,7 +210,9 @@ export function ShareLinkPanel({ requestId, status, revoked = false, canRevoke }
       {expiresAt ? (
         <p className="text-muted-foreground text-[12px] leading-[18px]">
           {/* A non-breaking space holds the line until then. */}
-          {hydrated ? `Expires ${new Date(expiresAt).toLocaleDateString()}.` : '\u00a0'}
+          {hydrated
+            ? `Stops working on ${new Date(expiresAt).toLocaleDateString()}, 180 days after it was made.`
+            : '\u00a0'}
         </p>
       ) : null}
 

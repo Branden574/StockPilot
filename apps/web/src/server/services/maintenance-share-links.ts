@@ -105,12 +105,32 @@ const LINK_LIFETIME_MS = MAINTENANCE_SHARE_LINK_TTL_DAYS * DAY_MS;
 /** New links one person may make in an hour (reuse is not counted). */
 const SHARE_LINK_CREATE_LIMIT = 60;
 
-type HandOutPurpose = 'draft' | 'explicit';
+/** Calls to the draft link one person may make in an hour, handing out an
+ *  existing address included. */
+const DRAFT_LINK_CALL_LIMIT = 120;
 
-interface LiveLinkRow {
+const SHARE_LINKS_OFF_MESSAGE =
+  'Photo share links are switched off for your organization in maintenance settings.';
+const REVOKED_MESSAGE = 'A manager revoked the share link for this request. A manager can make a new one.';
+
+type HandOutPurpose = 'draft' | 'resolve' | 'explicit' | 'restore';
+
+interface LinkRow {
   id: string;
   token_hash: string;
   expires_at: string;
+  active: boolean;
+  revoked_at: string | null;
+}
+
+/** The newest row when it is the live, unexpired link. */
+function liveOf(row: LinkRow | null): LinkRow | null {
+  return row && row.active && !isExpired(row.expires_at) ? row : null;
+}
+
+/** True when the newest row was revoked by a manager (the marker). */
+function revokedOf(row: LinkRow | null): boolean {
+  return Boolean(row && !row.active && row.revoked_at);
 }
 
 /** The rebuildable-link key, read when used (the service key; see
@@ -316,25 +336,24 @@ export class MaintenanceShareLinksService {
   constructor(private readonly ctx: ServiceContext) {}
 
   /**
-   * The request's live link, made when there is none — the explicit
-   * hand-out (the Photo share link card's button, and resolve()'s email).
-   * REUSE, NEVER ROTATE, NEVER EXTEND: the live link's URL is made again
-   * from its row (maintenance-share-link-token.ts), so asking again hands
-   * back the same URL and nothing a person already sent stops working. A
-   * link's end is fixed when it is made (MAINTENANCE_SHARE_LINK_TTL_DAYS);
-   * the table holds one live link per request (0314's partial unique
-   * index), so a new link is made only once the live one has ended.
+   * The request's live link, made when there is none — the Photo share link
+   * card's explicit button (web action and POST share-link). REUSE, NEVER
+   * ROTATE, NEVER EXTEND: the live link's URL is made again from its row
+   * (maintenance-share-link-token.ts), so asking again hands back the same
+   * URL and nothing a person already sent stops working. A link's end is
+   * fixed when it is made (MAINTENANCE_SHARE_LINK_TTL_DAYS); the table holds
+   * one live link per request (0314's partial unique index), so a new link
+   * is made only once the live one has ended.
    *
    * The one case that still replaces: a live link whose URL cannot be made
    * again (made with random bytes before rebuildable links, or under
-   * another service key). This explicit call replaces it, as every explicit
-   * call did before; the draft path (`ensureDraftLink`) never does.
+   * another service key). This explicit press replaces it ("Replace link"),
+   * as every explicit press did before. No automatic path ever does:
+   * ensureDraftLink and linkForResolvedEmail keep such a link untouched.
    *
-   * A REVOKE STICKS. When the request's newest link was revoked by a
-   * manager (its row carries `revoked_at`, and no link is live), no link is
-   * made again unless `restoreAfterRevoke` is set AND the caller holds
-   * manage: the Photo share link card's Create button for a manager is how
-   * a manager turns links back on. resolve() and the requester never do.
+   * Refused (conflict) while the organization has share links switched off,
+   * and after a manager's revoke unless `restoreAfterRevoke` is set AND the
+   * caller holds manage (the card's Create new link for a manager).
    *
    * `maintenance_request_share_links` carries NO authenticated write policy
    * (0314) — every write here runs on the ADMIN client, deliberately. The
@@ -358,21 +377,14 @@ export class MaintenanceShareLinksService {
     // it), on the requester's own request as on a manager's.
     if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     await this.assertMayHandOut(requestId);
-
-    const admin = createAdminClient();
-    if (await this.revokedByManager(admin, requestId)) {
-      const mayRestore = opts.restoreAfterRevoke === true && can(this.ctx, 'maintenance_requests:manage');
-      if (!mayRestore) {
-        throw new ServiceError(
-          'conflict',
-          'A manager revoked the share link for this request. A manager can make a new one.',
-        );
-      }
+    if (!(await maintenanceShareLinksEnabled(this.ctx))) {
+      throw new ServiceError('conflict', SHARE_LINKS_OFF_MESSAGE);
     }
 
-    const link = await this.handOut(admin, requestId, 'explicit');
-    // handOut answers null only on the draft path.
-    if (!link) throw new ServiceError('internal_error', 'The share link could not be made.');
+    const mayRestore = opts.restoreAfterRevoke === true && can(this.ctx, 'maintenance_requests:manage');
+    const link = await this.handOut(createAdminClient(), requestId, mayRestore ? 'restore' : 'explicit');
+    // handOut answers null for the explicit purposes only after a revoke.
+    if (!link) throw new ServiceError('conflict', REVOKED_MESSAGE);
     return link;
   }
 
@@ -382,7 +394,10 @@ export class MaintenanceShareLinksService {
    * Outlook / default mail app / Copy Email Details, the phone's same three)
    * — never by a page render or a read. Same people and gates as issueLink
    * (module on, the authenticator step when owed, the owning requester with
-   * submit or manage). Null — today's draft text, nothing made — when:
+   * submit or manage), plus a per-person limit on the calls themselves
+   * (DRAFT_LINK_CALL_LIMIT an hour, closed: handing out an existing address
+   * counts too). Null — today's draft text, nothing made — when:
+   *   - over that limit;
    *   - the organization switched share links off;
    *   - the request has no requester photo;
    *   - a manager revoked the request's link (it stays off until a manager
@@ -399,6 +414,14 @@ export class MaintenanceShareLinksService {
     if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     await this.assertMayHandOut(requestId);
 
+    const calls = await checkRateLimit(
+      `maintenance:draft-link:${this.ctx.userId}`,
+      DRAFT_LINK_CALL_LIMIT,
+      60 * 60 * 1000,
+      'closed',
+    );
+    if (!calls.allowed) return null;
+
     if (!(await maintenanceShareLinksEnabled(this.ctx))) return null;
 
     const { count, error } = await this.ctx.supabase
@@ -410,9 +433,23 @@ export class MaintenanceShareLinksService {
     if (error) throw new ServiceError('internal_error', error.message);
     if (!((count ?? 0) > 0)) return null;
 
-    const admin = createAdminClient();
-    if (await this.revokedByManager(admin, requestId)) return null;
-    return this.handOut(admin, requestId, 'draft');
+    return this.handOut(createAdminClient(), requestId, 'draft');
+  }
+
+  /**
+   * The link resolve()'s at-most-once email carries. NEVER ENDS A LINK: a
+   * live link is reused when its address can be made again; one that cannot
+   * (older random-token links, or after a key change) is kept untouched and
+   * the email goes without photo links (null). Null too while share links
+   * are switched off, after a manager's revoke, or over the creation limit.
+   * Makes a link only when there is none at all. Same gates as issueLink.
+   */
+  async linkForResolvedEmail(requestId: string): Promise<MaintenanceShareLink | null> {
+    assertModuleEnabled(this.ctx, 'maintenance_requests');
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
+    await this.assertMayHandOut(requestId);
+    if (!(await maintenanceShareLinksEnabled(this.ctx))) return null;
+    return this.handOut(createAdminClient(), requestId, 'resolve');
   }
 
   /**
@@ -426,9 +463,9 @@ export class MaintenanceShareLinksService {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
     await this.assertMayHandOut(requestId);
 
-    const admin = createAdminClient();
-    const live = await this.readLive(admin, requestId);
-    if (live && !isExpired(live.expires_at)) {
+    const newest = await this.readNewest(createAdminClient(), requestId);
+    const live = liveOf(newest);
+    if (live) {
       // Whether the address CAN be made again — a yes/no, never the address.
       const canShow =
         rebuildShareToken(
@@ -438,7 +475,7 @@ export class MaintenanceShareLinksService {
         ) !== null;
       return { live: { expiresAt: live.expires_at, canShow }, revoked: false };
     }
-    return { live: null, revoked: await this.revokedByManager(admin, requestId) };
+    return { live: null, revoked: revokedOf(newest) };
   }
 
   /** The live link's end (and whether its address can be shown), or null —
@@ -467,64 +504,67 @@ export class MaintenanceShareLinksService {
     }
   }
 
-  private async readLive(
-    admin: ReturnType<typeof createAdminClient>,
-    requestId: string,
-  ): Promise<LiveLinkRow | null> {
-    const { data, error } = await admin
-      .from('maintenance_request_share_links')
-      .select('id, token_hash, expires_at')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('maintenance_request_id', requestId)
-      .eq('active', true)
-      .maybeSingle();
-    if (error) throw new ServiceError('internal_error', error.message);
-    return (data as LiveLinkRow | null) ?? null;
-  }
-
   /**
-   * True when the request's NEWEST link row was revoked by a manager
-   * (`revoked_at`, which only revoke() writes) — the marker that keeps links
-   * off after a revoke, held in the revoked row itself, so no new column.
-   * A link that simply ran out, or was replaced, leaves `revoked_at` null
-   * and is no marker.
+   * The request's NEWEST link row (by created_at) — ONE read that answers
+   * both questions, so nothing can land between them:
+   *   - the live link: a row is inserted only while no row is active (the
+   *     partial unique index), so an active row is always the newest;
+   *   - a manager's revoke: the newest row is inactive with `revoked_at`
+   *     (only revoke() writes that column) — the marker that keeps links off,
+   *     held in the revoked row itself, so no new column. A link that ran
+   *     out or was replaced leaves `revoked_at` null and is no marker.
    */
-  private async revokedByManager(
+  private async readNewest(
     admin: ReturnType<typeof createAdminClient>,
     requestId: string,
-  ): Promise<boolean> {
+  ): Promise<LinkRow | null> {
     const { data, error } = await admin
       .from('maintenance_request_share_links')
-      .select('active, revoked_at')
+      .select('id, token_hash, expires_at, active, revoked_at')
       .eq('organization_id', this.ctx.organizationId)
       .eq('maintenance_request_id', requestId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    const row = data as { active: boolean; revoked_at: string | null } | null;
-    return Boolean(row && !row.active && row.revoked_at);
+    return (data as LinkRow | null) ?? null;
   }
 
   /**
    * Reuse the live link, or make one. Two passes at most: a second pass
    * follows only a lost race (another hand-out made the live row between our
-   * read and our insert), and then simply makes that row's URL again.
+   * read and our insert, or the row we meant to end was ended first), and
+   * then reads again.
+   *
+   *   draft, resolve  never end a link; a live link that cannot be made
+   *                   again answers null; after a revoke, null.
+   *   explicit        may replace a live link that cannot be made again;
+   *                   after a revoke, null (the caller refuses).
+   *   restore         explicit, and may make a link after a revoke (a
+   *                   manager's Create new link).
+   *
+   * The creation limit is checked BEFORE anything is ended: a refused call
+   * changes nothing.
    */
   private async handOut(
     admin: ReturnType<typeof createAdminClient>,
     requestId: string,
     purpose: HandOutPurpose,
   ): Promise<MaintenanceShareLink | null> {
+    const automatic = purpose === 'draft' || purpose === 'resolve';
     const key = linkKeyNow();
     if (!key) {
-      if (purpose === 'draft') return null;
+      if (automatic) return null;
       throw new ServiceError('internal_error', 'Share links are unavailable right now.');
     }
 
     for (let pass = 0; pass < 2; pass += 1) {
-      const live = await this.readLive(admin, requestId);
-      if (live && !isExpired(live.expires_at)) {
+      const readAt = new Date().toISOString();
+      const newest = await this.readNewest(admin, requestId);
+      if (revokedOf(newest) && purpose !== 'restore') return null;
+
+      const live = liveOf(newest);
+      if (live) {
         const token = rebuildShareToken(
           key,
           { organizationId: this.ctx.organizationId, maintenanceRequestId: requestId, linkId: live.id },
@@ -532,20 +572,32 @@ export class MaintenanceShareLinksService {
         );
         // Reused as is: its end never moves.
         if (token) return toShareLink(token, live.expires_at);
-        // A live link this server cannot make again: a draft keeps it.
-        if (purpose === 'draft') return null;
+        // A live link this server cannot make again: kept by every
+        // automatic path (it may be in an email someone sent).
+        if (automatic) return null;
       }
 
-      if (live) {
-        // Past its end (dead already), or the explicit call replacing a link
-        // it cannot make again. `revoked_at` stays NULL (fix wave m3): that
-        // column records an explicit revoke() by a manage-holder only.
+      const limit = await checkRateLimit(
+        `maintenance:share-link:${this.ctx.userId}`,
+        SHARE_LINK_CREATE_LIMIT,
+        60 * 60 * 1000,
+        'closed',
+      );
+      if (!limit.allowed) {
+        if (automatic) return null;
+        throw new ServiceError('conflict', 'Too many photo links were made in the last hour. Please try again later.');
+      }
+
+      if (newest?.active) {
+        // Past its end (dead already), or the explicit press replacing a
+        // link it cannot make again. `revoked_at` stays NULL (fix wave m3):
+        // that column records an explicit revoke() by a manage-holder only.
         const { data: ended, error: endErr } = await admin
           .from('maintenance_request_share_links')
           .update({ active: false })
           .eq('organization_id', this.ctx.organizationId)
           .eq('maintenance_request_id', requestId)
-          .eq('id', live.id)
+          .eq('id', newest.id)
           .eq('active', true)
           .select('id')
           .maybeSingle();
@@ -555,12 +607,12 @@ export class MaintenanceShareLinksService {
         if (!ended) continue;
       }
 
-      const made = await this.create(admin, requestId, key, purpose);
+      const made = await this.create(admin, requestId, key, purpose, readAt);
       if (made === 'raced') continue;
       return made;
     }
 
-    if (purpose === 'draft') return null;
+    if (automatic) return null;
     throw new ServiceError('conflict', 'A share link was just created for this request. Try again.');
   }
 
@@ -569,18 +621,8 @@ export class MaintenanceShareLinksService {
     requestId: string,
     key: Buffer,
     purpose: HandOutPurpose,
+    readAt: string,
   ): Promise<MaintenanceShareLink | null | 'raced'> {
-    const limit = await checkRateLimit(
-      `maintenance:share-link:${this.ctx.userId}`,
-      SHARE_LINK_CREATE_LIMIT,
-      60 * 60 * 1000,
-      'closed',
-    );
-    if (!limit.allowed) {
-      if (purpose === 'draft') return null;
-      throw new ServiceError('conflict', 'Too many photo links were made in the last hour. Please try again later.');
-    }
-
     const linkId = randomUUID();
     const token = deriveShareToken(key, {
       organizationId: this.ctx.organizationId,
@@ -605,6 +647,31 @@ export class MaintenanceShareLinksService {
       // allows one live row per request): use that one.
       if (insErr.code === '23505') return 'raced';
       throw new ServiceError('internal_error', insErr.message);
+    }
+
+    // A manager's revoke that landed after our read (belt and braces: the
+    // single newest-row read already leaves no gap a revoke could use, since
+    // revoke() needs a live row and we insert only when there is none). If
+    // one did, our new row is ended as revoked so the marker holds, and no
+    // link is handed out.
+    const { data: late, error: lateErr } = await admin
+      .from('maintenance_request_share_links')
+      .select('id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('maintenance_request_id', requestId)
+      .neq('id', linkId)
+      .gte('revoked_at', readAt)
+      .limit(1);
+    if (lateErr) throw new ServiceError('internal_error', lateErr.message);
+    if (Array.isArray(late) && late.length > 0) {
+      const { error: undoErr } = await admin
+        .from('maintenance_request_share_links')
+        .update({ active: false, revoked_at: new Date().toISOString() })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('maintenance_request_id', requestId)
+        .eq('id', linkId);
+      if (undoErr) throw new ServiceError('internal_error', undoErr.message);
+      return null;
     }
 
     await audit(
