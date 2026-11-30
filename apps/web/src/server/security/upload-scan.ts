@@ -173,17 +173,14 @@ export const UPLOAD_SCAN_COVERAGE: Readonly<Record<UploadSurface, UploadScanCove
   po_scan: { how: 'in_file', file: 'server/services/po-imports.ts' },
   cycle_count_scan: { how: 'in_file', file: 'app/api/cycle-counts/[id]/ai-scan/route.ts' },
   size_count_training: { how: 'in_file', file: 'server/services/size-counts.ts' },
+  book_cover: { how: 'in_file', file: 'server/services/books-import.ts' },
   maintenance_photo: {
     how: 'not_sent',
-    why: 'the finalize replaces the upload with the server’s own re-encoded copy before anything could fetch it; nothing the person sent stays in storage',
+    why: 'the finalize writes the server’s own re-encoded copy over the upload before the photo is recorded; the app keeps and serves only that copy, never the bytes the person sent',
   },
   exception_evidence: {
     how: 'not_sent',
-    why: 'the finalize replaces the upload with the server’s own re-encoded copy before anything could fetch it; nothing the person sent stays in storage',
-  },
-  book_cover: {
-    how: 'not_sent',
-    why: 'nobody sent it: the server fetched the cover from a cover host itself (the upload check records nothing for it either)',
+    why: 'the finalize writes the server’s own re-encoded copy over the upload before the photo is recorded; the app keeps and serves only that copy, never the bytes the person sent',
   },
   order_signature: {
     how: 'not_sent',
