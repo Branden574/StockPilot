@@ -248,8 +248,9 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
         ) : (
           // On a phone the lines run edge to edge in the card, with tighter
           // cells and a narrower Qty / kit box, so Optional and Remove stay
-          // on screen; a name wraps at word breaks, never letter by letter.
-          <div className="border-border min-w-0 overflow-hidden rounded-md border max-sm:-mx-[18px] max-sm:rounded-none max-sm:border-x-0">
+          // on screen (the margin is the body's padding: 18, or 16 in the glass look,
+          // which sets --detail-pad, so the lines end at the card's inner edge); a name wraps at word breaks, never letter by letter.
+          <div className="border-border min-w-0 overflow-hidden rounded-md border max-sm:-mx-[var(--detail-pad,18px)] max-sm:rounded-none max-sm:border-x-0">
             <Table className="[&_td]:max-sm:px-2 [&_td]:max-sm:first:pl-4 [&_td]:max-sm:last:pr-4 [&_th]:max-sm:px-2 [&_th]:max-sm:first:pl-4 [&_th]:max-sm:last:pr-4">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
