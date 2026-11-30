@@ -59,6 +59,11 @@ const RECORDER_NAMES = [
   'recordLimiterRefusal',
   'recordSecurityEventSample',
   'flushSecurityEventSamples',
+  // The known-malware scan (stage 6e-2): it counts the organization it is
+  // handed against its ceiling and writes its record with the service role.
+  'scanStoredUploadLater',
+  'runStoredUploadScan',
+  'writeUploadScanRecord',
 ];
 
 function isTestFile(rel: string): boolean {

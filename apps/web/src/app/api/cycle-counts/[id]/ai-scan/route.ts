@@ -21,6 +21,7 @@ import {
 import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 
 export const runtime = 'nodejs';
@@ -183,6 +184,16 @@ export async function POST(
       extra: { step: 'upload' },
     });
   }
+  // The stored photo (the bytes the check passed above), sent to the
+  // known-malware scanner after the response; record only (stage 6e-2).
+  scanStoredUploadLater({
+    store: admin.storage.from('cycle-count-scans'),
+    path: photoStoragePath,
+    sizeBytes: photoBytes.byteLength,
+    surface: 'cycle_count_scan',
+    organizationId: ctx.organizationId,
+    headers: req.headers,
+  });
 
   // Mint a signed URL the mobile client can use to render the photo
   // on the review screen. 1 hour TTL — review session is short and

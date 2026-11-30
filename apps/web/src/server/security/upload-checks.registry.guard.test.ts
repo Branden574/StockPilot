@@ -9,6 +9,8 @@ import {
   UPLOAD_SECURITY_EVENT_REASON_LABELS,
 } from '@stockpilot/core';
 
+import { UPLOAD_SCAN_COVERAGE, type UploadScanCoverage } from './upload-scan';
+
 /**
  * Security invariant (part 6, stage 6a): EVERY WAY A FILE COMES IN IS LISTED
  * HERE WITH THE CHECK IT CALLS, so a new upload path cannot ship unchecked.
@@ -1029,6 +1031,170 @@ describe('the walk itself (self-tests on made-up source)', () => {
       'checkUploadBytes',
       'checkUploadPrefix',
       'verifyStoredDocumentOrDelete',
+    ]);
+  });
+});
+
+// ═══════════════ THE KNOWN-MALWARE SCAN, PER SURFACE (stage 6e-2) ═══════════════
+
+/**
+ * Every upload surface has its scan decided in one table
+ * (UPLOAD_SCAN_COVERAGE in upload-scan.ts), and each line holds in the code:
+ *   - the table names exactly the surfaces of the UploadSurface type, so a
+ *     new surface fails here until it says how its file is scanned;
+ *   - at_finalize: the stored finalizes of upload-checks.ts schedule the scan
+ *     themselves, and every literal surface handed to checkStoredUpload or
+ *     checkStoredUploadSignature anywhere is one of these;
+ *   - in_file: the file named calls scanStoredUploadLater with that surface
+ *     (a literal) and a server-built organization; a surface handed to the
+ *     bytes checks is in_file or not_sent, never at_finalize (those checks
+ *     never see a stored object of their own);
+ *   - not_sent: says why in words;
+ *   - nobody else calls scanStoredUploadLater: every call outside the check
+ *     is in the file its surface's line names.
+ */
+interface ScanSite {
+  callee: string;
+  surface: string | null;
+  organization: string | null;
+  line: number;
+}
+
+const SCAN_CALLEE = 'scanStoredUploadLater';
+
+/** Each call of a check or of the scan with its surface (a literal, or null) and its organization's text. */
+export function scanSitesOf(source: string, fileName: string): ScanSite[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out: ScanSite[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const callee = node.expression.text;
+      if (callee === SCAN_CALLEE || (CHECK_NAMES as readonly string[]).includes(callee)) {
+        const handed = node.arguments.find(ts.isObjectLiteralExpression);
+        const prop = (name: string) =>
+          handed?.properties.find(
+            (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === name,
+          );
+        const surface = prop('surface')?.initializer;
+        out.push({
+          callee,
+          surface: surface && ts.isStringLiteralLike(surface) ? surface.text : null,
+          organization: prop('organizationId')?.initializer.getText(sf) ?? null,
+          line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** The string literals of `type UploadSurface = 'a' | 'b' | ...` in upload-checks.ts. */
+function uploadSurfacesDeclared(): string[] {
+  const file = path.join(WEB_SRC, 'server/security/upload-checks.ts');
+  const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  sf.forEachChild((node) => {
+    if (ts.isTypeAliasDeclaration(node) && node.name.text === 'UploadSurface' && ts.isUnionTypeNode(node.type)) {
+      for (const member of node.type.types) {
+        if (ts.isLiteralTypeNode(member) && ts.isStringLiteral(member.literal)) found.push(member.literal.text);
+      }
+    }
+  });
+  return found;
+}
+
+describe('every upload surface has its known-malware scan decided (stage 6e-2)', () => {
+  const web = sourceFiles(WEB_SRC).map((f) => ({
+    file: path.relative(WEB_SRC, f).split(path.sep).join('/'),
+    sites: scanSitesOf(readFileSync(f, 'utf8'), f),
+  }));
+  const coverage = UPLOAD_SCAN_COVERAGE as Readonly<Record<string, UploadScanCoverage>>;
+
+  it('the table names exactly the surfaces of the one upload check', () => {
+    const declared = uploadSurfacesDeclared();
+    expect(declared.length).toBeGreaterThanOrEqual(20);
+    expect(Object.keys(coverage).sort()).toEqual([...declared].sort());
+  });
+
+  it('the stored finalizes schedule the scan once they have passed an object, both of them', () => {
+    const text = readFileSync(path.join(WEB_SRC, 'server/security/upload-checks.ts'), 'utf8');
+    expect(text.match(/if \(result\.ok\) scanPassedObject\(store, path, input, passed\);/g)?.length).toBe(2);
+    expect(text.match(/if \(clean\.ok\) passed\.size = head\.totalSize;/g)?.length).toBe(2);
+    expect(text).toMatch(/function scanPassedObject\([\s\S]*?UPLOAD_SCAN_COVERAGE\[input\.surface\]\?\.how !== 'at_finalize'[\s\S]*?scanStoredUploadLater\(\{/);
+  });
+
+  it('a surface handed to a stored finalize is scanned there; one handed to a bytes check is not', () => {
+    const problems: string[] = [];
+    for (const { file, sites } of web) {
+      for (const s of sites) {
+        if (s.callee === SCAN_CALLEE || s.surface === null) continue;
+        const how = coverage[s.surface]?.how;
+        const stored = s.callee === 'checkStoredUpload' || s.callee === 'checkStoredUploadSignature';
+        if (stored && how !== 'at_finalize') problems.push(`${file}:${s.line}: ${s.surface} reaches ${s.callee} but its scan is ${how}`);
+        if (!stored && how === 'at_finalize') problems.push(`${file}:${s.line}: ${s.surface} reaches ${s.callee}, which schedules no scan`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('each in_file line: its file calls the scan with that surface and a server-built organization', () => {
+    const problems: string[] = [];
+    for (const [surface, line] of Object.entries(coverage)) {
+      if (line.how !== 'in_file') continue;
+      const entry = web.find((w) => w.file === line.file);
+      if (!entry) {
+        problems.push(`${surface}: ${line.file} does not exist`);
+        continue;
+      }
+      const calls = entry.sites.filter((s) => s.callee === SCAN_CALLEE && s.surface === surface);
+      if (calls.length === 0) problems.push(`${surface}: ${line.file} never calls ${SCAN_CALLEE} for it`);
+      for (const c of calls) {
+        if (!c.organization || !ALLOWED_ORGANIZATION.includes(c.organization)) {
+          problems.push(`${surface}: ${line.file}:${c.line} hands organizationId ${c.organization ?? '(missing)'}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('nobody else schedules a scan, and every call names its surface as a literal', () => {
+    const problems: string[] = [];
+    for (const { file, sites } of web) {
+      for (const s of sites.filter((x) => x.callee === SCAN_CALLEE)) {
+        if (file === 'server/security/upload-checks.ts') continue;
+        if (s.surface === null) {
+          problems.push(`${file}:${s.line}: the surface is not a literal`);
+          continue;
+        }
+        const line = coverage[s.surface];
+        if (line?.how !== 'in_file' || line.file !== file) {
+          problems.push(`${file}:${s.line}: ${s.surface} is not an in_file line naming this file`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('each not_sent line says why in words', () => {
+    for (const [surface, line] of Object.entries(coverage)) {
+      if (line.how === 'not_sent') expect(line.why.trim().length, surface).toBeGreaterThanOrEqual(20);
+    }
+  });
+
+  it('the walk reads a planted source (self-test)', () => {
+    const sites = scanSitesOf(
+      `scanStoredUploadLater({ store, path, sizeBytes: 1, surface: 'po_scan', organizationId: this.ctx.organizationId });
+       scanStoredUploadLater({ store, path, sizeBytes: 1, surface, organizationId: body.org });
+       // scanStoredUploadLater({ surface: 'in_a_comment' })
+       await checkStoredUpload(s, p, { surface: 'item_photo', organizationId: ctx.organizationId });`,
+      'made-up.ts',
+    );
+    expect(sites).toEqual([
+      { callee: SCAN_CALLEE, surface: 'po_scan', organization: 'this.ctx.organizationId', line: 1 },
+      { callee: SCAN_CALLEE, surface: null, organization: 'body.org', line: 2 },
+      { callee: 'checkStoredUpload', surface: 'item_photo', organization: 'ctx.organizationId', line: 4 },
     ]);
   });
 });
