@@ -133,6 +133,28 @@ function revokedOf(row: LinkRow | null): boolean {
   return Boolean(row && !row.active && row.revoked_at);
 }
 
+/** How many of the request's other rows the late-revoke check reads. */
+const LATE_REVOKE_WINDOW = 20;
+
+/**
+ * Did a revoke land after `before` (the newest row at our read) was read?
+ * `rows` are the request's other rows, newest first by the database's
+ * created_at. A revoked row newer than `before` is late; so is `before`
+ * itself when it was not revoked at our read and is now. With no row at
+ * our read, any revoked row is late. When `before` is not within the
+ * window, the answer is yes (end our row rather than guess).
+ */
+export function lateRevokeSince(
+  rows: readonly { id: string; revoked_at: string | null }[],
+  before: LinkRow | null,
+): boolean {
+  for (const row of rows) {
+    if (before && row.id === before.id) return !before.revoked_at && Boolean(row.revoked_at);
+    if (row.revoked_at) return true;
+  }
+  return before !== null && rows.length >= LATE_REVOKE_WINDOW;
+}
+
 /** The rebuildable-link key, read when used (the service key; see
  *  maintenance-share-link-token.ts). Null when it is not set. */
 function linkKeyNow(): Buffer | null {
@@ -509,10 +531,12 @@ export class MaintenanceShareLinksService {
    * both questions, so nothing can land between them:
    *   - the live link: a row is inserted only while no row is active (the
    *     partial unique index), so an active row is always the newest;
-   *   - a manager's revoke: the newest row is inactive with `revoked_at`
-   *     (only revoke() writes that column) — the marker that keeps links off,
-   *     held in the revoked row itself, so no new column. A link that ran
-   *     out or was replaced leaves `revoked_at` null and is no marker.
+   *   - a manager's revoke: the newest row is inactive with `revoked_at` —
+   *     the marker that keeps links off, held in the revoked row itself, so
+   *     no new column. Two writers set that column: revoke(), and create()
+   *     when it ends its own new row because a revoke landed meanwhile (so
+   *     the marker stays on the newest row). A link that ran out or was
+   *     replaced leaves `revoked_at` null and is no marker.
    */
   private async readNewest(
     admin: ReturnType<typeof createAdminClient>,
@@ -559,7 +583,6 @@ export class MaintenanceShareLinksService {
     }
 
     for (let pass = 0; pass < 2; pass += 1) {
-      const readAt = new Date().toISOString();
       const newest = await this.readNewest(admin, requestId);
       if (revokedOf(newest) && purpose !== 'restore') return null;
 
@@ -607,8 +630,13 @@ export class MaintenanceShareLinksService {
         if (!ended) continue;
       }
 
-      const made = await this.create(admin, requestId, key, purpose, readAt);
+      const made = await this.create(admin, requestId, key, purpose, newest);
       if (made === 'raced') continue;
+      if (made === 'failed') {
+        // The new row could not be confirmed (see create()): no link.
+        if (automatic) return null;
+        throw new ServiceError('internal_error', 'The share link could not be made. Try again.');
+      }
       return made;
     }
 
@@ -621,8 +649,8 @@ export class MaintenanceShareLinksService {
     requestId: string,
     key: Buffer,
     purpose: HandOutPurpose,
-    readAt: string,
-  ): Promise<MaintenanceShareLink | null | 'raced'> {
+    before: LinkRow | null,
+  ): Promise<MaintenanceShareLink | null | 'raced' | 'failed'> {
     const linkId = randomUUID();
     const token = deriveShareToken(key, {
       organizationId: this.ctx.organizationId,
@@ -653,24 +681,25 @@ export class MaintenanceShareLinksService {
     // single newest-row read already leaves no gap a revoke could use, since
     // revoke() needs a live row and we insert only when there is none). If
     // one did, our new row is ended as revoked so the marker holds, and no
-    // link is handed out.
-    const { data: late, error: lateErr } = await admin
+    // link is handed out. No clock is compared: the rows are ordered by the
+    // database's own created_at, and a revoke counts as late when it sits
+    // on a row newer than the one we read, or on that row itself when it
+    // was not revoked at our read (lateRevokeSince).
+    const { data: rows, error: lateErr } = await admin
       .from('maintenance_request_share_links')
-      .select('id')
+      .select('id, revoked_at')
       .eq('organization_id', this.ctx.organizationId)
       .eq('maintenance_request_id', requestId)
       .neq('id', linkId)
-      .gte('revoked_at', readAt)
-      .limit(1);
-    if (lateErr) throw new ServiceError('internal_error', lateErr.message);
-    if (Array.isArray(late) && late.length > 0) {
-      const { error: undoErr } = await admin
-        .from('maintenance_request_share_links')
-        .update({ active: false, revoked_at: new Date().toISOString() })
-        .eq('organization_id', this.ctx.organizationId)
-        .eq('maintenance_request_id', requestId)
-        .eq('id', linkId);
-      if (undoErr) throw new ServiceError('internal_error', undoErr.message);
+      .order('created_at', { ascending: false })
+      .limit(LATE_REVOKE_WINDOW);
+    if (lateErr) {
+      // Unknown whether a revoke landed: our new row must not stay live.
+      await this.endOwnRow(admin, requestId, linkId);
+      return 'failed';
+    }
+    if (lateRevokeSince((rows as { id: string; revoked_at: string | null }[] | null) ?? [], before)) {
+      await this.endOwnRow(admin, requestId, linkId);
       return null;
     }
 
@@ -684,6 +713,39 @@ export class MaintenanceShareLinksService {
       this.ctx,
     );
     return toShareLink(token, expiresAt);
+  }
+
+  /**
+   * Ends this call's own new row as revoked (so a revoke's marker stays on
+   * the newest row). Tried twice; when both fail, the row may still be live
+   * with an address nobody was given, so it is reported by request (never
+   * the token or the address) for someone to end by hand.
+   */
+  private async endOwnRow(
+    admin: ReturnType<typeof createAdminClient>,
+    requestId: string,
+    linkId: string,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { data: ended, error } = await admin
+        .from('maintenance_request_share_links')
+        .update({ active: false, revoked_at: new Date().toISOString() })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('maintenance_request_id', requestId)
+        .eq('id', linkId)
+        .select('id')
+        .maybeSingle();
+      if (error) continue;
+      // No row back: our row is already gone, so nothing is left live by it.
+      if (!ended) return;
+      return;
+    }
+    void reportError(new Error('A new photo share link could not be ended after an unconfirmed hand-out'), {
+      tag: 'maintenance.share-link.own-row-not-ended',
+      level: 'error',
+      organizationId: this.ctx.organizationId,
+      extra: { maintenance_request_id: requestId },
+    });
   }
 
   /** manage-only. Deactivates every currently-active link for the request

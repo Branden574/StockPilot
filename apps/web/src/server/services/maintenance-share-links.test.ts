@@ -24,6 +24,8 @@ const SIGNING_VALUE = 'share-link-test-value';
 const h = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
 vi.mock('@/lib/env', () => ({ env: h.env }));
 
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
+
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: 0 })),
 }));
@@ -32,12 +34,14 @@ import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
 import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
 
+import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 import { audit } from './audit';
 import { deriveShareToken, shareLinkKey } from './maintenance-share-link-token';
 import {
   hashShareToken,
+  lateRevokeSince,
   listResolutionProofProxyPhotos,
   MaintenanceShareLinksService,
   resolveMaintenanceSharePhoto,
@@ -124,7 +128,8 @@ function legacyRow(expiresAt: string) {
 /** Answers the reads of the link table: the newest-row read (ordered by
  *  created_at), which answers both "the live link" and "a manager's
  *  revoke", and the after-insert check for a revoke that landed late
- *  (filtered by revoked_at, none unless a test says so). */
+ *  (the request's other rows, newest first: it excludes our own row by id,
+ *  none unless a test says so). */
 function linkReads(
   live: Record<string, unknown> | null,
   newest: unknown = live ? { ...live, active: true, revoked_at: null } : null,
@@ -132,7 +137,7 @@ function linkReads(
 ) {
   return {
     'maintenance_request_share_links.select': (call: MockCall) =>
-      call.methods.includes('gte')
+      call.methods.includes('neq')
         ? { data: late, error: null }
         : { data: newest, error: null },
   };
@@ -318,7 +323,7 @@ describe('issueLink (reuse-or-make, never rotate)', () => {
     let reads = 0;
     buildAdmin({
       'maintenance_request_share_links.select': (call: MockCall) => {
-        if (call.methods.includes('gte')) return { data: [], error: null };
+        if (call.methods.includes('neq')) return { data: [], error: null };
         reads += 1;
         return { data: reads === 1 ? null : { ...winner.row, active: true, revoked_at: null }, error: null };
       },
@@ -1525,13 +1530,17 @@ describe('review round 2 (2026-11-30)', () => {
 
     it('a revoke that lands after our read and before our insert: our new row is ended AS REVOKED (the marker holds), no link is handed out, nothing audited', async () => {
       const { ctx } = build(WITH_PHOTOS);
-      const adminStub = buildAdmin(linkReads(null, { active: false, revoked_at: null }, [{ id: OTHER_LINK_ID }]));
+      const adminStub = buildAdmin(
+        linkReads(null, { id: LINK_ID, active: false, revoked_at: null }, [
+          { id: OTHER_LINK_ID, revoked_at: NOW_ISO },
+          { id: LINK_ID, revoked_at: null },
+        ]),
+      );
       await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
       const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
       const lateCheck = adminStub.chainArgsAll
         .get('maintenance_request_share_links.select')!
-        .find((args) => args.some((a) => a[0] === 'revoked_at'))!;
-      expect(lateCheck).toContainEqual(['revoked_at', NOW_ISO]);
+        .find((args) => args.some((a) => a[0] === 'id' && a[1] === insert.id))!;
       expect(lateCheck).toContainEqual(['id', insert.id]);
       const undo = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
       expect(undo[0]).toEqual([{ active: false, revoked_at: NOW_ISO }]);
@@ -1541,11 +1550,144 @@ describe('review round 2 (2026-11-30)', () => {
 
     it('the same on the explicit press: refused (conflict), our row ended as revoked', async () => {
       const { ctx } = build(WITH_PHOTOS);
-      const adminStub = buildAdmin(linkReads(null, null, [{ id: OTHER_LINK_ID }]));
+      const adminStub = buildAdmin(linkReads(null, null, [{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }]));
       await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'conflict' });
       expect(adminStub.chainArgs.get('maintenance_request_share_links.update')![0]).toEqual([
         { active: false, revoked_at: NOW_ISO },
       ]);
+    });
+  });
+
+  describe('round 3 item 7 — the late-revoke check compares no clocks', () => {
+    const BEFORE = { id: LINK_ID, token_hash: 'x', expires_at: NOW_ISO, active: false, revoked_at: null };
+    it('the late-revoke read filters on no time at all: only the database order of rows decides', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(linkReads(null, { id: LINK_ID, active: false, revoked_at: null }, []));
+      await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const lateCheck = adminStub.chainArgsAll
+        .get('maintenance_request_share_links.select')!
+        .find((args) => args.some((a) => a[0] === 'id' && a[1] === insert.id))!;
+      expect(lateCheck.some((a) => a[0] === 'revoked_at' || a[0] === 'created_at' && typeof a[1] === 'string')).toBe(false);
+    });
+    it('a revoke on a row older than the one we read is history, not late', () => {
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: null }, { id: OTHER_LINK_ID, revoked_at: NOW_ISO }], BEFORE)).toBe(false);
+    });
+    it('a revoke on a newer row, or on our read row since our read, is late', () => {
+      expect(lateRevokeSince([{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }, { id: LINK_ID, revoked_at: null }], BEFORE)).toBe(true);
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: NOW_ISO }], BEFORE)).toBe(true);
+    });
+    it('a revoke our read already saw (restore after a revoke) is not late', () => {
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: NOW_ISO }], { ...BEFORE, revoked_at: NOW_ISO })).toBe(false);
+    });
+    it('no row at our read: any revoked row is late; the read row outside the window counts as late', () => {
+      expect(lateRevokeSince([{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }], null)).toBe(true);
+      expect(lateRevokeSince([], null)).toBe(false);
+      const many = Array.from({ length: 20 }, (_, i) => ({ id: `row-${i}`, revoked_at: null }));
+      expect(lateRevokeSince(many, BEFORE)).toBe(true);
+    });
+  });
+
+  describe('round 3 item 1 — an error after the insert never leaves the new row live', () => {
+    function erroringReads(newest: unknown) {
+      return {
+        'maintenance_request_share_links.select': (call: MockCall) =>
+          call.methods.includes('neq')
+            ? { data: null, error: { message: 'upstream' } }
+            : { data: newest, error: null },
+      };
+    }
+    it('the late-revoke read errors: our row is ended as revoked, the draft gets no link, nothing audited', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(erroringReads(null));
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const end = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
+      expect(end[0]).toEqual([{ active: false, revoked_at: NOW_ISO }]);
+      expect(end).toContainEqual(['id', insert.id]);
+      expect(audit).not.toHaveBeenCalled();
+      expect(reportError).not.toHaveBeenCalled();
+    });
+    it('the same on the explicit press: refused, never handed out', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      buildAdmin(erroringReads(null));
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'internal_error' });
+      expect(audit).not.toHaveBeenCalled();
+    });
+    it('the read AND both tries to end our row error: no link, and a report that names the request but never the token or address', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      const adminStub = buildAdmin({
+        ...erroringReads(null),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return { data: null, error: { message: 'upstream' } };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(reportError).toHaveBeenCalledTimes(1);
+      const [, context] = vi.mocked(reportError).mock.calls[0]!;
+      expect(context.extra).toEqual({ maintenance_request_id: REQ_ID });
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const reported = JSON.stringify(vi.mocked(reportError).mock.calls[0]);
+      expect(reported).not.toContain(String(insert.token_hash));
+      expect(reported).not.toContain('/m/');
+      expect(reported).not.toMatch(/[0-9a-f]{64}/);
+    });
+    it('a late revoke is found but ending our row errors: tried again, then reported by request; no link', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      buildAdmin({
+        ...linkReads(null, null, [{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }]),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return { data: null, error: { message: 'upstream' } };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(vi.mocked(reportError).mock.calls[0]![1].extra).toEqual({ maintenance_request_id: REQ_ID });
+      expect(audit).not.toHaveBeenCalled();
+    });
+    it('the first try to end our row errors and the second works: no report', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      buildAdmin({
+        ...erroringReads(null),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return ends === 1 ? { data: null, error: { message: 'upstream' } } : { data: null, error: null };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(reportError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('round 3 item 4 — a manager can revoke while links are switched off', () => {
+    it('revoke ends the live link and audits it with the switch OFF; making one stays refused', async () => {
+      const { ctx } = build({ ...WITH_PHOTOS, ...SWITCHED_OFF }, { role: 'admin' });
+      const adminStub = buildAdmin({ 'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null } });
+      await new MaintenanceShareLinksService(ctx).revoke(REQ_ID);
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')![0]![0]).toMatchObject({ active: false });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'maintenance_request.share_link_revoked' }),
+        expect.anything(),
+      );
+      await expect(
+        new MaintenanceShareLinksService(ctx).issueLink(REQ_ID, { restoreAfterRevoke: true }),
+      ).rejects.toMatchObject({ code: 'conflict' });
+    });
+  });
+
+  describe('round 3 item 6 — two revokes at once', () => {
+    it('the revoke that loses (its update finds no live row) answers not_found, never a server error', async () => {
+      const { ctx } = build({}, { role: 'admin' });
+      buildAdmin({ 'maintenance_request_share_links.update': { data: null, error: null } });
+      await expect(new MaintenanceShareLinksService(ctx).revoke(REQ_ID)).rejects.toMatchObject({ code: 'not_found' });
+      expect(audit).not.toHaveBeenCalled();
     });
   });
 

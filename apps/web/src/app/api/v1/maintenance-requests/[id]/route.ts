@@ -59,7 +59,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // The organization's off switch, so the phone can say links are off
     // instead of offering to make one.
     const shareLinksEnabled = request.photoCount > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
-    if (request.photoCount > 0 && shareLinksEnabled) {
+    const canManage = can(ctx, 'maintenance_requests:manage');
+    // While links are off a manager still gets the (address-free) state, so
+    // the phone can offer Revoke for a live link.
+    if (request.photoCount > 0 && (shareLinksEnabled || canManage)) {
       try {
         const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
         shareLink = state.live;
@@ -84,7 +87,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       shareLink,
       shareLinkRevoked,
       shareLinksEnabled,
-      canManage: can(ctx, 'maintenance_requests:manage'),
+      canManage,
     });
   } catch (e) {
     return serviceErrorResponse(e, 'api.v1.maintenance-requests.get');

@@ -153,6 +153,20 @@ describe('ShareLinkPanel (the live link every draft carries)', () => {
     expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
   });
 
+  it('round 3 item 4 — links switched off with a live link: a manager can still Revoke it, and nothing that makes a link is offered', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} switchedOff canRevoke={true} />);
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
+    expect(revoke).toHaveBeenCalledWith('r1');
+  });
+
+  it('round 3 item 4 — links switched off: a requester (no revoke right) gets no Revoke button', () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} switchedOff canRevoke={false} />);
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+  });
+
   it("ruling 8 — a manager on a request whose links were revoked earlier is told Create new link turns them back on", () => {
     render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={true} />);
     expect(screen.getByText(/Create new link turns photo links back on for this request/)).toBeInTheDocument();

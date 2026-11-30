@@ -369,7 +369,7 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     expect(screen.getByRole('button', { name: 'Get link' })).toBeInTheDocument();
   });
 
-  it('ruling 3b — links switched off in settings: the card says so and offers nothing that makes a link; no link state is read', async () => {
+  it('ruling 3b + round 3 item 4 — links switched off: the card says so, offers nothing that makes a link, and a manager can still Revoke the live link', async () => {
     vi.mocked(withContext).mockResolvedValue(
       buildCtx({
         userId: 'mgr-1',
@@ -381,10 +381,31 @@ describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjud
     signedViewUrls.mockResolvedValueOnce([
       { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
     ]);
+    getLinkState.mockResolvedValueOnce({ live: { expiresAt: '2027-06-01T00:00:00.000Z', canShow: true }, revoked: false });
     render(await MaintenanceRequestDetailPage(args()));
     expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Create link|Get link|Replace link/ })).not.toBeInTheDocument();
+    expect(getLinkState).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain('/m/');
+  });
+
+  it('round 3 item 4 — links switched off: a requester gets no link state read and no Revoke', async () => {
+    vi.mocked(withContext).mockResolvedValue(
+      buildCtx({
+        userId: 'u-1',
+        permissions: ['maintenance_requests:submit'],
+        settings: { includeShareLinksInEmail: false },
+      }) as never,
+    );
+    get.mockResolvedValueOnce(detailFixture({ requesterUserId: 'u-1' }));
+    signedViewUrls.mockResolvedValueOnce([
+      { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 },
+    ]);
+    render(await MaintenanceRequestDetailPage(args()));
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
     expect(getLinkState).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
   it("after a manager's revoke the requester is told drafts carry no photos link, with no button to turn it back on", async () => {

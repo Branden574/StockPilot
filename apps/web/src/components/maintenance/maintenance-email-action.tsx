@@ -88,6 +88,10 @@ const DUPLICATE_WARNING =
 
 const BLOCKED_HEADLINE = 'Outlook could not be opened automatically.';
 
+/** Under the blocked headline: names the Copy path, like the closed-tab and
+ *  timeout messages. */
+const BLOCKED_DETAIL = 'Your request is saved. Try again, or use Copy Email Details.';
+
 const OVERSIZED_MESSAGE =
   'This request is too long for an email link, even shortened. Use Copy Email Details below — it always includes the full text.';
 
@@ -554,7 +558,7 @@ function MaintenanceEmailActionInner({
               context sentence into the same text node. */}
           <p className="text-foreground font-medium">{BLOCKED_HEADLINE}</p>
           <p className="text-muted-foreground">
-            Your request is saved — try again, or use one of the options below.
+            {BLOCKED_DETAIL}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" onClick={openDraft}>

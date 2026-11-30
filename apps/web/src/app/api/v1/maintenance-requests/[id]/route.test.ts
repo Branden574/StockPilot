@@ -270,6 +270,21 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     expect(getActiveLinkStatus).not.toHaveBeenCalled();
   });
 
+  it('round 3 item 4 — links switched off: a manager still gets the address-free state, so the phone can offer Revoke', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      buildCtx({ settings: { includeShareLinksInEmail: false }, permissions: ['maintenance_requests:manage'] }) as never,
+    );
+    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(body.shareLinksEnabled).toBe(false);
+    expect(body.canManage).toBe(true);
+    expect(body.shareLink).toEqual({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    expect(body.emailInput.shareUrl).toBeNull();
+    expect(JSON.stringify(body)).not.toContain('/m/');
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(issueLink).not.toHaveBeenCalled();
+  });
+
   it('defaults to ON (shareLink status read) when no organization_modules settings row exists', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: null }) as never);
     const res = await GET(getReq(), { params: params(REQUEST_ID) });

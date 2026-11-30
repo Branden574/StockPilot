@@ -410,6 +410,12 @@ describe('popup blocked (component test 8; brief section 19)', () => {
       ),
     ).toBeInTheDocument();
   });
+  it('round 3 item 5 — the blocked message names Copy Email Details, like the closed-tab and timeout messages', async () => {
+    openSpy.mockReturnValue(null as unknown as Window);
+    renderAction();
+    await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
+    expect(await screen.findByText('Your request is saved. Try again, or use Copy Email Details.')).toBeInTheDocument();
+  });
   it('never shows the success message when blocked', async () => {
     openSpy.mockReturnValue(null as unknown as Window);
     renderAction();

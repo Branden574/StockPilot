@@ -157,9 +157,10 @@ export default async function MaintenanceRequestDetailPage({
   let shareLinkRevoked = false;
   // The organization's off switch: the card then says links are switched
   // off instead of offering to make one (every path that makes a link
-  // refuses while it is off).
+  // refuses while it is off). A manager still gets the link state while it
+  // is off, so a live link can be revoked (revoking never needs the switch).
   const shareLinksOn = photos.length > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
-  if (photos.length > 0 && shareLinksOn) {
+  if (photos.length > 0 && (shareLinksOn || canManage)) {
     try {
       const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
       shareLinkStatus = state.live;
