@@ -1229,6 +1229,7 @@ function ApproveSheetContent({
   const [poNumberText, setPoNumberText] = React.useState(defaultPoNumber ?? '');
   // The date box has focus: its border deepens to ink, as the shared Field's.
   const [dateFocused, setDateFocused] = React.useState(false);
+  const [poNumberFocused, setPoNumberFocused] = React.useState(false);
   const [decisions, setDecisions] = React.useState<Record<string, LineDecision>>({});
 
   const [submitting, setSubmitting] = React.useState(false);
@@ -1633,18 +1634,24 @@ function ApproveSheetContent({
                   autoCapitalize="characters"
                   autoCorrect={false}
                   accessibilityLabel="PO number"
-                  style={{
-                    fontFamily: FONT.displayRegular,
-                    fontSize: 15,
-                    minHeight: 46,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    borderWidth: 1,
-                    borderColor: c.hair2,
-                    borderRadius: 8,
-                    color: c.ink,
-                    backgroundColor: c.card,
-                  }}
+                  onFocus={() => setPoNumberFocused(true)}
+                  onBlur={() => setPoNumberFocused(false)}
+                  style={[
+                    {
+                      fontFamily: FONT.displayRegular,
+                      fontSize: 15,
+                      minHeight: 46,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderWidth: 1,
+                      borderColor: poNumberFocused ? c.ink : c.hair2,
+                      borderRadius: 8,
+                      color: c.ink,
+                      backgroundColor: c.card,
+                    },
+                    // Liquid Glass: the glass field, as the date box below.
+                    lg && [glassFieldBox(lg, poNumberFocused), glassFieldInput(lg)],
+                  ]}
                 />
                 {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber ? (
                   <Body muted size={12.5}>
