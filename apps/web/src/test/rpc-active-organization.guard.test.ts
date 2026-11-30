@@ -652,6 +652,9 @@ const REGISTRY: Record<string, Entry> = {
     'callers_pin',
     "transfer_stock refuses a location outside the item's organization (0201); every caller resolves the destination in the active organization.",
   ],
+  'server/services/item-images.ts::item_image_item_writable': RO(
+    'A yes or no for one item in the organization, answered under the caller\'s own session; it writes nothing.',
+  ),
   'server/services/item-grouping.ts::apply_item_grouping': [
     'takes_org',
     'The request body carries the organization.',

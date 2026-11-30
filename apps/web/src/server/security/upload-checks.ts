@@ -605,7 +605,7 @@ export type UploadRemovalOutcome =
   | { done: 'removal_failed'; objects: number; code: string };
 
 /** A storage error's own code, as a short token (never its message, which can name the object). */
-function storageErrorCode(error: unknown): string {
+export function storageErrorCode(error: unknown): string {
   const e = (error ?? {}) as { statusCode?: unknown; status?: unknown; name?: unknown };
   const raw =
     typeof e.statusCode === 'string' && e.statusCode

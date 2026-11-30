@@ -173,7 +173,9 @@ export const RELEASES: Release[] = [
     // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-upload-messages (2026-11-29; was: '2026-11-28T17:25:00Z'): the clearer
     // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-29T07:09:00Z',
+    // Moved again by docs/whats-new-phone-photos (2026-11-30; was: '2026-11-29T07:09:00Z'): the phone item
+    // photos release below is dated 2026-11-30T11:23:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-30T11:23:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -258,6 +260,58 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-item-photos-2026-11',
+    revision: 1,
+    // Item photos in the phone app (PR #685), an over-the-air update. publishedAt is the whole minute
+    // after the update was out on phones (2026-11-30T11:22:28Z).
+    // Claims checked against main at 145b10149: the message after a new item is saved and what it names
+    // (apps/mobile/src/lib/item-photo-upload.ts newItemPhotoFailureAlert, which carries the first reason and
+    // "Tap Add photo to add it again on the item's page."; app/item/new.tsx tellPhotos, the Add photo
+    // button), the checks (the same ones as the website's, item-photo-upload.ts header and the refusal
+    // sentence shown as written), the slow-photo sentence (ITEM_PHOTO_UNCONFIRMED_COPY, quoted as written),
+    // and the replace sentence (apps/web/src/server/services/item-images.ts PHOTO_REPLACE_FAILED_MESSAGE,
+    // quoted as written; the earlier photo is removed only after the new one is saved).
+    // Left out on purpose: how a photo is sent or checked and what was wrong before.
+    // Audience: items:create or items:update, the permissions that add or change an item. Platform: the mobile app.
+    status: 'published',
+    title: 'New item tells you when a photo was not saved',
+    summary:
+      'In the mobile app, after the latest update, when you create an item and add photos, a photo that could not be saved is named in a message right after the item is saved, with the reason. Open the item and tap Add photo to add it again. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-30T11:23:00Z',
+    entries: [
+      {
+        id: 'phone-item-photos',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'New item tells you when a photo was not saved',
+        whatChanged:
+          'In the mobile app, when you create an item and add photos, a photo that could not be saved is now named in a message right after the item is saved, with the reason. Before, such a photo was left out without a message. From the item\'s page you can add it again with Add photo.',
+        whyItMatters:
+          'You find out right away which photo is missing and why, instead of finding the item without it later.',
+        howItAffectsYou:
+          'Nothing changes in how the screens look. You only see the message when a photo could not be saved.',
+        whatToDo:
+          'If a photo was not saved, open the item and tap Add photo. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
+      },
+      {
+        id: 'phone-item-photos-checks',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'Photos from the mobile app are checked like the website, with clearer messages',
+        whatChanged:
+          'Photos taken in the mobile app are now checked the same way as photos added on the website, and a photo the checks refuse shows the same message as on the website. A photo that is slow to save is asked for again by the app by itself. If the app still cannot confirm it, it says "The photo could not be confirmed as saved. Check the item before adding it again." If a photo cannot be replaced, the app says "The photo could not be replaced. Try again." and the earlier photo stays.',
+        whyItMatters:
+          'You know whether a photo was saved, and a photo you already had is not lost when a replacement fails.',
+        howItAffectsYou:
+          'Nothing changes in how the screens look. You only see these messages when a photo is refused, slow to save or cannot be replaced.',
+        whatToDo:
+          'If the app says it could not confirm a photo, check the item before adding it again. If a photo could not be replaced, try again.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
       },
     ],
   },

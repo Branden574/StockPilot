@@ -36,6 +36,7 @@ import { Platform, Share } from 'react-native';
 import { accountEpoch } from './account-epoch';
 import { notifyUnauthorized } from './account-eviction';
 import { API_BASE } from './api';
+import { appVersionHeaders } from './app-version-headers';
 import { bookReportExportMode } from './book-order-totals-view';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
 import { registerInFlight } from './request-cancellation';
@@ -185,6 +186,7 @@ export async function downloadReportFile(
   const temp = `${dir}download-${Date.now()}.${req.format}`;
   const task = FileSystem.createDownloadResumable(`${API_BASE}${req.path}`, temp, {
     headers: {
+      ...appVersionHeaders(),
       Authorization: `Bearer ${token}`,
       'X-Organization-Id': req.orgId,
     },
