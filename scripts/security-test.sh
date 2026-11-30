@@ -1512,10 +1512,11 @@ WEB_TESTS=(
   # organization's before everyone's, closed); a link minted for that object
   # alone; a record of exactly seven fields with no name, path, link or
   # organization; trouble reported in fixed words. The registry guard holds
-  # every surface's scan decision to the code.
+  # every surface's scan decision to the code. The console card's states.
   src/server/security/upload-scan-client.test.ts
   src/server/security/upload-scan.test.ts
   src/server/security/upload-checks.scan.test.ts
+  src/components/platform/platform-upload-scan-card.test.tsx
   src/app/api/orders/sign/route.test.ts
   src/server/services/security-events.test.ts
   # More of our own structural checks (part 6, stage 6d): a picture walked

@@ -741,6 +741,10 @@ const REGISTRY: Record<string, Entry> = {
   // step-up and a typed word; the retention calls behind the cron secret. A
   // held file is the platform's evidence store, never an active
   // organization's row, and no member session reaches any of these.
+  'server/services/platform/upload-scans.ts::upload_scan_summary': [
+    'not_org_data',
+    "The platform console's card for the known-malware scan (stage 6e-2): counts by verdict and reason across every organization, and the newest library date (reads only; no active organization).",
+  ],
   'server/services/platform/held-uploads.ts::held_upload_list': [
     'not_org_data',
     "The platform console's list of held files across every organization (reads only; no active organization).",
