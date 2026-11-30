@@ -660,6 +660,19 @@ describe('the photos link: asked for when the draft is opened or copied, never a
     );
   });
 
+  it("REQUIREMENT — a manager's revoke sticks on the web: after the server answers no link, the next copy carries none, even though an earlier open on this page had one", async () => {
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: PHOTO_URL });
+    renderAction({ emailInput: WITH_PHOTOS });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
+    await waitFor(() =>
+      expect(vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string).toContain(PHOTO_URL),
+    );
+    draftLinkAction.mockResolvedValueOnce({ ok: true as const, url: null });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
+    await waitFor(() => expect(vi.mocked(navigator.clipboard.writeText).mock.calls.length).toBe(2));
+    expect(vi.mocked(navigator.clipboard.writeText).mock.calls[1]![0] as string).not.toContain('/m/');
+  });
+
   it('a request without photos asks for nothing (the open stays inside the click, unchanged)', async () => {
     renderAction();
     await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
