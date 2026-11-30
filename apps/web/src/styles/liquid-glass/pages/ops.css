@@ -198,6 +198,8 @@
       [data-glass-page='ops']
       [data-slot='detail-section-body'].p-\[18px\] {
       padding: 16px;
+      /* Edge-to-edge lines on a phone pull out by the body's padding. */
+      --detail-pad: 16px;
     }
     :root[data-appearance='liquid-glass']
       [data-glass-page='ops']
