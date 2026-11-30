@@ -231,6 +231,16 @@ export async function POST(req: Request) {
   const warehouseId =
     typeof form.get('warehouseId') === 'string' ? (form.get('warehouseId') as string) : null;
 
+  // Optional PO number typed before the scan. It wins over what the scan reads.
+  const poNumberRaw = typeof form.get('poNumber') === 'string' ? (form.get('poNumber') as string).trim() : '';
+  if (poNumberRaw.length > 64) {
+    return NextResponse.json(
+      { error: 'validation_error', message: 'PO number must be 64 characters or fewer.' },
+      { status: 400 },
+    );
+  }
+  const poNumber = poNumberRaw || null;
+
   // Read every file's bytes upfront so Gemini gets all frames in one call.
   const files = await Promise.all(
     fileEntries.map(async (f) => ({
@@ -264,6 +274,18 @@ export async function POST(req: Request) {
   const displayNames = namesResult.names;
 
   const svc = new PoImportsService(ctx);
+
+  // One typed number cannot belong to several purchase orders.
+  if (poNumber && mode === 'separate') {
+    return NextResponse.json(
+      {
+        error: 'validation_error',
+        message:
+          'A typed PO number belongs to one purchase order. Scan one file at a time, or combine the pages into one PO, or clear the PO number.',
+      },
+      { status: 400 },
+    );
+  }
 
   if (mode === 'separate') {
     // One import per file, extracted independently. A file that isn't a
@@ -338,6 +360,7 @@ export async function POST(req: Request) {
       vendorId,
       warehouseId,
       displayName: displayNames[0] ?? null,
+      poNumber,
     });
     return NextResponse.json({
       ok: true,

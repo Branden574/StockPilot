@@ -294,6 +294,12 @@ export const approvePoImportSchema = z.object({
    * from the AI-extracted ship/delivery date when present; user can override.
    */
   expectedAt: z.string().datetime().nullable().optional(),
+  /**
+   * Optional PO number typed on the review screen. Wins over the number typed
+   * before the scan and the number the scan read; blank means "keep those".
+   * Same length ceiling as a hand-made purchase order.
+   */
+  poNumber: z.string().trim().max(64, 'PO number must be 64 characters or fewer.').nullable().optional(),
   /** Per-line overrides; caller can change line item / classification before approval. */
   lineOverrides: z
     .array(

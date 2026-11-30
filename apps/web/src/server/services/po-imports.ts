@@ -44,6 +44,12 @@ import {
   type TrackingProfileCache,
 } from './sports-profiles';
 import { buildPoCharges } from '@/lib/po-imports/charges';
+import {
+  chooseImportPoNumber,
+  cleanPoNumber,
+  ENTERED_PO_NUMBER_KEY,
+  PO_NUMBER_MAX,
+} from '@/lib/po-imports/po-number';
 import { PO_IMPORT_PDF_HEADER, PO_SCAN_KINDS, poImportFileCheck } from '@/lib/po-imports/file-check';
 import {
   isAllowedPoImportUploadMime,
@@ -293,6 +299,14 @@ async function removeRefusedImportFile(
   } catch {
     // Deliberately swallowed.
   }
+}
+
+function poNumberTakenError(poNumber: string): ServiceError {
+  return new ServiceError(
+    'conflict',
+    `PO number ${poNumber} is already on another purchase order. Type a different PO number in the PO number box (or cancel the other order first) and approve again.`,
+    { code: 'PO_NUMBER_TAKEN' },
+  );
 }
 
 export class PoImportsService {
@@ -1055,10 +1069,20 @@ export class PoImportsService {
      * BYTES alone, so naming a scan can never change its duplicate identity.
      */
     displayName?: string | null;
+    /**
+     * Optional PO number the person typed BEFORE the scan. It wins over the
+     * number the scan reads; both are kept (parsed_json.enteredPoNumber and
+     * parsed_json.poNumber) so review can show the difference.
+     */
+    poNumber?: string | null;
   }): Promise<{ id: string; duplicateOf: string | null; lowConfidenceLines: number }> {
     assertModuleEnabled(this.ctx, 'po_imports');
     assertPermission(this.ctx, 'purchase_orders:manage');
     const displayName = this.parseDisplayName(input.displayName);
+    const enteredPoNumber = cleanPoNumber(input.poNumber);
+    if (enteredPoNumber !== null && enteredPoNumber.length > PO_NUMBER_MAX) {
+      throw new ServiceError('validation_error', `PO number must be ${PO_NUMBER_MAX} characters or fewer.`);
+    }
     if (input.files.length === 0) {
       throw new ServiceError('validation_error', 'No files provided.');
     }
@@ -1197,7 +1221,7 @@ export class PoImportsService {
         sha256,
         status,
         reimported_from_id: reimportedFromId,
-        parsed_json: extracted,
+        parsed_json: enteredPoNumber ? { ...extracted, [ENTERED_PO_NUMBER_KEY]: enteredPoNumber } : extracted,
         extraction_confidence: extracted.overallConfidence,
         extraction_model: SCAN_MODEL_NAME,
       })
@@ -1343,7 +1367,7 @@ export class PoImportsService {
 
     const { data: header, error: hErr } = await this.ctx.supabase
       .from('po_imports')
-      .select('id, source_type, storage_path, vendor_id, status')
+      .select('id, source_type, storage_path, vendor_id, status, parsed_json')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .maybeSingle();
@@ -1366,6 +1390,9 @@ export class PoImportsService {
       .update({ status: 'parsing' })
       .eq('id', id);
 
+    const enteredBeforeParse = cleanPoNumber(
+      (header.parsed_json as Record<string, unknown> | null)?.[ENTERED_PO_NUMBER_KEY],
+    );
     let canonical: CanonicalPo;
     let rawText: string | null = null;
     const sourceType: ParseSourceType = (header.source_type as string) === 'pdf' ? 'pdf' : 'csv';
@@ -1585,7 +1612,10 @@ export class PoImportsService {
       .update({
         status: newStatus,
         raw_text: rawText,
-        parsed_json: canonical,
+        // A number typed before the import survives the re-read of the file.
+        parsed_json: enteredBeforeParse
+          ? { ...canonical, [ENTERED_PO_NUMBER_KEY]: enteredBeforeParse }
+          : canonical,
         // A parse that succeeded: the text of an earlier failed try no longer applies.
         parse_error: null,
       })
@@ -1678,6 +1708,35 @@ export class PoImportsService {
         `Line ${unconfirmed.line_number} has an ambiguous column mapping. Confirm what it means in review, or skip the line.`,
         { code: 'IMPORT_MAPPING_REVIEW_REQUIRED' },
       );
+    }
+
+    // THE PO NUMBER. The number typed at review, typed before the scan, or read
+    // off the document is the purchase order's number and is never replaced by
+    // a generated one; next_po_number is only for an import with none of them.
+    // Checked BEFORE any item is created, so a clash strands nothing.
+    const chosenNumber = chooseImportPoNumber({
+      typedAtReview: input.poNumber,
+      parsedJson: (header as unknown as { parsed_json?: unknown }).parsed_json,
+    }).number;
+    if (chosenNumber !== null) {
+      if (chosenNumber.length > PO_NUMBER_MAX) {
+        throw new ServiceError(
+          'validation_error',
+          `The PO number read from this document is longer than ${PO_NUMBER_MAX} characters. Type the correct PO number in the PO number box and approve again.`,
+        );
+      }
+      // A CANCELLED PO is void and does not reserve its number (mig 0181), so
+      // a re-import of a cancelled PO's document keeps the same number.
+      const { data: taken, error: takenErr } = await this.ctx.supabase
+        .from('purchase_orders')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('po_number', chosenNumber)
+        .neq('status', 'cancelled')
+        .limit(1)
+        .maybeSingle();
+      if (takenErr) throw new ServiceError('internal_error', takenErr.message);
+      if (taken) throw poNumberTakenError(chosenNumber);
     }
 
     // TWO CHARTERS, TWO JOBS — never one value aliased into both.
@@ -1918,21 +1977,25 @@ export class PoImportsService {
       }
     }
 
-    // Same discarded-error trap as PurchaseOrdersService.create — see the note
-    // there. The fallback stays (an approve must never fail for want of a
-    // number) but a missing/failing RPC is now reported instead of silently
-    // producing `PO-<epoch>`.
-    const { data: nextNum, error: nextNumErr } = await this.ctx.supabase.rpc(
-      'next_po_number',
-      { p_org_id: this.ctx.organizationId },
-    );
-    if (nextNumErr) {
-      void reportError(new Error(`next_po_number failed: ${nextNumErr.message}`), {
-        tag: 'po-imports.next_po_number',
-        organizationId: this.ctx.organizationId,
-      });
+    // Only an import with no typed or scanned number draws a generated one.
+    // The RPC error is reported rather than discarded; the fallback stays (an
+    // approve must never fail for want of a number).
+    let poNumber: string;
+    if (chosenNumber !== null) {
+      poNumber = chosenNumber;
+    } else {
+      const { data: nextNum, error: nextNumErr } = await this.ctx.supabase.rpc(
+        'next_po_number',
+        { p_org_id: this.ctx.organizationId },
+      );
+      if (nextNumErr) {
+        void reportError(new Error(`next_po_number failed: ${nextNumErr.message}`), {
+          tag: 'po-imports.next_po_number',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+      poNumber = (nextNum as string | null) ?? `PO-${Date.now()}`;
     }
-    const poNumber = (nextNum as string | null) ?? `PO-${Date.now()}`;
 
     const subtotal = inventoryLines.reduce(
       (sum, l) => sum + (l.line_total ?? 0),
@@ -2045,7 +2108,9 @@ export class PoImportsService {
         (commitErr as { code?: string }).code === '23505' &&
         message.includes('purchase_orders_org_ponumber_active_key')
       ) {
-        throw new ServiceError('conflict', 'That PO number is already in use. Try approving again.');
+        // Another PO took the number between the check and the save. A typed
+        // or scanned number is never swapped for a generated one.
+        throw poNumberTakenError(poNumber);
       }
       throw new ServiceError('internal_error', message);
     }
