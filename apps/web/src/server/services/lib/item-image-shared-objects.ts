@@ -62,6 +62,54 @@ export async function objectsNamedByOtherImageRows(
   }
 }
 
+/** A photo row that names one of a phone upload's names (itemPhotoUploadRecords). */
+export interface RecordedItemPhotoRow {
+  id: string;
+  item_id: string;
+  storage_path: string;
+  thumb_path: string | null;
+  lqip: string | null;
+}
+
+/**
+ * Stage 6c-1a: the item_images rows of the org that name any of `objects` (one
+ * phone upload's names: its uuid with each photo extension, and the thumbnail
+ * name the server derives from it), as their master or their thumb. Asked by
+ * the phone finalize (ItemImagesService.finalizePhoneUpload) before it writes
+ * anything, so that a finalize sent again after its photo was recorded finds
+ * that row (and writes no second one), and so that the thumbnail it writes can
+ * never land on a name a recorded photo already uses.
+ *
+ * Service role, for the reason at the top of this file: a row may belong to an
+ * item the caller cannot read (a duplicate in another warehouse), and RLS would
+ * hide it. It answers nothing about another row but which of the caller's own
+ * upload names are taken. THROWS when the look fails: the finalize then writes
+ * and removes nothing.
+ */
+export async function itemPhotoUploadRecords(
+  organizationId: string,
+  objects: readonly string[],
+): Promise<RecordedItemPhotoRow[]> {
+  if (objects.length === 0) return [];
+  const admin = createAdminClient();
+  const read = (column: 'storage_path' | 'thumb_path') =>
+    admin
+      .from('item_images')
+      .select('id, item_id, storage_path, thumb_path, lqip')
+      .eq('organization_id', organizationId)
+      // in-list-bound: one upload's names (four extensions and one thumbnail), five paths
+      .in(column, [...objects])
+      .limit(20);
+  const [masters, thumbs] = await Promise.all([read('storage_path'), read('thumb_path')]);
+  const failed = masters.error ?? thumbs.error;
+  if (failed) throw new Error('item_images upload look failed');
+  const byId = new Map<string, RecordedItemPhotoRow>();
+  for (const row of [...(masters.data ?? []), ...(thumbs.data ?? [])] as RecordedItemPhotoRow[]) {
+    byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
+
 /**
  * Part 6: whether any item_images row names one of `objects`, as its master
  * or its thumb (this photo recorded before, or a duplicated item's row).

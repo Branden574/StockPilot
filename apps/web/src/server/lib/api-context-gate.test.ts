@@ -177,7 +177,11 @@ const CORE_MARKER_FILE = 'auth/context-unavailable.ts';
  * reads the clock first (isClockRead; the only route in CLOCK_READ_ROUTES) and
  * calls the gate as its second statement; a count sent again writes the same
  * value to the same line, and the phone sends only the newest queued count for
- * a line.
+ * a line. The two item photo routes of the phone (stage 6c-1a: the mint and
+ * the finalize) call it as their first statement too: a mint sent again only
+ * answers another signed URL for another new name (nothing is written), and a
+ * finalize sent again after its photo was recorded answers that same row,
+ * never a second one.
  */
 const GATED_ROUTES = [
   'app/api/v1/account/email/cancel/route.ts',
@@ -190,6 +194,8 @@ const GATED_ROUTES = [
   'app/api/v1/cycle-counts/[id]/lines/[lineId]/record/route.ts',
   'app/api/v1/exceptions/[id]/escalate/route.ts',
   'app/api/v1/items/[id]/adjust/route.ts',
+  'app/api/v1/items/[id]/images/route.ts',
+  'app/api/v1/items/[id]/images/upload-url/route.ts',
   'app/api/v1/items/[id]/serials/route.ts',
   'app/api/v1/members/[id]/category-access/route.ts',
   'app/api/v1/members/[id]/role/route.ts',
@@ -737,7 +743,7 @@ describe('a route that uses the gate calls it first, and only the reviewed route
       `export async function later(req: Request) { const { apiContextGate } = await import('@/server/lib/api-context-gate'); return apiContextGate(req); }`,
     );
     expect(firstStatementFindings(web)).toEqual([
-      'the gate is loaded by [app/api/v1/account/email/cancel/route.ts, app/api/v1/account/email/request/route.ts, app/api/v1/account/email/resend/route.ts, app/api/v1/account/email/route.ts, app/api/v1/bundles/[id]/distribute/route.ts, app/api/v1/customers/[id]/status/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/clear/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/record/route.ts, app/api/v1/exceptions/[id]/escalate/route.ts, app/api/v1/items/[id]/adjust/route.ts, app/api/v1/items/[id]/serials/route.ts, app/api/v1/members/[id]/category-access/route.ts, app/api/v1/members/[id]/role/route.ts, app/api/v1/other/route.ts, app/api/v1/po/[id]/receive-line/route.ts, app/api/v1/rentals/route.ts, app/api/v1/schedule/route.ts, app/api/v1/serials/[id]/route.ts, app/api/v1/size-counts/[id]/events/route.ts, server/lib/wraps-the-gate.ts], reviewed: [app/api/v1/account/email/cancel/route.ts, app/api/v1/account/email/request/route.ts, app/api/v1/account/email/resend/route.ts, app/api/v1/account/email/route.ts, app/api/v1/bundles/[id]/distribute/route.ts, app/api/v1/customers/[id]/status/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/clear/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/record/route.ts, app/api/v1/exceptions/[id]/escalate/route.ts, app/api/v1/items/[id]/adjust/route.ts, app/api/v1/items/[id]/serials/route.ts, app/api/v1/members/[id]/category-access/route.ts, app/api/v1/members/[id]/role/route.ts, app/api/v1/po/[id]/receive-line/route.ts, app/api/v1/rentals/route.ts, app/api/v1/schedule/route.ts, app/api/v1/serials/[id]/route.ts, app/api/v1/size-counts/[id]/events/route.ts]',
+      'the gate is loaded by [app/api/v1/account/email/cancel/route.ts, app/api/v1/account/email/request/route.ts, app/api/v1/account/email/resend/route.ts, app/api/v1/account/email/route.ts, app/api/v1/bundles/[id]/distribute/route.ts, app/api/v1/customers/[id]/status/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/clear/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/record/route.ts, app/api/v1/exceptions/[id]/escalate/route.ts, app/api/v1/items/[id]/adjust/route.ts, app/api/v1/items/[id]/images/route.ts, app/api/v1/items/[id]/images/upload-url/route.ts, app/api/v1/items/[id]/serials/route.ts, app/api/v1/members/[id]/category-access/route.ts, app/api/v1/members/[id]/role/route.ts, app/api/v1/other/route.ts, app/api/v1/po/[id]/receive-line/route.ts, app/api/v1/rentals/route.ts, app/api/v1/schedule/route.ts, app/api/v1/serials/[id]/route.ts, app/api/v1/size-counts/[id]/events/route.ts, server/lib/wraps-the-gate.ts], reviewed: [app/api/v1/account/email/cancel/route.ts, app/api/v1/account/email/request/route.ts, app/api/v1/account/email/resend/route.ts, app/api/v1/account/email/route.ts, app/api/v1/bundles/[id]/distribute/route.ts, app/api/v1/customers/[id]/status/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/clear/route.ts, app/api/v1/cycle-counts/[id]/lines/[lineId]/record/route.ts, app/api/v1/exceptions/[id]/escalate/route.ts, app/api/v1/items/[id]/adjust/route.ts, app/api/v1/items/[id]/images/route.ts, app/api/v1/items/[id]/images/upload-url/route.ts, app/api/v1/items/[id]/serials/route.ts, app/api/v1/members/[id]/category-access/route.ts, app/api/v1/members/[id]/role/route.ts, app/api/v1/po/[id]/receive-line/route.ts, app/api/v1/rentals/route.ts, app/api/v1/schedule/route.ts, app/api/v1/serials/[id]/route.ts, app/api/v1/size-counts/[id]/events/route.ts]',
       'app/api/v1/items/[id]/adjust/route.ts POST: the first statement is not `const gate = await apiContextGate(<its request>)`',
       'app/api/v1/other/route.ts DELETE: the first statement is not `const gate = await g(<its request>)`',
       'app/api/v1/other/route.ts PUT: the first statement is not `const gate = await g(<its request>)`',
