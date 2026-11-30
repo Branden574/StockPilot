@@ -249,9 +249,12 @@ select is(
 select is(pg_temp.each(pg_temp.who('manager_perm'), pg_temp.move_sql('customers')),
           pg_temp.same(pg_temp.who('manager_perm'), '42501:-:A customer cannot be moved to another organization.'),
   'M1: a customer of A moved to B by every rank that may change it (manager, customers:manage, and members of both): refused 42501');
+-- 0486: the member roles hold UPDATE on a stored API key's revoked_at only,
+-- so the privilege check refuses the move before this guard runs (0486's own
+-- test proves the guard still refuses it when the privilege is granted).
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('api_keys')),
-          pg_temp.same(pg_temp.who('admin'), '42501:-:A stored API key cannot be moved to another organization.'),
-  'M2: a stored API key of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
+          pg_temp.same(pg_temp.who('admin'), '42501:-:permission denied for table api_keys'),
+  'M2: a stored API key of A moved to B by every rank that may change it (admin, and members of both): refused 42501 (by the privilege check since 0486)');
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('org_connections')),
           pg_temp.same(pg_temp.who('admin'), '42501:-:A connection cannot be moved to another organization.'),
   'M3: a connection of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
@@ -279,6 +282,8 @@ select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('charters')),
 
 -- ══ U. Upsert proposing organization B ════════════════════════════════════
 -- By the owner of both (bothPerm for public request links is covered by M7).
+-- A stored API key's upsert names its id, which the member roles may not
+-- insert since 0486: refused by the privilege check.
 -- connection_sync_log has no insert rule for members, so its upsert is
 -- refused at the insert check. The mapping's proposed row names B's
 -- connection, so it passes the insert check (a mapping names a connection of
@@ -312,7 +317,7 @@ select is(
   || ' / ' || pg_temp.attempt('authenticated', :both, format($q$insert into public.charters (id, organization_id, name) values (%L, %L, 'B463 Charter A')
      on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('charters', 'A'), :orgB)),
   '42501:-:A customer cannot be moved to another organization.'
-  || ' / 42501:-:A stored API key cannot be moved to another organization.'
+  || ' / 42501:-:permission denied for table api_keys'
   || ' / 42501:-:A connection cannot be moved to another organization.'
   || ' / 42501:-:A connection mapping cannot be moved to another organization.'
   || ' / 42501:-:new row violates row-level security policy for table "connection_sync_log"'
@@ -324,11 +329,13 @@ select is(
   'U1: an upsert onto a row of A of each table that proposes organization B, by the owner of both: refused 42501');
 
 -- ══ K. Updates that keep the organization, and new rows ══════════════════
+-- Since 0486 the member roles may write a stored API key's revoked_at and no
+-- other column, so its line sends the revoke alone.
 select is(
   pg_temp.each(array['mgr', 'both', 'bothPerm'],
     format($q$update public.customers set name = 'B463 Customer A2', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('customers', 'A')))
   || ' / ' || pg_temp.each(array['adm', 'both'],
-    format($q$update public.api_keys set revoked_at = now(), organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('api_keys', 'A')))
+    format($q$update public.api_keys set revoked_at = now() where id = %L$q$, pg_temp.fx('api_keys', 'A')))
   || ' / ' || pg_temp.each(array['adm', 'both'],
     format($q$update public.org_connections set last_error = 'B463 retry', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('org_connections', 'A')))
   || ' / ' || pg_temp.each(array['mgr', 'both'],
@@ -422,8 +429,8 @@ begin
 end $r3$;
 select is(
   (select string_agg(distinct res, ', ') || ' x' || count(*)::text from r_out),
-  'ok:0 x10',
-  'R3: anon changes no row of the ten tables');
+  '42501:-:permission denied for table api_keys, ok:0 x10',
+  'R3: anon changes no row of the ten tables (and holds no privilege on stored API keys since 0486)');
 
 -- ══ P. The guard and its bindings ═════════════════════════════════════════
 select is(

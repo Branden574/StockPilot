@@ -41,6 +41,7 @@ const RECOVERY_ID = 'recovery-code-signs-out-other-devices-2026-11';
 const UPLOAD_ID = 'upload-checks-2026-11';
 const POLICY_ID = 'policy-sign-off-2026-11';
 const UPLOAD_MSG_ID = 'upload-messages-2026-11';
+const PHOTOS_ID = 'phone-item-photos-2026-11';
 const POLICY_PHONE_ID = 'policy-sign-off-phone-2026-11';
 const VENDOR_ID = 'vendor-risk-reviews-2026-11';
 const blockedRead = {
@@ -85,6 +86,13 @@ const policyRead = {
   opened_at: '2026-11-28T16:26:00Z',
   read_at: '2026-11-28T16:26:00Z',
 };
+const photosRead = {
+  release_id: PHOTOS_ID,
+  revision: 1,
+  dismissed_at: null,
+  opened_at: '2026-11-30T11:28:00Z',
+  read_at: '2026-11-30T11:28:00Z',
+};
 const uploadMsgRead = {
   release_id: UPLOAD_MSG_ID,
   revision: 1,
@@ -120,7 +128,7 @@ const PHONE_SET_UP_ID = 'phone-authenticator-set-up-2026-11';
 // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: SIGNIN_AT = '2026-11-22T06:08:00Z'): the Liquid Glass draft placeholder is now the minute of the phone large text release, published later, above this one.
 // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: VENDOR_AT = '2026-11-28T11:30:00Z'): the Liquid Glass draft placeholder is now the minute of the policy sign-off release, published later, above this one.
 // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: POLICY_PHONE_AT = '2026-11-28T17:25:00Z'): the Liquid Glass draft placeholder is now the minute of the clearer upload messages release, published later, above this one.
-const UPLOAD_MSG_AT = '2026-11-29T07:09:00Z';
+const PHOTOS_AT = '2026-11-30T11:23:00Z';
 const phoneSetUpRead = {
   release_id: PHONE_SET_UP_ID,
   revision: 1,
@@ -198,13 +206,15 @@ describe('the Low + critical pages and list value release: order, status and dat
     // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES.slice(0, 13)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and the list takes it too.
     // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES.slice(0, 14)): the policy sign-off release is published at the top, below the Liquid Glass draft, so the list takes it too.
-    expect(RELEASES.slice(0, 17).map((r) => [r.id, r.status])).toEqual([
+    expect(RELEASES.slice(0, 18).map((r) => [r.id, r.status])).toEqual([
       ['liquid-glass-2026-11', 'draft'],
       // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, directly below the Liquid Glass draft.
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, directly below the Liquid Glass draft.
       // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published later, at the top, and reaches every member (its entries have no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      [PHOTOS_ID, 'published'],
       [UPLOAD_MSG_ID, 'published'],
       [POLICY_PHONE_ID, 'published'],
       [POLICY_ID, 'published'],
@@ -232,7 +242,8 @@ describe('the Low + critical pages and list value release: order, status and dat
     // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: PHONE_SET_UP_ID): the Blocked activity release is published after it, at the top, the newest published release.
     // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: toBe(UPLOAD_ID)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so it is the newest published release.
-    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(UPLOAD_MSG_ID);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(PHOTOS_ID);
   });
 
   // Renamed by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: "is dated the whole minute after #609 went live, in the past, with the draft placeholder at the same minute and every release below it older"): the placeholder moved to the minute of the receiving release, published later, above this one.
@@ -252,7 +263,8 @@ describe('the Low + critical pages and list value release: order, status and dat
     // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: RECOVERY_AT): the placeholder is the minute of the upload checks release, published later, below it.
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: toBe(UPLOAD_AT)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the placeholder is its minute.
     // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: toBe(POLICY_PHONE_AT)): the clearer upload messages release is published at the top, below the Liquid Glass draft, so the placeholder is its minute.
-    expect(RELEASES[0]!.publishedAt).toBe(UPLOAD_MSG_AT);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
+    expect(RELEASES[0]!.publishedAt).toBe(PHOTOS_AT);
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThanOrEqual(at);
     // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES.slice(2)): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES.slice(3)): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
@@ -264,7 +276,8 @@ describe('the Low + critical pages and list value release: order, status and dat
     // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES.slice(12)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES.slice(13)): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    for (const r of RELEASES.slice(16)) {
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES.slice(16)): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    for (const r of RELEASES.slice(17)) {
       expect(at, r.id).toBeGreaterThan(Date.parse(r.publishedAt));
     }
   });
@@ -334,19 +347,19 @@ describe('the Low + critical pages and list value release: who is told', () => {
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
-      expect(buildReleaseList(RELEASES, v, [uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead], null).latestUnread?.id, v.role).toBe(ID);
+      expect(buildReleaseList(RELEASES, v, [photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead], null).latestUnread?.id, v.role).toBe(ID);
       // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, and reaches every member (three of its five entries have no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
-      expect(buildReleaseList(RELEASES, v, [uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead, read], null).latestUnread?.id, v.role).not.toBe(ID);
+      expect(buildReleaseList(RELEASES, v, [photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead, read], null).latestUnread?.id, v.role).not.toBe(ID);
     }
     // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: without it): the export, receipt and access release is published later, at the top, and reaches every member (its access entry has no audience), so it is read or seen first, and the notice this test checks is the one it checked before.
     // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, and reaches every member (three of its five entries have no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
     // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
     // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
-    expect(buildReleaseList(RELEASES, owner, [uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead, read], null).latestUnread?.id).toBe(EMPTIED_FIELDS_ID);
+    expect(buildReleaseList(RELEASES, owner, [photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, exportReceiptAccessRead, read], null).latestUnread?.id).toBe(EMPTIED_FIELDS_ID);
     expect(buildReleaseList(RELEASES, noItems, [], null).latestUnread?.id).not.toBe(ID);
     for (const v of [owner, staff, member]) {
       // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: without it): the export, receipt and access release is published later, at the top, and reaches every member (its access entry has no audience), so it is read or seen first, and the notice this test checks is the one it checked before.
@@ -354,7 +367,7 @@ describe('the Low + critical pages and list value release: who is told', () => {
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
-      expect(legacyAnnouncementsFor(RELEASES, v, { [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true, [EXPORT_RECEIPT_ACCESS_ID]: true })[0], v.role).toEqual({
+      expect(legacyAnnouncementsFor(RELEASES, v, { [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true, [EXPORT_RECEIPT_ACCESS_ID]: true })[0], v.role).toEqual({
         id: ID,
         date: '2026-11-18',
         title: release().title,

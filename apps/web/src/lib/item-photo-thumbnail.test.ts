@@ -19,7 +19,7 @@ import {
 } from '@/test/image-decode-fixtures';
 
 import { IMAGE_VARIANTS } from './image-variants.config';
-import { makeItemPhotoThumbnail } from './item-photo-thumbnail';
+import { makeItemPhotoLqip, makeItemPhotoThumbnail } from './item-photo-thumbnail';
 
 /**
  * The server-made thumbnail the backfill stores for a photo that has none
@@ -151,5 +151,54 @@ describe('makeItemPhotoThumbnail', () => {
       await makeItemPhotoThumbnail(new TextEncoder().encode('<html>not a photo</html>')),
     ).toBeNull();
     expect(await makeItemPhotoThumbnail(new Uint8Array())).toBeNull();
+  });
+});
+
+/**
+ * Stage 6c-1a: the blur placeholder the phone finalize stores with a phone
+ * photo, made on the server as the web uploader makes it in the browser: the
+ * longest edge 16 px, WEBP at the shared quality, as a data URL no longer
+ * than the shared cap.
+ */
+describe('makeItemPhotoLqip', () => {
+  async function decoded(url: string | null) {
+    expect(url).toMatch(/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/);
+    const bytes = Buffer.from(url!.slice(url!.indexOf(',') + 1), 'base64');
+    const meta = await sharp(bytes).metadata();
+    return { format: meta.format, width: meta.width, height: meta.height, exif: meta.exif };
+  }
+
+  it('a landscape photo: a 16 px WEBP data URL, aspect kept, no metadata, within the cap', async () => {
+    const url = await makeItemPhotoLqip(await photo(1600, 1200));
+    expect(await decoded(url)).toEqual({ format: 'webp', width: 16, height: 12, exif: undefined });
+    expect(url!.length).toBeLessThanOrEqual(IMAGE_VARIANTS.lqip.maxChars);
+  });
+
+  it('applies the EXIF orientation, as the thumbnail does', async () => {
+    const url = await makeItemPhotoLqip(await photo(1600, 1200, 'jpeg', { orientation: 6 }));
+    expect(await decoded(url)).toMatchObject({ width: 12, height: 16 });
+  });
+
+  it('takes the size and quality from the shared config the web uploader uses', async () => {
+    expect(IMAGE_VARIANTS.lqip).toMatchObject({ maxDimension: 16, quality: 0.5 });
+    const input = await photo(800, 600, 'png');
+    const atConfig = await sharp(Buffer.from(input))
+      .rotate()
+      .resize({ width: 16, height: 16, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 50 })
+      .toBuffer();
+    expect(await makeItemPhotoLqip(input)).toBe(`data:image/webp;base64,${atConfig.toString('base64')}`);
+  });
+
+  it('answers null for bytes that are not an image, and for an empty file', async () => {
+    expect(await makeItemPhotoLqip(new TextEncoder().encode('<html>not a photo</html>'))).toBeNull();
+    expect(await makeItemPhotoLqip(new Uint8Array())).toBeNull();
+  });
+
+  it('answers null, without calling sharp, for SVG text the upload sniffer calls AVIF', async () => {
+    const lookalike = IMAGE_LOOKALIKE_SVGS['SVG after a comment holding ftypavif']!;
+    sharpCalls.length = 0;
+    expect(await makeItemPhotoLqip(new Uint8Array(lookalike))).toBeNull();
+    expect(sharpCalls).toEqual([]);
   });
 });

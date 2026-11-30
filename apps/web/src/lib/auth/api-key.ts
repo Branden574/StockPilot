@@ -91,7 +91,7 @@ export async function withApiKey(req: Request): Promise<ApiKeyResult> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from('api_keys')
-    .select('id, organization_id, scopes, revoked_at, expires_at')
+    .select('id, organization_id, scopes, revoked_at, expires_at, platform_paused_at')
     .eq('key_hash', hashApiKey(m[1]))
     .maybeSingle();
   if (error || !data) {
@@ -113,8 +113,15 @@ export async function withApiKey(req: Request): Promise<ApiKeyResult> {
     scopes: string[] | null;
     revoked_at: string | null;
     expires_at: string | null;
+    platform_paused_at: string | null;
   };
   if (row.revoked_at) return { ok: false, status: 401, error: 'API key revoked.' };
+  // A key paused by the platform (migration 0486) is refused for as long as
+  // its pause is set. There is no clock check here: a pause with an end stays
+  // in force until the release job or a platform admin clears it, so a release
+  // that has not run yet keeps the key refused. The answer is the same as an
+  // expired key's and says nothing of who paused it or until when.
+  if (row.platform_paused_at) return { ok: false, status: 401, error: 'API key expired.' };
   if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) {
     return { ok: false, status: 401, error: 'API key expired.' };
   }

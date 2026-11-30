@@ -108,8 +108,7 @@ import { isOfflineState } from '@/lib/exceptions-api';
 import { canOpenCountScreen } from '@/lib/verification-api';
 import { useOrg } from '@/lib/use-org';
 import { signItemImage } from '@/lib/image-cache';
-import { replacePrimaryPhoto } from '@/lib/item-photo-replace';
-import { uploadItemPhoto } from '@/lib/item-photo-upload';
+import { uploadItemPhoto, type ItemPhotoPlacement } from '@/lib/item-photo-upload';
 import { ADJUST_STOCK_KIND, describeQueuedChanges } from '@/lib/adjust-outbox';
 import { cycleCountSync, useSyncStatus } from '@/lib/cycle-count-sync';
 import { submitItemAdjust, type ItemAdjustOutcome } from '@/lib/item-adjust';
@@ -544,6 +543,9 @@ function leaveItemScreen(router: Router): void {
 
 export default function ItemDetail() {
   const { id, tab: tabParam } = useLocalSearchParams<{ id: string; tab?: string }>();
+  // `addPhoto`: New item sends a person here to add a photo that was not
+  // saved (stage 6c-1a); the add sheet opens once the item is shown.
+  const { addPhoto: addPhotoParam } = useLocalSearchParams<{ addPhoto?: string }>();
   const router = useRouter();
   const { c } = useTheme();
   const lg = useGlass();
@@ -1644,7 +1646,7 @@ export default function ItemDetail() {
     );
   }
 
-  async function pickFromCamera() {
+  async function pickFromCamera(placement: ItemPhotoPlacement) {
     let perm = await ImagePicker.getCameraPermissionsAsync();
     if (!perm.granted) perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -1663,15 +1665,13 @@ export default function ItemDetail() {
         cameraType: ImagePicker.CameraType.back,
       });
       if (result.canceled || !result.assets[0]) return;
-      const a = result.assets[0];
-      const ext = (a.uri.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpg').toLowerCase();
-      await uploadAndReplace(a.uri, ext);
+      await uploadAndReplace(result.assets[0], placement);
     } catch (e) {
       Alert.alert('Camera unavailable', e instanceof Error ? e.message : 'Use Library instead.');
     }
   }
 
-  async function pickFromLibrary() {
+  async function pickFromLibrary(placement: ItemPhotoPlacement) {
     let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
     if (!perm.granted) perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
@@ -1684,59 +1684,68 @@ export default function ItemDetail() {
       allowsMultipleSelection: false,
     });
     if (result.canceled || !result.assets[0]) return;
-    const a = result.assets[0];
-    const ext = (a.uri.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpg').toLowerCase();
-    await uploadAndReplace(a.uri, ext);
+    await uploadAndReplace(result.assets[0], placement);
   }
 
-  function openPhotoActions() {
+  /**
+   * The photo sheet. `mode` 'add' (New item's Add photo, for a photo it could
+   * not save) adds a photo without replacing the main one: it becomes the
+   * main photo only when the item has none.
+   */
+  function openPhotoActions(mode: 'auto' | 'add' = 'auto') {
     if (!item || photoBusy) return;
     const hasPhoto = !!item.imageUrl;
-    Alert.alert(hasPhoto ? 'Replace photo' : 'Add photo', undefined, [
+    const placement: ItemPhotoPlacement =
+      mode === 'add' || !hasPhoto
+        ? { kind: 'add', primary: !hasPhoto }
+        : { kind: 'replace_primary' };
+    Alert.alert(placement.kind === 'replace_primary' ? 'Replace photo' : 'Add photo', undefined, [
       // Held from the tap through the picker, the upload and the save.
-      { text: 'Take photo', onPress: () => void whileUpdatePromptHeld(pickFromCamera) },
-      { text: 'Choose from library', onPress: () => void whileUpdatePromptHeld(pickFromLibrary) },
+      {
+        text: 'Take photo',
+        onPress: () => void whileUpdatePromptHeld(() => pickFromCamera(placement)),
+      },
+      {
+        text: 'Choose from library',
+        onPress: () => void whileUpdatePromptHeld(() => pickFromLibrary(placement)),
+      },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
 
-  async function uploadAndReplace(uri: string, ext: string) {
+  // New item's Add photo (stage 6c-1a): the sheet once, when this item is shown.
+  const addPhotoAsked = React.useRef(false);
+  React.useEffect(() => {
+    if (addPhotoParam !== '1' || addPhotoAsked.current || !item || item.id !== id) return;
+    addPhotoAsked.current = true;
+    openPhotoActions('add');
+    // Once per arrival (the ref); openPhotoActions is this render's own function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addPhotoParam, item, id]);
+
+  async function uploadAndReplace(asset: { uri: string }, placement: ItemPhotoPlacement) {
     if (!item || !orgId) return;
     const itemId = item.id;
     setPhotoBusy(true);
     try {
-      // The photo, resized on the device (~400 KB JPEGs instead of
-      // multi-megapixel phone photos), and its thumbnail beside it, so lists
-      // never need the full photo (lib/item-photo-upload.ts builds both paths).
-      const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri });
+      // Through the server (lib/item-photo-upload.ts): resized on the device,
+      // then mint, upload and finalize, where the server checks the photo,
+      // makes its thumbnail and writes its row. "Replace photo" is the
+      // server's too (stage 6c-1a): it writes the new main photo FIRST and
+      // only then removes the earlier one, so a failure leaves the item with
+      // the photo it had (the order SP-078 set on the phone).
+      const upload = await uploadItemPhoto({ itemId, uri: asset.uri, placement });
       if (!upload.ok) {
         Alert.alert('Upload failed', upload.error);
         return;
       }
-      const path = upload.path;
-      // SP-078 — this block USED to remove the old storage objects and delete
-      // every item_images row for the item BEFORE inserting the new row, with
-      // neither destructive result checked and no compensation if the insert
-      // failed. On a flaky warehouse link that lost the item's photo outright
-      // (delete succeeded, insert did not) or left rows pointing at deleted
-      // objects (row delete failed, insert ran anyway). The whole sequence now
-      // lives in replacePrimaryPhoto, which inserts FIRST with row proof and
-      // only then sweeps the PREVIOUS primary — see the WHY there, including
-      // why the legacy 0-byte bulk wipe is gone.
-      const outcome = await replacePrimaryPhoto({
-        supabase,
-        orgId,
-        itemId,
-        newPath: path,
-        newThumbPath: upload.thumbPath,
-      });
-      if (!outcome.ok) {
-        Alert.alert('Save failed', outcome.error);
+      // An added photo that is not the main one leaves the shown photo as it
+      // is, so the person is told it was saved.
+      if (placement.kind === 'add' && !placement.primary) {
+        Alert.alert('Photo added', 'The photo was added to this item.');
         return;
       }
-      // The photo IS saved at this point; cleanup trouble is logged, never
-      // reported as a failed save.
-      for (const w of outcome.warnings) console.warn('[item photo]', w);
+      const path = upload.path;
       const signedUrl = await signItemImage(path);
       // ONLY the photo changes, merged into the item as it is NOW. This used
       // to spread the copy of the item taken when the upload started, and an
@@ -1916,7 +1925,7 @@ export default function ItemDetail() {
         <View style={lg ? GLASS_ITEM.photoBlock : { paddingHorizontal: 20, marginTop: 10 }}>
           <View>
             <Pressable
-              onPress={item.imageUrl ? () => setPhotoViewerOpen(true) : openPhotoActions}
+              onPress={item.imageUrl ? () => setPhotoViewerOpen(true) : () => openPhotoActions()}
               disabled={photoBusy}
               style={({ pressed }) => ({ opacity: pressed && !photoBusy ? 0.85 : 1 })}
               accessibilityRole="button"
@@ -2001,7 +2010,7 @@ export default function ItemDetail() {
               // hitSlop.
               <Pressable
                 key={`replace-${scaleKey}`}
-                onPress={openPhotoActions}
+                onPress={() => openPhotoActions()}
                 disabled={photoBusy}
                 accessibilityRole="button"
                 accessibilityLabel="Replace photo"

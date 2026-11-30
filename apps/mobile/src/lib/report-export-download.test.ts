@@ -44,6 +44,10 @@ const rnMock = vi.hoisted(() => ({
 vi.mock('react-native', () => rnMock);
 
 vi.mock('./api', () => ({ API_BASE: 'https://api.test' }));
+// The app's version headers (stage 6c-1a), sent for the server's counts only.
+vi.mock('./app-version-headers', () => ({
+  appVersionHeaders: () => ({ 'X-App-Version': '1.4.0', 'X-App-Build': '57' }),
+}));
 
 const sessionMock = vi.hoisted(() => ({
   getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-123' } } })),
@@ -95,7 +99,7 @@ beforeEach(() => {
 });
 
 describe('downloadReportFile', () => {
-  it('sends the Bearer token and the REPORT’s workspace, to the API origin', async () => {
+  it('sends the Bearer token, the REPORT’s workspace and the app version, to the API origin', async () => {
     task({
       status: 200,
       headers: { 'Content-Disposition': 'attachment; filename="book-order-totals_2026-09-28.csv"' },
@@ -106,7 +110,12 @@ describe('downloadReportFile', () => {
     const [url, , options] = fsMock.createDownloadResumable.mock.calls[0]!;
     expect(url).toBe(`https://api.test${req.path}`);
     expect(options).toEqual({
-      headers: { Authorization: 'Bearer tok-123', 'X-Organization-Id': ORG },
+      headers: {
+        'X-App-Version': '1.4.0',
+        'X-App-Build': '57',
+        Authorization: 'Bearer tok-123',
+        'X-Organization-Id': ORG,
+      },
     });
     expect(file.filename).toBe('book-order-totals_2026-09-28.csv');
     expect(file.uri).toBe(`file:///cache/${REPORT_EXPORT_DIR_NAME}book-order-totals_2026-09-28.csv`);

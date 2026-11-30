@@ -152,6 +152,24 @@ export function itemImagePathShape(organizationId: string, itemId: string): RegE
 }
 
 /**
+ * `{org}/items/{item}/{uuid}.{ext}` — an item photo the PHONE uploads to a
+ * server-minted signed URL (stage 6c-1a: POST /api/v1/items/{id}/images/
+ * upload-url, then POST /api/v1/items/{id}/images). As strict as the
+ * maintenance shape below, for the same reason: every such path is minted by
+ * the server (ItemImagesService.createPhoneUploadUrl) with a
+ * `crypto.randomUUID()` name and one of four photo extensions, so the
+ * finalize accepts nothing else. Both ids are pinned as literals from the
+ * server's own context and the route, so the path can point at neither
+ * another org nor another item, and its thumbnail name is derived from it on
+ * the server (never sent by the phone).
+ */
+export function itemPhotoUploadPathShape(organizationId: string, itemId: string): RegExp {
+  return anchored(
+    `${escapeRegExpLiteral(organizationId)}/items/${escapeRegExpLiteral(itemId)}/${UUID_SEGMENT}\\.(?:jpg|jpeg|png|webp)`,
+  );
+}
+
+/**
  * READ-side shape for an `item_images.storage_path` value that came out of
  * the DB rather than from a caller, where the owning org id is not in hand
  * (`public-items.ts` reads by item id with the service-role client, on an
