@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { storedWorkspaceEntries } from './__fixtures__/saved-workspace';
 import { SIGN_IN_AGAIN_COPY } from './api-error-body';
-import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
+import { CONNECTION_FAILURE_COPY } from './connection-copy';
 import {
   countPhoto,
   emptyPhotoTally,
@@ -10,6 +10,7 @@ import {
   ITEM_PHOTO_FINALIZE_ATTEMPTS,
   ITEM_PHOTO_FINALIZE_TIMEOUT_MS,
   ITEM_PHOTO_PUT_TIMEOUT_MS,
+  ITEM_PHOTO_UNAVAILABLE_WAIT_MS,
   ITEM_PHOTO_UNCONFIRMED_COPY,
   newItemPhotoFailureAlert,
   uploadItemPhoto,
@@ -46,6 +47,11 @@ const SIGNED_URL = 'https://storage.example.test/upload/sign/item-images/minted?
 const UPDATE_ID = '0d000000-0000-4000-8000-000000000004';
 const REFUSED =
   'This file did not pass our checks, so it was not added. Try exporting or saving the file again, or send it another way.';
+/** The server's "being saved" 409, as it answers it: the one 409 the phone sends again. */
+const BEING_SAVED = {
+  status: 409,
+  body: { error: 'conflict', message: 'This photo is already being saved.', details: { reason: 'being_saved' } },
+} as const;
 
 const state = vi.hoisted(() => ({
   saved: {} as Record<string, string>,
@@ -297,9 +303,9 @@ describe('a refusal reads as the server wrote it, and nothing goes further', () 
     expect(steps.filter((s) => s.kind === 'put')).toHaveLength(0);
   });
 
-  it('the connection drops before the finalize: not saved, the connection sentence', async () => {
+  it('the connection drops before the finalize, every send: not saved, and the person is told to check the item', async () => {
     answers.finalize = 'offline';
-    expect(await upload()).toEqual({ ok: false, error: CONNECTION_FAILURE_COPY });
+    expect(await upload()).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
   });
 
   it('the resize itself fails: not saved, and it never throws', async () => {
@@ -361,7 +367,7 @@ describe('a lost answer is asked for again, never started over', () => {
   });
 
   it('the server says it is still saving this photo (409): waits, then asks again, and the photo is saved', async () => {
-    finalizeQueue = [{ status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } }, sameRow];
+    finalizeQueue = [BEING_SAVED, sameRow];
     const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS);
     expect((res as { ok: boolean }).ok).toBe(true);
     expect(finalizes()).toHaveLength(2);
@@ -383,7 +389,7 @@ describe('a lost answer is asked for again, never started over', () => {
   });
 
   it('it never asks forever: a bounded number of sends, then a plain "could not be confirmed, check the item"', async () => {
-    answers.finalize = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
+    answers.finalize = BEING_SAVED;
     const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);
     // Never "already being saved" as the last word: nobody is still saving it as far as the phone knows.
     expect(res).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
@@ -395,22 +401,20 @@ describe('a lost answer is asked for again, never started over', () => {
   });
 
   it('a timeout, then "being saved" at the last send: the same plain sentence', async () => {
-    const beingSaved = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
-    finalizeQueue = ['offline', 'offline', 'offline', beingSaved];
+    finalizeQueue = ['offline', 'offline', 'offline', BEING_SAVED];
     expect(await upload()).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
     expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
   });
 
   it('"being saved", then a refusal at the last send: the refusal is what the person reads', async () => {
-    const beingSaved = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
-    finalizeQueue = [beingSaved, { status: 400, body: { error: 'validation_error', message: REFUSED } }];
+    finalizeQueue = [BEING_SAVED, { status: 400, body: { error: 'validation_error', message: REFUSED } }];
     const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS);
     expect(res).toEqual({ ok: false, error: REFUSED });
     expect(finalizes()).toHaveLength(2);
   });
 
-  it.each([503, 504])('a %i is sent again at once with the same path, like a timeout, and the photo is saved', async (status) => {
-    finalizeQueue = [{ status, body: { error: 'unavailable' } }, sameRow];
+  it('a 504 is sent again at once with the same path, like a timeout, and the photo is saved', async () => {
+    finalizeQueue = [{ status: 504, body: { error: 'unavailable' } }, sameRow];
     expect((await upload({ kind: 'replace_primary' })).ok).toBe(true);
     expect(finalizes().map((f) => f.body)).toEqual([
       { path: MINTED_PATH, replacePrimary: true },
@@ -419,15 +423,64 @@ describe('a lost answer is asked for again, never started over', () => {
     expect(fetchSteps().filter((s) => s.url.endsWith('/images/upload-url'))).toHaveLength(1);
   });
 
-  it('503 or 504 every time: the same cap of sends, then the server sentence of the last answer', async () => {
+  it('a 503 is sent again with the same path after a short wait (about 2 s), and the photo is saved', async () => {
+    expect(ITEM_PHOTO_UNAVAILABLE_WAIT_MS).toBe(2_000);
+    finalizeQueue = [{ status: 503, body: { error: 'unavailable' } }, sameRow];
+    vi.useFakeTimers();
+    try {
+      const done = upload({ kind: 'replace_primary' });
+      await vi.advanceTimersByTimeAsync(ITEM_PHOTO_UNAVAILABLE_WAIT_MS - 100);
+      expect(finalizes()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect((await done).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(finalizes().map((f) => (f.body as { path: string }).path)).toEqual([MINTED_PATH, MINTED_PATH]);
+  });
+
+  it('503 every time: the same cap of sends, then "The server had a problem. Try again in a moment."', async () => {
+    answers.finalize = { status: 503, body: { error: 'unavailable' } };
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_UNAVAILABLE_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);
+    expect(res).toEqual({ ok: false, error: 'The server had a problem. Try again in a moment.' });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('503s with one 504 among them: the person is told to check the item (that send got no answer)', async () => {
     finalizeQueue = [
       { status: 503, body: { error: 'unavailable' } },
       { status: 504, body: { error: 'unavailable' } },
       { status: 503, body: { error: 'unavailable' } },
     ];
-    answers.finalize = { status: 504, body: { error: 'unavailable' } };
-    expect(await upload()).toEqual({ ok: false, error: 'The server had a problem. Try again in a moment.' });
+    answers.finalize = { status: 503, body: { error: 'unavailable' } };
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_UNAVAILABLE_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);
+    expect(res).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
     expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('a 409 that is not "being saved" (the per-person limit) is final: one send, the server sentence', async () => {
+    answers.finalize = {
+      status: 409,
+      body: { error: 'conflict', message: 'Too many photos in the last minute. Please wait a moment and try again.' },
+    };
+    expect(await upload()).toEqual({
+      ok: false,
+      error: 'Too many photos in the last minute. Please wait a moment and try again.',
+    });
+    expect(finalizes()).toHaveLength(1);
+  });
+
+  it('"being saved", then the per-person limit: the limit sentence, never the could-not-be-confirmed one', async () => {
+    finalizeQueue = [
+      BEING_SAVED,
+      { status: 409, body: { error: 'conflict', message: 'Too many photos in the last minute. Please wait a moment and try again.' } },
+    ];
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+    expect(res).toEqual({
+      ok: false,
+      error: 'Too many photos in the last minute. Please wait a moment and try again.',
+    });
+    expect(finalizes()).toHaveLength(2);
   });
 
   it('a 500 is not sent again: one send, its sentence', async () => {
@@ -436,16 +489,16 @@ describe('a lost answer is asked for again, never started over', () => {
     expect(finalizes()).toHaveLength(1);
   });
 
-  it('no answer at all every time: a bounded number of sends, then the connection sentence', async () => {
+  it('no answer at all every time: a bounded number of sends, then "check the item"', async () => {
     answers.finalize = 'offline';
-    expect(await upload()).toEqual({ ok: false, error: CONNECTION_FAILURE_COPY });
+    expect(await upload()).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
     expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
   });
 
-  it('every send timing out ends with the timeout sentence', async () => {
+  it('every send timing out ends with "check the item" (the server may have finished)', async () => {
     answers.finalize = 'hang';
     const res = await runWithClock(() => upload(), ITEM_PHOTO_FINALIZE_TIMEOUT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS + 1);
-    expect(res).toEqual({ ok: false, error: REQUEST_TIMED_OUT_COPY });
+    expect(res).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
     expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
   });
 
@@ -460,7 +513,7 @@ describe('the app-update pop-up waits for the whole upload, on every screen that
   it('held through the wait between sends, when no request is in flight; released when the upload ends', async () => {
     expect(isUpdatePromptHeld()).toBe(false);
     finalizeQueue = [
-      { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } },
+      BEING_SAVED,
       { status: 200, body: { id: 'img-1', path: MINTED_PATH, thumbPath: null, alreadyRecorded: true, replaced: 0 } },
     ];
     vi.useFakeTimers();

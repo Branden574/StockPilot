@@ -63,20 +63,25 @@ export const ITEM_PHOTO_FINALIZE_ATTEMPTS = 4;
 /** How long to wait before sending again when the server says this photo is still being saved. */
 export const ITEM_PHOTO_BEING_SAVED_WAIT_MS = 5_000;
 
+/** How long to wait before sending again after a 503 (the server was briefly unavailable). */
+export const ITEM_PHOTO_UNAVAILABLE_WAIT_MS = 2_000;
+
 /**
- * What the person reads when the server still said "being saved" at the last
- * send: the photo may be saved or not, and asking again will not tell.
+ * What the person reads when the sends run out and the photo may be saved or
+ * not: any send got no answer (a timeout, a dropped connection, a 504), or
+ * the server still said "being saved". Only when every send answered 503 (the
+ * server never took it) is the server's own sentence shown instead.
  */
 export const ITEM_PHOTO_UNCONFIRMED_COPY =
   'The photo could not be confirmed as saved. Check the item before adding it again.';
 
 /**
- * Answers that are no answer about the photo, sent again like a timeout: the
- * server or the gateway in front of it was unavailable or ran out of time,
- * and the finalize may have finished anyway (sending it again is safe: the
- * server answers the row it already wrote).
+ * The `details.reason` of the server's "being saved" 409 (item-images.ts
+ * PHOTO_BEING_SAVED_REASON): the only 409 sent again. No released build calls
+ * these routes (they are new with this change), so no older answer without a
+ * reason has to be read as one.
  */
-const RESEND_STATUSES: ReadonlySet<number> = new Set([503, 504]);
+const BEING_SAVED_REASON = 'being_saved';
 
 /** What the mint answers. */
 export interface ItemPhotoTicket {
@@ -155,14 +160,15 @@ export function itemPhotoFailureSentence(e: unknown): string {
 
 /**
  * The finalize, sent again with the same path when its answer did not come:
- * the request timed out, the connection dropped, or the server answered 503
- * or 504 (the server may have finished anyway), or the server says this photo
- * is still being saved (409, after a wait; not when the server marks it
- * `not_replaced`, which is final). Any 200 means saved: a repeat answers the
- * row the first send wrote. Any other answer from the server is final and
- * thrown as it is. When the last send was still answered "being saved", the
- * person reads ITEM_PHOTO_UNCONFIRMED_COPY, never that sentence.
- * `wait` is injectable for tests.
+ * the request timed out, the connection dropped or the server answered 504
+ * (the server may have finished anyway: sent again at once), the server
+ * answered 503 (after a short wait), or the server says this photo is still
+ * being saved (a 409 marked `being_saved`, after a wait). Any 200 means saved:
+ * a repeat answers the row the first send wrote. Any other answer is final
+ * and thrown as it is, every other 409 included (`not_replaced`, the
+ * per-person limit): the person reads the server's own sentence. When the
+ * sends run out, the person reads ITEM_PHOTO_UNCONFIRMED_COPY, unless every
+ * send answered 503. `wait` is injectable for tests.
  */
 export async function finalizeItemPhotoWithResend(
   itemId: string,
@@ -170,27 +176,33 @@ export async function finalizeItemPhotoWithResend(
   wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<ItemPhotoRecorded> {
   let lastError: unknown;
+  let every503 = true;
   for (let attempt = 1; attempt <= ITEM_PHOTO_FINALIZE_ATTEMPTS; attempt += 1) {
     try {
       return await finalizeItemPhoto(itemId, args);
     } catch (e) {
       lastError = e;
-      // 503 or 504: no answer about the photo; send again at once, as after a timeout.
-      if (e instanceof ApiError && !RESEND_STATUSES.has(e.status)) {
-        // 409: this photo is still being saved by an earlier send; ask again shortly.
-        if (e.status !== 409) throw e;
-        // 409 with this reason: the replace was undone and will not fix itself; show the sentence, send nothing more.
-        if ((e.details as { reason?: unknown } | undefined)?.reason === 'not_replaced') throw e;
-        if (attempt < ITEM_PHOTO_FINALIZE_ATTEMPTS) await wait(ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+      const more = attempt < ITEM_PHOTO_FINALIZE_ATTEMPTS;
+      if (e instanceof ApiError && e.status === 503) {
+        // Unavailable: the server did not take it. Wait a little, send again.
+        if (more) await wait(ITEM_PHOTO_UNAVAILABLE_WAIT_MS);
+        continue;
       }
-      // Anything else is no answer at all (a timeout, a dropped connection): send again.
+      every503 = false;
+      if (e instanceof ApiError && e.status !== 504) {
+        // Only "being saved" is asked again, after a wait; any other answer is final.
+        if (e.status !== 409 || (e.details as { reason?: unknown } | undefined)?.reason !== BEING_SAVED_REASON) {
+          throw e;
+        }
+        if (more) await wait(ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+      }
+      // A 504, a timeout, a dropped connection: no answer at all; send again at once.
     }
   }
-  // Still "being saved" at the last send: whether it was saved is not known.
-  if (lastError instanceof ApiError && lastError.status === 409) {
-    throw new UploadError('rejected', ITEM_PHOTO_UNCONFIRMED_COPY);
-  }
-  throw lastError;
+  // Out of sends. Every one a 503: the server never took it, its sentence stands.
+  if (every503) throw lastError;
+  // Otherwise the photo may be saved or not.
+  throw new UploadError('rejected', ITEM_PHOTO_UNCONFIRMED_COPY);
 }
 
 /**
