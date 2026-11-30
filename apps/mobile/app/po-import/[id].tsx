@@ -109,6 +109,8 @@ interface ImportHeader {
   superseded_at: string | null;
   /** Defensive extract of parsed_json's header block (may be entirely null). */
   po_number: string | null;
+  /** PO number typed before the scan; wins over po_number (read off the document). */
+  entered_po_number: string | null;
   po_date: string | null;
   total_amount: number | null;
 }
@@ -164,15 +166,20 @@ interface LineageRef {
 /** parsed_json is untrusted (AI/parser output) — read the header fields defensively. */
 function readParsedHeader(raw: unknown): {
   poNumber: string | null;
+  enteredPoNumber: string | null;
   poDate: string | null;
   totalAmount: number | null;
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { poNumber: null, poDate: null, totalAmount: null };
+    return { poNumber: null, enteredPoNumber: null, poDate: null, totalAmount: null };
   }
   const r = raw as Record<string, unknown>;
   return {
     poNumber: typeof r.poNumber === 'string' && r.poNumber.trim() ? r.poNumber.trim() : null,
+    enteredPoNumber:
+      typeof r.enteredPoNumber === 'string' && r.enteredPoNumber.trim()
+        ? r.enteredPoNumber.trim()
+        : null,
     poDate: typeof r.poDate === 'string' && r.poDate.trim() ? r.poDate.trim() : null,
     totalAmount:
       typeof r.totalAmount === 'number' && Number.isFinite(r.totalAmount) ? r.totalAmount : null,
@@ -394,6 +401,7 @@ export default function PoImportDetailScreen() {
       reimported_from_id: (r.reimported_from_id as string | null) ?? null,
       superseded_at: (r.superseded_at as string | null) ?? null,
       po_number: parsed.poNumber,
+      entered_po_number: parsed.enteredPoNumber,
       po_date: parsed.poDate,
       total_amount: parsed.totalAmount,
     });
@@ -673,7 +681,7 @@ export default function PoImportDetailScreen() {
                     — {header.source_type}
                   </Mono>
                   <Body size={15} color={c.ink} style={{ marginTop: 6, fontFamily: FONT.display }}>
-                    {header.po_number ?? header.file_name}
+                    {header.entered_po_number ?? header.po_number ?? header.file_name}
                   </Body>
                   <Mono size={11} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
                     {header.vendor_name ? `${header.vendor_name} · ` : ''}
@@ -921,6 +929,9 @@ export default function PoImportDetailScreen() {
               orgId={orgId}
               defaultWarehouseId={header.warehouse_id}
               defaultVendorId={header.vendor_id}
+              defaultPoNumber={header.entered_po_number ?? header.po_number}
+              scannedPoNumber={header.po_number}
+              enteredPoNumber={header.entered_po_number}
               unmatchedLines={unmatchedLines}
               itemsById={itemsById}
               namesFailed={itemNamesError !== null}
@@ -1091,6 +1102,9 @@ function ApproveSheet({
   orgId,
   defaultWarehouseId,
   defaultVendorId,
+  defaultPoNumber,
+  scannedPoNumber,
+  enteredPoNumber,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1102,6 +1116,10 @@ function ApproveSheet({
   orgId: string;
   defaultWarehouseId: string | null;
   defaultVendorId: string | null;
+  /** The PO number the purchase order will get: typed before the scan, else read off the document. */
+  defaultPoNumber: string | null;
+  scannedPoNumber: string | null;
+  enteredPoNumber: string | null;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1128,6 +1146,9 @@ function ApproveSheet({
         orgId={orgId}
         defaultWarehouseId={defaultWarehouseId}
         defaultVendorId={defaultVendorId}
+        defaultPoNumber={defaultPoNumber}
+        scannedPoNumber={scannedPoNumber}
+        enteredPoNumber={enteredPoNumber}
         unmatchedLines={unmatchedLines}
         itemsById={itemsById}
         namesFailed={namesFailed}
@@ -1144,6 +1165,9 @@ function ApproveSheetContent({
   orgId,
   defaultWarehouseId,
   defaultVendorId,
+  defaultPoNumber,
+  scannedPoNumber,
+  enteredPoNumber,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1155,6 +1179,10 @@ function ApproveSheetContent({
   orgId: string;
   defaultWarehouseId: string | null;
   defaultVendorId: string | null;
+  /** The PO number the purchase order will get: typed before the scan, else read off the document. */
+  defaultPoNumber: string | null;
+  scannedPoNumber: string | null;
+  enteredPoNumber: string | null;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1197,6 +1225,8 @@ function ApproveSheetContent({
   const [itemCharterId, setItemCharterId] = React.useState<string | null | undefined>(undefined);
   const [billToCharterId, setBillToCharterId] = React.useState<string | null>(null);
   const [expectedAtText, setExpectedAtText] = React.useState('');
+  // The PO number the purchase order gets. Empty means a generated number.
+  const [poNumberText, setPoNumberText] = React.useState(defaultPoNumber ?? '');
   // The date box has focus: its border deepens to ink, as the shared Field's.
   const [dateFocused, setDateFocused] = React.useState(false);
   const [decisions, setDecisions] = React.useState<Record<string, LineDecision>>({});
@@ -1356,6 +1386,7 @@ function ApproveSheetContent({
         // values, and itemCharterId is omitted entirely on "Keep as-is".
         ...buildApproveCharterFields(charterDraft),
         expectedAt: expected.value,
+        poNumber: poNumberText.trim() || null,
         lineOverrides: buildLineOverrides(decisions),
       });
       onApproved(poId);
@@ -1589,6 +1620,37 @@ function ApproveSheetContent({
                     ))}
                   </View>
                 )}
+              </View>
+
+              <View style={{ gap: 6, marginBottom: 16 }}>
+                <FieldLabel>PO NUMBER (EMPTY = GENERATED)</FieldLabel>
+                <TextInput
+                  value={poNumberText}
+                  onChangeText={setPoNumberText}
+                  placeholder="Example: ABC-000123"
+                  placeholderTextColor={c.ink3}
+                  maxLength={64}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  accessibilityLabel="PO number"
+                  style={{
+                    fontFamily: FONT.displayRegular,
+                    fontSize: 15,
+                    minHeight: 46,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    borderWidth: 1,
+                    borderColor: c.hair2,
+                    borderRadius: 8,
+                    color: c.ink,
+                    backgroundColor: c.card,
+                  }}
+                />
+                {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber ? (
+                  <Body muted size={12.5}>
+                    You typed {enteredPoNumber}; the document says {scannedPoNumber}.
+                  </Body>
+                ) : null}
               </View>
 
               <View style={{ gap: 6, marginBottom: 16 }}>

@@ -374,7 +374,7 @@ describe('the import review keeps its gates, actions and words', () => {
       "duplicate: { label: 'DUPLICATE', status: 'crit' },",
       "canceled: { label: 'CANCELLED', status: 'default' },",
       '— {header.source_type}',
-      '{header.po_number ?? header.file_name}',
+      '{header.entered_po_number ?? header.po_number ?? header.file_name}',
       "{header.vendor_name ? `${header.vendor_name} · ` : ''}",
       'Uploaded by {uploadedBy}',
       '<HeaderStat label="LINES" value={String(lines.length)} />',
@@ -560,7 +560,7 @@ describe('the approve sheet: VoiceOver stays inside it, and every field survives
       'const toCreate = createLineIds(decisions); if (toCreate.length > 0) { await createItemsFromLines(importId, { lineIds: toCreate, vendorId: vendorId!, warehouseId, charterId: ownershipCharterForCreate(charterDraft), locationId: locationId ?? null, }); }',
     );
     expect(code).toContain(
-      'const { poId } = await approvePoImport(importId, { warehouseId: warehouseId!, vendorId: vendorId!, locationId: locationId!, ...buildApproveCharterFields(charterDraft), expectedAt: expected.value, lineOverrides: buildLineOverrides(decisions), }); onApproved(poId);',
+      'const { poId } = await approvePoImport(importId, { warehouseId: warehouseId!, vendorId: vendorId!, locationId: locationId!, ...buildApproveCharterFields(charterDraft), expectedAt: expected.value, poNumber: poNumberText.trim() || null, lineOverrides: buildLineOverrides(decisions), }); onApproved(poId);',
     );
     expect(code).toContain('} finally { setSubmitting(false); submittingRef.current = false; }');
   });
@@ -875,9 +875,10 @@ describe('Scan a PO: its controls have roles, names and 44pt targets', () => {
   it('each name box is named for VoiceOver, its hint muted ink, and it grows with the text', () => {
     expect(code).toContain('accessibilityLabel="PO name"');
     expect(code).toContain('accessibilityLabel={`PO ${i + 1} name`}');
-    expect(code.match(/placeholderTextColor=\{c\.ink3\}/g) ?? []).toHaveLength(2);
+    // Two name boxes and the PO number box.
+    expect(code.match(/placeholderTextColor=\{c\.ink3\}/g) ?? []).toHaveLength(3);
     expect(code.match(/maxLength=\{PO_IMPORT_DISPLAY_NAME_MAX\}/g) ?? []).toHaveLength(2);
-    expect(code.match(/editable=\{!busy\}/g) ?? []).toHaveLength(2);
+    expect(code.match(/editable=\{!busy\}/g) ?? []).toHaveLength(3);
     const { makeStyles } = topLevel(SCAN, [
       'CAMERA_PALETTE',
       'CAMERA',
