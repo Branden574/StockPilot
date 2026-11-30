@@ -641,10 +641,12 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     // transport landed — pinned here too, because a screen that stopped
     // passing it would silently lose the per-platform cc-trust decision.
     const openCallIdx = body.indexOf(
-      'const result = await openMaintenanceDraft(transport, prepared, platform, () => {',
+      'const result = await openMaintenanceDraft(transport, ready, platform, () => {',
     );
     const recordIdx = body.indexOf('void recordDraftOpened(id)');
-    const setBusyFalseIdx = body.indexOf('setBusy(false);');
+    // The last setBusy(false): an earlier one ends the press when the draft
+    // with its photos link does not fit a compose link (nothing opened).
+    const setBusyFalseIdx = body.lastIndexOf('setBusy(false);');
     expect(openCallIdx).toBeGreaterThan(-1);
     expect(recordIdx).toBeGreaterThan(openCallIdx);
     expect(setBusyFalseIdx).toBeGreaterThan(recordIdx);
@@ -1000,7 +1002,7 @@ describe('requestMaintenanceDraftLink (the photos link, asked for when a draft i
 
   it('the detail screen asks for it from its open and copy paths, and its detail read carries no address', () => {
     const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
-    expect(src).toContain('() => requestMaintenanceDraftLink(id)');
+    expect(src).toMatch(/\(\) =>\s*requestMaintenanceDraftLink\(id\)/);
     expect(src).toMatch(/async function runOpen[\s\S]*?prepareWithPhotosLink\(\)/);
     expect(src).toMatch(/async function openCopyBox[\s\S]*?prepareWithPhotosLink\(\)/);
   });

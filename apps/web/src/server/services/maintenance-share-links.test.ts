@@ -275,7 +275,10 @@ describe('issueLink (reuse-or-make, never rotate)', () => {
 
   it('a live link made with random bytes (cannot be made again) is REPLACED by this explicit call: ended by id, revoked_at untouched, then a new one made', async () => {
     const { ctx } = build(OWN_REQUEST_ROW);
-    const adminStub = buildAdmin(linkReads(legacyRow(new Date(NOW + 90 * DAY_MS).toISOString())));
+    const adminStub = buildAdmin({
+      ...linkReads(legacyRow(new Date(NOW + 90 * DAY_MS).toISOString())),
+      'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null },
+    });
 
     const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
 
@@ -289,7 +292,10 @@ describe('issueLink (reuse-or-make, never rotate)', () => {
   it('an expired-but-still-active row is ended and a new link made', async () => {
     const { ctx } = build(OWN_REQUEST_ROW);
     const { row } = rebuildableRow(new Date(NOW - 1).toISOString());
-    const adminStub = buildAdmin(linkReads(row));
+    const adminStub = buildAdmin({
+      ...linkReads(row),
+      'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null },
+    });
 
     await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
 
@@ -346,7 +352,9 @@ describe('issueLink (reuse-or-make, never rotate)', () => {
   it('MUTATION GUARD — module gate: rejects when maintenance_requests is disabled for the org, and never reaches the admin client', async () => {
     const { ctx } = build({}, { enabledModules: new Set<ModuleId>(DEFAULT_MODULE_IDS) });
     const adminStub = buildAdmin();
-    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
+      code: 'module_disabled',
+    });
     expect(adminStub.fromCalls).toEqual([]);
   });
 

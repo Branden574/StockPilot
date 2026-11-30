@@ -540,14 +540,19 @@ export class MaintenanceShareLinksService {
         // Past its end (dead already), or the explicit call replacing a link
         // it cannot make again. `revoked_at` stays NULL (fix wave m3): that
         // column records an explicit revoke() by a manage-holder only.
-        const { error: endErr } = await admin
+        const { data: ended, error: endErr } = await admin
           .from('maintenance_request_share_links')
           .update({ active: false })
           .eq('organization_id', this.ctx.organizationId)
           .eq('maintenance_request_id', requestId)
           .eq('id', live.id)
-          .eq('active', true);
+          .eq('active', true)
+          .select('id')
+          .maybeSingle();
         if (endErr) throw new ServiceError('internal_error', endErr.message);
+        // No row came back: another hand-out or a revoke ended it first.
+        // Read again rather than make a link beside whatever happened.
+        if (!ended) continue;
       }
 
       const made = await this.create(admin, requestId, key, purpose);

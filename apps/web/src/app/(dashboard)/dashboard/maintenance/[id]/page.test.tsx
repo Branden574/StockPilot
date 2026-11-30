@@ -66,7 +66,7 @@ const ensureDraftLink = vi.fn();
 const issueLink = vi.fn();
 // The page reads getLinkState; the shipped tests wire the live part through
 // getActiveLinkStatus.
-const getLinkState = vi.fn(async (id: string) => ({ live: await getActiveLinkStatus(id), revoked: false }));
+const getLinkState = vi.fn(async (id: string) => ({ live: (await getActiveLinkStatus(id)) ?? null, revoked: false }));
 // Only the CLASS is mocked (getActiveLinkStatus is wired per-test below) —
 // maintenanceShareLinksEnabled stays the REAL implementation, which reads
 // `ctx.supabase`'s own 'organization_modules.select' canning, the exact

@@ -210,7 +210,8 @@ function MaintenanceEmailActionInner({
       }
     } catch (e) {
       // A redirect (the session ended): the router is already navigating.
-      if (!isControlFlow(e)) void reportError(e, { tag: 'maintenance.draft-link', level: 'warning' });
+      if (isControlFlow(e)) return prepared;
+      void reportError(e, { tag: 'maintenance.draft-link', level: 'warning' });
     }
     return prepared;
   }

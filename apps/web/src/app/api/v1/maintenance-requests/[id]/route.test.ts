@@ -39,7 +39,7 @@ const ensureDraftLink = vi.fn();
 const issueLink = vi.fn();
 // The route reads getLinkState; the shipped tests below wire the live part
 // through getActiveLinkStatus.
-const getLinkState = vi.fn(async (id: string) => ({ live: await getActiveLinkStatus(id), revoked: false }));
+const getLinkState = vi.fn(async (id: string) => ({ live: (await getActiveLinkStatus(id)) ?? null, revoked: false }));
 
 const DETAIL = {
   id: REQUEST_ID,
