@@ -896,7 +896,8 @@ export class MaintenanceRequestsService {
     // PLAINTEXT handed out here must be threaded into the email send below —
     // the sender does not read it back at send time. issueLink reuses the
     // live link (it never ends the one in a draft the requester already
-    // sent) and makes one only when there is none.
+    // sent), makes one only when there is none, and makes none after a
+    // manager's revoke (a conflict here, so the email goes without).
     let shareToken: string | null = null;
     try {
       const { count: anyPhotos } = await this.db
