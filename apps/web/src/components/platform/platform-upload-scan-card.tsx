@@ -20,9 +20,12 @@ import type { UploadScannerProblem } from '@/server/security/upload-scan-client'
  * It says, in this order: that the scan only records; the scanner's state
  * (not configured, set but unusable, or on); the last seven days by verdict,
  * with the reasons a file was unscannable or not scanned, the daily ceilings
- * called out; and the newest virus library date, with a plain warning when it
- * is older than three days. Never a file, a name, a path or a link: the
- * record holds none.
+ * called out (how many organizations reached their own), and the days the
+ * record itself reached its daily bound; and the newest engine and virus
+ * library date, with a plain warning when the library is older than three
+ * days. Before migration 0488 is applied it says the record is not available
+ * yet. Never a file, a name, a path, a link or an organization: the summary
+ * holds none.
  */
 export async function PlatformUploadScanCard() {
   const view = await readUploadScanCard();
@@ -35,6 +38,9 @@ export const UPLOAD_SCAN_CARD_WORDS = {
     'Record only: files that passed the app’s own checks are sent to the scanner after they are saved. Nothing is blocked or held on its answer, and organizations are not told.',
   off: 'Not configured. No file is sent to the scanner until its address and secret are set in the app’s settings.',
   unreadable: 'The scan record could not be read just now. Refresh to try again.',
+  notAvailableYet:
+    'The scan record is not available yet: its database change has not been applied, so no scan can be recorded or shown.',
+  recordCap: 'The record reached its own daily limit',
   none: `No files were sent to the scanner in the last ${UPLOAD_SCAN_CARD_DAYS} days.`,
   noLibrary: 'No answer has named a virus library date yet.',
 } as const;
@@ -78,6 +84,7 @@ const NOT_SCANNED_WORDS: Readonly<Record<string, string>> = {
   engine_error: 'the scanner’s engine failed',
   bad_request: 'the scanner did not accept the request',
   redirect: 'storage redirected the scanner',
+  record_invalid: 'the record was not in the expected form',
 };
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -106,10 +113,14 @@ export function UploadScanCardBody({ view, now }: { view: UploadScanCardView; no
                 {`Set, but not usable: ${PROBLEM_WORDS[view.problem]}. Each file is recorded as not scanned until this is fixed.`}
               </p>
             ) : null}
-            {view.summary === null ? (
-              <p data-slot="upload-scan-unreadable">{W.unreadable}</p>
+            {view.record.state === 'read' ? (
+              <SummaryBlock summary={view.record.summary} now={now} />
+            ) : view.record.state === 'not_available_yet' ? (
+              <p data-slot="upload-scan-not-available" role="status" className="text-warning">
+                {W.notAvailableYet}
+              </p>
             ) : (
-              <SummaryBlock summary={view.summary} now={now} />
+              <p data-slot="upload-scan-unreadable">{W.unreadable}</p>
             )}
           </>
         )}
@@ -144,7 +155,14 @@ function SummaryBlock({ summary, now }: { summary: UploadScanSummary; now: numbe
       ) : null}
       {orgCeiling ? (
         <p data-slot="upload-scan-organization-ceiling" className="text-warning">
-          {`An organization reached its own daily ceiling: ${plural(orgCeiling.count, 'file was', 'files were')} not scanned.`}
+          {summary.organizationsAtCeiling > 0
+            ? `${plural(summary.organizationsAtCeiling, 'organization', 'organizations')} reached ${summary.organizationsAtCeiling === 1 ? 'its' : 'their'} own daily ceiling: ${plural(orgCeiling.count, 'file was', 'files were')} not scanned.`
+            : `An organization reached its own daily ceiling: ${plural(orgCeiling.count, 'file was', 'files were')} not scanned.`}
+        </p>
+      ) : null}
+      {summary.recordCapDays > 0 ? (
+        <p data-slot="upload-scan-record-cap" role="status" className="text-warning">
+          {`${W.recordCap} on ${plural(summary.recordCapDays, 'day', 'days')}: some scans were not recorded.`}
         </p>
       ) : null}
       {summary.reasons.length > 0 ? (
@@ -162,6 +180,9 @@ function SummaryBlock({ summary, now }: { summary: UploadScanSummary; now: numbe
             </li>
           ))}
         </ul>
+      ) : null}
+      {summary.newestEngine !== null ? (
+        <p data-slot="upload-scan-engine">{`Newest engine: ${summary.newestEngine}.`}</p>
       ) : null}
       <LibraryLine date={summary.newestLibraryDate} now={now} />
     </div>

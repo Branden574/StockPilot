@@ -462,14 +462,14 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The account's own passkey records, keyed on the account read from the verified token; no organization.",
   ],
-  // The known-malware scan (part 6, stage 6e-2; the function comes with the
-  // migration NOTES-6E2.md asks for): one record of a scanned stored upload,
-  // written after the response with the service role. The record has no
-  // organization, no path and no name: fixed words, a size and the scanner's
-  // own names; nothing in a request names a row.
+  // The known-malware scan (part 6, stage 6e-2, migration 0488): one record
+  // of a scanned stored upload, written after the response with the service
+  // role. It passes the organization of the caller's server-built context
+  // (never a request's value); the record has no path and no name: fixed
+  // words, a size and the scanner's own names.
   'server/security/upload-scan.ts::record_upload_scan': [
-    'not_org_data',
-    "The known-malware scan's record (service role, after the response): the surface, the size, the verdict and the scanner's names, with no organization; nothing in a request names a row.",
+    'takes_org',
+    "Passes the organization of the caller's server-built context, recorded for the platform's count of organizations at their own ceiling (0488 keeps none for an organization that does not exist; no function returns it).",
   ],
   // Held files (part 6, stage 6b, migration 0483): the upload check records
   // a hold in the organization of the upload it refused (the caller's own

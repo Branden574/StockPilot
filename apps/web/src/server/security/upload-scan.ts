@@ -58,10 +58,18 @@ import {
  * once, through the error reporter, in fixed words with the surface and the
  * step, never the error's own text (which could name a link or a path).
  *
- * THE RECORD (UploadScanRecord, exactly these fields): the surface, the size,
- * the verdict (clean, found, unscannable, not_scanned), its reason, the
- * signature's name, the engine's version and the virus library's date. Never
- * a file name, a path, a link, the organization or any byte of the file.
+ * THE RECORD (UploadScanRecord, exactly these fields; migration 0488's
+ * record_upload_scan): the surface, the size, the verdict (clean, found,
+ * unscannable, not_scanned), its reason, the signature's name, the engine's
+ * version, the virus library's date, and the organization's id from the
+ * caller's server-built context (for the platform's count of organizations
+ * at their own ceiling; the summary the console reads never names one).
+ * Never a file name, a path, a link or any byte of the file.
+ *
+ * BEFORE 0488 IS ON A DATABASE: with the two settings unset nothing here calls
+ * its functions (the hook returns before scheduling). Set with the function
+ * missing (42883, PGRST202), the write is reported once per process, in fixed
+ * words, and nothing is thrown.
  */
 
 /** The scanner's ceiling: a larger object is never sent (recorded not_scanned / too_large). */
@@ -116,6 +124,12 @@ export interface UploadScanRecord {
   engine: string | null;
   /** The virus library's date (UTC, ISO), when the scanner gave it. */
   libraryDate: string | null;
+  /**
+   * The organization of the caller's server-built context (the same one its
+   * ceiling counts), never a request's value. The database keeps none for an
+   * organization that does not exist; no function returns it.
+   */
+  organizationId: string | null;
 }
 
 /** The record's fields, in order: the record guard holds the record, the write and this list to each other. */
@@ -127,6 +141,7 @@ export const UPLOAD_SCAN_RECORD_FIELDS = [
   'signature',
   'engine',
   'libraryDate',
+  'organizationId',
 ] as const satisfies ReadonlyArray<keyof UploadScanRecord>;
 
 /**
@@ -190,7 +205,7 @@ export interface StoredUploadScanJob {
   /** The object's size as the check (or the write) knew it. */
   sizeBytes: number;
   surface: UploadSurface;
-  /** The organization of the caller's server-built context: only for its ceiling, never recorded. */
+  /** The organization of the caller's server-built context: for its ceiling, and recorded with the scan. */
   organizationId: string | null;
   /** The request's headers, when the caller has them (for the platform token only). */
   headers?: SecurityEventHeaders | null;
@@ -258,6 +273,7 @@ async function scanRecordFor(
     signature: null,
     engine: from?.engine ?? null,
     libraryDate: from?.libraryDate ?? null,
+    organizationId: job.organizationId,
   });
   if (settings.state === 'misconfigured') return notScanned('misconfigured');
   if (!(Number.isSafeInteger(job.sizeBytes) && job.sizeBytes >= 1 && job.sizeBytes <= UPLOAD_SCAN_MAX_BYTES)) {
@@ -274,7 +290,7 @@ async function scanRecordFor(
     trustedSourceToken: await trustedSourceToken(job.headers ?? null),
     timeoutMs: UPLOAD_SCAN_TIMEOUT_MS,
   });
-  const base = { surface: job.surface, sizeBytes: job.sizeBytes };
+  const base = { surface: job.surface, sizeBytes: job.sizeBytes, organizationId: job.organizationId };
   switch (answer.verdict) {
     case 'clean':
       return { ...base, verdict: 'clean', reason: null, signature: null, engine: answer.engine, libraryDate: answer.libraryDate };
@@ -386,15 +402,21 @@ async function trustedSourceToken(given: SecurityEventHeaders | null): Promise<s
   return token && /^[A-Za-z0-9._-]{1,8192}$/.test(token) ? token : null;
 }
 
+/** A function the database does not have yet (Postgres, then PostgREST's schema cache): 0488 not applied. */
+const MISSING_FUNCTION_CODES: ReadonlySet<string> = new Set(['42883', 'PGRST202']);
+
 /**
- * Writes the record (the database function `record_upload_scan`, service
- * role only: NOTES-6E2.md "The migration this needs"). Exactly the record's
- * fields. A write that fails is reported (rarely), never retried, never the
- * upload's problem.
+ * Writes the record (migration 0488's `record_upload_scan`, service role
+ * only), exactly the record's fields. It answers true when the row was
+ * written; false when it was refused (a surface or size out of its rule) or
+ * the day's bound of the record was reached. Never retried, never the
+ * upload's problem: the function missing is reported once per process, a
+ * row not kept once per process, any other failure at most once a while;
+ * each in fixed words with the surface (and a failure's code), nothing else.
  */
 export async function writeUploadScanRecord(record: UploadScanRecord): Promise<void> {
   const admin = createAdminClient();
-  const { error } = await admin
+  const { data, error } = await admin
     .rpc('record_upload_scan', {
       p_surface: record.surface,
       p_size_bytes: record.sizeBytes,
@@ -403,15 +425,22 @@ export async function writeUploadScanRecord(record: UploadScanRecord): Promise<v
       p_signature: record.signature,
       p_engine: record.engine,
       p_library_date: record.libraryDate,
+      p_organization_id: record.organizationId,
     })
     .abortSignal(AbortSignal.timeout(UPLOAD_SCAN_STEP_MS));
   if (error) {
     const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && MISSING_FUNCTION_CODES.has(code)) {
+      reportScanTroubleOnce('the scan record is not available yet', { surface: record.surface, code });
+      return;
+    }
     reportScanTrouble('a scan record was not written', {
       surface: record.surface,
       code: typeof code === 'string' && /^[A-Za-z0-9_]{1,16}$/.test(code) ? code : 'no_code',
     });
+    return;
   }
+  if (data !== true) reportScanTroubleOnce('a scan record was not kept', { surface: record.surface });
 }
 
 /** An error's kind for a report: its class name, when it is a plain word, never its text. */
@@ -421,30 +450,50 @@ function errorKind(err: unknown): string {
 }
 
 /**
- * At most one report a while per kind of trouble and instance (the state on
- * globalThis, as upload-checks.ts keeps its own, so every bundled copy shares
- * it). Sent, never awaited.
+ * At most one report a while per kind of trouble and instance, or once per
+ * process for the kinds that stay true until a release or a migration
+ * changes them (the state on globalThis, as upload-checks.ts keeps its own,
+ * so every bundled copy shares it). Sent, never awaited.
  */
 const SCAN_REPORT_GAP_MS = 10 * 60_000;
-const UPLOAD_SCAN_STATE = Symbol.for('stockpilot.upload-scan.state.v1');
-const reportState: { lastReport: Map<string, number> } = ((
-  globalThis as { [UPLOAD_SCAN_STATE]?: { lastReport: Map<string, number> } }
-)[UPLOAD_SCAN_STATE] ??= { lastReport: new Map() });
+const UPLOAD_SCAN_STATE = Symbol.for('stockpilot.upload-scan.state.v2');
+interface ScanReportState {
+  lastReport: Map<string, number>;
+  reportedOnce: Set<string>;
+}
+const reportState: ScanReportState = ((globalThis as { [UPLOAD_SCAN_STATE]?: ScanReportState })[
+  UPLOAD_SCAN_STATE
+] ??= { lastReport: new Map(), reportedOnce: new Set() });
+
+function sendScanReport(what: string, extra: Record<string, string>): void {
+  void reportError(new Error(`upload scan: ${what}`), { tag: 'upload-scan', level: 'warning', extra }).catch(
+    () => undefined,
+  );
+}
 
 function reportScanTrouble(what: string, extra: Record<string, string>): void {
   try {
     const now = Date.now();
     if (now - (reportState.lastReport.get(what) ?? Number.NEGATIVE_INFINITY) < SCAN_REPORT_GAP_MS) return;
     reportState.lastReport.set(what, now);
-    void reportError(new Error(`upload scan: ${what}`), { tag: 'upload-scan', level: 'warning', extra }).catch(
-      () => undefined,
-    );
+    sendScanReport(what, extra);
   } catch {
     // A report that cannot be sent changes nothing.
   }
 }
 
-/** For tests: forget when each report was sent. */
+function reportScanTroubleOnce(what: string, extra: Record<string, string>): void {
+  try {
+    if (reportState.reportedOnce.has(what)) return;
+    reportState.reportedOnce.add(what);
+    sendScanReport(what, extra);
+  } catch {
+    // A report that cannot be sent changes nothing.
+  }
+}
+
+/** For tests: forget which reports were sent and when. */
 export function resetUploadScanReportsForTests(): void {
   reportState.lastReport.clear();
+  reportState.reportedOnce.clear();
 }

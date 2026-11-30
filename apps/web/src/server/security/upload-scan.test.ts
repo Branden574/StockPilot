@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -57,6 +60,7 @@ import {
   resetUploadScanReportsForTests,
   runStoredUploadScan,
   scanStoredUploadLater,
+  UPLOAD_SCAN_COVERAGE,
   UPLOAD_SCAN_LINK_SECONDS,
   UPLOAD_SCAN_MAX_BYTES,
   UPLOAD_SCAN_RECORD_FIELDS,
@@ -139,6 +143,44 @@ describe('scheduling: never in the upload’s way', () => {
     await deferred();
     expect(ask).toHaveBeenCalledTimes(1);
     expect(written().p_verdict).toBe('clean');
+  });
+
+  it('BEFORE 0488 (pin): with the two settings unset, no surface schedules anything and nothing calls record_upload_scan', async () => {
+    configure(false);
+    for (const surface of Object.keys(UPLOAD_SCAN_COVERAGE) as StoredUploadScanJob['surface'][]) {
+      scanStoredUploadLater(job({ surface }));
+      await runStoredUploadScan(job({ surface }));
+    }
+    expect(deferMock).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('BEFORE 0488 (pin): only these files name 0488’s functions; the scan and the card reach theirs only while the settings are set (the tests above and the card’s), the retention route its purge, which tolerates it missing', () => {
+    const root = path.resolve(__dirname, '..', '..');
+    const named: Record<string, string[]> = {};
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules') walk(full);
+          continue;
+        }
+        if (!/\.(ts|tsx)$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue;
+        const src = readFileSync(full, 'utf8');
+        for (const fn of ['record_upload_scan', 'upload_scan_summary', 'purge_upload_scans']) {
+          if (new RegExp(`\\.rpc\\(\\s*'${fn}'`).test(src)) {
+            (named[fn] ??= []).push(path.relative(root, full).split(path.sep).join('/'));
+          }
+        }
+      }
+    };
+    walk(root);
+    expect(named).toEqual({
+      record_upload_scan: ['server/security/upload-scan.ts'],
+      upload_scan_summary: ['server/services/platform/upload-scans.ts'],
+      purge_upload_scans: ['app/api/cron/security-events-retention/route.ts'],
+    });
   });
 
   it('scheduling itself never throws, even when after() would', () => {
@@ -282,6 +324,7 @@ describe('the record: each answer, and exactly these fields', () => {
       p_signature: null,
       p_engine: ENGINE,
       p_library_date: LIBRARY,
+      p_organization_id: ORG,
     });
     vi.clearAllMocks();
     expect(
@@ -300,6 +343,7 @@ describe('the record: each answer, and exactly these fields', () => {
       p_signature: null,
       p_engine: null,
       p_library_date: LIBRARY,
+      p_organization_id: ORG,
     });
     vi.clearAllMocks();
     expect(await recordOf({ verdict: 'error', reason: 'no_answer', engine: null, libraryDate: null })).toMatchObject({
@@ -308,7 +352,7 @@ describe('the record: each answer, and exactly these fields', () => {
     });
   });
 
-  it('THE RECORD GUARD: these seven fields and no other (a name, a path, a link or content would fail here)', async () => {
+  it('THE RECORD GUARD: these eight fields and no other (a name, a path, a link or content would fail here)', async () => {
     expect([...UPLOAD_SCAN_RECORD_FIELDS]).toEqual([
       'surface',
       'sizeBytes',
@@ -317,16 +361,46 @@ describe('the record: each answer, and exactly these fields', () => {
       'signature',
       'engine',
       'libraryDate',
+      'organizationId',
     ]);
     const args = await recordOf({ verdict: 'found', signature: 'Eicar-Signature', engine: ENGINE, libraryDate: LIBRARY });
-    expect(Object.keys(args).sort()).toEqual(
-      ['p_engine', 'p_library_date', 'p_reason', 'p_signature', 'p_size_bytes', 'p_surface', 'p_verdict'],
-    );
+    expect(Object.keys(args).sort()).toEqual([
+      'p_engine',
+      'p_library_date',
+      'p_organization_id',
+      'p_reason',
+      'p_signature',
+      'p_size_bytes',
+      'p_surface',
+      'p_verdict',
+    ]);
+    // Exactly one field may name the organization: its id, from the job's
+    // server-built context. Every other field still may not name a user, an
+    // organization, a file, a path, a link, a key, a token, a hash or content.
+    const ORGANIZATION_FIELDS = new Set(['organizationId', 'p_organization_id']);
     for (const field of [...UPLOAD_SCAN_RECORD_FIELDS, ...Object.keys(args)]) {
+      if (ORGANIZATION_FIELDS.has(field)) continue;
       expect(field).not.toMatch(/name$|path|url|link|key|content|file|org|user|token|hash/i);
     }
-    const text = JSON.stringify(args);
+    expect(args.p_organization_id).toBe(ORG);
+    const { p_organization_id: _organization, ...rest } = args;
+    const text = JSON.stringify(rest);
     for (const never of [PATH, LINK, 'made-up-item', 'photo.png', ORG, SHARED_VALUE]) expect(text).not.toContain(never);
+    expect(JSON.stringify(args)).not.toContain(PATH);
+  });
+
+  it('the organization is the job’s own, or none: never one from the object’s path', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    await runStoredUploadScan(job({ organizationId: OTHER }));
+    expect(written().p_organization_id).toBe(OTHER);
+    vi.clearAllMocks();
+    await runStoredUploadScan(job({ organizationId: null }));
+    expect(written().p_organization_id).toBeNull();
+    vi.clearAllMocks();
+    // A record that never reached the scanner carries it too (the console counts organizations at their ceiling).
+    limit.mockResolvedValueOnce({ allowed: false, count: 51, resetAt: 0 });
+    await runStoredUploadScan(job());
+    expect(written()).toMatchObject({ p_reason: 'organization_ceiling', p_organization_id: ORG });
   });
 
   it('found in record mode: recorded, and nothing else happens to the file', async () => {
@@ -354,13 +428,50 @@ describe('trouble is reported in fixed words, never thrown, never naming the fil
   });
 
   it('a record that is not written: reported once a while, with the database’s code only', async () => {
-    db.abortSignal.mockImplementation(async () => ({ data: null, error: { code: '42883', message: `function record_upload_scan does not exist near ${PATH}` } }));
+    db.abortSignal.mockImplementation(async () => ({ data: null, error: { code: '57014', message: `canceling statement near ${PATH}` } }));
     await runStoredUploadScan(job());
     await runStoredUploadScan(job());
     expect(report).toHaveBeenCalledTimes(1);
     const [err, ctx] = report.mock.calls[0]!;
     expect((err as Error).message).toBe('upload scan: a scan record was not written');
-    expect(ctx).toEqual({ tag: 'upload-scan', level: 'warning', extra: { surface: 'item_photo', code: '42883' } });
+    expect(ctx).toEqual({ tag: 'upload-scan', level: 'warning', extra: { surface: 'item_photo', code: '57014' } });
+  });
+
+  it.each(['42883', 'PGRST202'])(
+    'BEFORE 0488 (%s, the function missing): the upload never sees it, and it is reported once per process in fixed words',
+    async (code) => {
+      vi.useFakeTimers({ now: Date.parse('2026-11-30T10:00:00Z'), toFake: ['Date'] });
+      db.abortSignal.mockImplementation(async () => ({
+        data: null,
+        error: { code, message: `Could not find the function public.record_upload_scan near ${PATH}` },
+      }));
+      await expect(runStoredUploadScan(job())).resolves.toBeUndefined();
+      // Past the while that other trouble waits: still once per process.
+      vi.setSystemTime(Date.parse('2026-11-30T11:00:00Z'));
+      await expect(runStoredUploadScan(job({ surface: 'avatar' }))).resolves.toBeUndefined();
+      expect(report).toHaveBeenCalledTimes(1);
+      const [err, ctx] = report.mock.calls[0]!;
+      expect((err as Error).message).toBe('upload scan: the scan record is not available yet');
+      expect(ctx).toEqual({ tag: 'upload-scan', level: 'warning', extra: { surface: 'item_photo', code } });
+      expect(JSON.stringify([String(err), ctx])).not.toContain(PATH);
+    },
+  );
+
+  it('a row the database did not keep (false: refused, or the record’s daily bound): once per process, the surface only', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-11-30T10:00:00Z'), toFake: ['Date'] });
+    db.abortSignal.mockImplementation(async () => ({ data: false, error: null }));
+    await runStoredUploadScan(job());
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'));
+    await runStoredUploadScan(job());
+    expect(report).toHaveBeenCalledTimes(1);
+    expect((report.mock.calls[0]![0] as Error).message).toBe('upload scan: a scan record was not kept');
+    expect(report.mock.calls[0]![1]).toEqual({ tag: 'upload-scan', level: 'warning', extra: { surface: 'item_photo' } });
+    // A row that was kept (true) reports nothing.
+    vi.clearAllMocks();
+    resetUploadScanReportsForTests();
+    db.abortSignal.mockImplementation(async () => ({ data: true, error: null }));
+    await runStoredUploadScan(job());
+    expect(report).not.toHaveBeenCalled();
   });
 
   it('a writer that throws is caught too', async () => {
