@@ -82,6 +82,10 @@ interface Props {
   items: Item[];
   /** AI-extracted expected delivery date (YYYY-MM-DD) prefilled into the picker. */
   defaultExpectedAt?: string | null;
+  /** PO number typed before the scan, if any (it wins over the scanned one). */
+  enteredPoNumber?: string | null;
+  /** PO number the scan read off the document, if any. */
+  scannedPoNumber?: string | null;
   /**
    * Server-resolved review verdict per line id (Task 14). Optional so the
    * component still renders for callers that predate it — an absent entry
@@ -184,6 +188,8 @@ export function PoImportDetail({
   locations,
   items,
   defaultExpectedAt,
+  enteredPoNumber,
+  scannedPoNumber,
   resolutions,
   categories,
 }: Props) {
@@ -221,6 +227,9 @@ export function PoImportDetail({
   // Expected delivery date for the created PO, prefilled from the AI-extracted
   // ship/delivery date when present. `<input type="date">` value is YYYY-MM-DD.
   const [expectedAt, setExpectedAt] = React.useState<string>(defaultExpectedAt ?? '');
+  // The PO number the purchase order will get: what was typed before the scan,
+  // else what the scan read. Empty means a generated number is used.
+  const [poNumber, setPoNumber] = React.useState<string>(enteredPoNumber ?? scannedPoNumber ?? '');
   // Whether newly-created items are products (default) or books. A "book PO"
   // creates item_type='book' so the lines land on the Books tab.
   const [createItemType, setCreateItemType] = React.useState<'product' | 'book'>('product');
@@ -396,6 +405,7 @@ export function PoImportDetail({
           ? {}
           : { itemCharterId: charterId === CHARTER_GENERIC ? null : charterId }),
         expectedAt: expectedAt ? new Date(expectedAt).toISOString() : null,
+        poNumber: poNumber.trim() || null,
         lineOverrides: Object.entries(overrides).map(([lineId, o]) => ({
           lineId,
           itemId: o.itemId ?? null,
@@ -705,6 +715,23 @@ export function PoImportDetail({
                 {approveErrors.location && (
                   <p role="alert" className={FIELD_ERROR}>
                     {approveErrors.location}
+                  </p>
+                )}
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor={fieldId('po-number')} className={FIELD_LABEL}>
+                  PO number
+                </Label>
+                <Input
+                  id={fieldId('po-number')}
+                  value={poNumber}
+                  maxLength={64}
+                  onChange={(e) => setPoNumber(e.target.value)}
+                  placeholder="Left empty, a number is generated"
+                />
+                {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber && (
+                  <p className="text-muted-foreground text-[12.5px]">
+                    You typed {enteredPoNumber}; the document says {scannedPoNumber}.
                   </p>
                 )}
               </div>

@@ -35,7 +35,8 @@ describe('PoScanForm drop zone and choice (redesign)', () => {
     const zone = screen.getByRole('button', { name: /drop a photo or pdf of your po/i });
     expect(zone).toHaveTextContent('Up to 5 files · 8 MB each · JPEG, PNG, WEBP, HEIC, or PDF');
 
-    await user.tab();
+    await user.tab(); // PO name
+    await user.tab(); // PO number
     await user.tab();
     expect(zone).toHaveFocus();
     await user.keyboard('{Enter}');
@@ -57,5 +58,34 @@ describe('PoScanForm drop zone and choice (redesign)', () => {
     await user.click(combined);
     expect(separate).toHaveAttribute('aria-pressed', 'false');
     expect(combined).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('PoScanForm PO number box', () => {
+  it('sends a typed PO number with the scan, trimmed', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, id: 'imp-1' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.type(screen.getByLabelText('PO number'), '  ABC-000123 ');
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.get('poNumber')).toBe('ABC-000123');
+    vi.unstubAllGlobals();
+  });
+
+  it('sends no poNumber field when the box is empty', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, id: 'imp-1' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.has('poNumber')).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
