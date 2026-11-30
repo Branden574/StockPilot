@@ -841,7 +841,12 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     ]);
     expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
     const refused = answers.find((r) => r.status === 409)!;
-    expect((await refused.json()).message).toBe('This photo is already being saved.');
+    // The one 409 the phone sends again: marked so.
+    expect(await refused.json()).toEqual({
+      error: 'conflict',
+      message: 'This photo is already being saved.',
+      details: { reason: 'being_saved' },
+    });
     expect(db.item_images).toHaveLength(1);
     expect(images.objects.has(minted.path)).toBe(true);
     expect(images.remove).not.toHaveBeenCalled();
@@ -1106,7 +1111,7 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     const old = earlierMain();
     const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
     expect(res.status).toBe(200);
-    expect(limiter.calls).toContainEqual([`item-images:replace-main:${ITEM}:${old.id}`, 1, 2 * 60 * 1000, 'closed']);
+    expect(limiter.calls).toContainEqual([`item-images:replace-main:${ITEM}:${old.id}`, 1, 30 * 1000, 'closed']);
     expect(db.item_images.map((r) => [r.storage_path, r.is_primary])).toEqual([[path, true]]);
   });
 
@@ -1157,6 +1162,11 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     try {
       const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
       expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'conflict',
+        message: 'The photo could not be replaced. Try again.',
+        details: { reason: 'not_replaced' },
+      });
       expect(db.item_images.map((r) => r.id)).toEqual([old.id]);
       expect(images.objects.has(path)).toBe(false);
     } finally {
@@ -1225,6 +1235,136 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
       expect.any(Error),
       expect.objectContaining({ tag: 'item_images.replace_confirm_failed' }),
     );
+  });
+
+  // ── A Replace sent again: "saved" only while its row is the only main photo ──
+
+  it('Replace photo sent again after its row is written but before the earlier main photo is set aside: being saved (409), then saved once the first send is done', async () => {
+    const old = earlierMain();
+    const minted = (await (await mint()).json()) as { path: string };
+    images.put(minted.path, new Uint8Array(photo), undefined, 'image/jpeg');
+    const body = { path: minted.path, replacePrimary: true };
+    // The second send arrives at the first send's set-aside step (its row is written, both are main).
+    let second: { status: number; body: unknown; mainsThen: number } | null = null;
+    const realFrom = (refs.client as { from: (t: string) => unknown }).from;
+    (refs.client as { from: unknown }).from = (table: string) => {
+      const b = realFrom(table) as Record<string, unknown> & { update: (v: unknown) => unknown };
+      if (table === 'item_images' && second === null) {
+        const update = b.update.bind(b);
+        b.update = (v: unknown) => {
+          const chained = update(v) as { then: (ok: unknown, fail: unknown) => unknown };
+          const then = chained.then.bind(chained);
+          chained.then = (ok: unknown, fail: unknown) =>
+            (async () => {
+              if (second === null) {
+                const mainsThen = mains().length;
+                const res = await finalize(body);
+                second = { status: res.status, body: await res.json(), mainsThen };
+              }
+            })().then(() => then(ok, fail));
+          return chained;
+        };
+      }
+      return b;
+    };
+    const first = await finalize(body);
+    (refs.client as { from: unknown }).from = realFrom;
+    expect(second).toEqual({
+      status: 409,
+      body: { error: 'conflict', message: 'This photo is already being saved.', details: { reason: 'being_saved' } },
+      mainsThen: 2,
+    });
+    expect(first.status).toBe(200);
+    const saved = await first.json();
+    // Sent again after the first send finished: the same row, saved.
+    const again = await finalize(body);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ ...saved, alreadyRecorded: true, replaced: 0 });
+    expect(db.item_images.map((r) => [r.storage_path, r.is_primary])).toEqual([[minted.path, true]]);
+    expect(db.item_images.some((r) => r.id === old.id)).toBe(false);
+  });
+
+  it('Replace photo sent again whose row is no longer a main photo (another Replace went ahead): not_replaced', async () => {
+    const winner = earlierMain();
+    images.put(PATH, new Uint8Array(photo));
+    db.item_images.push({
+      id: randomUUID(),
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: PATH,
+      thumb_path: null,
+      lqip: null,
+      is_primary: false,
+    });
+    const res = await finalize({ path: PATH, replacePrimary: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toEqual({ reason: 'not_replaced' });
+    expect(mains().map((r) => r.id)).toEqual([winner.id]);
+  });
+
+  it('Replace photo sent again, the main photos cannot be read: being saved (ask again), never "saved"', async () => {
+    images.put(PATH, new Uint8Array(photo));
+    db.item_images.push({
+      id: randomUUID(),
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: PATH,
+      thumb_path: null,
+      lqip: null,
+      is_primary: true,
+    });
+    db.failImageRead = (columns) => columns === 'id, item:inventory_items!item_id!inner(id)';
+    const res = await finalize({ path: PATH, replacePrimary: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toEqual({ reason: 'being_saved' });
+  });
+
+  it('a plain add sent again keeps answering its row, main or not (unchanged)', async () => {
+    earlierMain();
+    images.put(PATH, new Uint8Array(photo));
+    const id = randomUUID();
+    db.item_images.push({
+      id,
+      organization_id: ORG,
+      item_id: ITEM,
+      storage_path: PATH,
+      thumb_path: null,
+      lqip: null,
+      is_primary: false,
+    });
+    const res = await finalize({ path: PATH, primary: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id, alreadyRecorded: true });
+  });
+
+  it('Replace photo: an earlier main photo removed meanwhile (not found) counts as gone, with no report', async () => {
+    const old = earlierMain();
+    // Someone removes the earlier photo between its set-aside and its removal.
+    const realFrom = (refs.client as { from: (t: string) => unknown }).from;
+    let done = false;
+    (refs.client as { from: unknown }).from = (table: string) => {
+      const b = realFrom(table) as Record<string, unknown> & { update: (v: unknown) => unknown };
+      if (table === 'item_images' && !done) {
+        const update = b.update.bind(b);
+        b.update = (v: unknown) => {
+          const chained = update(v) as { then: (ok: (x: unknown) => unknown, fail: unknown) => unknown };
+          const then = chained.then.bind(chained);
+          chained.then = (ok: (x: unknown) => unknown, fail: unknown) =>
+            then((answer: unknown) => {
+              done = true;
+              db.item_images = db.item_images.filter((r) => r.id !== old.id);
+              return ok(answer);
+            }, fail);
+          return chained;
+        };
+      }
+      return b;
+    };
+    const { res } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    (refs.client as { from: unknown }).from = realFrom;
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(0);
+    expect(vi.mocked(reportError).mock.calls.map(([, c]) => c.tag)).not.toContain('item_images.replace_remove_failed');
   });
 
   it('Replace photo with two earlier main photos: both go, one main photo is left', async () => {

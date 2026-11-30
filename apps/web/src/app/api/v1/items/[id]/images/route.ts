@@ -63,8 +63,10 @@ const finalizeSchema = z.object({
  *   401 `unauthenticated`;
  *   403 `forbidden`: no items:update, or a path that is not this upload's;
  *   404 `not_found`: no such item in the caller's organization;
- *   409 `conflict`: the per-person limit, or this upload being saved by
- *       another finalize (send it again shortly), or, with
+ *   409 `conflict`: the per-person limit (final), or, with `details.reason`
+ *       `being_saved`, this upload being saved by another finalize (send it
+ *       again shortly; also a Replace sent again before its first send has
+ *       finished), or, with
  *       `details.reason` `not_replaced`, a Replace photo that was not made
  *       the main photo (another Replace of the item went ahead, or a step
  *       failed): nothing of it is kept, and sending it again will not help;

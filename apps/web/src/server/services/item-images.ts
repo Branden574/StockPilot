@@ -72,17 +72,26 @@ const PHONE_FINALIZE_CLAIM_MS = 15 * 60 * 1000;
 
 /** The answer when another finalize of this upload is (or may be) writing it. */
 const PHOTO_BEING_SAVED_MESSAGE = 'This photo is already being saved.';
+/**
+ * The `details.reason` of that answer, and only of it: the one 409 the phone
+ * sends again after a wait (any other 409 is final). Only the phone's own
+ * builds with these routes read it; no released build calls them.
+ */
+export const PHOTO_BEING_SAVED_REASON = 'being_saved';
 
 /**
  * How long a Replace photo's claim on the item's main photo holds (stage
  * 6c-1a). The claim is keyed by the NEWEST main photo the Replace read, so it
  * only meets another Replace that read the same main photo: once this one's
  * row is written, a later Replace reads a newer main photo and a new key.
- * Longer than the read, the claim and the row write take together (each
- * within the route's 60 s); a Replace whose row write failed holds it that
- * long, and a Replace of the same main photo meanwhile is told to try again.
+ * Longer than the read, the claim and the row write take together (three
+ * single statements, each under the database's statement time limit); a
+ * Replace whose row write failed holds it that long, and a Replace of the
+ * same main photo meanwhile is told to try again. Were it ever shorter than
+ * those steps, two Replaces could both write and both step back (nothing
+ * kept, nobody told saved): never two main photos.
  */
-const PHONE_REPLACE_CLAIM_MS = 2 * 60 * 1000;
+const PHONE_REPLACE_CLAIM_MS = 30 * 1000;
 
 /** The answer to a path the phone finalize does not take (as the maintenance finalize's). */
 const INVALID_UPLOAD_PATH_MESSAGE = 'Invalid upload path.';
@@ -102,6 +111,11 @@ export const PHOTO_NOT_REPLACED_REASON = 'not_replaced';
  */
 function notReplaced(): ServiceError {
   return new ServiceError('conflict', PHOTO_REPLACE_FAILED_MESSAGE, { reason: PHOTO_NOT_REPLACED_REASON });
+}
+
+/** The "being saved" 409: send the same finalize again shortly. */
+function beingSaved(): ServiceError {
+  return new ServiceError('conflict', PHOTO_BEING_SAVED_MESSAGE, { reason: PHOTO_BEING_SAVED_REASON });
 }
 
 /** The newest of some photo rows: by created_at, then by id. */
@@ -1489,6 +1503,8 @@ export class ItemImagesService {
     }
     const mine = recorded.find((r) => r.storage_path === path && r.item_id === itemId);
     if (mine) {
+      // A Replace sent again: "saved" only while its row is the item's only main photo.
+      if (input.replacePrimary) await this.requireOnlyMainPhoto(itemId, mine.id);
       return { id: mine.id, path, thumbPath: mine.thumb_path, alreadyRecorded: true, replaced: 0 };
     }
     if (recorded.length > 0) {
@@ -1523,7 +1539,7 @@ export class ItemImagesService {
       PHONE_FINALIZE_CLAIM_MS,
       'closed',
     );
-    if (!claim.allowed) throw new ServiceError('conflict', PHOTO_BEING_SAVED_MESSAGE);
+    if (!claim.allowed) throw beingSaved();
 
     // 3. The web finalize's own check of the stored photo.
     const master = await this.checkStoredPhoto(path, [path, thumbPath]);
@@ -1716,6 +1732,29 @@ export class ItemImagesService {
   }
 
   /**
+   * A Replace finalize sent again, whose row is written already (its first
+   * send may still be running): "saved" only while that row is the item's
+   * ONLY main photo. With other main photos beside it, the first send has
+   * not finished: being saved (ask again). Not a main photo (or gone from the
+   * main photos): another Replace went ahead, not_replaced. A read that fails
+   * cannot tell: being saved.
+   */
+  private async requireOnlyMainPhoto(itemId: string, imageId: string): Promise<void> {
+    const { data, error } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true)
+      .limit(100);
+    if (error) throw beingSaved();
+    const mainIds = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (!mainIds.includes(imageId)) throw notReplaced();
+    if (mainIds.length > 1) throw beingSaved();
+  }
+
+  /**
    * Replace photo, the last look: whether the new row is still the item's
    * main photo. A read that fails answers yes (the row was written and was
    * the main photo when the earlier ones were set to not-main), and is
@@ -1819,7 +1858,9 @@ export class ItemImagesService {
       try {
         await this.remove(id);
         removed += 1;
-      } catch {
+      } catch (e) {
+        // Not found: removed already (by another Replace, or on the website).
+        if (e instanceof ServiceError && e.code === 'not_found') continue;
         void reportError(new Error('An earlier main photo could not be removed'), {
           tag: 'item_images.replace_remove_failed',
           level: 'warning',
