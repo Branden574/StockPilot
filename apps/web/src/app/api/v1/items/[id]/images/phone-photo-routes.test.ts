@@ -44,6 +44,13 @@ const refs = vi.hoisted(() => ({
   /** Made-up values: the client double ignores both. */
   projectUrl: 'https://example.supabase.co',
   publicValue: 'test-public-value',
+  /**
+   * Throws when the request running now was started by an EARLIER test (see
+   * serve()): every double calls it first, so a request that outlives its
+   * test can never read or change the next test's database, storage, limiter
+   * or headers.
+   */
+  guard: (): void => undefined,
 }));
 
 /** The limiter's counts: a key is refused once its count reaches its limit. */
@@ -60,16 +67,35 @@ vi.mock('@/lib/env', () => ({
     NEXT_PUBLIC_SUPABASE_ANON_KEY: refs.publicValue,
   },
 }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => refs.client }));
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => refs.client }));
-vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => refs.admin }));
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => {
+    refs.guard();
+    return refs.client;
+  },
+}));
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: async () => {
+    refs.guard();
+    return refs.client;
+  },
+}));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: () => {
+    refs.guard();
+    return refs.admin;
+  },
+}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/headers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/headers')>()),
-  headers: vi.fn(async () => refs.requestHeaders ?? new Headers()),
+  headers: vi.fn(async () => {
+    refs.guard();
+    return refs.requestHeaders ?? new Headers();
+  }),
 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async (key: string, limit: number, windowMs: number, mode?: string) => {
+    refs.guard();
     await limiter.gate?.(key);
     limiter.calls.push([key, limit, windowMs, mode]);
     const used = limiter.counts.get(key) ?? 0;
@@ -80,6 +106,7 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 
 import { reportError } from '@/lib/error-reporter';
+import { STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
 import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
 import { recordSecurityEvent } from '@/server/security/events';
 import {
@@ -380,6 +407,7 @@ const holdRecord = vi.fn(async (_args: unknown) => ({
 
 /** A signed URL read, as storage serves it: a Range read answers 206 with its Content-Range. */
 async function storageFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  refs.guard();
   const url = new URL(String(input));
   const m = url.pathname.match(/^\/sign\/([^/]+)\/(.+)$/);
   const obj = m ? storage.bucket(m[1]!).objects.get(decodeURIComponent(m[2]!)) : undefined;
@@ -402,6 +430,7 @@ function memberClient() {
   return {
     ...legacy,
     from(table: string) {
+      refs.guard();
       if (table === 'inventory_items' || table === 'item_images') {
         world.calls.push(`from:${table}`);
         return tableBuilder(db, table, table === 'item_images' ? stepGate : undefined);
@@ -409,6 +438,7 @@ function memberClient() {
       return legacy.from(table);
     },
     async rpc(name: string, args?: unknown) {
+      refs.guard();
       if (name !== 'item_image_item_writable') return legacy.rpc(name);
       world.calls.push(`rpc:${name}`);
       writableAsked.push(args);
@@ -462,6 +492,7 @@ beforeEach(() => {
   limiter.calls = [];
   limiter.gate = null;
   turns = null;
+  createdSeq = 0;
   signedOut = false;
   world = legacyContextWorld({ role: 'staff' });
   db = {
@@ -496,10 +527,12 @@ beforeEach(() => {
   refs.client = memberClient();
   refs.admin = {
     from(table: string) {
+      refs.guard();
       adminCalls.push(`from:${table}`);
       return tableBuilder(db, table);
     },
     rpc(name: string, args?: unknown) {
+      refs.guard();
       adminCalls.push(`rpc:${name}`);
       return rpcAnswer(() =>
         name === 'held_upload_record' ? holdRecord(args) : { data: null, error: { message: 'unknown function' } },
@@ -514,11 +547,43 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   refs.requestHeaders = null;
+  const left = unanswered.size;
+  unanswered.clear();
+  // From here on, anything still running belongs to an earlier test: fenced off (refs.guard).
+  testNumber += 1;
+  expect(left, 'every request a test starts has answered before the test ends').toBe(0);
 });
 
 // ── Requests ──
+
+/** Which test started the request running now (see serve()). */
+const startedBy = new AsyncLocalStorage<number>();
+/** The test running now (moved on after each test). */
+let testNumber = 0;
+/** The requests the running test started that have not answered yet. */
+const unanswered = new Set<Promise<unknown>>();
+
+/**
+ * Every route call goes through here: it is marked as the running test's, and
+ * tracked until it answers. A test whose request is still running when it
+ * ends fails (afterEach), and that request can no longer touch anything of a
+ * later test: every double asks refs.guard first, which throws for it.
+ */
+function serve<T>(call: () => Promise<T>): Promise<T> {
+  const answer = startedBy.run(testNumber, call);
+  unanswered.add(answer);
+  const settled = () => void unanswered.delete(answer);
+  answer.then(settled, settled);
+  return answer;
+}
+
+refs.guard = () => {
+  const by = startedBy.getStore();
+  if (by !== undefined && by !== testNumber) throw new Error('A request outlived the test that started it.');
+};
 
 function phonePost(url: string, body: unknown, headers: Record<string, string> = {}): NextRequest {
   const req = new NextRequest(`https://app.example.test${url}`, {
@@ -533,11 +598,13 @@ function phonePost(url: string, body: unknown, headers: Record<string, string> =
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 function mint(itemId = ITEM, fileExt = 'jpg', headers: Record<string, string> = {}) {
-  return MINT(phonePost(`/api/v1/items/${itemId}/images/upload-url`, { fileExt }, headers), params(itemId));
+  const req = phonePost(`/api/v1/items/${itemId}/images/upload-url`, { fileExt }, headers);
+  return serve(() => MINT(req, params(itemId)));
 }
 
 function finalize(body: Record<string, unknown>, itemId = ITEM, headers: Record<string, string> = {}) {
-  return FINALIZE(phonePost(`/api/v1/items/${itemId}/images`, body, headers), params(itemId));
+  const req = phonePost(`/api/v1/items/${itemId}/images`, body, headers);
+  return serve(() => FINALIZE(req, params(itemId)));
 }
 
 /** The phone's whole upload: the mint, its PUT to the signed URL, the finalize. */
@@ -651,7 +718,7 @@ describe('POST /api/v1/items/[id]/images/upload-url (the mint)', () => {
       headers: legacyPhoneHeaders({ 'content-type': 'application/json' }),
       body: '{',
     });
-    expect((await MINT(bad, params(ITEM))).status).toBe(400);
+    expect((await serve(() => MINT(bad, params(ITEM)))).status).toBe(400);
     expect((await mint('not-an-item')).status).toBe(400);
     expect(storageCalls()).toBe(0);
   });
@@ -738,7 +805,7 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
       body: JSON.stringify({ path: minted.path, primary: true }),
     });
     refs.requestHeaders = req.headers;
-    expect((await FINALIZE(req, params(ITEM))).status).toBe(200);
+    expect((await serve(() => FINALIZE(req, params(ITEM)))).status).toBe(200);
     expect(photoAddedAudits()[0]!.extra).toMatchObject({ app_version: null, app_build: null, app_update: null });
   });
 
@@ -1458,6 +1525,12 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
       return { names, old, paths, answers, atAnswer, answered, choices: t.choices.map((c) => c.chosen).join('') };
     }
 
+    /**
+     * The enumerations below run thousands of finalizes. They assert nothing about time: this
+     * limit only stops a hang, set far above what a loaded machine takes (about 20 s idle).
+     */
+    const ENUMERATION_TIMEOUT_MS = 600_000;
+
     /** The outcome every order must have. */
     function expectOneNewMainPhoto(r: Outcome): void {
       const where = `order of steps ${r.choices || '(no choice)'}`;
@@ -1530,7 +1603,7 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
       }
       // 4070 orders at the time of writing; at least this many are expected.
       expect(runs).toBeGreaterThan(100);
-    }, 120_000);
+    }, ENUMERATION_TIMEOUT_MS);
 
     it('three Replaces at once: round robin both ways, and a fixed sample of orders', async () => {
       const names = ['A', 'B', 'C'] as const;
@@ -1542,30 +1615,42 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
       for (let k = 0; k < 40; k += 1) {
         expectOneNewMainPhoto(await replaceAtOnce(names, (o) => o[next() % o.length]!));
       }
-    }, 120_000);
+    }, ENUMERATION_TIMEOUT_MS);
   });
 
   // ── S2: the thumbnail write has a time limit ──
 
   it('a thumbnail write that never answers is skipped at the step limit: the photo is saved without one', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    // The thumbnail write never answers, and says when it has started.
+    let writeStarted!: () => void;
+    const thumbnailWriteStarted = new Promise<void>((resolve) => (writeStarted = resolve));
+    images.upload.mockImplementationOnce(() => {
+      writeStarted();
+      return new Promise<never>(() => {});
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const minted = await (await mint()).json();
-      images.put(minted.path, new Uint8Array(photo));
-      images.hang.add('upload');
-      let answered: Response | null = null;
-      void finalize({ path: minted.path, primary: true }).then((r) => (answered = r));
-      // Real work (the photo's check, the thumbnail) runs between the fake clock's steps.
-      for (let i = 0; i < 200 && !answered; i += 1) {
-        await new Promise((r) => setImmediate(r));
-        await vi.advanceTimersByTimeAsync(1_000);
-      }
-      const res = answered as Response | null;
-      expect(res).not.toBeNull();
-      if (!res) return;
+      const answer = finalize({ path: minted.path, primary: true });
+      // Up to the write, only real work runs (the photo's check, the thumbnail): no timer has to fire, so
+      // however slow the machine, nothing is skipped. An answer first would mean the write never started.
+      await Promise.race([
+        thumbnailWriteStarted,
+        answer.then(() => {
+          throw new Error('answered before the thumbnail write started');
+        }),
+      ]);
+      // The write's step limit started with it: spend exactly that, on the fake clock.
+      await vi.advanceTimersByTimeAsync(STORAGE_STEP_LIMIT_MS);
+      const res = await answer;
       expect(res.status).toBe(200);
       expect((await res.json()).thumbPath).toBeNull();
       expect(db.item_images[0]).toMatchObject({ storage_path: minted.path, thumb_path: null });
+      expect(vi.mocked(reportError)).toHaveBeenCalledWith(
+        expect.any(Error),
+        expect.objectContaining({ tag: 'item_images.phone_thumb_failed' }),
+      );
     } finally {
       vi.useRealTimers();
     }
