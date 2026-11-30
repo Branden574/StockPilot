@@ -536,6 +536,23 @@ def pdf_page(contents, more=()):
                          contents] + list(more))
 
 
+def pdf_picture_page(picture, key=None, indirect_resources=False):
+    """A one-page PDF that draws `picture` (a stream object body, object 5) from its /XObject
+    resources, or names it under `key` in the page dictionary instead."""
+    page = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R "
+    if key is not None:
+        page += b"/" + key + b" 5 0 R >>"
+    elif indirect_resources:
+        page += b"/Resources << /XObject 6 0 R >> >>"
+    else:
+        page += b"/Resources << /XObject << /Im1 5 0 R >> >> >>"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", page,
+            stream_obj(b"<< /Length LEN >>", b"q 10 0 0 10 0 0 cm /Im1 Do Q"), picture]
+    if indirect_resources:
+        objs.append(b"<< /Im1 5 0 R >>")
+    return pdf_document(objs)
+
+
 def stream_obj(dict_text, data):
     """A stream object body; `LEN` in `dict_text` becomes the data's length."""
     return dict_text.replace(b"LEN", b"%d" % len(data)) + b"\nstream\n" + data + b"\nendstream"
@@ -829,3 +846,237 @@ def probe_controls():
     """The same layers around the marker itself: `found` shows the engine reads the layer."""
     text = b"plain text " * 30 + MARKER + b" end\n"
     return {name: build(text) for name, build in PROBES.items()}
+
+
+# --------------------------------------------- the third review's probe files: none may ever be `clean`
+#
+# Four families: the word `stream` in an object that has none; media that starts like a web page
+# (on its own, as a package part and as a compound-file stream); a picture stream that is also an
+# attachment or a script; a hexadecimal script string in an object stream.
+
+
+def _string_closes_at_end(s):
+    """Whether a PDF literal string s (from its "(") closes exactly at its last byte."""
+    depth, i = 0, 0
+    while i < len(s):
+        c = s[i]
+        if c == 0x5C:
+            i += 2
+            continue
+        if c == 0x28:
+            depth += 1
+        elif c == 0x29:
+            depth -= 1
+            if depth == 0:
+                return i == len(s) - 1
+        i += 1
+    return False
+
+
+def _balanced_body(prefix, payload, suffix):
+    """prefix + payload + suffix inside a literal string, with closing parentheses added after the
+    payload so that the string closes exactly at its end (a backslash escapes the next byte)."""
+    body = prefix + payload
+    depth, i = 1, 0
+    while i < len(body):
+        c = body[i]
+        if c == 0x5C:
+            i += 2
+            continue
+        if c == 0x28:
+            depth += 1
+        elif c == 0x29:
+            depth -= 1
+            if depth < 1:
+                return None
+        i += 1
+    if i > len(body):
+        return None   # a final backslash would escape what follows
+    out = body + b")" * (depth - 1) + suffix
+    return out if _string_closes_at_end(b"(" + out + b")") else None
+
+
+def _string_with_flate_stream(payload):
+    """`stream` CRLF, a zlib stream of `payload`, CRLF `endstream`, inside a literal string (with
+    opening parentheses before the word when the stream's own bytes would close the string)."""
+    for opening in (b"", b"((", b"((((((((", b"(" * 32):
+        for pad in range(400):
+            for level in (1, 6, 9):
+                z = zlib.compress(payload + b" " * pad, level)
+                if b"endobj" in z or b"stream" in z:
+                    continue
+                body = _balanced_body(opening + b"stream\r\n", z, b"\r\nendstream")
+                if body is not None:
+                    return body
+    raise RuntimeError("no balanced zlib stream found")
+
+
+def _string_with_raw_stream(payload):
+    body = _balanced_body(b"stream\r\n", payload, b"\r\nendstream")
+    if body is None:
+        raise RuntimeError("payload does not balance")
+    return body
+
+
+def _three_pages(objs, catalog=b"<< /Type /Catalog /Pages 2 0 R >>"):
+    return [catalog, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"] + list(objs)
+
+
+def object_stream(objects, first_num):
+    """An object stream (Flate) holding `objects`, numbered from first_num."""
+    head = body = b""
+    for i, o in enumerate(objects):
+        head += b"%d %d " % (first_num + i, len(body))
+        body += o + b"\n"
+    return stream_obj(b"<< /Type /ObjStm /N %d /First %d /Length LEN /Filter /FlateDecode >>"
+                      % (len(objects), len(head) + 1), zlib.compress(head + b"\n" + body))
+
+
+def pdf_with_xref_stream(body_objs, objstm_objs):
+    """PDF 1.5: body objects 1..n, object n+1 an object stream holding objstm_objs (numbered from
+    n+2), then a cross-reference stream."""
+    n = len(body_objs)
+    first = n + 2
+    stm = object_stream(objstm_objs, first)
+    out = bytearray(b"%PDF-1.5\n")
+    offs = []
+    for i, o in enumerate(body_objs + [stm], 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xnum = first + len(objstm_objs)
+    rows = [b"\x00" + struct.pack(">I", 0) + b"\xff\xff"]
+    rows += [b"\x01" + struct.pack(">I", o) + b"\x00\x00" for o in offs]
+    rows += [b"\x02" + struct.pack(">I", n + 1) + struct.pack(">H", i) for i in range(len(objstm_objs))]
+    xoff = len(out)
+    rows.append(b"\x01" + struct.pack(">I", xoff) + b"\x00\x00")
+    out += b"%d 0 obj\n" % xnum + stream_obj(b"<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R /Length LEN >>"
+                                             % (xnum + 1), b"".join(rows)) + b"\nendobj\n"
+    out += b"startxref\n%d\n%%%%EOF\n" % xoff
+    return bytes(out)
+
+
+def style_page_zip(payload):
+    """A web page whose style holds `payload` in a data: address."""
+    return (b"<html><head><style>body{background:url(data:application/zip;base64," + base64.b64encode(payload)
+            + b")}</style></head><body>x</body></html>")
+
+
+def _attachment_picture(payload, lzw=False):
+    data = lzw_encode(payload) if lzw else zlib.compress(payload)
+    return pdf_document(_three_pages(
+        [b"<< /Type /Filespec /F (a.bin) /UF (a.bin) /EF 5 0 R >>", b"<< /F 6 0 R >>",
+         stream_obj(b"<< /Subtype /Image /Length LEN /Filter /" + (b"LZWDecode" if lzw else b"FlateDecode") + b" >>", data)],
+        b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a.bin) 4 0 R] >> >> >>"))
+
+
+_RANDOM_64K = bytes((i * 2654435761 >> 13) & 0xFF for i in range(65536))
+_SCRIPT = b"app.alert('" + MARKER + b"');"
+
+THIRD_REVIEW = {
+    # family, builder, reason the walker gives
+    "pdf_word_stream_flate": (lambda p: pdf_document(_three_pages(
+        [b"<< /Filter /FlateDecode /Note (" + _string_with_flate_stream(p) + b") >>"])), "pdf_structure"),
+    "pdf_word_stream_raw": (lambda p: pdf_document(_three_pages(
+        [b"<< /Note (" + _string_with_raw_stream(p) + b") >>"])), "pdf_structure"),
+    "iso_page": (lambda p: iso_media(mdat=style_page_zip(p)), "type_not_supported"),
+    "heif_page": (lambda p: heif_image(data=style_page_zip(p)), "type_not_supported"),
+    "iso_page_then_binary": (lambda p: iso_media(mdat=style_page_zip(p) + _RANDOM_64K), "type_not_supported"),
+    "package_part_iso_page": (lambda p: make_zip([("[Content_Types].xml", b'<?xml version="1.0"?><Types/>'),
+                                                  ("word/document.xml", b"<w:document/>"),
+                                                  ("word/media/clip.mp4", iso_media(mdat=style_page_zip(p)))]),
+                              "type_not_supported"),
+    "doc_stream_iso_page": (lambda p: ole2([("WordDocument", doc_plain_fib()), ("Clip", iso_media(mdat=style_page_zip(p)))]),
+                            "type_not_supported"),
+    "pdf_attachment_picture": (lambda p: _attachment_picture(p), "pdf_stream_not_read"),
+    "pdf_attachment_picture_lzw": (lambda p: _attachment_picture(p, lzw=True), "pdf_stream_not_read"),
+    "pdf_script_picture": (lambda p: pdf_document(_three_pages(
+        [b"<< /Type /Action /S /JavaScript /JS 5 0 R >>",
+         stream_obj(b"<< /Subtype /Image /Length LEN /Filter /FlateDecode >>", zlib.compress(_SCRIPT))],
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction 4 0 R >>")), "pdf_javascript"),
+    "pdf_hex_script_object_stream": (lambda p: pdf_document(_three_pages(
+        [object_stream([b"<< /Type /Action /S /JavaScript /JS <" + _SCRIPT.hex().encode() + b"> >>"], 5)],
+        b"<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>")), "pdf_javascript"),
+    "pdf_hex_script_xref_stream": (lambda p: pdf_with_xref_stream(
+        _three_pages([], b"<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>"),
+        [b"<< /Type /Action /S /JavaScript /JS <" + _SCRIPT.hex().encode() + b"> >>"]), "pdf_javascript"),
+}
+_SCRIPT_ONLY = ("pdf_script_picture", "pdf_hex_script_object_stream", "pdf_hex_script_xref_stream")
+
+
+def third_review_probes(big_zip, big_ole):
+    """name -> (bytes, the walker's reason). Each family around the marker (`ctrl`), a small zip
+    holding it (`zipctrl`), a zip whose member is over the per-file limit (`evade`) and a
+    compound file whose marker stream is declared past it (`evade_ole`)."""
+    text = b"plain text " * 30 + MARKER + b" end\n"
+    payloads = (("ctrl", text), ("zipctrl", make_zip([("m.txt", text)])), ("evade", big_zip), ("evade_ole", big_ole))
+    out = {}
+    for name, (build, reason) in THIRD_REVIEW.items():
+        if name in _SCRIPT_ONLY:
+            out[name + "/ctrl"] = (build(None), reason)
+            continue
+        for tag, payload in payloads:
+            if name == "pdf_word_stream_raw":
+                if tag not in ("evade_ole",):
+                    continue
+            out[name + "/" + tag] = (build(payload), reason)
+        if name == "pdf_word_stream_raw":
+            out[name + "/ctrl_ole"] = (build(ole2_split_marker()), reason)
+    return out
+
+
+# --------------------------------------------- phone trailers and WebP chunks
+
+XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\x00"
+
+
+def jpeg_with_xmp(xmp, jpg=JPEG_8x8):
+    """A JPEG with an XMP packet in an APP1 segment right after SOI."""
+    body = XMP_HEAD + xmp
+    return jpg[:2] + b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body + jpg[2:]
+
+
+def motion_photo(video, length=None, micro=False, padding=b"0"):
+    """A Google-style motion photo: XMP that names the appended video, then the video."""
+    n = len(video) if length is None else length
+    if micro:
+        desc = b'GCamera:MicroVideo="1" GCamera:MicroVideoVersion="1" GCamera:MicroVideoOffset="%d"' % n
+        items = b""
+    else:
+        desc = b'GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1"'
+        items = (b"<Container:Directory><rdf:Seq>"
+                 b'<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary"'
+                 b' Item:Length="0" Item:Padding="' + padding + b'"/></rdf:li>'
+                 b'<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto"'
+                 b' Item:Length="%d" Item:Padding="0"/></rdf:li>' % n +
+                 b"</rdf:Seq></Container:Directory>")
+    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           b'<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/"'
+           b' xmlns:Container="http://ns.google.com/photos/1.0/container/"'
+           b' xmlns:Item="http://ns.google.com/photos/1.0/container/item/" ' + desc + b">" + items +
+           b"</rdf:Description></rdf:RDF></x:xmpmeta>")
+    return jpeg_with_xmp(xmp) + video
+
+
+def sef_trailer(blocks, gap=b""):
+    """Samsung's trailer: [(type, name, data)] blocks, then the SEFH directory, its size and SEFT."""
+    body = bytearray(gap)
+    spans = []
+    for typ, name, data in blocks:
+        at = len(body)
+        body += struct.pack("<HHI", 0, typ, len(name)) + name + data
+        spans.append((typ, at, len(body) - at))
+    d = len(body)
+    sefh = b"SEFH" + struct.pack("<II", 107, len(blocks))
+    for typ, at, size in spans:
+        sefh += struct.pack("<HHII", 0, typ, d - at, size)
+    return bytes(body) + sefh + struct.pack("<I", len(sefh)) + b"SEFT"
+
+
+def webp_with_chunks(chunks, pad=b"\0"):
+    """An extended WebP (VP8X, the 8x8 image) followed by extra (fourcc, body) chunks."""
+    img = WEBP_8x8[12:]
+    data = b"VP8X" + struct.pack("<I", 10) + bytes(4) + (7).to_bytes(3, "little") * 2 + img
+    for fourcc, body in chunks:
+        data += fourcc + struct.pack("<I", len(body)) + body + (pad if len(body) & 1 else b"")
+    return b"RIFF" + struct.pack("<I", 4 + len(data)) + b"WEBP" + data

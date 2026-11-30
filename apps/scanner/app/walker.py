@@ -38,7 +38,7 @@ REASONS = (
     "media_unreadable",              # an ISO media file whose box tree does not account for the file
     "metadata_too_large",            # more image metadata than the stated bound
     "embedded_object",               # a file or container the engine would unpack from inside another part
-    "embedded_data_uri",             # markup that carries data: URIs (or character references that could spell one)
+    "embedded_data_uri",             # markup with a data: address where one is read (character references included)
     "macros",                        # Office macros
     "engine_partial_read",           # a part the engine would read only in part
     "archive_unreadable",            # a package or compound file that is not one complete, consistent structure
@@ -53,10 +53,10 @@ REASONS = (
     "pdf_filter_ambiguous",          # the engine and a reader would apply different filters
     "pdf_filter_not_supported",      # a filter, parameter or predictor the walker does not decode exactly
     "pdf_filter_error",              # a stream that does not decode exactly under its filters
-    "pdf_stream_not_read",           # a stream the engine would not decode, other than a picture
+    "pdf_stream_not_read",           # a stream that is not read, other than picture data used as a picture
     "pdf_javascript",                # PDF JavaScript the engine would not read the way a reader does
     "pdf_xfa",                       # an XFA form
-    "pdf_too_many_objects",          # more objects than the engine reads
+    "pdf_too_many_objects",          # more objects than are read
     "walk_budget",                   # the walk ran out of time or memory
 )
 
@@ -128,7 +128,7 @@ _ALLOWED = {
     TOP: frozenset((K_JPEG, K_PNG, K_GIF, K_WEBP, K_ISO, K_PDF, K_ZIP, K_OLE2, K_TEXT)),
     MEMBER: _ANY_PART,      # a member of an Office Open XML package
     STREAM: _ANY_PART,      # a stream of a compound file that the engine reads as a file of its own
-    RAWONLY: frozenset((K_JPEG, K_PNG, K_GIF, K_WEBP, K_ISO, K_TEXT, K_DATA)),  # read by the engine only as raw bytes
+    RAWONLY: frozenset((K_JPEG, K_PNG, K_GIF, K_WEBP, K_ISO, K_TEXT, K_DATA)),  # read as raw bytes in place
     PDFSTREAM: frozenset((K_JPEG, K_TEXT, K_DATA)),  # a decoded PDF stream that is not an embedded file
 }
 
@@ -227,7 +227,8 @@ def _tar_checksum_ok(h):
     return want == total and h[0] != 0
 
 
-def classify(buf, lo, hi):
+def classify(buf, lo, hi, text_scan=True):
+    """The kind of buf[lo:hi]. Without `text_scan`, text and data are both K_DATA (no full scan)."""
     if _at(buf, lo, hi, 0, b"\xff\xd8\xff"):
         return K_JPEG
     if _at(buf, lo, hi, 0, PNG_SIG):
@@ -246,7 +247,7 @@ def classify(buf, lo, hi):
         return K_WEBP
     if _at(buf, lo, hi, 4, b"ftyp"):
         return K_ISO
-    if not _TEXT_BAD.search(buf, lo, hi):
+    if text_scan and not _TEXT_BAD.search(buf, lo, hi):
         return K_TEXT
     return K_DATA
 
@@ -264,32 +265,75 @@ _PDF_ANYWHERE = re.compile(rb"%(?:PDF|pdf)-[\s\S]\.")
 # Markup: the start of a tag, a comment, a declaration or a processing instruction, as an HTML or
 # XML parser reads it. A file of its own (the top level, a PDF attachment, an embedded file) with
 # any markup is a web page, XHTML, SVG or other XML, not plain text on the list. Inside other files
-# (package parts, streams, a GIF) only the engine reads the markup, and it takes data: URIs
-# written out plainly.
+# (package parts, streams, a GIF), markup may hold no data: address where an address is read.
 _MARKUP = re.compile(rb"<[A-Za-z!?/]")
 _DATA = rb"[Dd][\t\n\r]*[Aa][\t\n\r]*[Tt][\t\n\r]*[Aa]"   # a URL parser drops tabs and line ends anywhere
-_DATA_COLON = re.compile(_DATA + rb"[\x00\t\n\x0c\r ]*:")
-# in binary data, the word itself (not the end of a longer word, as in a "%%BeginData:" comment)
-_DATA_URI_BIN = re.compile(rb"(?<![0-9A-Za-z])" + _DATA + rb"[\x00\t\n\x0c\r ]*:")
+# the scheme word itself (not the end of a longer word, as in "Metadata:" or a "%%BeginData:" comment)
+_DATA_WORD = re.compile(rb"(?<![0-9A-Za-z])" + _DATA + rb"[\x00\t\n\x0c\r ]*:")
+# Where an address is read outside a tag: after a style function that takes one, or an import.
+_ADDRESS_BEFORE = re.compile(rb"(?i)(?:(?:url|src|image|image-set|-webkit-image-set|cross-fade)[\x00\t\n\x0c\r ]*\("
+                             rb"|@import)[\x00\t\n\x0c\r \"']*\Z")
+_VALUE_START = re.compile(rb"=[\x00\t\n\x0c\r ]*[\"']?[\x00\t\n\x0c\r ]*\Z")
+_TAG_TOKENS = re.compile(rb"[\"'>]")
+# Character references that can spell the scheme, a colon, a parenthesis or the white space a URL
+# parser drops; quotes and angle brackets become a neutral character so they open nothing.
+_CHARREF_ANY = re.compile(rb"&(?:#|(?i:colon|tab|newline|lpar|quot|apos);)")
+_CHARREF = re.compile(rb"&#(?:[xX]0*([0-9A-Fa-f]{1,8})|0*([0-9]{1,10}));?|&((?i:colon|tab|newline|lpar|quot|apos));")
+_NAMED_REF = {b"colon": b":", b"tab": b"\t", b"newline": b"\n", b"lpar": b"(", b"quot": b"_", b"apos": b"_"}
+_REF_KEEP = frozenset(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz:(\t\n\r\x0c ")
+CHARREF_WINDOW = 4 * MIB
+CHARREF_LOOKBACK = 64 * 1024
 _MIME = re.compile(rb"(?im)^[ \t]*(?:mime-version|content-transfer-encoding)[ \t]*:")
 _UUE = re.compile(rb"(?m)^begin(?:-base64)? [0-7]{3,4} \S")
 
+# A file read as ISO media must not start like a web page.
+_HTML_START = re.compile(
+    rb"(?i)<(?:a[\x00\t\n\x0b\x0c\r ]*href|(?:html|head|body|iframe|img|object|script|table|style|meta|svg|embed"
+    rb"|frame|frameset|applet|link|form|base)(?=[\x00\t\n\x0b\x0c\r />]))|<!doctype[\x00\t\n\x0b\x0c\r ]+html|<%@")
+HTML_SNIFF = 1024
 
-# PDF objects outside a PDF the engine recognises: a lenient PDF reader opens such a file even
-# without its header, and the engine reads it only as bytes.
+
+def _charref_sub(m):
+    if m.group(3):
+        return _NAMED_REF[m.group(3).lower()]
+    try:
+        v = int(m.group(1), 16) if m.group(1) is not None else int(m.group(2))
+    except ValueError:
+        return b"_"
+    return bytes((v,)) if v in _REF_KEEP else b"_"
+
+
+def _in_attribute_value(view, lo, i):
+    """Whether view[i] sits in an attribute value of the tag that holds it."""
+    lt = view.rfind(b"<", lo, i)
+    if lt < 0 or lt + 1 >= i:
+        return False
+    c = view[lt + 1]
+    if not (0x41 <= c <= 0x5A or 0x61 <= c <= 0x7A):
+        return False   # a comment, a declaration, a closing tag or a plain "<"
+    quote = None
+    for t in _TAG_TOKENS.finditer(view, lt + 1, i):
+        c = view[t.start()]
+        if quote is not None:
+            if c == quote:
+                quote = None
+        elif c == 0x3E:
+            return False   # the tag ended before i
+        else:
+            quote = c
+    return quote is not None or bool(_VALUE_START.search(view, max(lt, i - 64), i))
+
+
+# PDF objects outside a PDF: text or data that a lenient PDF reader would open as a PDF is refused.
 _PDF_OBJ = re.compile(rb"\d[\x00\t\n\x0c\r ]+\d+[\x00\t\n\x0c\r ]*obj")
+
+
+_HELD_AS_DATA = frozenset((K_JPEG, K_PNG, K_GIF, K_WEBP, K_ISO, K_PDF))
 
 
 def _no_pdf_body(buf, lo, hi):
     if buf.find(b"obj", lo, hi) >= 0 and _PDF_OBJ.search(buf, lo, hi):
         raise Unscannable(P_STRUCT)
-
-
-def _markup_checks(buf, lo, hi):
-    if _MARKUP.search(buf, lo, hi) and _DATA_COLON.search(buf, lo, hi):
-        raise Unscannable("embedded_data_uri")
-    if _MIME.search(buf, lo, hi) or _UUE.search(buf, lo, hi) or buf.find(b"#@~^", lo, hi) >= 0:
-        raise Unscannable(EMBEDDED)
 
 
 # ---------------------------------------------------------------------- walk
@@ -368,7 +412,7 @@ class _Walk(object):
         else:
             self.embedded(buf, lo, hi, depth, kind, walk_singles=ctx in (STREAM, RAWONLY))
             if kind == K_JPEG:
-                self.jpeg(buf, lo, hi)
+                self.jpeg(buf, lo, hi, depth)
             elif kind == K_PNG:
                 self.png(buf, lo, hi)
             elif kind == K_GIF:
@@ -383,22 +427,78 @@ class _Walk(object):
                 if ctx == TOP and (buf.startswith(b"%!", lo, hi) or _MARKUP.search(buf, lo, hi)):
                     raise Unscannable(TYPE)   # a PostScript program or markup is not plain text
                 _no_pdf_body(buf, lo, hi)
-                _markup_checks(buf, lo, hi)
+                self.markup_checks(buf, lo, hi)
             elif kind == K_DATA:
                 _no_pdf_body(buf, lo, hi)
-                if _MARKUP.search(buf, lo, hi) and _DATA_URI_BIN.search(buf, lo, hi):
-                    raise Unscannable("embedded_data_uri")   # markup with data: URIs, whatever surrounds it
+                if self.data_address(buf, lo, hi):
+                    raise Unscannable("embedded_data_uri")
                 self.utf16_checks(buf, lo, hi)
+            if kind in _HELD_AS_DATA:
+                # every byte of an image, a media file or a PDF, metadata and media data included,
+                # is held to the rules for data
+                if kind != K_PDF:
+                    _no_pdf_body(buf, lo, hi)
+                if self.data_address(buf, lo, hi):
+                    raise Unscannable("embedded_data_uri")
 
     def utf16_checks(self, buf, lo, hi):
-        """UTF-16 text (with a byte order mark) is read as text by the engine."""
+        """UTF-16 text (with a byte order mark) is read as text."""
         head = bytes(buf[lo:lo + 2])
         if head in (b"\xff\xfe", b"\xfe\xff") and (hi - lo) % 2 == 0:
             if hi - lo > self.lim.max_member:
                 raise Unscannable(TOO_LARGE)
             text = bytes(buf[lo + 2:hi]).decode("utf-16-le" if head == b"\xff\xfe" else "utf-16-be", "replace")
             data = text.encode("utf-8", "replace")
-            _markup_checks(data, 0, len(data))
+            self.markup_checks(data, 0, len(data))
+
+    def markup_checks(self, buf, lo, hi):
+        """Text inside another file: no data: address where markup reads one, no mail message,
+        encoded attachment or encoded script."""
+        if self.data_address(buf, lo, hi):
+            raise Unscannable("embedded_data_uri")
+        if _MIME.search(buf, lo, hi) or _UUE.search(buf, lo, hi) or buf.find(b"#@~^", lo, hi) >= 0:
+            raise Unscannable(EMBEDDED)
+
+    def data_address(self, buf, lo, hi):
+        """Whether markup in buf[lo:hi] holds a data: address where one is read: in an attribute
+        value (a relationship target included) or after a style function that takes an address.
+        Character references are read first. The word in plain text ("Data:", "Metadata:") is not
+        an address."""
+        if not _MARKUP.search(buf, lo, hi):
+            return False
+        if self.data_address_in(buf, lo, hi):
+            return True
+        if not _CHARREF_ANY.search(buf, lo, hi):
+            return False
+        # again with character references read, a window at a time (each with the 64 KiB before it)
+        s = lo
+        while s < hi:
+            a, b = max(lo, s - CHARREF_LOOKBACK), min(hi, s + CHARREF_WINDOW)
+            self.take(b - a)
+            try:
+                view = _CHARREF.sub(_charref_sub, bytes(buf[a:b]))
+                if self.data_address_in(view, 0, len(view)):
+                    return True
+            finally:
+                self.held -= b - a
+            s = b
+        return False
+
+    def data_address_in(self, view, lo, hi):
+        for m in self.finds_re(_DATA_WORD, view, lo, hi):
+            i = m.start()
+            if _in_attribute_value(view, lo, i) or _ADDRESS_BEFORE.search(view, max(lo, i - 64), i):
+                return True
+        return False
+
+    def finds_re(self, rx, buf, lo, hi):
+        """Matches of `rx`, each counted against the walk's budgets."""
+        for m in rx.finditer(buf, lo, hi):
+            self.candidates += 1
+            if self.candidates > self.lim.max_candidates:
+                raise Unscannable("walk_budget")
+            self.light_tick()
+            yield m
 
     # -- what the engine finds inside any object
 
@@ -438,9 +538,7 @@ class _Walk(object):
                 if directory is None:
                     directory = buf.find(CDH, lo, hi) >= 0 or buf.find(EOCD, lo, hi) >= 0
                 if _entry_like(buf, o, hi, directory):
-                    # a zip reader that uses the directory or reads entries as a stream would
-                    # unpack what the engine leaves out
-                    raise Unscannable(UNREADABLE)
+                    raise Unscannable(UNREADABLE)   # an entry other zip readers take as one must read as one
                 continue
             if walk_singles or (single_ok is not None and single_ok(o)):
                 self.single(buf, single, depth + 1)
@@ -450,7 +548,7 @@ class _Walk(object):
     def single(self, buf, single, depth):
         """One zip entry the engine unpacks on its own from a local header, with no directory."""
         ds, csize, usize, method, flags = single
-        _member_kind(flags, method)   # an entry the engine would skip but other readers unpack is refused too
+        _member_kind(flags, method)   # only stored or deflated, unencrypted entries
         if method == 0:
             if csize > self.lim.max_member:
                 raise Unscannable(TOO_LARGE)
@@ -460,13 +558,14 @@ class _Walk(object):
             return
         content = self.inflate(buf, ds, ds + csize, exact=False)
         if content is None:
-            return  # the engine scans nothing from an entry that does not inflate
+            return  # an entry that does not inflate holds no part
         self.part(content, depth, MEMBER)
 
     # -- images
 
-    def jpeg(self, buf, lo, hi):
-        end, meta, mpf = self.jpeg_image(buf, lo, hi)
+    def jpeg(self, buf, lo, hi, depth):
+        end, meta, mpf, xmp = self.jpeg_image(buf, lo, hi)
+        first_end = end
         if mpf is not None:
             for off, size in _mpf_entries(buf, mpf):
                 a = mpf[0] + off
@@ -474,20 +573,44 @@ class _Walk(object):
                     raise Unscannable("image_unreadable")
                 if not _at(buf, a, hi, 0, b"\xff\xd8\xff"):
                     raise Unscannable("image_unreadable")
-                e, m2, _mpf = self.jpeg_image(buf, a, hi)
+                e, m2, _mpf, _xmp = self.jpeg_image(buf, a, hi)
                 if e != a + size:
                     raise Unscannable("image_unreadable")
                 end = e
                 meta += m2
         if meta > META_MAX:
             raise Unscannable("metadata_too_large")
-        _tail(buf, end, hi)
+        if end < hi and (hi - end > PAD_MAX or _NONZERO.search(buf, end, hi)):
+            self.jpeg_trailer(buf, first_end, end, hi, xmp, depth)
+
+    def jpeg_trailer(self, buf, first_end, end, hi, xmp, depth):
+        """Bytes after a JPEG's images: only a phone trailer whose documented layout accounts for
+        every byte to the end of the file, each piece read by its own reader; otherwise
+        `trailing_data`."""
+        if hi - end >= 32 and buf.startswith(b"SEFT", hi - 4, hi):
+            for a, b in _sef_blocks(buf, end, hi):
+                self.trailer_piece(buf, a, b, depth, None)
+            return
+        if _motion_photo_video(buf, xmp, first_end, end, hi):
+            self.trailer_piece(buf, end, hi, depth, K_ISO)
+            return
+        raise Unscannable("trailing_data")
+
+    def trailer_piece(self, buf, a, b, depth, want):
+        if a >= b:
+            return
+        if want is not None and classify(buf, a, b, text_scan=False) != want:
+            raise Unscannable("trailing_data")
+        self.count_file()
+        self.add_total(b - a)
+        self.obj(buf, a, b, depth + 1, RAWONLY)
 
     def jpeg_image(self, buf, lo, hi):
-        """One JPEG from SOI to EOI. Returns (end, metadata bytes, MPF segment span or None)."""
+        """One JPEG from SOI to EOI. Returns (end, metadata bytes, MPF segment span or None,
+        XMP packet span or None)."""
         p = lo + 2
         meta = 0
-        mpf = None
+        mpf = xmp = None
         seen_frame = seen_scan = False
         while True:
             self.light_tick()
@@ -502,7 +625,7 @@ class _Walk(object):
             if m == 0xD9:
                 if not seen_scan:
                     raise Unscannable("image_unreadable")
-                return p, meta, mpf
+                return p, meta, mpf, xmp
             if m < 0xC0 or 0xD0 <= m <= 0xD8:
                 raise Unscannable("image_unreadable")
             if p + 2 > hi:
@@ -511,10 +634,12 @@ class _Walk(object):
             if seglen < 2 or p + seglen > hi:
                 raise Unscannable("image_unreadable")
             body, p = p + 2, p + seglen
+            meta += seglen   # every segment counts toward the metadata bound
             if 0xE0 <= m <= 0xEF or m == 0xFE:
-                meta += seglen
                 if m == 0xE2 and mpf is None and buf.startswith(b"MPF\x00", body, p):
                     mpf = (body + 4, p)
+                elif m == 0xE1 and xmp is None and buf.startswith(_XMP_HEAD, body, p):
+                    xmp = (body + len(_XMP_HEAD), p)
             elif m in _SOF:
                 seen_frame = True
             elif m == 0xDA:
@@ -604,17 +729,15 @@ class _Walk(object):
             elif b == 0x21:
                 if p >= hi:
                     raise Unscannable("image_unreadable")
-                label = buf[p]
                 p, n = self.sub_blocks(buf, p + 1, hi)
-                if label != 0xF9:
-                    meta += n
+                meta += n   # every extension block counts toward the metadata bound
             else:
                 raise Unscannable("image_unreadable")
         if not images:
             raise Unscannable("image_unreadable")
         if meta > META_MAX:
             raise Unscannable("metadata_too_large")
-        _markup_checks(buf, lo, hi)   # the engine reads HTML inside a GIF
+        self.markup_checks(buf, lo, hi)
         _tail(buf, p, hi)
 
     def sub_blocks(self, buf, p, hi):
@@ -647,14 +770,16 @@ class _Walk(object):
                 raise Unscannable("image_unreadable")
             fourcc, clen = struct.unpack_from("<4sI", buf, p)
             nxt = p + 8 + clen + (clen & 1)
-            if nxt > end or fourcc not in _WEBP_CHUNKS:
+            if nxt > end or not _WEBP_FOURCC.fullmatch(fourcc):
                 raise Unscannable("image_unreadable")
+            if clen & 1 and buf[nxt - 1] != 0:
+                raise Unscannable("image_unreadable")   # the padding byte after an odd-sized chunk is zero
             if first and fourcc not in (b"VP8 ", b"VP8L", b"VP8X"):
                 raise Unscannable("image_unreadable")
             if fourcc in (b"VP8 ", b"VP8L", b"ANMF"):
                 has_image = True
-            elif fourcc in (b"ICCP", b"EXIF", b"XMP "):
-                meta += clen
+            elif fourcc not in _WEBP_CHUNKS or fourcc in (b"ICCP", b"EXIF", b"XMP "):
+                meta += clen   # metadata, and private chunks, which are read as opaque metadata
             first = False
             p = nxt
         if not has_image:
@@ -667,6 +792,8 @@ class _Walk(object):
 
     def iso(self, buf, lo, hi):
         n = hi - lo
+        if _HTML_START.search(buf, lo, min(hi, lo + HTML_SNIFF)):
+            raise Unscannable(TYPE)   # it starts like a web page, not like media
         boxes = self.iso_boxes(buf, lo, hi, top=True)
         kinds = [t for t, _a, _b, _c in boxes]
         t0, a0, b0, c0 = boxes[0]
@@ -734,6 +861,26 @@ class _Walk(object):
         entries = self.zip_entries(buf, lo, hi)
         if not any(e[6] == b"[Content_Types].xml" for e in entries):
             raise Unscannable(TYPE)
+        # Macros: a VBA project, Excel 4.0 macro sheets and dialog sheets, by part name, by content
+        # type and relationship type, and (in member) by content.
+        for loff, flags, method, crc, csize, usize, name, ds in entries:
+            plain = _PCT.sub(lambda m: bytes([int(m.group(1), 16)]), name).lower()
+            if _MACRO_PART.search(plain):
+                raise Unscannable("macros")
+        for loff, flags, method, crc, csize, usize, name, ds in entries:
+            if name == b"[Content_Types].xml" or name.lower().endswith(b".rels"):
+                if csize > self.lim.max_member or usize > self.lim.max_member:
+                    raise Unscannable(TOO_LARGE)
+                if method == 0:
+                    found = _MACRO_TYPE.search(_xml_text(buf[ds:ds + csize]))
+                else:
+                    content = self.inflate(buf, ds, ds + csize, exact=True)   # read again when walked
+                    try:
+                        found = _MACRO_TYPE.search(_xml_text(content))
+                    finally:
+                        self.held -= len(content)
+                if found:
+                    raise Unscannable("macros")
         for loff, flags, method, crc, csize, usize, name, ds in entries:
             if name.endswith(b"/") and usize == 0:
                 if csize not in (0, 2):
@@ -836,14 +983,17 @@ class _Walk(object):
                 raise Unscannable(TOO_LARGE)
             if zlib.crc32(memoryview(buf)[ds:ds + csize]) != crc:
                 raise Unscannable(UNREADABLE)
+            if _MACRO_ROOT.search(buf, ds, ds + csize):
+                raise Unscannable("macros")
             self.count_file()
             self.add_total(csize)
             self.obj(buf, ds, ds + csize, depth, MEMBER)
             return
         content = self.inflate(buf, ds, ds + csize, exact=True)
-        if len(content) != usize or zlib.crc32(content) != crc:
+        bad = len(content) != usize or zlib.crc32(content) != crc
+        if bad or _MACRO_ROOT.search(content):
             self.held -= len(content)
-            raise Unscannable(UNREADABLE)
+            raise Unscannable(UNREADABLE if bad else "macros")
         self.part(content, depth, MEMBER)
 
     def inflate(self, buf, a, b, exact):
@@ -967,7 +1117,7 @@ class _Walk(object):
                 raise Unscannable("engine_partial_read")
         for pos, verinst, rlen in objects:
             if verinst >> 4 != 1 or rlen < 4 or pos + 8 + rlen > n:
-                raise Unscannable("engine_partial_read")   # the engine inflates every object; a stored one is lost
+                raise Unscannable("engine_partial_read")   # each object must be compressed, whole and inside the stream
             declared = struct.unpack_from("<I", data, pos + 8)[0]
             if declared > self.lim.max_member:
                 raise Unscannable(TOO_LARGE)
@@ -984,6 +1134,9 @@ class _Walk(object):
 _SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _JPEG_SCAN_END = re.compile(rb"\xff+[^\x00\xd0-\xd7\xff]")
 _WEBP_CHUNKS = frozenset((b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP", b"EXIF", b"XMP "))
+_WEBP_FOURCC = re.compile(rb"[0-9A-Za-z][0-9A-Za-z _]{3}")
+_XMP_HEAD = b"http://ns.adobe.com/xap/1.0/\x00"
+SEF_MAX = 256   # entries in Samsung's trailer directory
 _ISO_BRANDS = frozenset((
     b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs", b"mif1", b"msf1", b"miaf",
     b"MiHE", b"MiHA", b"MiHB", b"avif", b"avis", b"avio", b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6",
@@ -997,6 +1150,90 @@ def _tail(buf, a, hi):
     """After an image's end: nothing, or a little zero padding."""
     if a < hi and (hi - a > PAD_MAX or _NONZERO.search(buf, a, hi)):
         raise Unscannable("trailing_data")
+
+
+_SEF_NAME = re.compile(rb"[A-Za-z0-9_]{1,64}")
+
+
+def _sef_blocks(buf, end, hi):
+    """Samsung's trailer after a JPEG: data blocks, then a directory ("SEFH", a version, a count and
+    one 12-byte entry per block: two zero bytes, the type, the distance back from the directory to
+    the block and the block's size), the directory's size and "SEFT". The blocks must cover every
+    byte from `end` to the directory with no gap and no overlap; each block is two zero bytes, the
+    type again, a name length, the name and the data. Returns the data spans."""
+    try:
+        dlen = struct.unpack_from("<I", buf, hi - 8)[0]
+        d = hi - 8 - dlen
+        if d < end or not buf.startswith(b"SEFH", d, hi):
+            raise ValueError
+        count = struct.unpack_from("<I", buf, d + 8)[0]
+        if not 1 <= count <= SEF_MAX or dlen != 12 + 12 * count:
+            raise ValueError
+        blocks = []
+        for i in range(count):
+            zero, typ, back, size = struct.unpack_from("<HHII", buf, d + 12 + 12 * i)
+            a = d - back
+            if zero or back > d - end or size < 9 or a + size > d:
+                raise ValueError
+            if buf[a] or buf[a + 1] or struct.unpack_from("<H", buf, a + 2)[0] != typ:
+                raise ValueError
+            nlen = struct.unpack_from("<I", buf, a + 4)[0]
+            if 8 + nlen > size or not _SEF_NAME.fullmatch(buf, a + 8, a + 8 + nlen):
+                raise ValueError
+            blocks.append((a, a + size, a + 8 + nlen))
+        blocks.sort()
+        at = end
+        for a, b, _ds in blocks:
+            if a != at:
+                raise ValueError
+            at = b
+        if at != d:
+            raise ValueError
+        return [(ds, b) for _a, b, ds in blocks]
+    except (ValueError, struct.error, IndexError):
+        raise Unscannable("trailing_data")
+
+
+_MICRO_VIDEO = re.compile(rb'GCamera:MicroVideo(?:="1"|>1</GCamera:MicroVideo>)')
+_MICRO_OFFSET = re.compile(rb'GCamera:MicroVideoOffset(?:="(\d{1,10})"|>(\d{1,10})</GCamera:MicroVideoOffset>)')
+_CONTAINER_ITEM = re.compile(rb"<Container:Item\b([^<>]*?)/?>")
+_ITEM_ATTR = re.compile(rb'\bItem:(Mime|Semantic|Length|Padding)="([^"<>]*)"')
+
+
+def _motion_photo_video(buf, xmp, first_end, end, hi):
+    """Whether the image's own XMP says that exactly buf[end:hi] is its motion-photo video: either
+    the older offset from the end of the file, or a container directory whose items after the
+    primary image are the images already read (by their lengths, with no padding) and, last, a
+    video of exactly the remaining length."""
+    if xmp is None:
+        return False
+    text = bytes(buf[xmp[0]:xmp[1]])
+    want = hi - end
+    m = _MICRO_OFFSET.search(text)
+    if m and _MICRO_VIDEO.search(text) and int(m.group(1) or m.group(2)) == want:
+        return True
+    items = []
+    for it in _CONTAINER_ITEM.finditer(text):
+        attrs = {}
+        for k, v in _ITEM_ATTR.findall(it.group(1)):
+            k = k.decode("ascii")
+            if k in attrs:
+                return False
+            attrs[k] = v
+        items.append(attrs)
+    if len(items) < 2 or items[0].get("Semantic") != b"Primary" or items[0].get("Mime") != b"image/jpeg":
+        return False
+    if any(x.get("Padding", b"0") != b"0" for x in items):
+        return False
+    at = first_end
+    for x in items[1:-1]:
+        if x.get("Mime") != b"image/jpeg" or not x.get("Length", b"").isdigit():
+            return False
+        at += int(x["Length"])
+    last = items[-1]
+    return (at == end and last.get("Semantic") == b"MotionPhoto"
+            and last.get("Mime") in (b"video/mp4", b"video/quicktime")
+            and last.get("Length", b"").isdigit() and int(last["Length"]) == want)
 
 
 def _mpf_entries(buf, mpf):
@@ -1111,7 +1348,7 @@ OUT_CHUNK = 1024 * 1024
 
 
 def _engine_single(buf, o, hi):
-    """What the engine unpacks from one local header at `o` with no directory (its self-extractor path)."""
+    """The one entry read from a local header at `o` on its own, with no directory, or None."""
     if hi - o < 30:
         return None
     _s, _v, flags, method, _t, _d, _crc, csize, usize, nlen, elen = _LFH_S.unpack_from(buf, o)
@@ -1140,6 +1377,24 @@ def _entry_like(buf, o, hi, directory):
     method = struct.unpack_from("<H", buf, o + 8)[0]
     nlen = struct.unpack_from("<H", buf, o + 26)[0]
     return 0 < nlen and o + 30 + nlen <= hi and (directory or method in _READER_METHODS)
+
+
+# Office macros in a package. Part names are read lower case and percent-decoded; content types and
+# relationship types in the lower-cased text of [Content_Types].xml and the .rels parts.
+_MACRO_PART = re.compile(rb"(?:^|/)(?:vbaproject[^/]*|vbadata\.xml)$|(?:^|/)(?:macrosheets|dialogsheets)/")
+_MACRO_TYPE = re.compile(rb"vbaproject|vbadata|macrosheet|dialogsheet")
+_MACRO_ROOT = re.compile(rb"(?i)<(?:[A-Za-z_][\w.-]*:)?(?:macrosheet|dialogsheet)[\x00\t\n\x0c\r />]")
+
+
+def _xml_text(data):
+    """An XML part's text as lower-case bytes: UTF-16 decoded, character references read."""
+    raw = bytes(data)
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or (len(raw) > 1 and not (raw[0] and raw[1])):
+        be = raw[:2] == b"\xfe\xff" or (raw[:2] not in (b"\xff\xfe",) and raw[0] == 0)
+        raw = raw.decode("utf-16-be" if be else "utf-16-le", "replace").encode("utf-8", "replace")
+    if b"&" in raw:
+        raw = _CHARREF.sub(_charref_sub, raw)
+    return raw.lower()
 
 
 def _member_kind(flags, method):
@@ -1415,7 +1670,7 @@ class _Ole2(object):
         if not ents or ents[0][2] != 5:
             raise Unscannable(UNREADABLE)
 
-        # The engine walks the tree from entry 0 through left, right and child links.
+        # The tree is walked from entry 0 through left, right and child links.
         reach = [None] * nent
         reach[0] = 0
         todo = [(0, 0)]
@@ -1603,7 +1858,7 @@ class _Ole2(object):
         return [m[0] for m in merged], [m[1] for m in merged]
 
     def contiguous(self, ent):
-        """The stream's bytes lie in one run in the file (the engine's raw scan reads them in order)."""
+        """The stream's bytes lie in one run in the file."""
         if ent.size == 0:
             return True
         ch = ent.chain
@@ -1646,7 +1901,7 @@ class _Ole2(object):
 
 
 def _ole2_stream_checks(name, data):
-    """Password-protected Office 97-2003 files, old Word formats and Excel macro sheets."""
+    """Password-protected Office 97-2003 files, old Word formats, and Excel macro and dialog sheets."""
     if name == "worddocument":
         if len(data) < 12:
             raise Unscannable(UNREADABLE)
@@ -1674,7 +1929,9 @@ def _xls_checks(data):
         elif rtype == 0x002F:
             raise Unscannable("encrypted")
         elif rtype == 0x0085 and rlen >= 6 and pos + 4 + 6 <= n and data[pos + 4 + 5] in (1, 6):
-            raise Unscannable("macros")
+            raise Unscannable("macros")   # an Excel 4.0 macro sheet or a VBA module sheet
+        elif rtype == 0x0081 and rlen >= 2 and pos + 4 + 2 <= n and data[pos + 4] & 0x10:
+            raise Unscannable("macros")   # a dialog sheet
         pos += 4 + rlen
 
 
@@ -1746,6 +2003,7 @@ _FILTERS = {
     "JPXDecode": "JPX", "Crypt": "CRYPT",
 }
 _IMAGE_FILTERS = frozenset(("DCT", "JPX", "FAX"))
+_PICTURE_KEYS = frozenset(("SMask", "Mask", "Thumb", "Image", "CompositeImage"))
 _ENGINE_DUMP = frozenset(("FLATE", "DCT", "AH", "A85", "EMBEDDED", "JS", "OPENACTION", "LAUNCH", "CONTENTS"))
 
 # The engine's PDF name table: name -> (flag, state it applies from, state it moves to).
@@ -1858,6 +2116,8 @@ class _Pdf(object):
         self.trailers = []
         self.startxrefs = []
         self.lengths = {}
+        self.objstm_by_num = None
+        self.pdf_marks = None
 
     # -- lexer
 
@@ -1975,7 +2235,7 @@ class _Pdf(object):
 
     def run(self):
         w, buf, lo, hi = self.w, self.buf, self.lo, self.hi
-        # The engine marks a file encrypted when /Encrypt appears near the end.
+        # A file that names /Encrypt near its end is treated as encrypted.
         if buf.find(b"/Encrypt", max(lo, hi - 2048), hi) >= 0:
             raise Unscannable("encrypted")
         self.index_headers()
@@ -2148,14 +2408,14 @@ class _Pdf(object):
                 if v.get("Type") == "XRef" and "Encrypt" in v:
                     raise Unscannable("encrypted")
                 if "Linearized" in v:
-                    # the engine also looks for /Encrypt in the 1 KiB before the hint offset
+                    # /Encrypt in the 1 KiB before a linearization hint offset counts as well
                     for x in _ints(v):
                         a = self.lo + x
                         if self.lo < a <= self.hi and self.buf.find(b"/Encrypt", max(self.lo, a - 1024), a) >= 0:
                             raise Unscannable("encrypted")
 
     def engine_objects(self):
-        """The engine finds objects by searching for `obj` and ends each at the first `endobj`."""
+        """Every object ends at the first `endobj` after its header, and no `obj` word stands outside a header."""
         buf, lo, hi = self.buf, self.lo, self.hi
         prev = lo
         for o in self.objs:
@@ -2264,7 +2524,7 @@ class _Pdf(object):
             if sub.ws(q) != end:
                 raise Unscannable(P_STRUCT)
             sub.hi = len(data)
-            values.append((v, bytes(data[at:end])))
+            values.append((num, v, bytes(data[at:end])))
         return values
 
     def read_xref_stream(self, o, data):
@@ -2302,54 +2562,96 @@ class _Pdf(object):
     # -- active content, embedded files
 
     def active_content(self):
-        """Embedded-file references, and the JavaScript strings, which the engine decodes and scans."""
+        """Embedded-file references, every place that names an object, and the JavaScript strings,
+        which are read as parts of their own."""
         self.ef_refs = set()
-        items = [(o.value, bytes(self.buf[o.kw_end:o.endobj])) for o in self.objs]
-        items += [(d, None) for d in self.trailers]
+        self.js_refs = set()
+        self.places = {}   # (num, gen) -> {(the object that names it, the key above, the key)}
+        items = [(o.value, bytes(self.buf[o.kw_end:o.endobj]), (o.num, o.gen), False) for o in self.objs]
+        items += [(d, None, None, False) for d in self.trailers]
         for vals in self.objstms.values():
-            items.extend(vals)
+            items.extend((v, raw, (num, 0), True) for num, v, raw in vals)
         budget = [2000000]
         scripts = []
+        ef_dicts = []
 
-        def visit(v, depth, raw):
+        def visit(v, depth, raw, owner, in_objstm, parent, key):
             budget[0] -= 1
             if budget[0] < 0 or depth > 64:
                 raise Unscannable(P_STRUCT)
-            if isinstance(v, _PDict):
+            if isinstance(v, _Ref):
+                self.places.setdefault(tuple(v), set()).add((owner, parent, key))
+            elif isinstance(v, _PDict):
                 for k, x in v.items():
                     if k == "JS" and isinstance(x, (_Str, _Ref)):
-                        scripts.append((x, raw))
-                    if k == "EF" and isinstance(x, _PDict):
-                        for y in x.values():
-                            if isinstance(y, _Ref):
-                                self.ef_refs.add(tuple(y))
-                    visit(x, depth + 1, raw)
+                        scripts.append((x, raw, in_objstm))
+                    if k == "EF":
+                        if isinstance(x, _PDict):
+                            for y in x.values():
+                                if isinstance(y, _Ref):
+                                    self.ef_refs.add(tuple(y))
+                        elif isinstance(x, _Ref):
+                            ef_dicts.append(tuple(x))
+                    visit(x, depth + 1, raw, owner, in_objstm, key, k)
             elif isinstance(v, list):
                 for x in v:
-                    visit(x, depth + 1, raw)
+                    visit(x, depth + 1, raw, owner, in_objstm, parent, key)
 
-        for v, raw in items:
-            visit(v, 0, raw)
+        for v, raw, owner, in_objstm in items:
+            visit(v, 0, raw, owner, in_objstm, None, None)
+        # an embedded-file dictionary held in an object of its own
+        for ref in ef_dicts:
+            for val in self.values_of(ref):
+                if isinstance(val, _PDict):
+                    for y in val.values():
+                        if isinstance(y, _Ref):
+                            self.ef_refs.add(tuple(y))
+        # objects that are resource dictionaries of pictures (named only under /XObject)
+        self.xobject_dicts = {r for r, ps in self.places.items() if all(k == "XObject" for _o, _p, k in ps)}
         streams = {(o.num, o.gen) for o in self.objs if o.stream}
-        for x, raw in scripts:
+        for x, raw, in_objstm in scripts:
             self.w.light_tick()
             if isinstance(x, _Ref):
                 if tuple(x) in streams:
+                    self.js_refs.add(tuple(x))
                     continue   # a script stream is read with the other streams
                 raise Unscannable("pdf_javascript")   # a script string held in another object
+            if in_objstm and bytes(x)[:1] != b"(":
+                raise Unscannable("pdf_javascript")   # in an object stream, only a literal string as written
             text = _pdf_string_bytes(x)
             if text != _engine_string_bytes(x) or raw is None or \
                     raw.find(b"/JS", raw.find(b"/JavaScript") + 1) < 0 or b"/JavaScript" not in raw:
-                raise Unscannable("pdf_javascript")   # the engine would read other bytes, or none
+                raise Unscannable("pdf_javascript")   # the script's bytes must stand as written
             self.w.take(len(text))
             self.w.part(bytearray(text), self.depth + 1, PDFSTREAM)
+
+    def values_of(self, ref):
+        """The values of the objects a reference names (in the file body and in object streams)."""
+        num, gen = ref
+        if self.objstm_by_num is None:
+            self.objstm_by_num = {}
+            for vals in self.objstms.values():
+                for n, v, _raw in vals:
+                    self.objstm_by_num.setdefault(n, []).append(v)
+        out = [o.value for o in self.by_num.get(num, ()) if o.gen == gen]
+        if gen == 0:
+            out.extend(self.objstm_by_num.get(num, ()))
+        return out
+
+    def picture_only(self, o):
+        """Whether every place that names this stream uses it as a picture: an entry of an /XObject
+        resource dictionary, or a mask, soft mask, thumbnail, alternate or composite image."""
+        for owner, parent, key in self.places.get((o.num, o.gen), ()):
+            if not (parent == "XObject" or key in _PICTURE_KEYS or
+                    (parent is None and owner in self.xobject_dicts)):
+                return False
+        return True
 
     # -- streams
 
     def streams(self):
-        # The engine flags a stream named as a page's /Contents by another object and then
-        # decodes it whatever its filters. Only objects in the file body count here (the
-        # engine reads those in object streams later, in an order that depends on the file).
+        # A stream named as a page's /Contents by an object in the file body is read whatever
+        # its filters.
         refs = []
         for o in self.objs:
             self.w.light_tick()
@@ -2360,9 +2662,41 @@ class _Pdf(object):
             count[key] = count.get(key, 0) + 1
         self.contents = {r for r in refs if count.get(r) == 1}
         for o in self.objs:
+            if not o.stream:
+                k = self.buf.find(b"stream", o.kw_end, o.endobj)
+                if k >= 0:
+                    self.w.light_tick()
+                    self.word_stream(o, k)
+        for o in self.objs:
             if o.stream:
                 self.w.tick()
                 self.one_stream(o)
+
+    def word_stream(self, o, k):
+        """An object with no stream whose text holds the word `stream` (in a string, a name or a
+        title): the bytes after the word, to the next `endstream` or the end of the file, must be
+        unfiltered plain text or data that does not start like a web page, with no PDF header
+        in them."""
+        buf, hi = self.buf, self.hi
+        q = k + 6
+        if buf.startswith(b"\r\n", q, hi):
+            q += 2
+        elif buf.startswith(b"\n", q, hi):
+            q += 1
+        e = buf.find(b"endstream", q, hi)
+        if e < 0:
+            e = hi
+        eng = _engine_dict(buf, self.lo, o.kw_end, o.endobj - o.kw_end, hi)
+        if eng is None or eng[0] or classify(buf, q, e, text_scan=False) != K_DATA or \
+                _HTML_START.search(buf, q, min(e, q + HTML_SNIFF)) or self.pdf_mark_in(q, e):
+            raise Unscannable(P_STRUCT)
+
+    def pdf_mark_in(self, a, b):
+        """Whether a PDF header (other than the file's own) starts in buf[a:b]."""
+        if self.pdf_marks is None:
+            self.pdf_marks = [m.start() for m in self.w.finds_re(_PDF_ANYWHERE, self.buf, self.lo + 1, self.hi)]
+        i = bisect.bisect_left(self.pdf_marks, a)
+        return i < len(self.pdf_marks) and self.pdf_marks[i] < b
 
     def filters_of(self, d):
         f = d.get("Filter")
@@ -2442,7 +2776,7 @@ class _Pdf(object):
         if buf.startswith(b"\r\n", q, hi):
             eng_ds = q + 2
             if eng_ds + 2 < o.endobj and buf[eng_ds] == 0x0A:
-                eng_ds += 1   # the engine also skips a third line-feed byte
+                eng_ds += 1   # a following line feed counts as part of the line end
         elif buf.startswith(b"\n", q, hi):
             eng_ds = q + 1
         else:
@@ -2461,7 +2795,7 @@ class _Pdf(object):
         # 3. the engine's length
         eng_len = self.engine_length(o, ds, "FLATE" in flags, stream_size)
         if eng_len < de - ds:
-            # The engine may leave out a line end that ends the data of a stream with no filter.
+            # A line end that ends the data of an unfiltered stream may count either way.
             if filters or de - ds - eng_len > 2 or _NONEOL.search(buf, ds + eng_len, de):
                 raise Unscannable("pdf_length_mismatch")
         elif _NONEOL.search(buf, de, ds + eng_len):
@@ -2477,8 +2811,10 @@ class _Pdf(object):
         dumped = engine_dumps(flags)
         ef = (o.num, o.gen) in self.ef_refs or d.get("Type") == "EmbeddedFile"
         if not dumped:
-            if d.get("Subtype") == "Image" and not ef and d.get("Type") in (None, "XObject"):
-                return   # a picture: compressed pixel data is neither the engine's nor the walker's to read
+            if (o.num, o.gen) in self.js_refs:
+                raise Unscannable("pdf_javascript")
+            if d.get("Subtype") == "Image" and not ef and d.get("Type") in (None, "XObject") and self.picture_only(o):
+                return   # picture data, used only as a picture, is accepted as picture data
             raise Unscannable("pdf_stream_not_read")
         if ef:
             for prm in self.params_of(d, len(filters)):
@@ -2577,9 +2913,8 @@ def _pdf_string_bytes(s):
 
 
 def _engine_string_bytes(s):
-    """The bytes of a script string the engine scans: a literal string as it stands in the
-    file (the engine does not decode its escapes in an ordinary PDF; measured), a hexadecimal
-    one decoded; cut at the first NUL. None when the engine reads nothing."""
+    """The bytes a script string must stand for as written: a literal string as it stands in
+    the file, a hexadecimal one decoded; cut at the first NUL. None when there are none."""
     raw = bytes(s)
     if raw[:1] == b"<":
         body = raw[1:-1].lstrip(b"\n")
@@ -2829,10 +3164,7 @@ def engine_dumps(flags):
 # -- strict decoders: each accepts only input on which the engine's decoder gives the same bytes
 
 def _engine_flate_output(data):
-    """Whether the engine's Flate decoder would produce any output from `data`.
-
-    It skips a leading CR, and when nothing inflates it tries again from the next line.
-    """
+    """Whether `data` could inflate to any output (a doubled Flate filter is refused then)."""
     mv = memoryview(data)
     if bytes(mv[:1]) == b"\r":
         mv = mv[1:]
@@ -2855,15 +3187,7 @@ _ENGINE_INFLATE_CHUNK = 256 * 1024
 
 
 def _engine_flate_cut(w, data, total):
-    """Refuse a Flate stream that the engine would stop reading before its end.
-
-    The engine inflates into 256 KiB buffers and stops when a call fills the buffer
-    after the last input byte was taken in; the output still held back is lost. Up
-    to about 24 KiB can come from the last bytes taken in, so only a stream whose
-    output ends just past a buffer boundary is re-read, the way the engine reads it.
-    The walker counts "taken in" generously (16 bytes), so it refuses at least
-    whenever the engine would stop early.
-    """
+    """Refuse a Flate stream whose decoded length the engine and a reader could see differently."""
     ch = _ENGINE_INFLATE_CHUNK
     if total <= ch or total - ((total - 1) // ch) * ch > 32768:
         return
@@ -2891,12 +3215,12 @@ def _engine_flate_cut(w, data, total):
 
 
 def _pdf_flate(w, data):
-    """Inflate a Flate stream as the engine does: a stream cut short or with a wrong
+    """Inflate a Flate stream: a stream cut short or with a wrong
     checksum gives the output so far (readers show the same); a stream that is corrupt
     before its end, or followed by more data, is refused."""
     head = bytes(data[:2])
     if len(head) < 2 or head[0] & 0x0F != 8 or head[0] >> 4 > 7 or (head[0] << 8 | head[1]) % 31 or head[1] & 0x20:
-        raise Unscannable("pdf_filter_error")   # also a leading CR, which the engine skips
+        raise Unscannable("pdf_filter_error")   # a zlib header first
     d = zlib.decompressobj(-15)
     out = bytearray()
     pos, n = 2, len(data)
@@ -2937,7 +3261,7 @@ def _pdf_ahx(w, data):
         raise Unscannable("pdf_filter_error")
     body = raw[:end]
     if _AHX_OK.match(body).end() != len(body):
-        raise Unscannable("pdf_filter_error")   # only spaces may separate pairs (the engine stops at anything else)
+        raise Unscannable("pdf_filter_error")   # only spaces may separate pairs
     for m in _AHX_RUN.finditer(body):
         if (m.end() - m.start()) & 1:
             raise Unscannable("pdf_filter_error")

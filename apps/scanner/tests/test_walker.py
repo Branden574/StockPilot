@@ -164,6 +164,63 @@ class ReviewShapes(unittest.TestCase):
                                                                                          .replace(b"PK\x05\x06", b"PK\x05\x00"))])))
 
 
+class ThirdReview(unittest.TestCase):
+    """The third review's probe files are never `clean`, and the ordinary shapes next to each rule are."""
+
+    def test_probe_files_are_never_clean(self):
+        probes = tk.third_review_probes(BIG_ZIP, BIG_OLE)
+        self.assertEqual(len(probes), 37)
+        for name, (data, reason) in probes.items():
+            self.assertEqual(walk(data), reason, name)
+
+    def test_the_word_stream_in_an_object_without_one(self):
+        def info(title, dict_extra=b""):
+            return tk.pdf_document([b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+                                    b"<< " + dict_extra + b"/Title (" + title + b") >>"])
+        # ordinary titles and notes stay clean
+        for title in (b"Upstream/downstream report", b"Upstream\r\nnotes and more notes", b"Livestream schedule"):
+            self.assertIsNone(walk(info(title)), title)
+        # what follows the word must be plain text or data, unfiltered, and start no page or PDF
+        for title, extra in ((b"Upstream notes", b"/Filter /FlateDecode "),
+                             (b"Upstream\n" + tk.JPEG_8x8.replace(b"(", b"x").replace(b")", b"x").replace(b"\\", b"x"), b""),
+                             (b"Upstream\n<html><head></head></html>", b""),
+                             (b"Upstream notes %PDF-1.4 more", b"")):
+            self.assertEqual(walk(info(title, extra)), "pdf_structure", title[:30])
+
+    def test_picture_streams(self):
+        picture = tk.stream_obj(b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 "
+                                b"/ColorSpace /DeviceGray /Filter /FlateDecode /Length LEN >>", zlib.compress(b"\x7f"))
+        self.assertIsNone(walk(tk.pdf_picture_page(picture)))
+        self.assertIsNone(walk(tk.pdf_picture_page(picture, indirect_resources=True)))
+        for key in (b"Thumb", b"CompositeImage"):
+            self.assertIsNone(walk(tk.pdf_picture_page(picture, key=key)), key)
+        # named anywhere else, it is a stream that is not read
+        for key in (b"Annots", b"F", b"Metadata", b"AA"):
+            self.assertEqual(walk(tk.pdf_picture_page(picture, key=key)), "pdf_stream_not_read", key)
+        self.assertEqual(walk(tk.pdf_page(picture)), "pdf_stream_not_read")
+
+    def test_scripts_in_object_streams(self):
+        js = b"app.alert(1);"
+        catalog = b"<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>"
+        lit = tk.pdf_with_xref_stream(tk._three_pages([], catalog), [b"<< /Type /Action /S /JavaScript /JS (" + js + b") >>"])
+        self.assertIsNone(walk(lit))
+        for form in (b"<" + js.hex().encode() + b">", b"(app.alert\\(1\\);)"):
+            data = tk.pdf_with_xref_stream(tk._three_pages([], catalog), [b"<< /Type /Action /S /JavaScript /JS " + form + b" >>"])
+            self.assertEqual(walk(data), "pdf_javascript", form)
+
+    def test_media_that_starts_like_a_web_page(self):
+        head = len(tk.iso_media(mdat=b""))
+        for tag in (b"<html>", b"<HEAD>", b"<a href=x>", b"<iframe>", b"<img src=x>", b"<object>", b"<table>", b"<script>"):
+            for at in (head, 500, 1024 - len(tag)):
+                data = tk.iso_media(mdat=b"\0" * (at - head) + tag)
+                self.assertEqual(data.find(tag), at)
+                self.assertEqual(walk(data), TYPE, (tag, at))
+            self.assertEqual(walk(tk.heif_image(data=tag + b"x" * 64)), TYPE, tag)
+        # ordinary metadata markup is not a web page
+        self.assertIsNone(walk(tk.iso_media(mdat=b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF/></x:xmpmeta>')))
+
+
 class PackageRules(unittest.TestCase):
     def test_ordinary_packages_are_clean(self):
         for name, data in (
@@ -318,6 +375,50 @@ class PackageRules(unittest.TestCase):
     def test_eicar_inside_is_walked(self):
         # the walker does not look for signatures; it only says the engine could read it all
         self.assertIsNone(walk(package([("word/a.txt", tk.eicar())])))
+
+    def test_macros_in_every_form(self):
+        ct = b'<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        sheet = b'<?xml version="1.0"?><xm:macrosheet xmlns:xm="x"><sheetData/></xm:macrosheet>'
+        dialog = b'<?xml version="1.0"?><dialogsheet xmlns="x"><sheetData/></dialogsheet>'
+        plain = b'<?xml version="1.0"?><worksheet xmlns="x"><sheetData/></worksheet>'
+
+        def pkg(types, parts):
+            return tk.make_zip([("[Content_Types].xml", ct + types + b"</Types>")] + parts)
+        override = b'<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.ms-excel.%s+xml"/>'
+        cases = {
+            # by part name
+            "macro sheet folder": pkg(b"", [("xl/macrosheets/sheet1.xml", plain)]),
+            "dialog sheet folder": pkg(b"", [("xl/dialogsheets/sheet1.xml", plain)]),
+            "vba project by name": pkg(b"", [("xl/vbaProject.bin", b"\0" * 64)]),
+            "vba project, percent-encoded name": pkg(b"", [("word/vbaProj%65ct.bin", b"\0" * 64)]),
+            "vba data by name": pkg(b"", [("word/vbaData.xml", plain)]),
+            # by content type
+            "macro sheet content type": pkg(override % b"macrosheet", [("xl/worksheets/sheet2.xml", plain)]),
+            "international macro sheet": pkg(override % b"intlmacrosheet", [("xl/worksheets/sheet2.xml", plain)]),
+            "vba project content type": pkg(b'<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>',
+                                            [("word/a.bin", b"\0" * 64)]),
+            "content type spelled with references": pkg(b'<Default Extension="bin" ContentType="application/vnd.ms-office.'
+                                                        b'&#118;baProject"/>', [("word/a.bin", b"\0" * 64)]),
+            # by relationship type
+            "relationship": pkg(b"", [("xl/_rels/workbook.xml.rels",
+                                       b'<Relationships><Relationship Id="rId1" Target="worksheets/sheet2.xml" Type="http://'
+                                       b'schemas.microsoft.com/office/2006/relationships/xlMacrosheet"/></Relationships>')]),
+            # by content
+            "macro sheet by content": pkg(b"", [("xl/worksheets/sheet2.xml", sheet)]),
+            "dialog sheet by content": pkg(b"", [("xl/worksheets/sheet3.xml", dialog)]),
+            "vba project by content": pkg(b"", [("word/media/image1.png", tk.ole2([("_VBA_PROJECT", b"\xcc\x61" + b"\0" * 200),
+                                                                                  ("dir", b"\x01" * 300)]))]),
+        }
+        for name, data in cases.items():
+            self.assertEqual(walk(data), "macros", name)
+        self.assertIsNone(walk(pkg(b"", [("xl/worksheets/sheet1.xml", plain)])))
+        # the same rule inside a compound file: an Excel 97-2003 dialog sheet
+        bof = struct.pack("<HH", 0x0809, 16) + b"\0" * 16
+        wsbool = struct.pack("<HHBB", 0x0081, 2, 0x10, 0x04)
+        self.assertEqual(walk(tk.ole2([("Workbook", (bof + wsbool + struct.pack("<HH", 0x000A, 0)).ljust(4096, b"\0"))])),
+                         "macros")
+        wsbool_plain = struct.pack("<HHBB", 0x0081, 2, 0xC1, 0x04)
+        self.assertIsNone(walk(tk.ole2([("Workbook", (bof + wsbool_plain + struct.pack("<HH", 0x000A, 0)).ljust(4096, b"\0"))])))
 
 
 class Ole2Files(unittest.TestCase):
@@ -500,10 +601,11 @@ class PdfFiles(unittest.TestCase):
         self.assertEqual(walk(form), "pdf_xfa")
 
     def test_predictor_only_outside_embedded_files(self):
-        img = tk.pdf_page(tk.stream_obj(b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 "
-                                        b"/ColorSpace /DeviceGray /Filter /FlateDecode /DecodeParms << /Predictor 15 "
-                                        b"/Columns 1 >> /Length LEN >>", zlib.compress(b"\x00\x7f")))
-        self.assertIsNone(walk(img))
+        picture = tk.stream_obj(b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 "
+                                b"/ColorSpace /DeviceGray /Filter /FlateDecode /DecodeParms << /Predictor 15 "
+                                b"/Columns 1 >> /Length LEN >>", zlib.compress(b"\x00\x7f"))
+        self.assertIsNone(walk(tk.pdf_picture_page(picture)))
+        self.assertEqual(walk(tk.pdf_page(picture)), "pdf_stream_not_read")   # a picture named as page content
         att = tk.pdf_page(b"<< /Length 2 >>\nstream\nq\n\nendstream", [tk.stream_obj(
             b"<< /Type /EmbeddedFile /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> /Length LEN >>",
             zlib.compress(b"\x00abcd"))])
@@ -609,6 +711,27 @@ class TextFiles(unittest.TestCase):
         # in binary data, only the word itself counts
         self.assertIsNone(walk(package([("word/a.bin", b"\0<<%%BeginData: 12\r\nXI\n\0\0")])))
 
+    def test_data_addresses_only_where_they_are_read(self):
+        doc = b'<?xml version="1.0"?><w:document xmlns:w="w"><w:body>%s</w:body></w:document>'
+        # the word in a document's text is not an address
+        for text in (b"<w:p><w:t>Data: 42</w:t></w:p>", b"<w:t>Metadata: none</w:t>", b"<w:t>(Data: 2023)</w:t>",
+                     b"<w:t>see data:image/png;base64,AAAA here</w:t>", b"<d:data:item xmlns:d=\"x\"/>"):
+            self.assertIsNone(walk(package([("word/document.xml", doc % text)])), text)
+        # an attribute value, a relationship target, a style address, spelled with references or not
+        for text in (b'<img src="data:image/png;base64,AAAA"/>', b"<img src=data:x>", b'<img src="  DATA:x"/>',
+                     b"<img alt='a' src='d&#97;ta&colon;x'/>", b'<img src="&#x64;ata:x"/>', b'<a href="#" srcset="a 1x, data:x"/>',
+                     b"<style>a{background:url(data:x)}</style>", b'<style>a{background:url( "data:x")}</style>',
+                     b"<style>@import 'data:text/css,x';</style>", b"<style>a{background:url(&#100;ata:x)}</style>",
+                     b"<style>a{background:url&lpar;data:x)}</style>"):
+            self.assertEqual(walk(package([("word/document.xml", doc % text)])), "embedded_data_uri", text)
+        rels = (b'<Relationships><Relationship Id="rId1" TargetMode="External" Target="data:text/html,x" '
+                b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"/></Relationships>')
+        self.assertEqual(walk(package([("word/_rels/document.xml.rels", rels)])), "embedded_data_uri")
+        # the same in a large part, with references far from the start
+        big = doc % (b"<w:t>x &#38; y</w:t>" * 50000 + b'<img src="&#100;ata:x"/>')
+        self.assertEqual(walk(package([("word/document.xml", big)]), max_member=4 * MIB, max_total=8 * MIB, hold=8 * MIB),
+                         "embedded_data_uri")
+
     def test_utf16(self):
         text = "﻿<p>hello</p>".encode("utf-16-le")
         self.assertEqual(walk(text), TYPE)   # not plain UTF-8 or Latin-1 text
@@ -635,12 +758,79 @@ class Images(unittest.TestCase):
         big_text = [(b"tEXt", b"Comment\0" + b"x" * 1000)] * 10
         self.assertIsNone(walk(tk.png_image(extra=big_text)))
         self.assertEqual(walker.walk(tk.png_image(extra=big_text), walker.Limits(), strict_errors=True), None)
+        # every JPEG segment, every GIF extension block and private WebP chunks count too
+        segs = b"".join(b"\xff\xf0" + struct.pack(">H", 1002) + b"j" * 1000 for _ in range(10))
+        jpeg = tk.JPEG_8x8[:2] + segs + tk.JPEG_8x8[2:]
+        control = b"\x21\xf9\x04\x00\x00\x00\x00\x00" * 1300
+        gif = tk.gif_image()
+        gif = gif[:13 + 6] + control + gif[13 + 6:]
+        webp = tk.webp_with_chunks([(b"PSAI", b"p" * 10000)])
+        for name, data in (("png", tk.png_image(extra=big_text)), ("jpeg", jpeg), ("gif", gif), ("webp", webp)):
+            self.assertIsNone(walk(data), name)
         old = walker.META_MAX
         try:
             walker.META_MAX = 5000
-            self.assertEqual(walk(tk.png_image(extra=big_text)), "metadata_too_large")
+            for name, data in (("png", tk.png_image(extra=big_text)), ("jpeg", jpeg), ("gif", gif), ("webp", webp)):
+                self.assertEqual(walk(data), "metadata_too_large", name)
         finally:
             walker.META_MAX = old
+
+    def test_webp_chunks(self):
+        self.assertIsNone(walk(tk.webp_with_chunks([(b"PSAI", b"x" * 78), (b"abc1", b"y" * 3)])))
+        self.assertEqual(walk(tk.webp_with_chunks([(b"PSAI", b"x" * 77)], pad=b"\x01")), "image_unreadable")
+        self.assertEqual(walk(tk.webp_with_chunks([(b"\x00SAI", b"x" * 8)])), "image_unreadable")
+        self.assertEqual(walk(tk.webp_with_chunks([(b"PSAI", tk.make_zip([("a.txt", b"hello")]))])), "embedded_object")
+        self.assertIsNotNone(walk(tk.webp_with_chunks([(b"PSAI", BIG_ZIP)])))
+
+    def test_metadata_with_data_addresses(self):
+        page = b'<html><body><img src="data:application/zip;base64,UEsDBA=="></body></html>'
+        note = b"<x:note>Data: taken on site</x:note>"
+        p = tk.png_image(4, 4)
+        j = tk.JPEG_8x8
+        for name, holder in (
+            ("webp private chunk", lambda body: tk.webp_with_chunks([(b"PSAI", body)])),
+            ("webp XMP chunk", lambda body: tk.webp_with_chunks([(b"XMP ", body)])),
+            ("png private chunk", lambda body: p[:33] + tk._png_chunk(b"prVt", body) + p[33:]),
+            ("png text chunk", lambda body: p[:33] + tk._png_chunk(b"tEXt", b"Comment\0" + body) + p[33:]),
+            ("jpeg comment", lambda body: j[:2] + b"\xff\xfe" + struct.pack(">H", len(body) + 2) + body + j[2:]),
+            ("jpeg XMP", lambda body: tk.jpeg_with_xmp(body)),
+        ):
+            self.assertEqual(walk(holder(page)), "embedded_data_uri", name)
+            self.assertIsNone(walk(holder(note)), name)
+            # media inside a private chunk is held to the same rule
+            self.assertEqual(walk(holder(tk.iso_media(mdat=b"\0" * 2000 + page))), "embedded_data_uri", name)
+        # media data anywhere in the file, and a phone's appended video
+        self.assertEqual(walk(tk.iso_media(mdat=b"\0" * 2000 + page)), "embedded_data_uri")
+        self.assertIsNone(walk(tk.iso_media(mdat=b"\0" * 2000 + note)))
+        held = tk.ole2([("WordDocument", tk.doc_plain_fib()), ("Data", b"\0" * 3000 + page)])
+        self.assertEqual(walk(tk.motion_photo(tk.iso_media(mdat=held))), "embedded_data_uri")
+
+    def test_phone_trailers(self):
+        mp4 = tk.iso_media()
+        self.assertIsNone(walk(tk.motion_photo(mp4)))
+        self.assertIsNone(walk(tk.motion_photo(mp4, micro=True)))
+        sef = [(0x0A01, b"Image_UTC_Data", b"1700000000000"), (0x0A30, b"MotionPhoto_Data", mp4)]
+        self.assertIsNone(walk(tk.JPEG_8x8 + tk.sef_trailer(sef)))
+        # every byte must be accounted for exactly, and every piece read by its own reader
+        for name, data in (
+            ("length one more", tk.motion_photo(mp4, len(mp4) + 1)),
+            ("offset one less", tk.motion_photo(mp4, len(mp4) - 1, micro=True)),
+            ("padding", tk.motion_photo(mp4, padding=b"4")),
+            ("not media", tk.motion_photo(b"\x01" * len(mp4))),
+            ("cut short", tk.motion_photo(mp4)[:-1]),
+            ("no XMP", tk.JPEG_8x8 + mp4),
+            ("gap before the blocks", tk.JPEG_8x8 + tk.sef_trailer(sef, gap=b"\x01")),
+            ("name", tk.JPEG_8x8 + tk.sef_trailer([(0x0A01, b"Bad Name", b"17")])),
+            ("directory size", (tk.JPEG_8x8 + tk.sef_trailer(sef))[:-8] + struct.pack("<I", 99) + b"SEFT"),
+        ):
+            self.assertEqual(walk(data), "trailing_data", name)
+        for name, data in (
+            ("media that starts like a web page", tk.motion_photo(tk.iso_media(mdat=b"<html>" + b"\0" * 64))),
+            ("a zip in a block", tk.JPEG_8x8 + tk.sef_trailer([(0x0A01, b"Data", tk.make_zip([("a.txt", b"hello")]))])),
+            ("a bare zip in a block", tk.JPEG_8x8 + tk.sef_trailer([(0x0A01, b"Data", BIG_ZIP)])),
+            ("a document in a block", tk.JPEG_8x8 + tk.sef_trailer([(0x0A01, b"Data", tk.pdf_with_stream(b"BT ET"))])),
+        ):
+            self.assertIsNotNone(walk(data), name)
 
 
 class Budgets(unittest.TestCase):

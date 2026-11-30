@@ -116,6 +116,9 @@ def setUpModule():
         PROBES += 1
     for name, data in tk.probe_controls().items():
         put("control_" + name, data)
+    # the third review's probe files, at the real limits
+    for name, (data, _reason) in tk.third_review_probes(big_zip, tk.ole2_split_marker(300 * MIB)).items():
+        put("third_" + name.replace("/", "_"), data)
     put("heuristic.pdf", tk.pdf_page(tk.stream_obj(b"<< /Filter /Fl#61teDecode /Length LEN >>",
                                                    zlib.compress(b"BT (hello) Tj ET"))))
     # bytes hidden outside a package's structures: the marker itself, and a deflated zip holding it
@@ -130,7 +133,21 @@ def setUpModule():
                        ("a.webp", tk.WEBP_8x8), ("a.mp4", tk.iso_media()), ("a.heic", tk.heif_image()),
                        ("folders.docx", tk.folder_docx()), ("theme.doc", tk.doc_with_theme()),
                        ("theme.ppt", tk.ppt_with_theme()), ("a.csv", b"sku,qty\nA-1,4\nA-2,9\n"),
-                       ("pdf_streams.pdf", tk.pdf_with_stream(b"BT (x) Tj ET " * 50, ("ASCII85Decode", "FlateDecode")))):
+                       ("pdf_streams.pdf", tk.pdf_with_stream(b"BT (x) Tj ET " * 50, ("ASCII85Decode", "FlateDecode"))),
+                       ("motion_photo.jpg", tk.motion_photo(tk.iso_media())),
+                       ("samsung_trailer.jpg", tk.JPEG_8x8 + tk.sef_trailer([(0x0A01, b"Image_UTC_Data", b"1700000000000"),
+                                                                             (0x0A30, b"MotionPhoto_Data", tk.iso_media())])),
+                       ("private_chunk.webp", tk.webp_with_chunks([(b"PSAI", b"x" * 78)])),
+                       ("data_in_text.docx", tk.make_zip([("[Content_Types].xml", b'<?xml version="1.0"?><Types/>'),
+                                                          ("word/document.xml", b"<w:document><w:t>Data: 42. Metadata: none."
+                                                           b"</w:t></w:document>")])),
+                       ("upstream_title.pdf", tk.pdf_document([b"<< /Type /Catalog /Pages 2 0 R >>",
+                                                               b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                                                               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+                                                               b"<< /Title (Upstream/downstream report) >>"])),
+                       ("picture.pdf", tk.pdf_picture_page(tk.stream_obj(
+                           b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray "
+                           b"/Filter /FlateDecode /Length LEN >>", zlib.compress(b"\x7f"))))):
         put("kind_" + name, data)
 
 
@@ -575,6 +592,24 @@ class VerdictTests(unittest.TestCase):
         for name in ("pdf_string_in_dict", "pdf_name_in_dict", "pdf_comment_in_dict", "pdf_long_dict", "html_style"):
             self.assertEqual(seen[name], "found/" + MARKER_SIG, name)
         sys.stderr.write("\n  probe controls: %s\n" % json.dumps(seen, sort_keys=True))
+
+    def test_third_review_probe_files_are_never_clean(self):
+        """The third review's four families at the real limits: never clean; where the engine reads
+        the layer (the marker and the small zip in the first two families), found."""
+        seen = {}
+        for name in sorted(STORE.objects):
+            if not name.startswith("third_"):
+                continue
+            out = self.verdict(name)
+            seen[name[6:]] = "%s/%s" % (out["verdict"], out.get("reason") or out.get("signature"))
+            self.assertIn(out["verdict"], ("found", "unscannable"), (name, out))
+        self.assertEqual(len(seen), 37)
+        for family in ("pdf_word_stream_flate", "iso_page", "heif_page", "iso_page_then_binary", "package_part_iso_page",
+                       "doc_stream_iso_page"):
+            for tag in ("ctrl", "zipctrl"):
+                self.assertEqual(seen[family + "_" + tag], "found/" + MARKER_SIG, (family, tag))
+        self.assertEqual(seen["pdf_word_stream_raw_ctrl_ole"], "found/" + MARKER_SIG)
+        sys.stderr.write("\n  third review probe files, real limits: %s\n" % json.dumps(seen, sort_keys=True))
 
     def test_package_bytes_are_accounted_for(self):
         # auto-review finding: bytes outside a package's structures are never clean
