@@ -197,6 +197,8 @@ const MODULES: Record<string, ModuleRule> = {
       'purge_sign_in_alerts',
       'purge_security_event_samples',
       'platform_security_alert_purge',
+      // Part 6, stage 6e-2: the known-malware scan's record (0488), run beside the purges.
+      'purge_upload_scans',
     ],
     tables: [],
   },

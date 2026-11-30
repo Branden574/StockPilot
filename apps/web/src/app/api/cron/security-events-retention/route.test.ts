@@ -35,10 +35,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * answered under heldUploads, its functions missing is still 200, and a
  * failed step (null) answers 500.
  *
+ * Part 6, stage 6e-2 (the known-malware scan's record): purge_upload_scans()
+ * starts with the run, beside the loops, by the event samples' rule within
+ * 5 s of its own; its counts are answered under uploadScans. This code may
+ * ship before migration 0488: the function missing (42883, PGRST202) is
+ * reported once per run as a warning and answered as `uploadScans: { ok:
+ * false, missing: true }`, still 200.
+ *
  * The harness answers each function by its name: h.rpc is
  * purge_security_events, h.alerts is purge_sign_in_alerts, h.samples is
- * purge_security_event_samples, h.secAlerts is platform_security_alert_purge
- * (nothing to purge unless a test says).
+ * purge_security_event_samples, h.secAlerts is platform_security_alert_purge,
+ * h.scans is purge_upload_scans (nothing to purge unless a test says).
  */
 
 const h = vi.hoisted(() => ({
@@ -47,6 +54,7 @@ const h = vi.hoisted(() => ({
   alerts: vi.fn(),
   samples: vi.fn(),
   secAlerts: vi.fn(),
+  scans: vi.fn(),
   held: vi.fn(),
   autoResponse: vi.fn(),
   report: vi.fn(async () => undefined),
@@ -75,7 +83,9 @@ vi.mock('@/lib/supabase/admin', () => ({
           ? h.samples(fn, ...rest)
           : fn === 'platform_security_alert_purge'
             ? h.secAlerts(fn, ...rest)
-            : h.rpc(fn, ...rest),
+            : fn === 'purge_upload_scans'
+              ? h.scans(fn, ...rest)
+              : h.rpc(fn, ...rest),
   }),
 }));
 
@@ -103,6 +113,15 @@ const HELD_DONE = {
   partial: false,
   stop: null,
 };
+/** The upload scans' purge with nothing to do. */
+const SCANS_DONE = {
+  ok: true,
+  deleted: 0,
+  calls: 1,
+  stoppedEarly: false,
+  stop: null,
+  missing: false,
+};
 /** Automatic response's purge with nothing to do. */
 const AR_DONE = {
   ok: true,
@@ -126,6 +145,8 @@ beforeEach(() => {
   h.samples.mockResolvedValue({ data: { deleted: 0 }, error: null });
   h.secAlerts.mockReset();
   h.secAlerts.mockResolvedValue({ data: { deleted: 0 }, error: null });
+  h.scans.mockReset();
+  h.scans.mockResolvedValue({ data: { deleted: 0 }, error: null });
   h.held.mockReset();
   h.held.mockResolvedValue(HELD_DONE);
   h.autoResponse.mockReset();
@@ -161,6 +182,7 @@ describe('the secret', () => {
     expect(h.alerts).not.toHaveBeenCalled();
     expect(h.samples).not.toHaveBeenCalled();
     expect(h.secAlerts).not.toHaveBeenCalled();
+    expect(h.scans).not.toHaveBeenCalled();
     expect(h.held).not.toHaveBeenCalled();
   });
 
@@ -200,6 +222,7 @@ describe('the loop', () => {
           stop: null,
           missing: false,
         },
+        uploadScans: SCANS_DONE,
         heldUploads: HELD_DONE,
         autoResponse: AR_DONE,
       },
@@ -237,6 +260,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -268,6 +292,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -347,6 +372,7 @@ describe('the loop', () => {
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -385,6 +411,7 @@ describe('the loop', () => {
           stop: null,
           missing: false,
         },
+        uploadScans: SCANS_DONE,
         heldUploads: HELD_DONE,
         autoResponse: AR_DONE,
       },
@@ -564,6 +591,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -617,6 +645,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -691,6 +720,7 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
             stop: null,
             missing: false,
           },
+          uploadScans: SCANS_DONE,
           heldUploads: HELD_DONE,
           autoResponse: AR_DONE,
         },
@@ -795,13 +825,15 @@ describe('event samples (part 5, stage 3): the same run, the same rule', () => {
     expect((await run()).status).toBe(500);
     const lines = vi.mocked(console.info).mock.calls.map((c) => String(c[1]));
     // The events, the sign-in alerts, then (part 5, stage 4) the security
-    // alerts after it, then (part 6, stage 6b) the held files, then (part 5,
-    // stage 5) automatic response's purge.
-    expect(lines).toHaveLength(5);
+    // alerts after it, then (part 6, stage 6e-2) the upload scans, then (part
+    // 6, stage 6b) the held files, then (part 5, stage 5) automatic
+    // response's purge.
+    expect(lines).toHaveLength(6);
     expect(lines[1]).toContain('"table":"sign_in_alerts"');
     expect(lines[2]).toContain('"table":"platform_security_alerts"');
-    expect(lines[3]).toContain('"table":"held_uploads"');
-    expect(lines[4]).toContain('"table":"platform_auto_responses"');
+    expect(lines[3]).toContain('"table":"upload_scans"');
+    expect(lines[4]).toContain('"table":"held_uploads"');
+    expect(lines[5]).toContain('"table":"platform_auto_responses"');
   });
 
   it('the four budgets and a call in flight for each stay inside maxDuration', () => {
@@ -841,6 +873,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
         stop: null,
         missing: false,
       },
+      uploadScans: SCANS_DONE,
       heldUploads: HELD_DONE,
       autoResponse: AR_DONE,
     });
@@ -915,6 +948,7 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
           stop: null,
           missing: true,
         },
+        uploadScans: SCANS_DONE,
         heldUploads: HELD_DONE,
         autoResponse: AR_DONE,
       });
@@ -954,6 +988,161 @@ describe('security alerts (part 5, stage 4): the same run, the same rule', () =>
     h.secAlerts.mockResolvedValueOnce(removed(1));
     expect((await run()).status).toBe(500);
     expect(h.secAlerts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('upload scans (part 6, stage 6e-2): beside the loops, the same rule, in the answer', () => {
+  const removed = (n: number) => ({ data: { deleted: n }, error: null });
+  const TABLE = 'upload_scans';
+
+  it('starts with the run, before the loops end; purge_upload_scans() with no arguments, answered under uploadScans', async () => {
+    let startedAt = -1;
+    h.scans.mockImplementation(async () => {
+      startedAt = h.rpc.mock.calls.length;
+      return removed(7);
+    });
+    h.rpc.mockResolvedValueOnce(counts(1, 1));
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(h.scans).toHaveBeenCalledTimes(1);
+    expect(h.scans).toHaveBeenCalledWith('purge_upload_scans');
+    // Started before the first loop's first call: beside the loops, not after them.
+    expect(startedAt).toBe(0);
+    const purged = { ...SCANS_DONE, deleted: 7 };
+    expect(body.uploadScans).toEqual(purged);
+    expect(console.info).toHaveBeenCalledWith(
+      '[cron.security-events-retention]',
+      JSON.stringify({ table: TABLE, ...purged }),
+    );
+    // Its summary line comes after the security alerts' and before the held files'.
+    const lines = vi.mocked(console.info).mock.calls.map((c) => String(c[1]));
+    const at = (table: string) => lines.findIndex((l) => l.includes(`"table":"${table}"`));
+    expect(at('platform_security_alerts')).toBeLessThan(at(TABLE));
+    expect(at(TABLE)).toBeLessThan(at('held_uploads'));
+  });
+
+  it('calls again while a call removes 5,000, and sums; a busy call is tried again, three end it', async () => {
+    h.rpc.mockResolvedValueOnce(counts(0, 0));
+    h.scans
+      .mockResolvedValueOnce(removed(5000))
+      .mockResolvedValueOnce(busy)
+      .mockResolvedValueOnce(removed(2));
+    expect((await run()).body).toMatchObject({
+      uploadScans: { ok: true, deleted: 5002, calls: 3, stoppedEarly: false, stop: null, missing: false },
+    });
+    expect(h.report).not.toHaveBeenCalled();
+    h.rpc.mockResolvedValueOnce(counts(0, 0));
+    h.scans.mockReset();
+    h.scans.mockResolvedValue(busy);
+    expect((await run()).body).toMatchObject({
+      uploadScans: { deleted: 0, calls: 3, stoppedEarly: true, stop: 'busy' },
+    });
+    expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
+      tag: 'cron.security-events-retention',
+      level: 'warning',
+      extra: { table: TABLE, calls: 3, deleted: 0, stop: 'busy' },
+    });
+  });
+
+  it('stops after 40 calls and reports it once, as a warning with counts only', async () => {
+    h.rpc.mockResolvedValueOnce(counts(0, 0));
+    h.scans.mockResolvedValue(removed(5000));
+    expect((await run()).body).toMatchObject({
+      ok: true,
+      uploadScans: { deleted: 200000, calls: 40, stoppedEarly: true, stop: 'call_limit', missing: false },
+    });
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
+      tag: 'cron.security-events-retention',
+      level: 'warning',
+      extra: { table: TABLE, calls: 40, deleted: 200000, stop: 'call_limit' },
+    });
+  });
+
+  it('starts no call 5 s into its own part of the run', async () => {
+    h.rpc.mockResolvedValueOnce(counts(0, 0));
+    h.scans.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2_600));
+      return removed(5000);
+    });
+    expect((await run()).body).toMatchObject({
+      uploadScans: { calls: 2, deleted: 10000, stoppedEarly: true, stop: 'time_limit' },
+    });
+  });
+
+  it.each(['42883', 'PGRST202'])(
+    'BEFORE 0488 (%s, the function missing): still 200, the other purges stand, reported once as a warning',
+    async (code) => {
+      h.rpc.mockResolvedValueOnce(counts(2, 3));
+      h.scans.mockResolvedValue({ data: null, error: { code, message: 'function not found' } });
+      const { status, body } = await run();
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        ok: true,
+        deleted: 2,
+        eventSamples: { ok: true, missing: false },
+        securityAlerts: { ok: true, missing: false },
+        uploadScans: { ok: false, deleted: 0, calls: 1, stoppedEarly: false, stop: null, missing: true },
+        heldUploads: HELD_DONE,
+        autoResponse: AR_DONE,
+      });
+      // One call: a missing function is not tried again in the same run.
+      expect(h.scans).toHaveBeenCalledTimes(1);
+      expect(h.report).toHaveBeenCalledTimes(1);
+      expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
+        tag: 'cron.security-events-retention',
+        level: 'warning',
+        extra: { table: TABLE, code },
+      });
+    },
+  );
+
+  it.each([
+    [
+      'another error',
+      {
+        data: null,
+        error: { code: '57014', message: 'canceling statement due to statement timeout' },
+      },
+    ],
+    ['an answer without its count', { data: { deleted: 'many' }, error: null }],
+    ['a bare count', { data: 5, error: null }],
+    ['no answer', { data: null, error: null }],
+  ])('%s is reported and answered 500', async (_what, answer) => {
+    h.rpc.mockResolvedValueOnce(counts(1, 1));
+    h.scans.mockResolvedValueOnce(answer);
+    expect(await run()).toEqual({ status: 500, body: { error: 'internal_error' } });
+    expect(h.report).toHaveBeenCalledTimes(1);
+    expect(h.report).toHaveBeenCalledWith(expect.any(Error), {
+      tag: 'cron.security-events-retention',
+      extra: { table: TABLE, calls: 1, deleted: 0 },
+    });
+  });
+
+  it('runs whether or not a loop failed, and a failed loop still waits for it', async () => {
+    h.rpc.mockRejectedValueOnce(new Error('fetch failed'));
+    h.samples.mockRejectedValueOnce(new Error('fetch failed'));
+    h.scans.mockResolvedValueOnce(removed(1));
+    expect((await run()).status).toBe(500);
+    expect(h.scans).toHaveBeenCalledTimes(1);
+    expect(console.info).toHaveBeenCalledWith(
+      '[cron.security-events-retention]',
+      JSON.stringify({ table: TABLE, ...SCANS_DONE, deleted: 1 }),
+    );
+  });
+
+  it('its budget and a call in flight stay far inside maxDuration, beside the four loops (whose sum is unchanged)', () => {
+    const src = readFileSync(path.join(__dirname, 'route.ts'), 'utf8');
+    const m = /const UPLOAD_SCANS_BUDGET_MS = ([0-9_]+);/.exec(src);
+    expect(m).not.toBeNull();
+    const budget = Number(m![1]!.replace(/_/g, ''));
+    expect(budget).toBe(5_000);
+    expect(budget + 5_000).toBeLessThan(route.maxDuration * 1000);
+    // Started beside the loops, with the held files and automatic response.
+    expect(src).toMatch(/const uploadScansStep = purgeUploadScans\(\);/);
+    expect(src.indexOf('const uploadScansStep = purgeUploadScans();')).toBeLessThan(
+      src.indexOf("await admin.rpc('purge_security_events')"),
+    );
   });
 });
 

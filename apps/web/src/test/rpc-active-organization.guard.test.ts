@@ -246,6 +246,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Scheduled purge of request samples whose hour began more than 90 days ago; no active organization.',
   ],
+  'app/api/cron/security-events-retention/route.ts::purge_upload_scans': [
+    'not_org_data',
+    "Scheduled purge of the known-malware scan's record rows older than 90 days (0488, service role only); no active organization.",
+  ],
   'app/api/cron/supplier-risk-reminders/route.ts::supplier_risk_reminders_due': [
     'not_org_data',
     'Scheduled vendor review reminders due in every organization (service role only, 0481); no active organization.',
