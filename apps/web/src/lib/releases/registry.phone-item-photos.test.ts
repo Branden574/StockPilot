@@ -9,23 +9,29 @@ import { RELEASES } from './registry';
  * written.
  */
 const ID = 'phone-item-photos-2026-11';
+const BUNDLE_ID = 'bundle-component-search-2026-11';
 const UPLOAD_MSG_ID = 'upload-messages-2026-11';
 const AT = '2026-11-30T11:23:00Z';
+// Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: AT): the Liquid Glass draft placeholder is now the minute of the bundle component search release, published later, at the top.
+const BUNDLE_AT = '2026-11-30T23:22:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the phone item photos release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer upload messages release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(UPLOAD_MSG_ID);
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: RELEASES[1] and RELEASES[2]): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[1]?.id).toBe(BUNDLE_ID);
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(UPLOAD_MSG_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
-  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+  it('is dated a whole minute, in the past, after the release below it and before the bundle component search release', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: toBe(AT)): the draft placeholder is now the minute of the bundle component search release.
+    expect(RELEASES[0]!.publishedAt).toBe(BUNDLE_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === UPLOAD_MSG_ID)!.publishedAt),

@@ -175,7 +175,9 @@ export const RELEASES: Release[] = [
     // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-photos (2026-11-30; was: '2026-11-29T07:09:00Z'): the phone item
     // photos release below is dated 2026-11-30T11:23:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-30T11:23:00Z',
+    // Moved again by docs/whats-new-bundle-search (2026-11-30; was: '2026-11-30T11:23:00Z'): the bundle
+    // component search release below is dated 2026-11-30T23:22:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-11-30T23:22:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -260,6 +262,36 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'bundle-component-search-2026-11',
+    revision: 1,
+    // Bundle edit: the search results for adding a component (PR #689), web only. publishedAt is the whole
+    // minute after the website change was live (merged 2026-11-30T23:18:44Z).
+    // Claims checked against main at 5b2bc3872: the component search list on the bundle form
+    // (apps/web/src/components/bundles/bundle-component-picker.tsx), which is a solid list now.
+    // Left out on purpose: the borrower list on rentals and how the list is drawn.
+    // Audience: bundles:manage, the permission the bundle edit page checks. Platform: the website. No link.
+    status: 'published',
+    title: 'Bundle component search is easier to read',
+    summary:
+      'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+    publishedAt: '2026-11-30T23:22:00Z',
+    entries: [
+      {
+        id: 'bundle-component-search-solid-list',
+        category: 'improved',
+        area: 'Bundles',
+        title: 'Bundle component search is easier to read',
+        whatChanged:
+          'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+        whyItMatters: 'The names in the results are easier to read when you pick a component.',
+        howItAffectsYou:
+          'Nothing else about editing a bundle changed. You only see the difference when you search for a component to add.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['bundles:manage'] },
       },
     ],
   },
