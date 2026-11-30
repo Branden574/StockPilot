@@ -3,7 +3,11 @@ import 'server-only';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { uploadScannerSettings, type UploadScannerProblem } from '@/server/security/upload-scan-client';
+import {
+  uploadScannerSettings,
+  type UploadScannerProblem,
+  type UploadScannerRefusal,
+} from '@/server/security/upload-scan-client';
 
 /**
  * THE KNOWN-MALWARE SCAN'S CARD on the platform console (part 6, stage 6e-2,
@@ -20,7 +24,7 @@ import { uploadScannerSettings, type UploadScannerProblem } from '@/server/secur
  */
 
 export const UPLOAD_SCAN_CARD_DAYS = 7;
-/** The console warns once the newest library is older than this (the 6e design). */
+/** The console warns once the newest library is older than this. */
 export const UPLOAD_SCAN_LIBRARY_WARN_DAYS = 3;
 const READ_BUDGET_MS = 5_000;
 /** The most reason rows 0488's summary answers (`summary_max_rows`). */
@@ -59,6 +63,8 @@ export type UploadScanRecordRead =
 
 export type UploadScanCardView =
   | { state: 'off' }
+  /** An address was set, but its host is not a public name: treated as not configured; nothing is read. */
+  | { state: 'refused'; refusal: UploadScannerRefusal }
   | { state: 'misconfigured'; problem: UploadScannerProblem; record: UploadScanRecordRead }
   | { state: 'on'; record: UploadScanRecordRead };
 
@@ -130,7 +136,7 @@ export function readUploadScanSummary(data: unknown): UploadScanSummary | null {
 /** The card's view: the settings' state, and the record's summary while the scanner is set. */
 export async function readUploadScanCard(): Promise<UploadScanCardView> {
   const settings = uploadScannerSettings(env);
-  if (settings.state === 'off') return { state: 'off' };
+  if (settings.state === 'off') return settings.refused ? { state: 'refused', refusal: settings.refused } : { state: 'off' };
   const record = await readSummary();
   return settings.state === 'misconfigured'
     ? { state: 'misconfigured', problem: settings.problem, record }

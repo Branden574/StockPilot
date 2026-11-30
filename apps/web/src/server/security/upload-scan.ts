@@ -76,10 +76,10 @@ import {
 export const UPLOAD_SCAN_MAX_BYTES = UPLOAD_SCAN_CEILING_BYTES;
 
 /**
- * THE CEILINGS, per UTC day (NOTES-6E2.md "Ceilings"). The cost was measured
- * on 200 scans a day (6e design, SPIKE "cost"), so 200 is everyone's ceiling;
- * one organization may use at most a quarter of it, so at least four must be
- * at their own ceiling before everyone's is reached.
+ * THE CEILINGS, per UTC day. The scanner's running cost was measured at 200
+ * scans a day, so 200 is everyone's ceiling; one organization may use at most
+ * a quarter of it, so at least four must be at their own ceiling before
+ * everyone's is reached.
  */
 export const UPLOAD_SCANS_PER_DAY = 200;
 export const UPLOAD_SCANS_PER_ORGANIZATION_PER_DAY = 50;
@@ -208,9 +208,17 @@ export interface StoredUploadScanJob {
   headers?: SecurityEventHeaders | null;
 }
 
-/** The scanner's settings now (lib/env.ts). */
+/**
+ * The scanner's settings now (lib/env.ts). An address whose host is not a
+ * public name is treated as not configured (nothing is sent or recorded) and
+ * reported once per process, in fixed words.
+ */
 function currentSettings(): UploadScannerSettings {
-  return uploadScannerSettings(env);
+  const settings = uploadScannerSettings(env);
+  if (settings.state === 'off' && settings.refused) {
+    reportScanTroubleOnce('the scanner address is refused', { problem: settings.refused });
+  }
+  return settings;
 }
 
 /**

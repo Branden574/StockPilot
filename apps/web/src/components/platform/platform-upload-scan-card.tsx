@@ -7,7 +7,7 @@ import {
   type UploadScanCountVerdict,
   type UploadScanSummary,
 } from '@/server/services/platform/upload-scans';
-import type { UploadScannerProblem } from '@/server/security/upload-scan-client';
+import type { UploadScannerProblem, UploadScannerRefusal } from '@/server/security/upload-scan-client';
 
 /**
  * THE KNOWN-MALWARE SCAN on the console's Security page (part 6, stage 6e-2,
@@ -51,6 +51,11 @@ const PROBLEM_WORDS: Readonly<Record<UploadScannerProblem, string>> = {
   address_unusable: 'the address is not a plain https address',
   address_not_https: 'the address is not https',
   secret_too_weak: 'the secret is too short or too plain',
+};
+
+const REFUSAL_WORDS: Readonly<Record<UploadScannerRefusal, string>> = {
+  address_host_not_public:
+    'its host is not a public name (an IP address, localhost, a single word, or a name under .internal or .local)',
 };
 
 const VERDICT_WORDS: Readonly<Record<UploadScanCountVerdict, string>> = {
@@ -106,6 +111,10 @@ export function UploadScanCardBody({ view, now }: { view: UploadScanCardView; no
         <p className="text-muted-foreground max-w-3xl text-[12.5px]">{W.recordOnly}</p>
         {view.state === 'off' ? (
           <p data-slot="upload-scan-state">{W.off}</p>
+        ) : view.state === 'refused' ? (
+          <p data-slot="upload-scan-state" role="status" className="text-warning">
+            {`Set, but the address is refused: ${REFUSAL_WORDS[view.refusal]}. Treated as not configured: no file is sent or recorded until it is a public name.`}
+          </p>
         ) : (
           <>
             {view.state === 'misconfigured' ? (

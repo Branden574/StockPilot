@@ -4,9 +4,13 @@ import { type LocalServer, startLocalServer } from '@/test/local-http';
 
 import {
   readScanAnswer,
+  recordableEngine,
+  recordableSignature,
   requestUploadScan,
+  sendsPlatformToken,
   signScanRequest,
   UPLOAD_SCAN_ANSWER_MAX_BYTES,
+  UPLOAD_SCAN_UNNAMED_SIGNATURE,
   UPLOAD_SCAN_UNSCANNABLE_REASONS,
   uploadScannerSettings,
   type UploadScanAnswer,
@@ -28,6 +32,9 @@ const STAMP_MS = 1_764_460_800_000;
 
 const DB = { main: 62, daily: 27463, bytecode: 339, date: '2026-11-29T08:51:00Z', age_days: 0.65 };
 const ENGINE = 'ClamAV 1.4.6';
+/** The record's own signature and engine forms (migration 0488), word for word. */
+const RECORD_SIGNATURE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
+const RECORD_ENGINE = /^ClamAV [0-9]{1,4}(\.[0-9]{1,6}){1,3}([.-][0-9A-Za-z]{1,16})?$/;
 
 function jsonResponse(status: number, body: unknown, type = 'application/json'): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
@@ -96,6 +103,43 @@ describe('the settings', () => {
     expect(problem('https://scanner.example.com', `${SHARED_VALUE}é`)).toBe('secret_too_weak');
     expect(problem('https://scanner.example.com', `abc def${SHARED_VALUE}`)).toBe('secret_too_weak');
   });
+
+  it('a host that is not a public name is refused: treated as not configured, whatever the secret', () => {
+    for (const address of [
+      'https://10.0.0.1',
+      'https://127.0.0.1',
+      'https://169.254.169.254',
+      'https://0x7f000001',
+      'https://2130706433',
+      'https://[::1]',
+      'https://[fe80::1]',
+      'https://[::ffff:127.0.0.1]',
+      'https://localhost',
+      'https://LOCALHOST:8443',
+      'https://scanner.localhost',
+      'https://scanner',
+      'https://metadata.google.internal',
+      'https://scanner.internal',
+      'https://scanner.local',
+      'https://scanner.example.com.',
+    ]) {
+      expect(settings(address, SHARED_VALUE), address).toEqual({ state: 'off', refused: 'address_host_not_public' });
+      expect(settings(address, 'short'), address).toEqual({ state: 'off', refused: 'address_host_not_public' });
+    }
+    // Public names stay on, a platform host among them.
+    expect(settings('https://scanner.example.com', SHARED_VALUE)).toEqual(ON);
+    expect(settings('https://made-up-scanner.vercel.app', SHARED_VALUE)).toEqual({
+      ...ON,
+      endpoint: 'https://made-up-scanner.vercel.app/scan',
+    });
+    expect(settings('https://internal.example.com', SHARED_VALUE).state).toBe('on');
+    // The checks before it still answer first: http is not https, a path is not an origin.
+    expect(settings('http://127.0.0.1', SHARED_VALUE)).toEqual({ state: 'misconfigured', problem: 'address_not_https' });
+    expect(settings('https://localhost/scan', SHARED_VALUE)).toEqual({
+      state: 'misconfigured',
+      problem: 'address_unusable',
+    });
+  });
 });
 
 describe('the signature (the scanner’s own rule)', () => {
@@ -129,11 +173,29 @@ describe('the signature (the scanner’s own rule)', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('adds the platform token for Trusted Sources only when there is one', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(200, { verdict: 'clean', bytes: 10, ms: 3, engine: ENGINE, db: DB }));
-    await ask(fetchImpl as unknown as typeof fetch, { trustedSourceToken: 'made.up.token' });
-    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect((init.headers as Record<string, string>)['x-vercel-trusted-oidc-idp-token']).toBe('made.up.token');
+  it('adds the platform token for Trusted Sources only to a host under .vercel.app, and only when there is one', async () => {
+    const sentTo = async (endpoint: string, token: string | null) => {
+      const fetchImpl = vi.fn(async () => jsonResponse(200, { verdict: 'clean', bytes: 10, ms: 3, engine: ENGINE, db: DB }));
+      await ask(fetchImpl as unknown as typeof fetch, { settings: { ...ON, endpoint }, trustedSourceToken: token });
+      const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe(endpoint);
+      return init.headers as Record<string, string>;
+    };
+    const platform = await sentTo('https://made-up-scanner.vercel.app/scan', 'made.up.token');
+    expect(platform['x-vercel-trusted-oidc-idp-token']).toBe('made.up.token');
+    expect(platform['x-scan-signature']).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    // Any other allowed host: the signed request, never the token.
+    for (const other of [
+      'https://scanner.example.com/scan',
+      'https://vercel.app.example.com/scan',
+      'https://madeupvercel.app/scan',
+    ]) {
+      const headers = await sentTo(other, 'made.up.token');
+      expect(headers['x-vercel-trusted-oidc-idp-token'], other).toBeUndefined();
+      expect(headers['x-scan-signature'], other).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+    }
+    expect((await sentTo('https://made-up-scanner.vercel.app/scan', null))['x-vercel-trusted-oidc-idp-token']).toBeUndefined();
+    expect(sendsPlatformToken('not an address')).toBe(false);
   });
 });
 
@@ -207,8 +269,7 @@ describe('anything else is error, never clean', () => {
     ['an unknown verdict', 200, { ...clean, verdict: 'ok' }],
     ['no verdict', 200, { bytes: 10, ms: 3, engine: ENGINE, db: DB }],
     ['found without a signature name', 200, { ...clean, verdict: 'found' }],
-    ['found with an empty signature name', 200, { ...clean, verdict: 'found', signature: '' }],
-    ['found with a signature name that is not one', 200, { ...clean, verdict: 'found', signature: 'a b<script>' }],
+    ['found with a signature that is not a string', 200, { ...clean, verdict: 'found', signature: 42 }],
     ['found with a reason', 200, { ...clean, verdict: 'found', signature: 'Eicar-Signature', reason: 'macros' }],
     ['clean with a signature name', 200, { ...clean, signature: 'Eicar-Signature' }],
     ['clean with a reason', 200, { ...clean, reason: 'macros' }],
@@ -224,7 +285,9 @@ describe('anything else is error, never clean', () => {
     ['clean with 400', 400, clean],
     ['no engine', 200, { ...clean, engine: undefined }],
     ['a null engine on a verdict', 200, { ...clean, engine: null }],
-    ['an engine that is not one', 200, { ...clean, engine: 'ClamAV <b>1</b>' }],
+    ['an engine that is not a string', 200, { ...clean, engine: 146 }],
+    ['an error whose engine is not a string', 200, { verdict: 'error', reason: 'timeout', engine: ['ClamAV 1.4.6'] }],
+    ['a heuristic name that is not a string', 200, { ...clean, verdict: 'unscannable', reason: 'engine_heuristic', heuristic: 7 }],
     ['no library', 200, { ...clean, db: undefined }],
     ['a null library on a verdict', 200, { ...clean, db: null }],
     ['a library with an unknown key', 200, { ...clean, db: { ...DB, extra: 1 } }],
@@ -242,23 +305,49 @@ describe('anything else is error, never clean', () => {
     });
   }
 
-  it('an answer longer than the cap, stated or not', async () => {
-    const long = JSON.stringify({ ...clean, pad: 'x'.repeat(UPLOAD_SCAN_ANSWER_MAX_BYTES) });
-    const stated = new Response(long, { status: 200, headers: { 'content-type': 'application/json' } });
-    expect((await ask(vi.fn(async () => stated) as unknown as typeof fetch)).verdict).toBe('error');
-    const stream = new ReadableStream<Uint8Array>({
-      start(c) {
-        for (let i = 0; i < 20; i += 1) c.enqueue(new Uint8Array(1024).fill(0x20));
-        c.close();
+  /** A valid clean answer padded with spaces (JSON allows them) to `length` bytes, in 1 KiB chunks, counting reads. */
+  function padded(length: number, stated: boolean) {
+    const bytes = new Uint8Array(length).fill(0x20);
+    bytes.set(new TextEncoder().encode(JSON.stringify(clean)));
+    let offset = 0;
+    const reads = { count: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          reads.count += 1;
+          if (offset >= bytes.byteLength) {
+            c.close();
+            return;
+          }
+          c.enqueue(bytes.slice(offset, offset + 1024));
+          offset += 1024;
+        },
       },
-    });
-    const unstated = new Response(stream, { status: 200, headers: { 'content-type': 'application/json' } });
-    expect(await ask(vi.fn(async () => unstated) as unknown as typeof fetch)).toEqual({
-      verdict: 'error',
-      reason: 'bad_answer',
-      engine: null,
-      libraryDate: null,
-    });
+      { highWaterMark: 0 },
+    );
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (stated) headers['content-length'] = String(length);
+    return { response: new Response(body, { status: 200, headers }), reads };
+  }
+  const BAD = { verdict: 'error', reason: 'bad_answer', engine: null, libraryDate: null };
+  const CLEAN = { verdict: 'clean', engine: ENGINE, libraryDate: DB.date };
+
+  it('a VALID answer whose stated length is past the cap is refused before a byte of it is read', async () => {
+    const control = padded(UPLOAD_SCAN_ANSWER_MAX_BYTES, true);
+    expect(await ask(vi.fn(async () => control.response) as unknown as typeof fetch)).toEqual(CLEAN);
+    const over = padded(UPLOAD_SCAN_ANSWER_MAX_BYTES + 1, true);
+    expect(await ask(vi.fn(async () => over.response) as unknown as typeof fetch)).toEqual(BAD);
+    // The stated length alone refused it: the streamed cap never had to read.
+    expect(over.reads.count).toBe(0);
+  });
+
+  it('a VALID answer padded past the cap with no stated length is refused by the streamed cap', async () => {
+    const control = padded(UPLOAD_SCAN_ANSWER_MAX_BYTES, false);
+    expect(await ask(vi.fn(async () => control.response) as unknown as typeof fetch)).toEqual(CLEAN);
+    const over = padded(UPLOAD_SCAN_ANSWER_MAX_BYTES + 1, false);
+    expect(await ask(vi.fn(async () => over.response) as unknown as typeof fetch)).toEqual(BAD);
+    // It read up to the cap and stopped: never the whole of a longer answer.
+    expect(over.reads.count).toBeLessThanOrEqual(Math.ceil(UPLOAD_SCAN_ANSWER_MAX_BYTES / 1024) + 2);
   });
 
   it('bytes that are not UTF-8', async () => {
@@ -293,6 +382,76 @@ describe('anything else is error, never clean', () => {
     expect(readScanAnswer(200, undefined)).toBeNull();
     expect(readScanAnswer(200, 'clean')).toBeNull();
     expect(readScanAnswer(200, [clean])).toBeNull();
+  });
+});
+
+describe('the engine’s names are fitted to the record; a found stays found', () => {
+  const at = (body: unknown) => ask(vi.fn(async () => jsonResponse(200, body)) as unknown as typeof fetch);
+  const found = (signature: unknown) => ({ verdict: 'found', signature, bytes: 68, ms: 5, engine: ENGINE, db: DB });
+
+  it.each([
+    ['a slash', 'Win.Trojan/Agent-1', 'Win.Trojan_Agent-1'],
+    ['an exclamation mark', 'Doc.Macro.Agent!x-2', 'Doc.Macro.Agent_x-2'],
+    ['a leading brace', '{HEX}Win.Test.Made-Up', 'HEX_Win.Test.Made-Up'],
+    ['spaces', 'Made Up Test Signature', 'Made_Up_Test_Signature'],
+    ['a leading underscore', '_Made.Up', 'Made.Up'],
+    ['markup', 'a b<script>', 'a_b_script_'],
+    ['300 characters', 'A'.repeat(300), 'A'.repeat(128)],
+    ['300 characters with a slash every other', 'x/'.repeat(150), 'x_'.repeat(64)],
+    ['nothing the record keeps', '{}!/', UPLOAD_SCAN_UNNAMED_SIGNATURE],
+    ['an empty name', '', UPLOAD_SCAN_UNNAMED_SIGNATURE],
+  ])('found with %s: found, its name made to fit the record', async (_what, name, fitted) => {
+    const answer = await at(found(name));
+    expect(answer).toEqual({ verdict: 'found', signature: fitted, engine: ENGINE, libraryDate: DB.date });
+    expect(fitted).toMatch(RECORD_SIGNATURE);
+    expect(recordableSignature(name)).toBe(fitted);
+  });
+
+  it('a name the record already keeps is kept as it is', () => {
+    for (const name of ['Win.Test.EICAR_HDB-1', 'Eicar-Signature', 'A', 'x'.repeat(128), 'Made:Up+1.2']) {
+      expect(recordableSignature(name)).toBe(name);
+    }
+  });
+
+  it('an engine name wider than the record’s: its start in the record’s form, or none; the verdict stands', async () => {
+    expect(recordableEngine('ClamAV 1.4.6')).toBe('ClamAV 1.4.6');
+    expect(recordableEngine('ClamAV 1.4.6+made.up')).toBe('ClamAV 1.4.6');
+    expect(recordableEngine('ClamAV 1.4.6/27833/Mon Nov 30 08:51:00 2026')).toBe('ClamAV 1.4.6');
+    expect(recordableEngine('ClamAV 1.5.0-rc')).toBe('ClamAV 1.5.0-rc');
+    for (const other of ['ClamAV <b>1</b>', 'Made Up Engine 2.0', '', 'x'.repeat(2000), ' ClamAV 1.4.6']) {
+      expect(recordableEngine(other), other).toBeNull();
+    }
+    for (const name of ['ClamAV 1.4.6+made.up', 'ClamAV 1.4.6/27833/Mon']) {
+      const fitted = recordableEngine(name)!;
+      expect(fitted).toMatch(RECORD_ENGINE);
+    }
+    const clean = { verdict: 'clean', bytes: 10, ms: 3, db: DB };
+    expect(await at({ ...clean, engine: 'ClamAV 1.4.6+made.up' })).toEqual({
+      verdict: 'clean',
+      engine: 'ClamAV 1.4.6',
+      libraryDate: DB.date,
+    });
+    expect(await at({ ...clean, engine: 'ClamAV <b>1</b>' })).toEqual({ verdict: 'clean', engine: null, libraryDate: DB.date });
+    expect(await at({ ...found('Win.Trojan/Agent-1'), engine: 'Made Up Engine 2.0' })).toEqual({
+      verdict: 'found',
+      signature: 'Win.Trojan_Agent-1',
+      engine: null,
+      libraryDate: DB.date,
+    });
+    expect(await at({ verdict: 'error', reason: 'timeout', engine: 'Made Up Engine 2.0', db: DB })).toEqual({
+      verdict: 'error',
+      reason: 'timeout',
+      engine: null,
+      libraryDate: DB.date,
+    });
+  });
+
+  it('a heuristic’s name with characters the record does not keep is still unscannable (it is never kept)', async () => {
+    for (const heuristic of ['Heuristics.Made/Up', 'Heuristics.Made!Up', '{Heuristics}']) {
+      expect(
+        await at({ verdict: 'unscannable', reason: 'engine_heuristic', heuristic, bytes: 10, ms: 3, engine: ENGINE, db: DB }),
+      ).toEqual({ verdict: 'unscannable', reason: 'engine_heuristic', engine: ENGINE, libraryDate: DB.date });
+    }
   });
 });
 
@@ -374,7 +533,7 @@ describe('a redirect is never followed (a real socket, made-up servers)', () => 
 
   it('a 307 from the scanner’s address is error / scanner_redirect, and the other server is never asked', async () => {
     const answer = await requestUploadScan({
-      // The settings function would refuse http; the request is built by hand to reach a loopback server.
+      // The settings function would refuse http and a loopback host; the request is built by hand to reach one.
       settings: { state: 'on', endpoint: `${redirector.origin}/scan`, secret: SHARED_VALUE },
       link: LINK,
       maxBytes: 1234,

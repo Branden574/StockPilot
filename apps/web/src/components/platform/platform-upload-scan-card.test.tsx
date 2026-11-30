@@ -93,6 +93,16 @@ describe('the card', () => {
     expect(slot('upload-scan-library')).toBeNull();
   });
 
+  it('an address refused for its host: says so as a status, treated as not configured, nothing else', () => {
+    show({ state: 'refused', refusal: 'address_host_not_public' });
+    expect(slot('upload-scan-state')?.textContent).toBe(
+      'Set, but the address is refused: its host is not a public name (an IP address, localhost, a single word, or a name under .internal or .local). Treated as not configured: no file is sent or recorded until it is a public name.',
+    );
+    expect(slot('upload-scan-state')?.getAttribute('role')).toBe('status');
+    expect(slot('upload-scan-verdicts')).toBeNull();
+    expect(slot('upload-scan-unreadable')).toBeNull();
+  });
+
   it('misconfigured: what is wrong in words (never a value), and the record below', () => {
     show({ state: 'misconfigured', problem: 'address_not_https', record: read() });
     expect(slot('upload-scan-state')?.textContent).toBe(
@@ -230,6 +240,13 @@ describe('the card', () => {
 describe('its read', () => {
   it('not configured: reads nothing', async () => {
     expect(await readUploadScanCard()).toEqual({ state: 'off' });
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it('an address refused for its host: the card says so, and reads nothing (nothing is recorded)', async () => {
+    h.env.UPLOAD_SCANNER_URL = 'https://169.254.169.254';
+    h.env.UPLOAD_SCANNER_SECRET = SHARED_VALUE;
+    expect(await readUploadScanCard()).toEqual({ state: 'refused', refusal: 'address_host_not_public' });
     expect(h.rpc).not.toHaveBeenCalled();
   });
 

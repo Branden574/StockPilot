@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
 
 /**
  * THE KNOWN-MALWARE SCANNER'S CLIENT (part 6 of the security tools, stage
@@ -16,13 +17,19 @@ import { createHmac } from 'node:crypto';
  * the secret it shares with this server. Neither set: the feature is off and
  * nothing is sent. One set, or a value that cannot be used (an address that is
  * not https, carries a user, a query or a path; a short secret): misconfigured,
- * and every file is recorded as not scanned. Nothing here throws on a value.
+ * and every file is recorded as not scanned. An address whose host is not a
+ * public name (an IP address, localhost, a single label, a name under
+ * .internal or .local, a trailing dot) is refused: treated as not configured,
+ * nothing is sent or recorded, and the hook reports it once. Nothing here
+ * throws on a value.
  *
  * THE REQUEST: POST <address>/scan with the JSON body { url, max_bytes } and
  * the header X-Scan-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of
  * "<t>." + the exact body bytes>, the scanner's own rule (scanlib.sign); it
  * refuses a stamp more than 60 s from its clock. Redirects are never followed.
- * One deadline covers the whole exchange, the answer's body included.
+ * One deadline covers the whole exchange, the answer's body included. The
+ * platform token (Trusted Sources) goes only to a host under .vercel.app, the
+ * only place it means anything; any other host gets the signed request alone.
  *
  * THE ANSWER is read strictly. Only an answer of the contract's exact shape is
  * clean, found or unscannable; anything else is `error` with a reason of this
@@ -30,7 +37,10 @@ import { createHmac } from 'node:crypto';
  * refusal (404, or the platform's own 401 or 403), another status, or an
  * answer that is not the contract's (too long, not JSON, an unknown key, an
  * unknown verdict or reason, a found without a signature name, a status that
- * does not go with its verdict). Never clean by default.
+ * does not go with its verdict). Never clean by default. The names the engine
+ * prints are its own and may use characters the record does not keep: a found
+ * stays found, its name made to fit the record (recordableSignature), and an
+ * engine name that does not fit is recorded as none (recordableEngine).
  *
  * NEVER LOGGED, never put in an error or a report: the link (it names the
  * object and carries its token), the object's path, a file name, the secret,
@@ -138,11 +148,11 @@ export type UploadScanErrorReason =
   | (typeof UPLOAD_SCAN_SCANNER_ERROR_REASONS)[number]
   | (typeof UPLOAD_SCAN_CLIENT_ERROR_REASONS)[number];
 
-/** What the scanner said about one object, as this server takes it. */
+/** What the scanner said about one object, as this server takes it (names already fitted to the record). */
 export type UploadScanAnswer =
-  | { verdict: 'clean'; engine: string; libraryDate: string }
-  | { verdict: 'found'; signature: string; engine: string; libraryDate: string }
-  | { verdict: 'unscannable'; reason: UploadScanUnscannableReason; engine: string; libraryDate: string }
+  | { verdict: 'clean'; engine: string | null; libraryDate: string }
+  | { verdict: 'found'; signature: string; engine: string | null; libraryDate: string }
+  | { verdict: 'unscannable'; reason: UploadScanUnscannableReason; engine: string | null; libraryDate: string }
   | { verdict: 'error'; reason: UploadScanErrorReason; engine: string | null; libraryDate: string | null };
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -154,8 +164,12 @@ export type UploadScannerProblem =
   | 'address_not_https'
   | 'secret_too_weak';
 
+/** Why a set address is refused and treated as not configured. */
+export type UploadScannerRefusal = 'address_host_not_public';
+
 export type UploadScannerSettings =
-  | { state: 'off' }
+  /** `refused`: an address was set, but its host is not a public name (nothing is sent or recorded). */
+  | { state: 'off'; refused?: UploadScannerRefusal }
   | { state: 'misconfigured'; problem: UploadScannerProblem }
   /** `endpoint`: the scanner's /scan, built from the address's origin. */
   | { state: 'on'; endpoint: string; secret: string };
@@ -193,8 +207,33 @@ export function uploadScannerSettings(source: {
   ) {
     return { state: 'misconfigured', problem: 'address_unusable' };
   }
+  if (!publicHostName(url.hostname)) return { state: 'off', refused: 'address_host_not_public' };
   if (!secretUsable(secret)) return { state: 'misconfigured', problem: 'secret_too_weak' };
   return { state: 'on', endpoint: `${url.origin}/scan`, secret };
+}
+
+/**
+ * A host the scanner may be: a DNS name of two labels or more. Never an IP
+ * address in any form (the URL parser has already turned 0x7f000001 and
+ * 2130706433 into dotted form), localhost or a name under it, a single label,
+ * a name under .internal or .local, or a name with a trailing dot.
+ */
+function publicHostName(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host.startsWith('[') || isIP(host) !== 0) return false;
+  if (host.endsWith('.') || !host.includes('.')) return false;
+  if (host === 'localhost' || host.endsWith('.localhost')) return false;
+  if (host.endsWith('.internal') || host.endsWith('.local')) return false;
+  return true;
+}
+
+/** Trusted Sources live only on the platform's own hosts: the token goes to a host under .vercel.app and nowhere else. */
+export function sendsPlatformToken(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).hostname.endsWith('.vercel.app');
+  } catch {
+    return false;
+  }
 }
 
 /** Printable ASCII, long enough and varied enough (the scanner's own start-up rule). */
@@ -248,7 +287,9 @@ export async function requestUploadScan(req: UploadScanRequest): Promise<UploadS
     'content-type': 'application/json',
     [UPLOAD_SCAN_SIGNATURE_HEADER]: signScanRequest(req.settings.secret, body, now() / 1000),
   };
-  if (req.trustedSourceToken) headers[UPLOAD_SCAN_TRUSTED_SOURCE_HEADER] = req.trustedSourceToken;
+  if (req.trustedSourceToken && sendsPlatformToken(req.settings.endpoint)) {
+    headers[UPLOAD_SCAN_TRUSTED_SOURCE_HEADER] = req.trustedSourceToken;
+  }
 
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -369,10 +410,39 @@ async function readCapped(res: Response, cap: number): Promise<string | null> {
 
 const ANSWER_KEYS = new Set(['verdict', 'signature', 'reason', 'heuristic', 'bytes', 'ms', 'engine', 'db']);
 const DB_KEYS = new Set(['main', 'daily', 'bytecode', 'date', 'age_days']);
-/** An engine's name and version, as clamd's VERSION reply starts ("ClamAV 1.4.6"). */
+/** An engine's name and version as the record keeps it (0488), as clamd's VERSION reply starts ("ClamAV 1.4.6"). */
 const ENGINE_RE = /^ClamAV [0-9]{1,4}(\.[0-9]{1,6}){1,3}([.-][0-9A-Za-z]{1,16})?$/;
-/** A signature or heuristic name as the engine prints them ("Win.Test.EICAR_HDB-1"). */
+/** The same, at the start of a longer name. */
+const ENGINE_START_RE = /^ClamAV [0-9]{1,4}(\.[0-9]{1,6}){1,3}([.-][0-9A-Za-z]{1,16})?/;
+/** A signature name as the record keeps it (0488): a letter or digit, then letters, digits and ._:+- (128 at most). */
 const SIGNATURE_RE = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,127}$/;
+const OUTSIDE_SIGNATURE_SET = /[^A-Za-z0-9._:+-]/g;
+const SIGNATURE_MAX_LENGTH = 128;
+/** The name recorded for a found whose name has nothing the record keeps. */
+export const UPLOAD_SCAN_UNNAMED_SIGNATURE = 'unnamed';
+
+/**
+ * A found's name, made to fit the record: each character outside
+ * [A-Za-z0-9._:+-] becomes `_`, leading characters that are not a letter or a
+ * digit are dropped, at most 128 are kept, and a name with nothing left is
+ * `unnamed`. The verdict never changes for its name.
+ */
+export function recordableSignature(name: string): string {
+  const fitted = name
+    .replace(OUTSIDE_SIGNATURE_SET, '_')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, SIGNATURE_MAX_LENGTH);
+  return SIGNATURE_RE.test(fitted) ? fitted : UPLOAD_SCAN_UNNAMED_SIGNATURE;
+}
+
+/**
+ * The engine's name as the record keeps it: the record's form at the start
+ * of what the scanner said ("ClamAV 1.4.6" of "ClamAV 1.4.6+extra"), or none.
+ */
+export function recordableEngine(engine: string): string | null {
+  const start = ENGINE_START_RE.exec(engine)?.[0];
+  return start !== undefined && ENGINE_RE.test(start) ? start : null;
+}
 /** The library's date as the scanner writes it (UTC, to the second). */
 const LIBRARY_DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
 
@@ -416,15 +486,13 @@ export function readScanAnswer(status: number, body: unknown): UploadScanAnswer 
     if (signature !== undefined || heuristic !== undefined) return null;
     if (bytes !== undefined && !isCount(bytes)) return null;
     if (ms !== undefined && !isCount(ms)) return null;
-    if (engine !== undefined && engine !== null && !(typeof engine === 'string' && ENGINE_RE.test(engine))) {
-      return null;
-    }
+    if (engine !== undefined && engine !== null && typeof engine !== 'string') return null;
     const libraryDate = db === undefined ? null : libraryDateOf(db);
     if (libraryDate === undefined) return null;
     return {
       verdict: 'error',
       reason: reason as UploadScanErrorReason,
-      engine: typeof engine === 'string' ? engine : null,
+      engine: typeof engine === 'string' ? recordableEngine(engine) : null,
       libraryDate,
     };
   }
@@ -432,31 +500,32 @@ export function readScanAnswer(status: number, body: unknown): UploadScanAnswer 
   // A verdict about the file: always 200, with the counts, the engine and the library.
   if (status !== 200) return null;
   if (!isCount(bytes) || !isCount(ms)) return null;
-  if (typeof engine !== 'string' || !ENGINE_RE.test(engine)) return null;
+  if (typeof engine !== 'string') return null;
+  const engineName = recordableEngine(engine);
   const libraryDate = libraryDateOf(db);
   if (typeof libraryDate !== 'string') return null;
 
   if (verdict === 'clean') {
     if (signature !== undefined || reason !== undefined || heuristic !== undefined) return null;
-    return { verdict: 'clean', engine, libraryDate };
+    return { verdict: 'clean', engine: engineName, libraryDate };
   }
   if (verdict === 'found') {
-    if (typeof signature !== 'string' || !SIGNATURE_RE.test(signature)) return null;
+    // Any name the engine printed: a found is never turned into anything else for its name.
+    if (typeof signature !== 'string') return null;
     if (reason !== undefined || heuristic !== undefined) return null;
-    return { verdict: 'found', signature, engine, libraryDate };
+    return { verdict: 'found', signature: recordableSignature(signature), engine: engineName, libraryDate };
   }
   if (verdict === 'unscannable') {
     if (typeof reason !== 'string' || !(UPLOAD_SCAN_UNSCANNABLE_REASONS as readonly string[]).includes(reason)) {
       return null;
     }
     if (signature !== undefined) return null;
-    // A heuristic's name comes only with engine_heuristic (it is read, never kept).
+    // A heuristic's name comes only with engine_heuristic (any name the engine
+    // printed: it is read, never kept).
     if (heuristic !== undefined) {
-      if (reason !== 'engine_heuristic' || typeof heuristic !== 'string' || !SIGNATURE_RE.test(heuristic)) {
-        return null;
-      }
+      if (reason !== 'engine_heuristic' || typeof heuristic !== 'string') return null;
     }
-    return { verdict: 'unscannable', reason: reason as UploadScanUnscannableReason, engine, libraryDate };
+    return { verdict: 'unscannable', reason: reason as UploadScanUnscannableReason, engine: engineName, libraryDate };
   }
   return null;
 }

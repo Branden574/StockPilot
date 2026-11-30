@@ -183,6 +183,26 @@ describe('scheduling: never in the upload’s way', () => {
     });
   });
 
+  it('an address whose host is not a public name: treated as not configured, and reported once per process in fixed words', async () => {
+    for (const address of ['https://127.0.0.1', 'https://scanner.internal']) {
+      settings.env.UPLOAD_SCANNER_URL = address;
+      scanStoredUploadLater(job());
+      await runStoredUploadScan(job({ surface: 'avatar' }));
+    }
+    expect(deferMock).not.toHaveBeenCalled();
+    expect(limit).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledTimes(1);
+    expect((report.mock.calls[0]![0] as Error).message).toBe('upload scan: the scanner address is refused');
+    expect(report.mock.calls[0]![1]).toEqual({
+      tag: 'upload-scan',
+      level: 'warning',
+      extra: { problem: 'address_host_not_public' },
+    });
+    expect(JSON.stringify(report.mock.calls)).not.toContain('127.0.0.1');
+  });
+
   it('scheduling itself never throws, even when after() would', () => {
     deferMock.mockImplementationOnce(() => {
       throw new Error('after() outside a request');
@@ -209,6 +229,21 @@ describe('what is sent', () => {
   it('the platform token from the request, when the request has one', async () => {
     await runStoredUploadScan(job({ headers: new Headers({ 'x-vercel-oidc-token': 'made.up.token' }) }));
     expect(ask.mock.calls[0]![0].trustedSourceToken).toBe('made.up.token');
+  });
+
+  it('the platform token only in its own form: a value with a space, a control character, a slash or over 8192 characters is never passed on', async () => {
+    const from = (value: string) => ({ get: (name: string) => (name === 'x-vercel-oidc-token' ? value : null) });
+    for (const bad of ['made.up token', 'made.up\rtoken', 'made.up\ntoken', 'made/up.token', 'a'.repeat(8193)]) {
+      vi.clearAllMocks();
+      await runStoredUploadScan(job({ headers: from(bad) }));
+      expect(ask.mock.calls[0]![0].trustedSourceToken, JSON.stringify(bad.slice(0, 20))).toBeNull();
+    }
+    vi.clearAllMocks();
+    await runStoredUploadScan(job({ headers: from('a'.repeat(8192)) }));
+    expect(ask.mock.calls[0]![0].trustedSourceToken).toBe('a'.repeat(8192));
+    vi.clearAllMocks();
+    await runStoredUploadScan(job({ headers: from('made-up_token.1') }));
+    expect(ask.mock.calls[0]![0].trustedSourceToken).toBe('made-up_token.1');
   });
 
   it('a link to anything but our own storage’s signed-object route is never sent', async () => {

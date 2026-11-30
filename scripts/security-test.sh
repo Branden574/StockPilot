@@ -1505,14 +1505,16 @@ WEB_TESTS=(
   src/components/platform/held-uploads-panel.test.tsx
   # The known-malware scan, record only (part 6, stage 6e-2): the client signs
   # with the scanner's own rule (a vector from its signer), takes only an https
-  # address from the settings, never follows a redirect, answers by its
+  # address with a public host name from the settings, sends the platform
+  # token only to a .vercel.app host, never follows a redirect, answers by its
   # deadline, and reads any answer that is not the contract's as an error,
   # never as clean; a stored object the check passed is scheduled once, after
   # the answer, never awaited and never able to change it; the ceilings (an
   # organization's before everyone's, closed); a link minted for that object
-  # alone; a record of exactly seven fields with no name, path, link or
-  # organization; trouble reported in fixed words. The registry guard holds
-  # every surface's scan decision to the code. The console card's states.
+  # alone; a record of exactly eight fields (the organization from the
+  # server-built context, and no name, path or link); trouble reported in
+  # fixed words. The registry guard holds every surface's scan decision to
+  # the code. The console card's states.
   src/server/security/upload-scan-client.test.ts
   src/server/security/upload-scan.test.ts
   src/server/security/upload-checks.scan.test.ts
