@@ -9,6 +9,12 @@ The app's server calls it with a short-lived signed link to one object. The
 scanner fetches the object itself into memory, has the engine scan it, reads it
 itself as well, and never keeps it.
 
+`clean` means: no known signature matched, in one of the listed file types, in a
+file this service's readers accounted for in full, with the engine version named
+in the answer. It is not a statement that a file is safe. A file made on purpose
+to avoid detection can pass any signature scanner; the application's own file
+checks and its holding of refused files are separate protections.
+
 ## What the answers mean
 
 - `found`: the engine matched a malware signature in the file. A heuristic alert
@@ -22,14 +28,17 @@ itself as well, and never keeps it.
 
 A signature scanner finds **known** malware. It cannot find malware nobody has a
 signature for yet, and a file built on purpose to get past a signature scanner
-can do so. `clean` means "no known malware was found in a file the engine read
+can do so. `clean` means "no known malware was found in a file the service read
 in full", not "safe".
 
 Some ordinary files cannot be fully scanned and are answered `unscannable`,
 never `clean`: for example older Office files (.doc, .xls, .ppt) with embedded
 objects, Office files with macros, password-protected files, and some PDFs with
 forms or scripts. Web pages, SVG images and other markup are not plain text and
-are answered `type_not_supported`.
+are answered `type_not_supported`, and so are text files that contain anything
+written like a tag in angle brackets (a `<name>` placeholder, an e-mail address in
+angle brackets) and UTF-16 text (such as Excel's "Unicode Text" export): they are
+not scanned as plain text.
 
 ### The types on the list
 
@@ -53,10 +62,14 @@ Each reader is part of the service (Python standard library only), works within
 time and memory budgets of its own, and refuses whatever it cannot account for:
 
 - Images: the structure must run from the first byte to the image's own end;
-  after it, at most 4 KiB of zero padding. Metadata (comments, profiles, text
-  chunks) is limited to 8 MiB per image.
+  after it, at most 4 KiB of zero padding, or a phone trailer whose documented
+  layout accounts for every byte to the end of the file (a motion photo's video
+  named by the image's own metadata, or a Samsung trailer), each piece read by
+  its own reader. Metadata (comments, profiles, text and private chunks, every
+  JPEG segment and GIF extension) is limited to 8 MiB per image.
 - ISO media: the box tree must account for the whole file, and the offsets it
-  gives must point inside the file.
+  gives must point inside the file. A file whose start looks like a web page is
+  refused.
 - Office Open XML: one complete, consistent zip package in which every byte
   belongs to a header, a part's data, the directory or the end record, with no
   gap, no comment, extra header fields only of the kinds package writers use and
@@ -69,19 +82,28 @@ time and memory budgets of its own, and refuses whatever it cannot account for:
   sectors, the rest of a stream's last sector, unused directory entries) must be
   zero, the header and directory must be consistent, and every stream (and every
   embedded object or package) is read.
-- Office files of either kind with macros are `unscannable` / `macros`; a
-  password-protected one is `encrypted`.
-- PDF: the whole file is read by a tokenizer into its objects. Every stream is
-  decoded by strict decoders that refuse malformed or ambiguous data, and the
-  decoded bytes are read as a part of their own; attachments are read as files
-  of their own. Constructs that the engine and a PDF reader may read
-  differently are refused with one of the `pdf_*` reasons below.
+- Office files of either kind with macros are `unscannable` / `macros`: a VBA
+  project, an Excel 4.0 macro sheet or a dialog sheet, found by part name,
+  content type, relationship type or content. A password-protected one is
+  `encrypted`.
+- PDF: the whole file is read by a tokenizer into its objects. Every stream the
+  engine decodes is decoded too, by strict decoders that refuse malformed or
+  ambiguous data, and the decoded bytes are read as a part of their own.
+  Picture data used only as a picture (drawn by a page, a mask, a thumbnail)
+  is accepted as picture data; any other stream that is not decoded is refused.
+  Attachments are read as files of their own. Constructs that the engine and a
+  PDF reader may read differently are refused with one of the `pdf_*` reasons
+  below.
 - Text: no NUL or other control bytes, and no markup (any tag, comment or
   declaration makes a file of its own `type_not_supported`, an attachment or
   embedded file included). Mail messages, encoded attachments and PDF objects
   outside a PDF are refused. Inside other files, where the document format
-  defines its own markup, markup with `data:` addresses and PDF objects are
-  refused.
+  defines its own markup, PDF objects are refused, and so is markup with a
+  `data:` address where an address is read (an attribute value, a relationship
+  target, a style `url()`), character references included; the word in a
+  document's text ("Data:") is not an address. The same two rules hold for
+  every byte of an image, a media file or a PDF (PDF objects aside in a PDF),
+  metadata and media data included.
 
 ## The contract
 
@@ -129,7 +151,8 @@ versions, the `date` of the daily file and its `age_days`).
 - `encrypted`: a part needs a password.
 - `engine_heuristic`: the engine raised a heuristic alert (not a signature);
   its name is in `heuristic`.
-- `macros`: an Office document with macros.
+- `macros`: an Office document with macros (a VBA project, an Excel 4.0 macro
+  sheet or a dialog sheet).
 - `archive_member_too_large`, `archive_too_large`, `too_many_members`,
   `archive_too_deep`: a part, all parts together, the number of parts, or the
   nesting is over the engine's limits, measured on the real unpacked bytes.
@@ -140,7 +163,7 @@ versions, the `date` of the daily file and its `age_days`).
   bytes after the end of an image or document, an image or media file whose
   structure does not read to its end, or more metadata than the bound.
 - `embedded_object`, `embedded_data_uri`: a container the engine would unpack
-  from inside another part, or markup with `data:` addresses.
+  from inside another part, or markup with a `data:` address where one is read.
 - `engine_partial_read`: a part the engine would read only in part.
 - `pdf_structure`, `pdf_length_mismatch`, `pdf_filter_ambiguous`,
   `pdf_filter_not_supported`, `pdf_filter_error`, `pdf_stream_not_read`,
