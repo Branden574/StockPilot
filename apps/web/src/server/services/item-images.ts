@@ -19,7 +19,7 @@ import { uploadKindsForMimes } from '@/lib/upload-inspect';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { settleInTime, STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
 import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
-import { checkStoredUpload, removeUnlessNamed } from '@/server/security/upload-checks';
+import { checkStoredUpload, removeUnlessNamed, storageErrorCode } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
@@ -73,6 +73,17 @@ const PHONE_FINALIZE_CLAIM_MS = 15 * 60 * 1000;
 /** The answer when another finalize of this upload is (or may be) writing it. */
 const PHOTO_BEING_SAVED_MESSAGE = 'This photo is already being saved.';
 
+/**
+ * How long a Replace photo's claim on the item's main photo holds (stage
+ * 6c-1a). The claim is keyed by the NEWEST main photo the Replace read, so it
+ * only meets another Replace that read the same main photo: once this one's
+ * row is written, a later Replace reads a newer main photo and a new key.
+ * Longer than the read, the claim and the row write take together (each
+ * within the route's 60 s); a Replace whose row write failed holds it that
+ * long, and a Replace of the same main photo meanwhile is told to try again.
+ */
+const PHONE_REPLACE_CLAIM_MS = 2 * 60 * 1000;
+
 /** The answer to a path the phone finalize does not take (as the maintenance finalize's). */
 const INVALID_UPLOAD_PATH_MESSAGE = 'Invalid upload path.';
 const PHOTO_NOT_WRITABLE_MESSAGE = "You do not have permission to change this item's photos.";
@@ -83,6 +94,33 @@ const PHOTO_REPLACE_FAILED_MESSAGE = 'The photo could not be replaced. Try again
  * fix itself, so the phone shows the sentence and does not send again.
  */
 export const PHOTO_NOT_REPLACED_REASON = 'not_replaced';
+
+/**
+ * That refusal. A conflict, not an internal_error: its words reach the caller
+ * (an internal_error answers the generic sentence), and nothing internal is in
+ * them.
+ */
+function notReplaced(): ServiceError {
+  return new ServiceError('conflict', PHOTO_REPLACE_FAILED_MESSAGE, { reason: PHOTO_NOT_REPLACED_REASON });
+}
+
+/** The newest of some photo rows: by created_at, then by id. */
+function newestRow<T extends { id: string; created_at?: string | null }>(rows: readonly T[]): T | null {
+  let newest: T | null = null;
+  for (const r of rows) {
+    if (
+      !newest ||
+      String(r.created_at ?? '') > String(newest.created_at ?? '') ||
+      (String(r.created_at ?? '') === String(newest.created_at ?? '') && r.id > newest.id)
+    ) {
+      newest = r;
+    }
+  }
+  return newest;
+}
+
+/** A photo row as insertPhotoRow answers it. */
+type PhotoRow = Awaited<ReturnType<ItemImagesService['insertPhotoRow']>>;
 
 /** What the phone mint answers (POST /api/v1/items/{id}/images/upload-url). */
 export interface PhoneItemPhotoTicket {
@@ -105,8 +143,9 @@ export interface PhoneItemPhotoFinalizeInput {
   primary: boolean;
   /**
    * The photo replaces the item's main photo: it is written as the main photo,
-   * and only then is every earlier main photo removed, through remove() (the
-   * website's own removal: its file kept while another row names it).
+   * and only then are the main photos read just before it was written removed,
+   * through remove() (the website's own removal: its file kept while another
+   * row names it). See writeReplacingMainPhoto.
    */
   replacePrimary: boolean;
   /** The app's version headers, for counting only (never a decision). */
@@ -1396,12 +1435,18 @@ export class ItemImagesService {
    *      audit event, with the app's version headers added for counting. A
    *      row that cannot be written leaves no file behind (removed unless a
    *      row names it).
-   *   6. Replace: only after the new row exists, every earlier main photo of
-   *      the item is first set to not-main (so the new photo is the only main
-   *      photo whatever happens next; if that fails the new photo is taken
-   *      back and the person is told), then removed through remove(), the
-   *      website's own removal, which deletes the row before its files. A
-   *      removal that fails never fails the photo, which is saved.
+   *   6. Replace (writeReplacingMainPhoto): the main photos the item has are
+   *      read first, and only THOSE are later set to not-main and removed, so
+   *      a Replace never touches the new photo of another Replace running at
+   *      the same moment. One Replace per main photo goes ahead (a claim keyed
+   *      by the newest main photo read); the row is written as the main photo;
+   *      a main photo that appeared since the read (another Replace's) makes
+   *      this one step back; then the read main photos are set to not-main and
+   *      removed through remove() (row first, then files). Last, the new row
+   *      is read again: "saved" is answered only while it is still the main
+   *      photo. Every Replace that steps back is the existing not_replaced 409,
+   *      with its row and files taken back. A removal that fails never fails
+   *      the photo, which is saved.
    *
    *   The per-person limit is taken first of all, and write permission on the
    *   item (item_image_item_writable) is asked before any storage call.
@@ -1507,88 +1552,202 @@ export class ItemImagesService {
       }
     }
 
-    // 5. The row, as the web writes it.
-    let row: Awaited<ReturnType<ItemImagesService['insertPhotoRow']>>;
-    try {
-      row = await this.insertPhotoRow({
-        itemId,
-        storagePath: path,
-        thumbPath: storedThumb,
-        lqip,
-        isPrimary,
-      });
-    } catch (e) {
-      await removeUnlessNamed(bucket, [path], itemImageObjectsNamed, 'item_photo', 'path_refusal', removedBy);
-      // The thumbnail is the server's own file (written with the service
-      // role), so the server removes it, not the caller's session.
-      if (storedThumb) {
-        await removeUnlessNamed(
-          createAdminClient().storage.from('item-images'),
-          [storedThumb],
-          itemImageObjectsNamed,
-          'item_photo',
-          'path_refusal',
-          removedBy,
-        );
-      }
-      throw e;
-    }
-
-    // 6. Replace: the earlier main photos stop being main FIRST, so whatever
-    // fails after this the new photo is the item's only main photo.
+    // 5. The row, as the web writes it (Replace photo: step 6 writes it).
+    let row: PhotoRow;
     let earlier: string[] = [];
     if (input.replacePrimary) {
-      earlier = await this.demoteEarlierPrimaries(itemId, {
-        id: row.id as string,
-        path,
-        thumbPath: storedThumb,
-      });
+      ({ row, earlier } = await this.writeReplacingMainPhoto(itemId, { path, thumbPath: storedThumb, lqip }));
+    } else {
+      try {
+        row = await this.insertPhotoRow({
+          itemId,
+          storagePath: path,
+          thumbPath: storedThumb,
+          lqip,
+          isPrimary,
+        });
+      } catch (e) {
+        await this.dropUnrecordedPhoto(path, storedThumb);
+        throw e;
+      }
     }
     invalidateInventoryListAfterWrite(organizationId, 'item_images.phone_finalize');
+
+    // 6. Replace, the end: each earlier main photo goes (row first, then its
+    // files), and "saved" is answered only while the new photo is still the
+    // item's main photo. A Replace that read the new photo as the main photo
+    // and replaced it meanwhile wins: this photo is taken back and the person
+    // is told it was not replaced.
+    let replaced = 0;
+    if (input.replacePrimary) {
+      replaced = await this.removeDemoted(earlier);
+      const fresh = { id: row.id as string, path, thumbPath: storedThumb };
+      if (!(await this.stillMainPhoto(fresh.id))) {
+        await this.takeBackPhoto(fresh);
+        invalidateInventoryListAfterWrite(organizationId, 'item_images.phone_finalize');
+        throw notReplaced();
+      }
+    }
     this.auditPhotoAdded(itemId, {
       via: 'phone',
       app_version: input.app.version,
       app_build: input.app.build,
       app_update: input.app.update,
     });
-
-    // Then each earlier photo goes (row first, then its files).
-    const replaced = await this.removeDemoted(earlier);
     return { id: row.id as string, path, thumbPath: storedThumb, alreadyRecorded: false, replaced };
   }
 
   /**
-   * "Replace photo" from the phone, step one, after the new photo's row is
-   * written as the main photo: every OTHER main photo of the item is set to
-   * not-main in ONE statement (the caller's own session, with the item
-   * embed), and their ids are answered. After it the new photo is the only
-   * main photo, whatever happens next.
+   * "Replace photo" from the phone: the new photo's row, written as the
+   * item's main photo, deciding between Replaces of one item that run at the
+   * same moment (there is no database lock or unique main-photo rule to lean
+   * on, so each step below is one statement and the order is what decides):
    *
-   * If the statement fails, the replace does not happen: the new photo is
-   * taken back (its row deleted, then its files; if even the row delete
-   * fails, the row is at least set to not-main), so the item keeps its one
-   * earlier main photo, and the person is told it was not saved.
+   *   a. READ the item's main photos now. These, and only these, are the
+   *      earlier main photos this Replace will set to not-main and remove. A
+   *      photo another Replace writes after this read is never among them.
+   *   b. CLAIM the newest of them (or "none"), closed: of the Replaces that
+   *      read the same main photo, one goes ahead and the others are told to
+   *      try again before they write anything.
+   *   c. WRITE the row, as a main photo.
+   *   d. CHECK: a main photo that is neither this row nor one read in (a) is
+   *      another Replace's new photo, written since the read; this Replace
+   *      steps back, so two new photos are never both kept as main.
+   *   e. SET exactly the main photos read in (a) to not-main, in one
+   *      statement; their ids are answered for the removal.
+   *
+   * A Replace that steps back (the read, the claim, the check or the step-e
+   * statement failing, or another Replace found in d) is the not_replaced
+   * 409, with nothing of its photo left: its row (if written) and its files
+   * are taken back, and the item's earlier main photo is untouched, since
+   * nothing was set to not-main. A row that cannot be written is the
+   * insert's own error, its files removed, as for any photo.
    */
-  private async demoteEarlierPrimaries(
+  private async writeReplacingMainPhoto(
     itemId: string,
-    fresh: { id: string; path: string; thumbPath: string | null },
-  ): Promise<string[]> {
-    const { data, error } = await this.ctx.supabase
+    photo: { path: string; thumbPath: string | null; lqip: string | null },
+  ): Promise<{ row: PhotoRow; earlier: string[] }> {
+    const organizationId = this.ctx.organizationId;
+    // a. The main photos now (the caller's session, with the item embed).
+    const { data: before, error: beforeErr } = await this.ctx.supabase
       .from('item_images')
-      .update({ is_primary: false })
-      .eq('organization_id', this.ctx.organizationId)
+      // Item-level authorization: see the class comment.
+      .select('id, created_at, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', organizationId)
       .eq('item_id', itemId)
       .eq('is_primary', true)
-      .neq('id', fresh.id)
+      // An item has one main photo; this bounds the list step e sends. Were
+      // there more, the ones not read are "another main photo" in step d, and
+      // this Replace steps back.
+      .limit(100);
+    if (beforeErr) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw notReplaced();
+    }
+    const earlierMains = (before ?? []) as Array<{ id: string; created_at?: string | null }>;
+    const earlierIds = earlierMains.map((r) => r.id);
+
+    // b. One Replace per main photo.
+    const claim = await checkRateLimit(
+      `item-images:replace-main:${itemId}:${newestRow(earlierMains)?.id ?? 'none'}`,
+      1,
+      PHONE_REPLACE_CLAIM_MS,
+      'closed',
+    );
+    if (!claim.allowed) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw notReplaced();
+    }
+
+    // c. The row, as a main photo.
+    let row: PhotoRow;
+    try {
+      row = await this.insertPhotoRow({
+        itemId,
+        storagePath: photo.path,
+        thumbPath: photo.thumbPath,
+        lqip: photo.lqip,
+        isPrimary: true,
+      });
+    } catch (e) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw e;
+    }
+    const fresh = { id: row.id as string, path: photo.path, thumbPath: photo.thumbPath };
+
+    // d. No other new main photo since the read.
+    const { data: now, error: nowErr } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true);
+    const newer = nowErr
+      ? null
+      : ((now ?? []) as Array<{ id: string }>).filter((r) => r.id !== fresh.id && !earlierIds.includes(r.id));
+    if (newer === null || newer.length > 0) {
+      await this.takeBackPhoto(fresh);
+      throw notReplaced();
+    }
+
+    // e. Exactly the main photos read in (a) stop being main.
+    if (earlierIds.length === 0) return { row, earlier: [] };
+    const { data: demoted, error: demoteErr } = await this.ctx.supabase
+      .from('item_images')
+      .update({ is_primary: false })
+      .eq('organization_id', organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true)
+      // in-list-bound: the main photos read in (a), at most 100 (its limit); one in normal use
+      .in('id', earlierIds)
       // Item-level authorization: see the class comment.
       .select('id, item:inventory_items!item_id!inner(id)');
-    if (!error) return ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (demoteErr) {
+      void reportError(new Error('Earlier main photos could not be set to not-main'), {
+        tag: 'item_images.replace_demote_failed',
+        level: 'warning',
+        organizationId,
+      });
+      await this.takeBackPhoto(fresh);
+      throw notReplaced();
+    }
+    return { row, earlier: ((demoted ?? []) as Array<{ id: string }>).map((r) => r.id) };
+  }
 
-    void reportError(new Error('Earlier main photos could not be set to not-main'), {
-      tag: 'item_images.replace_demote_failed',
-      level: 'warning',
-      organizationId: this.ctx.organizationId,
-    });
+  /**
+   * Replace photo, the last look: whether the new row is still the item's
+   * main photo. A read that fails answers yes (the row was written and was
+   * the main photo when the earlier ones were set to not-main), and is
+   * reported.
+   */
+  private async stillMainPhoto(imageId: string): Promise<boolean> {
+    const { data, error } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, is_primary, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', imageId)
+      .maybeSingle();
+    if (error) {
+      void reportError(new Error('The replaced photo could not be read again'), {
+        tag: 'item_images.replace_confirm_failed',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+      });
+      return true;
+    }
+    return (data as { is_primary?: unknown } | null)?.is_primary === true;
+  }
+
+  /**
+   * Takes back a Replace's new photo that is not kept: its row is deleted,
+   * then its files, unless a row names them (a row that is gone already was
+   * removed with its files by the Replace that won). If the row cannot be
+   * deleted it is at least set to not-main, files kept with it, so it never
+   * makes a second main photo.
+   */
+  private async takeBackPhoto(fresh: { id: string; path: string; thumbPath: string | null }): Promise<void> {
     const gone = await this.ctx.supabase
       .from('item_images')
       .delete()
@@ -1596,8 +1755,7 @@ export class ItemImagesService {
       .eq('id', fresh.id)
       .select('id')
       .maybeSingle();
-    if (gone.error || !gone.data) {
-      // The new photo's row stays, but not as a main photo: still one main.
+    if (gone.error) {
       const demoted = await this.ctx.supabase
         .from('item_images')
         .update({ is_primary: false })
@@ -1612,23 +1770,39 @@ export class ItemImagesService {
           organizationId: this.ctx.organizationId,
         });
       }
-    } else {
-      const objects = fresh.thumbPath ? [fresh.path, fresh.thumbPath] : [fresh.path];
+      return;
+    }
+    // No row came back: it was removed already, through remove() (the
+    // Replace that won), which takes the files after the row.
+    if (!gone.data) return;
+    await this.dropUnrecordedPhoto(fresh.path, fresh.thumbPath);
+  }
+
+  /**
+   * The files of a phone photo that has no row (never written, or taken
+   * back): the photo with the caller's session, the thumbnail with the
+   * service role (the server wrote it), each kept if a row names it.
+   */
+  private async dropUnrecordedPhoto(path: string, thumbPath: string | null): Promise<void> {
+    const removedBy = { organizationId: this.ctx.organizationId, userId: this.ctx.userId };
+    await removeUnlessNamed(
+      this.ctx.supabase.storage.from('item-images'),
+      [path],
+      itemImageObjectsNamed,
+      'item_photo',
+      'path_refusal',
+      removedBy,
+    );
+    if (thumbPath) {
       await removeUnlessNamed(
-        this.ctx.supabase.storage.from('item-images'),
-        objects,
+        createAdminClient().storage.from('item-images'),
+        [thumbPath],
         itemImageObjectsNamed,
         'item_photo',
         'path_refusal',
-        { organizationId: this.ctx.organizationId, userId: this.ctx.userId },
+        removedBy,
       );
     }
-    // A conflict, not an internal_error: its words reach the caller (an
-    // internal_error answers the generic sentence), and nothing internal is in
-    // them. The reason tells the phone not to send this again.
-    throw new ServiceError('conflict', PHOTO_REPLACE_FAILED_MESSAGE, {
-      reason: PHOTO_NOT_REPLACED_REASON,
-    });
   }
 
   /**
@@ -1702,7 +1876,29 @@ export class ItemImagesService {
     const shared = await objectsNamedByOtherImageRows(this.ctx.organizationId, imageId, objects);
     const removable = shared === null ? [] : objects.filter((o) => !shared.has(o));
     if (removable.length > 0) {
-      await this.ctx.supabase.storage.from('item-images').remove(removable);
+      // The row is gone already, so a file removal that fails never fails the
+      // removal: the files stay behind with no row (harmless), and it is
+      // reported with the ids and the storage error's code only.
+      let failure: unknown = null;
+      try {
+        const { error: removeErr } = await this.ctx.supabase.storage.from('item-images').remove(removable);
+        failure = removeErr ?? null;
+      } catch (e) {
+        failure = e ?? 'threw';
+      }
+      if (failure !== null) {
+        void reportError(new Error('Item photo files could not be removed after the row was deleted'), {
+          tag: 'item_images.remove_files_failed',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+          extra: {
+            image_id: imageId,
+            item_id: img.item_id as string,
+            objects: removable.length,
+            code: storageErrorCode(failure),
+          },
+        });
+      }
     }
 
     // Same rationale as record() above — the removal side of the gap.

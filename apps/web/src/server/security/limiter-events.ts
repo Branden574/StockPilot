@@ -223,6 +223,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'item-images:finalize-upload:': SIGNED_IN,
   'item-images:mint:': SIGNED_IN,
   'item-images:record:': SIGNED_IN,
+  'item-images:replace-main:': SIGNED_IN,
   'item-serials-add:': SIGNED_IN,
   'items-create:': SIGNED_IN,
   'items-restore:': SIGNED_IN,

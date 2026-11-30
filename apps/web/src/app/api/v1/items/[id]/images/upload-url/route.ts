@@ -10,9 +10,11 @@ import { ItemImagesService } from '@/server/services/item-images';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 /**
- * The most a call may run, in seconds: the phone waits 60 s for the answer
- * (apps/mobile item-photo-upload.ts), so the server's work, including the
- * stored photo's check and the thumbnail write, is held to the same time.
+ * The most a call may run, in seconds. The mint reads the item, asks the write
+ * rule and signs one upload URL; it never reads the photo or writes a
+ * thumbnail (the finalize does both). The phone waits 20 s for this answer
+ * (api.ts's own limit), so 60 s is a ceiling it never reaches, kept equal to
+ * the finalize's.
  */
 export const maxDuration = 60;
 

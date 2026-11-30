@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Node, not a DOM: the routes read the request's own headers.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 
 import { NextRequest } from 'next/server';
@@ -49,6 +50,8 @@ const refs = vi.hoisted(() => ({
 const limiter = vi.hoisted(() => ({
   counts: new Map<string, number>(),
   calls: [] as unknown[][],
+  /** Set by the Replace photo interleaving tests: a count waits here for its turn. */
+  gate: null as null | ((key: string) => Promise<void> | undefined),
 }));
 
 vi.mock('@/lib/env', () => ({
@@ -67,6 +70,7 @@ vi.mock('next/headers', async (importOriginal) => ({
 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(async (key: string, limit: number, windowMs: number, mode?: string) => {
+    await limiter.gate?.(key);
     limiter.calls.push([key, limit, windowMs, mode]);
     const used = limiter.counts.get(key) ?? 0;
     if (used >= limit) return { allowed: false, count: used, resetAt: Date.now() + windowMs };
@@ -129,6 +133,8 @@ interface Db {
   failImageUpdates: number;
   /** Every item_images delete answers an error (nothing is deleted). */
   failImageDelete: boolean;
+  /** An item_images read (not a write's read-back) whose columns this answers true for answers an error. */
+  failImageRead: ((columns: string) => boolean) | null;
   /** What item_image_item_writable answers for the caller (the database's own write rule). */
   writable: boolean;
   /** The item_image_item_writable answer is an error. */
@@ -142,13 +148,14 @@ interface Db {
  * table, it takes a second row for a path already recorded: only the
  * finalize's own look and claim keep a retry or a second finalize to one row.
  */
-function tableBuilder(db: Db, table: string): unknown {
+function tableBuilder(db: Db, table: string, gate?: () => Promise<void> | undefined): unknown {
   const rows = ((db as unknown as Record<string, Row[] | undefined>)[table] ??= []);
   const filters: Array<(r: Row) => boolean> = [];
   let op: 'select' | 'insert' | 'update' | 'delete' = 'select';
   let payload: Row[] = [];
   let patch: Row = {};
   let embedsItem = false;
+  let columns = '';
   let limit: number | null = null;
 
   const matching = () => {
@@ -172,7 +179,10 @@ function tableBuilder(db: Db, table: string): unknown {
       }
       const written: Row[] = [];
       for (const p of payload) {
-        const row = { id: randomUUID(), sort_order: 0, alt: null, ...p };
+        // created_at as the table's default (now()), one microsecond apart so the order is the write order.
+        createdSeq += 1;
+        const created_at = `2026-11-29T12:00:00.${String(createdSeq).padStart(6, '0')}+00:00`;
+        const row = { id: randomUUID(), sort_order: 0, alt: null, created_at, ...p };
         rows.push(row);
         written.push({ ...row });
       }
@@ -197,12 +207,16 @@ function tableBuilder(db: Db, table: string): unknown {
       for (let i = rows.length - 1; i >= 0; i -= 1) if (gone.has(rows[i]!.id)) rows.splice(i, 1);
       return { data: hit.map((r) => ({ id: r.id })), error: null };
     }
+    if (table === 'item_images' && db.failImageRead?.(columns)) {
+      return { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } };
+    }
     return { data: matching().map((r) => ({ ...r })), error: null };
   };
 
   const builder = {
-    select(columns?: string) {
-      if (String(columns ?? '').includes('inventory_items!item_id!inner')) embedsItem = true;
+    select(cols?: string) {
+      columns = String(cols ?? '');
+      if (columns.includes('inventory_items!item_id!inner')) embedsItem = true;
       return builder;
     },
     eq(column: string, value: unknown) {
@@ -246,21 +260,91 @@ function tableBuilder(db: Db, table: string): unknown {
       return builder;
     },
     async maybeSingle() {
+      await gate?.();
       const answer = run();
       if (answer.error) return answer;
       return { data: (answer.data as Row[])[0] ?? null, error: null };
     },
     async single() {
+      await gate?.();
       const answer = run();
       if (answer.error) return answer;
       const first = (answer.data as Row[])[0];
       return first ? { data: first, error: null } : { data: null, error: { code: 'PGRST116', message: 'no rows' } };
     },
     then(ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) {
-      return Promise.resolve().then(run).then(ok, fail);
+      return Promise.resolve()
+        .then(() => gate?.())
+        .then(run)
+        .then(ok, fail);
     },
   };
   return builder;
+}
+
+/** The write order behind the double's created_at. */
+let createdSeq = 0;
+
+// ── Interleavings: finalizes run one step at a time, in a chosen order ──
+
+/** Which finalize the running code belongs to (a name per finalize, kept across its awaits). */
+const finalizeName = new AsyncLocalStorage<string>();
+
+/**
+ * Runs named finalizes one STEP at a time. A step is one item_images read or
+ * write of the caller's session (and, where the service takes one, its claim
+ * on the item's main photo). Each step waits here; once every running
+ * finalize is waiting, ONE goes on: the one `choose` names. Between two steps
+ * only that finalize runs, so one sequence of choices is one exact
+ * interleaving, and every interleaving can be reached.
+ */
+class Turns {
+  private readonly waiting = new Map<string, () => void>();
+  private readonly running = new Set<string>();
+  /** Each point where more than one finalize could go on, and which one did. */
+  readonly choices: Array<{ options: string[]; chosen: string }> = [];
+
+  constructor(private readonly choose: (options: string[], index: number) => string) {}
+
+  start(name: string): void {
+    this.running.add(name);
+  }
+
+  step(name: string): Promise<void> {
+    return new Promise((go) => {
+      this.waiting.set(name, go);
+      this.pump();
+    });
+  }
+
+  finish(name: string): void {
+    this.running.delete(name);
+    this.pump();
+  }
+
+  private pump(): void {
+    if (this.waiting.size === 0) return;
+    // One is still on its way to its next step: wait for it.
+    for (const name of this.running) if (!this.waiting.has(name)) return;
+    const options = [...this.waiting.keys()].sort();
+    let chosen = options[0]!;
+    if (options.length > 1) {
+      const pick = this.choose(options, this.choices.length);
+      if (options.includes(pick)) chosen = pick;
+      this.choices.push({ options, chosen });
+    }
+    const go = this.waiting.get(chosen)!;
+    this.waiting.delete(chosen);
+    go();
+  }
+}
+
+let turns: Turns | null = null;
+
+/** The step gate of the finalize running now (none outside the interleaving tests). */
+function stepGate(): Promise<void> | undefined {
+  const name = finalizeName.getStore();
+  return turns && name ? turns.step(name) : undefined;
 }
 
 // ── Storage: one project's buckets, its signed URLs served by fetch ──
@@ -320,7 +404,7 @@ function memberClient() {
     from(table: string) {
       if (table === 'inventory_items' || table === 'item_images') {
         world.calls.push(`from:${table}`);
-        return tableBuilder(db, table);
+        return tableBuilder(db, table, table === 'item_images' ? stepGate : undefined);
       }
       return legacy.from(table);
     },
@@ -358,8 +442,13 @@ function storageCalls(): number {
 }
 
 let photo: Buffer;
+/** A small photo for the interleaving runs (hundreds of finalizes): the same checks, less work. */
+let smallPhoto: Buffer;
 beforeAll(async () => {
   photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#4a7' } })
+    .jpeg()
+    .toBuffer();
+  smallPhoto = await sharp({ create: { width: 320, height: 240, channels: 3, background: '#a74' } })
     .jpeg()
     .toBuffer();
 });
@@ -371,6 +460,8 @@ beforeEach(() => {
   resetHeldMemoryForTests();
   limiter.counts = new Map();
   limiter.calls = [];
+  limiter.gate = null;
+  turns = null;
   signedOut = false;
   world = legacyContextWorld({ role: 'staff' });
   db = {
@@ -384,6 +475,7 @@ beforeEach(() => {
     failImageInsert: false,
     failImageUpdates: 0,
     failImageDelete: false,
+    failImageRead: null,
     writable: true,
     writableFails: false,
   };
@@ -973,6 +1065,166 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     noRowPointsAtMissingFiles();
     // The files stay behind with no row (harmless orphans).
     expect(images.objects.has(old.OLD)).toBe(true);
+    // N4: reported, with the ids and the storage error's code only.
+    const reports = vi.mocked(reportError).mock.calls.filter(([, c]) => c.tag === 'item_images.remove_files_failed');
+    expect(reports).toEqual([
+      [
+        expect.any(Error),
+        {
+          tag: 'item_images.remove_files_failed',
+          level: 'warning',
+          organizationId: ORG,
+          extra: { image_id: old.id, item_id: ITEM, objects: 2, code: '500' },
+        },
+      ],
+    ]);
+    const said = JSON.stringify(reports) + String((reports[0]![0] as Error).message);
+    for (const secret of [old.OLD, old.OLD_THUMB, 'sign', 'token', 'http']) expect(said).not.toContain(secret);
+  });
+
+  it('Replace photo, the earlier files removal throws: saved all the same, reported once, nothing else fails', async () => {
+    const old = earlierMain();
+    images.remove.mockImplementationOnce(async () => {
+      throw new TypeError('fetch failed');
+    });
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(1);
+    expect(db.item_images.map((r) => r.storage_path)).toEqual([path]);
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        tag: 'item_images.remove_files_failed',
+        extra: { image_id: old.id, item_id: ITEM, objects: 2, code: 'TypeError' },
+      }),
+    );
+  });
+
+  // ── N1: Replace photo decides the main photo by what it read first ──
+
+  it('Replace photo claims the newest main photo it read (closed), and sets only the photos it read to not-main', async () => {
+    const old = earlierMain();
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect(limiter.calls).toContainEqual([`item-images:replace-main:${ITEM}:${old.id}`, 1, 2 * 60 * 1000, 'closed']);
+    expect(db.item_images.map((r) => [r.storage_path, r.is_primary])).toEqual([[path, true]]);
+  });
+
+  it('Replace photo with two earlier main photos claims the newer one', async () => {
+    earlierMain();
+    const newer = earlierMain();
+    db.item_images[1]!.created_at = '2026-11-20T00:00:00.000000+00:00';
+    db.item_images[0]!.created_at = '2026-11-10T00:00:00.000000+00:00';
+    const { res } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect(limiter.calls.map((c) => c[0])).toContain(`item-images:replace-main:${ITEM}:${newer.id}`);
+  });
+
+  it('Replace photo on an item with no main photo: claimed as "none", and the photo is the main photo', async () => {
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).replaced).toBe(0);
+    expect(limiter.calls.map((c) => c[0])).toContain(`item-images:replace-main:${ITEM}:none`);
+    expect(mains().map((r) => r.storage_path)).toEqual([path]);
+  });
+
+  it('Replace photo while another Replace of the same main photo holds the claim: not_replaced, nothing written, its files removed', async () => {
+    const old = earlierMain();
+    limiter.counts.set(`item-images:replace-main:${ITEM}:${old.id}`, 1);
+    const { res, path, stem } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'conflict',
+      message: 'The photo could not be replaced. Try again.',
+      details: { reason: 'not_replaced' },
+    });
+    expect(db.item_images.map((r) => [r.id, r.is_primary])).toEqual([[old.id, true]]);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+    expect(images.objects.has(old.OLD)).toBe(true);
+    expect(photoAddedAudits()).toEqual([]);
+  });
+
+  it('Replace photo, the claim cannot be counted (limiter down, closed): not_replaced, nothing written', async () => {
+    const old = earlierMain();
+    const { checkRateLimit } = await import('@/lib/rate-limit');
+    const real = vi.mocked(checkRateLimit).getMockImplementation()!;
+    vi.mocked(checkRateLimit).mockImplementation(async (key, ...rest) =>
+      key.startsWith('item-images:replace-main:')
+        ? { allowed: false, count: 1, resetAt: 0, failed: true }
+        : real(key, ...rest),
+    );
+    try {
+      const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+      expect(res.status).toBe(409);
+      expect(db.item_images.map((r) => r.id)).toEqual([old.id]);
+      expect(images.objects.has(path)).toBe(false);
+    } finally {
+      vi.mocked(checkRateLimit).mockImplementation(real);
+    }
+  });
+
+  it('Replace photo, the main photos cannot be read first: not_replaced, nothing claimed or written, its files removed', async () => {
+    const old = earlierMain();
+    db.failImageRead = (columns) => columns.startsWith('id, created_at');
+    const { res, path, stem } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toEqual({ reason: 'not_replaced' });
+    expect(limiter.calls.map((c) => String(c[0])).some((k) => k.startsWith('item-images:replace-main:'))).toBe(false);
+    expect(db.item_images.map((r) => [r.id, r.is_primary])).toEqual([[old.id, true]]);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+  });
+
+  it('Replace photo, the look after the row is written cannot be answered: the new photo is taken back, the earlier one stays the main photo', async () => {
+    const old = earlierMain();
+    db.failImageRead = (columns) => columns === 'id, item:inventory_items!item_id!inner(id)';
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(409);
+    expect((await res.json()).details).toEqual({ reason: 'not_replaced' });
+    expect(db.item_images.map((r) => [r.id, r.is_primary])).toEqual([[old.id, true]]);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(old.OLD)).toBe(true);
+    noRowPointsAtMissingFiles();
+  });
+
+  it('Replace photo, another new main photo appeared since the read: this one steps back, the other is kept', async () => {
+    const old = earlierMain();
+    // Another Replace's row lands between this one's read and its write.
+    const other = { id: randomUUID(), storage_path: `${ORG}/items/${ITEM}/${randomUUID()}.jpg` };
+    let landed = false;
+    const realFrom = (refs.client as { from: (t: string) => unknown }).from;
+    (refs.client as { from: unknown }).from = (table: string) => {
+      const b = realFrom(table) as { insert: (v: unknown) => unknown };
+      if (table === 'item_images' && !landed) {
+        const insert = b.insert.bind(b);
+        b.insert = (v: unknown) => {
+          landed = true;
+          images.put(other.storage_path, new Uint8Array(photo));
+          db.item_images.push({ ...other, organization_id: ORG, item_id: ITEM, thumb_path: null, lqip: null, is_primary: true });
+          return insert(v);
+        };
+      }
+      return b;
+    };
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(409);
+    expect(mains().map((r) => r.id).sort()).toEqual([old.id, other.id].sort());
+    expect(db.item_images.some((r) => r.storage_path === path)).toBe(false);
+    expect(images.objects.has(path)).toBe(false);
+    expect(images.objects.has(other.storage_path)).toBe(true);
+  });
+
+  it('Replace photo, the last look cannot be answered: saved (the row was the main photo), and reported', async () => {
+    earlierMain();
+    db.failImageRead = (columns) => columns.startsWith('id, is_primary');
+    const { res, path } = await upload(photo, { body: { primary: false, replacePrimary: true } });
+    expect(res.status).toBe(200);
+    expect(mains().map((r) => r.storage_path)).toEqual([path]);
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'item_images.replace_confirm_failed' }),
+    );
   });
 
   it('Replace photo with two earlier main photos: both go, one main photo is left', async () => {
@@ -983,6 +1235,174 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     expect((await res.json()).replaced).toBe(2);
     expect(db.item_images.map((r) => r.storage_path)).toEqual([path]);
     expect(mains()).toHaveLength(1);
+  });
+
+  // ── N1: Replace photo of one item by two (or three) people at the same moment ──
+
+  describe('Replace photo of one item, several at once, in every order of their steps', () => {
+    type Answer = { status: number; body: Record<string, unknown> };
+    /** One photo's row and files. */
+    type PhotoState = { row: boolean; main: boolean; photo: boolean; thumb: boolean };
+    const GONE: PhotoState = { row: false, main: false, photo: false, thumb: false };
+
+    const thumbOf = (p: string) => p.replace(/\.[a-z]+$/, '-thumb.webp');
+    const photoState = (p: string): PhotoState => {
+      const row = db.item_images.find((r) => r.storage_path === p);
+      return {
+        row: !!row,
+        main: row?.is_primary === true,
+        photo: images.objects.has(p),
+        thumb: images.objects.has(thumbOf(p)),
+      };
+    };
+
+    interface Outcome {
+      names: readonly string[];
+      old: ReturnType<typeof earlierMain>;
+      paths: Record<string, string>;
+      answers: Record<string, Answer>;
+      /** Each photo's row and files at the moment its finalize was answered. */
+      atAnswer: Record<string, PhotoState>;
+      answered: string[];
+      choices: string;
+    }
+
+    /**
+     * An item with one main photo, one uploaded photo per name, and the
+     * Replace finalizes of all of them run at once, one step at a time in
+     * the order `choose` gives.
+     */
+    async function replaceAtOnce(
+      names: readonly string[],
+      choose: (options: string[], index: number) => string,
+    ): Promise<Outcome> {
+      db.item_images = [];
+      images.objects.clear();
+      held.objects.clear();
+      limiter.counts = new Map();
+      resetHeldMemoryForTests();
+      const old = earlierMain();
+      const paths: Record<string, string> = {};
+      for (const n of names) {
+        const ticket = (await (await mint()).json()) as { path: string };
+        images.put(ticket.path, new Uint8Array(smallPhoto), undefined, 'image/jpeg');
+        paths[n] = ticket.path;
+      }
+      const t = new Turns(choose);
+      turns = t;
+      limiter.gate = (key) => (key.startsWith('item-images:replace-main:') ? stepGate() : undefined);
+      const answers: Record<string, Answer> = {};
+      const atAnswer: Record<string, PhotoState> = {};
+      const answered: string[] = [];
+      for (const n of names) t.start(n);
+      try {
+        await Promise.all(
+          names.map((n) =>
+            finalizeName.run(n, async () => {
+              try {
+                const res = await finalize({ path: paths[n], replacePrimary: true });
+                answers[n] = { status: res.status, body: (await res.json()) as Record<string, unknown> };
+                // The others are waiting at a step: this is the item as the answer left it.
+                atAnswer[n] = photoState(paths[n]!);
+                answered.push(n);
+              } finally {
+                t.finish(n);
+              }
+            }),
+          ),
+        );
+      } finally {
+        turns = null;
+        limiter.gate = null;
+      }
+      return { names, old, paths, answers, atAnswer, answered, choices: t.choices.map((c) => c.chosen).join('') };
+    }
+
+    /** The outcome every order must have. */
+    function expectOneNewMainPhoto(r: Outcome): void {
+      const where = `order of steps ${r.choices || '(no choice)'}`;
+      const saved = r.answered.filter((n) => r.answers[n]!.status === 200);
+      expect(saved.length, where).toBeGreaterThan(0);
+      for (const n of r.names) {
+        const a = r.answers[n]!;
+        if (a.status === 200) {
+          // Told saved: at that moment its row was THE main photo, with its files.
+          expect(r.atAnswer[n], where).toEqual({
+            row: true,
+            main: true,
+            photo: true,
+            thumb: a.body.thumbPath !== null,
+          });
+        } else {
+          // Refused with the existing not_replaced 409, and nothing of its photo left.
+          expect(a, where).toEqual({
+            status: 409,
+            body: {
+              error: 'conflict',
+              message: 'The photo could not be replaced. Try again.',
+              details: { reason: 'not_replaced' },
+            },
+          });
+          expect(r.atAnswer[n], where).toEqual(GONE);
+          expect(photoState(r.paths[n]!), where).toEqual(GONE);
+        }
+      }
+      // Exactly one main photo, a new one, row and files intact: the last one told saved.
+      expect(mains().length, where).toBe(1);
+      const winner = saved[saved.length - 1]!;
+      expect(mains()[0]!.storage_path, where).toBe(r.paths[winner]);
+      expect(photoState(r.paths[winner]!), where).toMatchObject({ row: true, main: true, photo: true });
+      // The earlier main photo is gone, and no other photo is left on the item.
+      expect(db.item_images.map((x) => x.storage_path), where).toEqual([r.paths[winner]]);
+      expect(images.objects.has(r.old.OLD), where).toBe(false);
+      expect(images.objects.has(r.old.OLD_THUMB), where).toBe(false);
+      noRowPointsAtMissingFiles();
+    }
+
+    it('A then B (each step of A first): one main photo, nobody told saved for a photo that is not stored', async () => {
+      expectOneNewMainPhoto(await replaceAtOnce(['A', 'B'], () => 'A'));
+    });
+
+    it('B then A (each step of B first): the same', async () => {
+      expectOneNewMainPhoto(await replaceAtOnce(['A', 'B'], () => 'B'));
+    });
+
+    it('A and B in turn, one step each, both ways round', async () => {
+      expectOneNewMainPhoto(await replaceAtOnce(['A', 'B'], (_o, i) => (i % 2 === 0 ? 'A' : 'B')));
+      expectOneNewMainPhoto(await replaceAtOnce(['A', 'B'], (_o, i) => (i % 2 === 0 ? 'B' : 'A')));
+    });
+
+    it('every interleaving of two Replaces, at every step', async () => {
+      // Depth first over every choice point: each run follows a known prefix of
+      // choices, then takes the first option and records the others to try.
+      const todo: string[][] = [[]];
+      let runs = 0;
+      while (todo.length > 0) {
+        const plan = todo.pop()!;
+        const r = await replaceAtOnce(['A', 'B'], (options, i) => plan[i] ?? options[0]!);
+        runs += 1;
+        expectOneNewMainPhoto(r);
+        const chosen = r.choices.split('');
+        for (let i = plan.length; i < chosen.length; i += 1) {
+          const other = chosen[i] === 'A' ? 'B' : 'A';
+          todo.push([...chosen.slice(0, i), other]);
+        }
+      }
+      // 4070 orders at the time of writing; at least this many are expected.
+      expect(runs).toBeGreaterThan(100);
+    }, 120_000);
+
+    it('three Replaces at once: round robin both ways, and a fixed sample of orders', async () => {
+      const names = ['A', 'B', 'C'] as const;
+      expectOneNewMainPhoto(await replaceAtOnce(names, (o, i) => o[i % o.length]!));
+      expectOneNewMainPhoto(await replaceAtOnce(names, (o, i) => o[(o.length - 1 - (i % o.length)) % o.length]!));
+      // A small fixed generator (no Math.random): the same orders every run.
+      let seed = 7;
+      const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+      for (let k = 0; k < 40; k += 1) {
+        expectOneNewMainPhoto(await replaceAtOnce(names, (o) => o[next() % o.length]!));
+      }
+    }, 120_000);
   });
 
   // ── S2: the thumbnail write has a time limit ──

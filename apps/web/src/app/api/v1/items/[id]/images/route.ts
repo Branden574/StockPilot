@@ -36,8 +36,10 @@ const finalizeSchema = z.object({
  * Body: `{ path, primary?, replacePrimary? }`.
  *   - `primary`: the photo becomes the item's main photo (the web's isFirst);
  *   - `replacePrimary`: "Replace photo": the photo becomes the main photo,
- *     and only then are the item's earlier main photos removed, through the
- *     website's own removal.
+ *     and the main photos the item had when it started are removed, through
+ *     the website's own removal (row first, then files). Of Replaces of one
+ *     item at the same moment, one is kept as the main photo and the others
+ *     are refused with `not_replaced`, their photos taken back.
  *
  * Everything is ItemImagesService.finalizePhoneUpload's: items:update, the
  * strict path shape (the mint's own, for this organization and this item),
@@ -62,7 +64,10 @@ const finalizeSchema = z.object({
  *   403 `forbidden`: no items:update, or a path that is not this upload's;
  *   404 `not_found`: no such item in the caller's organization;
  *   409 `conflict`: the per-person limit, or this upload being saved by
- *       another finalize;
+ *       another finalize (send it again shortly), or, with
+ *       `details.reason` `not_replaced`, a Replace photo that was not made
+ *       the main photo (another Replace of the item went ahead, or a step
+ *       failed): nothing of it is kept, and sending it again will not help;
  *   500 `internal_error`, with a fixed sentence;
  *   503 `check_failed` from the API context gate: nothing ran.
  */
