@@ -308,17 +308,21 @@ select is(
                     order by case when x.grantee = 0 then 'PUBLIC' else x.grantee::regrole::text end, x.privilege_type)
      from pg_class c, aclexplode(c.relacl) x
     where c.oid = 'public.api_keys'::regclass and x.grantee <> c.relowner),
-  array['authenticated:SELECT', 'service_role:DELETE', 'service_role:INSERT', 'service_role:SELECT', 'service_role:UPDATE'],
-  '0486/14: on the table, authenticated holds SELECT and service_role SELECT, INSERT, UPDATE and DELETE; anon and PUBLIC nothing; no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN for any of them');
+  array['service_role:DELETE', 'service_role:INSERT', 'service_role:SELECT', 'service_role:UPDATE'],
+  '0486/14: on the table, service_role holds SELECT, INSERT, UPDATE and DELETE; authenticated nothing on the table itself (its reads are column grants since 0487); anon and PUBLIC nothing; no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN for any of them');
 select is(
   (select array_agg(a.attname || ':' || x.grantee::regrole::text || ':' || x.privilege_type
                     order by a.attnum, x.grantee::regrole::text, x.privilege_type)
      from pg_attribute a, aclexplode(a.attacl) x
     where a.attrelid = 'public.api_keys'::regclass and a.attnum > 0 and a.attacl is not null),
-  array['organization_id:authenticated:INSERT', 'name:authenticated:INSERT', 'key_hash:authenticated:INSERT',
-        'key_prefix:authenticated:INSERT', 'scopes:authenticated:INSERT', 'created_by:authenticated:INSERT',
-        'revoked_at:authenticated:UPDATE'],
-  '0486/15: on the columns, authenticated may insert the six a new key is made with and update revoked_at only');
+  array['id:authenticated:SELECT', 'organization_id:authenticated:INSERT', 'organization_id:authenticated:SELECT',
+        'name:authenticated:INSERT', 'name:authenticated:SELECT', 'key_hash:authenticated:INSERT',
+        'key_prefix:authenticated:INSERT', 'key_prefix:authenticated:SELECT', 'scopes:authenticated:INSERT',
+        'scopes:authenticated:SELECT', 'created_by:authenticated:INSERT', 'created_by:authenticated:SELECT',
+        'created_at:authenticated:SELECT', 'last_used_at:authenticated:SELECT', 'expires_at:authenticated:SELECT',
+        'revoked_at:authenticated:SELECT', 'revoked_at:authenticated:UPDATE', 'platform_paused_at:authenticated:SELECT',
+        'platform_paused_until:authenticated:SELECT'],
+  '0486/15: on the columns, authenticated may insert the six a new key is made with and update revoked_at only (and, since 0487, read the twelve columns other than key_hash and platform_paused_by)');
 select is(
   (select array_agg(r.rolname || ':' || c.col || ':'
                     || has_column_privilege(r.rolname, 'public.api_keys', c.col, 'select')::text || ','
@@ -330,17 +334,17 @@ select is(
   array['anon:expires_at:false,false,false', 'anon:last_used_at:false,false,false', 'anon:platform_paused_at:false,false,false',
         'anon:platform_paused_by:false,false,false', 'anon:platform_paused_until:false,false,false',
         'authenticated:expires_at:true,false,false', 'authenticated:last_used_at:true,false,false',
-        'authenticated:platform_paused_at:true,false,false', 'authenticated:platform_paused_by:true,false,false',
+        'authenticated:platform_paused_at:true,false,false', 'authenticated:platform_paused_by:false,false,false',
         'authenticated:platform_paused_until:true,false,false',
         'service_role:expires_at:true,true,true', 'service_role:last_used_at:true,true,true',
         'service_role:platform_paused_at:true,true,true', 'service_role:platform_paused_by:true,true,true',
         'service_role:platform_paused_until:true,true,true'],
-  '0486/16: the pause columns, the expiry and the last use: read by authenticated, written by neither member role; the service role holds them (the rules hold its writes of the pause)');
+  '0486/16: the pause''s start and end, the expiry and the last use: read by authenticated (who paused, not since 0487), written by neither member role; the service role holds them (the rules hold its writes of the pause)');
 select is(
   (select array_agg(distinct x.grantee::regrole::text order by x.grantee::regrole::text)
      from pg_class c, aclexplode(c.relacl) x where c.oid = 'public.api_keys'::regclass),
-  array['authenticated', 'postgres', 'service_role'],
-  '0486/17: no role but the owner, authenticated and service_role holds any privilege on the table');
+  array['postgres', 'service_role'],
+  '0486/17: no role but the owner and service_role holds a privilege on the table itself (authenticated''s are on columns since 0487: 0486/15)');
 
 -- ── 3. Signed out ─────────────────────────────────────────────────────────────
 select is(
@@ -435,14 +439,13 @@ select is(
           $$insert into public.api_keys (organization_id, name, key_hash, key_prefix)
             values ('b0486000-0000-4000-8000-00000000000a', 'B486 two', md5('b486 k2') || md5('b486 h2'), 'sk_live_b4860002')
             on conflict (key_hash) do nothing$$, $$select pg_temp.key_state('c0486000-0000-4000-8000-000000000002')$$)],
-  array['42501:A revoked API key stays revoked.', '42501:permission denied for table api_keys',
-        'ok:0:2026-01-02 00:00:00+00|-|-|-|-|-'],
-  '0486/28: an upsert onto an existing key is held the same way: no revocation cleared, nothing but revoked_at written, and nothing changed when it does nothing');
+  array_fill('42501:permission denied for table api_keys'::text, array[3]),
+  '0486/28: an upsert onto an existing key is refused: its conflict target, key_hash, is not readable by members since 0487 (with the table-level SELECT given back, 0486''s rules still hold it: 0487/21)');
 select is(
   array[pg_temp.attempt('authenticated', :adm, $$select 1 from public.api_keys$$),
         pg_temp.attempt('authenticated', :adm, $$select 1 from public.api_keys where platform_paused_at is not null$$)],
   array['ok:6', 'ok:2'],
-  '0486/29: an admin still reads every key of its organization, the platform''s pause included');
+  '0486/29: an admin still reads every key of its organization, and when the platform paused one (who paused it is not readable since 0487)');
 
 -- ── 5. A plain member, and an admin of another organization ──────────────────
 select is(
