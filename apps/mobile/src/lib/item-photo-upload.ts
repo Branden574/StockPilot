@@ -2,6 +2,7 @@ import { ApiError, api } from './api';
 import { SIGN_IN_AGAIN_COPY, statusSentence } from './api-error-body';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
 import { UploadError, uploadSignedPhoto } from './signed-photo-upload';
+import { whileUpdatePromptHeld } from './update-prompt-holds';
 
 /**
  * ONE item photo from the phone, THROUGH THE SERVER (stage 6c-1a). The three
@@ -61,6 +62,21 @@ export const ITEM_PHOTO_FINALIZE_ATTEMPTS = 4;
 
 /** How long to wait before sending again when the server says this photo is still being saved. */
 export const ITEM_PHOTO_BEING_SAVED_WAIT_MS = 5_000;
+
+/**
+ * What the person reads when the server still said "being saved" at the last
+ * send: the photo may be saved or not, and asking again will not tell.
+ */
+export const ITEM_PHOTO_UNCONFIRMED_COPY =
+  'The photo could not be confirmed as saved. Check the item before adding it again.';
+
+/**
+ * Answers that are no answer about the photo, sent again like a timeout: the
+ * server or the gateway in front of it was unavailable or ran out of time,
+ * and the finalize may have finished anyway (sending it again is safe: the
+ * server answers the row it already wrote).
+ */
+const RESEND_STATUSES: ReadonlySet<number> = new Set([503, 504]);
 
 /** What the mint answers. */
 export interface ItemPhotoTicket {
@@ -139,10 +155,13 @@ export function itemPhotoFailureSentence(e: unknown): string {
 
 /**
  * The finalize, sent again with the same path when its answer did not come:
- * the request timed out or the connection dropped (the server may have
- * finished anyway), or the server says this photo is still being saved (409,
- * after a wait; not when the server marks it `not_replaced`, which is final). Any 200 means saved: a repeat answers the row the first send
- * wrote. Any other answer from the server is final and thrown as it is.
+ * the request timed out, the connection dropped, or the server answered 503
+ * or 504 (the server may have finished anyway), or the server says this photo
+ * is still being saved (409, after a wait; not when the server marks it
+ * `not_replaced`, which is final). Any 200 means saved: a repeat answers the
+ * row the first send wrote. Any other answer from the server is final and
+ * thrown as it is. When the last send was still answered "being saved", the
+ * person reads ITEM_PHOTO_UNCONFIRMED_COPY, never that sentence.
  * `wait` is injectable for tests.
  */
 export async function finalizeItemPhotoWithResend(
@@ -156,7 +175,8 @@ export async function finalizeItemPhotoWithResend(
       return await finalizeItemPhoto(itemId, args);
     } catch (e) {
       lastError = e;
-      if (e instanceof ApiError) {
+      // 503 or 504: no answer about the photo; send again at once, as after a timeout.
+      if (e instanceof ApiError && !RESEND_STATUSES.has(e.status)) {
         // 409: this photo is still being saved by an earlier send; ask again shortly.
         if (e.status !== 409) throw e;
         // 409 with this reason: the replace was undone and will not fix itself; show the sentence, send nothing more.
@@ -166,14 +186,23 @@ export async function finalizeItemPhotoWithResend(
       // Anything else is no answer at all (a timeout, a dropped connection): send again.
     }
   }
+  // Still "being saved" at the last send: whether it was saved is not known.
+  if (lastError instanceof ApiError && lastError.status === 409) {
+    throw new UploadError('rejected', ITEM_PHOTO_UNCONFIRMED_COPY);
+  }
   throw lastError;
 }
 
 /**
  * Upload one picked or captured photo of an item through the server, and
  * record it there. Answers whether it was saved; never throws.
+ *
+ * The app-update pop-up (and its Restart now) is held for the whole upload,
+ * the finalize's waits between sends included, for every screen that calls
+ * this (New item and Scan too, not only the item page, which also holds it
+ * from the tap): a restart in a wait would end the upload with nobody told.
  */
-export async function uploadItemPhoto(args: {
+export function uploadItemPhoto(args: {
   itemId: string;
   /** The local file the picker or camera returned. */
   uri: string;
@@ -181,6 +210,10 @@ export async function uploadItemPhoto(args: {
   placement: ItemPhotoPlacement;
   onProgress?: (fraction: number) => void;
 }): Promise<ItemPhotoUpload> {
+  return whileUpdatePromptHeld(() => uploadItemPhotoHeld(args));
+}
+
+async function uploadItemPhotoHeld(args: Parameters<typeof uploadItemPhoto>[0]): Promise<ItemPhotoUpload> {
   try {
     const recorded = await uploadSignedPhoto<ItemPhotoTicket, ItemPhotoRecorded>(
       {

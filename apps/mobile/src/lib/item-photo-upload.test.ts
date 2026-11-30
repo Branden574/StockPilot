@@ -10,11 +10,13 @@ import {
   ITEM_PHOTO_FINALIZE_ATTEMPTS,
   ITEM_PHOTO_FINALIZE_TIMEOUT_MS,
   ITEM_PHOTO_PUT_TIMEOUT_MS,
+  ITEM_PHOTO_UNCONFIRMED_COPY,
   newItemPhotoFailureAlert,
   uploadItemPhoto,
   type PhotoTally,
 } from './item-photo-upload';
 import { PHOTO_PUT_FAILED_COPY } from './signed-photo-upload';
+import { isUpdatePromptHeld, updatePromptHoldReasons, writesInFlight } from './update-prompt-holds';
 
 /**
  * Stage 6c-1a: an item photo taken on the phone goes THROUGH THE SERVER.
@@ -380,11 +382,58 @@ describe('a lost answer is asked for again, never started over', () => {
     expect(steps.filter((s) => s.kind === 'put')).toHaveLength(1);
   });
 
-  it('it never asks forever: a bounded number of sends, then the sentence of the last answer', async () => {
+  it('it never asks forever: a bounded number of sends, then a plain "could not be confirmed, check the item"', async () => {
     answers.finalize = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
     const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);
-    expect(res).toEqual({ ok: false, error: 'This photo is already being saved.' });
+    // Never "already being saved" as the last word: nobody is still saving it as far as the phone knows.
+    expect(res).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
+    expect(ITEM_PHOTO_UNCONFIRMED_COPY).toBe(
+      'The photo could not be confirmed as saved. Check the item before adding it again.',
+    );
+    expect(ITEM_PHOTO_UNCONFIRMED_COPY).not.toMatch(/!/);
     expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('a timeout, then "being saved" at the last send: the same plain sentence', async () => {
+    const beingSaved = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
+    finalizeQueue = ['offline', 'offline', 'offline', beingSaved];
+    expect(await upload()).toEqual({ ok: false, error: ITEM_PHOTO_UNCONFIRMED_COPY });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('"being saved", then a refusal at the last send: the refusal is what the person reads', async () => {
+    const beingSaved = { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } };
+    finalizeQueue = [beingSaved, { status: 400, body: { error: 'validation_error', message: REFUSED } }];
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+    expect(res).toEqual({ ok: false, error: REFUSED });
+    expect(finalizes()).toHaveLength(2);
+  });
+
+  it.each([503, 504])('a %i is sent again at once with the same path, like a timeout, and the photo is saved', async (status) => {
+    finalizeQueue = [{ status, body: { error: 'unavailable' } }, sameRow];
+    expect((await upload({ kind: 'replace_primary' })).ok).toBe(true);
+    expect(finalizes().map((f) => f.body)).toEqual([
+      { path: MINTED_PATH, replacePrimary: true },
+      { path: MINTED_PATH, replacePrimary: true },
+    ]);
+    expect(fetchSteps().filter((s) => s.url.endsWith('/images/upload-url'))).toHaveLength(1);
+  });
+
+  it('503 or 504 every time: the same cap of sends, then the server sentence of the last answer', async () => {
+    finalizeQueue = [
+      { status: 503, body: { error: 'unavailable' } },
+      { status: 504, body: { error: 'unavailable' } },
+      { status: 503, body: { error: 'unavailable' } },
+    ];
+    answers.finalize = { status: 504, body: { error: 'unavailable' } };
+    expect(await upload()).toEqual({ ok: false, error: 'The server had a problem. Try again in a moment.' });
+    expect(finalizes()).toHaveLength(ITEM_PHOTO_FINALIZE_ATTEMPTS);
+  });
+
+  it('a 500 is not sent again: one send, its sentence', async () => {
+    answers.finalize = { status: 500, body: { error: 'internal_error', message: 'Something went wrong. Please try again.' } };
+    expect(await upload()).toEqual({ ok: false, error: 'Something went wrong. Please try again.' });
+    expect(finalizes()).toHaveLength(1);
   });
 
   it('no answer at all every time: a bounded number of sends, then the connection sentence', async () => {
@@ -404,6 +453,47 @@ describe('a lost answer is asked for again, never started over', () => {
     answers.finalize = { status: 400, body: { error: 'validation_error', message: REFUSED } };
     expect(await upload()).toEqual({ ok: false, error: REFUSED });
     expect(finalizes()).toHaveLength(1);
+  });
+});
+
+describe('the app-update pop-up waits for the whole upload, on every screen that calls it', () => {
+  it('held through the wait between sends, when no request is in flight; released when the upload ends', async () => {
+    expect(isUpdatePromptHeld()).toBe(false);
+    finalizeQueue = [
+      { status: 409, body: { error: 'conflict', message: 'This photo is already being saved.' } },
+      { status: 200, body: { id: 'img-1', path: MINTED_PATH, thumbPath: null, alreadyRecorded: true, replaced: 0 } },
+    ];
+    vi.useFakeTimers();
+    try {
+      const done = upload();
+      // Into the wait after the 409: nothing is in flight, and the pop-up is still held.
+      await vi.advanceTimersByTimeAsync(ITEM_PHOTO_BEING_SAVED_WAIT_MS / 2);
+      expect(fetchSteps().filter((s) => s.url.endsWith(`/items/${ITEM}/images`))).toHaveLength(1);
+      expect(writesInFlight()).toBe(0);
+      expect(isUpdatePromptHeld()).toBe(true);
+      expect(updatePromptHoldReasons()).toEqual(['flow']);
+      await vi.advanceTimersByTimeAsync(ITEM_PHOTO_BEING_SAVED_WAIT_MS);
+      expect((await done).ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(isUpdatePromptHeld()).toBe(false);
+  });
+
+  it('released when the upload fails too', async () => {
+    answers.finalize = { status: 400, body: { error: 'validation_error', message: REFUSED } };
+    expect((await upload()).ok).toBe(false);
+    expect(isUpdatePromptHeld()).toBe(false);
+  });
+
+  it('held from the first step (the resize), before any request', async () => {
+    let heldAtResize = false;
+    imageResizeMock.resizeForUpload.mockImplementation(async () => {
+      heldAtResize = isUpdatePromptHeld() && writesInFlight() === 0;
+      return { uri: 'file:///resized.jpg', ext: 'jpg' };
+    });
+    expect((await upload()).ok).toBe(true);
+    expect(heldAtResize).toBe(true);
   });
 });
 
