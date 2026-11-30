@@ -18,8 +18,10 @@ describe('the policy sign-off in the phone app release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: RELEASES[1], RELEASES[2]): the clearer upload messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe(WEB_ID);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[2]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[3]?.id).toBe(ID);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[3]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[4]?.id).toBe(WEB_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-phone-photos (2026-11-30): the phone item photos
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the clearer upload messages release. Its two entries reach whoever can
+ * create or change items, carry no link, and quote the app's sentences as
+ * written.
+ */
+const ID = 'phone-item-photos-2026-11';
+const UPLOAD_MSG_ID = 'upload-messages-2026-11';
+const AT = '2026-11-30T11:23:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the phone item photos release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer upload messages release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(UPLOAD_MSG_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === UPLOAD_MSG_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for whoever can create or change items, with no link', () => {
+    expect(release().entries.map((e) => e.id)).toEqual([
+      'phone-item-photos',
+      'phone-item-photos-checks',
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.link).toBeUndefined();
+      expect(entry.audience).toEqual({ anyPermission: ['items:create', 'items:update'] });
+    }
+  });
+
+  it('quotes the two app sentences as written and says what happens to a photo that is not saved', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'The photo could not be confirmed as saved. Check the item before adding it again.',
+      'The photo could not be replaced. Try again.',
+      'Add photo',
+      'New item tells you when a photo was not saved',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'upload url', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});
