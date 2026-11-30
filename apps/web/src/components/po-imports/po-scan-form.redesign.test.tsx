@@ -88,4 +88,19 @@ describe('PoScanForm PO number box', () => {
     expect(body.has('poNumber')).toBe(false);
     vi.unstubAllGlobals();
   });
+
+  it('never sends the typed number when each file becomes its own import', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, imports: [] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.type(screen.getByLabelText('PO number'), 'ABC-000123');
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf'), pdf('b.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.get('mode')).toBe('separate');
+    expect(body.has('poNumber')).toBe(false);
+    vi.unstubAllGlobals();
+  });
 });

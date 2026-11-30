@@ -98,8 +98,49 @@ describe('createFromScan: the typed PO number', () => {
       .createFromScan({ files: SCAN_FILES, poNumber: 'N'.repeat(65) })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
+    expect((err as ServiceError).message).toMatch(/at most 64/);
     expect((err as ServiceError).code).toBe('validation_error');
     expect(stub.chainArgs.get('po_imports.insert')).toBeUndefined();
+    expect(mockExtract).not.toHaveBeenCalled();
+  });
+});
+
+describe('createFromScan: the model never sets our key', () => {
+  it('drops an enteredPoNumber the model output carries when nothing was typed', async () => {
+    mockExtract.mockResolvedValueOnce({
+      poNumber: 'ABC-000123',
+      enteredPoNumber: 'FORGED-1',
+      vendorName: 'Acme',
+      vendorAddress: '',
+      orderDate: '',
+      expectedDate: '',
+      subtotal: 0,
+      tax: 0,
+      freight: 0,
+      grandTotal: 0,
+      overallConfidence: 0.95,
+      lines: [],
+    });
+    const stub = stubFor();
+    await svc(stub).createFromScan({ files: SCAN_FILES });
+    expect('enteredPoNumber' in insertedRow(stub).parsed_json).toBe(false);
+    expect(insertedRow(stub).parsed_json.poNumber).toBe('ABC-000123');
+  });
+
+  it('the typed value wins over a key the model carried', async () => {
+    mockExtract.mockResolvedValueOnce({ poNumber: 'ABC-000123', enteredPoNumber: 'FORGED-1', lines: [], overallConfidence: 0.9 });
+    const stub = stubFor();
+    await svc(stub).createFromScan({ files: SCAN_FILES, poNumber: 'XYZ-777' });
+    expect(insertedRow(stub).parsed_json.enteredPoNumber).toBe('XYZ-777');
+  });
+
+  it('refuses a typed number with a hidden character, in plain words', async () => {
+    const stub = stubFor();
+    const err = await svc(stub)
+      .createFromScan({ files: SCAN_FILES, poNumber: 'AB\u200BC' })
+      .catch((e: unknown) => e);
+    expect((err as ServiceError).code).toBe('validation_error');
+    expect((err as ServiceError).message).toMatch(/hidden/);
     expect(mockExtract).not.toHaveBeenCalled();
   });
 });

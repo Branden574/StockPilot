@@ -151,9 +151,15 @@ const ITEMS: DetailItems = [
   { id: 'itm-mapped', sku: 'BW-01', name: 'Blue Widget', quantityOnHand: 250, createdAt: '2024-01-01T00:00:00Z' },
 ];
 
-function renderDetail(lines: LineWithSuggestion[]) {
+function renderDetail(
+  lines: LineWithSuggestion[],
+  numbers: { entered?: string | null; scanned?: string | null; rejected?: boolean } = {},
+) {
   return render(
     <PoImportDetail
+      enteredPoNumber={numbers.entered ?? null}
+      scannedPoNumber={numbers.scanned ?? null}
+      scannedPoNumberRejected={numbers.rejected ?? false}
       header={HEADER}
       lines={lines}
       suppliers={[{ id: 'sup-1', name: 'Acme' }]}
@@ -321,5 +327,60 @@ describe('PoImportDetail charter routing (item-charter -> create, bill-to -> app
     const call = approvePoImportAction.mock.calls[0]![0] as Record<string, unknown>;
     expect(call).toHaveProperty('itemCharterId');
     expect(call.itemCharterId).toBeNull();
+  });
+});
+
+describe('PoImportDetail PO number box', () => {
+  async function approveWith(
+    numbers: { entered?: string | null; scanned?: string | null; rejected?: boolean },
+    edit?: (box: HTMLElement, user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+  ) {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    approvePoImportAction.mockReset();
+    approvePoImportAction.mockResolvedValue({ ok: true, data: { poId: 'po-1' } });
+    renderDetail([MAPPED_LINE], numbers);
+    await pickFromSelect(user, /pick vendor/i, 'Acme');
+    await pickFromSelect(user, /pick warehouse/i, 'Main');
+    await pickFromSelect(user, /pick a location/i, 'Dock A');
+    if (edit) await edit(screen.getByLabelText('PO number'), user);
+    await user.click(screen.getByRole('button', { name: /review & approve/i }));
+    await screen.findByText(/approve this import\?/i);
+    await user.click(screen.getByRole('button', { name: /approve & create po/i }));
+    return approvePoImportAction.mock.calls[0]![0] as Record<string, unknown>;
+  }
+
+  it('is prefilled with the typed number and sends it', async () => {
+    expect((await approveWith({ entered: 'XYZ-777', scanned: 'ABC-000123' })).poNumber).toBe('XYZ-777');
+  });
+
+  it('is prefilled with the scanned number when nothing was typed, and sends it', async () => {
+    expect((await approveWith({ scanned: 'ABC-000123' })).poNumber).toBe('ABC-000123');
+  });
+
+  it('clearing the box sends an explicit empty string, which means generate', async () => {
+    const call = await approveWith({ scanned: 'ABC-000123' }, async (box, user) => {
+      await user.clear(box);
+    });
+    expect(call).toHaveProperty('poNumber', '');
+  });
+
+  it('shows both numbers when they differ, and a note when the document number could not be used', async () => {
+    renderDetail([MAPPED_LINE], { entered: 'XYZ-777', scanned: 'ABC-000123' });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await pickFromSelect(user, /pick vendor/i, 'Acme');
+    await pickFromSelect(user, /pick warehouse/i, 'Main');
+    await pickFromSelect(user, /pick a location/i, 'Dock A');
+    await user.click(screen.getByRole('button', { name: /review & approve/i }));
+    expect(await screen.findByText(/you typed XYZ-777; the document says ABC-000123/i)).toBeTruthy();
+  });
+
+  it('notes a rejected document number', async () => {
+    renderDetail([MAPPED_LINE], { rejected: true });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await pickFromSelect(user, /pick vendor/i, 'Acme');
+    await pickFromSelect(user, /pick warehouse/i, 'Main');
+    await pickFromSelect(user, /pick a location/i, 'Dock A');
+    await user.click(screen.getByRole('button', { name: /review & approve/i }));
+    expect(await screen.findByText(/could not be used/i)).toBeTruthy();
   });
 });

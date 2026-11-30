@@ -9,7 +9,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService } from '@/server/services/po-imports';
 import { ServiceError } from '@/server/services/context';
 
-import { optionalPoImportDisplayNameSchema } from '@stockpilot/core';
+import { checkPoNumber, optionalPoImportDisplayNameSchema, poNumberRefusal } from '@stockpilot/core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -232,14 +232,15 @@ export async function POST(req: Request) {
     typeof form.get('warehouseId') === 'string' ? (form.get('warehouseId') as string) : null;
 
   // Optional PO number typed before the scan. It wins over what the scan reads.
-  const poNumberRaw = typeof form.get('poNumber') === 'string' ? (form.get('poNumber') as string).trim() : '';
-  if (poNumberRaw.length > 64) {
+  // Same check as the review box and the number read off the document.
+  const typedCheck = checkPoNumber(form.get('poNumber'));
+  if (!typedCheck.ok) {
     return NextResponse.json(
-      { error: 'validation_error', message: 'PO number must be 64 characters or fewer.' },
+      { error: 'validation_error', message: poNumberRefusal(typedCheck.reason) },
       { status: 400 },
     );
   }
-  const poNumber = poNumberRaw || null;
+  const poNumber = typedCheck.value;
 
   // Read every file's bytes upfront so Gemini gets all frames in one call.
   const files = await Promise.all(

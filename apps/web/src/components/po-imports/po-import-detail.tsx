@@ -86,6 +86,8 @@ interface Props {
   enteredPoNumber?: string | null;
   /** PO number the scan read off the document, if any. */
   scannedPoNumber?: string | null;
+  /** The document had a PO number the app cannot use (hidden characters, too long). */
+  scannedPoNumberRejected?: boolean;
   /**
    * Server-resolved review verdict per line id (Task 14). Optional so the
    * component still renders for callers that predate it — an absent entry
@@ -190,6 +192,7 @@ export function PoImportDetail({
   defaultExpectedAt,
   enteredPoNumber,
   scannedPoNumber,
+  scannedPoNumberRejected,
   resolutions,
   categories,
 }: Props) {
@@ -405,7 +408,9 @@ export function PoImportDetail({
           ? {}
           : { itemCharterId: charterId === CHARTER_GENERIC ? null : charterId }),
         expectedAt: expectedAt ? new Date(expectedAt).toISOString() : null,
-        poNumber: poNumber.trim() || null,
+        // A string, even when empty: empty means "generate a number"; leaving
+        // the field out (an older client) keeps the stored one.
+        poNumber: poNumber.trim(),
         lineOverrides: Object.entries(overrides).map(([lineId, o]) => ({
           lineId,
           itemId: o.itemId ?? null,
@@ -729,6 +734,12 @@ export function PoImportDetail({
                   onChange={(e) => setPoNumber(e.target.value)}
                   placeholder="Left empty, a number is generated"
                 />
+                {scannedPoNumberRejected && (
+                  <p className="text-muted-foreground text-[12.5px]">
+                    The number printed on the document could not be used (hidden characters or
+                    longer than 64). Type the PO number, or leave this empty to generate one.
+                  </p>
+                )}
                 {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber && (
                   <p className="text-muted-foreground text-[12.5px]">
                     You typed {enteredPoNumber}; the document says {scannedPoNumber}.

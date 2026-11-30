@@ -112,7 +112,11 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
     ).parsed_json?.expectedDate?.trim() ?? '';
   const defaultExpectedAt = /^\d{4}-\d{2}-\d{2}$/.test(rawExpected) ? rawExpected : null;
 
-  const { entered: enteredPoNumber, scanned: scannedPoNumber } = readImportPoNumbers(
+  const {
+    entered: enteredPoNumber,
+    scanned: scannedPoNumber,
+    scannedRejected: scannedPoNumberRejected,
+  } = readImportPoNumbers(
     (header as { parsed_json?: unknown }).parsed_json,
   );
 
@@ -194,6 +198,7 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
         defaultExpectedAt={defaultExpectedAt}
         enteredPoNumber={enteredPoNumber}
         scannedPoNumber={scannedPoNumber}
+        scannedPoNumberRejected={scannedPoNumberRejected}
         categories={categories.map((c) => ({
           id: c.id as string,
           name: c.name as string,

@@ -23,6 +23,9 @@ function makeStub(opts: {
   parsedJson?: unknown;
   /** What the "is this number already on a live PO" lookup finds. */
   existingPo?: { id: string } | null;
+  /** Numbers a live purchase order holds: the lookup answers by the number it asks for. */
+  liveNumbers?: string[];
+  rpcNext?: string;
   commit?: QueryResult;
 }) {
   let lineSelectCall = 0;
@@ -57,8 +60,13 @@ function makeStub(opts: {
         : { data: [], error: null };
     },
     'organization_modules.select': { data: { settings: {} }, error: null },
-    'purchase_orders.select': { data: opts.existingPo ?? null, error: null },
-    'rpc:next_po_number': { data: 'PO-2026-0052', error: null },
+    'purchase_orders.select': (call: { methods: string[]; args: unknown[][] }) => {
+      if (!opts.liveNumbers) return { data: opts.existingPo ?? null, error: null };
+      const i = call.methods.findIndex((m, k) => m === 'eq' && call.args[k]?.[0] === 'po_number');
+      const asked = i >= 0 ? (call.args[i]![1] as string) : null;
+      return { data: asked && opts.liveNumbers.includes(asked) ? { id: 'po-other' } : null, error: null };
+    },
+    'rpc:next_po_number': { data: opts.rpcNext ?? 'PO-2026-0052', error: null },
     'locations.select': { data: { id: LOC }, error: null },
     'rpc:approve_po_import_commit': opts.commit ?? { data: 'po-new', error: null },
   });
@@ -146,10 +154,111 @@ describe('PoImportsService.approve: the PO number', () => {
     expect(drewGenerated(stub)).toBe(false);
   });
 
-  it('refuses a read number longer than the PO number limit and asks for a typed one', async () => {
-    const stub = makeStub({ parsedJson: { poNumber: 'X'.repeat(80) } });
+  it('a scanned number that fails the check counts as nothing read: a generated one is used', async () => {
+    for (const bad of ['X'.repeat(80), 'ABC\u200B-1']) {
+      const stub = makeStub({ parsedJson: { poNumber: bad } });
+      await approve(stub);
+      expect(committedNumber(stub)).toBe('PO-2026-0052');
+    }
+  });
+
+  it('normalizes the scanned number (trim, inner whitespace to one space)', async () => {
+    const stub = makeStub({ parsedJson: { poNumber: '  ABC-1 \n  2 ' } });
+    await approve(stub);
+    expect(committedNumber(stub)).toBe('ABC-1 2');
+  });
+
+  it('refuses a number typed at review that fails the check, with a plain message and no commit', async () => {
+    for (const [bad, re] of [['X'.repeat(65), /at most 64/], ['A\u200BB', /hidden/]] as const) {
+      const stub = makeStub({ parsedJson: { poNumber: 'ABC-000123' } });
+      const err = await approve(stub, { poNumber: bad }).catch((e: unknown) => e);
+      expect((err as ServiceError).code).toBe('validation_error');
+      expect((err as ServiceError).message).toMatch(re);
+      expect(stub.rpcCalls.some((c) => c.name === 'approve_po_import_commit')).toBe(false);
+    }
+  });
+
+  it('ignores a stored typed number that fails the check', async () => {
+    const stub = makeStub({ parsedJson: { poNumber: 'ABC-000123', enteredPoNumber: 'A\u200BB' } });
+    await approve(stub);
+    expect(committedNumber(stub)).toBe('ABC-000123');
+  });
+});
+
+describe('the review box: left out versus cleared', () => {
+  const parsed = { poNumber: 'ABC-000123', enteredPoNumber: 'XYZ-777' };
+
+  it('LEFT OUT (an older phone) keeps the stored typed-or-scanned number', async () => {
+    const stub = makeStub({ parsedJson: parsed });
+    await approve(stub);
+    expect(committedNumber(stub)).toBe('XYZ-777');
+    expect(drewGenerated(stub)).toBe(false);
+  });
+
+  it('null is the same as left out', async () => {
+    const stub = makeStub({ parsedJson: parsed });
+    await approve(stub, { poNumber: null });
+    expect(committedNumber(stub)).toBe('XYZ-777');
+  });
+
+  it('an explicit empty string means: generate a number', async () => {
+    for (const blank of ['', '   ']) {
+      const stub = makeStub({ parsedJson: parsed });
+      await approve(stub, { poNumber: blank });
+      expect(committedNumber(stub)).toBe('PO-2026-0052');
+      expect(drewGenerated(stub)).toBe(true);
+    }
+  });
+
+  it('clearing the box gets past a clash by generating', async () => {
+    const stub = makeStub({ parsedJson: parsed, liveNumbers: ['XYZ-777'] });
+    await approve(stub, { poNumber: '' });
+    expect(committedNumber(stub)).toBe('PO-2026-0052');
+  });
+});
+
+describe('the clash check', () => {
+  it('looks only inside the importing organization, and skips cancelled orders', async () => {
+    const stub = makeStub({ parsedJson: { poNumber: 'ABC-000123' } });
+    await approve(stub);
+    const chain = stub.chainsAll.get('purchase_orders.select')![0]!;
+    const args = stub.chainArgsAll.get('purchase_orders.select')![0]!;
+    const eqs = chain.map((m, i) => [m, args[i]] as const).filter(([m]) => m === 'eq').map(([, a]) => a);
+    expect(eqs).toContainEqual(['organization_id', 'org-test']);
+    expect(eqs).toContainEqual(['po_number', 'ABC-000123']);
+  });
+
+  it('the message names the number and works without a box on the screen', async () => {
+    const stub = makeStub({ parsedJson: { poNumber: 'ABC-000123' }, existingPo: { id: 'po-other' } });
+    const err = (await approve(stub).catch((e: unknown) => e)) as ServiceError;
+    expect(err.message).toContain('ABC-000123');
+    expect(err.message).toMatch(/change the PO number on this import, or cancel the other purchase order/i);
+    expect(err.message).not.toMatch(/box/i);
+  });
+});
+
+describe('a generated number steps past live ones', () => {
+  it('takes the next free PO-<year>-<n> when the count lands on a live document number', async () => {
+    const stub = makeStub({
+      parsedJson: { poNumber: '' },
+      rpcNext: 'PO-2026-0060',
+      liveNumbers: ['PO-2026-0060', 'PO-2026-0061'],
+    });
+    await approve(stub);
+    expect(committedNumber(stub)).toBe('PO-2026-0062');
+  });
+
+  it('gives up after 50 tries and lets the unique index decide', async () => {
+    const live = Array.from({ length: 60 }, (_, i) => `PO-2026-${String(60 + i).padStart(4, '0')}`);
+    const stub = makeStub({ parsedJson: null, rpcNext: 'PO-2026-0060', liveNumbers: live });
+    await approve(stub);
+    expect(committedNumber(stub)).toBe('PO-2026-0109');
+    expect(stub.chainsAll.get('purchase_orders.select')!.length).toBe(50);
+  });
+
+  it('never steps a scanned or typed number', async () => {
+    const stub = makeStub({ parsedJson: { poNumber: 'PO-2026-0060' }, rpcNext: 'PO-2026-0060', liveNumbers: ['PO-2026-0060'] });
     const err = await approve(stub).catch((e: unknown) => e);
-    expect((err as ServiceError).code).toBe('validation_error');
-    expect(stub.rpcCalls.some((c) => c.name === 'approve_po_import_commit')).toBe(false);
+    expect((err as ServiceError).code).toBe('conflict');
   });
 });

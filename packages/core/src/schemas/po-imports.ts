@@ -295,11 +295,13 @@ export const approvePoImportSchema = z.object({
    */
   expectedAt: z.string().datetime().nullable().optional(),
   /**
-   * Optional PO number typed on the review screen. Wins over the number typed
-   * before the scan and the number the scan read; blank means "keep those".
-   * Same length ceiling as a hand-made purchase order.
+   * PO number on the review screen. LEFT OUT (or null; an older phone) keeps the
+   * number stored on the import. A string is the person's answer: an empty one
+   * means "generate a number"; anything else is checked by checkPoNumber in the
+   * service (so the web and the phone get the same plain message). Only a sanity
+   * ceiling here.
    */
-  poNumber: z.string().trim().max(64, 'PO number must be 64 characters or fewer.').nullable().optional(),
+  poNumber: z.string().max(500).nullable().optional(),
   /** Per-line overrides; caller can change line item / classification before approval. */
   lineOverrides: z
     .array(

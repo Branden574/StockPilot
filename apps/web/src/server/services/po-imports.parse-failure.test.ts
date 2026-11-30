@@ -39,6 +39,7 @@ function parseStub(opts: {
         source_type: opts.sourceType,
         storage_path: `org-test/po-imports/imp.${opts.sourceType}`,
         vendor_id: null,
+        parsed_json: { enteredPoNumber: 'XYZ-777' },
       },
       error: null,
     },
@@ -141,5 +142,35 @@ describe('the parse reads the stored file with a signal of its own (review round
     expect(path).toBe('org-test/po-imports/imp.pdf');
     expect(parameters?.signal).toBeInstanceOf(AbortSignal);
     expect(parameters!.signal!.aborted).toBe(true);
+  });
+});
+
+
+describe('a re-read of the file keeps the number typed before the import', () => {
+  it('writes the typed number back beside the freshly parsed header', async () => {
+    mockParsePoFile.mockResolvedValueOnce({
+      poNumber: 'ABC-000123',
+      vendorName: 'Acme',
+      poDate: null,
+      description: null,
+      preparedBy: null,
+      workflow: null,
+      reason: null,
+      comments: null,
+      shippingAddress: null,
+      contactName: null,
+      contactPhone: null,
+      totalAmount: null,
+      lines: [],
+    });
+    const stub = parseStub({
+      sourceType: 'csv',
+      download: async () => ({ data: bytes('a,b\n1,2\n'), error: null }),
+    });
+    await new PoImportsService(makeServiceContext(stub.client) as never).parseImport(IMPORT_ID);
+    const updates = (stub.chainArgsAll.get('po_imports.update') ?? []).map((a) => a[0]?.[0] as Record<string, unknown>);
+    const parsedWrite = updates.find((u) => u && 'parsed_json' in u) as { parsed_json: Record<string, unknown> };
+    expect(parsedWrite.parsed_json.enteredPoNumber).toBe('XYZ-777');
+    expect(parsedWrite.parsed_json.poNumber).toBe('ABC-000123');
   });
 });

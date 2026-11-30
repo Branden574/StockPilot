@@ -135,7 +135,9 @@ export function PoScanForm() {
       // Only meaningful for 2+ files; the server ignores it otherwise.
       const mode = files.length > 1 && separate ? 'separate' : 'combined';
       fd.append('mode', mode);
-      if (poNumber.trim()) fd.append('poNumber', poNumber.trim());
+      // One typed number belongs to one purchase order: combined mode only,
+      // never when each file becomes its own import (the box is off then).
+      if (mode === 'combined' && poNumber.trim()) fd.append('poNumber', poNumber.trim());
       // `displayNames` — ONE JSON array entry per IMPORT, in file order. See
       // the contract in app/api/po-imports/scan/route.ts for why this is a JSON
       // array and not repeated form fields: "this file has no name" has to

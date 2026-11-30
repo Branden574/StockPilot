@@ -86,10 +86,18 @@ describe('scan route: the typed PO number', () => {
     expect((createFromScan.mock.calls[0]![0] as { poNumber: string | null }).poNumber).toBeNull();
   });
 
-  it('refuses a number over 64 characters with a 400', async () => {
-    const res = await POST(req([pdf('a.pdf')], { poNumber: 'N'.repeat(65) }) as never);
-    expect(res.status).toBe(400);
+  it('refuses a number over 64 characters or with a hidden character, with a plain 400', async () => {
+    for (const bad of ['N'.repeat(65), 'AB\u200BC']) {
+      const res = await POST(req([pdf('a.pdf')], { poNumber: bad }) as never);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { message: string }).message).toMatch(/at most 64|hidden/);
+    }
     expect(createFromScan).not.toHaveBeenCalled();
+  });
+
+  it('collapses inner whitespace before it reaches the service', async () => {
+    await POST(req([pdf('a.pdf')], { poNumber: 'ABC   123' }) as never);
+    expect((createFromScan.mock.calls[0]![0] as { poNumber: string | null }).poNumber).toBe('ABC 123');
   });
 
   it('refuses one typed number for several separate imports', async () => {
