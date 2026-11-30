@@ -35,7 +35,9 @@ import {
   SHARE_LINK_NOTICE,
   SHARE_LINK_REVOKED_NOTICE,
   SHARE_LINKS_OFF_NOTICE,
+  SHARE_LINK_REVOKE_CONFIRM,
   acceptedPhotosLink,
+  showRevokeShareLink,
   draftWithPhotosLink,
   withShareUrl,
 } from './maintenance-email-actions';
@@ -983,5 +985,17 @@ describe('the blocked headline names the app the phone tried to open', () => {
 
   it('MAIL_APP_BLOCKED_HEADLINE is the email-app twin of the Outlook headline (literal pin)', () => {
     expect(MAIL_APP_BLOCKED_HEADLINE).toBe('Your email app could not be opened automatically.');
+  });
+});
+
+describe('showRevokeShareLink (round 3 item 4)', () => {
+  it('a manager with a live link gets Revoke; the off switch is not an input at all', () => {
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: true, liveLink: true })).toBe(true);
+    expect(showRevokeShareLink({ canManage: false, hasPhotos: true, liveLink: true })).toBe(false);
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: true, liveLink: false })).toBe(false);
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: false, liveLink: true })).toBe(false);
+  });
+  it('the confirm says the link stops in sent emails too', () => {
+    expect(SHARE_LINK_REVOKE_CONFIRM).toContain('including in emails already sent');
   });
 });

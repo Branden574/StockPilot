@@ -412,6 +412,21 @@ export async function draftWithPhotosLink<T extends { shareUrl: string | null; p
   }
 }
 
+/** The Revoke button's confirm text (same words as web's dialog). */
+export const SHARE_LINK_REVOKE_CONFIRM =
+  'The link stops opening the photos right away, including in emails already sent. Email drafts carry no photos link until a manager creates a new one.';
+
+/** Whether the screen offers Revoke: a manager, with a live link the card
+ *  knows of. The organization's off switch does not matter: revoking makes
+ *  nothing, so it works while links are switched off. */
+export function showRevokeShareLink(opts: {
+  canManage: boolean;
+  hasPhotos: boolean;
+  liveLink: boolean;
+}): boolean {
+  return opts.canManage && opts.hasPhotos && opts.liveLink;
+}
+
 /** Shown in place of the share-link button when the organization switched
  *  photo share links off. */
 export const SHARE_LINKS_OFF_NOTICE =

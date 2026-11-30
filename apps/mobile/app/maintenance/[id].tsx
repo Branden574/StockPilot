@@ -109,6 +109,7 @@ import {
   getMaintenanceRequest,
   issueMaintenanceShareLink,
   requestMaintenanceDraftLink,
+  revokeMaintenanceShareLink,
   listMaintenanceMembers,
   listMaintenanceNotes,
   recordDraftOpened,
@@ -129,6 +130,8 @@ import {
   SHARE_LINK_NOTICE,
   SHARE_LINK_REVOKED_NOTICE,
   SHARE_LINKS_OFF_NOTICE,
+  SHARE_LINK_REVOKE_CONFIRM,
+  showRevokeShareLink,
   acceptedPhotosLink,
   blockedHeadlineFor,
   maintenanceEmailInputForRouting,
@@ -595,9 +598,11 @@ export default function MaintenanceRequestDetailScreen() {
     );
   }, [emailContent, emailRouting, draftLink, generatedShareUrl, nativeOutlook]);
 
-  // The photo link this screen shows and opens: only one an explicit action
-  // handed out, and after a draft-link answer only that answer.
-  const shareUrl = draftLink ? draftLinkUrl : generatedShareUrl;
+  // The photo link the card shows and opens: the card's own link (its Get
+  // link press), else one a draft-link answer handed out. Kept apart from
+  // the draft: a failed or empty draft answer never hides the card's link
+  // (the draft itself carries only the answer, see `prepared`).
+  const shareUrl = generatedShareUrl ?? draftLinkUrl;
 
   /** The draft as it will open: the photos link asked for now (when the
    *  request has photos), folded into a freshly prepared draft. Null when
@@ -648,6 +653,31 @@ export default function MaintenanceRequestDetailScreen() {
         'Could not get the link',
         e instanceof Error ? e.message : 'Try again in a moment.',
       );
+    } finally {
+      setSharePending(false);
+    }
+  }
+
+  // Revoke (manager): ends the live link, also while links are switched off.
+  function confirmRevokeShareLink() {
+    Alert.alert('Revoke this share link?', SHARE_LINK_REVOKE_CONFIRM, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Revoke link', style: 'destructive', onPress: () => void revokeShareLink() },
+    ]);
+  }
+
+  async function revokeShareLink() {
+    if (!id) return;
+    setSharePending(true);
+    try {
+      await revokeMaintenanceShareLink(id);
+      // The revoked address is dead: stop showing it and stop drafting it.
+      setGeneratedShareUrl(null);
+      setDraftLink(null);
+      setShareLink(null);
+      setShareLinkRevoked(true);
+    } catch (e) {
+      Alert.alert('Could not revoke the link', e instanceof Error ? e.message : 'Try again in a moment.');
     } finally {
       setSharePending(false);
     }
@@ -1476,6 +1506,21 @@ export default function MaintenanceRequestDetailScreen() {
                   : shareLinkRevoked
                     ? 'Create new photo share link'
                     : 'Create photo share link'}
+              </Button>
+            ) : null}
+            {showRevokeShareLink({
+              canManage,
+              hasPhotos: photos.length > 0,
+              liveLink: shareLink !== null || shareUrl !== null,
+            }) ? (
+              <Button
+                block
+                variant="outline"
+                disabled={sharePending}
+                onPress={confirmRevokeShareLink}
+                leading={<Trash2 size={16} color={c.ink} strokeWidth={1.5} />}
+              >
+                Revoke photo share link
               </Button>
             ) : null}
             {shareUrl ? (

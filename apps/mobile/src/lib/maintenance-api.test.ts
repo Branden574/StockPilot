@@ -18,6 +18,7 @@ import {
   mintPhotoUpload,
   recordDraftOpened,
   requestMaintenanceDraftLink,
+  revokeMaintenanceShareLink,
   resolveMaintenanceRequest,
   type MobileMaintenancePhoto,
   type MobileMaintenanceRequestDetail,
@@ -984,6 +985,41 @@ describe('item/[id].tsx "Report a problem" launch point', () => {
     const paramsIdx = src.indexOf('params: { itemId: item.id }', gateIdx);
     expect(pathnameIdx).toBeGreaterThan(gateIdx);
     expect(paramsIdx).toBeGreaterThan(pathnameIdx);
+  });
+});
+
+describe('revokeMaintenanceShareLink (round 3 item 4)', () => {
+  it('DELETEs the share-link route for the request', async () => {
+    apiMock.api.mockResolvedValueOnce({ ok: true });
+    await expect(revokeMaintenanceShareLink('11111111-1111-4111-8111-111111111111')).resolves.toEqual({ ok: true });
+    expect(apiMock.api).toHaveBeenCalledWith(
+      '/api/v1/maintenance-requests/11111111-1111-4111-8111-111111111111/share-link',
+      { method: 'DELETE' },
+    );
+  });
+
+  it('the screen offers Revoke through showRevokeShareLink, never gated on the off switch, behind a confirm', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    const at = src.indexOf('{showRevokeShareLink({');
+    expect(at).toBeGreaterThan(-1);
+    const block = src.slice(at, src.indexOf('</Button>', at));
+    expect(block).not.toContain('shareLinksEnabled');
+    expect(block).toContain('onPress={confirmRevokeShareLink}');
+    expect(src).toMatch(/function confirmRevokeShareLink[\s\S]*?SHARE_LINK_REVOKE_CONFIRM[\s\S]*?revokeShareLink\(\)/);
+    const revoke = src.slice(src.indexOf('async function revokeShareLink'), src.indexOf('async function runOpen'));
+    expect(revoke).toContain('revokeMaintenanceShareLink(id)');
+    expect(revoke).toContain('setGeneratedShareUrl(null)');
+    expect(revoke).toContain('setDraftLink(null)');
+  });
+});
+
+describe('round 3 item 2 — the card keeps its own link apart from the draft answer', () => {
+  it('the shown link is the card\'s own first; a failed or empty draft answer (draftLink url null) cannot hide it', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toContain('const shareUrl = generatedShareUrl ?? draftLinkUrl;');
+    // prepareWithPhotosLink never touches the card's own state.
+    const prep = src.slice(src.indexOf('async function prepareWithPhotosLink'), src.indexOf('async function openCopyBox'));
+    expect(prep).not.toMatch(/setGeneratedShareUrl|setShareLink\(/);
   });
 });
 

@@ -179,6 +179,15 @@ export async function issueMaintenanceShareLink(
 }
 
 /**
+ * Revokes the request's live photo share link (manage only) — DELETE parity
+ * for web's revokeMaintenanceShareLinkAction. Works whether or not the
+ * organization has photo share links switched on.
+ */
+export async function revokeMaintenanceShareLink(id: string): Promise<{ ok: true }> {
+  return api(`/api/v1/maintenance-requests/${id}/share-link`, { method: 'DELETE' });
+}
+
+/**
  * The photos link for an email draft, asked for at the moment the person
  * opens the draft or copies its text. May make the request's live link when
  * there is none (never rotates or extends it; never after a manager's
