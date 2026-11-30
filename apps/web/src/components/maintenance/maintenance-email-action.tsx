@@ -70,15 +70,15 @@ interface Props {
    */
   recipients: OrgEmailRoutingRecipientsDto;
   initialOpenCount: number;
-  /** Signed download links for the request's uploaded photos — Outlook
-   *  cannot pre-attach them (brief section 10), so this is the manual
-   *  "download, then attach yourself" escape hatch. Undefined/empty hides
-   *  the whole group. */
+  /** Signed download links for the request's uploaded photos. The draft
+   *  already links to the photos (emailInput.shareUrl); Outlook cannot
+   *  pre-attach files (brief section 10), so this is for a requester who
+   *  also wants them attached. Undefined/empty hides the whole group. */
   photoDownloads?: MaintenancePhotoDownload[];
 }
 
 const SUCCESS_MESSAGE =
-  'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+  'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
 
 const DUPLICATE_WARNING =
   'A maintenance email draft was already opened for this request. Sending multiple copies may create duplicate Zendesk tickets.';
@@ -131,13 +131,13 @@ function MaintenanceEmailActionInner({
   initialOpenCount,
   photoDownloads,
 }: Omit<Props, 'recipients'> & { branded: MaintenanceEmailRecipients }) {
-  // Mig 0330: the share-link token is hashed at rest, so the server can no
-  // longer fold an existing link's URL into emailInput at render time. If
-  // the user generated a link THIS session (ShareLinkPanel, via the shared
-  // context), fold that fresh URL into the draft; otherwise compose without
-  // one — the same body the builder already produces for orgs with share
-  // links disabled. Without the provider (post-create review screen) the
-  // context defaults to null and this is a no-op.
+  // The server puts the request's live photo link in emailInput.shareUrl
+  // (the page makes it at render; it is never rotated). A link the Photo
+  // share link card made or replaced THIS session (via the shared context)
+  // wins until the refresh brings the same URL back. With neither (share
+  // links off, no requester photo, a viewer who may not hand out links),
+  // the draft is the body the builder produces without a link. Without the
+  // provider (post-create review screen) the context defaults to null.
   const { generatedUrl } = useMaintenanceShareLink();
   const effectiveEmailInput = React.useMemo<MaintenanceEmailInput>(
     () => ({
@@ -351,8 +351,9 @@ function MaintenanceEmailActionInner({
             Download Photos for Outlook
           </p>
           <p className="text-muted-foreground">
-            Outlook cannot add StockPilot photos automatically. Download them here to attach directly to the
-            draft.
+            {effectiveEmailInput.shareUrl
+              ? 'The email links to these photos. If you also want them attached, download them here and attach them to the draft.'
+              : 'Outlook cannot add StockPilot photos automatically. Download them here to attach directly to the draft.'}
           </p>
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
             {(photoDownloads ?? []).map((photo) => (

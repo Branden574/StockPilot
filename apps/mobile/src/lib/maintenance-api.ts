@@ -138,9 +138,11 @@ export async function listMaintenanceRequests(args: {
 }
 
 /** Full detail read — the Bearer parity for the web detail page's server
- *  load. Since mig 0330 (share tokens hashed at rest) `emailInput.shareUrl`
- *  is always null here and `shareLink` carries token-free STATUS only —
- *  a URL exists solely in the moment `issueMaintenanceShareLink` mints one.
+ *  load. When this person may hand out a photo link, `emailInput.shareUrl`
+ *  is the request's live share link (made by the server when there is none,
+ *  never rotated), so the draft carries it with no step. `shareLink` is the
+ *  STATUS: when it ends, and its `url` (null for a live link the server
+ *  cannot show again; absent from servers before this field).
  *
  *  Per-org email routing (migration 0337): `emailInput` is the email
  *  CONTENT — it carries no recipients. The org's resolved routing rides the
@@ -155,17 +157,17 @@ export async function getMaintenanceRequest(id: string): Promise<{
   photos: MobileMaintenancePhoto[];
   emailInput: MaintenanceEmailContent;
   emailRouting?: unknown;
-  shareLink: { expiresAt: string } | null;
+  shareLink: { expiresAt: string; url?: string | null } | null;
   canManage: boolean;
 }> {
   return api(`/api/v1/maintenance-requests/${id}`);
 }
 
 /**
- * Mint a FRESH photo share link (rotating any existing one) — POST parity
- * for web's issueMaintenanceShareLinkAction. Show-once: the returned url is
- * the only copy of the plaintext that will ever exist client-side; calling
- * again replaces the link and kills this URL.
+ * The request's live photo share link, made when there is none — POST
+ * parity for web's issueMaintenanceShareLinkAction. The same URL every time
+ * while the link is live (asking again ends nothing); only a live link the
+ * server cannot show again is replaced.
  */
 export async function issueMaintenanceShareLink(
   id: string,

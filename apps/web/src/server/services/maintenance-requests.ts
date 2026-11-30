@@ -893,8 +893,10 @@ export class MaintenanceRequestsService {
     // a ServiceError from it degrades to "no link" rather than failing this
     // already-committed resolution (the email falls back to its in-app
     // line). Mig 0330: the DB now stores only the token's hash, so the
-    // PLAINTEXT minted here must be threaded into the email send below —
-    // the sender can no longer read it back at send time.
+    // PLAINTEXT handed out here must be threaded into the email send below —
+    // the sender does not read it back at send time. issueLink reuses the
+    // live link (it never ends the one in a draft the requester already
+    // sent) and makes one only when there is none.
     let shareToken: string | null = null;
     try {
       const { count: anyPhotos } = await this.db

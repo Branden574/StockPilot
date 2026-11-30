@@ -274,7 +274,7 @@ export function shouldShowCondensedNotice(prepared: PreparedMaintenanceEmail): b
 /** Task 14 spec line 6, verbatim. Shown only after a REAL, successful
  *  open — never speculatively, never on a blocked/failed attempt. */
 export const SUCCESS_MESSAGE =
-  'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+  'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
 
 /**
  * The same promise as SUCCESS_MESSAGE for the case where the draft opened in
@@ -284,7 +284,7 @@ export const SUCCESS_MESSAGE =
  * claim it sent, never claim a ticket exists) covers WHICH app opened too.
  */
 export const MAIL_APP_SUCCESS_MESSAGE =
-  'Your email app opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+  'Your email app opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
 
 /** Picks the honest confirmation for the transport that actually ran. A null
  *  transport (nothing opened) never reaches the success card; it falls back
@@ -351,17 +351,17 @@ export const CONDENSED_NOTICE =
  *  for one). */
 export const COPY_HELPER_TEXT = 'Press and hold inside the box to select and copy.';
 
-// ── Share link (mig 0330: hashed at rest → show-once) ────────────────────
+// ── Share link (the live link every draft carries) ───────────────────────
 
 /**
- * Folds a share URL generated THIS session into the email input the compose
- * builder sees. Mig 0330 hashes share tokens at rest, so the detail GET can
- * never carry `shareUrl` anymore (it is always null there); the ONLY source
- * of a URL is `issueMaintenanceShareLink`'s response, held in screen state.
- * Pure and null-transparent so the screen's `prepared` memo stays a
- * deterministic function of its inputs: with no generated URL the input
- * passes through untouched — the same body the builder already produces
- * for orgs with share links disabled.
+ * Folds a share URL into the email input the compose builder sees. The
+ * detail GET already puts the request's live photo link in
+ * `emailInput.shareUrl` when this person may hand one out (the server makes
+ * it when there is none and never rotates it), so with no URL from this
+ * screen the input passes through untouched and the draft carries the
+ * server's link. A URL this screen just asked for (Create or Replace) wins
+ * until the next read brings the same URL back. Pure and null-transparent so
+ * the screen's `prepared` memo stays a deterministic function of its inputs.
  */
 export function withShareUrl<T extends { shareUrl: string | null }>(
   emailInput: T,
@@ -370,13 +370,22 @@ export function withShareUrl<T extends { shareUrl: string | null }>(
   return generatedUrl ? { ...emailInput, shareUrl: generatedUrl } : emailInput;
 }
 
-/** Shown above the selectable share-URL box right after generating. The
- *  "only this once" claim is literal: the token is hashed at rest, so the
- *  URL is unrecoverable after this screen state is gone. */
-export const SHARE_LINK_SHOW_ONCE_NOTICE =
-  'Link generated — copy or share it now. For security it is shown only this once; generating again replaces it.';
+/** The photo link this screen can show and open: one just asked for, else
+ *  the live link the server rebuilt (status `url`, then the draft's). Null
+ *  when there is none, or the live link's address cannot be shown. */
+export function shareLinkUrlFor(args: {
+  generatedUrl: string | null;
+  status: { url?: string | null } | null;
+  draftShareUrl: string | null | undefined;
+}): string | null {
+  return args.generatedUrl ?? args.status?.url ?? args.draftShareUrl ?? null;
+}
 
-/** Shown when the server reports an active link whose URL this device does
- *  not hold (generated elsewhere, or before an app restart). */
+/** Shown above the selectable share-URL box. */
+export const SHARE_LINK_NOTICE =
+  'This link opens the request photos without a StockPilot account, including photos added later. Email drafts include it automatically.';
+
+/** Shown when the server reports a live link whose address cannot be shown
+ *  (made before links could be shown again). */
 export const SHARE_LINK_EXISTS_NOTICE =
-  'An active share link exists, but its URL cannot be shown again. Generate a new link to get one — the current link stops working.';
+  'An earlier share link is active, but its address cannot be shown, so email drafts do not include it. Replace it to get a link drafts can include; the earlier link then stops working.';

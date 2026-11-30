@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -11,7 +11,9 @@ import {
   type MaintenanceAttachmentKind,
 } from '@stockpilot/core';
 
+import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import { audit } from './audit';
@@ -22,6 +24,7 @@ import {
   ServiceError,
   type ServiceContext,
 } from './context';
+import { deriveShareToken, rebuildShareToken, shareLinkKey } from './maintenance-share-link-token';
 
 // Same fallback the rest of the app uses when building an absolute app URL
 // server-side (maintenance-requests.ts's own APP_URL, order-requests.ts:
@@ -46,24 +49,18 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://stockpilotusa.com';
  *  a bare `string`. */
 export type MaintenanceAttachmentMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
-/** Matches the /r and /m public-token mint shape (migrations 0261/0314; the
- *  plaintext is hashed at rest since 0330): 64 hex characters from
- *  `crypto.getRandomValues(32 bytes)`. This regex is a
- *  stricter pre-DB-hit guard — every token this service ever mints is
- *  lowercase hex (`mintToken` below always lower-cases via `toString(16)`),
- *  so anything else is provably not a real token and short-circuits BEFORE
- *  the admin client (and its round trip) is ever touched. No `/i` flag
- *  (fix wave m7): an uppercase-hex input can never match a token this
- *  service actually minted, so accepting one here would only widen the
- *  probe surface for free, not real callers.
+/** Matches the /r and /m public-token shape (migrations 0261/0314; the
+ *  plaintext is hashed at rest since 0330): 64 lowercase hex characters,
+ *  random bytes for the links made before rebuildable links, an HMAC since
+ *  (maintenance-share-link-token.ts). This regex is a stricter pre-DB-hit
+ *  guard — every token this service ever made is lowercase hex, so anything
+ *  else is provably not a real token and short-circuits BEFORE the admin
+ *  client (and its round trip) is ever touched. No `/i` flag (fix wave m7):
+ *  an uppercase-hex input can never match a token this service actually
+ *  made, so accepting one here would only widen the probe surface for free,
+ *  not real callers.
  */
 const TOKEN_SHAPE = /^[0-9a-f]{16,128}$/;
-
-function mintToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** SHA-256 hex digest of the FULL token. Two jobs since migration 0330:
  *
@@ -100,6 +97,28 @@ function formatResolvedAtDisplay(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LINK_LIFETIME_MS = MAINTENANCE_SHARE_LINK_TTL_DAYS * DAY_MS;
+/** A hand-out pushes the end out only when more than a day of lifetime has
+ *  been used, so a page read again and again writes at most once a day. */
+const KEEP_ALIVE_MARGIN_MS = DAY_MS;
+/** New links one person may make in an hour (reuse is not counted). */
+const SHARE_LINK_CREATE_LIMIT = 60;
+
+type HandOutPurpose = 'draft' | 'explicit';
+
+interface LiveLinkRow {
+  id: string;
+  token_hash: string;
+  expires_at: string;
+}
+
+/** The rebuildable-link key, read when used (the service key; see
+ *  maintenance-share-link-token.ts). Null when it is not set. */
+function linkKeyNow(): Buffer | null {
+  return shareLinkKey(env.SUPABASE_SERVICE_ROLE_KEY);
 }
 
 function toShareLink(token: string, expiresAt: string): MaintenanceShareLink {
@@ -291,39 +310,108 @@ export class MaintenanceShareLinksService {
   constructor(private readonly ctx: ServiceContext) {}
 
   /**
-   * Mints a FRESH link for the request, deactivating any currently-active
-   * one first — rotate-or-create, never get-or-return. Migration 0330
-   * stores only sha256(token) at rest, so an existing row's plaintext is
-   * unrecoverable by design: the plaintext returned here is shown/copied
-   * ONCE by the caller and never re-displayable. (Pre-0330 this method was
-   * `ensureActiveLink` and idempotently returned the stored token; that
-   * contract is impossible now, and every caller has moved from
-   * mint-at-render to mint-on-explicit-action so a page view can no longer
-   * silently invalidate a link someone already emailed out.) URL shape is
-   * always `${APP_URL}/m/${token}` — an APP URL, never a signed storage URL
-   * (the token IS the credential; nothing storage-shaped belongs in it).
+   * The request's live link, made when there is none — the explicit hand-out
+   * (the Photo share link button, and resolve()'s email). REUSE, NEVER
+   * ROTATE: the live link's URL is rebuilt (maintenance-share-link-token.ts),
+   * so asking again hands back the same URL and nothing a person already
+   * sent stops working. Each hand-out keeps the link alive for the full
+   * MAINTENANCE_SHARE_LINK_TTL_DAYS from now (`keepAlive`).
+   *
+   * The one case that still replaces: a live link whose URL cannot be
+   * rebuilt (made with random bytes before rebuildable links, or under
+   * another service key). This explicit call replaces it, as every explicit
+   * call did before; the draft path (`ensureDraftLink`) never does.
+   *
+   * URL shape is always `${APP_URL}/m/${token}` — an APP URL, never a signed
+   * storage URL (the token IS the credential; nothing storage-shaped belongs
+   * in it).
    *
    * `maintenance_request_share_links` carries NO authenticated write policy
    * (0314) — every write here runs on the ADMIN client, deliberately. The
    * READ that decides whether this caller may even ask for a link runs on
    * `ctx.supabase` (RLS-scoped): the 0314 `maintenance_requests_select`
    * policy already answers "requester-own OR read_all OR manage" for plain
-   * VISIBILITY — but minting a 180-day, unauthenticated, durable credential
-   * for that request is a materially bigger privilege than merely reading
-   * it (fix wave I3). A `read_all`-only holder can see every request in the
-   * org yet must not be able to hand a stranger a long-lived link to one
-   * they don't own; the gate below is `maintenance_requests:manage` UNLESS
-   * the caller is the request's OWN requester and still holds `submit` (the
-   * same low bar that let them create it in the first place). A caller RLS
-   * can't see gets a `not_found` here, never a `forbidden` — same "don't
-   * confirm a foreign row exists" posture as `MaintenanceRequestsService.get()`.
+   * VISIBILITY — but handing out a 180-day, unauthenticated, durable
+   * credential for that request is a materially bigger privilege than merely
+   * reading it (fix wave I3). A `read_all`-only holder can see every request
+   * in the org yet must not be able to hand a stranger a long-lived link to
+   * one they don't own; the gate is `maintenance_requests:manage` UNLESS the
+   * caller is the request's OWN requester and still holds `submit` (the same
+   * low bar that let them create it in the first place). A caller RLS can't
+   * see gets a `not_found` here, never a `forbidden` — same "don't confirm a
+   * foreign row exists" posture as `MaintenanceRequestsService.get()`.
    */
   async issueLink(requestId: string): Promise<MaintenanceShareLink> {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
     // The authenticator answer first (mfaGateError, as assertPermission gives
     // it), on the requester's own request as on a manager's.
     if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
+    await this.assertMayHandOut(requestId);
 
+    const link = await this.handOut(requestId, 'explicit');
+    // handOut answers null only on the draft path.
+    if (!link) throw new ServiceError('internal_error', 'The share link could not be made.');
+    return link;
+  }
+
+  /**
+   * The link an email DRAFT carries, for the screens that build one (the web
+   * detail page at render, the phone's detail read). Same people as
+   * issueLink (the owning requester with submit, or manage): anyone else
+   * gets a ServiceError, which those screens turn into a draft without a
+   * link. Null — today's draft text, nothing made — when:
+   *   - the organization switched share links off;
+   *   - the request has no requester photo;
+   *   - the live link cannot be rebuilt (it is kept: a draft never ends a
+   *     link someone may have sent);
+   *   - making a new link is over this person's hourly limit, or the service
+   *     key is missing.
+   * Never rotates. Made links are audited (share_link_created, reason
+   * 'draft'); a lifetime pushed out is audited (share_link_extended).
+   */
+  async ensureDraftLink(requestId: string): Promise<MaintenanceShareLink | null> {
+    assertModuleEnabled(this.ctx, 'maintenance_requests');
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
+    await this.assertMayHandOut(requestId);
+
+    if (!(await maintenanceShareLinksEnabled(this.ctx))) return null;
+
+    const { count, error } = await this.ctx.supabase
+      .from('maintenance_request_attachments')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('maintenance_request_id', requestId)
+      .eq('kind', 'requester');
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (!((count ?? 0) > 0)) return null;
+
+    return this.handOut(requestId, 'draft');
+  }
+
+  /**
+   * Whether a live, unexpired link exists, when it ends, and its URL when
+   * this server can rebuild it (null for a link that cannot be). A READ:
+   * nothing is made, extended or ended. Same eligibility gate as issueLink()
+   * (owning requester with submit, or manage), same not-found posture.
+   */
+  async getActiveLinkStatus(requestId: string): Promise<{ expiresAt: string; url: string | null } | null> {
+    assertModuleEnabled(this.ctx, 'maintenance_requests');
+    await this.assertMayHandOut(requestId);
+
+    const admin = createAdminClient();
+    const live = await this.readLive(admin, requestId);
+    if (!live || isExpired(live.expires_at)) return null;
+    const token = rebuildShareToken(
+      linkKeyNow(),
+      { organizationId: this.ctx.organizationId, maintenanceRequestId: requestId, linkId: live.id },
+      live.token_hash,
+    );
+    return { expiresAt: live.expires_at, url: token ? toShareLink(token, live.expires_at).url : null };
+  }
+
+  /** not_found when RLS hides the request; forbidden unless the caller is
+   *  its owning requester (with submit) or holds manage. */
+  private async assertMayHandOut(requestId: string): Promise<void> {
     const { data: parent, error } = await this.ctx.supabase
       .from('maintenance_requests')
       .select('id, requester_user_id')
@@ -339,51 +427,154 @@ export class MaintenanceShareLinksService {
     if (!isOwningRequester) {
       assertPermission(this.ctx, 'maintenance_requests:manage');
     }
+  }
 
-    const admin = createAdminClient();
-
-    // Deactivate ANY currently-active row (active or stale-past-expiry) —
-    // the partial unique index `maintenance_request_share_links_one_active_
-    // uniq` (0314) allows only ONE active=true row per request, so the
-    // fresh insert below would 23505 against a survivor. `revoked_at` stays
-    // NULL here on purpose (fix wave m3) — that column records an explicit
-    // `revoke()` call by a manage-holder; rotation/expiry are different
-    // events, and `revoke()` below stays the only writer of that column.
-    const { error: deactivateErr } = await admin
+  private async readLive(
+    admin: ReturnType<typeof createAdminClient>,
+    requestId: string,
+  ): Promise<LiveLinkRow | null> {
+    const { data, error } = await admin
       .from('maintenance_request_share_links')
-      .update({ active: false })
+      .select('id, token_hash, expires_at')
       .eq('organization_id', this.ctx.organizationId)
       .eq('maintenance_request_id', requestId)
-      .eq('active', true);
-    if (deactivateErr) throw new ServiceError('internal_error', deactivateErr.message);
+      .eq('active', true)
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    return (data as LiveLinkRow | null) ?? null;
+  }
 
-    const token = mintToken();
-    const expiresAt = new Date(
-      Date.now() + MAINTENANCE_SHARE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000,
-    ).toISOString();
+  /**
+   * Reuse the live link, or make one. Two passes at most: a second pass
+   * follows only a lost race (another hand-out made the live row between our
+   * read and our insert, or the row stopped being live before our write), and
+   * then simply rebuilds that row's URL.
+   */
+  private async handOut(requestId: string, purpose: HandOutPurpose): Promise<MaintenanceShareLink | null> {
+    const key = linkKeyNow();
+    if (!key) {
+      if (purpose === 'draft') return null;
+      throw new ServiceError('internal_error', 'Share links are unavailable right now.');
+    }
+    const admin = createAdminClient();
+
+    for (let pass = 0; pass < 2; pass += 1) {
+      const live = await this.readLive(admin, requestId);
+      if (live && !isExpired(live.expires_at)) {
+        const token = rebuildShareToken(
+          key,
+          { organizationId: this.ctx.organizationId, maintenanceRequestId: requestId, linkId: live.id },
+          live.token_hash,
+        );
+        if (token) {
+          const expiresAt = await this.keepAlive(admin, requestId, live);
+          if (expiresAt) return toShareLink(token, expiresAt);
+          continue;
+        }
+        // A live link this server cannot rebuild: a draft keeps it.
+        if (purpose === 'draft') return null;
+      }
+
+      if (live) {
+        // Past its end (dead already), or the explicit call replacing a link
+        // it cannot rebuild. `revoked_at` stays NULL (fix wave m3): that
+        // column records an explicit revoke() by a manage-holder only.
+        const { error: endErr } = await admin
+          .from('maintenance_request_share_links')
+          .update({ active: false })
+          .eq('organization_id', this.ctx.organizationId)
+          .eq('maintenance_request_id', requestId)
+          .eq('id', live.id)
+          .eq('active', true);
+        if (endErr) throw new ServiceError('internal_error', endErr.message);
+      }
+
+      const made = await this.create(admin, requestId, key, purpose);
+      if (made === 'raced') continue;
+      return made;
+    }
+
+    if (purpose === 'draft') return null;
+    throw new ServiceError('conflict', 'A share link was just created for this request. Try again.');
+  }
+
+  /** Pushes the live link's end out to a full lifetime from now when less
+   *  than that (minus a day) is left, so a link handed out today works for
+   *  the whole lifetime from today. Answers the end now in force, or null
+   *  when the row stopped being live before the write. */
+  private async keepAlive(
+    admin: ReturnType<typeof createAdminClient>,
+    requestId: string,
+    live: LiveLinkRow,
+  ): Promise<string | null> {
+    const wanted = Date.now() + LINK_LIFETIME_MS;
+    if (new Date(live.expires_at).getTime() >= wanted - KEEP_ALIVE_MARGIN_MS) return live.expires_at;
+
+    const expiresAt = new Date(wanted).toISOString();
+    const { data, error } = await admin
+      .from('maintenance_request_share_links')
+      .update({ expires_at: expiresAt })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('maintenance_request_id', requestId)
+      .eq('id', live.id)
+      .eq('active', true)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (!data) return null;
+
+    await audit(
+      {
+        event: 'maintenance_request.share_link_extended',
+        entityType: 'maintenance_request',
+        entityId: requestId,
+        extra: { expires_at: expiresAt, previous_expires_at: live.expires_at },
+      },
+      this.ctx,
+    );
+    return expiresAt;
+  }
+
+  private async create(
+    admin: ReturnType<typeof createAdminClient>,
+    requestId: string,
+    key: Buffer,
+    purpose: HandOutPurpose,
+  ): Promise<MaintenanceShareLink | null | 'raced'> {
+    const limit = await checkRateLimit(
+      `maintenance:share-link:${this.ctx.userId}`,
+      SHARE_LINK_CREATE_LIMIT,
+      60 * 60 * 1000,
+      'closed',
+    );
+    if (!limit.allowed) {
+      if (purpose === 'draft') return null;
+      throw new ServiceError('conflict', 'Too many photo links were made in the last hour. Please try again later.');
+    }
+
+    const linkId = randomUUID();
+    const token = deriveShareToken(key, {
+      organizationId: this.ctx.organizationId,
+      maintenanceRequestId: requestId,
+      linkId,
+    });
+    if (!token) throw new ServiceError('internal_error', 'The share link could not be made.');
+    const expiresAt = new Date(Date.now() + LINK_LIFETIME_MS).toISOString();
+
     const { error: insErr } = await admin.from('maintenance_request_share_links').insert({
+      id: linkId,
       organization_id: this.ctx.organizationId,
       maintenance_request_id: requestId,
-      // Hash at rest (mig 0330): the plaintext exists only in this stack
-      // frame and the return value below.
+      // Hash at rest (mig 0330): the token itself is never written.
       token_hash: hashShareToken(token),
       active: true,
       expires_at: expiresAt,
       created_by: this.ctx.userId,
     });
     if (insErr) {
-      // A concurrent issueLink can still win the race between the
-      // deactivate above and this insert (the unique index is what
-      // actually serializes it, not this service). Pre-0330 the loser
-      // handed back the winner's stored token; with only the hash at rest
-      // that is impossible, so the loser reports a retryable conflict —
-      // the caller's next explicit attempt rotates again cleanly.
-      if (insErr.code === '23505') {
-        throw new ServiceError(
-          'conflict',
-          'A share link was just created for this request. Try again to replace it.',
-        );
-      }
+      // Another hand-out made the live row first (the partial unique index
+      // allows one live row per request): use that one.
+      if (insErr.code === '23505') return 'raced';
       throw new ServiceError('internal_error', insErr.message);
     }
 
@@ -392,51 +583,11 @@ export class MaintenanceShareLinksService {
         event: 'maintenance_request.share_link_created',
         entityType: 'maintenance_request',
         entityId: requestId,
-        extra: { expires_at: expiresAt },
+        extra: { expires_at: expiresAt, reason: purpose },
       },
       this.ctx,
     );
     return toShareLink(token, expiresAt);
-  }
-
-  /**
-   * Whether an ACTIVE, unexpired link currently exists (and when it
-   * expires) — the render-time read the detail page/mobile GET use now
-   * that mint-at-render is gone. Same eligibility gate as issueLink()
-   * (owning requester with submit, or manage), same not-found posture.
-   * Deliberately returns NO token material of any kind.
-   */
-  async getActiveLinkStatus(requestId: string): Promise<{ expiresAt: string } | null> {
-    assertModuleEnabled(this.ctx, 'maintenance_requests');
-
-    const { data: parent, error } = await this.ctx.supabase
-      .from('maintenance_requests')
-      .select('id, requester_user_id')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', requestId)
-      .maybeSingle();
-    if (error) throw new ServiceError('internal_error', error.message);
-    if (!parent) throw new ServiceError('not_found', 'Maintenance request not found');
-
-    const row = parent as { id: string; requester_user_id: string | null };
-    const isOwningRequester =
-      row.requester_user_id === this.ctx.userId && can(this.ctx, 'maintenance_requests:submit');
-    if (!isOwningRequester) {
-      assertPermission(this.ctx, 'maintenance_requests:manage');
-    }
-
-    const admin = createAdminClient();
-    const { data: existing, error: existingErr } = await admin
-      .from('maintenance_request_share_links')
-      .select('expires_at')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('maintenance_request_id', requestId)
-      .eq('active', true)
-      .maybeSingle();
-    if (existingErr) throw new ServiceError('internal_error', existingErr.message);
-    if (!existing) return null;
-    const { expires_at: expiresAt } = existing as { expires_at: string };
-    return isExpired(expiresAt) ? null : { expiresAt };
   }
 
   /** manage-only. Deactivates every currently-active link for the request.

@@ -9,10 +9,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * Issue a FRESH share link for this request, rotating (deactivating) any
- * existing one — mig 0330 hashes the token at rest, so mint time is the
- * only moment a URL can be returned; callers must treat it as show-once
- * (copy/use it immediately; POSTing again replaces it and kills this URL).
+ * The request's live share link, made when there is none
+ * (MaintenanceShareLinksService.issueLink). Asking again hands back the SAME
+ * URL: the link is reused, never rotated, so a URL already sent keeps
+ * working. Only a live link this server cannot rebuild (made before
+ * rebuildable links) is replaced here, as before.
  *
  * Response is deliberately `{ url, expiresAt }` ONLY — never the raw
  * `token` field MaintenanceShareLinksService.issueLink() also returns. The
@@ -38,7 +39,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 }
 
-/** Revoke the request's active share link. manage-only (service-enforced). */
+/** Revoke the request's live share link: it stops working everywhere,
+ *  including in emails already sent. The next draft gets a new link.
+ *  manage-only (service-enforced). */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
   if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });

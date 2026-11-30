@@ -155,10 +155,8 @@ export async function addMaintenanceNoteAction(
  *  request; the org-level `includeShareLinksInEmail` setting is the
  *  mechanism for that. */
 /**
- * Mints a fresh share link (rotating any existing one) and returns the URL
- * — the ONE moment the plaintext is ever available (mig 0330 hashes it at
- * rest). The panel shows it with a copy-now affordance; it is never
- * re-displayable, and generating again invalidates this URL.
+ * The request's live share link (made when there is none) and its URL. The
+ * same URL every time while the link is live: asking again ends nothing.
  */
 export async function issueMaintenanceShareLinkAction(
   id: string,

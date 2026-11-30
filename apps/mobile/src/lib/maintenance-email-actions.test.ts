@@ -32,7 +32,7 @@ import {
   blockedHeadlineFor,
   successMessageFor,
   SHARE_LINK_EXISTS_NOTICE,
-  SHARE_LINK_SHOW_ONCE_NOTICE,
+  SHARE_LINK_NOTICE,
   withShareUrl,
 } from './maintenance-email-actions';
 import { composeTransportForProbe, nativeOutlookAvailable } from './outlook-transport';
@@ -658,7 +658,7 @@ describe('withShareUrl — mig 0330 show-once merge (the ONLY way a share URL re
   });
 
   it('the show-once notices are the literal pinned copy', () => {
-    expect(SHARE_LINK_SHOW_ONCE_NOTICE).toBe(
+    expect(SHARE_LINK_NOTICE).toBe(
       'Link generated — copy or share it now. For security it is shown only this once; generating again replaces it.',
     );
     expect(SHARE_LINK_EXISTS_NOTICE).toBe(

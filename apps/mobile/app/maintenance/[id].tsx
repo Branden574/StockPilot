@@ -124,13 +124,14 @@ import {
   DUPLICATE_WARNING,
   OVERSIZED_MESSAGE,
   SHARE_LINK_EXISTS_NOTICE,
-  SHARE_LINK_SHOW_ONCE_NOTICE,
+  SHARE_LINK_NOTICE,
   blockedHeadlineFor,
   maintenanceEmailInputForRouting,
   maintenanceRoutingFromResponse,
   openMaintenanceDraft,
   prepareMobileMaintenanceEmail,
   routingAdminNotice,
+  shareLinkUrlFor,
   shouldConfirmBeforeOpening,
   shouldShowCondensedNotice,
   shouldShowRoutingAdminNotice,
@@ -444,10 +445,11 @@ export default function MaintenanceRequestDetailScreen() {
     state: 'unset',
   });
   const [canManage, setCanManage] = React.useState(false);
-  // Mig 0330: token-free status ("a link exists, expires then") from the
-  // GET; the URL itself only ever exists in `generatedShareUrl`, set by an
-  // explicit Generate action (show-once — gone on unmount, by design).
-  const [shareLink, setShareLink] = React.useState<{ expiresAt: string } | null>(null);
+  // The live link's status from the GET (when it ends, and its `url` when
+  // the server can show it); `generatedShareUrl` is a link this screen just
+  // asked for (Create or Replace). The draft already carries the server's
+  // link through `emailInput.shareUrl`.
+  const [shareLink, setShareLink] = React.useState<{ expiresAt: string; url?: string | null } | null>(null);
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
   const [sharePending, setSharePending] = React.useState(false);
   const [openCount, setOpenCount] = React.useState(0);
@@ -576,8 +578,16 @@ export default function MaintenanceRequestDetailScreen() {
     return prepareMobileMaintenanceEmail(withShareUrl(emailInput, generatedShareUrl), nativeOutlook);
   }, [emailContent, emailRouting, generatedShareUrl, nativeOutlook]);
 
-  // Explicit Generate/Regenerate (mig 0330): the ONLY way to obtain a URL.
-  // Rotates server-side, so any previously shared URL stops working.
+  // The photo link this screen shows and opens (and the draft carries).
+  const shareUrl = shareLinkUrlFor({
+    generatedUrl: generatedShareUrl,
+    status: shareLink,
+    draftShareUrl: emailContent?.shareUrl,
+  });
+
+  // Explicit Create/Replace: makes the live link when there is none, or
+  // replaces one whose address cannot be shown. Never ends a link a draft
+  // carries (the server reuses a live link it can show).
   async function generateShareLink() {
     if (!id) return;
     setSharePending(true);
@@ -587,7 +597,7 @@ export default function MaintenanceRequestDetailScreen() {
       setShareLink({ expiresAt: res.expiresAt });
     } catch (e) {
       Alert.alert(
-        'Could not generate the link',
+        'Could not get the link',
         e instanceof Error ? e.message : 'Try again in a moment.',
       );
     } finally {
@@ -633,9 +643,7 @@ export default function MaintenanceRequestDetailScreen() {
   }
 
   function openPhotosPage() {
-    // Only a URL generated THIS session is openable (mig 0330 — the server
-    // never sends one back).
-    const url = generatedShareUrl;
+    const url = shareUrl;
     if (!url) return;
     Linking.openURL(url).catch(() => {
       // Nothing further to do — this opens a plain public page, not an
@@ -1312,7 +1320,7 @@ export default function MaintenanceRequestDetailScreen() {
             is untouched by routing, only the email action changes. When
             NONE of that applies (member, unrouted org, no photos) the card
             itself disappears rather than rendering an empty EMAIL heading. */}
-        {prepared || routingNotice || photos.length > 0 || generatedShareUrl || shareLink ? (
+        {prepared || routingNotice || photos.length > 0 || shareUrl || shareLink ? (
         <Card padding={16} style={{ marginTop: 14 }}>
           <Eyebrow>EMAIL</Eyebrow>
           {prepared ? (
@@ -1396,7 +1404,7 @@ export default function MaintenanceRequestDetailScreen() {
                 Copy Email Details
               </Button>
             ) : null}
-            {photos.length > 0 ? (
+            {photos.length > 0 && !shareUrl ? (
               <Button
                 block
                 variant="outline"
@@ -1404,12 +1412,10 @@ export default function MaintenanceRequestDetailScreen() {
                 onPress={() => void generateShareLink()}
                 leading={<Images size={16} color={c.ink} strokeWidth={1.5} />}
               >
-                {shareLink || generatedShareUrl
-                  ? 'Generate new photo share link'
-                  : 'Generate photo share link'}
+                {shareLink ? 'Replace photo share link' : 'Create photo share link'}
               </Button>
             ) : null}
-            {generatedShareUrl ? (
+            {shareUrl ? (
               <Button
                 block
                 variant="outline"
@@ -1421,19 +1427,19 @@ export default function MaintenanceRequestDetailScreen() {
             ) : null}
           </View>
 
-          {generatedShareUrl ? (
+          {shareUrl ? (
             <View style={{ marginTop: 12 }}>
               <Body size={12.5} color={c.ink}>
-                {SHARE_LINK_SHOW_ONCE_NOTICE}
+                {SHARE_LINK_NOTICE}
               </Body>
               {/* Same no-clipboard-module posture as the copy box above
                   (audit Q9): the selectable, read-only input IS the copy
-                  affordance. Generated URLs also fold into the email drafts
-                  automatically (withShareUrl above). */}
+                  affordance. The same link is already in the email drafts
+                  (emailInput.shareUrl, withShareUrl above). */}
               <TextInput
                 editable={false}
                 selectTextOnFocus
-                value={generatedShareUrl}
+                value={shareUrl}
                 style={[
                   styles.copyBox,
                   { color: c.ink, borderColor: c.hair2, minHeight: 44, marginTop: 6 },
