@@ -108,6 +108,7 @@ import {
   assignMaintenanceOwner,
   getMaintenanceRequest,
   issueMaintenanceShareLink,
+  requestMaintenanceDraftLink,
   listMaintenanceMembers,
   listMaintenanceNotes,
   recordDraftOpened,
@@ -125,13 +126,14 @@ import {
   OVERSIZED_MESSAGE,
   SHARE_LINK_EXISTS_NOTICE,
   SHARE_LINK_NOTICE,
+  SHARE_LINK_REVOKED_NOTICE,
   blockedHeadlineFor,
   maintenanceEmailInputForRouting,
   maintenanceRoutingFromResponse,
   openMaintenanceDraft,
   prepareMobileMaintenanceEmail,
+  draftWithPhotosLink,
   routingAdminNotice,
-  shareLinkUrlFor,
   shouldConfirmBeforeOpening,
   shouldShowCondensedNotice,
   shouldShowRoutingAdminNotice,
@@ -445,12 +447,15 @@ export default function MaintenanceRequestDetailScreen() {
     state: 'unset',
   });
   const [canManage, setCanManage] = React.useState(false);
-  // The live link's status from the GET (when it ends, and its `url` when
-  // the server can show it); `generatedShareUrl` is a link this screen just
-  // asked for (Create or Replace). The draft already carries the server's
-  // link through `emailInput.shareUrl`.
-  const [shareLink, setShareLink] = React.useState<{ expiresAt: string; url?: string | null } | null>(null);
+  // The live link's STATUS from the GET (when it ends, whether its address
+  // can be shown; never the address) and whether a manager revoked it.
+  // Addresses reach this screen only from explicit actions: the Photo share
+  // link button (`generatedShareUrl`) and opening or copying the draft
+  // (`draftLinkUrl`, asked for by draftWithPhotosLink).
+  const [shareLink, setShareLink] = React.useState<{ expiresAt: string; canShow?: boolean } | null>(null);
+  const [shareLinkRevoked, setShareLinkRevoked] = React.useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
+  const [draftLinkUrl, setDraftLinkUrl] = React.useState<string | null>(null);
   const [sharePending, setSharePending] = React.useState(false);
   const [openCount, setOpenCount] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
@@ -521,6 +526,7 @@ export default function MaintenanceRequestDetailScreen() {
         // else re-validates through the branded factory and fails CLOSED.
         setEmailRouting(maintenanceRoutingFromResponse(res.emailRouting));
         setShareLink(res.shareLink);
+        setShareLinkRevoked(res.shareLinkRevoked === true);
         setOpenCount(res.request.outlookDraftOpenCount);
         setCanManage(res.canManage);
       } catch (e) {
@@ -575,26 +581,53 @@ export default function MaintenanceRequestDetailScreen() {
     if (!emailContent) return null;
     const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
     if (!emailInput) return null;
-    return prepareMobileMaintenanceEmail(withShareUrl(emailInput, generatedShareUrl), nativeOutlook);
-  }, [emailContent, emailRouting, generatedShareUrl, nativeOutlook]);
+    return prepareMobileMaintenanceEmail(
+      withShareUrl(emailInput, draftLinkUrl ?? generatedShareUrl),
+      nativeOutlook,
+    );
+  }, [emailContent, emailRouting, draftLinkUrl, generatedShareUrl, nativeOutlook]);
 
-  // The photo link this screen shows and opens (and the draft carries).
-  const shareUrl = shareLinkUrlFor({
-    generatedUrl: generatedShareUrl,
-    status: shareLink,
-    draftShareUrl: emailContent?.shareUrl,
-  });
+  // The photo link this screen shows and opens: only one an explicit action
+  // handed out.
+  const shareUrl = generatedShareUrl ?? draftLinkUrl;
 
-  // Explicit Create/Replace: makes the live link when there is none, or
-  // replaces one whose address cannot be shown. Never ends a link a draft
-  // carries (the server reuses a live link it can show).
+  /** The draft as it will open: the photos link asked for now (when the
+   *  request has photos), folded into a freshly prepared draft. Null when
+   *  there is no draft (routing). */
+  async function prepareWithPhotosLink() {
+    if (!emailContent || !id) return null;
+    const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
+    if (!emailInput) return null;
+    const { input, url } = await draftWithPhotosLink(
+      withShareUrl(emailInput, draftLinkUrl ?? generatedShareUrl),
+      () => requestMaintenanceDraftLink(id),
+    );
+    if (url) setDraftLinkUrl(url);
+    return prepareMobileMaintenanceEmail(input, nativeOutlook);
+  }
+
+  async function openCopyBox() {
+    if (copyOpen) {
+      setCopyOpen(false);
+      return;
+    }
+    // The copied text carries the photos link too: ask for it first.
+    await prepareWithPhotosLink();
+    setCopyOpen(true);
+  }
+
+  // Explicit Get/Create/Replace: the live link's address (made when there
+  // is none), or a replacement for one whose address cannot be shown. Never
+  // ends a link a draft carries (the server reuses a live link it can show).
+  // After a manager's revoke only a manager's press makes a new one.
   async function generateShareLink() {
     if (!id) return;
     setSharePending(true);
     try {
       const res = await issueMaintenanceShareLink(id);
       setGeneratedShareUrl(res.url);
-      setShareLink({ expiresAt: res.expiresAt });
+      setShareLink({ expiresAt: res.expiresAt, canShow: true });
+      setShareLinkRevoked(false);
     } catch (e) {
       Alert.alert(
         'Could not get the link',
@@ -608,11 +641,19 @@ export default function MaintenanceRequestDetailScreen() {
   async function runOpen(transport: EmailTransport) {
     if (!prepared || !id) return;
     setBusy(true);
+    const ready = await prepareWithPhotosLink();
+    // With the link the draft may no longer fit a compose link: nothing
+    // opens, and the screen (re-prepared with the same link) shows the
+    // oversized notice and the copy path, which carries the link.
+    if (!ready || !ready.linkFits) {
+      setBusy(false);
+      return;
+    }
     // Platform.OS is read HERE and nowhere in src/lib — the transport
     // decision stays a pure, node-testable function that takes the platform
     // as data (react-native cannot be imported under this repo's vitest).
     const platform: OutlookPlatform = Platform.OS === 'android' ? 'android' : 'ios';
-    const result = await openMaintenanceDraft(transport, prepared, platform, () => {
+    const result = await openMaintenanceDraft(transport, ready, platform, () => {
       // Optimistic local bump so a rapid second tap is gated even before the
       // network round trip below settles; recordDraftOpened's own count
       // (server truth) then reconciles it. Best-effort only — mirrors web's
@@ -1398,13 +1439,14 @@ export default function MaintenanceRequestDetailScreen() {
               <Button
                 block
                 variant="outline"
-                onPress={() => setCopyOpen((v) => !v)}
+                disabled={busy}
+                onPress={() => void openCopyBox()}
                 leading={<Copy size={16} color={c.ink} strokeWidth={1.5} />}
               >
                 Copy Email Details
               </Button>
             ) : null}
-            {photos.length > 0 && !shareUrl ? (
+            {photos.length > 0 && !shareUrl && !(shareLinkRevoked && !shareLink && !canManage) ? (
               <Button
                 block
                 variant="outline"
@@ -1412,7 +1454,13 @@ export default function MaintenanceRequestDetailScreen() {
                 onPress={() => void generateShareLink()}
                 leading={<Images size={16} color={c.ink} strokeWidth={1.5} />}
               >
-                {shareLink ? 'Replace photo share link' : 'Create photo share link'}
+                {shareLink
+                  ? shareLink.canShow === false
+                    ? 'Replace photo share link'
+                    : 'Get photo share link'
+                  : shareLinkRevoked
+                    ? 'Create new photo share link'
+                    : 'Create photo share link'}
               </Button>
             ) : null}
             {shareUrl ? (
@@ -1451,9 +1499,13 @@ export default function MaintenanceRequestDetailScreen() {
                 {COPY_HELPER_TEXT}
               </Body>
             </View>
-          ) : shareLink ? (
+          ) : shareLink && shareLink.canShow === false ? (
             <Body size={11.5} muted style={{ marginTop: 10 }}>
               {SHARE_LINK_EXISTS_NOTICE}
+            </Body>
+          ) : shareLinkRevoked && !shareLink ? (
+            <Body size={11.5} muted style={{ marginTop: 10 }}>
+              {SHARE_LINK_REVOKED_NOTICE}
             </Body>
           ) : null}
 

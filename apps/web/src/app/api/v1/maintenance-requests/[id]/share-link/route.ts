@@ -8,12 +8,16 @@ import { MaintenanceShareLinksService } from '@/server/services/maintenance-shar
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/** The address is a credential: never stored by a browser or a proxy. */
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
 /**
  * The request's live share link, made when there is none
  * (MaintenanceShareLinksService.issueLink). Asking again hands back the SAME
- * URL: the link is reused, never rotated, so a URL already sent keeps
- * working. Only a live link this server cannot rebuild (made before
- * rebuildable links) is replaced here, as before.
+ * URL: the link is reused, never rotated or extended, so a URL already sent
+ * keeps working. Only a live link this server cannot make again (made
+ * before rebuildable links) is replaced here, as before. After a manager's
+ * revoke only a manager's call makes a new one (restoreAfterRevoke).
  *
  * Response is deliberately `{ url, expiresAt }` ONLY — never the raw
  * `token` field MaintenanceShareLinksService.issueLink() also returns. The
@@ -32,16 +36,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   try {
-    const link = await new MaintenanceShareLinksService(ctx).issueLink(id);
-    return NextResponse.json({ url: link.url, expiresAt: link.expiresAt });
+    const link = await new MaintenanceShareLinksService(ctx).issueLink(id, { restoreAfterRevoke: true });
+    return NextResponse.json({ url: link.url, expiresAt: link.expiresAt }, { headers: NO_STORE });
   } catch (e) {
     return serviceErrorResponse(e, 'api.v1.maintenance-requests.share-link.ensure');
   }
 }
 
 /** Revoke the request's live share link: it stops working everywhere,
- *  including in emails already sent. The next draft gets a new link.
- *  manage-only (service-enforced). */
+ *  including in emails already sent, and drafts carry no link until a
+ *  manager makes a new one. manage-only (service-enforced). */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
   if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });

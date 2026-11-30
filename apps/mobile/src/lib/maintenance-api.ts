@@ -138,11 +138,11 @@ export async function listMaintenanceRequests(args: {
 }
 
 /** Full detail read — the Bearer parity for the web detail page's server
- *  load. When this person may hand out a photo link, `emailInput.shareUrl`
- *  is the request's live share link (made by the server when there is none,
- *  never rotated), so the draft carries it with no step. `shareLink` is the
- *  STATUS: when it ends, and its `url` (null for a live link the server
- *  cannot show again; absent from servers before this field).
+ *  load. It never carries a photo link's address: `emailInput.shareUrl` is
+ *  null and `shareLink` is STATUS only (when it ends, and `canShow`: whether
+ *  its address can be shown; absent from servers before this field).
+ *  `shareLinkRevoked`: a manager revoked the request's link. The draft's
+ *  link comes from `requestMaintenanceDraftLink` when the draft is opened.
  *
  *  Per-org email routing (migration 0337): `emailInput` is the email
  *  CONTENT — it carries no recipients. The org's resolved routing rides the
@@ -157,7 +157,8 @@ export async function getMaintenanceRequest(id: string): Promise<{
   photos: MobileMaintenancePhoto[];
   emailInput: MaintenanceEmailContent;
   emailRouting?: unknown;
-  shareLink: { expiresAt: string; url?: string | null } | null;
+  shareLink: { expiresAt: string; canShow?: boolean } | null;
+  shareLinkRevoked?: boolean;
   canManage: boolean;
 }> {
   return api(`/api/v1/maintenance-requests/${id}`);
@@ -173,6 +174,16 @@ export async function issueMaintenanceShareLink(
   id: string,
 ): Promise<{ url: string; expiresAt: string }> {
   return api(`/api/v1/maintenance-requests/${id}/share-link`, { method: 'POST' });
+}
+
+/**
+ * The photos link for an email draft, asked for at the moment the person
+ * opens the draft or copies its text. May make the request's live link when
+ * there is none (never rotates or extends it; never after a manager's
+ * revoke). `url: null` means the draft goes out with today's text.
+ */
+export async function requestMaintenanceDraftLink(id: string): Promise<{ url: string | null }> {
+  return api(`/api/v1/maintenance-requests/${id}/draft-link`, { method: 'POST' });
 }
 
 /**

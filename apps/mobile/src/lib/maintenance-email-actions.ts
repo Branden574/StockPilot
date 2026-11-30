@@ -355,13 +355,11 @@ export const COPY_HELPER_TEXT = 'Press and hold inside the box to select and cop
 
 /**
  * Folds a share URL into the email input the compose builder sees. The
- * detail GET already puts the request's live photo link in
- * `emailInput.shareUrl` when this person may hand one out (the server makes
- * it when there is none and never rotates it), so with no URL from this
- * screen the input passes through untouched and the draft carries the
- * server's link. A URL this screen just asked for (Create or Replace) wins
- * until the next read brings the same URL back. Pure and null-transparent so
- * the screen's `prepared` memo stays a deterministic function of its inputs.
+ * detail GET never carries an address (`emailInput.shareUrl` is null there);
+ * a URL reaches a draft only from an explicit action: the photos link asked
+ * for when the draft is opened (`draftWithPhotosLink`), or the Photo share
+ * link button. Pure and null-transparent so the screen's `prepared` memo
+ * stays a deterministic function of its inputs.
  */
 export function withShareUrl<T extends { shareUrl: string | null }>(
   emailInput: T,
@@ -370,15 +368,26 @@ export function withShareUrl<T extends { shareUrl: string | null }>(
   return generatedUrl ? { ...emailInput, shareUrl: generatedUrl } : emailInput;
 }
 
-/** The photo link this screen can show and open: one just asked for, else
- *  the live link the server rebuilt (status `url`, then the draft's). Null
- *  when there is none, or the live link's address cannot be shown. */
-export function shareLinkUrlFor(args: {
-  generatedUrl: string | null;
-  status: { url?: string | null } | null;
-  draftShareUrl: string | null | undefined;
-}): string | null {
-  return args.generatedUrl ?? args.status?.url ?? args.draftShareUrl ?? null;
+/**
+ * The draft input as it will open: asks the server for the photos link at
+ * the moment the person opens the draft or copies it (POST .../draft-link)
+ * and folds it in. A request without photos asks nothing. Any failure (no
+ * network, refused, share links off, a manager's revoke) answers with the
+ * input unchanged — today's draft, never a failed open.
+ */
+export async function draftWithPhotosLink<T extends { shareUrl: string | null; photoCount: number }>(
+  emailInput: T,
+  ask: () => Promise<{ url: string | null }>,
+): Promise<{ input: T; url: string | null }> {
+  if (!(emailInput.photoCount > 0)) return { input: emailInput, url: null };
+  let url: string | null = null;
+  try {
+    const res = await ask();
+    url = typeof res?.url === 'string' && res.url.length > 0 ? res.url : null;
+  } catch {
+    url = null;
+  }
+  return { input: withShareUrl(emailInput, url), url };
 }
 
 /** Shown above the selectable share-URL box. */
@@ -389,3 +398,7 @@ export const SHARE_LINK_NOTICE =
  *  (made before links could be shown again). */
 export const SHARE_LINK_EXISTS_NOTICE =
   'An earlier share link is active, but its address cannot be shown, so email drafts do not include it. Replace it to get a link drafts can include; the earlier link then stops working.';
+
+/** Shown when a manager revoked the request's link. */
+export const SHARE_LINK_REVOKED_NOTICE =
+  'A manager revoked the share link, so email drafts carry no photos link until a manager makes a new one.';

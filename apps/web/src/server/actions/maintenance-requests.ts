@@ -147,16 +147,12 @@ export async function addMaintenanceNoteAction(
   }
 }
 
-/** manage-only (service-enforced). Deactivates the request's current active
- *  share link. The detail page mints-or-returns a link automatically on its
- *  next load whenever the caller is eligible and the request still has
- *  photos — this action only kills the CURRENT credential right away (e.g.
- *  it leaked), it does not permanently disable link minting for the
- *  request; the org-level `includeShareLinksInEmail` setting is the
- *  mechanism for that. */
 /**
- * The request's live share link (made when there is none) and its URL. The
- * same URL every time while the link is live: asking again ends nothing.
+ * The request's live share link (made when there is none) and its URL — the
+ * Photo share link card's explicit button. The same URL every time while the
+ * link is live: asking again ends nothing. After a manager's revoke, a
+ * manager's press makes a new link (turns links back on); anyone else is
+ * refused.
  */
 export async function issueMaintenanceShareLinkAction(
   id: string,
@@ -164,7 +160,7 @@ export async function issueMaintenanceShareLinkAction(
   try {
     assertValidId(id);
     const ctx = await withContext();
-    const link = await new MaintenanceShareLinksService(ctx).issueLink(id);
+    const link = await new MaintenanceShareLinksService(ctx).issueLink(id, { restoreAfterRevoke: true });
     revalidatePath(`/dashboard/maintenance/${id}`);
     return { ok: true, url: link.url, expiresAt: link.expiresAt };
   } catch (e) {
@@ -172,6 +168,29 @@ export async function issueMaintenanceShareLinkAction(
   }
 }
 
+/**
+ * The photos link for an email draft, asked for at the moment the person
+ * opens the draft or copies its text (Open in Outlook, Open in Default Email
+ * App, Copy Email Details). May make the request's live link when there is
+ * none; never rotates or extends it, never makes one after a manager's
+ * revoke. `url: null` means the draft goes out with today's text. Nothing is
+ * revalidated: the page shows no address.
+ */
+export async function prepareMaintenanceDraftLinkAction(
+  id: string,
+): Promise<ActionResult<{ url: string | null }>> {
+  try {
+    assertValidId(id);
+    const ctx = await withContext();
+    const link = await new MaintenanceShareLinksService(ctx).ensureDraftLink(id);
+    return { ok: true, url: link?.url ?? null };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** manage-only (service-enforced). Ends the request's live share link and
+ *  keeps links off for the request until a manager makes a new one. */
 export async function revokeMaintenanceShareLinkAction(id: string): Promise<ActionResult<object>> {
   try {
     assertValidId(id);

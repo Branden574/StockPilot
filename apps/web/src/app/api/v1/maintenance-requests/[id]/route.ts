@@ -22,15 +22,11 @@ export const dynamic = 'force-dynamic';
  * one response; each service still owns its own authorization, this route
  * only composes their results.
  *
- * The photos link (the owner's choice of 2026-11-30): when the caller may
- * hand a link out (the owning requester with submit, or manage), the org's
- * routing is valid and the request has a requester photo,
- * `emailInput.shareUrl` carries the request's live share link, made here
- * when there is none (MaintenanceShareLinksService.ensureDraftLink: reused,
- * never rotated, so this read ends no link anyone sent). Every phone build
- * already folds `emailInput.shareUrl` into its drafts. `shareLink` is the
- * STATUS: `{ expiresAt, url }`, `url` null for a live link this server
- * cannot rebuild; older builds read only `expiresAt`.
+ * The photos link is never in this read: `emailInput.shareUrl` is always
+ * null and `shareLink` is address-free STATUS (`{ expiresAt, canShow } | null`),
+ * with `shareLinkRevoked` saying a manager revoked the request's link. A
+ * GET makes nothing. The draft's link is asked for by POST .../draft-link
+ * at the moment the person opens the draft or copies its text.
  *
  * getActiveLinkStatus()'s bar (requester+submit, or manage) is narrower
  * than get()'s bar for VIEWING the request (owner OR read_all OR manage).
@@ -58,28 +54,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const request = await svc.get(id);
     const photos = await new MaintenanceAttachmentsService(ctx).signedViewUrls(id);
 
-    const { content: baseEmailInput, emailRouting } = await svc.emailInput(id, { shareUrl: null });
-
-    const links = new MaintenanceShareLinksService(ctx);
-    const mayHandOut = can(ctx, 'maintenance_requests:manage') || request.requesterUserId === ctx.userId;
-    let draftShareUrl: string | null = null;
-    if (emailRouting.state === 'valid' && mayHandOut && photos.some((p) => p.kind === 'requester')) {
-      try {
-        draftShareUrl = (await links.ensureDraftLink(id))?.url ?? null;
-      } catch (shareErr) {
-        if (!(shareErr instanceof ServiceError)) throw shareErr;
-      }
-    }
-    const emailInput = draftShareUrl ? { ...baseEmailInput, shareUrl: draftShareUrl } : baseEmailInput;
-
-    let shareLink: { expiresAt: string; url: string | null } | null = null;
+    let shareLink: { expiresAt: string; canShow: boolean } | null = null;
+    let shareLinkRevoked = false;
     if (request.photoCount > 0 && (await maintenanceShareLinksEnabled(ctx))) {
       try {
-        shareLink = await links.getActiveLinkStatus(id);
+        const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
+        shareLink = state.live;
+        shareLinkRevoked = state.revoked;
       } catch (shareErr) {
         if (!(shareErr instanceof ServiceError)) throw shareErr;
       }
     }
+    const { content: emailInput, emailRouting } = await svc.emailInput(id, { shareUrl: null });
 
     // `emailInput` stays the CONTENT under its shipped key: binaries older
     // than the per-org routing OTA never read `recipients` off it (their
@@ -93,6 +79,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       emailInput,
       emailRouting,
       shareLink,
+      shareLinkRevoked,
       canManage: can(ctx, 'maintenance_requests:manage'),
     });
   } catch (e) {

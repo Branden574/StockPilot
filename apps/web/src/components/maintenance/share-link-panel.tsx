@@ -18,18 +18,21 @@ import { useMaintenanceShareLink } from './share-link-context';
 
 export interface MaintenanceShareLinkStatus {
   expiresAt: string;
-  /** The live link's URL, or null for a live link the server cannot make
-   *  again (one made before rebuildable links). */
-  url: string | null;
+  /** Whether the live link's address can be shown (false for a link made
+   *  before rebuildable links). The status never carries the address. */
+  canShow: boolean;
 }
 
 interface Props {
   requestId: string;
-  /** The live link (when it ends, and its URL when the server can make it
-   *  again), from MaintenanceShareLinksService.getActiveLinkStatus. Null
+  /** The live link (when it ends, whether its address can be shown), from
+   *  MaintenanceShareLinksService.getLinkState — never the address. Null
    *  covers every reason there isn't one (never made, revoked, expired, org
    *  disabled). */
   status: MaintenanceShareLinkStatus | null;
+  /** A manager revoked the request's link: drafts carry none until a
+   *  manager makes a new one. */
+  revoked?: boolean;
   /**
    * Fix wave Important 2: `issueLink` (maintenance-share-links.ts)
    * deliberately admits the OWNING REQUESTER (submit + owns the request),
@@ -48,15 +51,15 @@ interface Props {
  * anyone else. The caller (`[id]/page.tsx`) decides who ever reaches this
  * component at all.
  *
- * The live link is the one every email draft carries (the page puts it in
- * the draft without a step), and asking for it again hands back the same
- * URL: nothing here ends a link someone sent, except Revoke. Copy writes the
- * URL from state straight into the clipboard via JS; the token is never
- * placed into a text node, title, tooltip, or data attribute anywhere in
- * this component (it appears in page data only where it functionally has to
- * be, the compose links).
+ * The live link is the one every email draft carries (the draft asks for
+ * it when it is opened), and asking for it again hands back the same URL:
+ * nothing here ends a link someone sent, except Revoke. The address reaches
+ * this panel ONLY in the answer to its own button (never in server-rendered
+ * page data); Copy writes it from state straight into the clipboard via JS,
+ * and it is never placed into a text node, title, tooltip, or data
+ * attribute anywhere in this component.
  */
-export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
+export function ShareLinkPanel({ requestId, status, revoked = false, canRevoke }: Props) {
   const router = useRouter();
   // Local state holds a URL this panel just asked for (the panel must work
   // even without a provider); the context set below lets
@@ -77,11 +80,13 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [revoking, setRevoking] = React.useState(false);
 
-  // The URL to copy: one asked for just now, else the live link's.
-  const linkUrl = generatedUrl ?? status?.url ?? null;
+  // The URL to copy: only one this panel's button just asked for.
+  const linkUrl = generatedUrl;
   const hasActiveLink = linkUrl !== null || status !== null;
-  // A live link whose URL cannot be made again: only replacing it gives one.
-  const unreadableLink = linkUrl === null && status !== null;
+  // A live link whose address cannot be made again: only replacing it gives one.
+  const unreadableLink = linkUrl === null && status !== null && !status.canShow;
+  // Revoked by a manager, and nothing made since.
+  const stopped = revoked && !hasActiveLink;
   const expiresAt = generatedExpiresAt ?? status?.expiresAt ?? null;
   // The expiry day is the viewer's; the server's zone (UTC) would print
   // another day near midnight (React error #418). Printed once hydrated.
@@ -122,8 +127,7 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
       return;
     }
     // The revoked URL is dead now: stop offering to copy it (and stop
-    // folding it into drafts). The refresh shows the link the page makes
-    // for the next draft.
+    // folding it into drafts).
     setGeneratedUrl(null);
     setGeneratedExpiresAt(null);
     toast.success('Share link revoked.');
@@ -141,10 +145,16 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
       <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
         Opens this request&apos;s photos without a StockPilot account, including photos added later. Email
         drafts include it automatically. It works for about 180 days after it was last included in an email
-        draft.
+        draft. A maintenance manager can revoke it at any time.
       </p>
 
-      {unreadableLink ? (
+      {stopped ? (
+        <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
+          {canRevoke
+            ? 'The share link was revoked, so email drafts carry no photos link. Create a new link to turn it back on.'
+            : 'A manager revoked the share link, so email drafts carry no photos link until a manager makes a new one.'}
+        </p>
+      ) : unreadableLink ? (
         <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
           An earlier share link is active, but its address cannot be shown, so email drafts do not include
           it. Replace it to get a link drafts can include; the earlier link then stops working.
@@ -165,7 +175,7 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
             )}
             {copied ? 'Copied' : 'Copy link'}
           </Button>
-        ) : (
+        ) : stopped && !canRevoke ? null : (
           <Button type="button" variant="outline" size="sm" disabled={generating} onClick={() => void generate()}>
             {generating ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -174,7 +184,7 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
             ) : (
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {unreadableLink ? 'Replace link' : 'Create link'}
+            {unreadableLink ? 'Replace link' : status ? 'Get link' : stopped ? 'Create new link' : 'Create link'}
           </Button>
         )}
         {canRevoke && hasActiveLink ? (
@@ -201,7 +211,7 @@ export function ShareLinkPanel({ requestId, status, canRevoke }: Props) {
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
           title="Revoke this share link?"
-          description="The link stops opening the photos right away, including in emails already sent. Email drafts opened after this get a new link."
+          description="The link stops opening the photos right away, including in emails already sent. Email drafts carry no photos link until a manager creates a new one."
           confirmLabel="Revoke link"
           pending={revoking}
           onConfirm={() => void revoke()}

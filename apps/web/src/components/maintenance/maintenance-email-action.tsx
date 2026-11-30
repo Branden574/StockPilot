@@ -27,7 +27,10 @@ import { isControlFlow } from '@/lib/control-flow';
 // The isomorphic reporter: this module is in a browser bundle, and
 // @/lib/error-reporter is server-only (see error-reporter-core.ts).
 import { reportError } from '@/lib/error-reporter-core';
-import { recordMaintenanceDraftOpenedAction } from '@/server/actions/maintenance-requests';
+import {
+  prepareMaintenanceDraftLinkAction,
+  recordMaintenanceDraftOpenedAction,
+} from '@/server/actions/maintenance-requests';
 
 import { useMaintenanceShareLink } from './share-link-context';
 
@@ -131,22 +134,30 @@ function MaintenanceEmailActionInner({
   initialOpenCount,
   photoDownloads,
 }: Omit<Props, 'recipients'> & { branded: MaintenanceEmailRecipients }) {
-  // The server puts the request's live photo link in emailInput.shareUrl
-  // (the page makes it at render; it is never rotated). A link the Photo
-  // share link card made or replaced THIS session (via the shared context)
-  // wins until the refresh brings the same URL back. With neither (share
-  // links off, no requester photo, a viewer who may not hand out links),
-  // the draft is the body the builder produces without a link. Without the
-  // provider (post-create review screen) the context defaults to null.
+  // The photos link is never in the page data (emailInput.shareUrl is null
+  // at render). Opening the draft or copying its text asks for it first
+  // (`askForPhotosLink`); a link the Photo share link card handed out THIS
+  // session (via the shared context) is the fallback. With neither (share
+  // links off, no requester photo, a manager's revoke, a viewer who may not
+  // hand out links) the draft is the body the builder produces without a
+  // link. Without the provider (post-create review screen) the context
+  // defaults to null.
   const { generatedUrl } = useMaintenanceShareLink();
+  // The photos link the draft asked for (prepareMaintenanceDraftLinkAction,
+  // at the moment of Open in Outlook / default mail app / Copy), held so the
+  // shown state (condensed notice, copy text) is the draft that was opened.
+  const [draftLinkUrl, setDraftLinkUrl] = React.useState<string | null>(null);
   const effectiveEmailInput = React.useMemo<MaintenanceEmailInput>(
     () => ({
       ...emailInput,
-      shareUrl: generatedUrl ?? emailInput.shareUrl,
+      shareUrl: draftLinkUrl ?? generatedUrl ?? emailInput.shareUrl,
       recipients: branded,
     }),
-    [emailInput, generatedUrl, branded],
+    [emailInput, draftLinkUrl, generatedUrl, branded],
   );
+  // Only a request with photos can have a photos link; without one every
+  // action stays synchronous, exactly as before.
+  const wantsPhotosLink = emailInput.photoCount > 0;
 
   // Prepared once per render — a pure, deterministic function of emailInput
   // (no clock, no DOM). Recomputing on every emailInput change (e.g. a photo
@@ -180,10 +191,36 @@ function MaintenanceEmailActionInner({
   const mailtoAttemptedRef = React.useRef(false);
 
   /**
+   * The photos link for this draft, asked for at the moment the person opens
+   * it or copies it (never at render: the address is not in the page data).
+   * Null on any failure — the draft then goes out with today's text, never
+   * a failed open.
+   */
+  async function askForPhotosLink(): Promise<string | null> {
+    try {
+      const res = await prepareMaintenanceDraftLinkAction(requestId);
+      const url = 'ok' in res ? res.url : null;
+      if (url) setDraftLinkUrl(url);
+      return url;
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (!isControlFlow(e)) void reportError(e, { tag: 'maintenance.draft-link', level: 'warning' });
+      return null;
+    }
+  }
+
+  /** The draft as it will open: with the photos link when one was given. */
+  function preparedWith(url: string | null) {
+    return url ? prepareMaintenanceEmail({ ...effectiveEmailInput, shareUrl: url }) : prepared;
+  }
+
+  /**
    * R3: the ONLY side-effecting statement before `window.open` is the
    * `linkFits` guard above it. No await, no setState, no analytics may run
    * first — any of those makes the open asynchronous relative to the click
-   * gesture, and the browser treats it exactly like a blocked popup.
+   * gesture, and the browser treats it exactly like a blocked popup. With a
+   * photos link to ask for, the tab is opened EMPTY inside the gesture and
+   * sent to the compose link once the answer is in (`openDraftWithPhotosLink`).
    */
   function openDraft() {
     if (!prepared.linkFits) {
@@ -193,6 +230,10 @@ function MaintenanceEmailActionInner({
       // not the Outlook link, not mailto: either. The clipboard path always
       // carries the complete body and is the only honest transport left.
       setFallbackReason('oversized');
+      return;
+    }
+    if (wantsPhotosLink) {
+      void openDraftWithPhotosLink();
       return;
     }
 
@@ -214,7 +255,51 @@ function MaintenanceEmailActionInner({
     } catch {
       opened = null;
     }
+    finishOpen(opened, prepared);
+  }
 
+  /** Open in Outlook for a request with photos: the empty tab is opened
+   *  inside the click (so no popup blocker sees an asynchronous open), the
+   *  photos link is asked for, and the tab is sent to the compose link of
+   *  the draft that carries it. If the link makes the draft too long for a
+   *  compose link, the tab is closed and the copy path (which carries the
+   *  link) is offered, as for any oversized draft. */
+  async function openDraftWithPhotosLink() {
+    let opened: Window | null = null;
+    try {
+      // Same no-'noopener' reasoning as openDraft: the handle is the signal.
+      opened = window.open('', '_blank');
+    } catch {
+      opened = null;
+    }
+    const ready = preparedWith(await askForPhotosLink());
+    if (!ready.linkFits) {
+      try {
+        opened?.close();
+      } catch {
+        // Best-effort.
+      }
+      setFallbackReason('oversized');
+      return;
+    }
+    if (opened) {
+      try {
+        opened.location.replace(ready.outlookUrl);
+        try {
+          opened.opener = null;
+        } catch {
+          // Cross-origin handles can refuse; severing is best-effort.
+        }
+      } catch {
+        opened = null;
+      }
+    }
+    finishOpen(opened, ready);
+  }
+
+  /** What follows an open attempt: the success state and the record, or
+   *  the blocked panel and one automatic mailto: of the same draft. */
+  function finishOpen(opened: Window | null, ready: typeof prepared) {
     if (opened) {
       // Clears a stale failure panel left over from an earlier blocked
       // click on this same mount, now that a later click actually succeeded.
@@ -275,7 +360,7 @@ function MaintenanceEmailActionInner({
       mailtoAttemptedRef.current = true;
       setOpenCount((n) => n + 1);
       try {
-        window.location.assign(prepared.mailtoUrl);
+        window.location.assign(ready.mailtoUrl);
       } catch {
         // Ignored on purpose: the visible fallback below is the recovery.
       }
@@ -293,9 +378,14 @@ function MaintenanceEmailActionInner({
   /** Manual mailto: escape hatch — distinct from the automatic fallback
    *  above. Never offered when `!prepared.linkFits` (rendered conditionally
    *  below): the mailto: URL is exactly as oversized as the Outlook one. */
-  function openDefaultEmailApp() {
+  async function openDefaultEmailApp() {
+    const ready = wantsPhotosLink ? preparedWith(await askForPhotosLink()) : prepared;
+    if (!ready.linkFits) {
+      setFallbackReason('oversized');
+      return;
+    }
     try {
-      window.location.assign(prepared.mailtoUrl);
+      window.location.assign(ready.mailtoUrl);
     } catch {
       // Nothing further to do — the employee already sees Copy Email
       // Details and Download Photos as recovery options.
@@ -303,12 +393,15 @@ function MaintenanceEmailActionInner({
   }
 
   async function handleCopy() {
-    const text = prepared.clipboardText;
+    // The copied text carries the photos link too (the clipboard is always
+    // the full body, whatever its length).
+    const ready = wantsPhotosLink ? preparedWith(await askForPhotosLink()) : prepared;
+    const text = ready.clipboardText;
     try {
       if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
       await navigator.clipboard.writeText(text);
       setManualText(null);
-      const message = `Maintenance request copied. Create a new email to ${prepared.draft.to}, CC ${prepared.draft.cc}, and paste the copied details.`;
+      const message = `Maintenance request copied. Create a new email to ${ready.draft.to}, CC ${ready.draft.cc}, and paste the copied details.`;
       toast.success(message);
       setAnnouncement(message);
     } catch {
@@ -337,7 +430,7 @@ function MaintenanceEmailActionInner({
           Copy Email Details
         </Button>
         {prepared.linkFits ? (
-          <Button type="button" variant="outline" onClick={openDefaultEmailApp}>
+          <Button type="button" variant="outline" onClick={() => void openDefaultEmailApp()}>
             <MailOpen className="h-4 w-4" aria-hidden="true" />
             Open in Default Email App
           </Button>
@@ -351,9 +444,8 @@ function MaintenanceEmailActionInner({
             Download Photos for Outlook
           </p>
           <p className="text-muted-foreground">
-            {effectiveEmailInput.shareUrl
-              ? 'The email links to these photos. If you also want them attached, download them here and attach them to the draft.'
-              : 'Outlook cannot add StockPilot photos automatically. Download them here to attach directly to the draft.'}
+            Outlook cannot attach StockPilot photos automatically. If you want them attached as well, download
+            them here.
           </p>
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
             {(photoDownloads ?? []).map((photo) => (

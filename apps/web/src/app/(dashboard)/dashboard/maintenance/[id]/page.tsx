@@ -143,47 +143,37 @@ export default async function MaintenanceRequestDetailPage({
   const requesterPhotos = photos.filter((p) => (p.kind ?? 'requester') === 'requester');
   const resolutionPhotos = photos.filter((p) => p.kind === 'resolution');
 
+  // Share-link STATE read: when the live link ends, and whether a manager
+  // revoked the request's link. A read with no address in it, and nothing
+  // is made here: the address reaches the browser only in the answer to an
+  // explicit action (Open in Outlook, Copy Email Details, the card's
+  // buttons), never in server-rendered page data. getLinkState()'s bar
+  // (manage, OR the owning requester holding submit) is narrower than
+  // get()'s bar for merely VIEWING (owner OR read_all OR manage) — a
+  // read_all-only viewer of someone else's request must still get a working
+  // page. Any ServiceError degrades to no status; a non-ServiceError (a real
+  // bug) still propagates to the error boundary, same as the route.
+  let shareLinkStatus: MaintenanceShareLinkStatus | null = null;
+  let shareLinkRevoked = false;
+  if (photos.length > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+    try {
+      const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
+      shareLinkStatus = state.live;
+      shareLinkRevoked = state.revoked;
+    } catch (shareErr) {
+      if (!(shareErr instanceof ServiceError)) throw shareErr;
+    }
+  }
+  // shareUrl is null at render: the draft's photos link is asked for when
+  // the person opens the draft (MaintenanceEmailAction), so the address is
+  // never in the page payload.
+  //
   // `emailInput` is the CONTENT (always built — the related-record panels
   // below render from it); `emailRouting` is the org's per-feature routing
   // resolution (migration 0337) and decides whether any compose action
   // exists: members simply see no email action on 'unset'/'invalid', while
   // holders of organization:update see an inline pointer to Settings.
-  const { content: baseEmailInput, emailRouting } = await svc.emailInput(id, { shareUrl: null });
-
-  // The photos link every draft carries (no step for the requester): the
-  // request's live share link, made here when there is none. Rendering must
-  // know the URL before the click (Open in Outlook may not await anything
-  // before window.open), and making it here ends nothing: the live link is
-  // reused, never rotated (MaintenanceShareLinksService.ensureDraftLink).
-  // Only for a viewer who may hand a link out (the owning requester with
-  // submit, or manage; the service decides) and only when there is a draft
-  // to put it in and a requester photo to show. Any ServiceError degrades
-  // to today's draft without a link; a non-ServiceError (a real bug) still
-  // propagates to the error boundary.
-  let draftShareUrl: string | null = null;
-  if (emailRouting.state === 'valid' && (canManage || isOwningRequester) && requesterPhotos.length > 0) {
-    try {
-      draftShareUrl = (await new MaintenanceShareLinksService(ctx).ensureDraftLink(id))?.url ?? null;
-    } catch (shareErr) {
-      if (!(shareErr instanceof ServiceError)) throw shareErr;
-    }
-  }
-  const emailInput = draftShareUrl ? { ...baseEmailInput, shareUrl: draftShareUrl } : baseEmailInput;
-
-  // Share-link STATUS read, after the draft link above so it shows a link
-  // made just now. A read: nothing is made here. getActiveLinkStatus()'s bar
-  // (manage, OR the owning requester holding submit) is narrower than
-  // get()'s bar for merely VIEWING (owner OR read_all OR manage) — a
-  // read_all-only viewer of someone else's request must still get a working
-  // page. Any ServiceError degrades to shareLinkStatus: null.
-  let shareLinkStatus: MaintenanceShareLinkStatus | null = null;
-  if (photos.length > 0 && (await maintenanceShareLinksEnabled(ctx))) {
-    try {
-      shareLinkStatus = await new MaintenanceShareLinksService(ctx).getActiveLinkStatus(id);
-    } catch (shareErr) {
-      if (!(shareErr instanceof ServiceError)) throw shareErr;
-    }
-  }
+  const { content: emailInput, emailRouting } = await svc.emailInput(id, { shareUrl: null });
   const canConfigureRouting = can(ctx, 'organization:update');
 
   const sp = await searchParams;
@@ -285,8 +275,8 @@ export default async function MaintenanceRequestDetailPage({
       </div>
 
       {/* The provider carries a link the Photo share link card (aside) just
-          made or replaced into MaintenanceEmailAction (main column) before
-          the refresh brings the same URL back in emailInput. */}
+          handed out into MaintenanceEmailAction (main column), for a draft
+          whose own photos-link request fails. */}
       <MaintenanceShareLinkProvider>
         {/* Two columns with an aside (DESIGN-SPEC 7.4's item-detail split):
             the request on the left, its details and working tools on the
@@ -542,6 +532,7 @@ export default async function MaintenanceRequestDetailPage({
               <ShareLinkPanel
                 requestId={detail.id}
                 status={shareLinkStatus}
+                revoked={shareLinkRevoked}
                 canRevoke={canManage}
               />
             ) : null}

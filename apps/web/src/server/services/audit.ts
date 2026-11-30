@@ -577,10 +577,6 @@ export type AuditEvent =
   | 'maintenance_request.attachment_added'
   | 'maintenance_request.attachment_removed'
   | 'maintenance_request.share_link_created'
-  // The live photo link's end pushed out to a full lifetime from now, when
-  // it was handed out again (a draft, the share-link button). extra is
-  // { expires_at, previous_expires_at }.
-  | 'maintenance_request.share_link_extended'
   | 'maintenance_request.share_link_revoked'
   | 'maintenance_request.settings_updated'
   /**

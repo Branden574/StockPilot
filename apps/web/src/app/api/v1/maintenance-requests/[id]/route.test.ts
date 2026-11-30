@@ -35,6 +35,8 @@ const update = vi.fn();
 const emailInput = vi.fn();
 const signedViewUrls = vi.fn();
 const getActiveLinkStatus = vi.fn();
+const ensureDraftLink = vi.fn();
+const DRAFT_URL = `https://stockpilotusa.com/m/${'d'.repeat(64)}`;
 
 const DETAIL = {
   id: REQUEST_ID,
@@ -116,6 +118,8 @@ beforeEach(() => {
   emailInput.mockReset();
   signedViewUrls.mockReset();
   getActiveLinkStatus.mockReset();
+  ensureDraftLink.mockReset();
+  ensureDraftLink.mockResolvedValue(null);
   get.mockResolvedValue(DETAIL);
   // Mirrors the real emailInput() shape closely enough for these tests: the
   // one field the route/tests care about (shareUrl) passes through exactly
@@ -170,7 +174,7 @@ beforeEach(() => {
     return { signedViewUrls } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
   });
   vi.mocked(MaintenanceShareLinksService).mockImplementation(function () {
-    return { getActiveLinkStatus } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
+    return { getActiveLinkStatus, ensureDraftLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
   });
 });
 
@@ -363,5 +367,73 @@ describe('PATCH /api/v1/maintenance-requests/[id]', () => {
     const res = await PATCH(req, { params: params(REQUEST_ID) });
     expect(res.status).toBe(400);
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v1/maintenance-requests/[id] — the photos link in the draft', () => {
+  it('the requester with a requester photo: emailInput.shareUrl is the live link and shareLink carries its url', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    ensureDraftLink.mockResolvedValueOnce({ token: 'd'.repeat(64), url: DRAFT_URL, expiresAt: '2027-06-01T00:00:00.000Z' });
+    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-06-01T00:00:00.000Z', url: DRAFT_URL });
+    const res = await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(ensureDraftLink).toHaveBeenCalledWith(REQUEST_ID);
+    expect(body.emailInput.shareUrl).toBe(DRAFT_URL);
+    expect(body.shareLink).toEqual({ expiresAt: '2027-06-01T00:00:00.000Z', url: DRAFT_URL });
+    // The raw token never rides as its own field.
+    expect(JSON.stringify(body)).not.toContain('"token"');
+  });
+
+  it('a manager on someone else\'s request gets the link too', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      { ...buildCtx({ permissions: ['maintenance_requests:manage'] as Permission[] }), userId: 'u-2' } as never,
+    );
+    ensureDraftLink.mockResolvedValueOnce({ token: 'd'.repeat(64), url: DRAFT_URL, expiresAt: '2027-06-01T00:00:00.000Z' });
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(body.emailInput.shareUrl).toBe(DRAFT_URL);
+  });
+
+  it('a viewer who is neither the requester nor a manager never causes a link to be made', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      { ...buildCtx({ permissions: ['maintenance_requests:read_all'] as Permission[] }), userId: 'u-2' } as never,
+    );
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(body.emailInput.shareUrl).toBeNull();
+  });
+
+  it('no draft to put it in (routing not valid): nothing made', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    emailInput.mockImplementationOnce(async () => ({
+      content: { shareUrl: null },
+      emailRouting: { state: 'unset' },
+    }));
+    await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+  });
+
+  it('only resolution photos (no requester photo): nothing made', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    signedViewUrls.mockResolvedValueOnce([
+      { id: 'a-2', originalFilename: 'fixed.jpg', url: 'https://signed/f.jpg', thumbUrl: null, width: 1, height: 1, kind: 'resolution' },
+    ]);
+    await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+  });
+
+  it('a ServiceError from making the link degrades to a draft without one, never a failed read', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    ensureDraftLink.mockRejectedValueOnce(new ServiceError('forbidden', 'Missing permission: maintenance_requests:manage'));
+    const res = await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(res.status).toBe(200);
+    expect((await res.json()).emailInput.shareUrl).toBeNull();
+  });
+
+  it('a non-ServiceError from making the link surfaces as 500', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    ensureDraftLink.mockRejectedValueOnce(new Error('boom'));
+    const res = await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(res.status).toBe(500);
   });
 });
