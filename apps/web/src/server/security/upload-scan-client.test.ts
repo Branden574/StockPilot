@@ -266,7 +266,12 @@ describe('anything else is error, never clean', () => {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
-    expect((await ask(vi.fn(async () => res) as unknown as typeof fetch)).reason).toBe('bad_answer');
+    expect(await ask(vi.fn(async () => res) as unknown as typeof fetch)).toEqual({
+      verdict: 'error',
+      reason: 'bad_answer',
+      engine: null,
+      libraryDate: null,
+    });
   });
 
   it('a redirect, a refusal and any other status, by status alone', async () => {

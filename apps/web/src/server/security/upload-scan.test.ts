@@ -30,7 +30,7 @@ vi.mock('@/lib/rate-limit', () => ({
 
 const db = vi.hoisted(() => ({
   rpc: vi.fn(),
-  abortSignal: vi.fn(async () => ({ data: true, error: null as unknown })),
+  abortSignal: vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({ data: true, error: null })),
 }));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => ({
