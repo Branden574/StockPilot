@@ -217,4 +217,20 @@ describe('GET /api/purchase-orders/[id]/attachments.zip — the purchase order P
     expect(reportError).toHaveBeenCalledWith(expect.any(Error), { tag: 'po.attachments_zip.pdf' });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('still ships the attachments when the PDF takes longer than 20 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(renderToStream).mockImplementationOnce(() => new Promise(() => {}) as never);
+      const pending = getZip();
+      await vi.advanceTimersByTimeAsync(20_001);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      const entries = unzipSync(new Uint8Array(await res.arrayBuffer()));
+      expect(Object.keys(entries)).toEqual(['Slip.txt']);
+      expect(reportError).toHaveBeenCalledWith(expect.any(Error), { tag: 'po.attachments_zip.pdf' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

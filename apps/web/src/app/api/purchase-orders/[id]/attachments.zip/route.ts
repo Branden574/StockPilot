@@ -18,6 +18,9 @@ import { PoAttachmentsService } from '@/server/services/po-attachments';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { ServiceError } from '@/server/services/context';
 
+/** The longest the zip waits for its purchase order PDF. */
+const PDF_RENDER_LIMIT_MS = 20_000;
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -83,12 +86,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     // 1. PO PDF — the PDF route's own builder, in this request, with this
     // caller's context (every check above has passed for this purchase order).
+    // Bounded at 20 s, as the earlier request to the PDF route was: a render
+    // that takes longer is left out and the attachments still ship.
     try {
-      files[`${safeFilenameFragment(poNumber)}.pdf`] = await renderPurchaseOrderPdfBytes(
-        ctx,
-        id,
-        loaded,
-      );
+      let pdfTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        files[`${safeFilenameFragment(poNumber)}.pdf`] = await Promise.race([
+          renderPurchaseOrderPdfBytes(ctx, id, loaded),
+          new Promise<never>((_, reject) => {
+            pdfTimer = setTimeout(
+              () => reject(new Error('purchase order PDF render timed out')),
+              PDF_RENDER_LIMIT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(pdfTimer);
+      }
       // Recorded as the PDF route records it.
       await audit(
         {

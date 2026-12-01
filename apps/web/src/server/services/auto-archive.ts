@@ -185,6 +185,7 @@ export async function archiveExpiredZeroStockItems(
         .eq('status', 'active') // race guard
         .eq('auto_archived', false)
         .lte('quantity_on_hand', 0) // race guard: don't archive one restocked mid-run
+        .is('deleted_at', null) // race guard: nor one deleted mid-run
         .select('id, name'),
   );
   if (write.error !== null && write.written.length === 0) {
