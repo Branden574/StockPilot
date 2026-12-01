@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { daysUntilExpiry, isCertExpiringSoon } from '@/server/security/monitors';
+import { refreshScannerLibrary } from '@/server/security/scanner-library-refresh';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -61,6 +62,12 @@ function fetchCertValidTo(host: string): Promise<string> {
  * and alerts via the Slack error feed (reportError) when ≤ 30 days remain or
  * the cert cannot be read.
  *
+ * Also, as a separate step, asks for the upload scanner's daily rebuild
+ * (server/security/scanner-library-refresh.ts): started after the secret
+ * check, beside the certificate check, at most 10 seconds, never throws. Its
+ * fixed-words result is answered under `scannerLibraryRefresh`; the
+ * certificate's answer and status are the same whatever it says.
+ *
  * Schedule: 0 9 * * * (daily at 09:00 UTC) — see vercel.json.
  * Auth: Bearer ${CRON_SECRET} — fail-closed.
  */
@@ -74,6 +81,26 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
+  const scannerLibraryRefresh = refreshScannerLibrary();
+  const certificate = await checkCertificate();
+  return NextResponse.json(
+    { ...certificate.body, scannerLibraryRefresh: await scannerLibraryRefresh },
+    { status: certificate.status },
+  );
+}
+
+interface CertificateAnswer {
+  body: {
+    host: string;
+    validTo: string | null;
+    daysLeft: number | null;
+    status: 'ok' | 'expiring' | 'error';
+  };
+  status: number;
+}
+
+/** The certificate check: its answer and HTTP status, exactly as before. */
+async function checkCertificate(): Promise<CertificateAnswer> {
   // Derive hostname from NEXT_PUBLIC_APP_URL (e.g. "https://stockpilotusa.com")
   let host = 'stockpilotusa.com';
   try {
@@ -102,16 +129,16 @@ export async function GET(req: Request) {
           extra: { host, validTo, daysLeft },
         },
       );
-      return NextResponse.json({ host, validTo, daysLeft, status: 'expiring' });
+      return { body: { host, validTo, daysLeft, status: 'expiring' }, status: 200 };
     }
 
-    return NextResponse.json({ host, validTo, daysLeft, status: 'ok' });
+    return { body: { host, validTo, daysLeft, status: 'ok' }, status: 200 };
   } catch (err) {
     void reportError(err, {
       tag: 'cron.ssl-expiry',
       level: 'warning',
       extra: { host, validTo, daysLeft },
     });
-    return NextResponse.json({ host, validTo, daysLeft, status: 'error' }, { status: 500 });
+    return { body: { host, validTo, daysLeft, status: 'error' }, status: 500 };
   }
 }

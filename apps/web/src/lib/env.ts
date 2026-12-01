@@ -208,6 +208,13 @@ const serverSchema = z.object({
   // scanned. Never printed, logged or committed; tests make up their own.
   UPLOAD_SCANNER_URL: optionalSecret.transform((s) => s.trim()),
   UPLOAD_SCANNER_SECRET: optionalSecret.transform((s) => s.trim()),
+  // The scanner project's Vercel deploy hook (server/security/
+  // scanner-library-refresh.ts): the daily ssl-check cron POSTs to it so the
+  // scanner is rebuilt with a fresh virus library. Optional: unset, nothing is
+  // sent. Anyone who has it can start a build, so it is checked to be a deploy
+  // hook address before use and never printed, logged, answered or committed;
+  // tests make up their own.
+  SCANNER_LIBRARY_REFRESH_HOOK_URL: optionalSecret.transform((s) => s.trim()),
 });
 
 const clientSchema = z.object({
