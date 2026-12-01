@@ -183,7 +183,9 @@ export const RELEASES: Release[] = [
     // maintenance photos link release below is dated 2026-12-01T11:08:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-stock-guards (2026-12-01; was: '2026-12-01T11:08:00Z'): the stock entry guards
     // release below is dated 2026-12-01T16:30:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-01T16:30:00Z',
+    // Moved again by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: '2026-12-01T16:30:00Z'): the rack
+    // and crate release below is dated 2026-12-01T20:50:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-01T20:50:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -268,6 +270,67 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'crate-on-rack-and-assistant-2026-12',
+    revision: 1,
+    // Stock goes into the crate that already holds the item on a rack (PRs #705 and #708 on the web, #709 on the
+    // phone, which gets it by an over-the-air update on 1.4.0), the assistant's open purchase order check (#706) and
+    // the invite sign-up password rule (#707). publishedAt is the whole minute as given.
+    // Audience: the rack and crate entry reaches whoever adds stock by hand or moves stock (stock:adjust or
+    // stock:transfer, any of which counts). The assistant entry needs stock:adjust and the AI module. The
+    // sign-up entry is for people accepting an invite and has no audience. No links.
+    status: 'published',
+    title: 'Stock stays together in the crate on a rack',
+    summary:
+      'When you add, move or put away stock onto a rack where a crate already holds the item, the stock now goes into that crate. The AI Assistant now shows an open purchase order before it adds stock to an item that is still expected on one. The password rule is now shown when you accept an invite and create your account. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T20:50:00Z',
+    entries: [
+      {
+        id: 'stock-goes-into-the-crate-on-the-rack',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'Stock stays together in the crate on a rack',
+        whatChanged:
+          'When you add stock by hand without choosing a location, or move or put away stock onto a rack, and a crate on that rack already holds the item, the stock now goes into that crate. On the web\'s Transfer and put-away dialogs and on the phone\'s move sheet, picking such a rack selects the crate and says so. Pick (tap) the rack again to place the stock on the rack itself.',
+        whyItMatters:
+          'The same pile was sometimes recorded partly on the rack and partly in the crate sitting on it, which made counts and picking confusing.',
+        howItAffectsYou:
+          'Stock for an item that already sits in a crate on the rack now joins that crate. Racks with no crate holding the item work as before.',
+        whatToDo:
+          'No action needed. To put stock on the rack itself, choose the rack again.',
+        audience: { anyPermission: ['stock:adjust', 'stock:transfer'] },
+      },
+      {
+        id: 'assistant-shows-open-purchase-order-before-adding',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant shows an open purchase order before it adds stock',
+        whatChanged:
+          'When you ask the AI Assistant to add stock to an item that is still expected on an open purchase order you can see, it now shows the order first: its number, the supplier and how many are still expected. It adds the stock only after you reply that you want it added by hand.',
+        whyItMatters:
+          'Stock that arrives on a purchase order and is also added by hand is counted twice. Showing the order first lets you receive the delivery on the order instead.',
+        howItAffectsYou:
+          'Adds for items with no open order work as before. When there is an open order, you reply once more to confirm.',
+        whatToDo:
+          'If the stock came in on that order, receive it on the purchase order. If it did not, reply that you want it added by hand.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['ai'] },
+      },
+      {
+        id: 'invite-sign-up-password-rule',
+        category: 'improved',
+        area: 'Account',
+        title: 'The invite sign-up page shows the password rule',
+        whatChanged:
+          'When you accept an invite and create your account, the password needs at least 8 characters with a lowercase letter, an uppercase letter and a number, and the page now shows this rule. If a password is turned down, you now see a plain explanation of why.',
+        whyItMatters:
+          'You can choose a password that works the first time, and you know what to change when one is turned down.',
+        howItAffectsYou:
+          'Only the sign-up page for invited people is affected. Existing accounts and passwords are not changed.',
+        whatToDo:
+          'No action needed. Choose a password that follows the rule shown on the page.',
       },
     ],
   },
