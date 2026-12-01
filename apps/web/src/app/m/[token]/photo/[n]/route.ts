@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { clientIpFromRequest } from '@/lib/client-ip';
+import { stripMetadataForServing, type ReencodeKind } from '@/lib/image-reencode';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hashShareToken, resolveMaintenanceSharePhoto } from '@/server/services/maintenance-share-links';
@@ -18,6 +19,14 @@ export const dynamic = 'force-dynamic';
 // authenticated dashboard uses) are the only places that ever read it, and
 // always on the service-role client.
 const BUCKET = 'maintenance-photos';
+
+/** The stored types this route serves, and the format each is re-encoded
+ *  to. Anything else is not served. */
+const KIND_FOR_MIME: Record<string, ReencodeKind> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/webp': 'webp',
+};
 
 const EXT_FOR_MIME: Record<string, string> = {
   'image/png': 'png',
@@ -100,20 +109,27 @@ export async function GET(
 
   const photo = await resolveMaintenanceSharePhoto(token, index);
   if (!photo) return notFound();
+  const kind = Object.hasOwn(KIND_FOR_MIME, photo.mimeType) ? KIND_FOR_MIME[photo.mimeType] : undefined;
+  if (!kind) return notFound();
 
   const admin = createAdminClient();
   const { data: blob, error } = await admin.storage.from(BUCKET).download(photo.storagePath);
   if (error || !blob) return notFound();
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // Never the stored bytes: a photo stored before finalize began removing
+  // metadata (#279) may still say where it was taken, and nothing stored
+  // tells it from a cleaned one. Every photo is re-encoded here without
+  // metadata, whatever its age; a photo that cannot be is not served.
+  const clean = await stripMetadataForServing(new Uint8Array(await blob.arrayBuffer()), kind);
+  if (!clean) return notFound();
 
-  return new NextResponse(bytes as unknown as ArrayBuffer, {
+  return new NextResponse(clean.bytes as unknown as ArrayBuffer, {
     status: 200,
     headers: {
-      // The STORED, sniffed-at-upload mime type
-      // (MaintenanceAttachmentsService.finalize() writes it from
-      // `sniffImage()`, never the client's declared Content-Type) — never
-      // anything client-input-derived here.
-      'Content-Type': photo.mimeType,
+      // The format the bytes were just re-encoded to, named by the STORED,
+      // sniffed-at-upload mime type (MaintenanceAttachmentsService.finalize()
+      // writes it from `sniffImage()`, never the client's declared
+      // Content-Type) — never anything client-input-derived here.
+      'Content-Type': clean.contentType,
       'Content-Disposition': `inline; filename="${safeDownloadName(photo.filename, photo.mimeType)}"`,
       // Never cached by a shared/browser cache: this URL's authorization is
       // "does this specific request still resolve right now", which can

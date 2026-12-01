@@ -143,26 +143,35 @@ export default async function MaintenanceRequestDetailPage({
   const requesterPhotos = photos.filter((p) => (p.kind ?? 'requester') === 'requester');
   const resolutionPhotos = photos.filter((p) => p.kind === 'resolution');
 
-  // Share-link STATUS read (mig 0330): rendering no longer mints — the
-  // token is hashed at rest, so an auto-mint here could only ever ROTATE
-  // (invalidating whatever URL was already emailed out) and still could
-  // not display anything. getActiveLinkStatus()'s bar (manage, OR the
-  // owning requester holding submit) is narrower than get()'s bar for
-  // merely VIEWING (owner OR read_all OR manage) — a read_all-only viewer
-  // of someone else's request must still get a working page. Any
-  // ServiceError degrades to shareLinkStatus: null; a non-ServiceError (a
-  // real bug) still propagates to the error boundary, same as the route.
+  // Share-link STATE read: when the live link ends, and whether a manager
+  // revoked the request's link. A read with no address in it, and nothing
+  // is made here: the address reaches the browser only in the answer to an
+  // explicit action (Open in Outlook, Copy Email Details, the card's
+  // buttons), never in server-rendered page data. getLinkState()'s bar
+  // (manage, OR the owning requester holding submit) is narrower than
+  // get()'s bar for merely VIEWING (owner OR read_all OR manage) — a
+  // read_all-only viewer of someone else's request must still get a working
+  // page. Any ServiceError degrades to no status; a non-ServiceError (a real
+  // bug) still propagates to the error boundary, same as the route.
   let shareLinkStatus: MaintenanceShareLinkStatus | null = null;
-  if (photos.length > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+  let shareLinkRevoked = false;
+  // The organization's off switch: the card then says links are switched
+  // off instead of offering to make one (every path that makes a link
+  // refuses while it is off). A manager still gets the link state while it
+  // is off, so a live link can be revoked (revoking never needs the switch).
+  const shareLinksOn = photos.length > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
+  if (photos.length > 0 && (shareLinksOn || canManage)) {
     try {
-      shareLinkStatus = await new MaintenanceShareLinksService(ctx).getActiveLinkStatus(id);
+      const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
+      shareLinkStatus = state.live;
+      shareLinkRevoked = state.revoked;
     } catch (shareErr) {
       if (!(shareErr instanceof ServiceError)) throw shareErr;
     }
   }
-  // shareUrl is null at render — the plaintext URL only exists in the
-  // moment ShareLinkPanel generates one; MaintenanceEmailAction folds that
-  // fresh URL in client-side through MaintenanceShareLinkProvider.
+  // shareUrl is null at render: the draft's photos link is asked for when
+  // the person opens the draft (MaintenanceEmailAction), so the address is
+  // never in the page payload.
   //
   // `emailInput` is the CONTENT (always built — the related-record panels
   // below render from it); `emailRouting` is the org's per-feature routing
@@ -270,11 +279,9 @@ export default async function MaintenanceRequestDetailPage({
         </div>
       </div>
 
-      {/* Mig 0330: the provider is the seam that carries a freshly-
-          generated share URL from ShareLinkPanel (aside) into
-          MaintenanceEmailAction (main column) — the ONLY way a compose
-          draft can include the link now that the server cannot re-read
-          the plaintext at render time. */}
+      {/* The provider carries a link the Photo share link card (aside) just
+          handed out into MaintenanceEmailAction (main column), for a draft
+          whose own photos-link request fails. */}
       <MaintenanceShareLinkProvider>
         {/* Two columns with an aside (DESIGN-SPEC 7.4's item-detail split):
             the request on the left, its details and working tools on the
@@ -530,6 +537,8 @@ export default async function MaintenanceRequestDetailPage({
               <ShareLinkPanel
                 requestId={detail.id}
                 status={shareLinkStatus}
+                revoked={shareLinkRevoked}
+                switchedOff={!shareLinksOn}
                 canRevoke={canManage}
               />
             ) : null}

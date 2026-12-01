@@ -138,9 +138,11 @@ export async function listMaintenanceRequests(args: {
 }
 
 /** Full detail read — the Bearer parity for the web detail page's server
- *  load. Since mig 0330 (share tokens hashed at rest) `emailInput.shareUrl`
- *  is always null here and `shareLink` carries token-free STATUS only —
- *  a URL exists solely in the moment `issueMaintenanceShareLink` mints one.
+ *  load. It never carries a photo link's address: `emailInput.shareUrl` is
+ *  null and `shareLink` is STATUS only (when it ends, and `canShow`: whether
+ *  its address can be shown; absent from servers before this field).
+ *  `shareLinkRevoked`: a manager revoked the request's link. The draft's
+ *  link comes from `requestMaintenanceDraftLink` when the draft is opened.
  *
  *  Per-org email routing (migration 0337): `emailInput` is the email
  *  CONTENT — it carries no recipients. The org's resolved routing rides the
@@ -155,22 +157,44 @@ export async function getMaintenanceRequest(id: string): Promise<{
   photos: MobileMaintenancePhoto[];
   emailInput: MaintenanceEmailContent;
   emailRouting?: unknown;
-  shareLink: { expiresAt: string } | null;
+  shareLink: { expiresAt: string; canShow?: boolean } | null;
+  shareLinkRevoked?: boolean;
+  /** False when the organization switched photo share links off. */
+  shareLinksEnabled?: boolean;
   canManage: boolean;
 }> {
   return api(`/api/v1/maintenance-requests/${id}`);
 }
 
 /**
- * Mint a FRESH photo share link (rotating any existing one) — POST parity
- * for web's issueMaintenanceShareLinkAction. Show-once: the returned url is
- * the only copy of the plaintext that will ever exist client-side; calling
- * again replaces the link and kills this URL.
+ * The request's live photo share link, made when there is none — POST
+ * parity for web's issueMaintenanceShareLinkAction. The same URL every time
+ * while the link is live (asking again ends nothing); only a live link the
+ * server cannot show again is replaced.
  */
 export async function issueMaintenanceShareLink(
   id: string,
 ): Promise<{ url: string; expiresAt: string }> {
   return api(`/api/v1/maintenance-requests/${id}/share-link`, { method: 'POST' });
+}
+
+/**
+ * Revokes the request's live photo share link (manage only) — DELETE parity
+ * for web's revokeMaintenanceShareLinkAction. Works whether or not the
+ * organization has photo share links switched on.
+ */
+export async function revokeMaintenanceShareLink(id: string): Promise<{ ok: true }> {
+  return api(`/api/v1/maintenance-requests/${id}/share-link`, { method: 'DELETE' });
+}
+
+/**
+ * The photos link for an email draft, asked for at the moment the person
+ * opens the draft or copies its text. May make the request's live link when
+ * there is none (never rotates or extends it; never after a manager's
+ * revoke). `url: null` means the draft goes out with today's text.
+ */
+export async function requestMaintenanceDraftLink(id: string): Promise<{ url: string | null }> {
+  return api(`/api/v1/maintenance-requests/${id}/draft-link`, { method: 'POST' });
 }
 
 /**

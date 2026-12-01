@@ -22,13 +22,11 @@ export const dynamic = 'force-dynamic';
  * one response; each service still owns its own authorization, this route
  * only composes their results.
  *
- * Mig 0330: the share-link token is hashed at rest, so a GET can no longer
- * fold an existing link's URL into emailInput (and an auto-mint here could
- * only rotate — killing whatever URL was already shared — while still
- * displaying nothing). The response carries `shareLink: { expiresAt } |
- * null` STATUS instead (token-free), plus `emailInput.shareUrl: null`; a
- * client that wants a URL calls POST .../share-link explicitly (show-once,
- * rotates) and merges the returned URL into its compose flow itself.
+ * The photos link is never in this read: `emailInput.shareUrl` is always
+ * null and `shareLink` is address-free STATUS (`{ expiresAt, canShow } | null`),
+ * with `shareLinkRevoked` saying a manager revoked the request's link. A
+ * GET makes nothing. The draft's link is asked for by POST .../draft-link
+ * at the moment the person opens the draft or copies its text.
  *
  * getActiveLinkStatus()'s bar (requester+submit, or manage) is narrower
  * than get()'s bar for VIEWING the request (owner OR read_all OR manage).
@@ -56,10 +54,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const request = await svc.get(id);
     const photos = await new MaintenanceAttachmentsService(ctx).signedViewUrls(id);
 
-    let shareLink: { expiresAt: string } | null = null;
-    if (request.photoCount > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+    let shareLink: { expiresAt: string; canShow: boolean } | null = null;
+    let shareLinkRevoked = false;
+    // The organization's off switch, so the phone can say links are off
+    // instead of offering to make one.
+    const shareLinksEnabled = request.photoCount > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
+    const canManage = can(ctx, 'maintenance_requests:manage');
+    // While links are off a manager still gets the (address-free) state, so
+    // the phone can offer Revoke for a live link.
+    if (request.photoCount > 0 && (shareLinksEnabled || canManage)) {
       try {
-        shareLink = await new MaintenanceShareLinksService(ctx).getActiveLinkStatus(id);
+        const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
+        shareLink = state.live;
+        shareLinkRevoked = state.revoked;
       } catch (shareErr) {
         if (!(shareErr instanceof ServiceError)) throw shareErr;
       }
@@ -78,7 +85,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       emailInput,
       emailRouting,
       shareLink,
-      canManage: can(ctx, 'maintenance_requests:manage'),
+      shareLinkRevoked,
+      shareLinksEnabled,
+      canManage,
     });
   } catch (e) {
     return serviceErrorResponse(e, 'api.v1.maintenance-requests.get');

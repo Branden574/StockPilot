@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Per-file mocks — audit is side-effecting, matches Task 8/9's own test files.
 vi.mock('@/server/services/audit', () => ({
@@ -18,13 +18,30 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: createAdminClientMock,
 }));
 
+// The service key stands in for the rebuildable-link key's source; a dull
+// value under a neutral name (secret-shaped-fixtures guard).
+const SIGNING_VALUE = 'share-link-test-value';
+const h = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
+vi.mock('@/lib/env', () => ({ env: h.env }));
+
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
+
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, count: 1, resetAt: 0 })),
+}));
+
 import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
+
+import { reportError } from '@/lib/error-reporter';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 import { audit } from './audit';
+import { deriveShareToken, shareLinkKey } from './maintenance-share-link-token';
 import {
   hashShareToken,
+  lateRevokeSince,
   listResolutionProofProxyPhotos,
   MaintenanceShareLinksService,
   resolveMaintenanceSharePhoto,
@@ -37,14 +54,24 @@ import {
 const ENABLED_MODULES = new Set<ModuleId>([...DEFAULT_MODULE_IDS, 'maintenance_requests']);
 
 const REQ_ID = '11111111-1111-4111-8111-111111111111';
+const ORG_ID = '22222222-2222-4222-8222-222222222222';
+const LINK_ID = '33333333-3333-4333-8333-333333333333';
+const OTHER_LINK_ID = '44444444-4444-4444-8444-444444444444';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A fixed clock for every test that reads one (deterministic ends). */
+const NOW = Date.parse('2026-12-01T12:00:00.000Z');
+const NOW_ISO = new Date(NOW).toISOString();
 
 function build(
   canned: Parameters<typeof makeSupabaseStub>[0] = {},
   overrides: Parameters<typeof makeServiceContext>[1] = {},
 ) {
   const stub = makeSupabaseStub(canned);
-  const ctx = makeServiceContext(stub.client, { enabledModules: ENABLED_MODULES, ...overrides });
+  const ctx = makeServiceContext(stub.client, {
+    enabledModules: ENABLED_MODULES,
+    organizationId: ORG_ID,
+    ...overrides,
+  });
   return { stub, ctx };
 }
 
@@ -58,6 +85,7 @@ function buildAdmin(canned: Parameters<typeof makeSupabaseStub>[0] = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.env.SUPABASE_SERVICE_ROLE_KEY = SIGNING_VALUE;
 });
 
 describe('hashShareToken', () => {
@@ -81,15 +109,56 @@ describe('hashShareToken', () => {
   });
 });
 
-describe('issueLink (rotate-or-create — mig 0330 show-once)', () => {
-  it('checks parent visibility via the RLS-scoped ctx client BEFORE touching the admin client (chainArgs-pinned) — requester-own or read_all/manage both pass because RLS itself already encodes that boundary', async () => {
-    const { stub, ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
-    });
+/** A live row whose token this server can make again (the row a hand-out
+ *  wrote: token_hash = sha256(HMAC token of its own id)). */
+function rebuildableRow(expiresAt: string, linkId = LINK_ID) {
+  const token = deriveShareToken(shareLinkKey(SIGNING_VALUE), {
+    organizationId: ORG_ID,
+    maintenanceRequestId: REQ_ID,
+    linkId,
+  })!;
+  return { token, row: { id: linkId, token_hash: hashShareToken(token), expires_at: expiresAt } };
+}
+
+/** A live row made with random bytes before rebuildable links. */
+function legacyRow(expiresAt: string) {
+  return { id: LINK_ID, token_hash: hashShareToken('c'.repeat(64)), expires_at: expiresAt };
+}
+
+/** Answers the reads of the link table: the newest-row read (ordered by
+ *  created_at), which answers both "the live link" and "a manager's
+ *  revoke", and the after-insert check for a revoke that landed late
+ *  (the request's other rows, newest first: it excludes our own row by id,
+ *  none unless a test says so). */
+function linkReads(
+  live: Record<string, unknown> | null,
+  newest: unknown = live ? { ...live, active: true, revoked_at: null } : null,
+  late: unknown[] = [],
+) {
+  return {
+    'maintenance_request_share_links.select': (call: MockCall) =>
+      call.methods.includes('neq')
+        ? { data: late, error: null }
+        : { data: newest, error: null },
+  };
+}
+
+const REVOKED_NEWEST = { active: false, revoked_at: '2026-11-30T00:00:00.000Z' };
+
+const OWN_REQUEST_ROW = { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null } };
+
+describe('issueLink (reuse-or-make, never rotate)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('checks parent visibility via the RLS-scoped ctx client BEFORE touching the admin client (chainArgs-pinned)', async () => {
+    const { stub, ctx } = build(OWN_REQUEST_ROW);
+    buildAdmin();
 
     await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
 
@@ -98,7 +167,7 @@ describe('issueLink (rotate-or-create — mig 0330 show-once)', () => {
     expect(args).toContainEqual(['id', REQ_ID]);
   });
 
-  it('not_found when the parent request is not visible to this caller (RLS-scoped select returns null) — never mints a link', async () => {
+  it('not_found when the parent request is not visible to this caller — never touches the link table', async () => {
     const { ctx } = build({ 'maintenance_requests.select': { data: null, error: null } });
     const adminStub = buildAdmin();
 
@@ -108,52 +177,48 @@ describe('issueLink (rotate-or-create — mig 0330 show-once)', () => {
     expect(adminStub.fromCalls).not.toContain('maintenance_request_share_links');
   });
 
-  it('mints a 64-hex-char token from 32 random bytes, an expiry ~180 days out, and inserts on the ADMIN client', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    const adminStub = buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
-    });
+  it('no live link: makes one with a caller-chosen row id, a token the server can make again, an end exactly 180 days out, on the ADMIN client, and audits it', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const adminStub = buildAdmin();
 
-    const before = Date.now();
     const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
-    const after = Date.now();
 
     expect(res.token).toMatch(/^[0-9a-f]{64}$/);
     expect(res.url).toBe(`https://stockpilotusa.com/m/${res.token}`);
-
-    const days = (new Date(res.expiresAt).getTime() - before) / DAY_MS;
-    expect(days).toBeGreaterThan(179);
-    expect(days).toBeLessThan(181);
-    expect(new Date(res.expiresAt).getTime()).toBeGreaterThanOrEqual(before + 179 * DAY_MS);
-    expect(new Date(res.expiresAt).getTime()).toBeLessThanOrEqual(after + 181 * DAY_MS);
+    expect(res.expiresAt).toBe(new Date(NOW + 180 * DAY_MS).toISOString());
 
     const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<
       string,
       unknown
     >;
-    expect(insert.organization_id).toBe(ctx.organizationId);
+    expect(insert.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(insert.organization_id).toBe(ORG_ID);
     expect(insert.maintenance_request_id).toBe(REQ_ID);
     expect(insert.active).toBe(true);
     expect(insert.expires_at).toBe(res.expiresAt);
     expect(insert.created_by).toBe(ctx.userId);
-
+    // The returned token is the one the row's id makes again.
+    expect(
+      deriveShareToken(shareLinkKey(SIGNING_VALUE), {
+        organizationId: ORG_ID,
+        maintenanceRequestId: REQ_ID,
+        linkId: insert.id as string,
+      }),
+    ).toBe(res.token);
+    expect(checkRateLimit).toHaveBeenCalledWith(`maintenance:share-link:${ctx.userId}`, 60, 60 * 60 * 1000, 'closed');
     expect(audit).toHaveBeenCalledWith(
-      expect.objectContaining({ event: 'maintenance_request.share_link_created', entityId: REQ_ID }),
+      expect.objectContaining({
+        event: 'maintenance_request.share_link_created',
+        entityId: REQ_ID,
+        extra: { expires_at: res.expiresAt, reason: 'explicit' },
+      }),
       ctx,
     );
   });
 
-  it('SECURITY PROPERTY (MED-26 a) — the row written to the DB carries token_hash = sha256(returned plaintext), a 64-hex digest, and NO plaintext token under any key', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    const adminStub = buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
-    });
+  it('SECURITY PROPERTY (MED-26 a) — the row written carries token_hash = sha256(returned token) and NO token under any key', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const adminStub = buildAdmin();
 
     const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
 
@@ -161,267 +226,466 @@ describe('issueLink (rotate-or-create — mig 0330 show-once)', () => {
       string,
       unknown
     >;
-    // Literal pin: the at-rest column is the digest of the plaintext the
-    // caller got — computed independently here with node:crypto, not by
-    // calling the service's own helper.
     expect(insert.token_hash).toBe(createHash('sha256').update(res.token).digest('hex'));
-    expect(insert.token_hash).toMatch(/^[0-9a-f]{64}$/);
-    // The legacy plaintext column is gone from the payload entirely, and no
-    // OTHER key smuggles the plaintext either (a digest of a 256-bit value
-    // can never equal its preimage, so a full-payload scan is meaningful).
     expect(insert).not.toHaveProperty('token');
     for (const value of Object.values(insert)) {
-      expect(value).not.toBe(res.token);
       expect(String(value)).not.toContain(res.token);
     }
   });
 
-  it('MUTATION GUARD (I2) — mints the token via crypto.getRandomValues on a 32-byte Uint8Array, not a weaker RNG', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
-    });
-    const spy = vi.spyOn(globalThis.crypto, 'getRandomValues');
-
-    await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
-
-    expect(spy).toHaveBeenCalledTimes(1);
-    const arg = spy.mock.calls[0]![0];
-    expect(arg).toBeInstanceOf(Uint8Array);
-    expect((arg as Uint8Array).length).toBe(32);
-  });
-
-  it('generates a different token on every call (no fixed/predictable value)', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
-    });
+  it('two links made for the same request get different tokens (each row id is fresh)', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    buildAdmin();
     const a = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
+    buildAdmin();
     const b = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
     expect(a.token).not.toBe(b.token);
   });
 
-  it('SECURITY PROPERTY (MED-26 d) — always rotates: deactivates any currently-active row BEFORE inserting the fresh one, so the previously-issued plaintext stops resolving', async () => {
+  it('REQUIREMENT — a live link it can make again is REUSED: the same URL, no insert, nothing ended', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const fresh = new Date(NOW + 180 * DAY_MS).toISOString();
+    const { token, row } = rebuildableRow(fresh);
+    const adminStub = buildAdmin(linkReads(row));
+
+    const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
+
+    expect(res.token).toBe(token);
+    expect(res.expiresAt).toBe(fresh);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('REQUIREMENT — the end date never moves: a reused link keeps the end it was made with, nothing written, nothing audited', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const end = new Date(NOW + 40 * DAY_MS).toISOString();
+    const { token, row } = rebuildableRow(end);
+    const adminStub = buildAdmin(linkReads(row));
+
+    const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
+
+    expect(res).toMatchObject({ token, expiresAt: end });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('near its end (two days left) the live link is still reused as is: the table holds one live link per request, so a new one is made only once it has ended', async () => {
     const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
+      ...OWN_REQUEST_ROW,
+      'maintenance_request_attachments.select': { data: null, error: null, count: 1 },
     });
+    const end = new Date(NOW + 2 * DAY_MS).toISOString();
+    const { token, row } = rebuildableRow(end);
+    const adminStub = buildAdmin(linkReads(row));
+
+    const res = await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+
+    expect(res).toMatchObject({ token, expiresAt: end });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+  });
+
+  it('a live link made with random bytes (cannot be made again) is REPLACED by this explicit call: ended by id, revoked_at untouched, then a new one made', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
     const adminStub = buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: null },
+      ...linkReads(legacyRow(new Date(NOW + 90 * DAY_MS).toISOString())),
+      'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null },
+    });
+
+    const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
+
+    const update = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
+    expect(update[0]).toEqual([{ active: false }]);
+    expect(update).toContainEqual(['id', LINK_ID]);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeDefined();
+    expect(res.token).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('an expired-but-still-active row is ended and a new link made', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const { row } = rebuildableRow(new Date(NOW - 1).toISOString());
+    const adminStub = buildAdmin({
+      ...linkReads(row),
+      'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null },
     });
 
     await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
 
-    // The deactivate ran, targeting exactly this org+request's active row.
-    const updatePayload = adminStub.chainArgs.get('maintenance_request_share_links.update')![0]![0] as Record<
-      string,
-      unknown
-    >;
-    expect(updatePayload.active).toBe(false);
-    // Rotation must NOT stamp revoked_at — that column records an explicit
-    // revoke() call by a manage-holder (fix wave m3 posture, kept).
-    expect(updatePayload).not.toHaveProperty('revoked_at');
-    const updateArgs = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
-    expect(updateArgs).toContainEqual(['organization_id', ctx.organizationId]);
-    expect(updateArgs).toContainEqual(['maintenance_request_id', REQ_ID]);
-    expect(updateArgs).toContainEqual(['active', true]);
-    // And a fresh row was inserted after it.
-    expect(adminStub.chainArgs.has('maintenance_request_share_links.insert')).toBe(true);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')![0]).toEqual([{ active: false }]);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeDefined();
   });
 
-  it('a concurrent insert race (23505 against the partial unique index) surfaces as a retryable conflict — the winner\'s plaintext is unrecoverable (hash-at-rest), so it can never be handed back', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
+  it('a lost race (23505 against the one-live-row index) hands back the WINNER\'s link, made again from its row', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const winner = rebuildableRow(new Date(NOW + 180 * DAY_MS).toISOString(), OTHER_LINK_ID);
+    let reads = 0;
     buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': {
-        data: null,
-        error: { code: '23505', message: 'duplicate key value violates unique constraint' },
+      'maintenance_request_share_links.select': (call: MockCall) => {
+        if (call.methods.includes('neq')) return { data: [], error: null };
+        reads += 1;
+        return { data: reads === 1 ? null : { ...winner.row, active: true, revoked_at: null }, error: null };
       },
+      'maintenance_request_share_links.insert': { data: null, error: { message: 'dup', code: '23505' } },
     });
 
-    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
-      code: 'conflict',
-    });
-    // The loser never audits a creation it didn't actually perform.
+    const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
+    expect(res.token).toBe(winner.token);
     expect(audit).not.toHaveBeenCalled();
   });
 
   it('a non-23505 insert failure surfaces as internal_error', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
+    const { ctx } = build(OWN_REQUEST_ROW);
     buildAdmin({
-      'maintenance_request_share_links.update': { data: null, error: null },
-      'maintenance_request_share_links.insert': { data: null, error: { message: 'connection reset' } },
+      'maintenance_request_share_links.insert': { data: null, error: { message: 'boom', code: 'XX000' } },
     });
     await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
       code: 'internal_error',
     });
-    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('over the hourly limit for NEW links: a conflict, nothing written', async () => {
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({ allowed: false, count: 61, resetAt: 0 });
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'conflict' });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('fails closed without the service key: nothing made', async () => {
+    h.env.SUPABASE_SERVICE_ROLE_KEY = '';
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
   });
 
   it('MUTATION GUARD — module gate: rejects when maintenance_requests is disabled for the org, and never reaches the admin client', async () => {
     const { ctx } = build({}, { enabledModules: new Set<ModuleId>(DEFAULT_MODULE_IDS) });
+    const adminStub = buildAdmin();
     await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
       code: 'module_disabled',
     });
-    expect(createAdminClientMock).not.toHaveBeenCalled();
+    expect(adminStub.fromCalls).toEqual([]);
   });
 
-  describe('fix wave I3 — minting a link is a bigger privilege than merely reading the request', () => {
-    it('MUTATION GUARD — a read_all-only holder (can see every request, but does not own this one) is REFUSED — never mints a link', async () => {
+  describe('fix wave I3 — handing out a link is a bigger privilege than merely reading the request', () => {
+    it('MUTATION GUARD — a read_all-only holder (does not own this one) is REFUSED — nothing made', async () => {
       const { ctx } = build(
-        {
-          'maintenance_requests.select': {
-            data: { id: REQ_ID, requester_user_id: 'someone-else' },
-            error: null,
-          },
-        },
-        { role: 'viewer', permissions: new Set(['maintenance_requests:read_all']) },
+        { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null } },
+        { permissions: new Set(['maintenance_requests:read_all']) },
       );
       const adminStub = buildAdmin();
-
-      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
-        code: 'forbidden',
-      });
-      expect(adminStub.fromCalls).not.toContain('maintenance_request_share_links');
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'forbidden' });
+      expect(adminStub.fromCalls).toEqual([]);
     });
 
-    it('the OWNING requester, holding only submit (no manage, no read_all), succeeds', async () => {
+    it('the OWNING requester, holding only submit, succeeds', async () => {
       const { ctx } = build(
-        {
-          'maintenance_requests.select': {
-            data: { id: REQ_ID, requester_user_id: 'requester-1' },
-            error: null,
-          },
-        },
-        { userId: 'requester-1', role: 'staff', permissions: new Set(['maintenance_requests:submit']) },
+        { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'user-test' }, error: null } },
+        { permissions: new Set(['maintenance_requests:submit']) },
       );
-      buildAdmin({
-        'maintenance_request_share_links.update': { data: null, error: null },
-        'maintenance_request_share_links.insert': { data: null, error: null },
+      buildAdmin();
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).resolves.toMatchObject({
+        url: expect.stringMatching(/^https:\/\/stockpilotusa\.com\/m\/[0-9a-f]{64}$/),
       });
-
-      const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
-      expect(res.token).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    it('a non-owning requester who only holds submit (not the request\'s own requester) is REFUSED', async () => {
+    it("a submit-only caller who is not the request's own requester is REFUSED", async () => {
       const { ctx } = build(
-        {
-          'maintenance_requests.select': {
-            data: { id: REQ_ID, requester_user_id: 'someone-else' },
-            error: null,
-          },
-        },
-        { userId: 'requester-1', role: 'staff', permissions: new Set(['maintenance_requests:submit']) },
+        { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null } },
+        { permissions: new Set(['maintenance_requests:submit']) },
       );
-      const adminStub = buildAdmin();
-
-      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({
-        code: 'forbidden',
-      });
-      expect(adminStub.fromCalls).not.toContain('maintenance_request_share_links');
+      buildAdmin();
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'forbidden' });
     });
 
-    it('a manage holder mints a link for a request they do NOT own', async () => {
+    it('a manage holder hands out a link for a request they do NOT own', async () => {
       const { ctx } = build(
-        {
-          'maintenance_requests.select': {
-            data: { id: REQ_ID, requester_user_id: 'someone-else' },
-            error: null,
-          },
-        },
-        { role: 'manager' },
+        { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null } },
+        { permissions: new Set(['maintenance_requests:manage']) },
       );
-      buildAdmin({
-        'maintenance_request_share_links.update': { data: null, error: null },
-        'maintenance_request_share_links.insert': { data: null, error: null },
-      });
-
-      const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
-      expect(res.token).toMatch(/^[0-9a-f]{64}$/);
+      buildAdmin();
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).resolves.toBeDefined();
     });
   });
 });
 
-describe('getActiveLinkStatus (token-free render-time read)', () => {
-  it('returns { expiresAt } for an active, unexpired link — and the payload carries NO token material (the select asks only for expires_at)', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    const futureIso = new Date(Date.now() + 90 * DAY_MS).toISOString();
-    const adminStub = buildAdmin({
-      'maintenance_request_share_links.select': { data: { expires_at: futureIso }, error: null },
-    });
+describe('ensureDraftLink (the link every email draft carries)', () => {
+  const PHOTOS = (count: number) => ({
+    'maintenance_request_attachments.select': { data: null, error: null, count },
+  });
 
-    const res = await new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID);
-    expect(res).toEqual({ expiresAt: futureIso });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
-    const args = adminStub.chainArgs.get('maintenance_request_share_links.select')!;
-    expect(args).toContainEqual(['organization_id', ctx.organizationId]);
-    expect(args).toContainEqual(['maintenance_request_id', REQ_ID]);
-    expect(args).toContainEqual(['active', true]);
+  it('with a requester photo and no live link: makes one and audits reason "draft"', async () => {
+    const { stub, ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(2) });
+    buildAdmin();
+
+    const res = await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+
+    expect(res?.url).toMatch(/^https:\/\/stockpilotusa\.com\/m\/[0-9a-f]{64}$/);
+    const countArgs = stub.chainArgs.get('maintenance_request_attachments.select')!;
+    expect(countArgs).toContainEqual(['kind', 'requester']);
+    expect(countArgs).toContainEqual(['maintenance_request_id', REQ_ID]);
+    expect(countArgs).toContainEqual(['organization_id', ORG_ID]);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'maintenance_request.share_link_created', extra: expect.objectContaining({ reason: 'draft' }) }),
+      ctx,
+    );
+  });
+
+  it('REQUIREMENT — opened again (by anyone eligible, any device): the SAME URL, nothing ended', async () => {
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const { token, row } = rebuildableRow(new Date(NOW + 180 * DAY_MS).toISOString());
+    const adminStub = buildAdmin(linkReads(row));
+
+    const first = await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+    const second = await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+
+    expect(first?.token).toBe(token);
+    expect(second?.token).toBe(token);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('no requester photo (resolution photos do not count): null, the link table never touched', async () => {
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(0) });
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(adminStub.fromCalls).toEqual([]);
+  });
+
+  it("the organization's off switch: null, nothing made, photos not even counted", async () => {
+    const { stub, ctx } = build({
+      ...OWN_REQUEST_ROW,
+      ...PHOTOS(3),
+      'organization_modules.select': { data: { settings: { includeShareLinksInEmail: false } }, error: null },
+    });
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(stub.fromCalls).not.toContain('maintenance_request_attachments');
+    expect(adminStub.fromCalls).toEqual([]);
+  });
+
+  it('REQUIREMENT — a live link it cannot make again is KEPT (a draft never ends a link someone sent): null, nothing written', async () => {
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const adminStub = buildAdmin(linkReads(legacyRow(new Date(NOW + 90 * DAY_MS).toISOString())));
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('over the hourly limit: null (the draft goes out without a link), nothing written', async () => {
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({ allowed: false, count: 61, resetAt: 0 });
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('without the service key: null, nothing made', async () => {
+    h.env.SUPABASE_SERVICE_ROLE_KEY = '';
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('a read_all-only viewer of someone else\'s request is refused (the screens then draft without a link)', async () => {
+    const { ctx } = build(
+      { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null }, ...PHOTOS(1) },
+      { permissions: new Set(['maintenance_requests:read_all']) },
+    );
+    const adminStub = buildAdmin();
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).rejects.toMatchObject({ code: 'forbidden' });
+    expect(adminStub.fromCalls).toEqual([]);
+  });
+
+  it('authenticator owed: mfa_required before anything is read', async () => {
+    const { stub, ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) }, { mfaRequired: true, mfaSatisfied: false });
+    await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).rejects.toMatchObject({
+      details: { reason: 'mfa_required' },
+    });
+    expect(stub.fromCalls).toEqual([]);
+  });
+
+  it('REQUIREMENT — a revoke sticks: with the newest row revoked by a manager, every draft-open answers null and writes nothing', async () => {
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const adminStub = buildAdmin(linkReads(null, REVOKED_NEWEST));
+    const svc = new MaintenanceShareLinksService(ctx);
+    await expect(svc.ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    await expect(svc.ensureDraftLink(REQ_ID)).resolves.toBeNull();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    // The marker is the newest row: ordered by created_at, newest first.
+    const newestRead = adminStub.chainArgsAll
+      .get('maintenance_request_share_links.select')!
+      .find((args) => args.some((a) => a[0] === 'created_at'))!;
+    expect(newestRead).toContainEqual(['created_at', { ascending: false }]);
+    expect(newestRead).toContainEqual(['organization_id', ORG_ID]);
+    expect(newestRead).toContainEqual(['maintenance_request_id', REQ_ID]);
+  });
+
+  it('a link that simply ran out (newest row ended without revoked_at) is no marker: the next draft makes a new link', async () => {
+    const { ctx } = build({ ...OWN_REQUEST_ROW, ...PHOTOS(1) });
+    const adminStub = buildAdmin(linkReads(null, { active: false, revoked_at: null }));
+    const res = await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+    expect(res?.url).toMatch(/\/m\/[0-9a-f]{64}$/);
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeDefined();
+  });
+});
+
+describe('issueLink after a manager revoked the link', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('resolve() and other default calls are refused (conflict), nothing made', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW, { permissions: new Set(['maintenance_requests:manage']) });
+    const adminStub = buildAdmin(linkReads(null, REVOKED_NEWEST));
+    await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'conflict' });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('the owning requester cannot turn links back on, even from the explicit button', async () => {
+    const { ctx } = build(
+      { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'user-test' }, error: null } },
+      { permissions: new Set(['maintenance_requests:submit']) },
+    );
+    const adminStub = buildAdmin(linkReads(null, REVOKED_NEWEST));
+    await expect(
+      new MaintenanceShareLinksService(ctx).issueLink(REQ_ID, { restoreAfterRevoke: true }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it("a manager's explicit button turns links back on: a NEW row, so a NEW token", async () => {
+    const { ctx } = build(OWN_REQUEST_ROW, { permissions: new Set(['maintenance_requests:manage']) });
+    const revoked = rebuildableRow(new Date(NOW + 100 * DAY_MS).toISOString());
+    const adminStub = buildAdmin(linkReads(null, REVOKED_NEWEST));
+    const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID, { restoreAfterRevoke: true });
+    expect(res.token).not.toBe(revoked.token);
+    const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+    expect(insert.id).not.toBe(LINK_ID);
+  });
+});
+
+describe('getLinkState / getActiveLinkStatus (a read with NO address: nothing made, extended or ended)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('REQUIREMENT — a live link it can show: { expiresAt, canShow: true }, no address or token anywhere in the answer, no write', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const expiresAt = new Date(NOW + 30 * DAY_MS).toISOString();
+    const { token, row } = rebuildableRow(expiresAt);
+    const adminStub = buildAdmin(linkReads(row));
+
+    const state = await new MaintenanceShareLinksService(ctx).getLinkState(REQ_ID);
+    expect(state).toEqual({ live: { expiresAt, canShow: true }, revoked: false });
+    expect(JSON.stringify(state)).not.toContain(token);
+    expect(JSON.stringify(state)).not.toContain('/m/');
+    await expect(new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID)).resolves.toEqual({
+      expiresAt,
+      canShow: true,
+    });
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+  });
+
+  it('a live link it cannot show: canShow false', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    const expiresAt = new Date(NOW + 30 * DAY_MS).toISOString();
+    buildAdmin(linkReads(legacyRow(expiresAt)));
+    await expect(new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID)).resolves.toEqual({
+      expiresAt,
+      canShow: false,
+    });
+  });
+
+  it('revoked by a manager: { live: null, revoked: true }', async () => {
+    const { ctx } = build(OWN_REQUEST_ROW);
+    buildAdmin(linkReads(null, REVOKED_NEWEST));
+    await expect(new MaintenanceShareLinksService(ctx).getLinkState(REQ_ID)).resolves.toEqual({
+      live: null,
+      revoked: true,
+    });
   });
 
   it('an expired-but-still-active row reads as null (no link)', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    const pastIso = new Date(Date.now() - DAY_MS).toISOString();
-    buildAdmin({
-      'maintenance_request_share_links.select': { data: { expires_at: pastIso }, error: null },
-    });
+    const { ctx } = build(OWN_REQUEST_ROW);
+    buildAdmin(linkReads(legacyRow(new Date(NOW - 1).toISOString())));
     await expect(new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID)).resolves.toBeNull();
   });
 
   it('no active row -> null', async () => {
-    const { ctx } = build({
-      'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
-    });
-    buildAdmin({ 'maintenance_request_share_links.select': { data: null, error: null } });
+    const { ctx } = build(OWN_REQUEST_ROW);
+    buildAdmin();
     await expect(new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID)).resolves.toBeNull();
   });
 
   it('same tier as issueLink: a read_all-only non-owner is refused; the owning requester with submit passes', async () => {
-    const refused = build(
-      {
-        'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null },
-      },
-      { role: 'viewer', permissions: new Set(['maintenance_requests:read_all']) },
+    const { ctx: readAll } = build(
+      { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'someone-else' }, error: null } },
+      { permissions: new Set(['maintenance_requests:read_all']) },
     );
     buildAdmin();
-    await expect(
-      new MaintenanceShareLinksService(refused.ctx).getActiveLinkStatus(REQ_ID),
-    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(new MaintenanceShareLinksService(readAll).getActiveLinkStatus(REQ_ID)).rejects.toMatchObject({
+      code: 'forbidden',
+    });
 
-    const owner = build(
-      {
-        'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'requester-1' }, error: null },
-      },
-      { userId: 'requester-1', role: 'staff', permissions: new Set(['maintenance_requests:submit']) },
+    const { ctx: owner } = build(
+      { 'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'user-test' }, error: null } },
+      { permissions: new Set(['maintenance_requests:submit']) },
     );
-    buildAdmin({ 'maintenance_request_share_links.select': { data: null, error: null } });
-    await expect(
-      new MaintenanceShareLinksService(owner.ctx).getActiveLinkStatus(REQ_ID),
-    ).resolves.toBeNull();
+    buildAdmin();
+    await expect(new MaintenanceShareLinksService(owner).getActiveLinkStatus(REQ_ID)).resolves.toBeNull();
   });
 
   it('not_found when the parent request is not visible to this caller', async () => {
     const { ctx } = build({ 'maintenance_requests.select': { data: null, error: null } });
-    const adminStub = buildAdmin();
+    buildAdmin();
     await expect(new MaintenanceShareLinksService(ctx).getActiveLinkStatus(REQ_ID)).rejects.toMatchObject({
       code: 'not_found',
     });
-    expect(adminStub.fromCalls).not.toContain('maintenance_request_share_links');
+  });
+});
+
+describe('REQUIREMENT — every path that returns an address gives the authenticator answer first', () => {
+  const OWN = {
+    'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: 'user-test' }, error: null },
+    'maintenance_request_attachments.select': { data: null, error: null, count: 1 },
+  };
+  it.each([
+    ['issueLink', (svc: MaintenanceShareLinksService) => svc.issueLink(REQ_ID)],
+    ['issueLink (restore)', (svc: MaintenanceShareLinksService) => svc.issueLink(REQ_ID, { restoreAfterRevoke: true })],
+    ['ensureDraftLink', (svc: MaintenanceShareLinksService) => svc.ensureDraftLink(REQ_ID)],
+  ])('%s: mfa_required, nothing read or written', async (_name, call) => {
+    const { stub, ctx } = build(OWN, { mfaRequired: true, mfaSatisfied: false });
+    const adminStub = buildAdmin();
+    await expect(call(new MaintenanceShareLinksService(ctx))).rejects.toMatchObject({
+      details: { reason: 'mfa_required' },
+    });
+    expect(stub.fromCalls).toEqual([]);
+    expect(adminStub.fromCalls).toEqual([]);
   });
 });
 
@@ -1147,7 +1411,7 @@ describe('issueLink gives the authenticator answer first', () => {
     },
   );
 
-  it('the requester of their own request, required and satisfied: a link is minted', async () => {
+  it('the requester of their own request, required and satisfied: a link is made', async () => {
     const { ctx } = build(OWN_REQUEST, {
       permissions: new Set(['maintenance_requests:submit']),
       mfaRequired: true,
@@ -1157,5 +1421,305 @@ describe('issueLink gives the authenticator answer first', () => {
     const res = await new MaintenanceShareLinksService(ctx).issueLink(REQ_ID);
     expect(res.token).toMatch(/^[0-9a-f]{64}$/);
     expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeDefined();
+  });
+});
+
+describe('review round 2 (2026-11-30)', () => {
+  const WITH_PHOTOS = {
+    'maintenance_requests.select': { data: { id: REQ_ID, requester_user_id: null }, error: null },
+    'maintenance_request_attachments.select': { data: null, error: null, count: 1 },
+  };
+  const SWITCHED_OFF = {
+    'organization_modules.select': { data: { settings: { includeShareLinksInEmail: false } }, error: null },
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('ruling 1 — resolve() never ends a live link', () => {
+    it('reviewer probe, adapted to the path resolve() now takes: a live link made under another service key is kept untouched, and the email goes without photo links', async () => {
+      const tokenA = deriveShareToken(shareLinkKey('probe-value-a'), {
+        organizationId: ORG_ID,
+        maintenanceRequestId: REQ_ID,
+        linkId: LINK_ID,
+      })!;
+      h.env.SUPABASE_SERVICE_ROLE_KEY = 'probe-value-b';
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(
+        linkReads({ id: LINK_ID, token_hash: hashShareToken(tokenA), expires_at: new Date(NOW + 100 * DAY_MS).toISOString() }),
+      );
+      await expect(new MaintenanceShareLinksService(ctx).linkForResolvedEmail(REQ_ID)).resolves.toBeNull();
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+    });
+
+    it('an older random-token live link: kept, null', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(linkReads(legacyRow(new Date(NOW + 60 * DAY_MS).toISOString())));
+      await expect(new MaintenanceShareLinksService(ctx).linkForResolvedEmail(REQ_ID)).resolves.toBeNull();
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+    });
+
+    it('a live link it can make again is reused as is (same token, same end)', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const end = new Date(NOW + 60 * DAY_MS).toISOString();
+      const { token, row } = rebuildableRow(end);
+      buildAdmin(linkReads(row));
+      await expect(new MaintenanceShareLinksService(ctx).linkForResolvedEmail(REQ_ID)).resolves.toMatchObject({
+        token,
+        expiresAt: end,
+      });
+    });
+
+    it('no link at all: one is made (audited with reason "resolve")', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin();
+      const res = await new MaintenanceShareLinksService(ctx).linkForResolvedEmail(REQ_ID);
+      expect(res?.token).toMatch(/^[0-9a-f]{64}$/);
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeDefined();
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ extra: expect.objectContaining({ reason: 'resolve' }) }),
+        ctx,
+      );
+    });
+
+    it('after a manager revoke, or with links switched off: null, nothing written', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let adminStub = buildAdmin(linkReads(null, REVOKED_NEWEST));
+      await expect(new MaintenanceShareLinksService(ctx).linkForResolvedEmail(REQ_ID)).resolves.toBeNull();
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+
+      const { ctx: off } = build({ ...WITH_PHOTOS, ...SWITCHED_OFF });
+      adminStub = buildAdmin();
+      await expect(new MaintenanceShareLinksService(off).linkForResolvedEmail(REQ_ID)).resolves.toBeNull();
+      expect(adminStub.fromCalls).toEqual([]);
+    });
+
+    it('the hourly creation limit is checked BEFORE anything is ended: an over-limit Replace changes nothing', async () => {
+      vi.mocked(checkRateLimit).mockResolvedValueOnce({ allowed: false, count: 61, resetAt: 0 });
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(linkReads(legacyRow(new Date(NOW + 60 * DAY_MS).toISOString())));
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'conflict' });
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')).toBeUndefined();
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.insert')).toBeUndefined();
+    });
+  });
+
+  describe('ruling 2 — a revoke cannot be undone by a concurrent draft-open', () => {
+    it("reviewer probe: the newest row reads as live but cannot be made again (the reviewer's interleaving) — no insert, null", async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const inserts: unknown[] = [];
+      buildAdmin({
+        'maintenance_request_share_links.select': (call: MockCall) =>
+          call.methods.includes('order')
+            ? { data: { active: true, revoked_at: null }, error: null }
+            : { data: null, error: null },
+        'maintenance_request_share_links.insert': (call: MockCall) => {
+          inserts.push(call.args);
+          return { data: null, error: null };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(inserts).toHaveLength(0);
+    });
+
+    it('a revoke that lands after our read and before our insert: our new row is ended AS REVOKED (the marker holds), no link is handed out, nothing audited', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(
+        linkReads(null, { id: LINK_ID, active: false, revoked_at: null }, [
+          { id: OTHER_LINK_ID, revoked_at: NOW_ISO },
+          { id: LINK_ID, revoked_at: null },
+        ]),
+      );
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const lateCheck = adminStub.chainArgsAll
+        .get('maintenance_request_share_links.select')!
+        .find((args) => args.some((a) => a[0] === 'id' && a[1] === insert.id))!;
+      expect(lateCheck).toContainEqual(['id', insert.id]);
+      const undo = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
+      expect(undo[0]).toEqual([{ active: false, revoked_at: NOW_ISO }]);
+      expect(undo).toContainEqual(['id', insert.id]);
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it('the same on the explicit press: refused (conflict), our row ended as revoked', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(linkReads(null, null, [{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }]));
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'conflict' });
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')![0]).toEqual([
+        { active: false, revoked_at: NOW_ISO },
+      ]);
+    });
+  });
+
+  describe('round 3 item 7 — the late-revoke check compares no clocks', () => {
+    const BEFORE = { id: LINK_ID, token_hash: 'x', expires_at: NOW_ISO, active: false, revoked_at: null };
+    it('the late-revoke read filters on no time at all: only the database order of rows decides', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(linkReads(null, { id: LINK_ID, active: false, revoked_at: null }, []));
+      await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const lateCheck = adminStub.chainArgsAll
+        .get('maintenance_request_share_links.select')!
+        .find((args) => args.some((a) => a[0] === 'id' && a[1] === insert.id))!;
+      expect(lateCheck.some((a) => a[0] === 'revoked_at' || a[0] === 'created_at' && typeof a[1] === 'string')).toBe(false);
+    });
+    it('a revoke on a row older than the one we read is history, not late', () => {
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: null }, { id: OTHER_LINK_ID, revoked_at: NOW_ISO }], BEFORE)).toBe(false);
+    });
+    it('a revoke on a newer row, or on our read row since our read, is late', () => {
+      expect(lateRevokeSince([{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }, { id: LINK_ID, revoked_at: null }], BEFORE)).toBe(true);
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: NOW_ISO }], BEFORE)).toBe(true);
+    });
+    it('a revoke our read already saw (restore after a revoke) is not late', () => {
+      expect(lateRevokeSince([{ id: LINK_ID, revoked_at: NOW_ISO }], { ...BEFORE, revoked_at: NOW_ISO })).toBe(false);
+    });
+    it('no row at our read: any revoked row is late; the read row outside the window counts as late', () => {
+      expect(lateRevokeSince([{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }], null)).toBe(true);
+      expect(lateRevokeSince([], null)).toBe(false);
+      const many = Array.from({ length: 20 }, (_, i) => ({ id: `row-${i}`, revoked_at: null }));
+      expect(lateRevokeSince(many, BEFORE)).toBe(true);
+    });
+  });
+
+  describe('round 3 item 1 — an error after the insert never leaves the new row live', () => {
+    function erroringReads(newest: unknown) {
+      return {
+        'maintenance_request_share_links.select': (call: MockCall) =>
+          call.methods.includes('neq')
+            ? { data: null, error: { message: 'upstream' } }
+            : { data: newest, error: null },
+      };
+    }
+    it('the late-revoke read errors: our row is ended as revoked, the draft gets no link, nothing audited', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const adminStub = buildAdmin(erroringReads(null));
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const end = adminStub.chainArgs.get('maintenance_request_share_links.update')!;
+      expect(end[0]).toEqual([{ active: false, revoked_at: NOW_ISO }]);
+      expect(end).toContainEqual(['id', insert.id]);
+      expect(audit).not.toHaveBeenCalled();
+      expect(reportError).not.toHaveBeenCalled();
+    });
+    it('the same on the explicit press: refused, never handed out', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      buildAdmin(erroringReads(null));
+      await expect(new MaintenanceShareLinksService(ctx).issueLink(REQ_ID)).rejects.toMatchObject({ code: 'internal_error' });
+      expect(audit).not.toHaveBeenCalled();
+    });
+    it('the read AND both tries to end our row error: no link, and a report that names the request but never the token or address', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      const adminStub = buildAdmin({
+        ...erroringReads(null),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return { data: null, error: { message: 'upstream' } };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(reportError).toHaveBeenCalledTimes(1);
+      const [, context] = vi.mocked(reportError).mock.calls[0]!;
+      expect(context.extra).toEqual({ maintenance_request_id: REQ_ID });
+      const insert = adminStub.chainArgs.get('maintenance_request_share_links.insert')![0]![0] as Record<string, unknown>;
+      const reported = JSON.stringify(vi.mocked(reportError).mock.calls[0]);
+      expect(reported).not.toContain(String(insert.token_hash));
+      expect(reported).not.toContain('/m/');
+      expect(reported).not.toMatch(/[0-9a-f]{64}/);
+    });
+    it('a late revoke is found but ending our row errors: tried again, then reported by request; no link', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      buildAdmin({
+        ...linkReads(null, null, [{ id: OTHER_LINK_ID, revoked_at: NOW_ISO }]),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return { data: null, error: { message: 'upstream' } };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(vi.mocked(reportError).mock.calls[0]![1].extra).toEqual({ maintenance_request_id: REQ_ID });
+      expect(audit).not.toHaveBeenCalled();
+    });
+    it('the first try to end our row errors and the second works: no report', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      let ends = 0;
+      buildAdmin({
+        ...erroringReads(null),
+        'maintenance_request_share_links.update': () => {
+          ends += 1;
+          return ends === 1 ? { data: null, error: { message: 'upstream' } } : { data: null, error: null };
+        },
+      });
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(ends).toBe(2);
+      expect(reportError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('round 3 item 4 — a manager can revoke while links are switched off', () => {
+    it('revoke ends the live link and audits it with the switch OFF; making one stays refused', async () => {
+      const { ctx } = build({ ...WITH_PHOTOS, ...SWITCHED_OFF }, { role: 'admin' });
+      const adminStub = buildAdmin({ 'maintenance_request_share_links.update': { data: { id: LINK_ID }, error: null } });
+      await new MaintenanceShareLinksService(ctx).revoke(REQ_ID);
+      expect(adminStub.chainArgs.get('maintenance_request_share_links.update')![0]![0]).toMatchObject({ active: false });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'maintenance_request.share_link_revoked' }),
+        expect.anything(),
+      );
+      await expect(
+        new MaintenanceShareLinksService(ctx).issueLink(REQ_ID, { restoreAfterRevoke: true }),
+      ).rejects.toMatchObject({ code: 'conflict' });
+    });
+  });
+
+  describe('round 3 item 6 — two revokes at once', () => {
+    it('the revoke that loses (its update finds no live row) answers not_found, never a server error', async () => {
+      const { ctx } = build({}, { role: 'admin' });
+      buildAdmin({ 'maintenance_request_share_links.update': { data: null, error: null } });
+      await expect(new MaintenanceShareLinksService(ctx).revoke(REQ_ID)).rejects.toMatchObject({ code: 'not_found' });
+      expect(audit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("ruling 3b — the organization's off switch holds on every path that makes a link", () => {
+    it('reviewer probe: issueLink (card button, POST share-link) refuses with links switched off, and never touches the link table', async () => {
+      const { ctx } = build({ ...WITH_PHOTOS, ...SWITCHED_OFF });
+      const adminStub = buildAdmin();
+      await expect(
+        new MaintenanceShareLinksService(ctx).issueLink(REQ_ID, { restoreAfterRevoke: true }),
+      ).rejects.toMatchObject({ code: 'conflict', message: expect.stringMatching(/switched off/) });
+      expect(adminStub.fromCalls).toEqual([]);
+    });
+  });
+
+  describe('ruling 6 — a per-person limit on draft-link calls, handing out an existing address included', () => {
+    it('over 120 calls an hour: null (fail closed) before the link table is read, even with a live link', async () => {
+      vi.mocked(checkRateLimit).mockResolvedValueOnce({ allowed: false, count: 121, resetAt: 0 });
+      const { ctx } = build(WITH_PHOTOS);
+      const { row } = rebuildableRow(new Date(NOW + 60 * DAY_MS).toISOString());
+      const adminStub = buildAdmin(linkReads(row));
+      await expect(new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID)).resolves.toBeNull();
+      expect(checkRateLimit).toHaveBeenCalledWith(`maintenance:draft-link:${ctx.userId}`, 120, 60 * 60 * 1000, 'closed');
+      expect(adminStub.fromCalls).toEqual([]);
+    });
+
+    it('reusing a live address counts against the call limit but makes no audit row', async () => {
+      const { ctx } = build(WITH_PHOTOS);
+      const { row } = rebuildableRow(new Date(NOW + 60 * DAY_MS).toISOString());
+      buildAdmin(linkReads(row));
+      await new MaintenanceShareLinksService(ctx).ensureDraftLink(REQ_ID);
+      expect(checkRateLimit).toHaveBeenCalledTimes(1);
+      expect(audit).not.toHaveBeenCalled();
+    });
   });
 });

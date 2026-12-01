@@ -309,7 +309,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
   'app/group-selected.tsx': 'a3ad2b67aa7b4e857c16754a3634884672a50b47bb92e7ab819992be635d9832',
   'app/location/[id].tsx': '9d56b6be06f47593d91058575d22894a50a7f6a43e7147e684ac3ad67409f13a',
-  'app/maintenance/[id].tsx': 'e6e53b7e9c5fad8c5943664d05ae6013ca318498aafe7c288fc874887327fc47',
+  // Re-pinned for the maintenance photos link (Classic is meant to change, behaviour and words: Open
+  // in Outlook, Open in Default Email App and Copy Email Details ask for the request's photos link
+  // first, and the Photo share link button and notices say Get, Create or Replace). Before this the
+  // pin was e6e53b7e...fc47. Re-pinned again (was 1ea00547...36ce): a draft carries only the
+  // server's photos-link answer, the address is checked, and a switched-off notice replaces the button.
+  // Re-pinned again (was 2190a63f...c5bd): a manager's Revoke button (also while links are off), and the
+  // card's own link kept apart from the draft answer.
+  'app/maintenance/[id].tsx': '33c46728e3c38b975a16cb39cb9835351da087f26c168cda2557b9b12f61f3b6',
   'app/maintenance/new.tsx': 'e98d670b7b43b465ef0f8498459097af3f8b4e54c0a863b3c75abbb2cc315f67',
   // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was

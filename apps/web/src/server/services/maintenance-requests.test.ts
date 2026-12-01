@@ -42,9 +42,14 @@ const { issueLinkMock, maintenanceShareLinksEnabledMock } = vi.hoisted(() => ({
   })),
   maintenanceShareLinksEnabledMock: vi.fn(async () => true),
 }));
+const issueLinkMustNotRun = vi.hoisted(() => vi.fn(async () => {
+  throw new Error('resolve() must not call issueLink');
+}));
 vi.mock('@/server/services/maintenance-share-links', () => ({
   MaintenanceShareLinksService: class {
-    issueLink = issueLinkMock;
+    linkForResolvedEmail = issueLinkMock;
+    // resolve() must never use the explicit hand-out (it may end a link).
+    issueLink = issueLinkMustNotRun;
   },
   maintenanceShareLinksEnabled: maintenanceShareLinksEnabledMock,
 }));
@@ -1663,7 +1668,7 @@ describe('resolve', () => {
     );
   });
 
-  it('issueLink is called only when photoCount > 0 AND the org setting allows', async () => {
+  it('linkForResolvedEmail is called only when photoCount > 0 AND the org setting allows', async () => {
     const { ctx } = build(
       {
         'maintenance_requests.select': { data: RESOLVE_HEADER, error: null },
@@ -1676,6 +1681,9 @@ describe('resolve', () => {
     await new MaintenanceRequestsService(ctx).resolve('r1', NOTE_INPUT);
     expect(issueLinkMock).toHaveBeenCalledTimes(1);
     expect(issueLinkMock).toHaveBeenCalledWith('r1');
+    // REQUIREMENT (review finding 1): resolve() never takes the explicit
+    // path, which may end a link already in a sent email.
+    expect(issueLinkMustNotRun).not.toHaveBeenCalled();
   });
 
   it('mig 0330 threading — the PLAINTEXT token issueLink minted is passed to maybeSendMaintenanceResolvedEmail as opts.shareToken (the sender cannot read it back from the DB)', async () => {
@@ -1711,7 +1719,7 @@ describe('resolve', () => {
     expect(call[2]).toMatchObject({ shareToken: null });
   });
 
-  it('issueLink is NOT called when photoCount is 0', async () => {
+  it('linkForResolvedEmail is NOT called when photoCount is 0', async () => {
     const { ctx } = build(
       {
         'maintenance_requests.select': { data: RESOLVE_HEADER, error: null },
@@ -1725,7 +1733,7 @@ describe('resolve', () => {
     expect(issueLinkMock).not.toHaveBeenCalled();
   });
 
-  it('issueLink is NOT called when the org setting disallows share links, even with photos', async () => {
+  it('linkForResolvedEmail is NOT called when the org setting disallows share links, even with photos', async () => {
     maintenanceShareLinksEnabledMock.mockResolvedValueOnce(false);
     const { ctx } = build(
       {
@@ -1740,7 +1748,7 @@ describe('resolve', () => {
     expect(issueLinkMock).not.toHaveBeenCalled();
   });
 
-  it('a ServiceError from issueLink degrades silently — resolve() still succeeds', async () => {
+  it('a ServiceError from linkForResolvedEmail degrades silently — resolve() still succeeds', async () => {
     issueLinkMock.mockRejectedValueOnce(new ServiceError('forbidden', 'no'));
     const { ctx } = build(
       {

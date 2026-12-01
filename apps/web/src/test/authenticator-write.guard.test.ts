@@ -1675,7 +1675,16 @@ const MUTATIONS: Mutation[] = [
       'server/actions/maintenance-requests.ts#issueMaintenanceShareLinkAction',
       'app/api/v1/maintenance-requests/[id]/share-link/route.ts#POST',
     ],
-    conditional: "assertPermission(this.ctx, 'maintenance_requests:manage')",
+  },
+  {
+    file: 'server/services/maintenance-share-links.ts',
+    anchor: 'async ensureDraftLink(',
+    remove: SERVICE_GATE,
+    expect: [
+      'server/services/maintenance-share-links.ts#MaintenanceShareLinksService.ensureDraftLink',
+      'server/actions/maintenance-requests.ts#prepareMaintenanceDraftLinkAction',
+      'app/api/v1/maintenance-requests/[id]/draft-link/route.ts#POST',
+    ],
   },
   {
     file: MAINTENANCE,
