@@ -11,21 +11,25 @@ import { RELEASES } from './registry';
 const ID = 'maintenance-photos-link-2026-12';
 const PO_ID = 'po-import-keeps-number-2026-11';
 const AT = '2026-12-01T11:08:00Z';
+// Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: the Liquid Glass placeholder taking AT): the stock entry guards release is published above this one, so the placeholder is its minute, 2026-12-01T16:30:00Z.
+const PLACEHOLDER_AT = '2026-12-01T16:30:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the maintenance photos link release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the PO import number release', () => {
+  it('is published once, at revision 1, directly below the stock entry guards release and above the PO import number release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(PO_ID);
+    expect(RELEASES[1]?.id).toBe('stock-entry-guards-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(PO_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the stock entry guards release.
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PO_ID)!.publishedAt),

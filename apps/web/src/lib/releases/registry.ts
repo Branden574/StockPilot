@@ -181,7 +181,9 @@ export const RELEASES: Release[] = [
     // number release below is dated 2026-12-01T00:17:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-maintenance-photos-link (2026-12-01; was: '2026-12-01T00:17:00Z'): the
     // maintenance photos link release below is dated 2026-12-01T11:08:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-01T11:08:00Z',
+    // Moved again by docs/whats-new-stock-guards (2026-12-01; was: '2026-12-01T11:08:00Z'): the stock entry guards
+    // release below is dated 2026-12-01T16:30:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-01T16:30:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -265,6 +267,64 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'stock-entry-guards-2026-12',
+    revision: 1,
+    // Stock entry guards (PR #701), web and phone (the phone gets it by an over-the-air update on 1.4.0), plus the
+    // auto-archive fix of PR #700. publishedAt is the whole minute as given. Wording from
+    // stockpilot-work/stock-entry-guards-2026-12/WHATS-NEW.md.
+    // Audience: stock:adjust (the by-hand change forms); the open purchase order check also needs the purchase_orders
+    // module. No link. The auto-archive fix is automatic and has no audience.
+    status: 'published',
+    title: 'By-hand stock changes ask for a reason and check open purchase orders',
+    summary:
+      'When you add or remove stock by hand, you now pick a reason for the change, and it shows in the item history. When you add stock by hand to an item that is still expected on an open purchase order you can see, StockPilot shows the order first. The automatic archive of out-of-stock items also no longer picks up items that were already deleted. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T16:30:00Z',
+    entries: [
+      {
+        id: 'stock-changes-need-a-reason',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'Every stock change made by hand now asks for a reason',
+        whatChanged:
+          'When you add or remove stock by hand (Adjust stock on the web item page, the Adjust sheet and the quick -5 / -1 / +1 / +5 buttons on the phone\'s item screen, and the quick buttons on the phone\'s Scan tab), you now pick a reason: Delivery received without a purchase order, Found during a count, Damaged or lost, Correction of an earlier entry, or Other. Other needs a few words saying what happened. The quick buttons on the phone open the Adjust sheet with the amount already filled in.',
+        whyItMatters:
+          'A stock change with no reason is hard to explain later. The reason is saved on the change and shows in the item\'s history, so anyone checking a count can see why it moved.',
+        howItAffectsYou:
+          'One extra tap on each by-hand change. Receiving a purchase order, transfers, picking and counts are not affected.',
+        whatToDo: 'No action needed. Choose the reason that fits when you adjust stock.',
+        audience: { anyPermission: ['stock:adjust'] },
+      },
+      {
+        id: 'open-purchase-order-check-on-add',
+        category: 'new',
+        area: 'Inventory',
+        title: 'Adding stock by hand first checks for an open purchase order',
+        whatChanged:
+          'If you add stock by hand to an item that is still expected on an open purchase order you can see, StockPilot stops before saving and shows the order: its number, the supplier and how many are still expected, with a button to open it. You can receive the delivery on the purchase order instead, or choose Add by hand anyway.',
+        whyItMatters:
+          'Stock that arrives on a purchase order and is also added by hand is counted twice. The check catches that before it happens.',
+        howItAffectsYou:
+          'Only adds are checked, and only for items on an order that has not been fully received. Nothing is saved until you choose. If another order for the item is opened before you choose, StockPilot shows the check again with that order. Only a manager can receive a purchase order; others see a button to open it.',
+        whatToDo:
+          'If the stock came in on that order, receive it on the purchase order. If it did not, choose Add by hand anyway.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'auto-archive-skips-deleted-items',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The automatic archive of out-of-stock items skips deleted items',
+        whatChanged:
+          'The automatic archive of out-of-stock items no longer picks up items that were already deleted, and no longer sends a notice about them.',
+        whyItMatters:
+          'A deleted item could be counted and named in an archive notice even though it was no longer in your inventory.',
+        howItAffectsYou:
+          'Archive notices and the count of items waiting to be archived list only items that are still in your inventory.',
         whatToDo: 'No action needed.',
       },
     ],
