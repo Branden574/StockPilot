@@ -1275,6 +1275,11 @@ export function MoveStockModal({
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'baseline',
+                      // At the largest text size the count drops to its own line
+                      // instead of running into the label and being cut off.
+                      flexWrap: 'wrap',
+                      columnGap: 8,
+                      rowGap: 2,
                     }}
                   >
                     <Mono size={10} tracking={0.12} upper color={c.ink3}>
