@@ -67,6 +67,9 @@ export type OpenPurchaseOrderLookup =
   /** The read (or the module check) failed; already reported. */
   | { kind: 'failed' };
 
+/** The label of an order whose number is blank. */
+export const OPEN_PO_NUMBER_FALLBACK = 'Purchase order';
+
 /** Lines per read: one page of the item's lines on receivable orders. */
 export const OPEN_PO_LINE_READ_LIMIT = 50;
 /** Pages read at most (500 lines), far above any real case. */
@@ -137,7 +140,7 @@ export async function openPurchaseOrdersForItem(
     }
     byOrder.set(po.id, {
       id: po.id,
-      poNumber: (po.po_number ?? '').trim() || 'Purchase order',
+      poNumber: (po.po_number ?? '').trim() || OPEN_PO_NUMBER_FALLBACK,
       supplierName: supplier?.name?.trim() || null,
       quantityExpected: remaining,
     });
