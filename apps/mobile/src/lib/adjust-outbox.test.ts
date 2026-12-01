@@ -89,7 +89,7 @@ describe('the queued row carries the online body, plus what the operator needs',
       queuedAt: QUEUED_AT,
     });
     expect(p).toMatchObject({ reasonCode: 'found_in_count', reasonText: 'On the top shelf' });
-    expect(p).not.toHaveProperty('acknowledgeOpenPo');
+    expect(p).not.toHaveProperty('acknowledgedPurchaseOrderIds');
     expect(parseQueuedAdjust(p).body).toEqual({
       quantityChange: 3,
       movementType: 'add',
@@ -98,6 +98,47 @@ describe('the queued row carries the online body, plus what the operator needs',
       reasonCode: 'found_in_count',
       reasonText: 'On the top shelf',
     });
+  });
+
+  // "Add by hand anyway" made offline: the row keeps the orders the person
+  // was shown, and the server compares them with what is open when it is sent.
+  it('carries the acknowledged orders and reads them back; a bare yes is never carried', () => {
+    const ids = ['aaaaaaaa-0000-4000-8000-000000001001', 'aaaaaaaa-0000-4000-8000-000000001002'];
+    const p = queuedAdjustPayload({
+      itemId: 'item-1',
+      body: {
+        quantityChange: 6,
+        movementType: 'add',
+        reasonCode: 'delivery_without_po',
+        acknowledgedPurchaseOrderIds: ids,
+      },
+      queuedAt: QUEUED_AT,
+    });
+    expect(p.acknowledgedPurchaseOrderIds).toEqual(ids);
+    expect(parseQueuedAdjust(p).body.acknowledgedPurchaseOrderIds).toEqual(ids);
+
+    const bare = parseQueuedAdjust({
+      ...p,
+      acknowledgedPurchaseOrderIds: undefined,
+      acknowledgeOpenPo: true,
+    });
+    expect(bare.body).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+    expect(bare.body).not.toHaveProperty('acknowledgeOpenPo');
+  });
+
+  it.each([
+    ['not a list', 'po'],
+    ['an empty list', []],
+    ['a list with a non-string', ['aaaaaaaa-0000-4000-8000-000000001001', 7]],
+    ['more ids than one warning names', Array.from({ length: 6 }, () => 'aaaaaaaa-0000-4000-8000-000000001001')],
+  ])('drops a stored acknowledgement that is %s (never acknowledges more)', (_label, raw) => {
+    const parsed = parseQueuedAdjust({
+      itemId: 'item-1',
+      quantityChange: 2,
+      reasonCode: 'found_in_count',
+      acknowledgedPurchaseOrderIds: raw,
+    });
+    expect(parsed.body).not.toHaveProperty('acknowledgedPurchaseOrderIds');
   });
 
   it.each([

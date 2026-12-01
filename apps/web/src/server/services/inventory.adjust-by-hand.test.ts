@@ -18,8 +18,11 @@ import {
  *   - the reason is checked on the server whatever the form did, and stored as
  *     "Label" or "Label: details";
  *   - an ADD of an item on an open purchase order the member may open is
- *     refused (nothing written) with the orders, until acknowledged; the
- *     acknowledged add is written and the audit row says the warning was shown;
+ *     refused (nothing written) with the orders, until the request names every
+ *     order the warning would name now (the ids it showed); that add is
+ *     written and the audit row says the warning was shown. A bare yes, or an
+ *     order not among those named, gets the warning again. The ids sent are
+ *     never looked up, so one the member cannot see changes nothing;
  *   - removals never read purchase orders; a member who cannot see purchase
  *     orders (or with the module off) gets no read and no warning; a read that
  *     fails does not stop the add and is recorded;
@@ -331,7 +334,7 @@ describe('adjustStockByHand: the open purchase order warning', () => {
       movementType: 'add',
       reasonCode: 'delivery_without_po',
       reasonText: 'Driver left a second box',
-      acknowledgeOpenPo: true,
+      acknowledgedPurchaseOrderIds: ['po-1'],
     });
 
     expect(rpcArgs(s)).toMatchObject({
@@ -346,6 +349,129 @@ describe('adjustStockByHand: the open purchase order warning', () => {
         open_purchase_order_ids: ['po-1'],
       },
     });
+  });
+
+  it('a bare acknowledgement with no orders named is not one: the warning is answered, nothing written', async () => {
+    const s = stub({ lines: [line('po-1', 'PO-1001', 10, 0)] });
+    const svc = new InventoryService(makeServiceContext(s.client));
+
+    await expect(
+      svc.adjustStockByHand({
+        itemId: ITEM_ID,
+        quantityChange: 6,
+        movementType: 'add',
+        reasonCode: 'delivery_without_po',
+        // The earlier shape of the request: a yes with no list.
+        ...({ acknowledgeOpenPo: true } as object),
+      }),
+    ).rejects.toMatchObject({ code: 'conflict', details: { reason: 'open_purchase_order' } });
+    await expect(
+      svc.adjustStockByHand({
+        itemId: ITEM_ID,
+        quantityChange: 6,
+        movementType: 'add',
+        reasonCode: 'delivery_without_po',
+        acknowledgedPurchaseOrderIds: [],
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(s.rpcCalls).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('an order open now that was not among those shown brings the warning back with the current list', async () => {
+    const s = stub({
+      lines: [line('po-1', 'PO-1001', 10, 0), line('po-2', 'PO-1002', 4, 0, null)],
+    });
+    const svc = new InventoryService(makeServiceContext(s.client, { role: 'manager' }));
+
+    const err = await svc
+      .adjustStockByHand({
+        itemId: ITEM_ID,
+        quantityChange: 6,
+        movementType: 'add',
+        reasonCode: 'delivery_without_po',
+        acknowledgedPurchaseOrderIds: ['po-1'],
+      })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ServiceError);
+    expect(err).toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('(PO-1001, PO-1002)'),
+      details: {
+        reason: 'open_purchase_order',
+        canReceive: true,
+        purchaseOrders: [
+          expect.objectContaining({ id: 'po-1' }),
+          expect.objectContaining({ id: 'po-2' }),
+        ],
+      },
+    });
+    expect(s.rpcCalls).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('orders shown and since closed are simply unused: the add is written', async () => {
+    const s = stub({ lines: [line('po-2', 'PO-1002', 4, 0)] });
+    const svc = new InventoryService(makeServiceContext(s.client));
+
+    await svc.adjustStockByHand({
+      itemId: ITEM_ID,
+      quantityChange: 2,
+      movementType: 'add',
+      reasonCode: 'delivery_without_po',
+      acknowledgedPurchaseOrderIds: ['po-1', 'po-2'],
+    });
+
+    expect(s.rpcCalls.map((c) => c.name)).toEqual(['adjust_stock']);
+    expect(auditExtra()).toMatchObject({
+      manual_entry: {
+        open_po_check: 'warning_shown_added_anyway',
+        open_purchase_order_ids: ['po-2'],
+      },
+    });
+  });
+
+  it('ids the member cannot see, or that do not exist, change nothing and are never looked up', async () => {
+    const UNKNOWN = '99999999-9999-4999-8999-999999999999';
+    const HIDDEN = '88888888-8888-4888-8888-888888888888'; // an order outside this member's warehouses
+    async function attempt(acknowledgedPurchaseOrderIds?: string[]) {
+      const s = stub({ lines: [line('po-1', 'PO-1001', 10, 0)] });
+      const svc = new InventoryService(makeServiceContext(s.client, { role: 'staff' }));
+      const err = await svc
+        .adjustStockByHand({
+          itemId: ITEM_ID,
+          quantityChange: 3,
+          movementType: 'add',
+          reasonCode: 'found_in_count',
+          acknowledgedPurchaseOrderIds,
+        })
+        .catch((e: unknown) => e);
+      return {
+        err: err as ServiceError,
+        fromCalls: s.fromCalls,
+        reads: s.chainsAll.get('purchase_order_items.select'),
+        args: s.chainArgsAll.get('purchase_order_items.select'),
+        rpc: s.rpcCalls,
+      };
+    }
+
+    const none = await attempt(undefined);
+    for (const ids of [[UNKNOWN], [HIDDEN], [UNKNOWN, HIDDEN]]) {
+      const withIds = await attempt(ids);
+      // The same answer, word for word, as a request that named no order.
+      expect(withIds.err.code).toBe(none.err.code);
+      expect(withIds.err.message).toBe(none.err.message);
+      expect(withIds.err.details).toEqual(none.err.details);
+      // And the same work: the same one read, with the same filters, and no
+      // read keyed on the ids sent.
+      expect(withIds.fromCalls).toEqual(none.fromCalls);
+      expect(withIds.reads).toEqual(none.reads);
+      expect(withIds.args).toEqual(none.args);
+      expect(JSON.stringify(withIds.args)).not.toContain(UNKNOWN);
+      expect(JSON.stringify(withIds.args)).not.toContain(HIDDEN);
+      expect(withIds.rpc).toEqual([]);
+    }
   });
 
   it('a member without purchase_orders:read gets no read and no warning', async () => {

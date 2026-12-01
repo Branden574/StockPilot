@@ -83,7 +83,9 @@ import { UNCONFIRMED_SETTLE_MS, unconfirmedStock } from './unconfirmed-stock';
  * on an open purchase order this person may open is answered with a 409 whose
  * details name the orders. That answer is its own outcome, 'open_po' (nothing
  * was written); the sheet shows the orders and sends the same change again
- * with `acknowledgeOpenPo` only when the person chooses "Add by hand anyway".
+ * with `acknowledgedPurchaseOrderIds`, the orders it showed, only when the
+ * person chooses "Add by hand anyway". If another order is open by then, the
+ * server answers the warning again with the current list.
  * The body also carries the composed words as `reason`, so a server that does
  * not read `reasonCode` yet still stores them. Before this, a quick button
  * sent the fixed words "Mobile detail" (item screen) or "Mobile scan" (scan
@@ -122,7 +124,7 @@ export type ItemAdjustOutcome =
    * The server refused an ADD because the item is on an open purchase order
    * this person may open (409, details.reason open_purchase_order). Nothing
    * was written. The sheet shows the orders; "Add by hand anyway" sends the
-   * same change again with `acknowledgeOpenPo`.
+   * same change again with their ids (`acknowledgedPurchaseOrderIds`).
    */
   | { kind: 'open_po'; warning: OpenPurchaseOrderWarning }
   /**
@@ -135,7 +137,7 @@ export type ItemAdjustOutcome =
 export function buildItemAdjustBody(
   delta: number,
   reason: StockReasonChoice,
-  acknowledgeOpenPo = false,
+  acknowledgedPurchaseOrderIds: readonly string[] = [],
 ): AdjustStockBody {
   const details = (reason.details ?? '').trim();
   return {
@@ -148,7 +150,9 @@ export function buildItemAdjustBody(
     reason: composeManualStockReason(reason.code, details),
     reasonCode: reason.code,
     ...(details ? { reasonText: details } : {}),
-    ...(acknowledgeOpenPo ? { acknowledgeOpenPo: true } : {}),
+    ...(acknowledgedPurchaseOrderIds.length > 0
+      ? { acknowledgedPurchaseOrderIds: [...acknowledgedPurchaseOrderIds] }
+      : {}),
   };
 }
 
@@ -280,9 +284,10 @@ export interface SubmitItemAdjustOptions {
   reason: StockReasonChoice;
   /**
    * The person saw the open purchase order warning for this change and chose
-   * "Add by hand anyway". Never set on a first send.
+   * "Add by hand anyway": the ids of the orders it named (core
+   * purchaseOrderIdsShown). Never set on a first send.
    */
-  acknowledgeOpenPo?: boolean;
+  acknowledgedPurchaseOrderIds?: readonly string[];
   /**
    * The on-hand total on screen when the operator tapped. With the delta it
    * is the total that proves an unconfirmed write landed (unconfirmed-stock.ts).
@@ -322,7 +327,7 @@ async function queueOffline(
   opts: SubmitItemAdjustOptions,
   offline: OfflineAdjustQueue,
 ): Promise<ItemAdjustOutcome> {
-  const body = buildItemAdjustBody(delta, opts.reason, opts.acknowledgeOpenPo);
+  const body = buildItemAdjustBody(delta, opts.reason, opts.acknowledgedPurchaseOrderIds);
   try {
     await offline.enqueue(
       queuedAdjustPayload({
@@ -424,11 +429,15 @@ export async function submitItemAdjust(
   let handedOffAt: number | null = null;
   let res: AdjustStockResult;
   try {
-    res = await post(itemId, buildItemAdjustBody(delta, opts.reason, opts.acknowledgeOpenPo), {
-      onSend: () => {
-        handedOffAt = Date.now();
+    res = await post(
+      itemId,
+      buildItemAdjustBody(delta, opts.reason, opts.acknowledgedPurchaseOrderIds),
+      {
+        onSend: () => {
+          handedOffAt = Date.now();
+        },
       },
-    });
+    );
   } catch (e) {
     const outcome = classifyAdjustFailure(e);
     if (outcome.kind === 'unconfirmed') {

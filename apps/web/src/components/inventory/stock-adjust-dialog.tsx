@@ -35,6 +35,7 @@ import {
   manualStockReasonNeedsDetails,
   manualStockReasonsFor,
   RECEIVE_MANAGER_ONLY_COPY,
+  purchaseOrderIdsShown,
   readOpenPurchaseOrderWarning,
   stockDirectionOf,
   type ManualStockReasonCode,
@@ -72,8 +73,9 @@ const TYPE_PRESETS: Array<{ type: ManualMovementType; label: string; sign: 1 | -
  *   - on an add, the OPEN PURCHASE ORDER WARNING when the server answers with
  *     one: the orders, each a link to the purchase order where it is received,
  *     and "Add by hand anyway", which sends the same change again with the
- *     warning acknowledged. Any edit to the change clears the warning, so the
- *     acknowledgement is only ever for what the person saw.
+ *     ids of the orders shown. Any edit to the change clears the warning, so
+ *     the acknowledgement is only ever for what the person saw; an order the
+ *     person was not shown brings the warning back.
  */
 export function StockAdjustDialog({
   itemId,
@@ -131,7 +133,13 @@ export function StockAdjustDialog({
     }
   }
 
-  async function submit(acknowledgeOpenPo = false) {
+  /**
+   * `acknowledged`: the warning the person saw and chose "Add by hand anyway"
+   * on. Its orders' ids go back to the server, which writes the change only if
+   * no other order is open now (else it answers the warning again, with the
+   * current list, which this dialog then shows).
+   */
+  async function submit(acknowledged: OpenPurchaseOrderWarning | null = null) {
     if (qtyNum <= 0) {
       toast.error('Enter a positive quantity to adjust by.');
       return;
@@ -152,7 +160,9 @@ export function StockAdjustDialog({
       reasonCode: reasonCode || undefined,
       reasonText: details.trim() || undefined,
       notes: notes || undefined,
-      ...(acknowledgeOpenPo ? { acknowledgeOpenPo: true } : {}),
+      ...(acknowledged
+        ? { acknowledgedPurchaseOrderIds: purchaseOrderIdsShown(acknowledged) }
+        : {}),
     });
     setSubmitting(false);
     if (!res.ok) {
@@ -356,7 +366,7 @@ export function StockAdjustDialog({
           {warning ? (
             <Button
               variant="default"
-              onClick={() => void submit(true)}
+              onClick={() => void submit(warning)}
               disabled={submitting || !reasonCheck.ok}
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add by hand anyway'}

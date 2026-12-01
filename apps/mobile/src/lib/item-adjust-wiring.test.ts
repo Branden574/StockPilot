@@ -15,7 +15,8 @@ import { describe, expect, it } from 'vitest';
  * 2026-12 (by-hand guards): every change carries a reason chosen in the sheet,
  * so the quick buttons open the sheet with their change filled in instead of
  * saving at once; the sheet stays open on the open purchase order warning and
- * sends "Add by hand anyway" through the same adjust(), acknowledged.
+ * sends "Add by hand anyway" through the same adjust(), with the ids of the
+ * orders the warning showed (never a bare yes).
  */
 
 const screen = readFileSync(path.resolve(__dirname, '../../app/item/[id].tsx'), 'utf8');
@@ -37,7 +38,7 @@ describe('item screen — manual adjust goes through the server route', () => {
     // shownTotal is what lets the unconfirmed-stock store recognise a read
     // that shows this write.
     expect(adjustBody()).toMatch(
-      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgeOpenPo,\s*shownTotal: item\.quantity_on_hand,\s*offline: \{/,
+      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgedPurchaseOrderIds,\s*shownTotal: item\.quantity_on_hand,\s*offline: \{/,
     );
     // One change at a time: a second tap in the same frame sends nothing.
     expect(adjustBody()).toMatch(
@@ -62,8 +63,14 @@ describe('item screen — manual adjust goes through the server route', () => {
 
   it('the sheet sends its delta, its reason and the acknowledgement', () => {
     expect(screen).toMatch(
-      /onConfirm=\{async \(delta, reason, acknowledgeOpenPo\) => \{\s*const outcome = await adjust\(delta, reason, acknowledgeOpenPo\);/,
+      /onConfirm=\{async \(delta, reason, acknowledgedPurchaseOrderIds\) => \{\s*const outcome = await adjust\(delta, reason, acknowledgedPurchaseOrderIds\);/,
     );
+    // The acknowledgement is the list of orders the warning showed; with no
+    // warning shown it is empty (core purchaseOrderIdsShown).
+    expect(screen).toMatch(
+      /onPress=\{\(\) => void confirm\(purchaseOrderIdsShown\(warning\)\)\}/,
+    );
+    expect(screen).not.toMatch(/acknowledgeOpenPo/);
   });
 
   // Review finding: a refused request closed the sheet and threw away the
@@ -72,7 +79,7 @@ describe('item screen — manual adjust goes through the server route', () => {
   // applying it twice.
   it('keeps the sheet open, with its input, when the request is refused or warned', () => {
     const confirm = screen.slice(
-      screen.indexOf('onConfirm={async (delta, reason, acknowledgeOpenPo) => {'),
+      screen.indexOf('onConfirm={async (delta, reason, acknowledgedPurchaseOrderIds) => {'),
       screen.indexOf('onOpenOrder={(purchaseOrderId) => {'),
     );
     expect(confirm).toMatch(

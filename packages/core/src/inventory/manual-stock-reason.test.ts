@@ -4,6 +4,7 @@ import {
   checkManualStockReason,
   composeManualStockReason,
   describeOpenPurchaseOrder,
+  everyOpenPurchaseOrderAcknowledged,
   MANUAL_MOVEMENT_DIRECTION,
   MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY,
   MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
@@ -18,7 +19,9 @@ import {
   manualAdjustStockSchema,
   manualStockReasonsFor,
   OPEN_PURCHASE_ORDER_WARNING,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
   openPurchaseOrderWarningMessage,
+  purchaseOrderIdsShown,
   readOpenPurchaseOrderWarning,
 } from './manual-stock-reason';
 
@@ -299,5 +302,74 @@ describe('the open purchase order warning', () => {
       purchaseOrders: [{ id: 'po-9', poNumber: 'PO-9', supplierName: null, quantityExpected: 0 }],
       canReceive: false,
     });
+  });
+});
+
+describe('the acknowledgement is the list that was shown', () => {
+  const PO1 = 'aaaaaaaa-0000-4000-8000-000000001001';
+  const PO2 = 'aaaaaaaa-0000-4000-8000-000000001002';
+  const order = (id: string, poNumber: string) => ({
+    id,
+    poNumber,
+    supplierName: null,
+    quantityExpected: 1,
+  });
+  const base = { itemId: ITEM, quantityChange: 3, movementType: 'add' as const };
+
+  it('sends back the ids of the orders the warning showed, and nothing without a warning', () => {
+    expect(purchaseOrderIdsShown(null)).toEqual([]);
+    expect(
+      purchaseOrderIdsShown({
+        purchaseOrders: [order(PO1, 'PO-1001'), order(PO2, 'PO-1002')],
+        canReceive: false,
+      }),
+    ).toEqual([PO1, PO2]);
+    const many = Array.from({ length: 7 }, (_, i) => order(`po-${i}`, `PO-${i}`));
+    expect(purchaseOrderIdsShown({ purchaseOrders: many, canReceive: true })).toHaveLength(
+      OPEN_PURCHASE_ORDER_WARNING_MAX,
+    );
+  });
+
+  it('is acknowledged only when every order found now was among those shown', () => {
+    const found = [order(PO1, 'PO-1001'), order(PO2, 'PO-1002')];
+    expect(everyOpenPurchaseOrderAcknowledged(found, [PO1, PO2])).toBe(true);
+    expect(everyOpenPurchaseOrderAcknowledged(found, [PO2.toUpperCase(), PO1])).toBe(true);
+    // Shown and since closed: unused.
+    expect(everyOpenPurchaseOrderAcknowledged([found[1]!], [PO1, PO2])).toBe(true);
+    // An order not shown, no list, or an empty one: not acknowledged.
+    expect(everyOpenPurchaseOrderAcknowledged(found, [PO1])).toBe(false);
+    expect(everyOpenPurchaseOrderAcknowledged(found, undefined)).toBe(false);
+    expect(everyOpenPurchaseOrderAcknowledged(found, null)).toBe(false);
+    expect(everyOpenPurchaseOrderAcknowledged(found, [])).toBe(false);
+  });
+
+  it("the web request carries at most one warning's ids, each a uuid, and no bare yes", () => {
+    const ok = manualAdjustStockSchema.safeParse({
+      ...base,
+      reasonCode: 'found_in_count',
+      acknowledgedPurchaseOrderIds: [PO1, PO2],
+    });
+    expect(ok.success && ok.data.acknowledgedPurchaseOrderIds).toEqual([PO1, PO2]);
+    for (const acknowledgedPurchaseOrderIds of [
+      ['po-1'],
+      Array.from({ length: OPEN_PURCHASE_ORDER_WARNING_MAX + 1 }, () => PO1),
+      true,
+    ]) {
+      expect(
+        manualAdjustStockSchema.safeParse({
+          ...base,
+          reasonCode: 'found_in_count',
+          acknowledgedPurchaseOrderIds,
+        }).success,
+      ).toBe(false);
+    }
+    const bare = manualAdjustStockSchema.safeParse({
+      ...base,
+      reasonCode: 'found_in_count',
+      acknowledgeOpenPo: true,
+    });
+    expect(bare.success).toBe(true);
+    expect(bare.data).not.toHaveProperty('acknowledgeOpenPo');
+    expect(bare.data?.acknowledgedPurchaseOrderIds).toBeUndefined();
   });
 });

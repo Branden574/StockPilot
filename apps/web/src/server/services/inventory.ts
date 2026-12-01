@@ -48,6 +48,7 @@ import {
   BOOK_CRATE_CHANGE_REQUIRES_CONFIRMATION,
   BOOK_RACK_CLEAR_REQUIRES_CONFIRMATION,
   checkManualStockReason,
+  everyOpenPurchaseOrderAcknowledged,
   OPEN_PURCHASE_ORDER_WARNING,
   openPurchaseOrderWarningMessage,
   STOCK_MOVEMENT_TYPE_WRONG_DIRECTION,
@@ -7234,11 +7235,14 @@ export class InventoryService {
    *   2. THE OPEN PURCHASE ORDER WARNING, for a quantity going UP only: when
    *      the item is on an open purchase order this member may open, the add
    *      is refused with a 409 carrying the orders (details.reason
-   *      open_purchase_order) unless `acknowledgeOpenPo` says the person saw
-   *      that warning and chose to add by hand anyway. A member who cannot see
-   *      purchase orders gets no warning and no hint. A check that could not
-   *      be made does not stop the add (it is a warning): the add is written
-   *      and the audit row says the check failed.
+   *      open_purchase_order) unless `acknowledgedPurchaseOrderIds` names
+   *      every order the warning would name now: the person saw that list and
+   *      chose to add by hand anyway (core everyOpenPurchaseOrderAcknowledged).
+   *      An order not among them, or no ids at all, gets the warning again
+   *      with the current list. A member who cannot see purchase orders gets
+   *      no warning and no hint. A check that could not be made does not stop
+   *      the add (it is a warning): the add is written and the audit row says
+   *      the check failed.
    *
    * What happened is kept on the audit row's extra.manual_entry: the reason
    * code and the result of the check (and, after "Add by hand anyway", the
@@ -7290,7 +7294,17 @@ export class InventoryService {
                 manualEntry.open_po_check = 'none_found';
                 return;
               }
-              if (input.acknowledgeOpenPo !== true) {
+              // Acknowledged only when every order the warning names now was
+              // among those shown (the ids sent back). A new order since, or a
+              // request that never met the warning, gets the warning again
+              // with the current list, and nothing is written. The ids sent
+              // are only compared with what this member's own read found.
+              if (
+                !everyOpenPurchaseOrderAcknowledged(
+                  found.warning.purchaseOrders,
+                  input.acknowledgedPurchaseOrderIds,
+                )
+              ) {
                 throw new ServiceError(
                   'conflict',
                   openPurchaseOrderWarningMessage(found.warning.purchaseOrders),

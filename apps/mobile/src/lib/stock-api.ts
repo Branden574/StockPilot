@@ -254,8 +254,13 @@ export interface AdjustStockBody {
   reasonCode?: string;
   /** The person's own words with the reason (required for Other). */
   reasonText?: string;
-  /** Sent only after the person saw the open purchase order warning and chose "Add by hand anyway". */
-  acknowledgeOpenPo?: boolean;
+  /**
+   * Sent only after the person saw the open purchase order warning and chose
+   * "Add by hand anyway": the ids of the orders it named (core
+   * purchaseOrderIdsShown). The server writes the change only when no other
+   * order is open now; otherwise it answers the warning again.
+   */
+  acknowledgedPurchaseOrderIds?: string[];
 }
 
 export interface AdjustStockResult {

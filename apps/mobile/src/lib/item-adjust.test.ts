@@ -421,13 +421,13 @@ describe('submitItemAdjust — records what the answer means for the total on sc
     expect(unconfirmedStock.get('item-1')).toBeNull();
   });
 
-  it('Add by hand anyway sends the same change with the warning acknowledged', async () => {
+  it('Add by hand anyway sends the same change with the ids of the orders the warning showed', async () => {
     apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 26 });
 
     await submitItemAdjust('item-1', 25, {
       shownTotal: 1,
       reason: { code: 'delivery_without_po' },
-      acknowledgeOpenPo: true,
+      acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
     });
 
     expect(apiMock.api.mock.calls[0]?.[1]).toEqual({
@@ -437,10 +437,18 @@ describe('submitItemAdjust — records what the answer means for the total on sc
         movementType: 'add',
         reason: 'Delivery received without a purchase order',
         reasonCode: 'delivery_without_po',
-        acknowledgeOpenPo: true,
+        acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
       },
       onSend: expect.any(Function),
     });
+  });
+
+  it('a first send carries no acknowledgement at all', async () => {
+    apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 2 });
+    await submitItemAdjust('item-1', 1, { ...SHOWN, acknowledgedPurchaseOrderIds: [] });
+    const body = (apiMock.api.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+    expect(body).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+    expect(body).not.toHaveProperty('acknowledgeOpenPo');
   });
 });
 
@@ -618,9 +626,13 @@ describe('buildItemAdjustBody', () => {
 
   it('never sends a locationId — the service picks the rack/Unplaced, never Staging', () => {
     expect(
-      Object.keys(buildItemAdjustBody(1, { code: 'correction', details: 'x' }, true)).sort(),
+      Object.keys(
+        buildItemAdjustBody(1, { code: 'correction', details: 'x' }, [
+          'aaaaaaaa-0000-4000-8000-000000001001',
+        ]),
+      ).sort(),
     ).toEqual([
-      'acknowledgeOpenPo',
+      'acknowledgedPurchaseOrderIds',
       'movementType',
       'quantityChange',
       'reason',
@@ -680,6 +692,26 @@ describe('submitItemAdjust — offline (the item screen): queued only when nothi
       reason: 'Found during a count: On the top shelf',
       reasonCode: 'found_in_count',
       reasonText: 'On the top shelf',
+    });
+    expect(q.enqueue.mock.calls[0]?.[0]).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+  });
+
+  it('"Add by hand anyway" with no connection queues the orders the person was shown', async () => {
+    const q = offlineQueue(false);
+
+    await submitItemAdjust('item-1', 6, {
+      ...SHOWN,
+      reason: { code: 'delivery_without_po' },
+      acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
+      offline: q.offline,
+    });
+
+    // When the row is sent, an order not among these brings the warning back
+    // (409), and the drain parks the row in Unsent work with that sentence.
+    expect(q.enqueue.mock.calls[0]?.[0]).toMatchObject({
+      quantityChange: 6,
+      reasonCode: 'delivery_without_po',
+      acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
     });
     expect(q.enqueue.mock.calls[0]?.[0]).not.toHaveProperty('acknowledgeOpenPo');
   });

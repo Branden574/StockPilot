@@ -229,39 +229,6 @@ export function manualMovementDirection(movementType: unknown): StockDirection |
   return MANUAL_MOVEMENT_DIRECTION[movementType as ManualMovementType];
 }
 
-/**
- * The web Adjust stock dialog's request (adjustStockAction). The reason is
- * required and checked by checkManualStockReason; `acknowledgeOpenPo` is sent
- * only after the person saw the open purchase order warning and chose "Add by
- * hand anyway".
- */
-export const manualAdjustStockSchema = z
-  .object({
-    itemId: uuidSchema,
-    // The same ±1,000,000 bound as adjustStockSchema (the numeric(14,4) column).
-    quantityChange: z.coerce
-      .number()
-      .finite()
-      .min(-1_000_000)
-      .max(1_000_000)
-      .refine((v) => v !== 0, 'Enter a quantity other than 0.'),
-    movementType: z.enum(MANUAL_MOVEMENT_TYPES),
-    reasonCode: z.string().optional(),
-    reasonText: z.string().max(2000).optional(),
-    notes: z.string().max(2000).optional(),
-    acknowledgeOpenPo: z.boolean().optional(),
-  })
-  .superRefine((v, ctx) => {
-    const check = checkManualStockReason(v);
-    if (!check.ok)
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: check.message,
-        path: [check.field ?? 'reasonCode'],
-      });
-  });
-export type ManualAdjustStockInput = z.infer<typeof manualAdjustStockSchema>;
-
 // ─── The open purchase order warning ─────────────────────────────────────────
 
 /** details.reason on the 409 that carries the warning. */
@@ -335,3 +302,70 @@ export function readOpenPurchaseOrderWarning(details: unknown): OpenPurchaseOrde
   if (purchaseOrders.length === 0) return null;
   return { purchaseOrders, canReceive: d.canReceive === true };
 }
+
+/**
+ * THE ACKNOWLEDGEMENT IS THE LIST THAT WAS SHOWN. "Add by hand anyway" sends
+ * back the ids of the orders the warning named (this, from the warning the
+ * client was given), never a bare yes. So a request that never met the
+ * warning cannot claim it did, and an add queued offline after a warning is
+ * held to the orders the person saw, not to whatever is open when it is sent.
+ * Empty when there is no warning.
+ */
+export function purchaseOrderIdsShown(warning: OpenPurchaseOrderWarning | null): string[] {
+  if (!warning) return [];
+  return warning.purchaseOrders.slice(0, OPEN_PURCHASE_ORDER_WARNING_MAX).map((p) => p.id);
+}
+
+/**
+ * The server's side of it: whether every order the warning would name NOW is
+ * one the person was shown. A pure comparison with what the caller's own read
+ * found (only orders that member may open); the ids sent are never looked up,
+ * so an id the member cannot see, or one that does not exist, changes nothing
+ * and costs nothing. Ids sent for orders no longer open are simply unused.
+ */
+export function everyOpenPurchaseOrderAcknowledged(
+  purchaseOrders: readonly OpenPurchaseOrderForItem[],
+  acknowledgedIds: readonly string[] | null | undefined,
+): boolean {
+  const acknowledged = new Set((acknowledgedIds ?? []).map((id) => id.toLowerCase()));
+  return purchaseOrders.every((p) => acknowledged.has(p.id.toLowerCase()));
+}
+
+// ─── The web action's request ────────────────────────────────────────────────
+
+/**
+ * The web Adjust stock dialog's request (adjustStockAction). The type of
+ * change and the reason are checked by checkManualStockReason.
+ * `acknowledgedPurchaseOrderIds` is sent only after the person saw the open
+ * purchase order warning and chose "Add by hand anyway": the ids of the orders
+ * it named (purchaseOrderIdsShown), at most as many as one warning names.
+ */
+export const manualAdjustStockSchema = z
+  .object({
+    itemId: uuidSchema,
+    // The same ±1,000,000 bound as adjustStockSchema (the numeric(14,4) column).
+    quantityChange: z.coerce
+      .number()
+      .finite()
+      .min(-1_000_000)
+      .max(1_000_000)
+      .refine((v) => v !== 0, 'Enter a quantity other than 0.'),
+    movementType: z.enum(MANUAL_MOVEMENT_TYPES),
+    reasonCode: z.string().optional(),
+    reasonText: z.string().max(2000).optional(),
+    notes: z.string().max(2000).optional(),
+    acknowledgedPurchaseOrderIds: z
+      .array(uuidSchema)
+      .max(OPEN_PURCHASE_ORDER_WARNING_MAX)
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    const check = checkManualStockReason(v);
+    if (!check.ok)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: check.message,
+        path: [check.field ?? 'reasonCode'],
+      });
+  });
+export type ManualAdjustStockInput = z.infer<typeof manualAdjustStockSchema>;

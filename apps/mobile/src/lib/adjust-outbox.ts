@@ -1,4 +1,4 @@
-import { isRefusedBeforeAnyWrite } from '@stockpilot/core';
+import { isRefusedBeforeAnyWrite, OPEN_PURCHASE_ORDER_WARNING_MAX } from '@stockpilot/core';
 
 import { classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
 import { UNCONFIRMED_SETTLE_MS } from './unconfirmed-stock';
@@ -140,13 +140,30 @@ export function queuedAdjustPayload(input: {
     // queued by an older build has none and is sent as it always was.
     ...(input.body.reasonCode ? { reasonCode: input.body.reasonCode } : {}),
     ...(input.body.reasonText ? { reasonText: input.body.reasonText } : {}),
-    ...(input.body.acknowledgeOpenPo === true ? { acknowledgeOpenPo: true } : {}),
+    // "Add by hand anyway" made while offline: the orders the person was
+    // shown. When the row is sent, an order not among them gets the warning
+    // again, so the row is parked in Unsent work with that sentence.
+    ...(input.body.acknowledgedPurchaseOrderIds?.length
+      ? { acknowledgedPurchaseOrderIds: [...input.body.acknowledgedPurchaseOrderIds] }
+      : {}),
     notes: offlineAdjustNote(input.queuedAt),
     ...(label ? { itemLabel: label.slice(0, 200) } : {}),
   };
 }
 
 const MOVEMENT_TYPES = new Set(['add', 'remove', 'adjust']);
+
+/**
+ * The acknowledged orders read back from a stored row: a list of ids no
+ * longer than one warning names, or nothing. Anything else is dropped, which
+ * can only mean "not acknowledged" (the server warns again), never more.
+ */
+function readAcknowledgedIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > OPEN_PURCHASE_ORDER_WARNING_MAX) {
+    return undefined;
+  }
+  return raw.every((id) => typeof id === 'string') ? (raw as string[]) : undefined;
+}
 
 /** Reads a stored payload back. Throws QueuedAdjustInvalidError when it is unusable. */
 export function parseQueuedAdjust(payload: Record<string, unknown>): QueuedAdjust {
@@ -164,6 +181,7 @@ export function parseQueuedAdjust(payload: Record<string, unknown>): QueuedAdjus
   const notes = typeof payload.notes === 'string' ? payload.notes : undefined;
   const reasonCode = typeof payload.reasonCode === 'string' ? payload.reasonCode : undefined;
   const reasonText = typeof payload.reasonText === 'string' ? payload.reasonText : undefined;
+  const acknowledgedPurchaseOrderIds = readAcknowledgedIds(payload.acknowledgedPurchaseOrderIds);
   return {
     itemId,
     body: {
@@ -173,7 +191,7 @@ export function parseQueuedAdjust(payload: Record<string, unknown>): QueuedAdjus
       ...(notes !== undefined ? { notes } : {}),
       ...(reasonCode !== undefined ? { reasonCode } : {}),
       ...(reasonText !== undefined ? { reasonText } : {}),
-      ...(payload.acknowledgeOpenPo === true ? { acknowledgeOpenPo: true } : {}),
+      ...(acknowledgedPurchaseOrderIds ? { acknowledgedPurchaseOrderIds } : {}),
     },
     itemLabel: typeof payload.itemLabel === 'string' && payload.itemLabel ? payload.itemLabel : null,
   };

@@ -291,7 +291,7 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
       reasonCode: 'found_in_count',
       reasonText: undefined,
       notes: 'Queued offline on the phone at 2026-12-01T10:00:00.000Z (phone clock).',
-      acknowledgeOpenPo: undefined,
+      acknowledgedPurchaseOrderIds: undefined,
     });
     expect(legacy).not.toHaveBeenCalled();
   });
@@ -305,7 +305,7 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
       quantityChange: 5,
       reasonCode: 'other',
       reasonText: 'Sample returned by a teacher',
-      acknowledgeOpenPo: true,
+      acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
     });
 
     expect(byHand).toHaveBeenCalledWith(
@@ -313,9 +313,22 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
         movementType: 'add',
         reasonCode: 'other',
         reasonText: 'Sample returned by a teacher',
-        acknowledgeOpenPo: true,
+        acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
       }),
     );
+  });
+
+  it('a bare acknowledgeOpenPo is not passed on: the service sees no acknowledgement', async () => {
+    const byHand = vi
+      .spyOn(InventoryService.prototype, 'adjustStockByHand')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 3 } as never);
+    byHand.mockClear();
+
+    await post({ quantityChange: 5, reasonCode: 'delivery_without_po', acknowledgeOpenPo: true });
+
+    const sent = byHand.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent).not.toHaveProperty('acknowledgeOpenPo');
+    expect(sent.acknowledgedPurchaseOrderIds).toBeUndefined();
   });
 
   it('refuses a type of change that goes the other way (the service rule), nothing written', async () => {
@@ -412,15 +425,21 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 
-  it('refuses a non-boolean acknowledgement before the service runs', async () => {
+  it('refuses an acknowledgement that is not a short list of ids before the service runs', async () => {
     const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
     byHand.mockClear();
-    const { status } = await post({
-      quantityChange: 1,
-      reasonCode: 'correction',
-      acknowledgeOpenPo: 'yes',
-    });
-    expect(status).toBe(400);
+    for (const acknowledgedPurchaseOrderIds of [
+      'yes',
+      ['po-1'],
+      Array.from({ length: 6 }, () => 'aaaaaaaa-0000-4000-8000-000000001001'),
+    ]) {
+      const { status } = await post({
+        quantityChange: 1,
+        reasonCode: 'correction',
+        acknowledgedPurchaseOrderIds,
+      });
+      expect(status).toBe(400);
+    }
     expect(byHand).not.toHaveBeenCalled();
   });
 });

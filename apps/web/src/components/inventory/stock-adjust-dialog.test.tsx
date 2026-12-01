@@ -14,7 +14,7 @@ import { checkManualStockReason } from '@stockpilot/core';
  *     or below zero, with the same words;
  *   - an add answered with the open purchase order warning shows the orders,
  *     each linked to its purchase order, writes nothing, and "Add by hand
- *     anyway" sends the same change again with the warning acknowledged.
+ *     anyway" sends the same change again with the ids of the orders shown.
  */
 const adjustStockAction = vi.hoisted(() =>
   vi.fn(
@@ -205,9 +205,50 @@ describe('StockAdjustDialog', () => {
       reasonCode: 'delivery_without_po',
       reasonText: undefined,
       notes: undefined,
-      acknowledgeOpenPo: true,
+      acknowledgedPurchaseOrderIds: ['po-1'],
     });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Stock adjusted to 22.'));
+  });
+
+  it('an order opened since the warning brings it back with the new list, and that list is what is sent next', async () => {
+    const user = userEvent.setup();
+    const po = (id: string, poNumber: string) => ({
+      id,
+      poNumber,
+      supplierName: 'Sample Supply Co',
+      quantityExpected: 3,
+    });
+    const refusal = (purchaseOrders: unknown[]) => ({
+      ok: false as const,
+      error: {
+        code: 'conflict',
+        message: 'This item is on an open purchase order.',
+        details: { reason: 'open_purchase_order', purchaseOrders, canReceive: true },
+      },
+    });
+    adjustStockAction
+      .mockResolvedValueOnce(refusal([po('po-1', 'PO-1001')]))
+      .mockResolvedValueOnce(refusal([po('po-1', 'PO-1001'), po('po-2', 'PO-1002')]));
+    open();
+    await chooseReason(user, 'Delivery received without a purchase order');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByTestId('open-po-warning');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add by hand anyway' }));
+    await waitFor(() => expect(adjustStockAction).toHaveBeenCalledTimes(2));
+    expect(adjustStockAction.mock.calls[1]![0]).toMatchObject({
+      acknowledgedPurchaseOrderIds: ['po-1'],
+    });
+    // Nothing written; the warning now names both orders.
+    await waitFor(() => expect(screen.getByTestId('open-po-warning')).toHaveTextContent('PO-1002'));
+    expect(toast.success).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add by hand anyway' }));
+    await waitFor(() => expect(adjustStockAction).toHaveBeenCalledTimes(3));
+    expect(adjustStockAction.mock.calls[2]![0]).toMatchObject({
+      acknowledgedPurchaseOrderIds: ['po-1', 'po-2'],
+    });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });
 
   it('for a member who cannot receive, links to the order and says who receives; an edit clears it', async () => {

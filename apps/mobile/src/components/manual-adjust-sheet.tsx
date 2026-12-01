@@ -10,6 +10,7 @@ import {
 
 import {
   checkManualStockReason,
+  purchaseOrderIdsShown,
   stockDirectionOf,
   type OpenPurchaseOrderWarning,
 } from '@stockpilot/core';
@@ -28,11 +29,15 @@ import type { ItemAdjustOutcome, StockReasonChoice } from '@/lib/item-adjust';
 import { FONT, SHADOW } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
-/** The screen's save: the change with the chosen reason, and whether the warning was acknowledged. */
+/**
+ * The screen's save: the change with the chosen reason, and the ids of the
+ * orders the warning showed when the person chose "Add by hand anyway" (empty
+ * on a first send).
+ */
 export type ManualAdjustSubmit = (
   delta: number,
   reason: StockReasonChoice,
-  acknowledgeOpenPo: boolean,
+  acknowledgedPurchaseOrderIds: readonly string[],
 ) => Promise<ItemAdjustOutcome | null>;
 
 /**
@@ -41,8 +46,8 @@ export type ManualAdjustSubmit = (
  * change now needs a reason (core manual-stock-reason.ts), so a button opens
  * this sheet with its change filled in, and Confirm sends it once a reason is
  * chosen. An add answered with the open purchase order warning shows the
- * orders here (nothing was written); "Add by hand anyway" sends it again,
- * acknowledged.
+ * orders here (nothing was written); "Add by hand anyway" sends it again with
+ * the ids of the orders shown (an order not shown brings the warning back).
  *
  * The screen keeps everything about the answer (the alerts, the total it
  * paints, the unconfirmed label): `onSubmit` is its adjust(). The sheet closes
@@ -139,7 +144,11 @@ function SheetContent({
     if (!code || !reasonOk || inFlight.current) return;
     inFlight.current = true;
     try {
-      const outcome = await onSubmit(delta, { code, details: reason.details }, warning !== null);
+      const outcome = await onSubmit(
+        delta,
+        { code, details: reason.details },
+        purchaseOrderIdsShown(warning),
+      );
       if (outcome?.kind === 'open_po') setWarning(outcome.warning);
     } finally {
       inFlight.current = false;

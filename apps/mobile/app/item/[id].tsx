@@ -48,6 +48,7 @@ import {
   GROUP_COPY,
   GROUPING_ERROR_WORDS,
   legacyOrderRefId,
+  purchaseOrderIdsShown,
   randomRequestUuid,
   readDisplayStorage,
   reasonWithoutRefLabel,
@@ -1572,7 +1573,7 @@ export default function ItemDetail() {
   async function adjust(
     delta: number,
     reason: StockReasonChoice,
-    acknowledgeOpenPo = false,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
   ): Promise<ItemAdjustOutcome | null> {
     if (!item || adjustInFlight.current) return null;
     adjustInFlight.current = true;
@@ -1580,7 +1581,7 @@ export default function ItemDetail() {
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
       reason,
-      acknowledgeOpenPo,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
       offline: {
         isOnline,
@@ -2577,8 +2578,8 @@ export default function ItemDetail() {
         queued={queuedAdjust.count > 0 ? queuedAdjust : null}
         busy={busy}
         onClose={() => setAdjustOpen(false)}
-        onConfirm={async (delta, reason, acknowledgeOpenPo) => {
-          const outcome = await adjust(delta, reason, acknowledgeOpenPo);
+        onConfirm={async (delta, reason, acknowledgedPurchaseOrderIds) => {
+          const outcome = await adjust(delta, reason, acknowledgedPurchaseOrderIds);
           // A REFUSAL keeps the sheet open with the typed change and reason, so
           // the operator can fix what the server objected to instead of typing
           // both again; so does the open purchase order warning, which the
@@ -3377,11 +3378,14 @@ function unconfirmedOnHandLabel(u: UnconfirmedStock): string {
     : 'Not confirmed · pull down to refresh';
 }
 
-/** The sheet's save: the change, the chosen reason, and whether the open purchase order warning was acknowledged. */
+/**
+ * The sheet's save: the change, the chosen reason, and the ids of the orders
+ * the open purchase order warning showed (empty on a first send).
+ */
 type AdjustConfirm = (
   delta: number,
   reason: StockReasonChoice,
-  acknowledgeOpenPo: boolean,
+  acknowledgedPurchaseOrderIds: readonly string[],
 ) => Promise<ItemAdjustOutcome | null>;
 
 function AdjustModal({
@@ -3478,12 +3482,12 @@ function AdjustModalContent({
       reasonText: reason.details,
     }).ok;
 
-  async function confirm(acknowledgeOpenPo: boolean) {
+  async function confirm(acknowledgedPurchaseOrderIds: readonly string[]) {
     if (!isValid || !reasonCode || !reasonOk) return;
     const outcome = await onConfirm(
       parsedDelta,
       { code: reasonCode, details: reason.details },
-      acknowledgeOpenPo,
+      acknowledgedPurchaseOrderIds,
     );
     if (outcome?.kind === 'open_po') setWarning(outcome.warning);
   }
@@ -3684,7 +3688,7 @@ function AdjustModalContent({
                 <Button
                   block
                   wrap
-                  onPress={() => void confirm(warning !== null)}
+                  onPress={() => void confirm(purchaseOrderIdsShown(warning))}
                   disabled={!reasonOk || busy}
                 >
                   {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}

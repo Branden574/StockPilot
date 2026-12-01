@@ -55,7 +55,7 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
       /import \{\s*submitItemAdjust,\s*type ItemAdjustOutcome,\s*type StockReasonChoice,\s*\} from '@\/lib\/item-adjust';/,
     );
     expect(adjustBody()).toMatch(
-      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgeOpenPo,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
+      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgedPurchaseOrderIds,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
     );
   });
 

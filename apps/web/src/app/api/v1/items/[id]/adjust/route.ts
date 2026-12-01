@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import { OPEN_PURCHASE_ORDER_WARNING_MAX } from '@stockpilot/core';
+
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -83,7 +85,7 @@ export const maxDuration = 30;
  *      service does both.
  *
  * Body: { quantityChange, movementType?, reason?, notes?, reasonCode?,
- * reasonText?, acknowledgeOpenPo? }. No `locationId`: this is the
+ * reasonText?, acknowledgedPurchaseOrderIds? }. No `locationId`: this is the
  * quick-adjust surface, and letting the service resolve the location is
  * precisely rule 2 above. A location-scoped draw-down is the remove-stock
  * route; a move is the transfer route.
@@ -96,11 +98,12 @@ export const maxDuration = 30;
  * (400 with the sentence, nothing written), and an ADD of an item on an open
  * purchase order the member may open is refused with a 409 whose
  * details.reason is `open_purchase_order` and whose details carry the orders,
- * until the same request comes back with `acknowledgeOpenPo: true` (the
- * person chose "Add by hand anyway"). The stored reason is composed on the
- * server from the code and details; a `reason` sent alongside is ignored
- * (the phone sends the same words there only so a server without this
- * change still stores them).
+ * until the same request comes back with `acknowledgedPurchaseOrderIds`
+ * naming every order the warning names (the person saw that list and chose
+ * "Add by hand anyway"; core everyOpenPurchaseOrderAcknowledged). The stored
+ * reason is composed on the server from the code and details; a `reason` sent
+ * alongside is ignored (the phone sends the same words there only so a server
+ * without this change still stores them).
  *
  * A request WITHOUT `reasonCode` is an installed phone that has not taken the
  * update: it is handled exactly as before (reason optional, "Mobile detail" /
@@ -132,7 +135,12 @@ const bodySchema = z.object({
   // the details' own limit (400) is the service's too.
   reasonCode: z.string().trim().max(64).optional(),
   reasonText: z.string().max(2000).optional(),
-  acknowledgeOpenPo: z.boolean().optional(),
+  // The orders the warning showed, sent back by "Add by hand anyway". Only
+  // compared with what the member's own read finds; never looked up.
+  acknowledgedPurchaseOrderIds: z
+    .array(z.string().uuid())
+    .max(OPEN_PURCHASE_ORDER_WARNING_MAX)
+    .optional(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -195,7 +203,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             reasonCode: body.reasonCode,
             reasonText: body.reasonText,
             notes: body.notes,
-            acknowledgeOpenPo: body.acknowledgeOpenPo,
+            acknowledgedPurchaseOrderIds: body.acknowledgedPurchaseOrderIds,
           })
         : await svc.adjustStock(
             {

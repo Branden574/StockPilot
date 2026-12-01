@@ -488,9 +488,10 @@ export async function bulkUpdateInventoryAction(input: {
  * reason (core manualAdjustStockSchema, the same rule the service asks again)
  * and an add may come back refused with the open purchase order warning
  * (`conflict`, details.reason open_purchase_order), which the dialog shows and
- * sends again with `acknowledgeOpenPo` only if the person chooses "Add by hand
- * anyway". A request with no reason (an old page still open) is refused with
- * the sentence, which the dialog's error toast shows as it is.
+ * sends again with `acknowledgedPurchaseOrderIds` (the orders it showed) only
+ * if the person chooses "Add by hand anyway". A request with no reason (an old
+ * page still open) is refused with the sentence, which the dialog's error
+ * toast shows as it is.
  */
 export async function adjustStockAction(
   input: ManualAdjustStockInput,

@@ -711,7 +711,7 @@ export default function Scan() {
   async function adjust(
     delta: number,
     reason: StockReasonChoice,
-    acknowledgeOpenPo = false,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
   ): Promise<ItemAdjustOutcome | null> {
     if (!item) return null;
     const itemId = item.id;
@@ -721,7 +721,7 @@ export default function Scan() {
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
       reason,
-      acknowledgeOpenPo,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
     });
     setBusy(false);
