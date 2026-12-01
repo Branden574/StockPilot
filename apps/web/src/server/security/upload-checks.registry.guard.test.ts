@@ -596,11 +596,6 @@ const REGISTRY: Readonly<Record<string, Entry>> = {
     what: 'thumbnails made by the server',
     noFile: 'reads an item photo already stored and writes and records a thumbnail the server made from it; no file comes in',
   },
-  [`${W}app/api/purchase-orders/[id]/attachments.zip/route.ts`]: {
-    sites: { reads_raw_bytes: 1 },
-    what: 'the PO zip',
-    noFile: 'reads the PO PDF the server renders itself; the attachments come through po-attachments.ts',
-  },
   [`${W}app/m/[token]/photo/[n]/route.ts`]: {
     sites: { reads_raw_bytes: 1 },
     what: 'a shared maintenance photo',

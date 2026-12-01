@@ -108,11 +108,14 @@ export async function GET(request: Request) {
     }));
 
     const csv = toCsv([...HEADERS], rows);
+    // The file is named by a list view only when `tab` is one (any other
+    // value exported All above), so the name is always server-made text.
+    const fileTab = isPoTab(tab) && tab !== 'all' ? tab : undefined;
     return new NextResponse(csv, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${csvFilename('purchase-orders', tab === 'all' ? undefined : tab)}"`,
+        'Content-Disposition': `attachment; filename="${csvFilename('purchase-orders', fileTab)}"`,
         'Cache-Control': 'no-store',
       },
     });
