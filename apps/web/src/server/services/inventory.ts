@@ -34,6 +34,7 @@ import type { RemoveStockFromLocationInput } from '@stockpilot/core';
 import type { CountingUnit } from '@stockpilot/core';
 import type { RackHoldingLike } from '@stockpilot/core';
 import type { PlacementFailure } from '@stockpilot/core';
+import { crateOnRackHolding } from '@stockpilot/core';
 import type { HoldingsElsewhere, ItemElsewhere } from '@stockpilot/core';
 import type {
   BookCrateAcknowledgedChange,
@@ -7020,15 +7021,29 @@ export class InventoryService {
     // the added units in the item's dominant holding, wherever that is, unless
     // it is a system bucket (Staging is reserved for PO receipts; Unplaced is
     // the fallback anyway) or archived.
+    //
+    // One exception, decided by the same read: when that holding is a RACK and
+    // a crate sitting on that rack also holds the item, the crate wins (see
+    // crateOnRackInstead). The rack position and warehouse columns ride along
+    // in the embed for that, so it costs no extra round trip.
     const { data: levels } = await this.ctx.supabase
       .from('item_stock_levels')
-      .select('location_id, quantity, locations!inner(kind, type, deleted_at)')
+      .select(
+        'location_id, quantity, locations!inner(kind, type, deleted_at, rack_number, rack_row, warehouse_id)',
+      )
       .eq('item_id', itemId)
       .gt('quantity', 0);
     const rows = (levels ?? []) as unknown as Array<{
       location_id: string;
       quantity: number;
-      locations: { kind: string | null; type: string | null; deleted_at: string | null } | null;
+      locations: {
+        kind: string | null;
+        type: string | null;
+        deleted_at: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
     }>;
     if (rows.length > 0) {
       const placed = rows
@@ -7038,7 +7053,7 @@ export class InventoryService {
           return !isSystemLocation(loc);
         })
         .sort((a, b) => Number(b.quantity) - Number(a.quantity))[0];
-      if (placed) return placed.location_id;
+      if (placed) return this.crateOnRackInstead(placed, rows) ?? placed.location_id;
     }
     if (warehouseId) {
       const { data: unplaced } = await this.ctx.supabase
@@ -7053,6 +7068,58 @@ export class InventoryService {
       if (id) return id;
     }
     return null;
+  }
+
+  /**
+   * resolveAdjustLocation's one exception: the dominant holding is a RACK and
+   * a crate sitting on that same rack (same rack number and row, same
+   * warehouse; `crateOnRackHolding`) also holds the item. The units go to the
+   * crate, so one pile is not recorded half on the rack and half in the crate
+   * on it. Archived crates are ignored. Null when there is nothing to switch
+   * to, and the rack stands.
+   */
+  private crateOnRackInstead(
+    placed: {
+      locations: {
+        kind: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
+    },
+    rows: ReadonlyArray<{
+      location_id: string;
+      quantity: number;
+      locations: {
+        kind: string | null;
+        deleted_at: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
+    }>,
+  ): string | null {
+    const rack = placed.locations;
+    if (!rack || rack.kind !== 'rack') return null;
+    const crate = crateOnRackHolding(
+      { rackNumber: rack.rack_number, rackRow: rack.rack_row, warehouseId: rack.warehouse_id },
+      rows.flatMap((r) =>
+        r.locations
+          ? [
+              {
+                locationId: r.location_id,
+                quantity: Number(r.quantity),
+                kind: r.locations.kind,
+                rackNumber: r.locations.rack_number,
+                rackRow: r.locations.rack_row,
+                warehouseId: r.locations.warehouse_id,
+                archived: r.locations.deleted_at != null,
+              },
+            ]
+          : [],
+      ),
+    );
+    return crate?.locationId ?? null;
   }
 
   async adjustStock(input: AdjustStockInput, opts: AdjustStockOptions = {}) {
