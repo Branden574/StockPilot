@@ -246,6 +246,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Scheduled purge of request samples whose hour began more than 90 days ago; no active organization.',
   ],
+  'app/api/cron/security-events-retention/route.ts::purge_upload_scans': [
+    'not_org_data',
+    "Scheduled purge of the known-malware scan's record rows older than 90 days (0488, service role only); no active organization.",
+  ],
   'app/api/cron/supplier-risk-reminders/route.ts::supplier_risk_reminders_due': [
     'not_org_data',
     'Scheduled vendor review reminders due in every organization (service role only, 0481); no active organization.',
@@ -457,6 +461,15 @@ const REGISTRY: Record<string, Entry> = {
   'server/security/passkeys.ts::take_passkey_challenge': [
     'not_org_data',
     "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  // The known-malware scan (part 6, stage 6e-2, migration 0488): one record
+  // of a scanned stored upload, written after the response with the service
+  // role. It passes the organization of the caller's server-built context
+  // (never a request's value); the record has no path and no name: fixed
+  // words, a size and the scanner's own names.
+  'server/security/upload-scan.ts::record_upload_scan': [
+    'takes_org',
+    "Passes the organization of the caller's server-built context, recorded for the platform's count of organizations at their own ceiling (0488 keeps none for an organization that does not exist; no function returns it).",
   ],
   // Held files (part 6, stage 6b, migration 0483): the upload check records
   // a hold in the organization of the upload it refused (the caller's own
@@ -732,6 +745,10 @@ const REGISTRY: Record<string, Entry> = {
   // step-up and a typed word; the retention calls behind the cron secret. A
   // held file is the platform's evidence store, never an active
   // organization's row, and no member session reaches any of these.
+  'server/services/platform/upload-scans.ts::upload_scan_summary': [
+    'not_org_data',
+    "The platform console's card for the known-malware scan (stage 6e-2): counts by verdict and reason across every organization, and the newest library date (reads only; no active organization).",
+  ],
   'server/services/platform/held-uploads.ts::held_upload_list': [
     'not_org_data',
     "The platform console's list of held files across every organization (reads only; no active organization).",

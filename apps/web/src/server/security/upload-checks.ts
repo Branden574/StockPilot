@@ -54,6 +54,7 @@ import {
 } from '@stockpilot/core';
 
 import { recordSecurityEvent, type SecurityEventHeaders } from './events';
+import { scanStoredUploadLater, UPLOAD_SCAN_COVERAGE } from './upload-scan';
 
 /**
  * EVERY UPLOAD PATH'S ONE CHECK (part 6 of the security tools, stage 6a).
@@ -124,6 +125,12 @@ import { recordSecurityEvent, type SecurityEventHeaders } from './events';
  * compared by size and SHA-256 before anything at the original key is called
  * this release's own (W3) or taken away again (W4). The console module
  * (server/services/platform/held-uploads.ts) holds the claims.
+ *
+ * THE KNOWN-MALWARE SCAN (stage 6e-2, record only; upload-scan.ts). An
+ * object a stored finalize below PASSED is sent to the scanner after the
+ * response (scanPassedObject), once this module's answer is final: never
+ * awaited, never able to change the answer, and skipped when the scanner is
+ * not configured. Nothing is held or told on its account in this release.
  *
  * Every storage step has its own time limit and, inside a finalize, no more
  * than the check's one deadline has left. storage-js takes no signal for an
@@ -845,7 +852,51 @@ export async function checkStoredUpload(
   path: string,
   input: StoredUploadInput,
 ): Promise<StoredUploadResult> {
-  return withStorageDeadline(UPLOAD_CHECK_BUDGET_MS, () => storedUploadVerdict(store, path, input), notChecked);
+  const passed: PassedObject = { size: null };
+  const result = await withStorageDeadline(
+    UPLOAD_CHECK_BUDGET_MS,
+    () => storedUploadVerdict(store, path, input, passed),
+    notChecked,
+  );
+  if (result.ok) scanPassedObject(store, path, input, passed);
+  return result;
+}
+
+/**
+ * The size of the object a stored finalize PASSED, set by the verdict's steps
+ * on their passing answer only. A check whose deadline answered first is not
+ * a pass (its answer is "could not be checked"), whatever its steps do later.
+ */
+interface PassedObject {
+  size: number | null;
+}
+
+/**
+ * THE KNOWN-MALWARE SCAN, RECORD ONLY (stage 6e-2; upload-scan.ts): an object
+ * this check passed is sent to the scanner after the response, once the
+ * answer above is final. Scheduled here, in the one shared place, for every
+ * surface UPLOAD_SCAN_COVERAGE says is scanned at its finalize. Returns at
+ * once and never throws; nothing it does reaches the answer.
+ */
+function scanPassedObject(
+  store: StoredUploadBucket,
+  path: string,
+  input: StoredUploadInput,
+  passed: PassedObject,
+): void {
+  try {
+    if (passed.size === null || UPLOAD_SCAN_COVERAGE[input.surface]?.how !== 'at_finalize') return;
+    scanStoredUploadLater({
+      store,
+      path,
+      sizeBytes: passed.size,
+      surface: input.surface,
+      organizationId: input.organizationId,
+      headers: input.headers ?? null,
+    });
+  } catch {
+    // Never the upload's problem.
+  }
 }
 
 /** checkStoredUpload's steps, inside its one deadline. */
@@ -853,6 +904,7 @@ async function storedUploadVerdict(
   store: StoredUploadBucket,
   path: string,
   input: StoredUploadInput,
+  passed: PassedObject,
 ): Promise<StoredUploadResult> {
   const head = await fetchObjectWindow(store, path, fetch, { maxTotalBytes: input.maxBytes });
   if (readTimedOut(head)) return notChecked();
@@ -886,6 +938,7 @@ async function storedUploadVerdict(
   noteAccepted(notes, verdict.kind, input);
   await recordNotFullyChecked(notes, verdict.kind, input);
   const clean = judged(verdict, input);
+  if (clean.ok) passed.size = head.totalSize;
   return clean.ok ? { ...clean, bytes: whole } : clean;
 }
 
@@ -902,7 +955,14 @@ export async function checkStoredUploadSignature(
   path: string,
   input: StoredUploadInput,
 ): Promise<StoredUploadResult> {
-  return withStorageDeadline(UPLOAD_CHECK_BUDGET_MS, () => storedSignatureVerdict(store, path, input), notChecked);
+  const passed: PassedObject = { size: null };
+  const result = await withStorageDeadline(
+    UPLOAD_CHECK_BUDGET_MS,
+    () => storedSignatureVerdict(store, path, input, passed),
+    notChecked,
+  );
+  if (result.ok) scanPassedObject(store, path, input, passed);
+  return result;
 }
 
 /** checkStoredUploadSignature's steps, inside its one deadline. */
@@ -910,6 +970,7 @@ async function storedSignatureVerdict(
   store: StoredUploadBucket,
   path: string,
   input: StoredUploadInput,
+  passed: PassedObject,
 ): Promise<StoredUploadResult> {
   const head = await fetchObjectWindow(store, path, fetch, { maxTotalBytes: input.maxBytes });
   if (readTimedOut(head)) return notChecked();
@@ -925,6 +986,7 @@ async function storedSignatureVerdict(
     });
   }
   const clean = judged(verdict, input);
+  if (clean.ok) passed.size = head.totalSize;
   return clean.ok ? { ...clean, bytes: head.prefix } : clean;
 }
 

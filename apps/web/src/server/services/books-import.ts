@@ -12,6 +12,7 @@ import { asReportableError } from '@/lib/error-text';
 import { safeFetch } from '@/lib/ssrf-guard';
 import { generateSku } from '@/lib/utils';
 import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 
 import { PLANS, bookCoverPath, isbnSearchKeys, isUnlimited, type PlanId } from '@stockpilot/core';
 
@@ -191,6 +192,17 @@ async function rehostCover(
       }
       return null;
     }
+    // The stored cover (the bytes the check passed above, kept as the item's
+    // photo), sent to the known-malware scanner after the response; record
+    // only (stage 6e-2). Its address can come from the item's own fields, so
+    // the bytes are not only a cover host's choice.
+    scanStoredUploadLater({
+      store: ctx.supabase.storage.from('item-images'),
+      path,
+      sizeBytes: arr.byteLength,
+      surface: 'book_cover',
+      organizationId: ctx.organizationId,
+    });
     return path;
   } catch {
     // Network/abort/etc. — best-effort, swallow and move on.

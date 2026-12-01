@@ -200,6 +200,14 @@ const serverSchema = z.object({
   // http://localhost:<port>, refused unless every entry is one. Ignored on
   // Vercel and whenever the Supabase URL is not a loopback address.
   PASSKEY_LOCAL_ORIGINS: optionalSecret.transform((s) => s.trim()),
+  // The known-malware scanner (part 6, stage 6e; server/security/
+  // upload-scan-client.ts): its https address and the secret it shares with
+  // this server. Both optional, and read as plain text here so a bad value can
+  // never stop the app: unset, no file is sent anywhere; set but unusable (one
+  // missing, not https, a short secret), each file is recorded as not
+  // scanned. Never printed, logged or committed; tests make up their own.
+  UPLOAD_SCANNER_URL: optionalSecret.transform((s) => s.trim()),
+  UPLOAD_SCANNER_SECRET: optionalSecret.transform((s) => s.trim()),
 });
 
 const clientSchema = z.object({

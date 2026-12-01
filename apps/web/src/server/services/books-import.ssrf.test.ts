@@ -62,6 +62,10 @@ vi.mock('@/lib/auth/session', () => ({
   })),
 }));
 
+// The known-malware scan (stage 6e-2) has its own tests (server/security/
+// upload-scan.test.ts); here only that a stored cover is handed to it.
+vi.mock('@/server/security/upload-scan', () => ({ scanStoredUploadLater: vi.fn() }));
+
 const thumbnailUrlRef = { value: null as string | null };
 
 vi.mock('@/lib/books/lookup', async () => {
@@ -84,6 +88,8 @@ vi.mock('@/lib/books/lookup', async () => {
     })),
   };
 });
+
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 
 import { BooksImportService } from './books-import';
 
@@ -302,5 +308,81 @@ describe('cover rehost — the upload check', () => {
     expect(upload).not.toHaveBeenCalled();
     expect(rows.length).toBe(0);
     expect(await record()).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The known-malware scan (stage 6e-2, record only). A cover's address can be
+// the one on the item's own fields (Backfill covers reads
+// custom_fields.thumbnail_url), so the stored cover is sent to the scanner
+// like any other stored upload: once it is kept, with surface book_cover, the
+// stored path and size, and the context's organization. Not when it was not
+// kept.
+// ---------------------------------------------------------------------------
+describe('cover rehost — the stored cover is scanned (record only)', () => {
+  const COVER_URL = 'https://books.google.com/books/content?id=made-up&printsec=frontcover';
+  const scan = vi.mocked(scanStoredUploadLater);
+
+  function backfillStub(insertError: { message: string; code?: string } | null = null) {
+    const s = makeSupabaseStub({
+      'inventory_items.select': {
+        data: [{ id: ITEM_ID, custom_fields: { thumbnail_url: COVER_URL } }],
+        error: null,
+      },
+      'item_images.select': { data: [], error: null },
+      'item_images.insert': { data: null, error: insertError },
+    });
+    const upload = vi.fn(async () => ({ data: { path: 'p' }, error: null }));
+    const remove = vi.fn(async () => ({ data: [], error: null }));
+    const bucket = { upload, remove, createSignedUrl: vi.fn() };
+    s.client.storage.from = vi.fn(() => bucket) as never;
+    return { s, bucket, upload, remove };
+  }
+
+  it('Backfill covers: the cover on the item’s own field, once kept, is handed to the scan', async () => {
+    undiciFetch.mockResolvedValueOnce(okImage());
+    const { s, bucket, upload } = backfillStub();
+    const svc = new BooksImportService(makeServiceContext(s.client, { organizationId: 'org-test' }));
+    expect(await svc.backfillCovers()).toMatchObject({ rehosted: 1, failed: 0 });
+    const storedPath = (upload.mock.calls[0] as unknown as [string])[0];
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan).toHaveBeenCalledWith({
+      store: bucket,
+      path: storedPath,
+      sizeBytes: TINY_PNG.byteLength,
+      surface: 'book_cover',
+      organizationId: 'org-test',
+    });
+    expect(vi.mocked(s.client.storage.from)).toHaveBeenCalledWith('item-images');
+  });
+
+  it('an import’s cover is handed to the scan the same way', async () => {
+    undiciFetch.mockResolvedValueOnce(okImage());
+    thumbnailUrlRef.value = COVER_URL;
+    const s = stub();
+    const upload = vi.fn(async () => ({ data: { path: 'p' }, error: null }));
+    s.client.storage.from = vi.fn(() => ({ upload, remove: vi.fn() })) as never;
+    const svc = new BooksImportService(makeServiceContext(s.client, { organizationId: 'org-test' }));
+    expect((await svc.execute([ISBN], { warehouseId: WAREHOUSE_ID, defaultQuantity: 0 })).created).toBe(1);
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(scan.mock.calls[0]![0]).toMatchObject({ surface: 'book_cover', organizationId: 'org-test' });
+  });
+
+  it('a cover not kept (its row refused, so the object is removed) is not handed to the scan', async () => {
+    undiciFetch.mockResolvedValueOnce(okImage());
+    const { s, remove } = backfillStub({ code: '42501', message: 'made-up refusal' });
+    const svc = new BooksImportService(makeServiceContext(s.client, { organizationId: 'org-test' }));
+    expect(await svc.backfillCovers()).toMatchObject({ rehosted: 0, failed: 1 });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('a cover the upload check refused is never stored, and never handed to the scan', async () => {
+    undiciFetch.mockResolvedValueOnce(okImage(new TextEncoder().encode('<!DOCTYPE html><p>no</p>')));
+    const { s, upload } = backfillStub();
+    const svc = new BooksImportService(makeServiceContext(s.client, { organizationId: 'org-test' }));
+    expect(await svc.backfillCovers()).toMatchObject({ rehosted: 0, failed: 1 });
+    expect(upload).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
   });
 });

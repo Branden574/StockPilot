@@ -69,6 +69,7 @@ import {
   holdOrRemoveRefused,
   type UploadRemovalWhy,
 } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import {
   encodedInValueLength,
   IN_FILTER_MAX_ENCODED_CHARS,
@@ -1187,6 +1188,15 @@ export class PoImportsService {
     if (upErr) {
       throw new ServiceError('internal_error', `Storage upload failed: ${upErr.message}`);
     }
+    // The stored frame (the bytes the upload check passed above), sent to the
+    // known-malware scanner after the response; record only (stage 6e-2).
+    scanStoredUploadLater({
+      store: admin.storage.from('po-imports'),
+      path: storagePath,
+      sizeBytes: baseFile.bytes.byteLength,
+      surface: 'po_scan',
+      organizationId: this.ctx.organizationId,
+    });
 
     // Run extraction over every frame.
     const extracted = await extractPoFromMedia(
@@ -1486,6 +1496,22 @@ export class PoImportsService {
           );
         }
         throw new RefusedImportFileError(checked.message, marked);
+      }
+      // At the first parse of an uploaded CSV or PDF: the stored file these
+      // bytes were read from, which the check just passed, is sent to the
+      // known-malware scanner after the response; record only (stage 6e-2).
+      // A re-parse sends nothing again; a scan's frame was sent when stored.
+      if (
+        header.status === 'uploaded' &&
+        ((header.source_type as string) === 'csv' || (header.source_type as string) === 'pdf')
+      ) {
+        scanStoredUploadLater({
+          store: this.ctx.supabase.storage.from('po-imports'),
+          path: header.storage_path as string,
+          sizeBytes: fileBytes.byteLength,
+          surface: 'po_import_file',
+          organizationId: this.ctx.organizationId,
+        });
       }
       const parsed = await parsePoFile(buffer, sourceType);
       canonical = parsed;

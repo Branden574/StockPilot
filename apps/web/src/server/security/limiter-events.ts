@@ -158,6 +158,12 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'new-device-event:org:': ALERT_PACING,
   'new-device-event-held:org:': ALERT_PACING,
   'export-alert:': ALERT_PACING,
+  // The known-malware scan's daily ceilings (server/security/upload-scan.ts,
+  // stage 6e-2): files this server sends to its own scanner after an upload,
+  // per organization and for everyone. Not a request anyone made: past a
+  // ceiling a file is recorded as not scanned, and the console card says so.
+  'upload-scan:org:': 'A ceiling on files this server sends to its own scanner, per organization; past it a file is recorded as not scanned.',
+  'upload-scan:all:': 'A ceiling on files this server sends to its own scanner, for everyone; past it a file is recorded as not scanned.',
   // The hourly passkey check's email of a sign-in it ended (one a day per
   // account; server/security/passkey-detector.ts).
   'passkey-detector-email:': ALERT_PACING,

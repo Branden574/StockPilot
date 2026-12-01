@@ -24,7 +24,11 @@ export const dynamic = 'force-dynamic';
  * (server/services/platform/held-uploads.ts). Automatic response's purge
  * (part 5, stage 5) also runs beside them from the start: no call of it
  * starts after its own 15 s, and each call is cut at 5 s
- * (server/security/auto-response/upkeep.ts).
+ * (server/security/auto-response/upkeep.ts). The upload scans' purge (part
+ * 6, stage 6e-2) also runs beside them from the start, not after them, so
+ * the four loops' sum above is unchanged: no call of it starts after its own
+ * UPLOAD_SCANS_BUDGET_MS (5 s), and its call in flight waits at most 2 s for
+ * its turn and removes at most 5,000 rows.
  */
 export const maxDuration = 120;
 
@@ -54,6 +58,13 @@ const EVENT_SAMPLES_BUDGET_MS = 15_000;
  * is.
  */
 const SECURITY_ALERTS_BUDGET_MS = 5_000;
+
+/**
+ * No upload scans call starts after this long into that loop (part 6, stage
+ * 6e-2). At most about 3,000 rows a day become due (0488's daily bounds), so
+ * this loop is one cheap call on every day there is.
+ */
+const UPLOAD_SCANS_BUDGET_MS = 5_000;
 
 /** A function the database does not have (Postgres, then PostgREST's schema cache). */
 const MISSING_FUNCTION_CODES = new Set(['42883', 'PGRST202']);
@@ -159,6 +170,18 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * it never turns this job's answer 500, so it can never hide or be mistaken
  * for a failure of the purges above.
  *
+ * UPLOAD SCANS (part 6, stage 6e-2: the known-malware scan's record) also
+ * run beside the loops, started after the secret check: purge_upload_scans()
+ * (migration 0488), which deletes rows recorded more than 90 days ago, at
+ * most 5,000 a call, and answers {"deleted": n}, by the event samples' rule,
+ * with UPLOAD_SCANS_BUDGET_MS of its own. This code may ship before 0488:
+ * the function missing (42883, PGRST202) ends this loop only, reported once
+ * per run as a warning marked with the table and the code, and said as
+ * `uploadScans: { ok: false, missing: true, ... }`; the answer stays 200.
+ * Its early stop and its errors are reported the same way; an error answers
+ * 500. It is awaited after the security alerts, so its summary line comes
+ * after theirs.
+ *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset (as purge-ai-chat-history): an unauthenticated GET must
  * never reach the service-role client.
@@ -176,6 +199,7 @@ export async function GET(req: Request) {
   // Started now, beside the loops below; awaited before the answer.
   const heldUploadsStep = runHeldUploadsRetention();
   const autoResponseStep = runAutoResponsePurge();
+  const uploadScansStep = purgeUploadScans();
   const started = Date.now();
   let deleted = 0;
   let hashesCleared = 0;
@@ -272,6 +296,11 @@ export async function GET(req: Request) {
       JSON.stringify({ table: 'platform_security_alerts', ...securityAlerts }),
     );
   }
+  // Part 6, stage 6e-2: the upload scans' record, started beside the loops above.
+  const uploadScans = await uploadScansStep;
+  if (uploadScans !== null) {
+    console.info(`[${TAG}]`, JSON.stringify({ table: 'upload_scans', ...uploadScans }));
+  }
   // Part 6, stage 6b: the held files, started beside the loops above.
   const heldUploads = await heldUploadsStep;
   if (heldUploads !== null) {
@@ -285,6 +314,7 @@ export async function GET(req: Request) {
     signInAlerts === null ||
     eventSamples === null ||
     securityAlerts === null ||
+    uploadScans === null ||
     heldUploads === null
   ) {
     await passkeyUpkeep;
@@ -298,6 +328,7 @@ export async function GET(req: Request) {
     signInAlerts,
     eventSamples,
     securityAlerts,
+    uploadScans,
     heldUploads,
     autoResponse,
   });
@@ -565,6 +596,104 @@ async function purgeSecurityAlerts(): Promise<SecurityAlertsPurge | null> {
       tag: TAG,
       level: 'warning',
       extra: { table: 'platform_security_alerts', code: missing },
+    });
+  }
+  return {
+    ok: missing === null,
+    deleted,
+    calls,
+    stoppedEarly: stop !== null,
+    stop,
+    missing: missing !== null,
+  };
+}
+
+/** The upload scans loop's answer, for the run's own answer. */
+interface UploadScansPurge {
+  /** False when the purge could not run at all (the function missing). */
+  ok: boolean;
+  deleted: number;
+  calls: number;
+  stoppedEarly: boolean;
+  stop: StopReason | null;
+  /** The purge function is not in the database (migration 0488 not applied yet): nothing was purged; reported. */
+  missing: boolean;
+}
+
+/**
+ * purge_upload_scans() until a call removes fewer than PURGE_BATCH, by the
+ * first loop's rule (see GET), within UPLOAD_SCANS_BUDGET_MS. The function
+ * missing ends the loop with `ok: false, missing: true`, reported once as a
+ * warning. Null when it failed (reported, counts only). Never throws.
+ */
+async function purgeUploadScans(): Promise<UploadScansPurge | null> {
+  const started = Date.now();
+  let deleted = 0;
+  let calls = 0;
+  let busyInARow = 0;
+  let stop: StopReason | null = null;
+  let missing: string | null = null;
+  try {
+    const admin = createAdminClient();
+    for (;;) {
+      if (calls >= MAX_CALLS) {
+        stop = 'call_limit';
+        break;
+      }
+      if (Date.now() - started >= UPLOAD_SCANS_BUDGET_MS) {
+        stop = 'time_limit';
+        break;
+      }
+      calls += 1;
+      const { data, error } = await admin.rpc('purge_upload_scans');
+      if (error) {
+        const code = String((error as { code?: unknown }).code ?? 'no code');
+        if (MISSING_FUNCTION_CODES.has(code)) {
+          missing = code;
+          break;
+        }
+        if (code === '55P03') {
+          busyInARow += 1;
+          if (busyInARow >= BUSY_STOP_AFTER) {
+            stop = 'busy';
+            break;
+          }
+          await pause(BUSY_RETRY_MS);
+          continue;
+        }
+        throw new Error(`purge_upload_scans failed (${code})`);
+      }
+      busyInARow = 0;
+      const removed = countOf((data as { deleted?: unknown } | null)?.deleted);
+      if (removed === null) throw new Error('purge_upload_scans answered without its count');
+      deleted += removed;
+      if (removed < PURGE_BATCH) break;
+    }
+  } catch (err) {
+    await reportError(err, {
+      tag: TAG,
+      extra: { table: 'upload_scans', calls, deleted },
+    });
+    return null;
+  }
+  if (stop !== null) {
+    const why =
+      stop === 'busy'
+        ? 'the table stayed busy'
+        : stop === 'call_limit'
+          ? 'more was left than one run takes'
+          : 'the run reached its time limit';
+    await reportError(new Error(`Upload scans retention stopped: ${why}`), {
+      tag: TAG,
+      level: 'warning',
+      extra: { table: 'upload_scans', calls, deleted, stop },
+    });
+  }
+  if (missing !== null) {
+    await reportError(new Error('Upload scans retention: the purge function is missing'), {
+      tag: TAG,
+      level: 'warning',
+      extra: { table: 'upload_scans', code: missing },
     });
   }
   return {

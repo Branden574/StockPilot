@@ -119,6 +119,10 @@ const NOT_WRITES: Record<string, string> = {
     "Records the hold of a refused upload's object in the platform's held files (part 6, stage 6b; held_upload_record, service role only): the surface, the kind, the size, the verdict, the uploader and the organization the server already knows, and a hash that names the object; never a file name, a typed path or any content. Bookkeeping about the refused request, read only by the platform console; when it is refused or fails, the object is removed exactly as before. Nothing a member owns or typed is written.",
   'server/security/upload-checks.ts#auditRemoval':
     "Writes the one audit line of what was done with a refused upload's objects (part 6: removed, kept, or a removal storage did not confirm): bookkeeping about the request, in fixed words the server chooses (the place, the kind of refusal, how many objects, why kept or the storage error's code). Nothing a member owns or typed is written.",
+  'server/security/upload-scan.ts#writeUploadScanRecord':
+    "Records what the known-malware scanner said about an upload the checks passed (part 6, stage 6e-2, record only; migration 0488's record_upload_scan, service role only), after the response: the surface, the size, the verdict and its reason, the scanner's own names for the signature, the engine and its library, and the organization the server already knows. No file name, no path, no content; read only by the platform console, whose summary names no organization. Nothing a member owns or typed is written.",
+  'server/services/platform/upload-scans.ts#readSummary':
+    "Reads the known-malware scan's counts for the platform console (part 6, stage 6e-2; upload_scan_summary, which migration 0488 declares STABLE, service role only). It writes nothing.",
 };
 
 const ROUTE_WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];

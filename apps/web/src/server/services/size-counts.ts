@@ -8,6 +8,7 @@ import { reportError } from '@/lib/error-reporter';
 import { MIME_FOR_KIND } from '@/lib/image-signature';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 
 import { audit } from './audit';
 import { fetchAllRows } from './lib/paginate';
@@ -298,6 +299,15 @@ export class SizeCountsService {
       await admin.storage.from('size-count-training').remove([path]);
       throw new ServiceError('forbidden', 'Could not save the training sample.');
     }
+    // The stored photo (the bytes the check passed above), sent to the
+    // known-malware scanner after the response; record only (stage 6e-2).
+    scanStoredUploadLater({
+      store: admin.storage.from('size-count-training'),
+      path,
+      sizeBytes: input.imageBytes.byteLength,
+      surface: 'size_count_training',
+      organizationId: this.ctx.organizationId,
+    });
     return { id: (data as { id: string }).id };
   }
 

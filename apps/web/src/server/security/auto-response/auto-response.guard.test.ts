@@ -607,6 +607,9 @@ const SUPABASE_BASE_URL_FILES = [
   'server/security/auth-logs.ts',
   'server/security/passkey-auth.ts',
   'server/security/passkey-maintenance.ts',
+  // The known-malware scan (stage 6e-2): compares a signed link storage-js
+  // minted with our own storage's origin before it is sent; builds no URL.
+  'server/security/upload-scan.ts',
   'server/services/book-order-totals.ts',
   'test/auth-session-fixture.ts',
   'test/passkey-world.ts',
