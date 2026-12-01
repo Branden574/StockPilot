@@ -1,6 +1,7 @@
 'use client';
 
 import { Loader2, Minus, Plus } from 'lucide-react';
+import Link from 'next/link';
 import * as React from 'react';
 import { toast } from 'sonner';
 
@@ -26,7 +27,20 @@ import { Textarea } from '@/components/ui/textarea';
 import { adjustStockAction } from '@/server/actions/inventory';
 import { cn } from '@/lib/utils';
 
-import { type MovementType } from '@stockpilot/core';
+import {
+  checkManualStockReason,
+  describeOpenPurchaseOrder,
+  isManualStockReasonCode,
+  MANUAL_STOCK_REASON_DETAILS_MAX,
+  manualStockReasonNeedsDetails,
+  manualStockReasonsFor,
+  RECEIVE_MANAGER_ONLY_COPY,
+  readOpenPurchaseOrderWarning,
+  stockDirectionOf,
+  type ManualStockReasonCode,
+  type MovementType,
+  type OpenPurchaseOrderWarning,
+} from '@stockpilot/core';
 
 interface StockAdjustDialogProps {
   itemId: string;
@@ -35,7 +49,9 @@ interface StockAdjustDialogProps {
   trigger?: React.ReactNode;
 }
 
-const REASON_PRESETS: Array<{ type: MovementType; label: string; sign: 1 | -1 }> = [
+type ManualMovementType = Exclude<MovementType, 'transfer' | 'receive_po' | 'initial'>;
+
+const TYPE_PRESETS: Array<{ type: ManualMovementType; label: string; sign: 1 | -1 }> = [
   { type: 'add', label: 'Stock added', sign: 1 },
   { type: 'remove', label: 'Stock removed', sign: -1 },
   { type: 'adjust', label: 'Manual adjustment', sign: 1 },
@@ -44,6 +60,21 @@ const REASON_PRESETS: Array<{ type: MovementType; label: string; sign: 1 | -1 }>
   { type: 'correction', label: 'Correction', sign: 1 },
 ];
 
+/**
+ * The item page's (and edit page's) Adjust stock dialog: a BY-HAND add or
+ * removal, so it asks two things the server also checks (core
+ * manual-stock-reason.ts; InventoryService.adjustStockByHand):
+ *
+ *   - a REASON from the one list, offered for the change's direction, with
+ *     details required for Other. "Type of change" (what this select was
+ *     labelled "Reason" for until 2026-12) still picks the movement kind and
+ *     the sign; the reason says WHY.
+ *   - on an add, the OPEN PURCHASE ORDER WARNING when the server answers with
+ *     one: the orders, each a link to the purchase order where it is received,
+ *     and "Add by hand anyway", which sends the same change again with the
+ *     warning acknowledged. Any edit to the change clears the warning, so the
+ *     acknowledgement is only ever for what the person saw.
+ */
 export function StockAdjustDialog({
   itemId,
   itemName,
@@ -53,19 +84,51 @@ export function StockAdjustDialog({
   // Each field's label names it (its accessible name), one id set per dialog.
   const fieldId = React.useId();
   const [open, setOpen] = React.useState(false);
-  const [movementType, setMovementType] = React.useState<MovementType>('add');
+  const [movementType, setMovementType] = React.useState<ManualMovementType>('add');
   const [quantity, setQuantity] = React.useState('1');
-  const [reason, setReason] = React.useState('');
+  const [reasonCode, setReasonCode] = React.useState<ManualStockReasonCode | ''>('');
+  const [details, setDetails] = React.useState('');
   const [notes, setNotes] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+  const [warning, setWarning] = React.useState<OpenPurchaseOrderWarning | null>(null);
 
-  const preset = REASON_PRESETS.find((p) => p.type === movementType) ?? REASON_PRESETS[0]!;
+  const preset = TYPE_PRESETS.find((p) => p.type === movementType) ?? TYPE_PRESETS[0]!;
   const sign = preset.sign;
   const qtyNum = Number.parseFloat(quantity) || 0;
   const change = qtyNum * sign;
   const newQty = currentQuantity + change;
+  const direction = stockDirectionOf(sign);
+  const reasons = manualStockReasonsFor(direction);
+  const reasonCheck = checkManualStockReason({
+    quantityChange: sign,
+    reasonCode: reasonCode || undefined,
+    reasonText: details,
+  });
+  const needsDetails = manualStockReasonNeedsDetails(reasonCode || null);
 
-  async function submit() {
+  function reset() {
+    setMovementType('add');
+    setQuantity('1');
+    setReasonCode('');
+    setDetails('');
+    setNotes('');
+    setWarning(null);
+  }
+
+  function changeType(next: ManualMovementType) {
+    setMovementType(next);
+    setWarning(null);
+    // A reason offered only for the other direction no longer applies.
+    const nextSign = TYPE_PRESETS.find((p) => p.type === next)?.sign ?? 1;
+    if (
+      reasonCode &&
+      !manualStockReasonsFor(stockDirectionOf(nextSign)).some((r) => r.code === reasonCode)
+    ) {
+      setReasonCode('');
+    }
+  }
+
+  async function submit(acknowledgeOpenPo = false) {
     if (qtyNum <= 0) {
       toast.error('Enter a positive quantity to adjust by.');
       return;
@@ -74,24 +137,34 @@ export function StockAdjustDialog({
       toast.error('That adjustment would push stock below zero. Pick a smaller quantity.');
       return;
     }
+    if (!reasonCheck.ok) {
+      toast.error(reasonCheck.message);
+      return;
+    }
     setSubmitting(true);
     const res = await adjustStockAction({
       itemId,
       quantityChange: change,
       movementType,
-      reason: reason || undefined,
+      reasonCode: reasonCode || undefined,
+      reasonText: details.trim() || undefined,
       notes: notes || undefined,
+      ...(acknowledgeOpenPo ? { acknowledgeOpenPo: true } : {}),
     });
     setSubmitting(false);
     if (!res.ok) {
+      const openPo = readOpenPurchaseOrderWarning(res.error.details);
+      if (openPo) {
+        // Nothing was written: the dialog shows the orders and waits.
+        setWarning(openPo);
+        return;
+      }
       toast.error(res.error.message);
       return;
     }
     toast.success(`Stock adjusted to ${newQty}.`);
     setOpen(false);
-    setQuantity('1');
-    setReason('');
-    setNotes('');
+    reset();
     // No router.refresh() here. adjustStockAction revalidates paths, and a
     // Server Action that revalidated carries the re-rendered current page in
     // its own response (Next 16 action-handler: page rendering is skipped only
@@ -101,7 +174,13 @@ export function StockAdjustDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setWarning(null);
+      }}
+    >
       <DialogTrigger asChild>
         {trigger ?? (
           // data-glass-action: an inert hook (no classic CSS reads it); the Liquid
@@ -124,16 +203,16 @@ export function StockAdjustDialog({
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor={`${fieldId}-reason`}>Reason</Label>
+            <Label htmlFor={`${fieldId}-type`}>Type of change</Label>
             <Select
               value={movementType}
-              onValueChange={(v: string) => setMovementType(v as MovementType)}
+              onValueChange={(v: string) => changeType(v as ManualMovementType)}
             >
-              <SelectTrigger id={`${fieldId}-reason`}>
+              <SelectTrigger id={`${fieldId}-type`}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {REASON_PRESETS.map((p) => (
+                {TYPE_PRESETS.map((p) => (
                   <SelectItem key={p.type} value={p.type}>
                     {p.label}
                   </SelectItem>
@@ -165,7 +244,10 @@ export function StockAdjustDialog({
                 step="1"
                 min="0"
                 value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
+                onChange={(e) => {
+                  setQuantity(e.target.value);
+                  setWarning(null);
+                }}
                 className="flex-1"
               />
             </div>
@@ -178,12 +260,41 @@ export function StockAdjustDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor={`${fieldId}-note`}>Note (optional)</Label>
+            <Label htmlFor={`${fieldId}-reason`}>Reason</Label>
+            <Select
+              value={reasonCode}
+              onValueChange={(v: string) => {
+                if (isManualStockReasonCode(v)) setReasonCode(v);
+                setWarning(null);
+              }}
+            >
+              <SelectTrigger id={`${fieldId}-reason`} aria-required="true">
+                <SelectValue placeholder="Choose a reason" />
+              </SelectTrigger>
+              <SelectContent>
+                {reasons.map((r) => (
+                  <SelectItem key={r.code} value={r.code}>
+                    {r.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor={`${fieldId}-details`}>
+              {needsDetails ? 'Details (required)' : 'Details (optional)'}
+            </Label>
             <Input
-              id={`${fieldId}-note`}
-              placeholder="Damaged in transit, customer return…"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              id={`${fieldId}-details`}
+              placeholder="What happened, in a few words"
+              maxLength={MANUAL_STOCK_REASON_DETAILS_MAX}
+              aria-required={needsDetails}
+              value={details}
+              onChange={(e) => {
+                setDetails(e.target.value);
+                setWarning(null);
+              }}
             />
           </div>
 
@@ -196,6 +307,42 @@ export function StockAdjustDialog({
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
+
+          {warning ? (
+            <div
+              role="alert"
+              className="border-warning/30 bg-warning-wash space-y-2 rounded-md border p-3 text-sm"
+              data-testid="open-po-warning"
+            >
+              <p className="text-foreground font-medium">
+                {warning.purchaseOrders.length === 1
+                  ? 'This item is on an open purchase order.'
+                  : 'This item is on open purchase orders.'}
+              </p>
+              <p className="text-muted-foreground">
+                If this stock came in on{' '}
+                {warning.purchaseOrders.length === 1 ? 'that order' : 'one of them'}, receive it on
+                the purchase order instead, so it is not counted twice.
+              </p>
+              <ul className="space-y-1.5">
+                {warning.purchaseOrders.map((po) => (
+                  <li key={po.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-foreground tabular-nums">
+                      {describeOpenPurchaseOrder(po)}
+                    </span>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/dashboard/purchase-orders/${po.id}`}>
+                        {warning.canReceive ? `Receive on ${po.poNumber}` : `Open ${po.poNumber}`}
+                      </Link>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {warning.canReceive ? null : (
+                <p className="text-muted-foreground">{RECEIVE_MANAGER_ONLY_COPY}</p>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div className="flex justify-end gap-2">
@@ -203,13 +350,23 @@ export function StockAdjustDialog({
             Cancel
           </Button>
           {/* The commit in front of you: the ink primary (DESIGN-SPEC 6.2). */}
-          <Button
-            variant="default"
-            onClick={submit}
-            disabled={submitting || qtyNum <= 0 || newQty < 0}
-          >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
-          </Button>
+          {warning ? (
+            <Button
+              variant="default"
+              onClick={() => void submit(true)}
+              disabled={submitting || !reasonCheck.ok}
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Add by hand anyway'}
+            </Button>
+          ) : (
+            <Button
+              variant="default"
+              onClick={() => void submit()}
+              disabled={submitting || qtyNum <= 0 || newQty < 0 || !reasonCheck.ok}
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Apply'}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
