@@ -19,6 +19,7 @@ import { encodedInValueLength, IN_FILTER_MAX_VALUES } from '@/lib/supabase/in-fi
 
 import type {
   AdjustStockInput,
+  ManualAdjustStockInput,
   CreateItemInput,
   CreateProductGroupInput,
   DuplicateItemInput,
@@ -46,6 +47,10 @@ import {
   isDeletedPerson,
   BOOK_CRATE_CHANGE_REQUIRES_CONFIRMATION,
   BOOK_RACK_CLEAR_REQUIRES_CONFIRMATION,
+  checkManualStockReason,
+  OPEN_PURCHASE_ORDER_WARNING,
+  openPurchaseOrderWarningMessage,
+  STOCK_REASON_REQUIRED,
   bookCrateAcknowledgementIndex,
   bookCrateFingerprint,
   bookCratePlacementWillSync,
@@ -110,6 +115,7 @@ import {
 } from './lib/fetch-by-ids';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import { openPurchaseOrdersForItem } from './lib/open-purchase-orders-for-item';
 import { compensateOpeningStockOrThrow } from './opening-stock-compensation';
 import { fetchAllRows } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
@@ -289,6 +295,17 @@ export function stagingItemIdsOrThrow(ids: readonly string[]): string[] {
  * out-of-scope union change). Exported so tests can assert the mapping
  * directly without exercising the whole adjustStock RPC path.
  */
+/** What a caller may add to InventoryService.adjustStock (adjustStockByHand uses both). */
+export interface AdjustStockOptions {
+  /**
+   * Run after the permission, archived and warehouse refusals and before the
+   * write, alongside the location lookup. Throw to stop the write.
+   */
+  beforeWrite?: () => Promise<void>;
+  /** More fields for the audit row's `extra`, read once the write is done. */
+  auditExtra?: () => Record<string, unknown>;
+}
+
 export function mapMovementTypeToAuditEvent(movementType: MovementType): AuditEvent {
   switch (movementType) {
     case 'receive_po':
@@ -7036,7 +7053,7 @@ export class InventoryService {
     return null;
   }
 
-  async adjustStock(input: AdjustStockInput) {
+  async adjustStock(input: AdjustStockInput, opts: AdjustStockOptions = {}) {
     assertPermission(this.ctx, 'stock:adjust');
     // Verify the item is in a warehouse the user can write to before
     // delegating to the RPC. The RPC also enforces this server-side.
@@ -7075,10 +7092,19 @@ export class InventoryService {
     // an adjustment stays on the shelf; fall back to the warehouse Unplaced
     // location. Negative deltas keep the null path (adjust_stock draws down from
     // placed stock, which correctly removes from the rack).
+    //
+    // `opts.beforeWrite` (the by-hand add's open purchase order check,
+    // adjustStockByHand) runs HERE: after the permission, archived and
+    // warehouse refusals above, so a change refused for those never shows a
+    // warning first, and alongside the location lookup, so its one read adds
+    // no round trip of its own. It may throw to stop the write.
     let locationId = input.locationId ?? null;
-    if (locationId == null && input.quantityChange > 0) {
-      locationId = await this.resolveAdjustLocation(input.itemId, wh);
-    }
+    const resolvesLocation = locationId == null && input.quantityChange > 0;
+    const [resolvedLocation] = await Promise.all([
+      resolvesLocation ? this.resolveAdjustLocation(input.itemId, wh) : null,
+      opts.beforeWrite?.(),
+    ]);
+    if (resolvesLocation) locationId = resolvedLocation;
 
     // A MANUAL removal with no location draws in mode 'any' (0341): the shelf
     // first (racks/areas/crates, then Unplaced — exactly the 'placed' order),
@@ -7166,6 +7192,7 @@ export class InventoryService {
           quantity_change: input.quantityChange,
           movement_type: input.movementType,
           location_id: locationId,
+          ...opts.auditExtra?.(),
         },
       },
       this.ctx,
@@ -7189,6 +7216,91 @@ export class InventoryService {
       /* best-effort: an alert must never fail a stock adjustment */
     }
     return data;
+  }
+
+  /**
+   * A BY-HAND add or adjustment: the web Adjust stock dialog
+   * (adjustStockAction) and the phone's item screen and scan tab
+   * (POST /api/v1/items/<id>/adjust with a reasonCode). Two guards on top of
+   * adjustStock (core manual-stock-reason.ts has the why):
+   *
+   *   1. THE REASON, checked here whatever the caller checked: a reason from
+   *      the one list, offered for this direction, with details where it needs
+   *      them. Refused as a 400 with the sentence the forms show. The stored
+   *      text is "Label" or "Label: details".
+   *   2. THE OPEN PURCHASE ORDER WARNING, for a quantity going UP only: when
+   *      the item is on an open purchase order this member may open, the add
+   *      is refused with a 409 carrying the orders (details.reason
+   *      open_purchase_order) unless `acknowledgeOpenPo` says the person saw
+   *      that warning and chose to add by hand anyway. A member who cannot see
+   *      purchase orders gets no warning and no hint. A check that could not
+   *      be made does not stop the add (it is a warning): the add is written
+   *      and the audit row says the check failed.
+   *
+   * What happened is kept on the audit row's extra.manual_entry: the reason
+   * code and the result of the check (and, after "Add by hand anyway", the
+   * orders the warning named). No new column, no notification.
+   *
+   * Not for the other adjustStock callers: the rack write-off has its own
+   * required reason, restore points are a system job, and the assistant's tool
+   * already requires its own words.
+   */
+  async adjustStockByHand(input: ManualAdjustStockInput) {
+    assertPermission(this.ctx, 'stock:adjust');
+    const check = checkManualStockReason(input);
+    if (!check.ok) {
+      throw new ServiceError('validation_error', check.message, { reason: STOCK_REASON_REQUIRED });
+    }
+    const manualEntry: Record<string, unknown> = { reason_code: check.code };
+    const adding = input.quantityChange > 0;
+    if (!adding) manualEntry.open_po_check = 'not_checked_removal';
+
+    return this.adjustStock(
+      {
+        itemId: input.itemId,
+        quantityChange: input.quantityChange,
+        movementType: input.movementType,
+        reason: check.reason,
+        notes: input.notes,
+      },
+      {
+        beforeWrite: adding
+          ? async () => {
+              const found = await openPurchaseOrdersForItem(this.ctx, input.itemId);
+              if (found.kind === 'failed') {
+                manualEntry.open_po_check = 'check_failed';
+                void reportError(found.error, {
+                  tag: 'inventory.adjust_by_hand.open_po_check',
+                  level: 'warning',
+                });
+                return;
+              }
+              if (found.kind === 'not_checked') {
+                manualEntry.open_po_check = 'not_checked_no_access';
+                return;
+              }
+              if (!found.warning) {
+                manualEntry.open_po_check = 'none_found';
+                return;
+              }
+              if (input.acknowledgeOpenPo !== true) {
+                throw new ServiceError(
+                  'conflict',
+                  openPurchaseOrderWarningMessage(found.warning.purchaseOrders),
+                  {
+                    reason: OPEN_PURCHASE_ORDER_WARNING,
+                    purchaseOrders: found.warning.purchaseOrders,
+                    canReceive: found.warning.canReceive,
+                  },
+                );
+              }
+              manualEntry.open_po_check = 'warning_shown_added_anyway';
+              manualEntry.open_purchase_order_ids = found.warning.purchaseOrders.map((p) => p.id);
+            }
+          : undefined,
+        auditExtra: () => ({ manual_entry: manualEntry }),
+      },
+    );
   }
 
   /**
