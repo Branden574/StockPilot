@@ -36,6 +36,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   can,
+  checkManualStockReason,
   collectLegacyRefIdsByKind,
   COUNT_THIS_ITEM_LABEL,
   countStartAllowed,
@@ -69,6 +70,13 @@ import {
 import { MoveStockModal } from '@/components/move-stock-modal';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { RemoveFromRackModal } from '@/components/remove-from-rack-modal';
+import {
+  chosenStockReason,
+  EMPTY_STOCK_REASON,
+  OpenPurchaseOrderNotice,
+  StockReasonFields,
+  type StockReasonDraft,
+} from '@/components/stock-reason-fields';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
 import { Card, Hair } from '@/components/ui/card';
@@ -111,7 +119,11 @@ import { signItemImage } from '@/lib/image-cache';
 import { uploadItemPhoto, type ItemPhotoPlacement } from '@/lib/item-photo-upload';
 import { ADJUST_STOCK_KIND, describeQueuedChanges } from '@/lib/adjust-outbox';
 import { cycleCountSync, useSyncStatus } from '@/lib/cycle-count-sync';
-import { submitItemAdjust, type ItemAdjustOutcome } from '@/lib/item-adjust';
+import {
+  submitItemAdjust,
+  type ItemAdjustOutcome,
+  type StockReasonChoice,
+} from '@/lib/item-adjust';
 import { enqueue, pendingAdjustFor } from '@/lib/queue';
 import { isOnline, syncNow } from '@/lib/sync';
 import {
@@ -613,6 +625,13 @@ export default function ItemDetail() {
     tabParam === 'movements' || tabParam === 'activity' ? tabParam : 'overview',
   );
   const [adjustOpen, setAdjustOpen] = React.useState(false);
+  // The change a quick button (-5/-1/+1/+5) fills the sheet with; null for
+  // "Adjust with reason", which starts blank. Every change needs a reason, so
+  // a quick button opens the sheet instead of saving at once.
+  const [adjustDelta, setAdjustDelta] = React.useState<number | null>(null);
+  // Set from the tap to the answer: a second tap in the same frame, before
+  // `busy` has disabled the button, must not send the change twice.
+  const adjustInFlight = React.useRef(false);
   const [moveOpen, setMoveOpen] = React.useState(false);
   const [removeOpen, setRemoveOpen] = React.useState(false);
   const [photoBusy, setPhotoBusy] = React.useState(false);
@@ -1550,12 +1569,18 @@ export default function ItemDetail() {
    * re-reads at all: a manual add lands on a rack or Unplaced, a removal draws
    * one down.
    */
-  async function adjust(delta: number, reason?: string): Promise<ItemAdjustOutcome['kind'] | null> {
-    if (!item) return null;
+  async function adjust(
+    delta: number,
+    reason: StockReasonChoice,
+    acknowledgeOpenPo = false,
+  ): Promise<ItemAdjustOutcome | null> {
+    if (!item || adjustInFlight.current) return null;
+    adjustInFlight.current = true;
     const itemId = item.id;
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
       reason,
+      acknowledgeOpenPo,
       shownTotal: item.quantity_on_hand,
       offline: {
         isOnline,
@@ -1564,7 +1589,13 @@ export default function ItemDetail() {
         itemLabel: `${item.name} (${item.sku})`,
       },
     });
+    adjustInFlight.current = false;
     setBusy(false);
+
+    if (outcome.kind === 'open_po') {
+      // Nothing was written: the sheet shows the orders and waits.
+      return outcome;
+    }
 
     if (outcome.kind === 'queued') {
       // Nothing was sent, so nothing changes on screen but the queued note.
@@ -1572,20 +1603,20 @@ export default function ItemDetail() {
       void refreshQueuedAdjust();
       // The header badge counts outbox rows; show this one now.
       void cycleCountSync.refreshPendingCount();
-      return outcome.kind;
+      return outcome;
     }
     if (outcome.kind === 'refused') {
       // Nothing was written, so the total on screen is still the last one the
       // server gave us.
       Alert.alert(outcome.alert.title, outcome.alert.message);
-      return outcome.kind;
+      return outcome;
     }
     if (outcome.kind === 'unconfirmed') {
       // The number stays labelled (the store now holds the doubt); this read
       // clears it only if it already shows the write.
       Alert.alert(outcome.alert.title, outcome.alert.message);
       refreshAfterAdjust();
-      return outcome.kind;
+      return outcome;
     }
     const q = outcome.quantityOnHand;
     if (q !== null) {
@@ -1594,7 +1625,13 @@ export default function ItemDetail() {
     // q === null: written, but the answer carried no total. The store marks
     // the number as old until the re-read below replaces it.
     refreshAfterAdjust();
-    return outcome.kind;
+    return outcome;
+  }
+
+  /** Open the adjust sheet, filled with a quick button's change (or blank). */
+  function openAdjust(delta: number | null) {
+    setAdjustDelta(delta);
+    setAdjustOpen(true);
   }
 
   /**
@@ -2143,16 +2180,16 @@ export default function ItemDetail() {
               {canQuickAdjust ? (
                 <>
                   <View style={styles.quickAdjust}>
-                    <QuickBtn label="−5" onPress={() => void adjust(-5)} disabled={busy} />
-                    <QuickBtn label="−1" onPress={() => void adjust(-1)} disabled={busy} />
-                    <QuickBtn label="+1" onPress={() => void adjust(1)} disabled={busy} />
-                    <QuickBtn label="+5" onPress={() => void adjust(5)} disabled={busy} />
+                    <QuickBtn label="−5" onPress={() => openAdjust(-5)} disabled={busy} />
+                    <QuickBtn label="−1" onPress={() => openAdjust(-1)} disabled={busy} />
+                    <QuickBtn label="+1" onPress={() => openAdjust(1)} disabled={busy} />
+                    <QuickBtn label="+5" onPress={() => openAdjust(5)} disabled={busy} />
                   </View>
 
                   <Button
                     block
                     variant="outline"
-                    onPress={() => setAdjustOpen(true)}
+                    onPress={() => openAdjust(null)}
                     leading={<ArrowLeftRight size={16} color={c.ink} strokeWidth={1.5} />}
                     style={{ marginTop: 12 }}
                   >
@@ -2535,18 +2572,27 @@ export default function ItemDetail() {
       <AdjustModal
         visible={adjustOpen}
         item={item}
+        initialDelta={adjustDelta}
         unconfirmed={unconfirmed}
         queued={queuedAdjust.count > 0 ? queuedAdjust : null}
         busy={busy}
         onClose={() => setAdjustOpen(false)}
-        onConfirm={async (delta, reason) => {
-          const kind = await adjust(delta, reason);
+        onConfirm={async (delta, reason, acknowledgeOpenPo) => {
+          const outcome = await adjust(delta, reason, acknowledgeOpenPo);
           // A REFUSAL keeps the sheet open with the typed change and reason, so
           // the operator can fix what the server objected to instead of typing
-          // both again. Saved and unconfirmed close it: after an unconfirmed
+          // both again; so does the open purchase order warning, which the
+          // sheet shows. Saved and unconfirmed close it: after an unconfirmed
           // write, a sheet still holding the same change is one tap from
           // applying it twice.
-          if (kind !== 'refused') setAdjustOpen(false);
+          if (outcome && outcome.kind !== 'refused' && outcome.kind !== 'open_po') {
+            setAdjustOpen(false);
+          }
+          return outcome;
+        }}
+        onOpenOrder={(purchaseOrderId) => {
+          setAdjustOpen(false);
+          router.push({ pathname: '/po/[id]', params: { id: purchaseOrderId } } as never);
         }}
       />
 
@@ -3331,23 +3377,35 @@ function unconfirmedOnHandLabel(u: UnconfirmedStock): string {
     : 'Not confirmed · pull down to refresh';
 }
 
+/** The sheet's save: the change, the chosen reason, and whether the open purchase order warning was acknowledged. */
+type AdjustConfirm = (
+  delta: number,
+  reason: StockReasonChoice,
+  acknowledgeOpenPo: boolean,
+) => Promise<ItemAdjustOutcome | null>;
+
 function AdjustModal({
   visible,
   item,
+  initialDelta,
   unconfirmed,
   queued,
   busy,
   onClose,
   onConfirm,
+  onOpenOrder,
 }: {
   visible: boolean;
   item: Item;
+  /** A quick button's change, filled in; null starts the change blank. */
+  initialDelta: number | null;
   unconfirmed: UnconfirmedStock | null;
   /** Changes queued offline for this item and not sent yet; null = none. */
   queued: { count: number; net: number } | null;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (delta: number, reason: string) => Promise<void>;
+  onConfirm: AdjustConfirm;
+  onOpenOrder: (purchaseOrderId: string) => void;
 }) {
   return (
     <Modal
@@ -3363,11 +3421,13 @@ function AdjustModal({
       <AdjustModalContent
         key={String(visible)}
         item={item}
+        initialDelta={initialDelta}
         unconfirmed={unconfirmed}
         queued={queued}
         busy={busy}
         onClose={onClose}
         onConfirm={onConfirm}
+        onOpenOrder={onOpenOrder}
       />
     </Modal>
   );
@@ -3375,30 +3435,58 @@ function AdjustModal({
 
 function AdjustModalContent({
   item,
+  initialDelta,
   unconfirmed,
   queued,
   busy,
   onClose,
   onConfirm,
+  onOpenOrder,
 }: {
   item: Item;
+  initialDelta: number | null;
   unconfirmed: UnconfirmedStock | null;
   queued: { count: number; net: number } | null;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (delta: number, reason: string) => Promise<void>;
+  onConfirm: AdjustConfirm;
+  onOpenOrder: (purchaseOrderId: string) => void;
 }) {
   const { c, mode } = useTheme();
   const lg = useGlass();
-  const [delta, setDelta] = React.useState('');
-  const [reason, setReason] = React.useState('');
+  const [delta, setDelta] = React.useState(initialDelta === null ? '' : String(initialDelta));
+  const [reason, setReason] = React.useState<StockReasonDraft>(EMPTY_STOCK_REASON);
+  // The open purchase order warning the server answered for this change.
+  // Any edit clears it, so "Add by hand anyway" is only ever for what was shown.
+  const [warning, setWarning] = React.useState<
+    Extract<ItemAdjustOutcome, { kind: 'open_po' }>['warning'] | null
+  >(null);
   // Which box is being typed in: its border deepens to ink, as the shared
   // Field's does.
-  const [focusedBox, setFocusedBox] = React.useState<'delta' | 'reason' | null>(null);
+  const [focusedBox, setFocusedBox] = React.useState<'delta' | null>(null);
 
   const parsedDelta = parseInt(delta, 10);
   const isValid = !Number.isNaN(parsedDelta) && parsedDelta !== 0;
   const preview = isValid ? item.quantity_on_hand + parsedDelta : item.quantity_on_hand;
+  const direction = isValid && parsedDelta < 0 ? 'remove' : 'add';
+  const reasonCode = chosenStockReason(reason, direction);
+  const reasonOk =
+    isValid &&
+    checkManualStockReason({
+      quantityChange: parsedDelta,
+      reasonCode,
+      reasonText: reason.details,
+    }).ok;
+
+  async function confirm(acknowledgeOpenPo: boolean) {
+    if (!isValid || !reasonCode || !reasonOk) return;
+    const outcome = await onConfirm(
+      parsedDelta,
+      { code: reasonCode, details: reason.details },
+      acknowledgeOpenPo,
+    );
+    if (outcome?.kind === 'open_po') setWarning(outcome.warning);
+  }
 
   return (
     <KeyboardAvoidingView
@@ -3502,12 +3590,16 @@ function AdjustModalContent({
                 </Mono>
                 <TextInput
                   value={delta}
-                  onChangeText={setDelta}
+                  onChangeText={(next) => {
+                    setDelta(next);
+                    setWarning(null);
+                  }}
                   placeholder="e.g. -3 or 12"
                   accessibilityLabel="Change, plus adds, minus removes"
                   placeholderTextColor={c.ink3}
                   keyboardType="numbers-and-punctuation"
-                  autoFocus
+                  // A quick button filled the change in: the reason is what is left.
+                  autoFocus={initialDelta === null}
                   onFocus={() => setFocusedBox('delta')}
                   onBlur={() => setFocusedBox(null)}
                   // Dynamic Type: minHeight + padding, not a hard 52pt frame —
@@ -3534,47 +3626,18 @@ function AdjustModalContent({
                   ]}
                 />
               </View>
-              <View style={{ gap: 6 }}>
-                <Mono
-                  size={10}
-                  tracking={0.12}
-                  upper
-                  color={c.ink3}
-                  style={lg ? glassFieldLabel(lg) : undefined}
-                >
-                  REASON (OPTIONAL)
-                </Mono>
-                <TextInput
-                  value={reason}
-                  onChangeText={setReason}
-                  placeholder="Cycle count variance, damage, etc."
-                  accessibilityLabel="Reason, optional"
-                  placeholderTextColor={c.ink3}
-                  // The /adjust route refuses a reason over 500 characters;
-                  // stop the typing there instead of failing the whole save.
-                  maxLength={500}
-                  onFocus={() => setFocusedBox('reason')}
-                  onBlur={() => setFocusedBox(null)}
-                  // minHeight for the same reason as the CHANGE box above.
-                  style={[
-                    {
-                      fontFamily: FONT.displayRegular,
-                      fontSize: 15,
-                      minHeight: 50,
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      borderWidth: 1,
-                      borderColor: focusedBox === 'reason' ? c.ink : c.hair2,
-                      borderRadius: 8,
-                      color: c.ink,
-                      backgroundColor: c.sunk,
-                    },
-                    // Liquid Glass: the field with the 3:1 line, in the system face.
-                    lg && glassFieldBox(lg, focusedBox === 'reason'),
-                    lg && glassFieldInput(lg),
-                  ]}
-                />
-              </View>
+              {/* The reason, from core's list for this direction (a removal is
+                  offered the removal reasons), with details required for
+                  Other: core manual-stock-reason.ts, the rule the server asks
+                  again. */}
+              <StockReasonFields
+                direction={direction}
+                value={reason}
+                onChange={(next) => {
+                  setReason(next);
+                  setWarning(null);
+                }}
+              />
               <View
                 style={{
                   flexDirection: 'row',
@@ -3605,6 +3668,12 @@ function AdjustModalContent({
               </View>
             </View>
 
+            {warning ? (
+              <View style={{ marginTop: 14 }}>
+                <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
+              </View>
+            ) : null}
+
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
               <View style={{ flex: 1 }}>
                 <Button block variant="ghost" onPress={onClose}>
@@ -3614,10 +3683,11 @@ function AdjustModalContent({
               <View style={{ flex: 1 }}>
                 <Button
                   block
-                  onPress={() => isValid && onConfirm(parsedDelta, reason || 'Mobile detail')}
-                  disabled={!isValid || busy}
+                  wrap
+                  onPress={() => void confirm(warning !== null)}
+                  disabled={!reasonOk || busy}
                 >
-                  {busy ? 'Saving…' : 'Confirm'}
+                  {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
                 </Button>
               </View>
             </View>

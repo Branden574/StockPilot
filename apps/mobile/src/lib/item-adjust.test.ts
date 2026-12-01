@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CONTEXT_UNAVAILABLE_COPY, contextUnavailableBody } from '@stockpilot/core';
+import {
+  CONTEXT_UNAVAILABLE_COPY,
+  contextUnavailableBody,
+  MANUAL_STOCK_REASON_ADD_ONLY_COPY,
+  MANUAL_STOCK_REASON_OTHER_COPY,
+  MANUAL_STOCK_REASON_REQUIRED_COPY,
+} from '@stockpilot/core';
 
 import {
   buildItemAdjustBody,
   classifyAdjustFailure,
-  ITEM_ADJUST_DEFAULT_REASON,
-  SCAN_ADJUST_REASON,
   submitItemAdjust,
+  type SubmitItemAdjustOptions,
 } from './item-adjust';
 import { OutboxWorkspaceLoadingError } from './outbox-scope';
 import { UNCONFIRMED_SETTLE_MS, unconfirmedStock } from './unconfirmed-stock';
@@ -27,15 +32,20 @@ beforeEach(() => {
 // The store schedules a timer per item in doubt; never leave one running.
 afterEach(() => unconfirmedStock.resetForTests());
 
-/** What the item screen passes: the total on screen when the operator tapped. */
-const SHOWN = { shownTotal: 5 };
+/**
+ * What the sheet passes: the total on screen when the operator tapped, and the
+ * reason chosen (one offered both ways, so it fits every delta below).
+ */
+const SHOWN = { shownTotal: 5, reason: { code: 'correction' } } as const;
+/** The words the server stores for that reason. */
+const CORRECTION = 'Correction of an earlier entry';
 
 function apiError(status: number, message: string, details?: unknown) {
   return Object.assign(new Error(message), { name: 'ApiError', status, details });
 }
 
 describe('submitItemAdjust — the item screen goes through the server route', () => {
-  it('POSTs a +1 to /api/v1/items/<id>/adjust as an add, with the default reason', async () => {
+  it('POSTs a +1 to /api/v1/items/<id>/adjust as an add, with the chosen reason and its code', async () => {
     apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 6 });
 
     await submitItemAdjust('item-1', 1, SHOWN);
@@ -43,7 +53,12 @@ describe('submitItemAdjust — the item screen goes through the server route', (
     expect(apiMock.api).toHaveBeenCalledTimes(1);
     expect(apiMock.api).toHaveBeenCalledWith('/api/v1/items/item-1/adjust', {
       method: 'POST',
-      body: { quantityChange: 1, movementType: 'add', reason: ITEM_ADJUST_DEFAULT_REASON },
+      body: {
+        quantityChange: 1,
+        movementType: 'add',
+        reason: CORRECTION,
+        reasonCode: 'correction',
+      },
       // api() calls it as the request is handed to fetch (see below).
       onSend: expect.any(Function),
     });
@@ -61,21 +76,76 @@ describe('submitItemAdjust — the item screen goes through the server route', (
 
     expect(apiMock.api.mock.calls[0]?.[1]).toEqual({
       method: 'POST',
-      body: { quantityChange: delta, movementType: kind, reason: 'Mobile detail' },
+      body: {
+        quantityChange: delta,
+        movementType: kind,
+        reason: CORRECTION,
+        reasonCode: 'correction',
+      },
       onSend: expect.any(Function),
     });
   });
 
-  it('carries the sheet reason, trimmed', async () => {
+  it('carries the chosen reason and the typed details, trimmed', async () => {
     apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 3 });
 
-    await submitItemAdjust('item-1', -3, { ...SHOWN, reason: '  Damaged in transit  ' });
+    await submitItemAdjust('item-1', -3, {
+      ...SHOWN,
+      reason: { code: 'damaged_or_lost', details: '  Dropped from a shelf  ' },
+    });
 
     expect(apiMock.api.mock.calls[0]?.[1]).toEqual({
       method: 'POST',
-      body: { quantityChange: -3, movementType: 'remove', reason: 'Damaged in transit' },
+      body: {
+        quantityChange: -3,
+        movementType: 'remove',
+        reason: 'Damaged or lost: Dropped from a shelf',
+        reasonCode: 'damaged_or_lost',
+        reasonText: 'Dropped from a shelf',
+      },
       onSend: expect.any(Function),
     });
+  });
+
+  // Every by-hand change needs a reason (core manual-stock-reason.ts). The
+  // sheet offers Confirm only once it passes; this is the same check again,
+  // so no screen can send one without it.
+  it.each([
+    [
+      'no reason at all',
+      1,
+      { shownTotal: 5 } as unknown as SubmitItemAdjustOptions,
+      MANUAL_STOCK_REASON_REQUIRED_COPY,
+    ],
+    [
+      'a code that is not on the list',
+      1,
+      { shownTotal: 5, reason: { code: 'mobile_detail' } } as unknown as SubmitItemAdjustOptions,
+      MANUAL_STOCK_REASON_REQUIRED_COPY,
+    ],
+    [
+      'an add-only reason on a removal',
+      -1,
+      { shownTotal: 5, reason: { code: 'found_in_count' } } as SubmitItemAdjustOptions,
+      MANUAL_STOCK_REASON_ADD_ONLY_COPY,
+    ],
+    [
+      'Other with too few words',
+      1,
+      { shownTotal: 5, reason: { code: 'other', details: ' abcd ' } } as SubmitItemAdjustOptions,
+      MANUAL_STOCK_REASON_OTHER_COPY,
+    ],
+  ])('refuses %s before anything is sent or queued', async (_label, delta, opts, message) => {
+    const enqueue = vi.fn();
+    const out = await submitItemAdjust('item-1', delta, {
+      ...opts,
+      offline: { isOnline: async () => false, enqueue, itemLabel: null, now: () => 0 },
+    });
+
+    expect(out).toEqual({ kind: 'refused', alert: { title: 'Could not adjust', message } });
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(unconfirmedStock.writes('item-1').size).toBe(0);
   });
 
   it('shows the total the SERVER returned, not the old total plus the delta', async () => {
@@ -91,7 +161,10 @@ describe('submitItemAdjust — the item screen goes through the server route', (
   it('reports a saved write WITHOUT a total as null, so the screen re-reads instead of guessing', async () => {
     apiMock.api.mockResolvedValueOnce({ ok: true });
 
-    expect(await submitItemAdjust('item-1', 1, SHOWN)).toEqual({ kind: 'saved', quantityOnHand: null });
+    expect(await submitItemAdjust('item-1', 1, SHOWN)).toEqual({
+      kind: 'saved',
+      quantityOnHand: null,
+    });
   });
 
   it('never sends a zero or non-finite delta', async () => {
@@ -105,7 +178,9 @@ describe('submitItemAdjust — the item screen goes through the server route', (
   it('never rejects, even when the transport throws a non-Error', async () => {
     apiMock.api.mockRejectedValueOnce(null);
 
-    await expect(submitItemAdjust('item-1', 1, SHOWN)).resolves.toMatchObject({ kind: 'unconfirmed' });
+    await expect(submitItemAdjust('item-1', 1, SHOWN)).resolves.toMatchObject({
+      kind: 'unconfirmed',
+    });
   });
 });
 
@@ -232,7 +307,10 @@ describe('submitItemAdjust — records what the answer means for the total on sc
         throw new Error('Request timed out. Check your connection and try again.');
       });
 
-      const out = await submitItemAdjust('item-1', 3, { shownTotal: 10 });
+      const out = await submitItemAdjust('item-1', 3, {
+        shownTotal: 10,
+        reason: { code: 'correction' },
+      });
 
       expect(out.kind).toBe('unconfirmed');
       expect(unconfirmedStock.get('item-1')).toEqual({
@@ -254,7 +332,7 @@ describe('submitItemAdjust — records what the answer means for the total on sc
         throw new TypeError('Network request failed');
       });
 
-      await submitItemAdjust('item-1', 3, { shownTotal: 10 });
+      await submitItemAdjust('item-1', 3, { shownTotal: 10, reason: { code: 'correction' } });
 
       expect(unconfirmedStock.get('item-1')?.settlesAt).toBe(1_020_000 + UNCONFIRMED_SETTLE_MS);
     } finally {
@@ -265,7 +343,7 @@ describe('submitItemAdjust — records what the answer means for the total on sc
   it('a refusal leaves no write behind, in flight or in doubt', async () => {
     apiMock.api.mockRejectedValueOnce(apiError(422, 'Not enough stock.'));
 
-    await submitItemAdjust('item-1', -3, { shownTotal: 1 });
+    await submitItemAdjust('item-1', -3, { shownTotal: 1, reason: { code: 'correction' } });
 
     expect(unconfirmedStock.writes('item-1').size).toBe(0);
   });
@@ -291,10 +369,10 @@ describe('submitItemAdjust — records what the answer means for the total on sc
 
   it('a saved write while an earlier one is in doubt keeps the doubt, without its shortcut', async () => {
     apiMock.api.mockRejectedValueOnce(apiError(504, 'The server had a problem.'));
-    await submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    await submitItemAdjust('item-1', 1, { shownTotal: 10, reason: { code: 'correction' } });
     apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 12 });
 
-    await submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    await submitItemAdjust('item-1', 1, { shownTotal: 10, reason: { code: 'correction' } });
 
     // The earlier write may still land on top of 12; "10 + 1" proves nothing now.
     expect(unconfirmedStock.get('item-1')).toMatchObject({
@@ -308,12 +386,15 @@ describe('submitItemAdjust — records what the answer means for the total on sc
   // a read landing while it was in flight could clear the first write's label.
   it('a read while a second write is IN FLIGHT cannot clear the first one in doubt', async () => {
     apiMock.api.mockRejectedValueOnce(apiError(504, 'The server had a problem.'));
-    await submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    await submitItemAdjust('item-1', 1, { shownTotal: 10, reason: { code: 'correction' } });
     expect(unconfirmedStock.get('item-1')).toMatchObject({ expectedTotal: 11 });
 
     let answer!: (r: unknown) => void;
     apiMock.api.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
-    const second = submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    const second = submitItemAdjust('item-1', 1, {
+      shownTotal: 10,
+      reason: { code: 'correction' },
+    });
 
     // 11 may be the SECOND write landing with the first still running.
     unconfirmedStock.recordRead('item-1', 11, Date.now());
@@ -322,30 +403,107 @@ describe('submitItemAdjust — records what the answer means for the total on sc
     answer({ ok: true, quantityOnHand: 11 });
     await second;
     unconfirmedStock.recordRead('item-1', 11, Date.now());
-    expect(unconfirmedStock.get('item-1')).toMatchObject({ expectedTotal: null, mayStillLand: true });
+    expect(unconfirmedStock.get('item-1')).toMatchObject({
+      expectedTotal: null,
+      mayStillLand: true,
+    });
   });
 
   it('a second write that is REFUSED gives the first its proof back', async () => {
     apiMock.api.mockRejectedValueOnce(apiError(504, 'The server had a problem.'));
-    await submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    await submitItemAdjust('item-1', 1, { shownTotal: 10, reason: { code: 'correction' } });
     apiMock.api.mockRejectedValueOnce(apiError(403, 'Missing permission: stock:adjust'));
-    await submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    await submitItemAdjust('item-1', 1, { shownTotal: 10, reason: { code: 'correction' } });
 
     unconfirmedStock.recordRead('item-1', 11, Date.now());
 
     expect(unconfirmedStock.get('item-1')).toBeNull();
   });
 
-  it('the scan tab sends its own history label', async () => {
+  it('Add by hand anyway sends the same change with the warning acknowledged', async () => {
     apiMock.api.mockResolvedValueOnce({ ok: true, quantityOnHand: 26 });
 
-    await submitItemAdjust('item-1', 25, { shownTotal: 1, defaultReason: SCAN_ADJUST_REASON });
+    await submitItemAdjust('item-1', 25, {
+      shownTotal: 1,
+      reason: { code: 'delivery_without_po' },
+      acknowledgeOpenPo: true,
+    });
 
     expect(apiMock.api.mock.calls[0]?.[1]).toEqual({
       method: 'POST',
-      body: { quantityChange: 25, movementType: 'add', reason: 'Mobile scan' },
+      body: {
+        quantityChange: 25,
+        movementType: 'add',
+        reason: 'Delivery received without a purchase order',
+        reasonCode: 'delivery_without_po',
+        acknowledgeOpenPo: true,
+      },
       onSend: expect.any(Function),
     });
+  });
+});
+
+describe('submitItemAdjust — the open purchase order warning', () => {
+  const WARNING = {
+    purchaseOrders: [
+      { id: 'po-1', poNumber: 'PO-1001', supplierName: 'Sample Supply Co', quantityExpected: 12 },
+    ],
+    canReceive: false,
+  };
+
+  it('a 409 naming the orders is its own outcome: nothing written, nothing in doubt', async () => {
+    apiMock.api.mockRejectedValueOnce(
+      apiError(409, 'This item is on an open purchase order (PO-1001).', {
+        reason: 'open_purchase_order',
+        ...WARNING,
+      }),
+    );
+
+    const out = await submitItemAdjust('item-1', 12, {
+      shownTotal: 0,
+      reason: { code: 'delivery_without_po' },
+    });
+
+    expect(out).toEqual({ kind: 'open_po', warning: WARNING });
+    expect(unconfirmedStock.writes('item-1').size).toBe(0);
+    expect(unconfirmedStock.get('item-1')).toBeNull();
+    // Shown, never sent again behind the person's back.
+    expect(apiMock.api).toHaveBeenCalledTimes(1);
+  });
+
+  it('any other 409 stays a refusal with the server sentence', async () => {
+    apiMock.api.mockRejectedValueOnce(
+      apiError(409, 'Someone else changed this item.', { reason: 'other' }),
+    );
+
+    const out = await submitItemAdjust('item-1', 1, SHOWN);
+
+    expect(out).toEqual({
+      kind: 'refused',
+      alert: {
+        title: 'Could not adjust',
+        message: 'Someone else changed this item. Nothing was changed.',
+      },
+    });
+  });
+
+  it('a 409 whose orders are malformed is a refusal, never a warning with nothing in it', () => {
+    expect(
+      classifyAdjustFailure(
+        apiError(409, 'x', { reason: 'open_purchase_order', purchaseOrders: [] }),
+      ).kind,
+    ).toBe('refused');
+    expect(
+      classifyAdjustFailure(
+        apiError(409, 'x', { reason: 'open_purchase_order', purchaseOrders: 'po' }),
+      ).kind,
+    ).toBe('refused');
+  });
+
+  it('the same details on a status other than 409 are not read as the warning', () => {
+    const details = { reason: 'open_purchase_order', ...WARNING };
+    expect(classifyAdjustFailure(apiError(400, 'x', details)).kind).toBe('refused');
+    expect(classifyAdjustFailure(apiError(500, 'x', details)).kind).toBe('unconfirmed');
   });
 });
 
@@ -432,16 +590,32 @@ describe('a refusal before any write (the access check could not answer) is NOT 
 });
 
 describe('buildItemAdjustBody', () => {
-  it('falls back to the default reason for a blank one', () => {
-    expect(buildItemAdjustBody(2, '   ').reason).toBe(ITEM_ADJUST_DEFAULT_REASON);
-    expect(buildItemAdjustBody(2).reason).toBe(ITEM_ADJUST_DEFAULT_REASON);
+  it('stores the reason words, and sends details only when some were typed', () => {
+    expect(buildItemAdjustBody(2, { code: 'found_in_count', details: '   ' })).toEqual({
+      quantityChange: 2,
+      movementType: 'add',
+      reason: 'Found during a count',
+      reasonCode: 'found_in_count',
+    });
+    expect(buildItemAdjustBody(-2, { code: 'other', details: ' Given to the art room ' })).toEqual({
+      quantityChange: -2,
+      movementType: 'remove',
+      reason: 'Other: Given to the art room',
+      reasonCode: 'other',
+      reasonText: 'Given to the art room',
+    });
   });
 
   it('never sends a locationId — the service picks the rack/Unplaced, never Staging', () => {
-    expect(Object.keys(buildItemAdjustBody(1, 'x')).sort()).toEqual([
+    expect(
+      Object.keys(buildItemAdjustBody(1, { code: 'correction', details: 'x' }, true)).sort(),
+    ).toEqual([
+      'acknowledgeOpenPo',
       'movementType',
       'quantityChange',
       'reason',
+      'reasonCode',
+      'reasonText',
     ]);
   });
 });
@@ -474,22 +648,30 @@ describe('submitItemAdjust — offline (the item screen): queued only when nothi
       itemId: 'item-1',
       quantityChange: -1,
       movementType: 'remove',
-      reason: ITEM_ADJUST_DEFAULT_REASON,
+      reason: CORRECTION,
+      reasonCode: 'correction',
       notes: 'Queued offline on the phone at 2026-09-25T17:02:03.000Z (phone clock).',
       itemLabel: 'Polo S (POLO-S)',
     });
   });
 
-  it('keeps the sheet reason on the queued row', async () => {
+  it('keeps the chosen reason and details on the queued row, so the server checks them when it is sent', async () => {
     const q = offlineQueue(false);
 
-    await submitItemAdjust('item-1', 4, { ...SHOWN, reason: ' Found on shelf ', offline: q.offline });
+    await submitItemAdjust('item-1', 4, {
+      ...SHOWN,
+      reason: { code: 'found_in_count', details: ' On the top shelf ' },
+      offline: q.offline,
+    });
 
     expect(q.enqueue.mock.calls[0]?.[0]).toMatchObject({
       quantityChange: 4,
       movementType: 'add',
-      reason: 'Found on shelf',
+      reason: 'Found during a count: On the top shelf',
+      reasonCode: 'found_in_count',
+      reasonText: 'On the top shelf',
     });
+    expect(q.enqueue.mock.calls[0]?.[0]).not.toHaveProperty('acknowledgeOpenPo');
   });
 
   it('a queued change puts nothing in doubt: nothing is in flight', async () => {

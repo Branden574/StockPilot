@@ -128,8 +128,12 @@ describe('Adjust stock sheet (app/item/[id].tsx AdjustModalContent)', () => {
     (el) => tagOf(el, sf) === 'TextInput' && attrText(el, 'value', sf) === 'delta',
     'CHANGE field',
   );
+  // 2026-12: the reason is no longer one free-text box but the required
+  // reason list, StockReasonFields (its chips are the shared Chip, each its
+  // own button; its details box the shared Field). What this pins is
+  // unchanged: the control sits in the card and nothing above it folds it.
   const reasonField = find(
-    (el) => tagOf(el, sf) === 'TextInput' && attrText(el, 'value', sf) === 'reason',
+    (el) => tagOf(el, sf) === 'StockReasonFields' && attrText(el, 'value', sf) === 'reason',
     'REASON field',
   );
   const cancel = find((el) => tagOf(el, sf) === 'Button' && textOf(el, sf) === 'Cancel', 'Cancel');
@@ -376,6 +380,14 @@ describe('Adjust stock sheet: text fields have spoken names', () => {
   it('CHANGE and REASON fields carry accessibilityLabel, so VoiceOver does not read the placeholder', () => {
     const src = readFileSync(path.resolve(__dirname, '../../app/item/[id].tsx'), 'utf8');
     expect(src).toMatch(/placeholder="e\.g\. -3 or 12"\s*\n\s*accessibilityLabel="Change, plus adds, minus removes"/);
-    expect(src).toMatch(/placeholder="Cycle count variance, damage, etc\."\s*\n\s*accessibilityLabel="Reason, optional"/);
+    // 2026-12: the reason's details box moved into StockReasonFields; it is
+    // named by its label's words, never left to its placeholder.
+    const reason = readFileSync(
+      path.resolve(__dirname, '../components/stock-reason-fields.tsx'),
+      'utf8',
+    );
+    expect(reason).toMatch(
+      /placeholder="What happened, in a few words"\s*\n\s*accessibilityLabel=\{detailsLabel\}/,
+    );
   });
 });
