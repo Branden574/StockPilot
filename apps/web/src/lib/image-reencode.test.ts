@@ -251,6 +251,59 @@ describe('stripMetadataForServing', () => {
     expect(await stripMetadataForServing(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), 'jpeg')).toBeNull();
   });
 
+  it('L1 — a JPEG cut short (no end marker, some rows missing) that carries GPS is served as a clean image', async () => {
+    const whole = await sharp({
+      create: { width: 160, height: 160, channels: 3, background: { r: 90, g: 30, b: 160 } },
+    })
+      .jpeg({ quality: 90 })
+      .withExif(GPS)
+      .toBuffer();
+    expect(whole.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
+    const cut = whole.subarray(0, whole.length - Math.floor(whole.length / 5));
+    expect(hasGpsIfd((await sharp(cut).metadata()).exif)).toBe(true);
+    const out = await stripMetadataForServing(new Uint8Array(cut), 'jpeg');
+    expect(out).not.toBeNull();
+    const bytes = Buffer.from(out!.bytes);
+    const meta = await sharp(bytes).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect([meta.width, meta.height]).toEqual([160, 160]);
+    expect(meta.exif).toBeUndefined();
+    expect(meta.xmp).toBeUndefined();
+    expect(meta.iptc).toBeUndefined();
+    expect(bytes.includes(Buffer.from('PinCam'))).toBe(false);
+  });
+
+  it('L1 — a photo-like JPEG with GPS cut 2% and 10% short is served clean, at full size', async () => {
+    const w = 320;
+    const h = 240;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 7919 + (i >> 5) * 31) % 256;
+    const whole = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 90 }).withExif(GPS).toBuffer();
+    for (const frac of [0.02, 0.1]) {
+      const cut = whole.subarray(0, whole.length - Math.floor(whole.length * frac));
+      const out = await stripMetadataForServing(new Uint8Array(cut), 'jpeg');
+      expect(out, String(frac)).not.toBeNull();
+      const meta = await sharp(Buffer.from(out!.bytes)).metadata();
+      expect([meta.width, meta.height]).toEqual([w, h]);
+      expect(meta.exif).toBeUndefined();
+      expect(Buffer.from(out!.bytes).includes(Buffer.from('PinCam'))).toBe(false);
+    }
+  });
+
+  it('L1 — garbage, and a JPEG cut inside its header, still give no bytes', async () => {
+    expect(await stripMetadataForServing(new TextEncoder().encode('not a photo at all'), 'jpeg')).toBeNull();
+    const whole = await fixture('jpeg');
+    expect(await stripMetadataForServing(new Uint8Array(whole.subarray(0, 40)), 'jpeg')).toBeNull();
+  });
+
+  it('L1 — only the serving path tolerates a cut-short file: the upload re-encode still refuses it', async () => {
+    const whole = await sharp({ create: { width: 160, height: 160, channels: 3, background: '#5a1ea0' } })
+      .jpeg()
+      .toBuffer();
+    const cut = whole.subarray(0, whole.length - Math.floor(whole.length / 5));
+    expect(await reencodeWithoutMetadata(new Uint8Array(cut), 'jpeg')).toBeNull();
+  });
+
   it('fails closed past the pixel limit, and passes a limit on every sharp call', async () => {
     const input = await fixture('png');
     sharpCalls.length = 0;

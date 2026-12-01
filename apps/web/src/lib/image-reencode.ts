@@ -172,7 +172,13 @@ export async function stripMetadataForServing(
     const quality = options.quality ?? DEFAULT_QUALITY;
     const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     // rotate() with no angle applies the EXIF orientation to the pixels.
-    const oriented = sharp(input, { limitInputPixels: limit }).rotate();
+    // failOn 'none' (serving only; finalize keeps sharp's default): an old
+    // JPEG cut a little short, which a browser still shows, is served rather
+    // than lost. 'error' and 'truncated' were tried and still refuse it
+    // ("premature end of JPEG image", sharp 0.35). Bytes with no readable
+    // header still fail, and every limit and the re-read below still apply,
+    // so nothing with metadata is ever sent.
+    const oriented = sharp(input, { limitInputPixels: limit, failOn: 'none' }).rotate();
     const encoded =
       kind === 'jpeg'
         ? oriented.jpeg({ quality, mozjpeg: true })

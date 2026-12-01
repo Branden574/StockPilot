@@ -177,6 +177,25 @@ describe('GET /m/[token]/photo/[n]', () => {
     expect(body.includes(Buffer.from('PinCam'))).toBe(false);
   });
 
+  it('L1 — an old JPEG with GPS whose last bytes were cut off is served as a clean image, not a 404', async () => {
+    const raw = Buffer.alloc(320 * 240 * 3);
+    for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 7919 + (i >> 5) * 31) % 256;
+    const whole = await sharp(raw, { raw: { width: 320, height: 240, channels: 3 } })
+      .jpeg({ quality: 90 })
+      .withExif(GPS_EXIF)
+      .toBuffer();
+    expect(hasGpsIfd(whole)).toBe(true);
+    const cut = whole.subarray(0, whole.length - Math.floor(whole.length / 10));
+    resolveMaintenanceSharePhotoMock.mockResolvedValue({ storagePath: 'org/req/att-cut.jpg', mimeType: 'image/jpeg', filename: 'cut' });
+    downloadMock.mockResolvedValue({ data: blobFor(new Uint8Array(cut)), error: null });
+    const res = await callRoute(TOKEN, '0');
+    expect(res.status).toBe(200);
+    const body = Buffer.from(await res.arrayBuffer());
+    expect((await sharp(body).metadata()).exif).toBeUndefined();
+    expect(hasGpsIfd(body)).toBe(false);
+    expect(body.includes(Buffer.from('PinCam'))).toBe(false);
+  });
+
   it('finding 5 — a stored type outside JPEG, PNG and WEBP is never served', async () => {
     resolveMaintenanceSharePhotoMock.mockResolvedValue({
       storagePath: 'org/req/att.gif',
