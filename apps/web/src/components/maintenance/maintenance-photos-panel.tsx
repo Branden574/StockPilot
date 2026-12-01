@@ -232,7 +232,28 @@ export function maintenancePhotoEndpoints(
   };
 }
 
-async function uploadOne(endpoints: PhotoPanelEndpoints, file: File, note: string | null): Promise<void> {
+/** The file types the picker offers (the panel's, and the New request form's). */
+export const MAINTENANCE_PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+
+/**
+ * One photo, from the browser to a saved attachment: resize / HEIC to JPEG,
+ * mint, PUT, finalize. The panel uses it for each upload, and the New request
+ * form uses the same function for the photos chosen before the request has an
+ * id (so there is one upload path). Throws an Error whose message is plain.
+ */
+export async function uploadMaintenancePhoto(
+  endpoints: PhotoPanelEndpoints,
+  file: File,
+  note: string | null = null,
+): Promise<void> {
+  return uploadOne(endpoints, file, note);
+}
+
+async function uploadOne(
+  endpoints: PhotoPanelEndpoints,
+  file: File,
+  note: string | null,
+): Promise<void> {
   // 1) Client-side resize + HEIC->JPEG transcode + thumb generation. The
   // real return shape is { master: File, thumbBlob: Blob | null, lqip }
   // (`ImageVariants` in lib/image-variants.ts) — thumbBlob can be null when transcoding
@@ -408,7 +429,9 @@ export function MaintenancePhotosPanel(props: Props) {
   }
 
   async function runUpload(item: QueuedUpload) {
-    setUploads((prev) => prev.map((u) => (u.key === item.key ? { ...u, status: 'uploading', message: undefined } : u)));
+    setUploads((prev) =>
+      prev.map((u) => (u.key === item.key ? { ...u, status: 'uploading', message: undefined } : u)),
+    );
     try {
       if (item.pendingFinalize) {
         // The photo is already up; only its finalize is unsettled.
@@ -594,7 +617,7 @@ export function MaintenancePhotosPanel(props: Props) {
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept={MAINTENANCE_PHOTO_ACCEPT}
           capture="environment"
           multiple
           hidden
@@ -602,7 +625,11 @@ export function MaintenancePhotosPanel(props: Props) {
         />
       )}
       {photos.length > 0 ? (
-        <ul className={card ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-3 gap-3 sm:grid-cols-4'}>
+        <ul
+          className={
+            card ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-3 gap-3 sm:grid-cols-4'
+          }
+        >
           {photos.map((p) => {
             const removable = p.canRemove !== false;
             const shown = p.thumbUrl ?? p.url;
