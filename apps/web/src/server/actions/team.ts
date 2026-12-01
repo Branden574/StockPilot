@@ -27,6 +27,11 @@ import {
   NOT_SET_UP_MESSAGE,
   unexpectedActionError,
 } from '@/server/lib/action-error-result';
+import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
+  classifyPasswordUpdateError,
+} from '@/server/actions/auth-error-classify';
 import { SESSION_CHANGED } from '@/server/services/step-up-held';
 
 import {
@@ -34,6 +39,7 @@ import {
   err,
   inviteMemberSchema,
   ok,
+  passwordSchema,
   setMemberChartersSchema,
   setMemberWarehouseAccessSchema,
   updateMemberRoleSchema,
@@ -556,7 +562,9 @@ export async function acceptInviteAction(
 
 const acceptInviteWithSignupSchema = z.object({
   token: z.string().min(1),
-  password: z.string().min(8).max(128),
+  // The shared rule (packages/core schemas/common.ts), as the reset and the
+  // change: the invite form checks the same schema before it sends.
+  password: passwordSchema,
   fullName: z.string().min(1).max(120).optional(),
 });
 
@@ -665,8 +673,29 @@ export async function acceptInviteWithSignupAction(input: {
     email_confirm: true,
     user_metadata: parsed.data.fullName ? { full_name: parsed.data.fullName } : {},
   });
-  if (createErr || !created.user) {
-    return err('internal_error', createErr?.message ?? 'Failed to create user');
+  if (createErr || !created?.user) {
+    // GoTrue's refusal in plain words, read by its code only (the reset's
+    // classifier, auth-error-classify.ts), never its text (S31): a password the
+    // provider's rules or breach check refuse says the reset's sentences; an
+    // address that got an account since the check above says the
+    // existing-account answer; anything else is reported and says the fixed
+    // sentence.
+    const code = (createErr as { code?: unknown } | null)?.code;
+    if (code === 'email_exists' || code === 'user_already_exists') {
+      return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
+    }
+    const refusal = classifyPasswordUpdateError(createErr);
+    if (refusal?.kind === 'weak') {
+      return err(
+        'validation_error',
+        refusal.breached ? PASSWORD_BREACHED_COPY : PASSWORD_RULES_COPY,
+      );
+    }
+    return unexpectedActionError(
+      createErr ?? new Error('createUser returned no user'),
+      'actions.team.invite_signup',
+      { organizationId: invite.organization_id as string },
+    );
   }
 
   // 4. Optionally create a user_profiles row matching the new auth user. The

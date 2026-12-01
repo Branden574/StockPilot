@@ -102,7 +102,7 @@ import { acceptInviteAction, acceptInviteWithSignupAction } from './team';
 
 const INVITE_ORG = h.inviteOrg;
 const ADMIN_EMAIL = 'platform-admin@example.com';
-const PASSWORD = 'chosen-by-the-token-holder';
+const PASSWORD = 'Chosen-by-the-token-holder1';
 // Invite tokens are 22 characters (16 random bytes, base64url); acceptInviteSchema needs 20 or more.
 const TOKEN_MEMBER = 'invite-token-member-01';
 const TOKEN_EXISTING = 'invite-token-exists-01';

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
   classifyMfaCodeError,
   classifyPasswordUpdateError,
   isBannedUserAuthError,
@@ -85,6 +87,9 @@ describe('classifyPasswordUpdateError', () => {
     [{ code: 'session_not_found', status: 403 }, { kind: 'session_gone' }],
     [{ code: 'session_expired', status: 403 }, { kind: 'session_gone' }],
     [{ code: 'refresh_token_not_found', status: 400 }, { kind: 'session_gone' }],
+    [{ code: 'reauthentication_needed', status: 400 }, { kind: 'reauth' }],
+    [{ code: 'reauthentication_not_valid', status: 400 }, { kind: 'reauth' }],
+    [{ code: 'reauth_nonce_missing', status: 400 }, { kind: 'reauth' }],
   ])('reads %j as %j', (error, expected) => {
     expect(classifyPasswordUpdateError(error)).toEqual(expected);
   });
@@ -112,6 +117,15 @@ describe('classifyPasswordUpdateError', () => {
     expect(
       classifyPasswordUpdateError({ code: 'unexpected_failure', message: 'insufficient_aal' }),
     ).toBeNull();
+  });
+
+  it("shares the reset's weak-password sentences word for word", () => {
+    expect(PASSWORD_RULES_COPY).toBe(
+      'This password does not meet the password rules. Choose a stronger one.',
+    );
+    expect(PASSWORD_BREACHED_COPY).toBe(
+      'This password has appeared in a known data breach. Choose a different one.',
+    );
   });
 
   it('is null for a missing, null or undefined error', () => {

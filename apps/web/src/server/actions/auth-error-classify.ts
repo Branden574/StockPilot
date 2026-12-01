@@ -65,6 +65,16 @@ export function isBannedUserAuthError(
  *   session_not_found,        the link's session is gone: spent, expired, or
  *   session_expired,          ended by a reset finished in another tab
  *   refresh_token_not_found
+ *   reauthentication_needed,  GoTrue wants the sign-in confirmed again before
+ *   reauthentication_not_valid, the password changes (its "Secure password
+ *   reauth_nonce_missing      change" and "Require current password" checks);
+ *                             the signed-in change answers sign in again
+ *
+ * The codes are the ones @supabase/auth-js 2.116.0 lists in
+ * src/lib/error-codes.ts. That list names no code of its own for a missing or
+ * wrong current password; whatever GoTrue answers there is not guessed at here
+ * and falls to the caller's fixed sentence, reported (the lab walk before the
+ * "Require current password" switch records the real code).
  *
  * The one exception is the SDK's own session-missing error. auth-js turns
  * GoTrue's session_not_found into AuthSessionMissingError, and raises it itself
@@ -79,7 +89,24 @@ export type PasswordUpdateRefusal =
   | { kind: 'aal' }
   | { kind: 'same' }
   | { kind: 'weak'; breached: boolean }
-  | { kind: 'session_gone' };
+  | { kind: 'session_gone' }
+  | { kind: 'reauth' };
+
+/**
+ * The reset flow's words for GoTrue's weak_password refusal (docket B50),
+ * shared with the signed-in change and the invite sign-up so all three say
+ * the same thing.
+ */
+export const PASSWORD_BREACHED_COPY =
+  'This password has appeared in a known data breach. Choose a different one.';
+export const PASSWORD_RULES_COPY =
+  'This password does not meet the password rules. Choose a stronger one.';
+
+const REAUTH_CODES: ReadonlySet<unknown> = new Set([
+  'reauthentication_needed',
+  'reauthentication_not_valid',
+  'reauth_nonce_missing',
+]);
 
 const SESSION_GONE_CODES: ReadonlySet<unknown> = new Set([
   'session_not_found',
@@ -103,6 +130,7 @@ export function classifyPasswordUpdateError(
   if (SESSION_GONE_CODES.has(code) || error?.name === 'AuthSessionMissingError') {
     return { kind: 'session_gone' };
   }
+  if (REAUTH_CODES.has(code)) return { kind: 'reauth' };
   return null;
 }
 

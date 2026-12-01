@@ -45,6 +45,8 @@ import {
   rememberPreferenceOptions,
 } from '@/lib/supabase/session-cookies';
 import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
   classifyPasswordUpdateError,
   isBannedUserAuthError,
 } from '@/server/actions/auth-error-classify';
@@ -883,6 +885,10 @@ export async function completePasswordResetAction(
   const atUpdate = atUpdateNow.claims;
   if (!openedFromResetLink(atUpdate.amr, Math.floor(Date.now() / 1000))) {
     return err('forbidden', RESET_NEEDS_LINK);
+  // No current_password here: a reset link's session has none to send. Whether
+  // GoTrue's "Require current password when updating" exempts a recovery
+  // session must be proven against a real provider (a reset link completed
+  // with the switch on) before that switch is turned on.
   }
 
   const { data: updated, error } = await supabase.auth.updateUser({
@@ -1015,6 +1021,41 @@ export async function completePasswordResetAction(
 }
 
 /**
+ * GoTrue's refusal of the signed-in password change, in plain words: read by
+ * its code only (auth-error-classify.ts), never its text, which can echo what
+ * was sent. A refusal the classifier does not know is reported and answers the
+ * fixed sentence (S31). Nothing has changed: the old password still works.
+ */
+function changePasswordRefusal(updateError: unknown): ActionResult<never> {
+  const refusal = classifyPasswordUpdateError(
+    updateError as Parameters<typeof classifyPasswordUpdateError>[0],
+  );
+  switch (refusal?.kind) {
+    case 'weak':
+      return err(
+        'validation_error',
+        refusal.breached ? PASSWORD_BREACHED_COPY : PASSWORD_RULES_COPY,
+      );
+    case 'same':
+      return err('validation_error', 'Choose a password that is different from your current one.');
+    case 'aal':
+      return err(
+        'forbidden',
+        'Complete the MFA challenge before changing your password. Sign out and sign back in to step up.',
+      );
+    case 'reauth':
+      return err(
+        'forbidden',
+        'Your sign-in needs to be confirmed again before your password can change. Sign out, sign back in, and try again.',
+      );
+    case 'session_gone':
+      return err('unauthenticated', SESSION_CHANGED);
+    default:
+      return unexpectedActionError(updateError, 'actions.auth.change_password');
+  }
+}
+
+/**
  * Change the signed-in user's password. Re-authenticates with the current
  * password before applying the new one.
  *
@@ -1142,11 +1183,16 @@ export async function changePasswordAction(
       'Could not confirm your sign-in just now, so your password was not changed. Try again in a moment.',
     );
   }
+  // current_password goes with the new one, so the change keeps working once
+  // GoTrue's "Require current password when updating" is on (auth-js 2.116.0
+  // UserAttributes.current_password, sent in the PUT /user body). While that
+  // switch is off GoTrue ignores it; the app's own check above stays either way.
 
   const { data: updated, error: updateError } = await supabase.auth.updateUser({
+    current_password: parsed.data.currentPassword,
     password: parsed.data.newPassword,
   });
-  if (updateError) return err('internal_error', updateError.message);
+  if (updateError) return changePasswordRefusal(updateError);
 
   // The update's answer names the account the new password was set for. When
   // that is not the account whose current password was checked, the session
