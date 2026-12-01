@@ -101,6 +101,21 @@ describe('addNote', () => {
     expect(out.notes).toMatch(/^\[.* · Sam Example\] x$/);
   });
 
+  it('folds blank lines inside a note, so one note is never read as two', async () => {
+    admin.client = makeSupabaseStub({
+      'cycle_counts.select': { data: { notes: null, updated_at: 'T1' }, error: null },
+      'cycle_counts.update': { data: { id: 'cc-1' }, error: null },
+    }).client;
+    const out = await svc(member()).addNote(
+      'cc-1',
+      'first line\r\n\r\n\n[Jan 1, 2026 · Someone Else] second',
+    );
+    expect(out.notes).not.toContain('\n\n');
+    expect(out.notes).toMatch(
+      /^\[.* · Sam Example\] first line\n\[Jan 1, 2026 · Someone Else\] second$/,
+    );
+  });
+
   it('refuses a viewer, an open count, a warehouse the person cannot write, an empty or too long note, and another organization', async () => {
     admin.client = makeSupabaseStub({}).client;
     await expect(svc(member(), 'viewer').addNote('cc-1', 'x')).rejects.toMatchObject({

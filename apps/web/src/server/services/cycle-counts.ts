@@ -1960,7 +1960,13 @@ export class CycleCountsService {
   async addNote(id: string, text: string): Promise<{ notes: string }> {
     assertModuleEnabled(this.ctx, 'cycle_counts');
     assertPermission(this.ctx, 'stock:adjust');
-    const body = (text ?? '').trim();
+    // Blank lines inside a note are folded to single line breaks: a blank line
+    // is what separates one stamped note from the next, so a note can never
+    // be read as two.
+    const body = (text ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
     if (body.length < 1) throw new ServiceError('validation_error', 'Write a note first.');
     if (body.length > CYCLE_COUNT_NOTE_MAX) {
       throw new ServiceError(
