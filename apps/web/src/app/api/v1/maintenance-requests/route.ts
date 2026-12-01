@@ -7,6 +7,12 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceRequestsService } from '@/server/services/maintenance-requests';
 
+/**
+ * The marker a phone build sends once its New request screen asks for the
+ * site, category, building, room, department and contact phone. See POST.
+ */
+const MAINTENANCE_FORM_VERSION = 2;
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -74,8 +80,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
   }
 
+  // A phone build that shows the required fields sends `formVersion: 2`;
+  // that request gets the web form's rule. A body without the key is an
+  // installed phone that has not taken the update and is handled exactly as
+  // before (base schema, the service called with the body alone).
+  let webForm = false;
+  if (body && typeof body === 'object' && !Array.isArray(body) && 'formVersion' in body) {
+    const { formVersion, ...rest } = body as Record<string, unknown>;
+    if (formVersion !== MAINTENANCE_FORM_VERSION) {
+      return NextResponse.json(
+        { error: 'validation_error', message: 'Please check the form.' },
+        { status: 400 },
+      );
+    }
+    body = rest;
+    webForm = true;
+  }
+
   try {
-    const res = await new MaintenanceRequestsService(ctx).create(body);
+    const svc = new MaintenanceRequestsService(ctx);
+    const res = webForm ? await svc.create(body, { webForm: true }) : await svc.create(body);
     return NextResponse.json(res, { status: 201 });
   } catch (e) {
     return serviceErrorResponse(e, 'api.v1.maintenance-requests.create');
