@@ -47,6 +47,14 @@ type DetailSearchParams = {
   filter?: string;
 };
 
+/** The count's notes on one line under the title. A finished count's notes can
+ *  hold many added notes, shown whole in the Notes card, so here only the start. */
+function notesForSubline(notes: string, status: string): string {
+  if (status === 'in_progress') return notes;
+  const flat = notes.replace(/\s+/g, ' ').trim();
+  return flat.length > 160 ? `${flat.slice(0, 160).trimEnd()}…` : flat;
+}
+
 /** The h1's id: the count's reference names the count table's scroll region. */
 const TITLE_ID = 'cycle-count-title';
 
@@ -201,7 +209,7 @@ export default async function CycleCountDetailPage({
         subline={
           <>
             {scopeLabel}
-            {header.notes ? ` · ${header.notes}` : ''}
+            {header.notes ? ` · ${notesForSubline(header.notes, header.status)}` : ''}
           </>
         }
         actions={

@@ -221,6 +221,8 @@ export type AuditEvent =
   | 'item.serial.deleted'
   | 'cycle_count.started'
   | 'cycle_count.canceled'
+  /** A note added to a completed or canceled count (cycle-counts.ts addNote): extra {length, status}, never the text. */
+  | 'cycle_count.note_added'
   | 'cycle_count.posted'
   | 'cycle_count.assigned'
   | 'cycle_count.released'

@@ -6,9 +6,11 @@ import {
   CYCLE_COUNT_PAGE_SIZE,
   CYCLE_COUNT_POST_MANAGER_ONLY_COPY,
   cycleCountCloseGate,
+  formatOrgDateTime,
   isManagerOrAbove,
   parseCycleCountSearch,
   parsePageParam,
+  resolveOrgTimezone,
   startOfOrgDay,
   toListPage,
   type ListPage,
@@ -18,6 +20,7 @@ import { countScopeWarehouseIds, mayReadCount } from '@/lib/auth/count-read-scop
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
 import { getCachedOrgTimezone } from '@/lib/dashboard/cached-org';
 import { reportError } from '@/lib/error-reporter';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 import { audit } from './audit';
 import { dispatchEvent } from './integration-events';
@@ -396,6 +399,11 @@ function mapStartCycleCountError(
   }
   return new ServiceError('internal_error', message);
 }
+
+/** One added note: 1 to 1000 characters. */
+export const CYCLE_COUNT_NOTE_MAX = 1000;
+/** The most a count's notes may hold once notes have been added to it. */
+export const CYCLE_COUNT_NOTES_TOTAL_MAX = 8000;
 
 export class CycleCountsService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -1930,6 +1938,137 @@ export class CycleCountsService {
       },
       this.ctx,
     );
+  }
+
+  /**
+   * Adds a note to a COMPLETED or CANCELED count (append-only: the text
+   * already there is never edited or removed).
+   *
+   * WHO: the gate that lets a person record a counted line (recordCount):
+   * the cycle_counts module, stock:adjust, and assertSessionAccess (write
+   * access to the count's warehouse); plus the count's read scope. The
+   * assignee lock does not apply: a closed count has no one counting.
+   *
+   * WHY THE ADMIN CLIENT: tg_cycle_counts_status_guard (0368) refuses every
+   * UPDATE of a closed count made as `authenticated`, so the member's own
+   * client cannot write it. Only AFTER every check above has run with the
+   * member's context, one row is updated (id AND organization_id AND status
+   * closed), only `notes`, compare-and-swap on updated_at so two people
+   * adding at once never overwrite each other (one retry, then a conflict).
+   * The stamp's name and time come from the server, never from the caller.
+   */
+  async addNote(id: string, text: string): Promise<{ notes: string }> {
+    assertModuleEnabled(this.ctx, 'cycle_counts');
+    assertPermission(this.ctx, 'stock:adjust');
+    // Blank lines inside a note are folded to single line breaks: a blank line
+    // is what separates one stamped note from the next, so a note can never
+    // be read as two.
+    const body = (text ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+    if (body.length < 1) throw new ServiceError('validation_error', 'Write a note first.');
+    if (body.length > CYCLE_COUNT_NOTE_MAX) {
+      throw new ServiceError(
+        'validation_error',
+        `A note can be at most ${CYCLE_COUNT_NOTE_MAX} characters.`,
+      );
+    }
+    const { data: header, error: hErr } = await this.ctx.supabase
+      .from('cycle_counts')
+      .select('id, warehouse_id, assigned_to, status')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (hErr) throw new ServiceError('internal_error', hErr.message);
+    if (!header) throw new ServiceError('not_found', 'Cycle count not found.');
+    const h = header as unknown as Pick<CycleCountRow, 'warehouse_id' | 'assigned_to' | 'status'>;
+    await this.assertMayRead(h);
+    if (h.status !== 'completed' && h.status !== 'canceled') {
+      throw new ServiceError(
+        'conflict',
+        'Notes are added here once a count is completed or canceled.',
+      );
+    }
+    await this.assertSessionAccess(id);
+
+    const stamp = await this.noteStamp();
+    const admin = createAdminClient();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // The current text, read on every try, so a retry builds on what the
+      // other person just wrote.
+      const { data: cur, error: cErr } = await admin
+        .from('cycle_counts')
+        .select('notes, updated_at')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .in('status', ['completed', 'canceled'])
+        .maybeSingle();
+      if (cErr) throw new ServiceError('internal_error', cErr.message);
+      if (!cur) throw new ServiceError('not_found', 'Cycle count not found.');
+      const prev = (cur as { notes: string | null; updated_at: string }).notes ?? '';
+      const next = `${prev}${prev ? '\n\n' : ''}[${stamp}] ${body}`;
+      if (next.length > CYCLE_COUNT_NOTES_TOTAL_MAX) {
+        throw new ServiceError(
+          'validation_error',
+          'This count has too many notes to add another. Start a new count to keep going.',
+        );
+      }
+      const { data: updated, error: uErr } = await admin
+        .from('cycle_counts')
+        .update({ notes: next })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .in('status', ['completed', 'canceled'])
+        .eq('updated_at', (cur as { updated_at: string }).updated_at)
+        .select('id')
+        .maybeSingle();
+      if (uErr) throw new ServiceError('internal_error', uErr.message);
+      if (updated) {
+        await audit(
+          {
+            event: 'cycle_count.note_added',
+            entityType: 'cycle_count',
+            entityId: id,
+            extra: { length: body.length, status: h.status },
+          },
+          this.ctx,
+        );
+        return { notes: next };
+      }
+    }
+    throw new ServiceError(
+      'conflict',
+      'Someone else added a note at the same moment. Reload to see it, then add yours again.',
+    );
+  }
+
+  /** "Dec 1, 2026, 12:05 PM PST · Full Name": the organization's own time and
+   *  the member's name, both from the server. */
+  private async noteStamp(): Promise<string> {
+    const [{ data: profile }, tz] = await Promise.all([
+      this.ctx.supabase
+        .from('user_profiles')
+        .select('full_name, email')
+        .eq('id', this.ctx.userId)
+        .maybeSingle(),
+      getCachedOrgTimezone(this.ctx.organizationId).catch(() => null),
+    ]);
+    const p = profile as { full_name: string | null; email: string | null } | null;
+    const who = p?.full_name?.trim() || p?.email?.trim() || 'A team member';
+    const when = formatOrgDateTime(
+      new Date(),
+      {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      },
+      resolveOrgTimezone(tz),
+    );
+    return `${when} · ${who}`;
   }
 
   /**
