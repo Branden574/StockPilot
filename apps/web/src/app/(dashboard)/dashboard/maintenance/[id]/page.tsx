@@ -7,6 +7,7 @@ import { can, formatMaintenanceRequestNumber, relatedLocationText, uuidSchema } 
 import { AssignOwnerSelect, type MaintenanceOwnerOption } from '@/components/maintenance/assign-owner-select';
 import { MaintenanceEmailAction } from '@/components/maintenance/maintenance-email-action';
 import { MaintenanceNotesPanel, type MaintenanceNoteRow } from '@/components/maintenance/maintenance-notes-panel';
+import { PhotoViewerGrid } from '@/components/maintenance/photo-viewer-grid';
 import { MaintenanceReview } from '@/components/maintenance/maintenance-review';
 import { MaintenanceStatusBadge } from '@/components/maintenance/maintenance-status-badge';
 import { MaintenanceShareLinkProvider } from '@/components/maintenance/share-link-context';
@@ -15,7 +16,6 @@ import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
 import { PageHeaderBackLink } from '@/components/patterns/page-header';
-import { PatternPhoto } from '@/components/patterns/photo';
 import { Badge } from '@/components/ui/badge';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { formatRelative } from '@/lib/utils';
@@ -61,28 +61,6 @@ function ActivityRow({ label, children }: { label: ReactNode; children: ReactNod
     >
       {children}
     </KeyValueRow>
-  );
-}
-
-/** A read-only grid of request photos (a closed request, the resolution
- *  proof): the small rendition in a fixed tile, the missing-photo hatch when
- *  a signed link has expired. */
-function PhotoGrid({
-  photos,
-}: {
-  photos: { id: string; url: string; thumbUrl: string | null; originalFilename: string }[];
-}) {
-  return (
-    <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-      {photos.map((p) => (
-        <li
-          key={p.id}
-          className="border-border relative h-24 overflow-hidden rounded-md border bg-white"
-        >
-          <PatternPhoto src={p.thumbUrl ?? p.url} alt={p.originalFilename} />
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -312,7 +290,7 @@ export default async function MaintenanceRequestDetailPage({
                     No photos were added to this request.
                   </p>
                 ) : (
-                  <PhotoGrid photos={requesterPhotos} />
+                  <PhotoViewerGrid label="photo" photos={requesterPhotos} />
                 )
               ) : (
                 // B104: Remove only for whoever remove() lets through, the
@@ -334,7 +312,7 @@ export default async function MaintenanceRequestDetailPage({
 
             {resolutionPhotos.length > 0 ? (
               <DetailSection title={`Resolution proof (${resolutionPhotos.length})`}>
-                <PhotoGrid photos={resolutionPhotos} />
+                <PhotoViewerGrid label="resolution proof photo" photos={resolutionPhotos} />
                 <p className="text-muted-foreground mt-3 text-[12px]">
                   {/* Fix wave (Important 1): this card intentionally renders
                       STRAY kind='resolution' rows even on a still-open request
