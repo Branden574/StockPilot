@@ -261,7 +261,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // fc818785...06b9.
   'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
   'app/order/manage-items.tsx': 'b3ce102b118248db26bd598f835ecc7532a00e46e7dcaf16a0812d0cbf427e45',
-  'app/scan-po/index.tsx': '30b004eb8c64674aca62d0e528f9156d8175bd96b85a657a40abb3c7c973ee0c',
+  // Re-pinned for the PO number (Classic is meant to change: the scan screen has an optional PO
+  // number box). Before this the pin was 30b004eb...ee0c.
+  'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
   // What's New, the scanner tip and the signature pad's frame (native-core).
   'src/components/onboarding/whats-new.tsx':
     '27fa3281710afedf24745193c45f92a0aaf450a89583ad002c8a1e7b98451c8e',
@@ -309,7 +311,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/location/[id].tsx': '9d56b6be06f47593d91058575d22894a50a7f6a43e7147e684ac3ad67409f13a',
   'app/maintenance/[id].tsx': 'e6e53b7e9c5fad8c5943664d05ae6013ca318498aafe7c288fc874887327fc47',
   'app/maintenance/new.tsx': 'e98d670b7b43b465ef0f8498459097af3f8b4e54c0a863b3c75abbb2cc315f67',
-  'app/po-import/[id].tsx': 'da091d8135b45a9f1a473a91e0ee5fdb90802e9ab9dce5a333cdf862553edb5d',
+  // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
+  // box with a focus edge, and the heading shows the typed number first). Before this the pin was
+  // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
+  // fails it is shown as unread, with a note) and an empty box meaning generate.
+  'app/po-import/[id].tsx': 'bef95c2949b4feacff469f5f61787b1b23ec122ef259fc5e7937ea8145baf9d7',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.

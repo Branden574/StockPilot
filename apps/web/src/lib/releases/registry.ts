@@ -175,7 +175,11 @@ export const RELEASES: Release[] = [
     // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-photos (2026-11-30; was: '2026-11-29T07:09:00Z'): the phone item
     // photos release below is dated 2026-11-30T11:23:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-11-30T11:23:00Z',
+    // Moved again by docs/whats-new-bundle-search (2026-11-30; was: '2026-11-30T11:23:00Z'): the bundle
+    // component search release below is dated 2026-11-30T23:22:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-po-import-number (2026-12-01; was: '2026-11-30T23:22:00Z'): the PO import
+    // number release below is dated 2026-12-01T00:17:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-01T00:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -260,6 +264,86 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'po-import-keeps-number-2026-11',
+    revision: 1,
+    // PO import: the purchase order keeps the number on the document or the number typed (PR #691), web and
+    // phone (the phone gets it by an over-the-air update). publishedAt is the whole minute before the website
+    // change was live (2026-12-01T00:17:01Z), as given.
+    // Claims checked against main at 903482d9c: the scan page and the review page each have a PO number box
+    // (apps/web/src/components/po-imports/po-scan-form.tsx, po-import-detail.tsx; apps/mobile/app/scan-po/index.tsx,
+    // apps/mobile/app/po-import/[id].tsx), a typed number wins over the one read from the document, clearing the
+    // box on review gives a generated number, and a number already on another purchase order stops the approval
+    // with a message (apps/web/src/server/services/po-imports.ts).
+    // Left out on purpose: how the number is read or checked.
+    // Audience: purchase_orders:manage, the permission the PO import and scan pages check
+    // (apps/web/src/app/(dashboard)/dashboard/purchase-orders/imports/layout.tsx). Platform: web and phone. No link.
+    status: 'published',
+    title: 'Imported purchase orders keep the PO number on the document',
+    summary:
+      'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document. You can also type the PO number yourself on the scan screen and the review screen, on the web and in the phone app.',
+    publishedAt: '2026-12-01T00:17:00Z',
+    entries: [
+      {
+        id: 'po-import-keeps-number-on-document',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Imported purchase orders keep the PO number on the document',
+        whatChanged:
+          'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document, through Purchase Orders and receiving, until someone changes it.',
+        whyItMatters:
+          'The number you see in Purchase Orders and when receiving is the number on the paper, so it is easy to match to the vendor\'s document.',
+        howItAffectsYou:
+          'Nothing else about scanning or importing changed. You only see the difference in the PO number of a purchase order made from a document.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'] },
+      },
+      {
+        id: 'po-import-type-the-number',
+        category: 'new',
+        area: 'Purchase orders',
+        title: 'Type the PO number yourself',
+        whatChanged:
+          'The scan screen and the review screen have a PO number box, on the web and in the phone app. A number you type wins over the one read from the document, and clearing the box on review gives a generated number. If the number is already on another purchase order, approval stops and tells you.',
+        whyItMatters: 'You can set the PO number yourself when the document has none or the one read is wrong.',
+        howItAffectsYou:
+          'The box is optional. Leave it empty to use the number read from the document. In the phone app, the box shows after the latest update.',
+        whatToDo:
+          'To use your own number, type it in the PO number box before the scan or on the review screen. In the phone app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['purchase_orders:manage'] },
+      },
+    ],
+  },
+  {
+    id: 'bundle-component-search-2026-11',
+    revision: 1,
+    // Bundle edit: the search results for adding a component (PR #689), web only. publishedAt is the whole
+    // minute after the website change was live (merged 2026-11-30T23:18:44Z).
+    // Claims checked against main at 5b2bc3872: the component search list on the bundle form
+    // (apps/web/src/components/bundles/bundle-component-picker.tsx), which is a solid list now.
+    // Left out on purpose: the borrower list on rentals and how the list is drawn.
+    // Audience: bundles:manage, the permission the bundle edit page checks. Platform: the website. No link.
+    status: 'published',
+    title: 'Bundle component search is easier to read',
+    summary:
+      'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+    publishedAt: '2026-11-30T23:22:00Z',
+    entries: [
+      {
+        id: 'bundle-component-search-solid-list',
+        category: 'improved',
+        area: 'Bundles',
+        title: 'Bundle component search is easier to read',
+        whatChanged:
+          'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+        whyItMatters: 'The names in the results are easier to read when you pick a component.',
+        howItAffectsYou:
+          'Nothing else about editing a bundle changed. You only see the difference when you search for a component to add.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['bundles:manage'] },
       },
     ],
   },

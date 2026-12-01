@@ -75,6 +75,19 @@ describe('historyNote — rule 2: never render an internal token as a human note
     expect(historyNote('moved to rack 37_B by hand', null)).toBe('moved to rack 37_B by hand');
   });
 
+  it("drops the machine 'PO {number}' reason for any number the PO carries", () => {
+    for (const n of ['PO 2026/7 rev B', 'A & B (new)', 'Заказ 42', 'N'.repeat(64)]) {
+      expect(historyNote(`PO ${n}`, null, null, n)).toBeNull();
+    }
+  });
+
+  it("keeps a person's reason that starts with PO", () => {
+    expect(historyNote('PO was damaged on arrival', null, null, 'PO-1')).toBe(
+      'PO was damaged on arrival',
+    );
+    expect(historyNote('PO 2026/7 rev B', null, null, 'PO-1')).toBe('PO 2026/7 rev B');
+  });
+
   it("drops a bare 'PO {number}' reason — the PO is carried structurally", () => {
     expect(historyNote('PO DEMO-002201', '00000001-0000-4000-8000-000000000001')).toBeNull();
     expect(historyNote('PO PO-1700000000202', null)).toBeNull();

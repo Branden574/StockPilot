@@ -7,6 +7,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { contentDispositionHeader, safeFilenameFragment } from '@/lib/exports/filename';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoAttachmentsService } from '@/server/services/po-attachments';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
@@ -14,11 +15,6 @@ import { ServiceError } from '@/server/services/context';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** Filesystem-safe filename fragment. */
-function safe(name: string): string {
-  return (name || 'file').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120) || 'file';
-}
 
 /** Ensure unique names within the zip (Slip.pdf, Slip (2).pdf, …). */
 function dedupe(name: string, used: Set<string>): string {
@@ -88,7 +84,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         signal: AbortSignal.timeout(20_000),
       });
       if (pdfRes.ok) {
-        files[`${safe(poNumber)}.pdf`] = new Uint8Array(await pdfRes.arrayBuffer());
+        files[`${safeFilenameFragment(poNumber)}.pdf`] = new Uint8Array(await pdfRes.arrayBuffer());
       }
     } catch (e) {
       // Best-effort: still ship the attachments even if the PDF couldn't render.
@@ -103,7 +99,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       const bytes = await attachSvc.download(r.storage_path);
       if (!bytes) continue;
       const raw = r.file_name || r.storage_path.split('/').pop() || 'file';
-      files[dedupe(safe(raw), used)] = bytes;
+      files[dedupe(safeFilenameFragment(raw), used)] = bytes;
     }
 
     if (Object.keys(files).length === 0) {
@@ -115,7 +111,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       status: 200,
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="${safe(poNumber)}-files.zip"`,
+        'Content-Disposition': contentDispositionHeader(
+          'attachment',
+          '',
+          poNumber,
+          '-files.zip',
+          id.slice(0, 8) || 'purchase-order',
+        ),
         'Cache-Control': 'no-store',
       },
     });

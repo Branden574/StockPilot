@@ -14,6 +14,7 @@ export * from './pricing/google-books';
 export * from './geo/distance';
 export * from './purchasing/recurring';
 export * from './purchasing/po-import-uploader';
+export * from './purchasing/po-number';
 export * from './signature';
 export * from './inventory/size-run';
 export * from './inventory/apparel-sizes';

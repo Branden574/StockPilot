@@ -157,6 +157,8 @@ export async function approvePoImportAction(input: {
    *  untouched; null is an explicit "Generic". Never defaulted from charterId. */
   itemCharterId?: string | null;
   expectedAt?: string | null;
+  /** PO number typed at review; wins over the typed-before-scan and scanned ones. */
+  poNumber?: string | null;
   lineOverrides?: Array<{
     lineId: string;
     itemId?: string | null;

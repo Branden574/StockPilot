@@ -52,3 +52,56 @@ export function buildExportFilename(input: ExportFilenameInput): string {
 
   return `${input.slug}-${input.scope}-${date}.${input.format}`;
 }
+
+/**
+ * Filesystem-safe fragment for person-entered text (a purchase order number, an
+ * attachment's file name): only [a-zA-Z0-9._-] survive, any other run becomes
+ * one underscore, and the result is capped at 120 characters. Never empty.
+ */
+export function safeFilenameFragment(name: string): string {
+  return (name || 'file').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120) || 'file';
+}
+
+/** Longest real (UTF-8) name text, in characters, that a header may carry. */
+const MAX_UTF8_NAME_CHARS = 100;
+
+/**
+ * A Content-Disposition value whose file name is built from person-entered
+ * text. The header never receives that text raw: `filename` is an ASCII
+ * fallback that went through the whitelist above (the fallback text stands in
+ * when nothing alphanumeric is left), and `filename*` (RFC 5987 / 6266) carries
+ * the real text percent-encoded, with control characters, quotes, backslashes,
+ * semicolons and slashes removed, so every browser reads exactly one name.
+ *
+ * Result: `inline; filename="po-AB_1.pdf"; filename*=UTF-8''po-AB%201.pdf`.
+ */
+export function contentDispositionHeader(
+  kind: 'inline' | 'attachment',
+  prefix: string,
+  text: string,
+  suffix: string,
+  fallback: string,
+): string {
+  let fragment = safeFilenameFragment(text);
+  if (!/[A-Za-z0-9]/.test(fragment)) fragment = safeFilenameFragment(fallback);
+  const ascii = `${prefix}${fragment}${suffix}`;
+
+  // Drop lone surrogates (encodeURIComponent throws on them), control and
+  // line-separator characters, and the characters that delimit a header value
+  // or a path.
+  const real = Array.from(
+    text
+      .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+      .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029"\\;/]+/g, '_'),
+  )
+    .slice(0, MAX_UTF8_NAME_CHARS)
+    .join('')
+    .trim();
+  if (!/[\p{L}\p{N}]/u.test(real)) return `${kind}; filename="${ascii}"`;
+
+  const encoded = encodeURIComponent(`${prefix}${real}${suffix}`).replace(
+    /['()*!]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
