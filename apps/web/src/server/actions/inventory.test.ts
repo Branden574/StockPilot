@@ -34,14 +34,25 @@ describe('adjustStockAction', () => {
   });
 
   it('adjusts, re-renders through revalidatePath, and builds no second context', async () => {
-    const adjustStock = vi.fn(async () => undefined);
-    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ adjustStock } as any);
+    const adjustStockByHand = vi.fn(async () => undefined);
+    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ adjustStockByHand } as any);
 
     const itemId = '11111111-1111-4111-8111-111111111111';
-    const result = await adjustStockAction({ itemId, quantityChange: 1, movementType: 'add' });
+    const result = await adjustStockAction({
+      itemId,
+      quantityChange: 1,
+      movementType: 'add',
+      reasonCode: 'found_in_count',
+    });
 
     expect(result.ok).toBe(true);
-    expect(adjustStock).toHaveBeenCalledTimes(1);
+    expect(adjustStockByHand).toHaveBeenCalledTimes(1);
+    expect(adjustStockByHand).toHaveBeenCalledWith({
+      itemId,
+      quantityChange: 1,
+      movementType: 'add',
+      reasonCode: 'found_in_count',
+    });
     // These are what put the re-rendered page into the action's response.
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard');
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard/inventory');
@@ -54,20 +65,78 @@ describe('adjustStockAction', () => {
   });
 
   it('a refused adjustment revalidates nothing', async () => {
-    const adjustStock = vi.fn(async () => {
+    const adjustStockByHand = vi.fn(async () => {
       throw new ServiceError('validation_error', 'Insufficient stock for this adjustment');
     });
-    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ adjustStock } as any);
+    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ adjustStockByHand } as any);
 
+    const result = await adjustStockAction({
+      itemId: '11111111-1111-4111-8111-111111111111',
+      quantityChange: 1,
+      movementType: 'add',
+      reasonCode: 'correction',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(revalidatePath).not.toHaveBeenCalled();
+    expect(revalidateForCurrentOrg).not.toHaveBeenCalled();
+  });
+
+  // An old page still open sends no reason: refused with the sentence its
+  // error toast shows, before any service is built.
+  it('refuses a change with no reason, with the sentence, before building a service', async () => {
     const result = await adjustStockAction({
       itemId: '11111111-1111-4111-8111-111111111111',
       quantityChange: 1,
       movementType: 'add',
     });
 
+    expect(result).toEqual({
+      ok: false,
+      error: expect.objectContaining({
+        code: 'validation_error',
+        message: 'Choose a reason for this stock change.',
+      }),
+    });
+    expect(InventoryService.forCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses the kinds only other flows write (a by-hand change is never a receipt)', async () => {
+    const result = await adjustStockAction({
+      itemId: '11111111-1111-4111-8111-111111111111',
+      quantityChange: 1,
+      movementType: 'receive_po' as never,
+      reasonCode: 'delivery_without_po',
+    });
     expect(result.ok).toBe(false);
+    expect(InventoryService.forCurrentUser).not.toHaveBeenCalled();
+  });
+
+  // The warning arrives as a refusal carrying the orders; the dialog reads
+  // details.reason, so the action must pass them through.
+  it('passes the open purchase order warning through with its details', async () => {
+    const details = {
+      reason: 'open_purchase_order',
+      purchaseOrders: [{ id: 'po-1', poNumber: 'PO-1001', supplierName: null, quantityExpected: 3 }],
+      canReceive: false,
+    };
+    const adjustStockByHand = vi.fn(async () => {
+      throw new ServiceError('conflict', 'This item is on an open purchase order (PO-1001).', details);
+    });
+    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ adjustStockByHand } as any);
+
+    const result = await adjustStockAction({
+      itemId: '11111111-1111-4111-8111-111111111111',
+      quantityChange: 3,
+      movementType: 'add',
+      reasonCode: 'delivery_without_po',
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: expect.objectContaining({ code: 'conflict', details }),
+    });
     expect(revalidatePath).not.toHaveBeenCalled();
-    expect(revalidateForCurrentOrg).not.toHaveBeenCalled();
   });
 });
 

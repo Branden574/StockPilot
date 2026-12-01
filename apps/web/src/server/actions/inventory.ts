@@ -21,10 +21,10 @@ import { MAX_BULK_TAGS } from '@/server/services/tags';
 import { mfaGateError, ServiceError, withContext } from '@/server/services/context';
 
 import {
-  adjustStockSchema,
   bulkCreateSizedVariantsSchema,
   createItemSchema,
   err,
+  manualAdjustStockSchema,
   newLocationFieldsShape,
   ok,
   planNewLocation,
@@ -34,8 +34,8 @@ import {
   toBookCratePlacementMoves,
   updateItemSchema,
   type ActionResult,
-  type AdjustStockInput,
   type CreateItemInput,
+  type ManualAdjustStockInput,
   type GroupKeyParts,
   type NewLocationFields,
   type UpdateItemInput,
@@ -483,8 +483,20 @@ export async function bulkUpdateInventoryAction(input: {
   }
 }
 
-export async function adjustStockAction(input: AdjustStockInput): Promise<ActionResult<void>> {
-  const parsed = adjustStockSchema.safeParse(input);
+/**
+ * The Adjust stock dialog's save: a BY-HAND add or adjustment, so it carries a
+ * reason (core manualAdjustStockSchema, the same rule the service asks again)
+ * and an add may come back refused with the open purchase order warning
+ * (`conflict`, details.reason open_purchase_order), which the dialog shows and
+ * sends again with `acknowledgedPurchaseOrderIds` (the orders it showed) only
+ * if the person chooses "Add by hand anyway". A request with no reason (an old
+ * page still open) is refused with the sentence, which the dialog's error
+ * toast shows as it is.
+ */
+export async function adjustStockAction(
+  input: ManualAdjustStockInput,
+): Promise<ActionResult<void>> {
+  const parsed = manualAdjustStockSchema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
@@ -499,7 +511,7 @@ export async function adjustStockAction(input: AdjustStockInput): Promise<Action
     // factors read between the commit and the re-render, each a chance at a
     // 1-8 s gateway stall. The revalidatePath calls stay: they are what makes
     // this action's response carry the re-rendered page.
-    await svc.adjustStock(parsed.data);
+    await svc.adjustStockByHand(parsed.data);
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/inventory');
     revalidatePath(`/dashboard/inventory/${parsed.data.itemId}`);

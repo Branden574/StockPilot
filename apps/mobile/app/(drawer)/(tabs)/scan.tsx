@@ -39,6 +39,7 @@ import {
 
 import { AddBookCard, type IsbnLookupResult } from '@/components/AddBookCard';
 import { AddItemCard, type UpcLookupResult } from '@/components/AddItemCard';
+import { ManualAdjustSheet } from '@/components/manual-adjust-sheet';
 import { SignaturePadModal } from '@/components/signature-pad-modal';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
@@ -62,7 +63,11 @@ import { readItemElsewhere } from '@/lib/holdings-elsewhere';
 import { signItemImage } from '@/lib/image-cache';
 import { departureConfirmButtons } from '@/lib/order-departure';
 import { resizeForUpload } from '@/lib/image-resize';
-import { SCAN_ADJUST_REASON, submitItemAdjust } from '@/lib/item-adjust';
+import {
+  submitItemAdjust,
+  type ItemAdjustOutcome,
+  type StockReasonChoice,
+} from '@/lib/item-adjust';
 import { uploadItemPhoto } from '@/lib/item-photo-upload';
 import {
   elsewhereRow,
@@ -232,6 +237,9 @@ export default function Scan() {
   const createOffer = useCreateControlOffer('items:create');
   const canCreateItems = createOffer === 'offered';
   const [busy, setBusy] = React.useState(false);
+  // The change a quick-adjust button stands for while its reason sheet is
+  // open (ManualAdjustSheet); null when the sheet is closed.
+  const [adjustDelta, setAdjustDelta] = React.useState<number | null>(null);
   const [lastCode, setLastCode] = React.useState<string | null>(null);
   const [signatureToken, setSignatureToken] = React.useState<string | null>(null);
   const [signatureModalVisible, setSignatureModalVisible] = React.useState(false);
@@ -700,40 +708,52 @@ export default function Scan() {
    * the card: once right away, and once more when the bound passes if the
    * label is still up.
    */
-  async function adjust(delta: number) {
-    if (!item) return;
+  async function adjust(
+    delta: number,
+    reason: StockReasonChoice,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
+  ): Promise<ItemAdjustOutcome | null> {
+    if (!item) return null;
     const itemId = item.id;
     // Any re-read already in flight started before this write: its total must
     // not repaint over this write's answer.
     rereadSeq.current++;
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
-      defaultReason: SCAN_ADJUST_REASON,
+      reason,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
     });
     setBusy(false);
+    // The open purchase order warning: nothing was written, and the sheet
+    // shows the orders.
+    if (outcome.kind === 'open_po') return outcome;
     // 'queued' cannot happen here: this tab passes no `offline`, so a tap with
     // no connection is attempted and reported like any other failure. It is
     // handled with the refusal only so the type stays exhaustive.
     if (outcome.kind === 'refused' || outcome.kind === 'queued') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
-      return;
+      return outcome;
     }
+    // Saved or unconfirmed: the sheet closes (a sheet still holding the same
+    // change after an unconfirmed write is one tap from applying it twice).
+    setAdjustDelta(null);
     if (outcome.kind === 'unconfirmed') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     const q = outcome.quantityOnHand;
     if (q === null) {
       // Written, but no total came back: the store labels the number as old
       // until this read replaces it.
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     // State updated only AFTER the write lands — an optimistic update next to
     // a failed write hides the failure completely (recurring pattern #22).
     setItem((prev) => (prev && prev.id === itemId ? { ...prev, quantity_on_hand: q } : prev));
+    return outcome;
   }
 
   // The shown item's doubt, and one re-read when its bound passes (that read
@@ -1355,14 +1375,16 @@ export default function Scan() {
                 </View>
               )}
 
-              {/* Quick adjust, the reference's stepper buttons. Each tap is a
-                  write the server answers before the number moves. */}
+              {/* Quick adjust, the reference's stepper buttons. Each opens the
+                  adjust sheet with its change filled in: every by-hand change
+                  needs a reason. The save is a write the server answers before
+                  the number moves. */}
               {canQuickAdjust && (
                 <View style={styles.actions}>
-                  <ActionBtn label="−1" onPress={() => void adjust(-1)} disabled={busy} />
-                  <ActionBtn label="+1" onPress={() => void adjust(1)} disabled={busy} />
-                  <ActionBtn label="+5" onPress={() => void adjust(5)} disabled={busy} />
-                  <ActionBtn label="+25" onPress={() => void adjust(25)} disabled={busy} />
+                  <ActionBtn label="−1" onPress={() => setAdjustDelta(-1)} disabled={busy} />
+                  <ActionBtn label="+1" onPress={() => setAdjustDelta(1)} disabled={busy} />
+                  <ActionBtn label="+5" onPress={() => setAdjustDelta(5)} disabled={busy} />
+                  <ActionBtn label="+25" onPress={() => setAdjustDelta(25)} disabled={busy} />
                 </View>
               )}
 
@@ -1502,6 +1524,23 @@ export default function Scan() {
           </View>
         )}
       </View>
+
+      {item ? (
+        <ManualAdjustSheet
+          visible={adjustDelta !== null}
+          itemName={item.name}
+          unitOfMeasure={null}
+          quantityOnHand={item.quantity_on_hand}
+          delta={adjustDelta ?? 1}
+          busy={busy}
+          onClose={() => setAdjustDelta(null)}
+          onSubmit={adjust}
+          onOpenOrder={(purchaseOrderId) => {
+            setAdjustDelta(null);
+            router.push({ pathname: '/po/[id]', params: { id: purchaseOrderId } } as never);
+          }}
+        />
+      ) : null}
 
       {signatureToken ? (
         <SignaturePadModal

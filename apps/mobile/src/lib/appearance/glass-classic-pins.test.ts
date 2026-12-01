@@ -64,8 +64,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // sent through the server's mint and finalize, which checks it, makes its thumbnail and writes
   // its row; the screen no longer writes the row itself). Before this the pin was
   // b0becc49...abb8.
+  // Re-pinned for the stock entry guards (Classic is meant to change: the quick -1, +1, +5 and
+  // +25 buttons open a sheet that shows the change and asks for a reason before saving, with a
+  // notice when the item is on an open purchase order). Before this the pin was
+  // 0571d71d...2b31.
   'app/(drawer)/(tabs)/scan.tsx':
-    '0571d71d053e0d76e2c34db4cf12677e37a0a8c7f9a8edab93973a3e3e3f2b31',
+    'c7ac5d316a5f78282a7a95d43db0ea666e793521211cd16c0e66973bf58b54f1',
   // Re-pinned for S75 (Classic is meant to change: the count is read only for a member who may
   // see cycle counts, and the not-available state leaves out the catching-up sentence). Before
   // S75 the projection was 225237c6...e731e, the pin it had.
@@ -104,7 +108,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // photo go through the server's mint and finalize, the server removes the earlier main photo
   // after the new one is saved, and New item's Add photo opens the add sheet once). Before this
   // the pin was 17972ab1...d2e7.
-  'app/item/[id].tsx': '14c76ee853aba77a8a8a1a7542781110abd606bfaeeef6371442375b5f6ed371',
+  // Re-pinned for the stock entry guards (Classic is meant to change: the quick -5, -1, +1 and
+  // +5 buttons open the Adjust stock sheet instead of saving, the sheet asks for a reason, shows
+  // a notice when the item is on an open purchase order, and scrolls at large text sizes).
+  // Before this the pin was 14c76ee8...d371.
+  'app/item/[id].tsx': '005fc8bffab55524358050115359cd46f0a7a011b3d28945bfcf6ceb8ace82ce',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
