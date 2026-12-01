@@ -130,3 +130,115 @@ describe('adjustStock — resolveAdjustLocation', () => {
     expect(destinationOf(stub)).toBe('loc-rack');
   });
 });
+
+/**
+ * A crate SITS ON a rack (same rack number and row, same warehouse). When the
+ * dominant holding is a bare rack and a crate on that rack also holds the
+ * item, a location-less add goes to the crate, so one pile is not recorded
+ * half on the rack and half in the crate on it.
+ */
+describe('adjustStock — resolveAdjustLocation, crate on the dominant rack', () => {
+  function loc(
+    kind: string | null,
+    extra: Partial<{
+      rack_number: string | null;
+      rack_row: string | null;
+      warehouse_id: string | null;
+      deleted_at: string | null;
+    }> = {},
+  ) {
+    return {
+      kind,
+      type: null,
+      deleted_at: null,
+      rack_number: '22',
+      rack_row: 'B',
+      warehouse_id: 'wh-a',
+      ...extra,
+    };
+  }
+
+  function stubRows(rows: Array<{ location_id: string; quantity: number; locations: unknown }>) {
+    return makeSupabaseStub({
+      'inventory_items.select': { data: ITEM, error: null },
+      'item_stock_levels.select': { data: rows, error: null },
+      'locations.select': { data: [], error: null },
+      'locations.select.maybeSingle': { data: { id: 'loc-unplaced' }, error: null },
+      'rpc:adjust_stock': { data: { quantity_on_hand: 32, reorder_point: 0 }, error: null },
+    });
+  }
+
+  async function addTen(stub: ReturnType<typeof stubRows>) {
+    const svc = new InventoryService(makeServiceContext(stub.client));
+    await svc.adjustStock({ itemId: 'itm-1', quantityChange: 10, movementType: 'add' });
+    return destinationOf(stub);
+  }
+
+  it('a rack bigger than the crate on it sends the add to the crate', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-rack', quantity: 15, locations: loc('rack') },
+      { location_id: 'loc-crate', quantity: 4, locations: loc('crate') },
+    ]);
+    expect(await addTen(stub)).toBe('loc-crate');
+  });
+
+  it('a crate on a DIFFERENT rack does not attract it', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-rack', quantity: 15, locations: loc('rack') },
+      { location_id: 'loc-crate', quantity: 4, locations: loc('crate', { rack_row: 'C' }) },
+    ]);
+    expect(await addTen(stub)).toBe('loc-rack');
+  });
+
+  it('a crate on the same rack number and row in ANOTHER warehouse does not attract it', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-rack', quantity: 15, locations: loc('rack') },
+      { location_id: 'loc-crate', quantity: 4, locations: loc('crate', { warehouse_id: 'wh-b' }) },
+    ]);
+    expect(await addTen(stub)).toBe('loc-rack');
+  });
+
+  it('an ARCHIVED crate on the rack is ignored', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-rack', quantity: 15, locations: loc('rack') },
+      {
+        location_id: 'loc-crate',
+        quantity: 4,
+        locations: loc('crate', { deleted_at: '2026-08-19T00:00:00Z' }),
+      },
+    ]);
+    expect(await addTen(stub)).toBe('loc-rack');
+  });
+
+  it('an AREA or a SITE that is dominant is unchanged', async () => {
+    const area = stubRows([
+      { location_id: 'loc-area', quantity: 15, locations: loc('area') },
+      { location_id: 'loc-crate', quantity: 4, locations: loc('crate') },
+    ]);
+    expect(await addTen(area)).toBe('loc-area');
+
+    const site = stubRows([
+      { location_id: 'loc-site', quantity: 15, locations: loc(null) },
+      { location_id: 'loc-crate', quantity: 4, locations: loc('crate') },
+    ]);
+    expect(await addTen(site)).toBe('loc-site');
+  });
+
+  it('a dominant CRATE is unchanged', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-crate', quantity: 15, locations: loc('crate') },
+      { location_id: 'loc-rack', quantity: 4, locations: loc('rack') },
+      { location_id: 'loc-crate-2', quantity: 3, locations: loc('crate') },
+    ]);
+    expect(await addTen(stub)).toBe('loc-crate');
+  });
+
+  it('of two crates on the rack, the one with more units wins', async () => {
+    const stub = stubRows([
+      { location_id: 'loc-rack', quantity: 15, locations: loc('rack') },
+      { location_id: 'loc-crate-small', quantity: 2, locations: loc('crate') },
+      { location_id: 'loc-crate-big', quantity: 6, locations: loc('crate') },
+    ]);
+    expect(await addTen(stub)).toBe('loc-crate-big');
+  });
+});

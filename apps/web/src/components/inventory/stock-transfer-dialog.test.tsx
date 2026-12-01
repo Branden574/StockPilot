@@ -951,3 +951,120 @@ describe('StockTransferDialog — the Liquid Glass keep hook', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// A RACK pick goes to the crate on that rack that already holds the item, once.
+// A crate sits on a rack (same rack number and row, same warehouse), so moving
+// onto the bare rack would record one pile under two locations. The dialog
+// switches to the crate and says so; picking the rack again keeps the rack.
+// ---------------------------------------------------------------------------
+describe('StockTransferDialog — a rack pick goes to the crate on it that holds the item', () => {
+  const SITE = { id: 'loc-site', name: 'Back Room', kind: null, warehouse_id: 'wh-1' };
+  const RACK = {
+    id: 'loc-rack',
+    name: '22-B',
+    kind: 'rack',
+    warehouse_id: 'wh-1',
+    rackNumber: '22',
+    rackRow: 'B',
+  };
+  const CRATE = {
+    id: 'loc-crate',
+    name: 'Blue #42 on rack 22-B',
+    kind: 'crate',
+    warehouse_id: 'wh-1',
+    rackNumber: '22',
+    rackRow: 'B',
+    crateColor: 'blue',
+    crateNumber: '42',
+  };
+  const NOTICE =
+    'This item is already in crate Blue #42 on this rack, so the crate is selected. Choose the rack again to place it on the rack itself.';
+
+  function holding(locationId: string, quantity: number, kind: string | null) {
+    return { locationId, name: locationId, quantity, kind, warehouseId: 'wh-1' };
+  }
+
+  function renderWith(holdings: ReturnType<typeof holding>[]) {
+    return render(
+      <StockTransferDialog
+        itemId="item-1"
+        itemName="Desk Lamp"
+        currentQuantity={20}
+        currentLocationId={null}
+        locations={[SITE, RACK, CRATE] as never}
+        holdings={holdings as never}
+        itemType="asset"
+      />,
+    );
+  }
+
+  async function pickTo(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+    await user.click(screen.getByRole('combobox', { name: 'To location' }));
+    await user.click(await screen.findByRole('option', { name }));
+  }
+
+  async function submitAndDestination(user: ReturnType<typeof userEvent.setup>) {
+    mockTransferStockAction.mockResolvedValueOnce({ ok: true, data: {} });
+    await user.click(screen.getByRole('button', { name: /transfer stock/i }));
+    const call = mockTransferStockAction.mock.calls.at(-1)![0] as {
+      destination: { existingLocationId?: string };
+    };
+    return call.destination.existingLocationId;
+  }
+
+  it('switches a rack pick to the crate on it that holds the item, and says so', async () => {
+    mockTransferStockAction.mockClear();
+    const user = userEvent.setup();
+    renderWith([holding('loc-site', 12, null), holding('loc-crate', 8, 'crate')]);
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    await pickTo(user, /^22-B$/);
+
+    expect(screen.getByRole('status')).toHaveTextContent(NOTICE);
+    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(
+      'Blue #42 on rack 22-B',
+    );
+    expect(await submitAndDestination(user)).toBe('loc-crate');
+  });
+
+  it('picking the rack again keeps the rack, and does not switch back', async () => {
+    mockTransferStockAction.mockClear();
+    const user = userEvent.setup();
+    renderWith([holding('loc-site', 12, null), holding('loc-crate', 8, 'crate')]);
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    await pickTo(user, /^22-B$/);
+    await pickTo(user, /^22-B$/);
+
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(/^22-B$/);
+
+    // Away and back again: still the rack, never a loop.
+    await pickTo(user, /blue #42/i);
+    await pickTo(user, /^22-B$/);
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(await submitAndDestination(user)).toBe('loc-rack');
+  });
+
+  it('no crate on the rack holding the item: the rack pick is unchanged', async () => {
+    mockTransferStockAction.mockClear();
+    const user = userEvent.setup();
+    renderWith([holding('loc-site', 12, null)]);
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    await pickTo(user, /^22-B$/);
+
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(await submitAndDestination(user)).toBe('loc-rack');
+  });
+
+  it('moving OUT of that crate onto its rack: nothing is switched', async () => {
+    mockTransferStockAction.mockClear();
+    const user = userEvent.setup();
+    // The crate is the only (so the default) source.
+    renderWith([holding('loc-crate', 8, 'crate')]);
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    await pickTo(user, /^22-B$/);
+
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    expect(await submitAndDestination(user)).toBe('loc-rack');
+  });
+});

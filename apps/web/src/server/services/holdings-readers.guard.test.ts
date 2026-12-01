@@ -91,7 +91,7 @@ const READERS: Record<string, Entry> = {
   'server/services/inventory.ts::resolveAdjustLocation': {
     classification: 'complete-by-scope',
     count: 1,
-    why: 'Picks the location an adjust lands in; it must be one the caller can write, which is what they can see (0371 design: now falls back to their own Unplaced instead of a 403).',
+    why: 'Picks the location an adjust lands in; it must be one the caller can write, which is what they can see (0371 design: now falls back to their own Unplaced instead of a 403). The same read also carries each location\'s rack position and warehouse so a crate on the dominant rack can be chosen instead (crateOnRackInstead reads nothing itself); that crate is in the rack\'s own warehouse, so it is in scope too.',
   },
   'server/services/inventory.ts::removeStockFromLocation': {
     classification: 'complete-by-scope',
