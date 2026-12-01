@@ -294,6 +294,14 @@ export const approvePoImportSchema = z.object({
    * from the AI-extracted ship/delivery date when present; user can override.
    */
   expectedAt: z.string().datetime().nullable().optional(),
+  /**
+   * PO number on the review screen. LEFT OUT (or null; an older phone) keeps the
+   * number stored on the import. A string is the person's answer: an empty one
+   * means "generate a number"; anything else is checked by checkPoNumber in the
+   * service (so the web and the phone get the same plain message). Only a sanity
+   * ceiling here.
+   */
+  poNumber: z.string().max(500).nullable().optional(),
   /** Per-line overrides; caller can change line item / classification before approval. */
   lineOverrides: z
     .array(
