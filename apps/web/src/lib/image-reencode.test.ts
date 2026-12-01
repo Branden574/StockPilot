@@ -15,7 +15,7 @@ vi.mock('sharp', async (importOriginal) => {
 });
 
 import { sniffImage } from './image-signature';
-import { EVIDENCE_THUMB_MAX_EDGE, reencodeWithoutMetadata } from './image-reencode';
+import { EVIDENCE_THUMB_MAX_EDGE, reencodeWithoutMetadata, stripMetadataForServing } from './image-reencode';
 
 /**
  * Security invariant (listed in scripts/security-test.sh).
@@ -214,5 +214,50 @@ describe('reencodeWithoutMetadata', () => {
     const byDefault = await reencodeWithoutMetadata(input, 'png');
     const at10 = await reencodeWithoutMetadata(input, 'png', { quality: 10 });
     expect(Buffer.from(byDefault!.master).equals(Buffer.from(at10!.master))).toBe(true);
+  });
+});
+
+/**
+ * PRIVACY PIN (finding 5): the public share route sends every photo through
+ * stripMetadataForServing, so a photo stored before #279 (which may still
+ * carry GPS) never leaves with it.
+ */
+describe('stripMetadataForServing', () => {
+  it.each(['jpeg', 'png', 'webp'] as const)('%s: the served bytes have no EXIF, GPS, XMP, IPTC or camera details', async (f) => {
+    const input = await fixture(f);
+    expect(hasGpsIfd((await sharp(input).metadata()).exif)).toBe(true);
+    const out = await stripMetadataForServing(new Uint8Array(input), f);
+    expect(out).not.toBeNull();
+    const bytes = Buffer.from(out!.bytes);
+    const meta = await sharp(bytes).metadata();
+    expect(meta.format).toBe(f);
+    expect(meta.exif).toBeUndefined();
+    expect(meta.xmp).toBeUndefined();
+    expect(meta.iptc).toBeUndefined();
+    expect(bytes.includes(Buffer.from('PinCam'))).toBe(false);
+    expect(bytes.includes(Buffer.from('Exif\0\0'))).toBe(false);
+    expect(out!.contentType).toBe(`image/${f}`);
+  });
+
+  it('applies the orientation before dropping the tag (portrait stays portrait)', async () => {
+    const out = await stripMetadataForServing(new Uint8Array(await fixture('jpeg', { orientation: 6 })), 'jpeg');
+    const meta = await sharp(Buffer.from(out!.bytes)).metadata();
+    expect(meta.orientation).toBeUndefined();
+    expect([meta.width, meta.height]).toEqual([30, 60]);
+  });
+
+  it('fails closed: undecodable bytes give null, never the input', async () => {
+    expect(await stripMetadataForServing(new TextEncoder().encode('<html>not a photo</html>'), 'jpeg')).toBeNull();
+    expect(await stripMetadataForServing(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), 'jpeg')).toBeNull();
+  });
+
+  it('fails closed past the pixel limit, and passes a limit on every sharp call', async () => {
+    const input = await fixture('png');
+    sharpCalls.length = 0;
+    expect(await stripMetadataForServing(new Uint8Array(input), 'png', { maxInputPixels: 100 })).toBeNull();
+    await stripMetadataForServing(new Uint8Array(input), 'png');
+    for (const args of sharpCalls) {
+      expect((args[1] as { limitInputPixels?: number } | undefined)?.limitInputPixels).toEqual(expect.any(Number));
+    }
   });
 });

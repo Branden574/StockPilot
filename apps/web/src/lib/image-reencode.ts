@@ -137,3 +137,58 @@ export async function reencodeWithoutMetadata(
     return null;
   }
 }
+
+/** What the public share route may send: one photo, re-encoded with no
+ *  metadata, in the format its stored type names. */
+export interface ServablePhoto {
+  bytes: Uint8Array;
+  contentType: ReencodedPhoto['contentType'];
+}
+
+/**
+ * The photo as the PUBLIC share route (/m/<token>/photo/<n>) sends it: the
+ * stored bytes re-encoded on the way out with no EXIF, GPS, XMP or IPTC
+ * (orientation applied to the pixels first), whatever the photo's age.
+ *
+ * Why on the way out as well as at upload: finalize began re-encoding
+ * maintenance photos in #279 (aa77f45, merged 2026-09-28), and nothing stored
+ * tells a photo cleaned then from one uploaded before, so an older photo may
+ * still carry where it was taken. The signed-in app does not use this; only
+ * the link anyone can open does.
+ *
+ * Fails closed: any decode or encode failure, or an output that still reads
+ * as carrying metadata or is not the asked format, resolves to null, and the
+ * route sends nothing.
+ */
+export async function stripMetadataForServing(
+  bytes: Uint8Array,
+  kind: ReencodeKind,
+  options: ReencodeOptions = {},
+): Promise<ServablePhoto | null> {
+  try {
+    const { default: sharp } = await import('sharp');
+    sharp.cache(false);
+    const limit = options.maxInputPixels ?? MAX_INPUT_PIXELS;
+    const quality = options.quality ?? DEFAULT_QUALITY;
+    const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // rotate() with no angle applies the EXIF orientation to the pixels.
+    const oriented = sharp(input, { limitInputPixels: limit }).rotate();
+    const encoded =
+      kind === 'jpeg'
+        ? oriented.jpeg({ quality, mozjpeg: true })
+        : kind === 'png'
+          ? oriented.png({ compressionLevel: 9 })
+          : oriented.webp({ quality });
+    const out = await encoded.toBuffer();
+    // Checked again before it leaves: the output's own header must show no
+    // metadata and the asked format.
+    const meta = await sharp(out, { limitInputPixels: limit }).metadata();
+    if (meta.exif || meta.xmp || meta.iptc || meta.format !== kind) return null;
+    return {
+      bytes: new Uint8Array(out.buffer, out.byteOffset, out.byteLength),
+      contentType: CONTENT_TYPE[kind],
+    };
+  } catch {
+    return null;
+  }
+}
