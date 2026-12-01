@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 import {
   MANUAL_STOCK_QUANTITY_MIN,
+  MANUAL_STOCK_REASON_CODE_MAX,
+  MANUAL_STOCK_REASON_REQUIRED_COPY,
   MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
   OPEN_PURCHASE_ORDER_WARNING_MAX,
 } from '@stockpilot/core';
@@ -137,7 +139,11 @@ const bodyFields = z.object({
   // The by-hand guards (header). The code is checked by the service against
   // core's list, so an unknown one gets the plain "Choose a reason" sentence;
   // the details' own limit (400) is the service's too.
-  reasonCode: z.string().trim().max(64).optional(),
+  reasonCode: z
+    .string()
+    .trim()
+    .max(MANUAL_STOCK_REASON_CODE_MAX, MANUAL_STOCK_REASON_REQUIRED_COPY)
+    .optional(),
   reasonText: z.string().max(2000).optional(),
   // The orders the warning showed, sent back by "Add by hand anyway". Only
   // compared with what the member's own read finds; never looked up.

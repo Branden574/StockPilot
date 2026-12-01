@@ -12,6 +12,7 @@ import {
   MANUAL_STOCK_QUANTITY_MIN,
   MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
   MANUAL_STOCK_REASON_ADD_ONLY_COPY,
+  MANUAL_STOCK_REASON_CODE_MAX,
   MANUAL_STOCK_REASON_DETAILS_MAX,
   MANUAL_STOCK_REASON_OTHER_COPY,
   MANUAL_STOCK_REASON_REMOVE_ONLY_COPY,
@@ -227,6 +228,21 @@ describe('manualAdjustStockSchema (the web action)', () => {
           .success,
       ).toBe(false);
     }
+  });
+
+  it('caps the reason code at 64 characters, as the phone route does, before the list is asked', () => {
+    const r = manualAdjustStockSchema.safeParse({
+      ...base,
+      reasonCode: 'x'.repeat(MANUAL_STOCK_REASON_CODE_MAX + 1),
+    });
+    expect(MANUAL_STOCK_REASON_CODE_MAX).toBe(64);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({
+      code: 'too_big',
+      maximum: 64,
+      path: ['reasonCode'],
+      message: MANUAL_STOCK_REASON_REQUIRED_COPY,
+    });
   });
 
   it('refuses a change too small to record (it would be stored as 0), with a plain sentence', () => {

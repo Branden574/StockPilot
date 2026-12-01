@@ -61,6 +61,13 @@ export const MANUAL_STOCK_REASONS: readonly ManualStockReason[] = [
   { code: 'other', label: 'Other', directions: ['add', 'remove'] },
 ];
 
+/**
+ * Most characters a reason code may have on the wire (the web action and the
+ * phone route alike). Every real code is far shorter; a longer one is refused
+ * before it is even compared with the list.
+ */
+export const MANUAL_STOCK_REASON_CODE_MAX = 64;
+
 /** Fewest characters of details "Other" needs (after trimming). */
 export const MANUAL_STOCK_REASON_OTHER_MIN = 5;
 /**
@@ -363,7 +370,10 @@ export const manualAdjustStockSchema = z
         MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
       ),
     movementType: z.enum(MANUAL_MOVEMENT_TYPES),
-    reasonCode: z.string().optional(),
+    reasonCode: z
+      .string()
+      .max(MANUAL_STOCK_REASON_CODE_MAX, MANUAL_STOCK_REASON_REQUIRED_COPY)
+      .optional(),
     reasonText: z.string().max(2000).optional(),
     notes: z.string().max(2000).optional(),
     acknowledgedPurchaseOrderIds: z

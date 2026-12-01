@@ -411,6 +411,18 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
     });
   });
 
+  it('refuses a reason code over 64 characters with the reason sentence, before the service runs', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    byHand.mockClear();
+    const { status, body } = await post({ quantityChange: 1, reasonCode: 'x'.repeat(65) });
+    expect(status).toBe(400);
+    expect(body).toEqual({
+      error: 'validation_error',
+      message: 'Choose a reason for this stock change.',
+    });
+    expect(byHand).not.toHaveBeenCalled();
+  });
+
   it('answers a missing reason as a 400 with the sentence, nothing written', async () => {
     vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
       new ServiceError('validation_error', 'Choose a reason for this stock change.', {
