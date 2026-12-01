@@ -80,7 +80,7 @@ const READERS: Record<string, Entry> = {
   'server/services/inventory.ts::holdingsForItemIds': {
     classification: 'folds-hidden',
     count: 1,
-    why: 'The shared batched reader. Every caller that adds up or decides folds the hidden totals: list, the bulk archive guard, the crate rule input and bulk Set rack. placementBreakdown lines are completed by list()\'s elsewhere_quantity on the Items page.',
+    why: 'The shared batched reader. Every caller that adds up or decides folds the hidden totals: list, the bulk archive guard, the crate rule input and bulk Set rack. placementBreakdown lines are completed by list()\'s elsewhere_quantity on the Items page. placedHoldingsForItems (the Staging put-away dialog\'s rack-to-crate switch) is complete-by-scope: it neither adds up nor judges emptiness, it only offers a crate the caller can already see and place into, and the page drops any holding whose location is not an offered destination.',
     foldedBy: [
       'list',
       'assertBulkArchivableOrThrow',

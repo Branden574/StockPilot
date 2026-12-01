@@ -21,6 +21,9 @@ const calls = vi.hoisted(() => ({
   rows: [{ itemId: 'x', warehouseId: 'wh-home' }] as unknown[],
   tableProps: null as Record<string, unknown> | null,
   orderFactoryFails: false,
+  placedCalls: [] as string[][],
+  placed: [] as Array<{ itemId: string; locationId: string; quantity: number }>,
+  locations: [] as unknown[],
 }));
 
 vi.mock('@/server/services/inventory', () => ({
@@ -30,11 +33,15 @@ vi.mock('@/server/services/inventory', () => ({
         calls.worklist.push(opts);
         return calls.rows;
       },
+      placedHoldingsForItems: async (ids: string[]) => {
+        calls.placedCalls.push(ids);
+        return calls.placed;
+      },
     }),
   },
 }));
 vi.mock('@/server/services/locations', () => ({
-  LocationsService: { forCurrentUser: async () => ({ list: async () => [] }) },
+  LocationsService: { forCurrentUser: async () => ({ list: async () => calls.locations }) },
 }));
 vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: { forCurrentUser: async () => ({ listNames: async () => [] }) },
@@ -107,6 +114,9 @@ beforeEach(() => {
   calls.rows = [{ itemId: 'x', warehouseId: 'wh-home' }];
   calls.tableProps = null;
   calls.orderFactoryFails = false;
+  calls.placedCalls = [];
+  calls.placed = [];
+  calls.locations = [];
 });
 
 describe('Staging page data path: ?item and ?order (F2-3)', () => {
@@ -240,5 +250,44 @@ describe('Staging page data path: ?item and ?order (F2-3)', () => {
     cleanup();
     await renderSection(parseStagingItemFilter({ item: A }));
     expect(calls.tableProps!.rows).toHaveLength(2);
+  });
+});
+
+// The put-away dialog's rack-to-crate switch needs where each item is already
+// placed: ONE batched read for the whole list, and only holdings in crates the
+// member is offered.
+describe('Staging page: placed holdings for the put-away dialog', () => {
+  const CRATE = { id: 'c-1', name: 'Blue #42', kind: 'crate', warehouse_id: 'wh-home', rack_number: '22', rack_row: 'B', crate_color: 'blue', crate_number: '42' };
+  const RACK = { id: 'r-1', name: '22-B', kind: 'rack', warehouse_id: 'wh-home', rack_number: '22', rack_row: 'B' };
+
+  it('reads once for every item of the unfiltered list, and passes only holdings in offered crates', async () => {
+    calls.rows = [
+      { itemId: 'i-1', warehouseId: 'wh-home' },
+      { itemId: 'i-1', warehouseId: 'wh-home' },
+      { itemId: 'i-2', warehouseId: 'wh-home' },
+    ];
+    calls.locations = [CRATE, RACK];
+    calls.placed = [
+      { itemId: 'i-1', locationId: 'c-1', quantity: 5 },
+      { itemId: 'i-1', locationId: 'r-1', quantity: 9 },
+      { itemId: 'i-2', locationId: 'hidden-crate', quantity: 3 },
+    ];
+    await renderSection({ state: 'none' } as StagingFilterParse);
+    expect(calls.placedCalls).toHaveLength(1);
+    expect(calls.placedCalls[0]).toEqual(['i-1', 'i-2']);
+    expect(calls.tableProps!.placedHoldingsByItem).toEqual({
+      'i-1': [{ locationId: 'c-1', quantity: 5 }],
+    });
+  });
+
+  it('with an order filter the read uses the filter ids, still once', async () => {
+    calls.locations = [CRATE];
+    calls.placed = [{ itemId: A, locationId: 'c-1', quantity: 2 }];
+    calls.rows = [{ itemId: A, warehouseId: 'wh-home' }];
+    await renderSection(parseStagingItemFilter({ item: [A, B], order: ORDER }));
+    expect(calls.placedCalls).toEqual([[A, B]]);
+    expect(calls.tableProps!.placedHoldingsByItem).toEqual({
+      [A]: [{ locationId: 'c-1', quantity: 2 }],
+    });
   });
 });

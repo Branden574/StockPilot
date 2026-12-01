@@ -6205,6 +6205,38 @@ export class InventoryService {
   }
 
   /**
+   * ONE batched read of where the given items' stock is placed, for the
+   * Staging put-away dialog: a rack pick goes to the crate on that rack that
+   * already holds the item. Returns only `{ itemId, locationId, quantity }`
+   * (quantity above zero), through the caller's own client, so a member below
+   * manager gets the holdings in their own warehouses and no others; the page
+   * keeps only those in locations it offers as destinations. Batched 100 ids
+   * per request and paged (holdingsForItemIds). Never throws: on a failed read
+   * the dialog simply does not switch, and the failure is reported.
+   */
+  async placedHoldingsForItems(
+    itemIds: readonly string[],
+  ): Promise<Array<{ itemId: string; locationId: string; quantity: number }>> {
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0) return [];
+    try {
+      const rows = await this.holdingsForItemIds<{
+        item_id: string;
+        location_id: string;
+        quantity: number;
+      }>(ids, 'item_id, location_id, quantity');
+      return rows.map((r) => ({
+        itemId: r.item_id,
+        locationId: r.location_id,
+        quantity: Number(r.quantity),
+      }));
+    } catch (e) {
+      reportDegradedRead('inventory.staged_worklist.placed_holdings', e, { items: ids.length });
+      return [];
+    }
+  }
+
+  /**
    * `onHandById` is each target item's quantity_on_hand, read through the
    * caller's own client with the rows bulkUpdate already loads (see there).
    */
