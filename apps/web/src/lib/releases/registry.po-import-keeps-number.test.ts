@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-po-import-number (2026-12-01): the PO import number
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the bundle component search release. Its two entries reach whoever can
+ * manage purchase orders, carry no link, and say what changed in plain words.
+ */
+const ID = 'po-import-keeps-number-2026-11';
+const BUNDLE_ID = 'bundle-component-search-2026-11';
+const AT = '2026-12-01T00:17:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the PO import number release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the bundle component search release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(BUNDLE_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === BUNDLE_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for whoever can manage purchase orders, with no link', () => {
+    expect(release().entries.map((e) => e.id)).toEqual([
+      'po-import-keeps-number-on-document',
+      'po-import-type-the-number',
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.link).toBeUndefined();
+      expect(entry.audience).toEqual({ anyPermission: ['purchase_orders:manage'] });
+    }
+  });
+
+  it('says what changed, in the words given', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Imported purchase orders keep the PO number on the document',
+      'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document, through Purchase Orders and receiving, until someone changes it.',
+      'Type the PO number yourself',
+      'The scan screen and the review screen have a PO number box, on the web and in the phone app. A number you type wins over the one read from the document, and clearing the box on review gives a generated number. If the number is already on another purchase order, approval stops and tells you.',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});
