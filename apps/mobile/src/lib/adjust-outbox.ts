@@ -135,6 +135,12 @@ export function queuedAdjustPayload(input: {
     quantityChange: input.body.quantityChange,
     ...(input.body.movementType ? { movementType: input.body.movementType } : {}),
     ...(input.body.reason ? { reason: input.body.reason } : {}),
+    // The chosen reason (2026-12): the drain sends it, so the server checks it
+    // and applies the open purchase order warning when the row is sent. A row
+    // queued by an older build has none and is sent as it always was.
+    ...(input.body.reasonCode ? { reasonCode: input.body.reasonCode } : {}),
+    ...(input.body.reasonText ? { reasonText: input.body.reasonText } : {}),
+    ...(input.body.acknowledgeOpenPo === true ? { acknowledgeOpenPo: true } : {}),
     notes: offlineAdjustNote(input.queuedAt),
     ...(label ? { itemLabel: label.slice(0, 200) } : {}),
   };
@@ -156,6 +162,8 @@ export function parseQueuedAdjust(payload: Record<string, unknown>): QueuedAdjus
       : undefined;
   const reason = typeof payload.reason === 'string' ? payload.reason : undefined;
   const notes = typeof payload.notes === 'string' ? payload.notes : undefined;
+  const reasonCode = typeof payload.reasonCode === 'string' ? payload.reasonCode : undefined;
+  const reasonText = typeof payload.reasonText === 'string' ? payload.reasonText : undefined;
   return {
     itemId,
     body: {
@@ -163,6 +171,9 @@ export function parseQueuedAdjust(payload: Record<string, unknown>): QueuedAdjus
       ...(movementType ? { movementType } : {}),
       ...(reason !== undefined ? { reason } : {}),
       ...(notes !== undefined ? { notes } : {}),
+      ...(reasonCode !== undefined ? { reasonCode } : {}),
+      ...(reasonText !== undefined ? { reasonText } : {}),
+      ...(payload.acknowledgeOpenPo === true ? { acknowledgeOpenPo: true } : {}),
     },
     itemLabel: typeof payload.itemLabel === 'string' && payload.itemLabel ? payload.itemLabel : null,
   };

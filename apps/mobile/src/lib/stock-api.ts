@@ -246,6 +246,16 @@ export interface AdjustStockBody {
   /** Trimmed and capped at 500 characters by the route. */
   reason?: string;
   notes?: string;
+  /**
+   * The reason chosen from core's list (manual-stock-reason.ts). Sending it
+   * switches the server's by-hand guards on: the reason is checked and an add
+   * may be answered with the open purchase order warning (item-adjust.ts).
+   */
+  reasonCode?: string;
+  /** The person's own words with the reason (required for Other). */
+  reasonText?: string;
+  /** Sent only after the person saw the open purchase order warning and chose "Add by hand anyway". */
+  acknowledgeOpenPo?: boolean;
 }
 
 export interface AdjustStockResult {

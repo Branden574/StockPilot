@@ -71,6 +71,35 @@ describe('the queued row carries the online body, plus what the operator needs',
     });
   });
 
+  // 2026-12: a row queued by a build that asks for a reason carries the code
+  // and the details, so the server checks them (and applies the open purchase
+  // order warning) when the row is sent. The row above, with no code, is one
+  // an older build queued: it reads back without one and is sent as before.
+  it('carries the chosen reason code and details, and reads them back', () => {
+    const p = queuedAdjustPayload({
+      itemId: 'item-1',
+      body: {
+        quantityChange: 3,
+        movementType: 'add',
+        reason: 'Found during a count: On the top shelf',
+        reasonCode: 'found_in_count',
+        reasonText: 'On the top shelf',
+      },
+      itemLabel: 'Polo S (POLO-S)',
+      queuedAt: QUEUED_AT,
+    });
+    expect(p).toMatchObject({ reasonCode: 'found_in_count', reasonText: 'On the top shelf' });
+    expect(p).not.toHaveProperty('acknowledgeOpenPo');
+    expect(parseQueuedAdjust(p).body).toEqual({
+      quantityChange: 3,
+      movementType: 'add',
+      reason: 'Found during a count: On the top shelf',
+      notes: p.notes,
+      reasonCode: 'found_in_count',
+      reasonText: 'On the top shelf',
+    });
+  });
+
   it.each([
     [{ quantityChange: 1 }, 'no item'],
     [{ itemId: '  ', quantityChange: 1 }, 'no item'],
