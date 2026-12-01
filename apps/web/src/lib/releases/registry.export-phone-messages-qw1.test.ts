@@ -263,7 +263,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
     // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: one place higher): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES.slice(43, 48).map((r) => r.id)).toEqual([...NEW_IDS, WEB_FIXES_ID]);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES.slice(44, 49).map((r) => r.id)).toEqual([...NEW_IDS, WEB_FIXES_ID]);
     // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: EXPORT_ID): the S2 release is published after it, at the top, the newest published release.
     // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: S2_ID): the count sheet release is published after it, at the top, the newest published release.
     // Re-pinned by feat/order-add-all (2026-11-10; was: COUNT_SHEET_ID): the Add all release is published after it, at the top, the newest published release.
@@ -297,7 +298,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: 'upload-messages-2026-11'): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the newest published release.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-      'po-import-keeps-number-2026-11',
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      'maintenance-photos-link-2026-12',
     );
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
       'liquid-glass-2026-11',
@@ -347,12 +349,14 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
       // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES.slice(i + 30)): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES.slice(i + 34)): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES.slice(i + 35)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-      for (const r of // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES.slice(i + 38)): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: one fewer): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every count of the reads taken moves up by one.
+      for (const r of // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES.slice(i + 39)): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES.slice(i + 37)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES.slice(i + 38)): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: RELEASES.slice(i + 43)): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      RELEASES.slice(i + 44)) {
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: one fewer): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every count of the reads taken moves up by one.
+      RELEASES.slice(i + 45)) {
         expect(at(NEW_IDS[i]!), `${NEW_IDS[i]} after ${r.id}`).toBeGreaterThan(
           Date.parse(r.publishedAt),
         );
@@ -410,7 +414,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
@@ -483,7 +488,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
@@ -557,7 +563,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
@@ -632,7 +639,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
@@ -710,6 +718,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the list takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          'maintenance-photos-link-2026-12',
           'po-import-keeps-number-2026-11',
           'bundle-component-search-2026-11',
           // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes it too.
@@ -770,7 +780,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
     // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-    expect(buildReleaseList(RELEASES, member, [read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'), read('policy-sign-off-phone-2026-11'), read('policy-sign-off-2026-11'), read('vendor-risk-reviews-2026-11'), read('upload-checks-2026-11'), read('recovery-code-signs-out-other-devices-2026-11'), read('phone-large-text-2026-11'), read('sign-in-alerts-2026-11'), read('blocked-activity-current-password-and-set-up-code-2026-11'), read('blocked-activity-2026-11'), read('phone-authenticator-set-up-2026-11'), read('export-receipt-access-fixes-2026-11'), deleteConfirmRead, authSetUpRead], null).latestUnread?.id).toBe(
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+    expect(buildReleaseList(RELEASES, member, [read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'), read('policy-sign-off-phone-2026-11'), read('policy-sign-off-2026-11'), read('vendor-risk-reviews-2026-11'), read('upload-checks-2026-11'), read('recovery-code-signs-out-other-devices-2026-11'), read('phone-large-text-2026-11'), read('sign-in-alerts-2026-11'), read('blocked-activity-current-password-and-set-up-code-2026-11'), read('blocked-activity-2026-11'), read('phone-authenticator-set-up-2026-11'), read('export-receipt-access-fixes-2026-11'), deleteConfirmRead, authSetUpRead], null).latestUnread?.id).toBe(
       // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: the emailed links release): the phone authenticator code release is published after it, at the top, the newest published release.
       // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: the phone authenticator code release): the phone screens by access release is published after it, at the top, the newest published release.
       // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: the phone screens by access release): the email change release is published after it and reaches every member, so a member is told it first (the count read rule release, the newest published, does not reach this member).
@@ -801,7 +812,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
@@ -857,7 +869,8 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
           // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
+          // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+          read('maintenance-photos-link-2026-12'), read('po-import-keeps-number-2026-11'), read('bundle-component-search-2026-11'), read('phone-item-photos-2026-11'), read('upload-messages-2026-11'),
           read('policy-sign-off-phone-2026-11'),
           read('policy-sign-off-2026-11'),
           read('vendor-risk-reviews-2026-11'),
