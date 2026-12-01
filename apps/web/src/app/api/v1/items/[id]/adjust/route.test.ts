@@ -383,6 +383,34 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
     );
   });
 
+  it('refuses a change too small to record (it would be stored as 0) before the service runs', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    byHand.mockClear();
+    for (const quantityChange of [1e-9, 5e-324, -0.00005]) {
+      const { status, body } = await post({ quantityChange, reasonCode: 'correction' });
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        error: 'validation_error',
+        message: 'Enter a quantity of at least 0.0001.',
+      });
+    }
+    expect(byHand).not.toHaveBeenCalled();
+  });
+
+  it('an older phone (no reasonCode) keeps today’s rule for a small change', async () => {
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    const { status } = await post({ quantityChange: 1e-9 });
+
+    expect(status).toBe(200);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ quantityChange: 1e-9 }), {
+      auditExtra: expect.any(Function),
+    });
+  });
+
   it('answers a missing reason as a 400 with the sentence, nothing written', async () => {
     vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
       new ServiceError('validation_error', 'Choose a reason for this stock change.', {

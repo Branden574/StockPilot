@@ -78,6 +78,14 @@ export const MANUAL_STOCK_REASON_ADD_ONLY_COPY =
 export const MANUAL_STOCK_REASON_REMOVE_ONLY_COPY =
   'That reason is for stock being removed. Choose another reason.';
 
+/**
+ * The smallest change a by-hand entry may record. stock_movements keeps four
+ * decimals (numeric(14,4)), so anything smaller would be stored as a change
+ * of 0: a movement row that moves nothing.
+ */
+export const MANUAL_STOCK_QUANTITY_MIN = 0.0001;
+export const MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY = `Enter a quantity of at least ${MANUAL_STOCK_QUANTITY_MIN}.`;
+
 export const MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY =
   'That type of change is for stock being added. Choose another type of change.';
 export const MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY =
@@ -349,7 +357,11 @@ export const manualAdjustStockSchema = z
       .finite()
       .min(-1_000_000)
       .max(1_000_000)
-      .refine((v) => v !== 0, 'Enter a quantity other than 0.'),
+      .refine((v) => v !== 0, 'Enter a quantity other than 0.')
+      .refine(
+        (v) => v === 0 || Math.abs(v) >= MANUAL_STOCK_QUANTITY_MIN,
+        MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+      ),
     movementType: z.enum(MANUAL_MOVEMENT_TYPES),
     reasonCode: z.string().optional(),
     reasonText: z.string().max(2000).optional(),

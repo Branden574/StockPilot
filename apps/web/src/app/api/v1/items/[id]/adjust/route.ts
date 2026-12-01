@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
-import { OPEN_PURCHASE_ORDER_WARNING_MAX } from '@stockpilot/core';
+import {
+  MANUAL_STOCK_QUANTITY_MIN,
+  MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
+} from '@stockpilot/core';
 
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
@@ -114,7 +118,7 @@ export const maxDuration = 30;
  * headers are NOT used for this: they are for counting only
  * (lib/app-version-headers.ts).
  */
-const bodySchema = z.object({
+const bodyFields = z.object({
   // `.finite()` rejects "Infinity"/"NaN" that coerce would otherwise pass; the
   // ±1,000,000 bound mirrors packages/core adjustStockSchema (the numeric(14,4)
   // column bound). A ZERO delta is refused here rather than silently writing a
@@ -141,6 +145,20 @@ const bodySchema = z.object({
     .array(z.string().uuid())
     .max(OPEN_PURCHASE_ORDER_WARNING_MAX)
     .optional(),
+});
+
+const bodySchema = bodyFields.superRefine((v, ctx) => {
+  // The by-hand path only (a request with a reason code): a change smaller
+  // than the column's four decimals would be stored as 0, a movement that
+  // moves nothing (core MANUAL_STOCK_QUANTITY_MIN, as the web action). An
+  // older phone (no reason code) keeps today's rule.
+  if (v.reasonCode !== undefined && Math.abs(v.quantityChange) < MANUAL_STOCK_QUANTITY_MIN) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+      path: ['quantityChange'],
+    });
+  }
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

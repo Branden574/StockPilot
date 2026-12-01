@@ -9,6 +9,8 @@ import {
   MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY,
   MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
   MANUAL_MOVEMENT_TYPES,
+  MANUAL_STOCK_QUANTITY_MIN,
+  MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
   MANUAL_STOCK_REASON_ADD_ONLY_COPY,
   MANUAL_STOCK_REASON_DETAILS_MAX,
   MANUAL_STOCK_REASON_OTHER_COPY,
@@ -225,6 +227,38 @@ describe('manualAdjustStockSchema (the web action)', () => {
           .success,
       ).toBe(false);
     }
+  });
+
+  it('refuses a change too small to record (it would be stored as 0), with a plain sentence', () => {
+    for (const quantityChange of [1e-9, 5e-324, 0.00009, -0.00005, -1e-12]) {
+      const r = manualAdjustStockSchema.safeParse({
+        ...base,
+        quantityChange,
+        movementType: quantityChange > 0 ? 'add' : 'remove',
+        reasonCode: 'correction',
+      });
+      expect(r.success).toBe(false);
+      expect(r.error?.issues[0]).toMatchObject({
+        message: MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+        path: ['quantityChange'],
+      });
+    }
+    expect(MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY).toBe('Enter a quantity of at least 0.0001.');
+    for (const quantityChange of [MANUAL_STOCK_QUANTITY_MIN, -MANUAL_STOCK_QUANTITY_MIN, 0.5]) {
+      expect(
+        manualAdjustStockSchema.safeParse({
+          ...base,
+          quantityChange,
+          movementType: 'correction',
+          reasonCode: 'correction',
+        }).success,
+      ).toBe(true);
+    }
+    // Zero keeps its own sentence.
+    expect(
+      manualAdjustStockSchema.safeParse({ ...base, quantityChange: 0, reasonCode: 'correction' })
+        .error?.issues[0]?.message,
+    ).toBe('Enter a quantity other than 0.');
   });
 
   it('refuses a type of change that contradicts the sign, on the type field', () => {
