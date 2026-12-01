@@ -22,6 +22,10 @@ export const NOTE_OFFLINE_COPY =
 
 export const NOTE_EMPTY_COPY = 'Write a note first.';
 export const NOTE_TOO_LONG_COPY = `A note can be at most ${CYCLE_COUNT_NOTE_MAX} characters.`;
+/** The server's warehouse refusal, in words with no id (an older server still
+ *  answers "User does not have write access to warehouse <id>."). */
+export const NOTE_WAREHOUSE_REFUSED_COPY =
+  "You don't have access to this warehouse, so you can't add a note to this count.";
 const NOTE_FALLBACK_COPY = 'Could not add the note. Try again.';
 
 /** Only a completed or canceled count shows its notes in full and takes a new one. */
@@ -93,6 +97,9 @@ export function noteErrorMessage(e: unknown): string {
   const err = e as { status?: unknown; message?: unknown } | null;
   const message =
     typeof err?.message === 'string' ? err.message.replace(/^API \d+:\s*/, '').trim() : '';
+  if (typeof err?.status === 'number' && /access to warehouse/i.test(message)) {
+    return NOTE_WAREHOUSE_REFUSED_COPY;
+  }
   if (typeof err?.status === 'number') return message || NOTE_FALLBACK_COPY;
   if (message === REQUEST_TIMED_OUT_COPY) return REQUEST_TIMED_OUT_COPY;
   return CONNECTION_FAILURE_COPY;

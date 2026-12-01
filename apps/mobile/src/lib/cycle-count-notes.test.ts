@@ -102,6 +102,17 @@ describe('noteErrorMessage', () => {
       'Could not add the note. Try again.',
     );
   });
+  it('a warehouse refusal never shows the warehouse id', () => {
+    const e = Object.assign(
+      new Error(
+        'API 403: User does not have write access to warehouse 123e4567-e89b-42d3-a456-426614174000.',
+      ),
+      { status: 403 },
+    );
+    expect(noteErrorMessage(e)).toBe(
+      "You don't have access to this warehouse, so you can't add a note to this count.",
+    );
+  });
   it('a request with no answer is the app connection sentence, never the network text', () => {
     expect(
       noteErrorMessage(new Error('fetch failed: UnexpectedException: Could not connect')),

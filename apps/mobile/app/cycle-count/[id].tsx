@@ -1208,6 +1208,225 @@ export default function CycleCountDetail() {
     );
   }
 
+  // Classic, FINISHED count only: the header (Back, the uncapped title, the
+  // progress, the badges) is tall at the largest text sizes (about 540 of 874
+  // points at AX5). Fixed above the scroll it left no scroll area once the
+  // keyboard opened for "Add a note", so the box and Add note could not be
+  // reached. It scrolls with the page instead. An open count and the newer
+  // look keep it pinned where it always was.
+  const headerInScroll = lg ? false : !!header && isFinishedCount(header.status);
+  const headerBlock = (
+    <View style={[styles.header, { borderBottomColor: c.hair }, lg && glassCountStyles(lg).header]}>
+      {/* Liquid Glass: the board's nav (Back circle, the reference as the
+            title, the sync capsule); Classic's Back stays its words. */}
+      {lg ? (
+        <View style={glassCountStyles(lg).nav}>
+          <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
+          <Text
+            style={glassCountStyles(lg).navTitle}
+            numberOfLines={1}
+            selectable
+            accessibilityLabel={
+              headerView.kind === 'known' && headerView.reference
+                ? `Cycle count ${headerView.reference}`
+                : 'Cycle count'
+            }
+            accessibilityHint={
+              headerView.kind === 'known' && headerView.reference
+                ? 'Long press to copy the reference'
+                : undefined
+            }
+          >
+            {headerView.kind === 'known' && headerView.reference
+              ? headerView.reference
+              : 'Cycle count'}
+          </Text>
+          <SyncStatusBadge />
+        </View>
+      ) : (
+        <Pressable
+          onPress={leave}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
+        </Pressable>
+      )}
+      <View style={[styles.headerRow, lg && glassCountStyles(lg).headerRow]}>
+        {/* Liquid Glass: where the count is, at 24/700, over its progress. */}
+        {lg ? (
+          <GlassCountTitle
+            lg={lg}
+            title={headerView.kind === 'known' ? headerView.place : 'Cycle count'}
+            sub={
+              headerView.kind === 'known'
+                ? headerView.progress
+                : headerView.kind === 'loading'
+                  ? headerView.text
+                  : null
+            }
+            note={
+              headerView.kind === 'known' && !headerView.reference
+                ? CYCLE_COUNT_REFERENCE_UNAVAILABLE
+                : null
+            }
+          />
+        ) : null}
+        {lg ? null : (
+          <View style={{ flex: 1 }}>
+            {headerView.kind === 'known' && headerView.reference ? (
+              <>
+                <Text style={[styles.eyebrow, { color: c.ink3 }]}>CYCLE COUNT</Text>
+                {/* Selectable: a long press offers the system Copy, which is the
+                    copy action here (this binary has no clipboard module, so the
+                    app never claims a copy it cannot confirm). */}
+                <Text
+                  style={[styles.title, styles.reference, { color: c.ink }]}
+                  selectable
+                  accessibilityLabel={`Cycle count ${headerView.reference}`}
+                  accessibilityHint="Long press to copy the reference"
+                >
+                  {headerView.reference}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.title, { color: c.ink }]}>Cycle count</Text>
+                {headerView.kind === 'known' ? (
+                  <Text style={[styles.subtitle, { color: c.ink3 }]}>
+                    {CYCLE_COUNT_REFERENCE_UNAVAILABLE}
+                  </Text>
+                ) : null}
+              </>
+            )}
+            {headerView.kind === 'known' ? (
+              <Text style={[styles.subtitle, { color: c.ink3 }]}>
+                {headerView.place} · {headerView.progress}
+              </Text>
+            ) : headerView.kind === 'loading' ? (
+              <Text style={[styles.subtitle, { color: c.ink3 }]}>{headerView.text}</Text>
+            ) : null}
+          </View>
+        )}
+        {header && canAdjust && isOpen ? (
+          // AI Scan and Scan are the outline buttons: the count's one ink
+          // button is the Post at the foot of the screen.
+          <View style={[styles.scanRow, lg && glassCountStyles(lg).scanRow]}>
+            <Pressable
+              onPress={() => router.push(`/cycle-count/ai-scan/${header.id}`)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.scanBtn,
+                { backgroundColor: outline.bg, borderColor: outline.border },
+                lg && glassCountStyles(lg).capsule,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.scanBtnLabel,
+                  { color: outline.fg },
+                  lg && glassCountStyles(lg).capsuleLabel,
+                ]}
+                maxFontSizeMultiplier={SCAN_LABEL_CAP}
+              >
+                AI Scan
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push(`/cycle-count/scan/${header.id}`)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.scanBtn,
+                { backgroundColor: outline.bg, borderColor: outline.border },
+                lg && glassCountStyles(lg).capsule,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.scanBtnLabel,
+                  { color: outline.fg },
+                  lg && glassCountStyles(lg).capsuleLabel,
+                ]}
+                maxFontSizeMultiplier={SCAN_LABEL_CAP}
+              >
+                Scan
+              </Text>
+            </Pressable>
+          </View>
+        ) : header && isOpen && !isAssignee && !canManage ? (
+          <Text
+            style={[styles.lockedNote, { color: c.ink3 }, lg && glassCountStyles(lg).lockedNote]}
+          >
+            Assigned to another employee
+          </Text>
+        ) : null}
+      </View>
+      {/* The reference count card's progress bar (DESIGN-SPEC 6.11): the
+            same counted-of-total the line above says, drawn, never a new
+            number. */}
+      {headerView.kind === 'known' && lines.length > 0 ? (
+        <View style={styles.progress}>
+          <StockBar value={countedCount} max={lines.length} height={4} />
+        </View>
+      ) : null}
+      <View style={[styles.badgeRow, lg && glassCountStyles(lg).badgeRow]}>
+        {/* Liquid Glass shows the sync status in the nav, as the board. */}
+        {lg ? <View /> : <SyncStatusBadge />}
+        <View style={[styles.badgeActions, lg && glassCountStyles(lg).badgeActions]}>
+          {isOpen && !!header?.assignedTo && (header.assignedTo === user?.id || canManage) ? (
+            <Pressable
+              onPress={() => setReleaseOpen(true)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.releaseBtn,
+                { backgroundColor: outline.bg, borderColor: outline.border },
+                lg && glassCountStyles(lg).capsule,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.releaseBtnLabel,
+                  { color: outline.fg },
+                  lg && glassCountStyles(lg).capsuleLabel,
+                ]}
+                maxFontSizeMultiplier={SCAN_LABEL_CAP}
+              >
+                Release
+              </Text>
+            </Pressable>
+          ) : null}
+          {isOpen && canManage ? (
+            <Pressable
+              onPress={() => setReassignOpen(true)}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.releaseBtn,
+                { backgroundColor: outline.bg, borderColor: outline.border },
+                lg && glassCountStyles(lg).capsule,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.releaseBtnLabel,
+                  { color: outline.fg },
+                  lg && glassCountStyles(lg).capsuleLabel,
+                ]}
+                maxFontSizeMultiplier={SCAN_LABEL_CAP}
+              >
+                Reassign
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView
       style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
@@ -1215,217 +1434,7 @@ export default function CycleCountDetail() {
     >
       <Stack.Screen options={{ headerShown: false }} />
       {lg ? <SceneBackground /> : null}
-      <View
-        style={[styles.header, { borderBottomColor: c.hair }, lg && glassCountStyles(lg).header]}
-      >
-        {/* Liquid Glass: the board's nav (Back circle, the reference as the
-            title, the sync capsule); Classic's Back stays its words. */}
-        {lg ? (
-          <View style={glassCountStyles(lg).nav}>
-            <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
-            <Text
-              style={glassCountStyles(lg).navTitle}
-              numberOfLines={1}
-              selectable
-              accessibilityLabel={
-                headerView.kind === 'known' && headerView.reference
-                  ? `Cycle count ${headerView.reference}`
-                  : 'Cycle count'
-              }
-              accessibilityHint={
-                headerView.kind === 'known' && headerView.reference
-                  ? 'Long press to copy the reference'
-                  : undefined
-              }
-            >
-              {headerView.kind === 'known' && headerView.reference
-                ? headerView.reference
-                : 'Cycle count'}
-            </Text>
-            <SyncStatusBadge />
-          </View>
-        ) : (
-          <Pressable
-            onPress={leave}
-            style={styles.backBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
-          </Pressable>
-        )}
-        <View style={[styles.headerRow, lg && glassCountStyles(lg).headerRow]}>
-          {/* Liquid Glass: where the count is, at 24/700, over its progress. */}
-          {lg ? (
-            <GlassCountTitle
-              lg={lg}
-              title={headerView.kind === 'known' ? headerView.place : 'Cycle count'}
-              sub={
-                headerView.kind === 'known'
-                  ? headerView.progress
-                  : headerView.kind === 'loading'
-                    ? headerView.text
-                    : null
-              }
-              note={
-                headerView.kind === 'known' && !headerView.reference
-                  ? CYCLE_COUNT_REFERENCE_UNAVAILABLE
-                  : null
-              }
-            />
-          ) : null}
-          {lg ? null : (
-            <View style={{ flex: 1 }}>
-              {headerView.kind === 'known' && headerView.reference ? (
-                <>
-                  <Text style={[styles.eyebrow, { color: c.ink3 }]}>CYCLE COUNT</Text>
-                  {/* Selectable: a long press offers the system Copy, which is the
-                    copy action here (this binary has no clipboard module, so the
-                    app never claims a copy it cannot confirm). */}
-                  <Text
-                    style={[styles.title, styles.reference, { color: c.ink }]}
-                    selectable
-                    accessibilityLabel={`Cycle count ${headerView.reference}`}
-                    accessibilityHint="Long press to copy the reference"
-                  >
-                    {headerView.reference}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text style={[styles.title, { color: c.ink }]}>Cycle count</Text>
-                  {headerView.kind === 'known' ? (
-                    <Text style={[styles.subtitle, { color: c.ink3 }]}>
-                      {CYCLE_COUNT_REFERENCE_UNAVAILABLE}
-                    </Text>
-                  ) : null}
-                </>
-              )}
-              {headerView.kind === 'known' ? (
-                <Text style={[styles.subtitle, { color: c.ink3 }]}>
-                  {headerView.place} · {headerView.progress}
-                </Text>
-              ) : headerView.kind === 'loading' ? (
-                <Text style={[styles.subtitle, { color: c.ink3 }]}>{headerView.text}</Text>
-              ) : null}
-            </View>
-          )}
-          {header && canAdjust && isOpen ? (
-            // AI Scan and Scan are the outline buttons: the count's one ink
-            // button is the Post at the foot of the screen.
-            <View style={[styles.scanRow, lg && glassCountStyles(lg).scanRow]}>
-              <Pressable
-                onPress={() => router.push(`/cycle-count/ai-scan/${header.id}`)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.scanBtn,
-                  { backgroundColor: outline.bg, borderColor: outline.border },
-                  lg && glassCountStyles(lg).capsule,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.scanBtnLabel,
-                    { color: outline.fg },
-                    lg && glassCountStyles(lg).capsuleLabel,
-                  ]}
-                  maxFontSizeMultiplier={SCAN_LABEL_CAP}
-                >
-                  AI Scan
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push(`/cycle-count/scan/${header.id}`)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.scanBtn,
-                  { backgroundColor: outline.bg, borderColor: outline.border },
-                  lg && glassCountStyles(lg).capsule,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.scanBtnLabel,
-                    { color: outline.fg },
-                    lg && glassCountStyles(lg).capsuleLabel,
-                  ]}
-                  maxFontSizeMultiplier={SCAN_LABEL_CAP}
-                >
-                  Scan
-                </Text>
-              </Pressable>
-            </View>
-          ) : header && isOpen && !isAssignee && !canManage ? (
-            <Text
-              style={[styles.lockedNote, { color: c.ink3 }, lg && glassCountStyles(lg).lockedNote]}
-            >
-              Assigned to another employee
-            </Text>
-          ) : null}
-        </View>
-        {/* The reference count card's progress bar (DESIGN-SPEC 6.11): the
-            same counted-of-total the line above says, drawn, never a new
-            number. */}
-        {headerView.kind === 'known' && lines.length > 0 ? (
-          <View style={styles.progress}>
-            <StockBar value={countedCount} max={lines.length} height={4} />
-          </View>
-        ) : null}
-        <View style={[styles.badgeRow, lg && glassCountStyles(lg).badgeRow]}>
-          {/* Liquid Glass shows the sync status in the nav, as the board. */}
-          {lg ? <View /> : <SyncStatusBadge />}
-          <View style={[styles.badgeActions, lg && glassCountStyles(lg).badgeActions]}>
-            {isOpen && !!header?.assignedTo && (header.assignedTo === user?.id || canManage) ? (
-              <Pressable
-                onPress={() => setReleaseOpen(true)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.releaseBtn,
-                  { backgroundColor: outline.bg, borderColor: outline.border },
-                  lg && glassCountStyles(lg).capsule,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.releaseBtnLabel,
-                    { color: outline.fg },
-                    lg && glassCountStyles(lg).capsuleLabel,
-                  ]}
-                  maxFontSizeMultiplier={SCAN_LABEL_CAP}
-                >
-                  Release
-                </Text>
-              </Pressable>
-            ) : null}
-            {isOpen && canManage ? (
-              <Pressable
-                onPress={() => setReassignOpen(true)}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.releaseBtn,
-                  { backgroundColor: outline.bg, borderColor: outline.border },
-                  lg && glassCountStyles(lg).capsule,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.releaseBtnLabel,
-                    { color: outline.fg },
-                    lg && glassCountStyles(lg).capsuleLabel,
-                  ]}
-                  maxFontSizeMultiplier={SCAN_LABEL_CAP}
-                >
-                  Reassign
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      </View>
+      {headerInScroll ? null : headerBlock}
 
       {conflictBanner && (
         <View
@@ -1479,6 +1488,14 @@ export default function CycleCountDetail() {
             paddingBottom: footerReservation(footerHeight, 140),
           }}
         >
+          {headerInScroll ? (
+            // The header's own side padding, and the content's, would double.
+            <View
+              style={{ marginHorizontal: -space.md, marginTop: -space.md, marginBottom: space.md }}
+            >
+              {headerBlock}
+            </View>
+          ) : null}
           {lines.length > 0 ? (
             <Text
               style={[

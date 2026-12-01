@@ -158,10 +158,13 @@ describe('POST /api/v1/cycle-counts/[id]/notes', () => {
     const a = request();
     const refused = await POST(a.req, a.params);
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toEqual({
+    // Plain words: the service's text names the warehouse by its id.
+    const refusedBody = await refused.json();
+    expect(refusedBody).toEqual({
       error: 'forbidden',
-      message: 'User does not have write access to warehouse w-1.',
+      message: "You don't have access to this warehouse, so you can't add a note to this count.",
     });
+    expect(JSON.stringify(refusedBody)).not.toContain('w-1');
 
     mockService(async () => {
       throw new ForbiddenError('User does not have write access to warehouse w-1.', {

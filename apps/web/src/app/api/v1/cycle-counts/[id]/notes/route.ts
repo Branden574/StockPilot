@@ -4,12 +4,18 @@ import { z } from 'zod';
 import { isUuid } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+// The warehouse refusal's own text names the warehouse by its id; the phone
+// shows what this route answers, so the answer is plain words with no id.
+export const NOTE_WAREHOUSE_REFUSED_MESSAGE =
+  "You don't have access to this warehouse, so you can't add a note to this count.";
 
 // The same words and limit the web action says (addCycleCountNoteAction).
 const bodySchema = z.object({
@@ -73,6 +79,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const result = await svc.addNote(id, parsed.data.text);
     return NextResponse.json({ ok: true, notes: result.notes });
   } catch (e) {
+    // A refusal for where the member works (not the unreadable-access 503,
+    // which serviceErrorResponse answers) says so in plain words, no id.
+    if (e instanceof ForbiddenError && !e.accessUnreadable) {
+      return NextResponse.json(
+        { error: 'forbidden', message: NOTE_WAREHOUSE_REFUSED_MESSAGE },
+        { status: 403 },
+      );
+    }
     return serviceErrorResponse(e, 'api.v1.cycle_counts.notes', {
       organizationId: ctx.organizationId,
     });
