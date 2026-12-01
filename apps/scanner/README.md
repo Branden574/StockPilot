@@ -274,6 +274,12 @@ its rebuilds can never answer `clean`.
 - `vercel.json` turns off deployments from Git pushes (`git.deploymentEnabled`
   false): the image is built only on purpose, through a deploy hook or the CLI.
   Its `ignoreCommand` still skips any build that is not for production.
+- The daily rebuild is started by the web app's daily job
+  (`/api/cron/ssl-check`), which calls this project's deploy hook with
+  `buildCache=false` so nothing of the last build is reused. The hook's address
+  is a setting on the web project (`SCANNER_LIBRARY_REFRESH_HOOK_URL`) and a
+  secret, since anyone who has it can start a build. Pushes to main do not build
+  the scanner.
 - Deployment Protection must cover every URL of the project: scope **All
   Deployments**, method Vercel Authentication, with the calling app's project
   added under Trusted Sources (production to production). Do not create a
