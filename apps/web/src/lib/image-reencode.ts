@@ -179,9 +179,13 @@ export async function stripMetadataForServing(
     // header still fail, and every limit and the re-read below still apply,
     // so nothing with metadata is ever sent.
     const oriented = sharp(input, { limitInputPixels: limit, failOn: 'none' }).rotate();
+    // The JPEG save flattens onto white first (B62): the kind is the stored
+    // type, sniffed at upload, so the bytes should be JPEG and have no
+    // transparency; if a row ever named JPEG for bytes that do, they are
+    // served on white, not on black.
     const encoded =
       kind === 'jpeg'
-        ? oriented.jpeg({ quality, mozjpeg: true })
+        ? oriented.flatten({ background: '#ffffff' }).jpeg({ quality, mozjpeg: true })
         : kind === 'png'
           ? oriented.png({ compressionLevel: 9 })
           : oriented.webp({ quality });
