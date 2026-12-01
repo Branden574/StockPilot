@@ -190,7 +190,23 @@ describe('archiveExpiredZeroStockItems', () => {
     expect(res.ids).toEqual(['i1']);
     expect(auditedRows()).toHaveLength(1);
   });
+
+  it('selects only items that have not been deleted', async () => {
+    const stub = makeSupabaseStub({ 'inventory_items.select': { data: [], error: null } });
+    const ctx = makeServiceContext(stub.client) as never;
+
+    await archiveExpiredZeroStockItems(ctx, 7);
+
+    expect(isCalls(stub, 'inventory_items.select')).toContainEqual(['deleted_at', null]);
+  });
 });
+
+/** The `.is(column, value)` calls one recorded chain made. */
+function isCalls(stub: ReturnType<typeof makeSupabaseStub>, key: string): unknown[][] {
+  const chain = stub.chains.get(key) ?? [];
+  const args = stub.chainArgs.get(key) ?? [];
+  return chain.flatMap((method, i) => (method === 'is' ? [args[i] as unknown[]] : []));
+}
 
 describe('countEligibleForAutoArchive', () => {
   it('counts eligible candidates using the same predicate as archiveExpiredZeroStockItems, excluding reserved items', async () => {
@@ -250,6 +266,15 @@ describe('countEligibleForAutoArchive', () => {
     const count = await countEligibleForAutoArchive(ctx, 7);
 
     expect(count).toBe(0);
+  });
+
+  it('counts only items that have not been deleted', async () => {
+    const stub = makeSupabaseStub({ 'inventory_items.select': { data: [], error: null } });
+    const ctx = makeServiceContext(stub.client) as never;
+
+    await countEligibleForAutoArchive(ctx, 7);
+
+    expect(isCalls(stub, 'inventory_items.select')).toContainEqual(['deleted_at', null]);
   });
 });
 
