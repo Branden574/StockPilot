@@ -135,8 +135,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for this one file (Classic is meant to change: tapping a rack
   // goes to the crate on that rack that already holds the item, with a line saying so; tapping
   // the rack again keeps it). Before this the pin was 442d384a...92f2.
+  // Re-pinned again with the owner's yes for this one file (Classic is meant to change: the
+  // quantity row wraps, so at the largest text size "N available" drops to its own line instead
+  // of running into the label). Before this the pin was d456634b...3528.
   'src/components/move-stock-modal.tsx':
-    'd456634bac8e2b60db7ea63c20397a36918f4420afa117468947b26a78343528',
+    'fd7daa697f032ca87c0c6bbc6627b51933382076ddae79314da322e7993a826a',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
   'src/components/workspace-switcher.tsx':
