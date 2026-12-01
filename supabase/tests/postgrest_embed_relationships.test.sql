@@ -45,7 +45,7 @@ create temporary table expected_junctions (junction text, a text, b text, a_fk t
 create temporary table expected_pairs (a text, b text, relationships text) on commit drop;
 
 -- BEGIN GENERATED: scripts/gen-postgrest-embed-snapshot.mjs from scripts/postgrest-embeds/relationships.snapshot.json. Do not edit by hand.
--- 434 foreign keys, 9 junctions, 37 ambiguous pairs.
+-- 435 foreign keys, 9 junctions, 37 ambiguous pairs.
 insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('activity_logs', 'activity_logs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('activity_logs', 'activity_logs_user_id_fkey', 'user_profiles', 'user_id', 'id'),
@@ -454,6 +454,7 @@ insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('uom_conversions', 'uom_conversions_created_by_fkey', 'user_profiles', 'created_by', 'id'),
   ('uom_conversions', 'uom_conversions_item_id_fkey', 'inventory_items', 'item_id', 'id'),
   ('uom_conversions', 'uom_conversions_organization_id_fkey', 'organizations', 'organization_id', 'id'),
+  ('upload_scans', 'upload_scans_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('user_category_assignments', 'user_category_assignments_assigned_by_fkey', 'user_profiles', 'assigned_by', 'id'),
   ('user_category_assignments', 'user_category_assignments_category_id_fkey', 'categories', 'category_id', 'id'),
   ('user_category_assignments', 'user_category_assignments_organization_id_fkey', 'organizations', 'organization_id', 'id'),

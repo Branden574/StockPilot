@@ -1337,6 +1337,25 @@ PGTAP_TESTS=(
   # nothing; the service role reads every column. No view, rule, function or
   # other table's policy reads the table as its caller.
   supabase/tests/0487_api_key_columns_members_read.test.sql
+  # The record of upload scans (0488): one table with exactly the designed
+  # columns (no free text, no jsonb, no column for a file name, a path, a
+  # link or content), RLS on with no policy and no privilege to any API role
+  # or PUBLIC: signed out, a plain member, an admin and an owner reach no
+  # row and no function, and service_role reaches rows only through
+  # record_upload_scan, upload_scan_summary and purge_upload_scans (EXECUTE
+  # to it alone; nobody on the helper); a grant that slipped is refused in
+  # each body and INV-25 would name all three. Every check refuses its
+  # impossible row. The record stores each verdict as sent, stores anything
+  # that does not fit together as not_scanned / record_invalid (never clean),
+  # leaves a bad engine, library date or organization empty, refuses a bad
+  # surface or size, never raises for an input, and keeps its daily bounds by
+  # kind. The summary's counts, window edge, clamp, newest library date and
+  # engine, organizations at their ceiling and bound days on a fixed set,
+  # with no organization named. Retention after 90 days, 5,000 a call; an
+  # organization's deletion keeps its rows with no organization. The
+  # preflight and the post-condition, replayed, refuse every wrong state;
+  # the lock prelude takes one lock; the file resets its lock_timeout.
+  supabase/tests/0488_upload_scans.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as
