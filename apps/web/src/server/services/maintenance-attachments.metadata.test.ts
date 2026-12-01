@@ -772,6 +772,7 @@ describe('one finalize per upload at a time', () => {
     await expect(svc.finalize(REQ, finalizeArgs('jpeg'))).rejects.toMatchObject({
       code: 'conflict',
       message: 'This photo is already being saved.',
+      details: { reason: 'being_saved' },
     });
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
     expect(bucket.calls.remove).toEqual([]);

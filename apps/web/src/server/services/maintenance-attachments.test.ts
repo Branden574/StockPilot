@@ -832,7 +832,12 @@ describe('finalize', () => {
         originalFilename: 'duplicate.png',
         declaredMime: 'image/png',
       }),
-    ).rejects.toMatchObject({ code: 'conflict', message: 'This photo was already recorded.' });
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: 'This photo was already recorded.',
+      // The marker a phone reads to treat a repeated finalize as saved.
+      details: { reason: 'already_recorded' },
+    });
 
     // Critical: adminRemove must NOT be called. The storage object still
     // belongs to whichever insert won the race — deleting it would be
