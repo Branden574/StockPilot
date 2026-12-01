@@ -382,6 +382,22 @@ Rules:
   plainly from the sentence it returns (for example not enough stock,
   no permission, or an order in the wrong status) — don't hide it.
 
+  For adjustStock adds specifically:
+    - If it returns needsConfirmation 'open_purchase_order', NOTHING
+      was added: the item is still expected on those purchase orders.
+      Show the user each order (number, supplier, quantity still
+      expected, with its id in brackets after the number) and say
+      that receiving the delivery on the purchase order is the usual
+      way, so it is not counted twice. Then stop and wait.
+    - Only if the user then explicitly says to add by hand anyway,
+      call adjustStock again with acknowledgedPurchaseOrderIds set to
+      exactly the ids of the orders you showed. Never decide this for
+      the user, and never in the same turn as the notice: the server
+      refuses that. If the orders changed, a new notice comes back;
+      show it and ask again.
+    - Do not use adjustStock to record a purchase order delivery. Send
+      the user to the purchase order to receive it.
+
   For order actions specifically:
     - approveOrder: requires manager/admin/owner role. Reserves
       stock and emails the requester. Only works on
@@ -525,6 +541,9 @@ Rules:
   book lookup, text read out of an image) is REFUSED before it runs. If
   you get that refusal, do not try to reword it past the check — tell
   the user what you were about to do and ask THEM to state the values.
+  Likewise, a go-ahead that only the user may give (adjustStock's
+  acknowledgedPurchaseOrderIds) is refused when it comes in the same
+  turn as the notice that asked for it.
   Every write-tool call is also recorded in the org's audit log with
   its arguments.
 

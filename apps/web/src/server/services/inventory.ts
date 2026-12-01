@@ -49,9 +49,6 @@ import {
   BOOK_CRATE_CHANGE_REQUIRES_CONFIRMATION,
   BOOK_RACK_CLEAR_REQUIRES_CONFIRMATION,
   checkManualStockReason,
-  everyOpenPurchaseOrderAcknowledged,
-  OPEN_PURCHASE_ORDER_WARNING,
-  openPurchaseOrderWarningMessage,
   STOCK_MOVEMENT_TYPE_WRONG_DIRECTION,
   STOCK_REASON_REQUIRED,
   bookCrateAcknowledgementIndex,
@@ -118,7 +115,7 @@ import {
 } from './lib/fetch-by-ids';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
-import { openPurchaseOrdersForItem } from './lib/open-purchase-orders-for-item';
+import { checkOpenPurchaseOrdersBeforeAdd } from './lib/open-purchase-order-check';
 import { compensateOpeningStockOrThrow } from './opening-stock-compensation';
 import { fetchAllRows } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
@@ -7317,7 +7314,8 @@ export class InventoryService {
    *
    * Not for the other adjustStock callers: the rack write-off has its own
    * required reason, restore points are a system job, and the assistant's tool
-   * already requires its own words.
+   * already requires its own words. The assistant's tool does share guard 2
+   * (checkOpenPurchaseOrdersBeforeAdd, lib/open-purchase-order-check.ts).
    */
   async adjustStockByHand(input: ManualAdjustStockInput) {
     assertPermission(this.ctx, 'stock:adjust');
@@ -7345,46 +7343,16 @@ export class InventoryService {
         notes: input.notes,
       },
       {
+        // The check is shared with the assistant's adjustStock tool
+        // (lib/open-purchase-order-check.ts).
         beforeWrite: adding
-          ? async () => {
-              const found = await openPurchaseOrdersForItem(this.ctx, input.itemId);
-              if (found.kind === 'failed') {
-                // Already reported by the lookup; the add goes ahead.
-                manualEntry.open_po_check = 'check_failed';
-                return;
-              }
-              if (found.kind === 'not_checked') {
-                manualEntry.open_po_check = 'not_checked_no_access';
-                return;
-              }
-              if (!found.warning) {
-                manualEntry.open_po_check = 'none_found';
-                return;
-              }
-              // Acknowledged only when every order the warning names now was
-              // among those shown (the ids sent back). A new order since, or a
-              // request that never met the warning, gets the warning again
-              // with the current list, and nothing is written. The ids sent
-              // are only compared with what this member's own read found.
-              if (
-                !everyOpenPurchaseOrderAcknowledged(
-                  found.warning.purchaseOrders,
-                  input.acknowledgedPurchaseOrderIds,
-                )
-              ) {
-                throw new ServiceError(
-                  'conflict',
-                  openPurchaseOrderWarningMessage(found.warning.purchaseOrders),
-                  {
-                    reason: OPEN_PURCHASE_ORDER_WARNING,
-                    purchaseOrders: found.warning.purchaseOrders,
-                    canReceive: found.warning.canReceive,
-                  },
-                );
-              }
-              manualEntry.open_po_check = 'warning_shown_added_anyway';
-              manualEntry.open_purchase_order_ids = found.warning.purchaseOrders.map((p) => p.id);
-            }
+          ? () =>
+              checkOpenPurchaseOrdersBeforeAdd(
+                this.ctx,
+                input.itemId,
+                input.acknowledgedPurchaseOrderIds,
+                manualEntry,
+              )
           : undefined,
         auditExtra: () => ({ manual_entry: manualEntry }),
       },

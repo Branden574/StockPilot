@@ -151,6 +151,12 @@ export interface UntrustedOriginRegistry {
   readonly phrases: Set<string>;
   /** Normalized N-word shingles, for detecting a long partial quote. */
   readonly shingles: Set<string>;
+  /**
+   * Keys of the questions a write tool handed back for the USER to answer in
+   * this turn (see {@link recordConfirmationAsked}). Not taint: kept on the
+   * same per-turn object because it has the same lifetime and scope.
+   */
+  readonly confirmationsAsked: Set<string>;
 }
 
 /**
@@ -170,7 +176,11 @@ const MIN_QUOTE_CHARS = 12;
 const originStore = new AsyncLocalStorage<UntrustedOriginRegistry>();
 
 export function createUntrustedOriginRegistry(): UntrustedOriginRegistry {
-  return { phrases: new Set<string>(), shingles: new Set<string>() };
+  return {
+    phrases: new Set<string>(),
+    shingles: new Set<string>(),
+    confirmationsAsked: new Set<string>(),
+  };
 }
 
 /**
@@ -185,6 +195,33 @@ export function runWithUntrustedOrigins<T>(
   fn: () => T,
 ): T {
   return originStore.run(registry, fn);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Questions for the user (per chat turn)
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * Record that a write tool stopped and handed back a question only the USER
+ * may answer (for example adjustStock's open purchase order notice, keyed by
+ * each order's id). The answer must come in a LATER turn: the user's next
+ * message is a new request with a new registry, so the same key is accepted
+ * there. No-op outside a registry scope.
+ */
+export function recordConfirmationAsked(key: string): void {
+  originStore.getStore()?.confirmationsAsked.add(key.toLowerCase());
+}
+
+/**
+ * Whether the answer to `key` may NOT be given yet: the question was asked in
+ * this same turn, so no message from the user has come between the question
+ * and the answer. Also true outside a registry scope (both chat loops always
+ * run tools inside one), where it cannot be told.
+ */
+export function confirmationAskedThisTurn(key: string): boolean {
+  const reg = originStore.getStore();
+  if (!reg) return true;
+  return reg.confirmationsAsked.has(key.toLowerCase());
 }
 
 /** Lowercase, punctuation-to-space, whitespace-collapsed. */

@@ -6,7 +6,13 @@ import { lookupIsbn as lookupIsbnLib } from '@/lib/books/lookup';
 import { claudeGenerateJsonString } from './claude';
 import { resolveAiProvider } from './provider';
 import { aiProviderFailureKind, ToolRefusal, toolFailureSentence, ToolUnavailableError } from './tool-errors';
-import { dataTag, untrustedDeep, untrustedTag } from './untrusted';
+import {
+  confirmationAskedThisTurn,
+  dataTag,
+  recordConfirmationAsked,
+  untrustedDeep,
+  untrustedTag,
+} from './untrusted';
 import { env } from '@/lib/env';
 import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { movementActorLabel } from '@/lib/movements/actor-label';
@@ -21,6 +27,7 @@ import {
 } from '@/server/services/context';
 import { fetchAllRowsByIds, reportDegradedRead } from '@/server/services/lib/fetch-by-ids';
 import { fetchAllRows } from '@/server/services/lib/paginate';
+import { checkOpenPurchaseOrdersBeforeAdd } from '@/server/services/lib/open-purchase-order-check';
 import { BooksImportService } from '@/server/services/books-import';
 import { CategoriesService } from '@/server/services/categories';
 import {
@@ -46,8 +53,12 @@ import { WarehousesService } from '@/server/services/warehouses';
 import {
   can,
   DELETED_REQUESTER_LABEL,
+  OPEN_PURCHASE_ORDER_WARNING,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
   ORDER_STATUS_KEYS,
   isOrderStatusKey,
+  readOpenPurchaseOrderWarning,
+  uuidSchema,
 } from '@stockpilot/core';
 
 import type { MovementType } from '@stockpilot/core';
@@ -984,12 +995,47 @@ function resolveAdjustMovementType(raw: unknown): MovementType {
   );
 }
 
+/**
+ * The assistant's half of the open purchase order notice (the forms' half is
+ * InventoryService.adjustStockByHand; both run checkOpenPurchaseOrdersBeforeAdd).
+ * Fixed words, never organization text.
+ */
+export const ADJUST_STOCK_OPEN_PO_INSTRUCTION =
+  'Nothing was added. Show the user these purchase orders (number, supplier and quantity still expected) and say that receiving the delivery on its purchase order is the usual way, so it is not counted twice. Put each order id in brackets after its number in your reply. Only if the user then explicitly says to add by hand anyway, call adjustStock again in that later turn with acknowledgedPurchaseOrderIds set to exactly these ids.';
+
+/** The refusal when the go-ahead would come from the same turn as the notice. */
+export const ADJUST_STOCK_ASK_USER_FIRST =
+  'Refused: the open purchase order notice for these orders was returned in this same turn. Ask the user first: show them the orders, and call adjustStock with acknowledgedPurchaseOrderIds only after they reply that they want to add by hand anyway.';
+
+/** The key a notice is recorded under for the turn (per order). */
+function openPurchaseOrderNoticeKey(purchaseOrderId: string): string {
+  return `adjustStock:open_purchase_order:${purchaseOrderId}`;
+}
+
+/** `acknowledgedPurchaseOrderIds`: absent, or up to 5 purchase order UUIDs. */
+function readAcknowledgedPurchaseOrderIds(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new ToolRefusal('acknowledgedPurchaseOrderIds must be an array of purchase order ids');
+  }
+  if (raw.length > OPEN_PURCHASE_ORDER_WARNING_MAX) {
+    // Fixed words (no-raw-error-text guard); 5 is OPEN_PURCHASE_ORDER_WARNING_MAX.
+    throw new ToolRefusal('acknowledgedPurchaseOrderIds can name at most 5 purchase orders');
+  }
+  for (const id of raw) {
+    if (!uuidSchema.safeParse(id).success) {
+      throw new ToolRefusal('acknowledgedPurchaseOrderIds must hold purchase order ids (UUIDs)');
+    }
+  }
+  return raw as string[];
+}
+
 const adjustStockTool: ToolExecutor = {
   write: true,
   declaration: {
     name: 'adjustStock',
     description:
-      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail.",
+      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail. An ADD of an item still expected on an open purchase order writes nothing and returns { ok: false, needsConfirmation: 'open_purchase_order', orders, instruction }: follow the instruction, and send acknowledgedPurchaseOrderIds only in a later turn, after the user said to add by hand anyway.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -1001,7 +1047,7 @@ const adjustStockTool: ToolExecutor = {
         delta: {
           type: SchemaType.NUMBER,
           description:
-            "Quantity change. Positive adds stock (receipt, found inventory). Negative removes (shrinkage, damage, sold-off-system).",
+            "Quantity change. Positive adds stock (found inventory, a delivery with no purchase order). Negative removes (shrinkage, damage, sold-off-system).",
         },
         reason: {
           type: SchemaType.STRING,
@@ -1012,6 +1058,12 @@ const adjustStockTool: ToolExecutor = {
           type: SchemaType.STRING,
           description:
             "Optional movement classification. One of 'adjust' (default), 'damage', 'loss', 'correction'. Any other value is rejected — use 'loss' for shrinkage/theft and 'correction' for cycle-count fixes.",
+        },
+        acknowledgedPurchaseOrderIds: {
+          type: SchemaType.ARRAY,
+          items: { type: SchemaType.STRING },
+          description:
+            "Optional, adds only. The ids of every order an earlier open purchase order notice for this item named (at most 5), sent only after the user explicitly said in a later message to add by hand anyway. Never in the same turn as the notice.",
         },
       },
       required: ['itemId', 'delta', 'reason'],
@@ -1041,6 +1093,21 @@ const adjustStockTool: ToolExecutor = {
       throw new ToolRefusal('delta must be a non-zero number');
     }
     if (!reason) throw new ToolRefusal('reason is required');
+    const acknowledgedPurchaseOrderIds = readAcknowledgedPurchaseOrderIds(
+      args.acknowledgedPurchaseOrderIds,
+    );
+    const adding = delta > 0;
+    // The go-ahead for an open purchase order notice is the USER's: it is
+    // accepted only in a later turn than the notice (untrusted.ts,
+    // confirmationAskedThisTurn), whatever the model decides in between.
+    if (
+      adding &&
+      acknowledgedPurchaseOrderIds?.some((id) =>
+        confirmationAskedThisTurn(openPurchaseOrderNoticeKey(id)),
+      )
+    ) {
+      throw new ToolRefusal(ADJUST_STOCK_ASK_USER_FIRST);
+    }
 
     // Role gate. The service-level assertPermission also enforces this,
     // but checking up front gives a clear, AI-friendly error string
@@ -1051,14 +1118,58 @@ const adjustStockTool: ToolExecutor = {
     assertPermission(ctx, 'stock:adjust');
 
     const svc = new InventoryService(ctx);
-    await svc.adjustStock({
+    const input = {
       itemId,
       quantityChange: delta,
       // No cast: `movementType` is a MovementType, so the compiler now checks
       // this call the way it checks every other adjustStock caller.
       movementType,
       reason,
-    });
+    };
+    if (!adding) {
+      await svc.adjustStock(input);
+    } else {
+      // The same open purchase order check as the forms' by-hand add
+      // (checkOpenPurchaseOrdersBeforeAdd): same lookup, same visibility,
+      // same "the set changed, show it again" rule. The audit row records the
+      // acknowledged orders as the forms' path does; any other outcome leaves
+      // the row as it was.
+      const manualEntry: Record<string, unknown> = { reason_code: null };
+      try {
+        await svc.adjustStock(input, {
+          beforeWrite: () =>
+            checkOpenPurchaseOrdersBeforeAdd(ctx, itemId, acknowledgedPurchaseOrderIds, manualEntry),
+          auditExtra: () =>
+            manualEntry.open_po_check === 'warning_shown_added_anyway'
+              ? { manual_entry: manualEntry }
+              : {},
+        });
+      } catch (e) {
+        const warning =
+          e instanceof ServiceError && e.code === 'conflict'
+            ? readOpenPurchaseOrderWarning(e.details)
+            : null;
+        if (!warning) throw e;
+        for (const po of warning.purchaseOrders) {
+          recordConfirmationAsked(openPurchaseOrderNoticeKey(po.id));
+        }
+        return {
+          ok: false,
+          needsConfirmation: OPEN_PURCHASE_ORDER_WARNING,
+          itemId,
+          delta,
+          // Order number and supplier are organization text: fenced as data.
+          orders: warning.purchaseOrders.map((po) => ({
+            id: po.id,
+            number: dataTag(po.poNumber),
+            supplier: dataTag(po.supplierName),
+            quantityExpected: po.quantityExpected,
+          })),
+          canReceive: warning.canReceive,
+          instruction: ADJUST_STOCK_OPEN_PO_INSTRUCTION,
+        };
+      }
+    }
     // No invalidation here: InventoryService.adjustStock makes it, and this
     // tool runs inside the chat route's streamed body, where only the route's
     // runStreamedStockWrites scope can make one take effect.

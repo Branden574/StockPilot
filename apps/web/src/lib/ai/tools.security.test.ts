@@ -816,8 +816,11 @@ describe('MED-19: adjustStock movementType allowlist', () => {
       { itemId: 'i-1', delta: 1, reason: 'r' },
       ctxFor(),
     );
+    // An add also carries the open purchase order check (the forms' rule;
+    // tools.adjust-stock-open-po.test.ts covers it against the real service).
     expect(adjustStockMock).toHaveBeenCalledWith(
       expect.objectContaining({ movementType: 'adjust' }),
+      expect.objectContaining({ beforeWrite: expect.any(Function) }),
     );
   });
 
