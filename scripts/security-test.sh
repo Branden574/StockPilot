@@ -1326,6 +1326,17 @@ PGTAP_TESTS=(
   # SECURITY DEFINER, service_role only, with the second lock, and INV-25
   # silent as granted and loud if a grant slipped.
   supabase/tests/0486_api_key_changes_and_platform_pause.test.sql
+  # What a member's token reads of a stored API key (0487): twelve named
+  # columns, with nothing on the table itself; not key_hash and not who
+  # paused a key. The exact table and column ACLs; an admin of the key's
+  # organization lists, creates (returning id, or nothing) and revokes
+  # (returning name) as the app does and reads the pause's start and end;
+  # a read, filter, order, RETURNING list or conflict target that names the
+  # hash, who paused, or the whole row is refused; a plain member and an
+  # admin of another organization read no more than before; signed out,
+  # nothing; the service role reads every column. No view, rule, function or
+  # other table's policy reads the table as its caller.
+  supabase/tests/0487_api_key_columns_members_read.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as
