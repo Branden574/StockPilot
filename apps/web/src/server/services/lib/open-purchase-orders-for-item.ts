@@ -34,7 +34,16 @@ import { isModuleEnabled, type ServiceContext } from '../context';
  * nothing, so neither the warning nor its absence says anything about orders.
  *
  * COST. One indexed read (purchase_order_items_item_idx on item_id, 0139),
- * with the order and supplier embedded in the same statement.
+ * with the order and supplier embedded in the same statement, in a fixed order
+ * (the line id). Lines already received in full still count toward a read, and
+ * PostgREST cannot compare two columns, so the "received less than ordered"
+ * test is made here: the read goes on in pages of OPEN_PO_LINE_READ_LIMIT
+ * while a page comes back full, up to OPEN_PO_LINE_READ_PAGES pages. The usual
+ * item (fewer than a page of lines) is exactly one read. If the last page
+ * allowed is still full, the reading stopped early: that is reported once, and
+ * what was found is answered (orders found are real); with nothing found the
+ * answer is `failed`, because the read could not rule an open order out. Any
+ * page that errors makes the whole answer `failed`, never a partial one.
  *
  * Never throws: a read that fails is reported here (tag
  * `inventory.adjust_by_hand.open_po_check`) and answered as `failed`, and the
@@ -58,8 +67,10 @@ export type OpenPurchaseOrderLookup =
   /** The read (or the module check) failed; already reported. */
   | { kind: 'failed' };
 
-/** Lines read at most: one item's lines on receivable orders, far above any real case. */
+/** Lines per read: one page of the item's lines on receivable orders. */
 export const OPEN_PO_LINE_READ_LIMIT = 50;
+/** Pages read at most (500 lines), far above any real case. */
+export const OPEN_PO_LINE_READ_PAGES = 10;
 
 type LineRow = {
   purchase_order_id: string;
@@ -86,20 +97,28 @@ export async function openPurchaseOrdersForItem(
   }
   if (!allowed) return { kind: 'not_checked' };
 
-  let rows: LineRow[];
+  const rows: LineRow[] = [];
+  let ceilingReached = false;
   try {
-    const res = await ctx.supabase
-      .from('purchase_order_items')
-      .select(
-        'purchase_order_id, quantity_ordered, quantity_received, purchase_orders!inner(id, po_number, status, suppliers!supplier_id(name))',
-      )
-      .eq('organization_id', ctx.organizationId)
-      .eq('item_id', itemId)
-      // in-list-bound: the three receivable statuses, a fixed list.
-      .in('purchase_orders.status', [...OVERDUE_PO_STATUSES])
-      .limit(OPEN_PO_LINE_READ_LIMIT);
-    if (res.error) return checkFailed(res.error);
-    rows = (res.data ?? []) as unknown as LineRow[];
+    for (let page = 0; page < OPEN_PO_LINE_READ_PAGES; page++) {
+      const from = page * OPEN_PO_LINE_READ_LIMIT;
+      const res = await ctx.supabase
+        .from('purchase_order_items')
+        .select(
+          'purchase_order_id, quantity_ordered, quantity_received, purchase_orders!inner(id, po_number, status, suppliers!supplier_id(name))',
+        )
+        .eq('organization_id', ctx.organizationId)
+        .eq('item_id', itemId)
+        // in-list-bound: the three receivable statuses, a fixed list.
+        .in('purchase_orders.status', [...OVERDUE_PO_STATUSES])
+        .order('id', { ascending: true })
+        .range(from, from + OPEN_PO_LINE_READ_LIMIT - 1);
+      if (res.error) return checkFailed(res.error);
+      const got = (res.data ?? []) as unknown as LineRow[];
+      rows.push(...got);
+      if (got.length < OPEN_PO_LINE_READ_LIMIT) break;
+      if (page === OPEN_PO_LINE_READ_PAGES - 1) ceilingReached = true;
+    }
   } catch (cause) {
     return checkFailed(cause);
   }
@@ -122,6 +141,14 @@ export async function openPurchaseOrdersForItem(
       supplierName: supplier?.name?.trim() || null,
       quantityExpected: remaining,
     });
+  }
+  if (ceilingReached) {
+    void reportError(
+      new Error('The open purchase order check stopped at its page ceiling with more lines to read'),
+      { tag: OPEN_PO_CHECK_REPORT_TAG, level: 'warning' },
+    );
+    // Nothing found and lines left unread: an open order is not ruled out.
+    if (byOrder.size === 0) return { kind: 'failed' };
   }
   if (byOrder.size === 0) return { kind: 'checked', warning: null };
 

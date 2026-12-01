@@ -262,7 +262,8 @@ describe('adjustStockByHand: the open purchase order warning', () => {
     expect(inFilters(call)).toEqual([
       ['purchase_orders.status', ['expected_inbound', 'ordered', 'partially_received']],
     ]);
-    expect(args[methods.indexOf('limit')]).toEqual([50]);
+    expect(args[methods.indexOf('order')]).toEqual(['id', { ascending: true }]);
+    expect(args[methods.indexOf('range')]).toEqual([0, 49]);
     expect(auditExtra()).toMatchObject({
       manual_entry: { reason_code: 'found_in_count', open_po_check: 'none_found' },
     });
