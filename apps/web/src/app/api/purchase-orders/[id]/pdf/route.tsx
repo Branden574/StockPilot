@@ -7,6 +7,7 @@ import { can } from '@stockpilot/core';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { humanizeChargeType } from '@/lib/po-imports/charges';
 import { exportRateLimited } from '@/lib/export-rate-limit';
+import { contentDispositionHeader } from '@/lib/exports/filename';
 import { reportError } from '@/lib/error-reporter';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import {
@@ -315,7 +316,7 @@ export async function GET(
       ctx,
     );
 
-    const filename = `po-${(po as { po_number?: string }).po_number ?? id}.pdf`;
+    const poNumber = (po as { po_number?: string }).po_number ?? '';
     // `renderToStream` is typed as the structural NodeJS.ReadableStream;
     // at runtime it's a `stream.Readable` from node:stream, which is
     // what `Readable.toWeb` accepts. The cast here just bridges the
@@ -325,7 +326,13 @@ export async function GET(
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="${filename}"`,
+        'Content-Disposition': contentDispositionHeader(
+          'inline',
+          'po-',
+          poNumber,
+          '.pdf',
+          id.slice(0, 8) || 'purchase-order',
+        ),
         'Cache-Control': 'no-store',
       },
     });

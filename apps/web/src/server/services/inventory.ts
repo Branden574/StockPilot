@@ -10314,6 +10314,7 @@ export class InventoryService {
           (r.reason as string | null) ?? null,
           (r.notes as string | null) ?? null,
           refLabelById,
+          meta?.poNumber ?? null,
         ),
         receiptNumber: meta?.receiptNumber ?? null,
         receiptStatus: meta?.status ?? null,
