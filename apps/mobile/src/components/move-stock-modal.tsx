@@ -1370,7 +1370,7 @@ export function MoveStockModal({
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
-                <Button block onPress={submit} disabled={!canSubmit}>
+                <Button block wrap onPress={submit} disabled={!canSubmit}>
                   {submitting ? 'Moving…' : isPutAway ? 'Put away' : 'Move stock'}
                 </Button>
               </View>
