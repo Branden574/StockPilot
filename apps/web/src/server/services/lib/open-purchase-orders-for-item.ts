@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { reportError } from '@/lib/error-reporter';
 import { OVERDUE_PO_STATUSES } from '@/lib/purchase-orders/tabs';
 
 import {
@@ -35,17 +36,27 @@ import { isModuleEnabled, type ServiceContext } from '../context';
  * COST. One indexed read (purchase_order_items_item_idx on item_id, 0139),
  * with the order and supplier embedded in the same statement.
  *
- * Never throws: a read that fails is reported to the caller as `failed`, and
- * the caller decides (the add is not stopped by a warning it could not check).
+ * Never throws: a read that fails is reported here (tag
+ * `inventory.adjust_by_hand.open_po_check`) and answered as `failed`, and the
+ * caller decides (the add is not stopped by a warning it could not check).
+ * The error itself never leaves this function.
  */
+
+/** The report tag of a check that could not be made. */
+export const OPEN_PO_CHECK_REPORT_TAG = 'inventory.adjust_by_hand.open_po_check';
+
+function checkFailed(cause: unknown): { kind: 'failed' } {
+  void reportError(cause, { tag: OPEN_PO_CHECK_REPORT_TAG, level: 'warning' });
+  return { kind: 'failed' };
+}
 
 export type OpenPurchaseOrderLookup =
   /** The member may not see purchase orders here: nothing was read. */
   | { kind: 'not_checked' }
   /** Read; null when the item is on no open order this member may see. */
   | { kind: 'checked'; warning: OpenPurchaseOrderWarning | null }
-  /** The read (or the module check) failed. */
-  | { kind: 'failed'; error: unknown };
+  /** The read (or the module check) failed; already reported. */
+  | { kind: 'failed' };
 
 /** Lines read at most: one item's lines on receivable orders, far above any real case. */
 export const OPEN_PO_LINE_READ_LIMIT = 50;
@@ -69,9 +80,9 @@ export async function openPurchaseOrdersForItem(
   let allowed: boolean;
   try {
     allowed = isModuleEnabled(ctx, 'purchase_orders') && can(ctx, 'purchase_orders:read');
-  } catch (error) {
+  } catch (cause) {
     // The module state could not be read: unknown, never "off".
-    return { kind: 'failed', error };
+    return checkFailed(cause);
   }
   if (!allowed) return { kind: 'not_checked' };
 
@@ -84,12 +95,13 @@ export async function openPurchaseOrdersForItem(
       )
       .eq('organization_id', ctx.organizationId)
       .eq('item_id', itemId)
+      // in-list-bound: the three receivable statuses, a fixed list.
       .in('purchase_orders.status', [...OVERDUE_PO_STATUSES])
       .limit(OPEN_PO_LINE_READ_LIMIT);
-    if (res.error) return { kind: 'failed', error: res.error };
+    if (res.error) return checkFailed(res.error);
     rows = (res.data ?? []) as unknown as LineRow[];
-  } catch (error) {
-    return { kind: 'failed', error };
+  } catch (cause) {
+    return checkFailed(cause);
   }
 
   const byOrder = new Map<string, OpenPurchaseOrderForItem>();

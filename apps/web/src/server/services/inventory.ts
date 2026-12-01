@@ -7268,11 +7268,8 @@ export class InventoryService {
           ? async () => {
               const found = await openPurchaseOrdersForItem(this.ctx, input.itemId);
               if (found.kind === 'failed') {
+                // Already reported by the lookup; the add goes ahead.
                 manualEntry.open_po_check = 'check_failed';
-                void reportError(found.error, {
-                  tag: 'inventory.adjust_by_hand.open_po_check',
-                  level: 'warning',
-                });
                 return;
               }
               if (found.kind === 'not_checked') {
