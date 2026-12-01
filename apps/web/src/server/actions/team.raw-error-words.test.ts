@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * key says the feature is not set up.
  *
  * Not here: the invite sign-up's password rule and the createUser refusal
- * (docket D3a takes both with its own tests).
+ * (docket D3a: team.invite-signup-password.test.ts).
  */
 
 const h = vi.hoisted(() => ({

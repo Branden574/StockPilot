@@ -193,8 +193,7 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
 
 /**
  * The Server Action scope's lines (S31), with the number of lines and the
- * reason. Each line was read: none of them reaches a person as it is, except
- * the two listed for D3a, which fixes them with its own tests.
+ * reason. Each line was read: none of them reaches a person as it is.
  */
 const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
   'lib/ai/embeddings.ts': {
@@ -205,17 +204,13 @@ const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: "sendEmail's result: digest.ts reports it and answers EMAIL_NOT_SENT_MESSAGE; platform-admin.ts reports it and answers its own sentence",
   },
-  'server/actions/auth.ts': {
-    lines: 1,
-    why: "changePasswordAction's GoTrue refusal: docket D3a replaces it with B50's classifier and its own tests; listed until then, so a second line still fails",
-  },
   'server/actions/email-routing-settings.ts': {
     lines: 1,
     why: "the recipient guard's own sentence about an address the admin typed (packages/core email/org-email-routing.ts and outlook-compose.ts), never an error's text",
   },
   'server/actions/team.ts': {
-    lines: 2,
-    why: "transferRefusal compares transfer_org_ownership's own RAISE text (0393) and answers the action's sentences; acceptInviteWithSignupAction's createUser refusal: docket D3a maps it (an existing email, a weak password) with its own tests; listed until then",
+    lines: 1,
+    why: "transferRefusal compares transfer_org_ownership's own RAISE text (0393) and answers the action's sentences",
   },
   'server/lib/account-deletion.ts': {
     lines: 4,
