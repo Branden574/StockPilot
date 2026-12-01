@@ -817,14 +817,16 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     // after it are both `requesterPhotos`.
     const eyebrowIdx = src.indexOf('requestPhotosHeading(requesterPhotos.length)');
     expect(eyebrowIdx).toBeGreaterThan(-1);
-    const mapIdx = src.indexOf('requesterPhotos.map((p) =>', eyebrowIdx);
+    const mapIdx = src.indexOf('<MaintenancePhotoGrid\n              photos={requesterPhotos}', eyebrowIdx);
     expect(mapIdx).toBeGreaterThan(eyebrowIdx);
     // The mutation this catches: swapping requesterPhotos.map for
     // photos.map or resolutionPhotos.map right after the PHOTOS eyebrow —
     // the very next `.map((p) =>` call after this eyebrow must belong to
     // requesterPhotos, not some other array.
-    const nextMapIdx = src.indexOf('.map((p) =>', eyebrowIdx);
-    expect(src.slice(nextMapIdx - 'requesterPhotos'.length, nextMapIdx)).toBe('requesterPhotos');
+    // (The photos now render through MaintenancePhotoGrid, so the pin is on its
+    // `photos=` prop: the first grid after this eyebrow must be fed requesterPhotos.)
+    const nextGridIdx = src.indexOf('<MaintenancePhotoGrid', eyebrowIdx);
+    expect(src.slice(nextGridIdx, nextGridIdx + 80)).toContain('photos={requesterPhotos}');
   });
 
   it('(Task 9) the RESOLUTION PROOF card is gated on resolutionPhotos.length and maps ONLY resolutionPhotos, distinctly labeled from the requester PHOTOS card', () => {
@@ -832,8 +834,10 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     expect(eyebrowIdx).toBeGreaterThan(-1);
     const gateIdx = src.lastIndexOf('{resolutionPhotos.length > 0 ? (', eyebrowIdx);
     expect(gateIdx).toBeGreaterThan(-1);
-    const mapIdx = src.indexOf('.map((p) =>', eyebrowIdx);
-    expect(src.slice(mapIdx - 'resolutionPhotos'.length, mapIdx)).toBe('resolutionPhotos');
+    // Rendered through MaintenancePhotoGrid: the first grid after this eyebrow
+    // must be fed resolutionPhotos.
+    const gridIdx = src.indexOf('<MaintenancePhotoGrid', eyebrowIdx);
+    expect(src.slice(gridIdx, gridIdx + 80)).toContain('photos={resolutionPhotos}');
   });
 
   /**

@@ -43,6 +43,7 @@ import {
   type Role,
 } from '@stockpilot/core';
 
+import { MaintenancePhotoGrid } from '@/components/maintenance-photo-grid';
 import { Button } from '@/components/ui/button';
 import { Card, Hair } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/row';
@@ -1296,22 +1297,12 @@ export default function MaintenanceRequestDetailScreen() {
           <Eyebrow>{requestPhotosHeading(requesterPhotos.length)}</Eyebrow>
 
           {requesterPhotos.length > 0 ? (
-            <View style={styles.photoGrid}>
-              {requesterPhotos.map((p) => (
-                // Plain expo-image, no cacheKey/signing helper: these URLs
-                // arrive already-signed from the server every load (Task 8's
-                // MaintenanceAttachmentsService.signedViewUrls), and
-                // image-cache.ts's signItemImage/CachedImage are hardcoded to
-                // the UNRELATED item-images bucket — routing through them
-                // would sign against the wrong bucket entirely.
-                <Image
-                  key={p.id}
-                  source={{ uri: p.thumbUrl ?? p.url }}
-                  style={[styles.photoThumb, { borderColor: c.hair }]}
-                  contentFit="cover"
-                />
-              ))}
-            </View>
+            <MaintenancePhotoGrid
+              photos={requesterPhotos}
+              kind="request"
+              style={styles.photoGrid}
+              thumbStyle={[styles.photoThumb, { borderColor: c.hair }]}
+            />
           ) : null}
 
           {photosEmptyCopy ? (
@@ -1381,16 +1372,12 @@ export default function MaintenanceRequestDetailScreen() {
                 stays confined to the RESOLUTION card above, which IS gated
                 on resolvedAt. */}
             <Eyebrow>{`RESOLUTION PROOF · ${resolutionPhotos.length}`}</Eyebrow>
-            <View style={styles.photoGrid}>
-              {resolutionPhotos.map((p) => (
-                <Image
-                  key={p.id}
-                  source={{ uri: p.thumbUrl ?? p.url }}
-                  style={[styles.photoThumb, { borderColor: c.hair }]}
-                  contentFit="cover"
-                />
-              ))}
-            </View>
+            <MaintenancePhotoGrid
+              photos={resolutionPhotos}
+              kind="resolution"
+              style={styles.photoGrid}
+              thumbStyle={[styles.photoThumb, { borderColor: c.hair }]}
+            />
             <Body size={12.5} muted style={{ marginTop: 8 }}>
               {resolutionProofCaption(detail.resolvedAt)}
             </Body>
