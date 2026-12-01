@@ -1,12 +1,5 @@
 import * as React from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import {
   checkManualStockReason,
@@ -15,6 +8,7 @@ import {
   type OpenPurchaseOrderWarning,
 } from '@stockpilot/core';
 
+import { AdjustSheetFrame } from '@/components/adjust-sheet-frame';
 import {
   chosenStockReason,
   EMPTY_STOCK_REASON,
@@ -26,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Body, Display, Eyebrow, Mono } from '@/components/ui/text';
 import type { ItemAdjustOutcome, StockReasonChoice } from '@/lib/item-adjust';
-import { FONT, SHADOW } from '@/lib/theme';
+import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
 /**
@@ -156,92 +150,67 @@ function SheetContent({
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
-    >
-      <View
-        accessibilityViewIsModal
-        onAccessibilityEscape={onClose}
-        style={{ flex: 1, justifyContent: 'flex-end' }}
-      >
-        <Pressable
-          onPress={onClose}
-          onAccessibilityTap={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.6)' : 'rgba(14,15,13,0.4)' },
-          ]}
-        />
-        <View style={[styles.sheet, { backgroundColor: c.card }, SHADOW.sheet]}>
-          <View style={styles.grabberRow}>
-            <View style={[styles.grabber, { backgroundColor: c.hair2 }]} />
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Eyebrow>ADJUST STOCK</Eyebrow>
-            <Display size={22} style={{ marginTop: 8 }}>
-              {itemName}
-            </Display>
-            <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
-              on hand {quantityOnHand}
-              {unitOfMeasure ? ` ${unitOfMeasure}` : ''}
-            </Mono>
-            <View style={styles.changeRow}>
-              <Body size={15} color={c.ink2}>
-                Change
-              </Body>
-              <Mono size={24} color={c.ink} style={{ fontFamily: FONT.display }}>
-                {signed}
-              </Mono>
-            </View>
-
-            <View style={{ marginTop: 16 }}>
-              <StockReasonFields
-                direction={direction}
-                value={reason}
-                onChange={(next) => {
-                  setReason(next);
-                  setWarning(null);
-                }}
-              />
-            </View>
-
-            {warning ? (
-              <View style={{ marginTop: 14 }}>
-                <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
-              </View>
-            ) : null}
-          </ScrollView>
-
-          <View style={styles.actions}>
-            <View style={{ flex: 1 }}>
-              <Button block variant="ghost" onPress={onClose}>
-                Cancel
-              </Button>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button block wrap onPress={() => void confirm()} disabled={!reasonOk || busy}>
-                {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
-              </Button>
-            </View>
-          </View>
+    <AdjustSheetFrame
+      onClose={onClose}
+      scrimStyle={{ backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.6)' : 'rgba(14,15,13,0.4)' }}
+      top={
+        <View style={styles.grabberRow}>
+          <View style={[styles.grabber, { backgroundColor: c.hair2 }]} />
         </View>
+      }
+      actions={
+        <>
+          <View style={{ flex: 1 }}>
+            <Button block variant="ghost" onPress={onClose}>
+              Cancel
+            </Button>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button block wrap onPress={() => void confirm()} disabled={!reasonOk || busy}>
+              {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
+            </Button>
+          </View>
+        </>
+      }
+    >
+      <Eyebrow>ADJUST STOCK</Eyebrow>
+      <Display size={22} style={{ marginTop: 8 }}>
+        {itemName}
+      </Display>
+      <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
+        on hand {quantityOnHand}
+        {unitOfMeasure ? ` ${unitOfMeasure}` : ''}
+      </Mono>
+      <View style={styles.changeRow}>
+        <Body size={15} color={c.ink2}>
+          Change
+        </Body>
+        <Mono size={24} color={c.ink} style={{ fontFamily: FONT.display }}>
+          {signed}
+        </Mono>
       </View>
-    </KeyboardAvoidingView>
+
+      <View style={{ marginTop: 16 }}>
+        <StockReasonFields
+          direction={direction}
+          value={reason}
+          onChange={(next) => {
+            setReason(next);
+            setWarning(null);
+          }}
+        />
+      </View>
+
+      {warning ? (
+        <View style={{ marginTop: 14 }}>
+          <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
+        </View>
+      ) : null}
+    </AdjustSheetFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 12,
-    paddingBottom: 36,
-    paddingHorizontal: 22,
-    maxHeight: '90%',
-  },
   grabberRow: { alignItems: 'center', marginBottom: 16 },
   grabber: { width: 36, height: 5, borderRadius: 100 },
   changeRow: {
@@ -252,5 +221,4 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
 });

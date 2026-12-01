@@ -78,6 +78,7 @@ import {
   StockReasonFields,
   type StockReasonDraft,
 } from '@/components/stock-reason-fields';
+import { AdjustSheetFrame } from '@/components/adjust-sheet-frame';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
 import { Card, Hair } from '@/components/ui/card';
@@ -3493,211 +3494,166 @@ function AdjustModalContent({
   }
 
   return (
-    <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        {/*
-         * THE BACKDROP IS A SIBLING BEHIND THE SHEET, NEVER ITS PARENT.
-         *
-         * This card used to be a `Pressable onPress={() => undefined}` inside a
-         * scrim Pressable, only to stop taps inside it from closing the sheet.
-         * A Pressable is an accessibility element by default, and iOS collapses
-         * everything inside one into a single element: VoiceOver read the whole
-         * sheet as one label (title, on-hand line, both field placeholders,
-         * NEW TOTAL, Cancel, Confirm) and could not reach the CHANGE field or
-         * the Confirm button on their own (simulator walk, 2026-09-25). The same
-         * wrapper also claims the touch responder, which blocks scrolling —
-         * see add-order-items-sheet.tsx.
-         *
-         * Now the scrim is an absolute-fill sibling painted first (so the card
-         * covers it and a tap on the card never reaches it) and is itself a
-         * labelled "Close" button, and the card is a plain View, which is not
-         * an accessibility element. accessibilityViewIsModal (iOS) keeps
-         * VoiceOver inside the open sheet. The sheet guard test
-         * (src/lib/sheet-backdrop-guard.test.ts) fails if the old shape
-         * comes back anywhere in the app.
-         *
-         * The scrim also sets onAccessibilityTap. Without it, a VoiceOver
-         * double-tap on "Close" is a synthetic touch at the CENTRE of the
-         * scrim's frame; with the keyboard up this card covers that point
-         * (it lands on the CHANGE field), so "Close" did not close. With it,
-         * iOS calls the handler directly. onAccessibilityEscape on the
-         * container makes the two-finger scrub close the sheet too.
-         */}
-        <View
-          style={{ flex: 1, justifyContent: 'flex-end' }}
-          accessibilityViewIsModal
-          onAccessibilityEscape={onClose}
-        >
-          <Pressable
-            onPress={onClose}
-            onAccessibilityTap={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
-              // Liquid Glass: the --scrim tint (it never blurs the page).
-              lg && glassScrim(lg),
-            ]}
-          />
-          <View
+    // The frame (adjust-sheet-frame.tsx) is the sheet's shape, shared with the
+    // scan tab's: the scrim is a sibling BEHIND the card (never its parent, so
+    // VoiceOver reaches every control), the body scrolls, and Cancel/Confirm
+    // stay fixed at the foot, below the top safe area.
+    <AdjustSheetFrame
+      onClose={onClose}
+      scrimStyle={[
+        { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+        // Liquid Glass: the --scrim tint (it never blurs the page).
+        lg && glassScrim(lg),
+      ]}
+      cardStyle={[
+        // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+        lg && GLASS_SHEET_CARD,
+        lg && GLASS_SHEET_PADDING,
+      ]}
+      top={
+        <>
+          {lg ? <GlassSheetBackdrop /> : null}
+          <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
+            <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
+          </View>
+        </>
+      }
+      actions={
+        <>
+            <View style={{ flex: 1 }}>
+              <Button block variant="ghost" onPress={onClose}>
+                Cancel
+              </Button>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                block
+                wrap
+                onPress={() => void confirm(purchaseOrderIdsShown(warning))}
+                disabled={!reasonOk || busy}
+              >
+                {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
+              </Button>
+            </View>
+        </>
+      }
+    >
+      <Eyebrow>ADJUST STOCK</Eyebrow>
+      <Display size={24} style={{ marginTop: 10 }}>
+        {item.name}
+      </Display>
+      {/* The base the NEW TOTAL is built on: information, in the muted
+          ink. Field labels below likewise (ink4 held them under AA). */}
+      <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
+        on hand {item.quantity_on_hand} {item.unit_of_measure}
+        {/* The NEW TOTAL below is built on this number, so when the last
+            adjustment's outcome is unknown the sheet says so too — the
+            moment someone re-enters a change is the moment a stale base
+            turns into a double count. */}
+        {unconfirmed ? ' · not confirmed' : ''}
+        {/* Same reason for changes still waiting in the outbox: the base
+            below does not include them. Worded as the card's note, so
+            two changes that net to 0 never read as nothing queued. */}
+        {queued !== null ? ` · ${describeQueuedChanges(queued)} queued offline` : ''}
+      </Mono>
+
+      <View style={{ marginTop: 20, gap: 14 }}>
+        <View style={{ gap: 6 }}>
+          <Mono
+            size={10}
+            tracking={0.12}
+            upper
+            color={c.ink3}
+            style={lg ? glassFieldLabel(lg) : undefined}
+          >
+            CHANGE (+ ADDS, − REMOVES)
+          </Mono>
+          <TextInput
+            value={delta}
+            onChangeText={(next) => {
+              setDelta(next);
+              setWarning(null);
+            }}
+            placeholder="e.g. -3 or 12"
+            accessibilityLabel="Change, plus adds, minus removes"
+            placeholderTextColor={c.ink3}
+            keyboardType="numbers-and-punctuation"
+            // A quick button filled the change in: the reason is what is left.
+            autoFocus={initialDelta === null}
+            onFocus={() => setFocusedBox('delta')}
+            onBlur={() => setFocusedBox(null)}
+            // Dynamic Type: minHeight + padding, not a hard 52pt frame —
+            // this is the box the user types the adjustment INTO, and a
+            // clipped value or caret here is a stock error. The box is
+            // the recessed fill with the control border (paper2 is the
+            // card colour in dark, so the box did not show there).
             style={[
               {
-                backgroundColor: c.card,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                paddingTop: 12,
-                paddingBottom: 36,
-                paddingHorizontal: 22,
+                fontFamily: FONT.display,
+                fontSize: 18,
+                minHeight: 52,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                borderWidth: 1,
+                borderColor: focusedBox === 'delta' ? c.ink : c.hair2,
+                borderRadius: 8,
+                color: c.ink,
+                backgroundColor: c.sunk,
               },
-              SHADOW.sheet,
-              // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
-              lg && GLASS_SHEET_CARD,
-              lg && GLASS_SHEET_PADDING,
+              // Liquid Glass: the field with the 3:1 line, in the system face.
+              lg && glassFieldBox(lg, focusedBox === 'delta'),
+              lg && glassFieldInput(lg),
             ]}
-          >
-            {lg ? <GlassSheetBackdrop /> : null}
-            <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
-              <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
-            </View>
-            <Eyebrow>ADJUST STOCK</Eyebrow>
-            <Display size={24} style={{ marginTop: 10 }}>
-              {item.name}
-            </Display>
-            {/* The base the NEW TOTAL is built on: information, in the muted
-                ink. Field labels below likewise (ink4 held them under AA). */}
-            <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
-              on hand {item.quantity_on_hand} {item.unit_of_measure}
-              {/* The NEW TOTAL below is built on this number, so when the last
-                  adjustment's outcome is unknown the sheet says so too — the
-                  moment someone re-enters a change is the moment a stale base
-                  turns into a double count. */}
-              {unconfirmed ? ' · not confirmed' : ''}
-              {/* Same reason for changes still waiting in the outbox: the base
-                  below does not include them. Worded as the card's note, so
-                  two changes that net to 0 never read as nothing queued. */}
-              {queued !== null ? ` · ${describeQueuedChanges(queued)} queued offline` : ''}
-            </Mono>
-
-            <View style={{ marginTop: 20, gap: 14 }}>
-              <View style={{ gap: 6 }}>
-                <Mono
-                  size={10}
-                  tracking={0.12}
-                  upper
-                  color={c.ink3}
-                  style={lg ? glassFieldLabel(lg) : undefined}
-                >
-                  CHANGE (+ ADDS, − REMOVES)
-                </Mono>
-                <TextInput
-                  value={delta}
-                  onChangeText={(next) => {
-                    setDelta(next);
-                    setWarning(null);
-                  }}
-                  placeholder="e.g. -3 or 12"
-                  accessibilityLabel="Change, plus adds, minus removes"
-                  placeholderTextColor={c.ink3}
-                  keyboardType="numbers-and-punctuation"
-                  // A quick button filled the change in: the reason is what is left.
-                  autoFocus={initialDelta === null}
-                  onFocus={() => setFocusedBox('delta')}
-                  onBlur={() => setFocusedBox(null)}
-                  // Dynamic Type: minHeight + padding, not a hard 52pt frame —
-                  // this is the box the user types the adjustment INTO, and a
-                  // clipped value or caret here is a stock error. The box is
-                  // the recessed fill with the control border (paper2 is the
-                  // card colour in dark, so the box did not show there).
-                  style={[
-                    {
-                      fontFamily: FONT.display,
-                      fontSize: 18,
-                      minHeight: 52,
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      borderWidth: 1,
-                      borderColor: focusedBox === 'delta' ? c.ink : c.hair2,
-                      borderRadius: 8,
-                      color: c.ink,
-                      backgroundColor: c.sunk,
-                    },
-                    // Liquid Glass: the field with the 3:1 line, in the system face.
-                    lg && glassFieldBox(lg, focusedBox === 'delta'),
-                    lg && glassFieldInput(lg),
-                  ]}
-                />
-              </View>
-              {/* The reason, from core's list for this direction (a removal is
-                  offered the removal reasons), with details required for
-                  Other: core manual-stock-reason.ts, the rule the server asks
-                  again. */}
-              <StockReasonFields
-                direction={direction}
-                value={reason}
-                onChange={(next) => {
-                  setReason(next);
-                  setWarning(null);
-                }}
-              />
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'baseline',
-                  marginTop: 4,
-                }}
-              >
-                <Mono
-                  size={10.5}
-                  tracking={0.12}
-                  upper
-                  color={c.ink3}
-                  style={lg ? glassFieldLabel(lg) : undefined}
-                >
-                  NEW TOTAL
-                </Mono>
-                {/* Below zero in the mode's refusal red, at zero in its warning
-                    amber (the single-mode values were under AA in one mode). */}
-                <Mono
-                  size={28}
-                  tracking={-0.022}
-                  color={preview < 0 ? c.critText : preview === 0 ? c.warnText : c.ink}
-                  style={lg ? glassItemStyles(lg).newTotal : { fontFamily: FONT.display }}
-                >
-                  {preview}
-                </Mono>
-              </View>
-            </View>
-
-            {warning ? (
-              <View style={{ marginTop: 14 }}>
-                <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
-              </View>
-            ) : null}
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-              <View style={{ flex: 1 }}>
-                <Button block variant="ghost" onPress={onClose}>
-                  Cancel
-                </Button>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  block
-                  wrap
-                  onPress={() => void confirm(purchaseOrderIdsShown(warning))}
-                  disabled={!reasonOk || busy}
-                >
-                  {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
-                </Button>
-              </View>
-            </View>
-          </View>
+          />
         </View>
-      </KeyboardAvoidingView>
+        {/* The reason, from core's list for this direction (a removal is
+            offered the removal reasons), with details required for
+            Other: core manual-stock-reason.ts, the rule the server asks
+            again. */}
+        <StockReasonFields
+          direction={direction}
+          value={reason}
+          onChange={(next) => {
+            setReason(next);
+            setWarning(null);
+          }}
+        />
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            marginTop: 4,
+          }}
+        >
+          <Mono
+            size={10.5}
+            tracking={0.12}
+            upper
+            color={c.ink3}
+            style={lg ? glassFieldLabel(lg) : undefined}
+          >
+            NEW TOTAL
+          </Mono>
+          {/* Below zero in the mode's refusal red, at zero in its warning
+              amber (the single-mode values were under AA in one mode). */}
+          <Mono
+            size={28}
+            tracking={-0.022}
+            color={preview < 0 ? c.critText : preview === 0 ? c.warnText : c.ink}
+            style={lg ? glassItemStyles(lg).newTotal : { fontFamily: FONT.display }}
+          >
+            {preview}
+          </Mono>
+        </View>
+      </View>
+
+      {warning ? (
+        <View style={{ marginTop: 14 }}>
+          <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
+        </View>
+      ) : null}
+    </AdjustSheetFrame>
   );
 }
 
