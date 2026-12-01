@@ -1688,7 +1688,7 @@ const MUTATIONS: Mutation[] = [
   },
   {
     file: MAINTENANCE,
-    anchor: 'async update(id: string, patch: unknown)',
+    anchor: 'async update(id: string, patch: unknown, opts: { webForm?: boolean } = {})',
     remove: SERVICE_GATE,
     expect: [
       `${MAINTENANCE}#MaintenanceRequestsService.update`,

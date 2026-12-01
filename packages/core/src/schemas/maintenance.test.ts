@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { maintenanceRequestFormSchema, maintenanceResolveSchema } from './maintenance';
+import {
+  buildMaintenanceRequestWebFormSchema,
+  createMaintenanceRequestFormSchema,
+  MAINTENANCE_FORM_REQUIRED_MESSAGES,
+  maintenanceRequestFormSchema,
+  maintenanceResolveSchema,
+} from './maintenance';
 
 /**
  * Minimal valid payload — every optional field omitted. `priority` is
@@ -446,5 +452,85 @@ describe('maintenanceResolveSchema — newlines PRESERVED (MUTATION: swapping in
       expect(parsed.data.note).not.toContain(BEL);
       expect(parsed.data.note).not.toContain(NUL);
     }
+  });
+});
+
+describe('createMaintenanceRequestFormSchema (the web form rule)', () => {
+  const FULL = {
+    ...VALID,
+    category: 'Electrical',
+    charterId: UUID_A,
+    building: 'Main building',
+    roomOrArea: 'Room 204',
+    department: 'Math',
+    requesterPhone: '555-010-0199',
+  };
+  const M = MAINTENANCE_FORM_REQUIRED_MESSAGES;
+
+  it('accepts a complete request and keeps access instructions optional', () => {
+    expect(createMaintenanceRequestFormSchema.safeParse(FULL).success).toBe(true);
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, accessInstructions: '  ' }).success,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['category', M.category],
+    ['charterId', M.site],
+    ['building', M.building],
+    ['roomOrArea', M.roomOrArea],
+    ['department', M.department],
+    ['requesterPhone', M.requesterPhone],
+  ] as const)('refuses %s when missing, null, or blank, with its sentence', (key, sentence) => {
+    const { [key]: _omitted, ...without } = FULL;
+    for (const bad of [
+      without,
+      { ...FULL, [key]: null },
+      { ...FULL, [key]: '   ' },
+      { ...FULL, [key]: '' },
+    ]) {
+      const r = createMaintenanceRequestFormSchema.safeParse(bad);
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]?.message).toBe(sentence);
+    }
+  });
+
+  it('refuses a site that is not an id, and a phone with fewer than 7 digits', () => {
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, charterId: 'not-an-id' }).success,
+    ).toBe(false);
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, requesterPhone: 'call 555-01' })
+        .success,
+    ).toBe(false);
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, requesterPhone: '(555) 010 0199 x2' })
+        .success,
+    ).toBe(true);
+  });
+
+  it('keeps the maximum lengths and the strict unknown-key refusal', () => {
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, building: 'a'.repeat(201) }).success,
+    ).toBe(false);
+    expect(
+      createMaintenanceRequestFormSchema.safeParse({ ...FULL, requesterPhone: '5'.repeat(41) })
+        .success,
+    ).toBe(false);
+    expect(createMaintenanceRequestFormSchema.safeParse({ ...FULL, to: 'a@b.test' }).success).toBe(
+      false,
+    );
+  });
+
+  it('does not require the site when the organization has none', () => {
+    const noSites = buildMaintenanceRequestWebFormSchema({ requireSite: false });
+    const { charterId: _c, ...rest } = FULL;
+    expect(noSites.safeParse(rest).success).toBe(true);
+    expect(noSites.safeParse({ ...rest, building: '' }).success).toBe(false);
+  });
+
+  it('leaves the base schema (the phone route) as it was: none of these fields is required', () => {
+    expect(maintenanceRequestFormSchema.safeParse(VALID).success).toBe(true);
+    expect(createMaintenanceRequestFormSchema.safeParse(VALID).success).toBe(false);
   });
 });

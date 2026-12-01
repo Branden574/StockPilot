@@ -354,6 +354,83 @@ describe('create', () => {
  *  `?charterId=` deep-link param (readUuidParam only checks UUID shape) —
  *  so they get the identical describe-block treatment below.
  */
+describe('create — the web form rule (opts.webForm) and the phone rule (default)', () => {
+  const CH = '44444444-4444-4444-4444-444444444444';
+  const WEB = {
+    ...VALID,
+    category: 'Facilities',
+    charterId: CH,
+    building: 'Main building',
+    roomOrArea: 'Room 204',
+    department: 'Math',
+    requesterPhone: '555-010-0199',
+  };
+  const INSERT_OK = {
+    'user_profiles.select': { data: PROFILE, error: null },
+    'maintenance_requests.insert': {
+      data: { id: 'r1', request_number: 1, created_at: '2026-08-05T16:15:00Z' },
+      error: null,
+    },
+  };
+
+  it('saves a complete web request when the organization has a matching site', async () => {
+    const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: { id: CH }, error: null, count: 1 } });
+    await new MaintenanceRequestsService(ctx).create(WEB, { webForm: true });
+    const insert = stub.chainArgs.get('maintenance_requests.insert')![0]![0] as Record<string, unknown>;
+    expect(insert.charter_id).toBe(CH);
+    expect(insert.building).toBe('Main building');
+    expect(insert.requester_phone_snapshot).toBe('555-010-0199');
+  });
+
+  it.each(['category', 'charterId', 'building', 'roomOrArea', 'department', 'requesterPhone'])(
+    'refuses a web request without %s, and saves nothing',
+    async (key) => {
+      const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: { id: CH }, error: null, count: 1 } });
+      const { [key]: _gone, ...without } = WEB as Record<string, unknown>;
+      await expect(new MaintenanceRequestsService(ctx).create(without, { webForm: true })).rejects.toMatchObject({
+        code: 'validation_error',
+      });
+      expect(stub.chainArgs.get('maintenance_requests.insert')).toBeUndefined();
+    },
+  );
+
+  it('refuses a web request whose site is not one of this organization sites (resolved to nothing), saving nothing', async () => {
+    const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 1 } });
+    await expect(new MaintenanceRequestsService(ctx).create(WEB, { webForm: true })).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Choose the site.',
+    });
+    expect(stub.chainArgs.get('maintenance_requests.insert')).toBeUndefined();
+  });
+
+  it('an organization with no active sites: the site is not required, the rest still is', async () => {
+    const { charterId: _c, ...noSite } = WEB;
+    const ok = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 0 } });
+    await expect(new MaintenanceRequestsService(ok.ctx).create(noSite, { webForm: true })).resolves.toMatchObject({
+      id: 'r1',
+    });
+    const bad = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 0 } });
+    await expect(
+      new MaintenanceRequestsService(bad.ctx).create({ ...noSite, building: ' ' }, { webForm: true }),
+    ).rejects.toMatchObject({ code: 'validation_error' });
+  });
+
+  it('without opts (the phone route, the escalation) the fields stay optional, and the site is never counted', async () => {
+    const { stub, ctx } = build(INSERT_OK);
+    await expect(new MaintenanceRequestsService(ctx).create(VALID)).resolves.toMatchObject({ id: 'r1' });
+    expect(stub.fromCalls).not.toContain('charters');
+  });
+});
+
+describe('update — opts.webForm', () => {
+  it('a field that is sent cannot be blanked on the web path, while the phone path (no opts) is unchanged', async () => {
+    const a = build({ 'maintenance_requests.select': { data: BASE_ROW, error: null } });
+    await expect(
+      new MaintenanceRequestsService(a.ctx).update('r1', { building: '  ' }, { webForm: true }),
+    ).rejects.toMatchObject({ code: 'validation_error', message: 'Enter the building.' });
+  });
+});
+
 describe('create — related-record ids are re-derived against THIS org, never trusted verbatim', () => {
   const ITEM_UUID = '44444444-4444-4444-8444-444444444444';
   const ORDER_UUID = '55555555-5555-4555-8555-555555555555';

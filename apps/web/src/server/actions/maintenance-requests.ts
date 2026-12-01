@@ -44,7 +44,7 @@ export async function createMaintenanceRequestAction(
 ): Promise<ActionResult<{ id: string; requestNumber: number; createdAt: string }>> {
   try {
     const ctx = await withContext();
-    const res = await new MaintenanceRequestsService(ctx).create(values);
+    const res = await new MaintenanceRequestsService(ctx).create(values, { webForm: true });
     revalidatePath('/dashboard/maintenance');
     return { ok: true, ...res };
   } catch (e) {
@@ -59,7 +59,7 @@ export async function updateMaintenanceRequestAction(
   try {
     assertValidId(id);
     const ctx = await withContext();
-    await new MaintenanceRequestsService(ctx).update(id, values);
+    await new MaintenanceRequestsService(ctx).update(id, values, { webForm: true });
     // M8: the list view (status/subject columns) can go stale after an
     // edit too, not just the detail page — every other mutating action in
     // this file already revalidates both paths.
