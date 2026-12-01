@@ -334,7 +334,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again (was 2190a63f...c5bd): a manager's Revoke button (also while links are off), and the
   // card's own link kept apart from the draft answer.
   'app/maintenance/[id].tsx': '33c46728e3c38b975a16cb39cb9835351da087f26c168cda2557b9b12f61f3b6',
-  'app/maintenance/new.tsx': 'e98d670b7b43b465ef0f8498459097af3f8b4e54c0a863b3c75abbb2cc315f67',
+  // Re-pinned for the required fields (Classic is meant to change: the category, building, room, department and
+  // contact phone labels carry a required mark, the site's too when the organization has sites, and the form
+  // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
+  // pin was e98d670b...5f67.
+  'app/maintenance/new.tsx': '67f0372590cb8af85151b1f0cfa9bebe8d689da5bbf40c1d978776c3ad8d13e8',
   // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
   // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that

@@ -88,6 +88,16 @@ import {
 } from '@/lib/exceptions-api';
 import { createMaintenanceRequest } from '@/lib/maintenance-api';
 import {
+  MAINTENANCE_FORM_VERSION,
+  addQueuedPhotos,
+  checkNewMaintenanceRequest,
+  photoFailureMessage,
+  removeQueuedPhoto,
+  requiredLabel,
+  type QueuedPhoto,
+} from '@/lib/maintenance-new-form';
+import { QueuedPhotosSection } from '@/components/maintenance/queued-photos-section';
+import {
   checkPhotoCap,
   createPhotoAttemptGuard,
   uploadMaintenancePhoto,
@@ -372,19 +382,21 @@ function RequestFormScreen({
     // safeParse here) — never a hand-rolled field check. A rejected field's
     // message is the schema's own, so the two platforms can never disagree
     // about what "valid" means.
-    const parsed = maintenanceRequestFormSchema.safeParse(formValues());
-    if (!parsed.success) {
-      Alert.alert(
-        'Check the form',
-        parsed.error.issues[0]?.message ?? 'Check the form and try again.',
-      );
+    // The web form's rule (core), with the site required only when the
+    // organization has sites (lib/maintenance-new-form.ts).
+    const parsed = checkNewMaintenanceRequest(formValues(), sites.length > 0);
+    if (!parsed.ok) {
+      Alert.alert('Check the form', parsed.message);
       return;
     }
     setSaving(true);
     try {
-      const { id } = await createMaintenanceRequest(parsed.data);
+      const { id } = await createMaintenanceRequest(parsed.data, {
+        formVersion: MAINTENANCE_FORM_VERSION,
+      });
       setCreatedId(id);
       onSaved();
+      void uploadQueuedPhotos(id);
     } catch (e) {
       Alert.alert('Could not save', e instanceof Error ? e.message : 'Unknown error');
     } finally {
@@ -514,12 +526,12 @@ function RequestFormScreen({
     setPhotoEntries((prev) => prev.map((e) => (e.key === key ? { ...e, ...patch } : e)));
   }
 
-  async function runUpload(entry: PhotoEntry) {
-    if (!createdId) return;
-    
+  async function runUpload(entry: PhotoEntry, requestId: string | null = createdId) {
+    if (!requestId) return;
+
     const token = guard.start(entry.key);
     try {
-      await uploadMaintenancePhoto(createdId, { uri: entry.uri, fileName: entry.fileName }, (fraction) => {
+      await uploadMaintenancePhoto(requestId, { uri: entry.uri, fileName: entry.fileName }, (fraction) => {
         // Stale guard: a Retry tap starts a NEWER attempt for this same key,
         // and this attempt's late progress/result must never overwrite the
         // newer one's visible state (never claim an upload succeeded, or
@@ -537,12 +549,47 @@ function RequestFormScreen({
           : e instanceof Error
             ? e.message
             : 'Photo upload failed. Try again.';
-      patchEntry(entry.key, { status: 'error', progress: 0, message });
+      patchEntry(entry.key, {
+        status: 'error',
+        progress: 0,
+        message: queuedKeys.has(entry.key) ? photoFailureMessage(entry.fileName, message) : message,
+      });
+    }
+  }
+
+  // Photos chosen before the request is saved: kept here, uploaded once it is
+  // (a failed one is named and never undoes the save).
+  const [queued, setQueued] = React.useState<QueuedPhoto[]>([]);
+  const [queuedKeys] = React.useState(() => new Set<string>());
+
+  async function uploadQueuedPhotos(requestId: string) {
+    if (queued.length === 0) return;
+    const entries: PhotoEntry[] = queued.map((p) => ({
+      key: p.key,
+      uri: p.uri,
+      fileName: p.fileName,
+      status: 'uploading',
+      progress: 0,
+    }));
+    for (const e of entries) queuedKeys.add(e.key);
+    setQueued([]);
+    setPhotoEntries(entries);
+    for (const entry of entries) {
+      await runUpload(entry, requestId);
     }
   }
 
   async function addPhotos(assets: PhotoAsset[]) {
     if (assets.length === 0) return;
+    if (!createdId) {
+      const next = addQueuedPhotos(queued, assets, localKey);
+      if (!next.ok) {
+        Alert.alert('Too many photos', next.message);
+        return;
+      }
+      setQueued(next.queue);
+      return;
+    }
     const existing = photoEntries.filter((e) => e.status === 'done').length;
     const pending = photoEntries.filter((e) => e.status === 'uploading').length;
     const cap = checkPhotoCap({ existing, pending, incoming: assets.length });
@@ -770,6 +817,10 @@ function RequestFormScreen({
           accessInstructions={accessInstructions}
           setAccessInstructions={entered(setAccessInstructions)}
           hasLinkedRecord={hasLinkedRecord}
+          queuedPhotos={queued}
+          onCamera={fromCamera}
+          onLibrary={fromLibrary}
+          onRemovePhoto={(key) => setQueued((q) => removeQueuedPhoto(q, key))}
           saving={saving}
           onSave={escalationId ? () => void onEscalate() : onSave}
           escalation={escalationId ? escalationView : null}
@@ -883,6 +934,10 @@ function FormStep({
   accessInstructions,
   setAccessInstructions,
   hasLinkedRecord,
+  queuedPhotos,
+  onCamera,
+  onLibrary,
+  onRemovePhoto,
   saving,
   onSave,
   escalation,
@@ -911,6 +966,10 @@ function FormStep({
   accessInstructions: string;
   setAccessInstructions: (v: string) => void;
   hasLinkedRecord: boolean;
+  queuedPhotos: QueuedPhoto[];
+  onCamera: () => void;
+  onLibrary: () => void;
+  onRemovePhoto: (key: string) => void;
   saving: boolean;
   onSave: () => void;
   /** Escalating an exception (F1-5): only the four fields the escalate route
@@ -928,6 +987,10 @@ function FormStep({
   // control takes (the shared Field's recipe). What is typed stays uncapped.
   // Liquid Glass: the glass field (field fill, the 3:1 input line).
   const box = lg ? glassTypedBox(lg) : { color: c.ink, borderColor: c.hair2, backgroundColor: c.card };
+  // An ordinary request asks for the category, place and contact phone (and
+  // the site when the organization has sites); an escalation does not.
+  const req = escalation === null;
+  const siteRequired = req && sites.length > 0;
 
   return (
     <>
@@ -969,10 +1032,10 @@ function FormStep({
 
           <SectionLabel>DETAILS</SectionLabel>
           {escalation ? null : (
-            <ChipPickerField label="SITE" options={sites} valueId={charterId} onChange={setCharterId} emptyText="No sites configured." />
+            <ChipPickerField label={requiredLabel('SITE', siteRequired)} options={sites} valueId={charterId} onChange={setCharterId} emptyText="No sites configured." />
           )}
           <ChipTextPickerField
-            label="CATEGORY"
+            label={requiredLabel('CATEGORY', req)}
             options={categories}
             value={category}
             onChange={setCategory}
@@ -1000,11 +1063,11 @@ function FormStep({
 
           {escalation ? null : (
             <>
-              <Field label="CONTACT PHONE (OPTIONAL)">
+              <Field label="CONTACT PHONE *">
                 <TextInput
                   value={requesterPhone}
                   onChangeText={setRequesterPhone}
-                  accessibilityLabel="Contact phone (optional)"
+                  accessibilityLabel="Contact phone, required"
                   placeholder="(555) 555-0100"
                   placeholderTextColor={c.ink3}
                   keyboardType="phone-pad"
@@ -1014,32 +1077,32 @@ function FormStep({
 
               <SectionLabel>LOCATION</SectionLabel>
               <Row>
-                <Field flex label="BUILDING">
+                <Field flex label="BUILDING *">
                   <TextInput
                     value={building}
                     onChangeText={setBuilding}
-                    accessibilityLabel="Building"
+                    accessibilityLabel="Building, required"
                     placeholder="Main building"
                     placeholderTextColor={c.ink3}
                     style={[styles.input, box]}
                   />
                 </Field>
-                <Field flex label="ROOM OR AREA">
+                <Field flex label="ROOM OR AREA *">
                   <TextInput
                     value={roomOrArea}
                     onChangeText={setRoomOrArea}
-                    accessibilityLabel="Room or area"
+                    accessibilityLabel="Room or area, required"
                     placeholder="Room 204"
                     placeholderTextColor={c.ink3}
                     style={[styles.input, box]}
                   />
                 </Field>
               </Row>
-              <Field label="DEPARTMENT">
+              <Field label="DEPARTMENT *">
                 <TextInput
                   value={department}
                   onChangeText={setDepartment}
-                  accessibilityLabel="Department"
+                  accessibilityLabel="Department, required"
                   placeholderTextColor={c.ink3}
                   style={[styles.input, box]}
                 />
@@ -1055,6 +1118,15 @@ function FormStep({
                   style={[styles.input, styles.multiline, box]}
                 />
               </Field>
+              <SectionLabel>PHOTOS (OPTIONAL)</SectionLabel>
+              <QueuedPhotosSection
+                photos={queuedPhotos}
+                max={MAINTENANCE_MAX_PHOTOS}
+                onCamera={onCamera}
+                onLibrary={onLibrary}
+                onRemove={onRemovePhoto}
+                capsuleStyle={lg && glassGrayCapsule(lg)}
+              />
             </>
           )}
 

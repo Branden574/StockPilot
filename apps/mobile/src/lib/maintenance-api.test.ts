@@ -227,6 +227,18 @@ describe('createMaintenanceRequest', () => {
   });
 });
 
+describe('createMaintenanceRequest with a form version', () => {
+  it('adds the marker to the body and leaves the values alone', async () => {
+    apiMock.api.mockResolvedValueOnce({ id: 'new-2' });
+    const values = { subject: 'AC not working in Room 204' } as never;
+    await createMaintenanceRequest(values, { formVersion: 2 });
+    expect(apiMock.api).toHaveBeenCalledWith('/api/v1/maintenance-requests', {
+      method: 'POST',
+      body: { subject: 'AC not working in Room 204', formVersion: 2 },
+    });
+  });
+});
+
 describe('recordDraftOpened', () => {
   it('POSTs the draft-opened route and returns the open count', async () => {
     apiMock.api.mockResolvedValueOnce({ openCount: 2 });
