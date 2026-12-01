@@ -192,7 +192,9 @@ describe('GET /m/[token]/photo/[n]', () => {
     expect(res.status).toBe(200);
     const body = Buffer.from(await res.arrayBuffer());
     expect((await sharp(body).metadata()).exif).toBeUndefined();
-    expect(hasGpsIfd(body)).toBe(false);
+    // No EXIF block at all (a two-byte tag pair can occur by chance inside
+    // 50 KB of compressed pixels, so the GPS pointer is not searched here).
+    expect(body.includes(Buffer.from('Exif\0\0'))).toBe(false);
     expect(body.includes(Buffer.from('PinCam'))).toBe(false);
   });
 
