@@ -58,6 +58,8 @@ export const OUTSIDE_SERVICE_ENV = Object.freeze([
   // The known-malware scanner (stage 6e-2): its address and shared secret
   'UPLOAD_SCANNER_URL',
   'UPLOAD_SCANNER_SECRET',
+  // The scanner's daily rebuild: its Vercel deploy hook (api.vercel.com)
+  'SCANNER_LIBRARY_REFRESH_HOOK_URL',
   'VERCEL',
   'VERCEL_ENV',
   'VERCEL_URL',
