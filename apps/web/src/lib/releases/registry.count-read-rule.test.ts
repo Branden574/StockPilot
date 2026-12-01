@@ -516,7 +516,9 @@ describe('the count read rule release: the code the words rest on', () => {
   it('the web list, the phone list, the count page and the phone sync all ask that rule, by the warehouses a member can read', () => {
     const service = source('server/services/cycle-counts.ts');
     expect(service).toContain('const scope = await readCountScope(this.ctx);');
-    expect(service.split('await this.assertMayRead(h);').length - 1).toBe(2);
+    // get, getDetailPage, and addNote (a note is added to a finished count only by a
+    // member who may read it; the same refusal as a count that does not exist).
+    expect(service.split('await this.assertMayRead(h);').length - 1).toBe(3);
     expect(service).toContain("throw new ServiceError('not_found', 'Cycle count not found');");
     expect(source('server/services/lib/count-read-scope.ts')).toContain(
       'return countReadScope(access, ctx.userId);',
