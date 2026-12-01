@@ -44,6 +44,8 @@ const RECOVERY_ID = 'recovery-code-signs-out-other-devices-2026-11';
 const UPLOAD_ID = 'upload-checks-2026-11';
 const POLICY_ID = 'policy-sign-off-2026-11';
 const UPLOAD_MSG_ID = 'upload-messages-2026-11';
+// Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+const MAINT_ID = 'maintenance-photos-link-2026-12';
 const PO_ID = 'po-import-keeps-number-2026-11';
 const BUNDLE_ID = 'bundle-component-search-2026-11';
 const PHOTOS_ID = 'phone-item-photos-2026-11';
@@ -90,6 +92,14 @@ const policyRead = {
   dismissed_at: null,
   opened_at: '2026-11-28T16:26:00Z',
   read_at: '2026-11-28T16:26:00Z',
+};
+// Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+const maintRead = {
+  release_id: MAINT_ID,
+  revision: 1,
+  dismissed_at: null,
+  opened_at: '2026-12-01T11:13:00Z',
+  read_at: '2026-12-01T11:13:00Z',
 };
 const poRead = {
   release_id: PO_ID,
@@ -149,7 +159,8 @@ const PHONE_SET_UP_ID = 'phone-authenticator-set-up-2026-11';
 // Re-pinned by docs/whats-new-upload-messages (2026-11-29; was: POLICY_PHONE_AT = '2026-11-28T17:25:00Z'): the Liquid Glass draft placeholder is now the minute of the clearer upload messages release, published later, above this one.
 // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: PHOTOS_AT = '2026-11-30T11:23:00Z'): the Liquid Glass draft placeholder is now the minute of the bundle component search release, published later, at the top.
 // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: BUNDLE_AT = '2026-11-30T23:22:00Z'): the Liquid Glass draft placeholder is now the minute of the PO import number release, published at the top.
-const PO_AT = '2026-12-01T00:17:00Z';
+// Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+const MAINT_AT = '2026-12-01T11:08:00Z';
 const phoneSetUpRead = {
   release_id: PHONE_SET_UP_ID,
   revision: 1,
@@ -224,7 +235,8 @@ describe('the count start access check release: order, status and date', () => {
     // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES.slice(0, 11)): the policy sign-off release is published at the top, below the Liquid Glass draft, so the list takes it too.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES.slice(0, 17).map((r) => [r.id, r.status])).toEqual([
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES.slice(0, 18).map((r) => [r.id, r.status])).toEqual([
       ['liquid-glass-2026-11', 'draft'],
       // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, directly below the Liquid Glass draft.
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, directly below the Liquid Glass draft.
@@ -233,6 +245,8 @@ describe('the count start access check release: order, status and date', () => {
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the list takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      [MAINT_ID, 'published'],
       [PO_ID, 'published'],
       [BUNDLE_ID, 'published'],
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
@@ -258,7 +272,8 @@ describe('the count start access check release: order, status and date', () => {
     // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_ID)): the PO import number release is published at the top, below the Liquid Glass draft, so it is the newest published release.
-    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(PO_ID);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(MAINT_ID);
   });
 
   // Renamed by docs/whats-new-2026-11-21-phone (2026-11-21; was: "with the draft placeholder at the same minute"): the placeholder moved to the minute of the phone authenticator set-up release, published later, above this one.
@@ -276,7 +291,8 @@ describe('the count start access check release: order, status and date', () => {
     // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_AT)): the Liquid Glass placeholder takes the minute of the PO import number release.
-    expect(RELEASES[0]!.publishedAt).toBe(PO_AT);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+    expect(RELEASES[0]!.publishedAt).toBe(MAINT_AT);
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThanOrEqual(at);
     // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES.slice(2)): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES.slice(3)): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
@@ -288,7 +304,8 @@ describe('the count start access check release: order, status and date', () => {
     // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES.slice(13)): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    for (const r of RELEASES.slice(16)) {
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    for (const r of RELEASES.slice(17)) {
       expect(at, r.id).toBeGreaterThan(Date.parse(r.publishedAt));
     }
   });
@@ -395,19 +412,22 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_ID)): the phone item photos release reaches whoever can create or change items, so it is the first notice for every reader here except a viewer, who keeps the upload messages notice.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: [] with nothing read): the PO import number release is published at the top, below the Liquid Glass draft, so it is read here and the notice below is the one this test checked before. A read of a release by a reader it does not reach changes nothing.
-      expect(buildReleaseList(RELEASES, v, [poRead], null).latestUnread?.id, v.role).toBe(['owner', 'admin', 'manager'].includes(v.role) ? BUNDLE_ID : v.role === 'viewer' ? UPLOAD_MSG_ID : PHOTOS_ID);
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead], null).latestUnread?.id, v.role).toBe(['owner', 'admin', 'manager'].includes(v.role) ? BUNDLE_ID : v.role === 'viewer' ? UPLOAD_MSG_ID : PHOTOS_ID);
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead], null).latestUnread?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead], null).latestUnread?.id, v.role).toBe(
         v === manager ? PHONE_SET_UP_ID : BLOCKED_CURRENT_ID,
       );
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead], null).latestUnread?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead], null).latestUnread?.id, v.role).toBe(
         PHONE_SET_UP_ID,
       );
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
@@ -415,7 +435,8 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead], null).latestUnread?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead], null).latestUnread?.id, v.role).toBe(
         ID,
       );
       expect(
@@ -424,7 +445,8 @@ describe('the count start access check release: who is told', () => {
         // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
         // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
         // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-        buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, read], null).latestUnread?.id,
+        // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+        buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, read], null).latestUnread?.id,
         v.role,
       ).toBe(EXPORT_RECEIPT_ACCESS_ID);
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
@@ -432,7 +454,8 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(legacyAnnouncementsFor(RELEASES, v, { [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true })[0], v.role).toEqual({
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(legacyAnnouncementsFor(RELEASES, v, { [MAINT_ID]: true, [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true })[0], v.role).toEqual({
         id: ID,
         date: release().publishedAt.slice(0, 10),
         title: release().title,
@@ -447,12 +470,14 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_*)): the phone item photos release is published at the top, below the Liquid Glass draft, so it is the first notice and the placeholder is its minute.
       // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(UPLOAD_MSG_ID)): the phone item photos release reaches whoever can create or change items, so it is the first notice for every reader here except a viewer, who keeps the upload messages notice.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: [] with nothing read): the PO import number release is published at the top, below the Liquid Glass draft, so it is read here and the notice below is the one this test checked before. A read of a release by a reader it does not reach changes nothing.
-      expect(buildReleaseList(RELEASES, v, [poRead], null).latestUnread?.id, v.role).toBe(['owner', 'admin', 'manager'].includes(v.role) ? BUNDLE_ID : v.role === 'viewer' ? UPLOAD_MSG_ID : PHOTOS_ID);
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead], null).latestUnread?.id, v.role).toBe(['owner', 'admin', 'manager'].includes(v.role) ? BUNDLE_ID : v.role === 'viewer' ? UPLOAD_MSG_ID : PHOTOS_ID);
       // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead], null).latestUnread?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead], null).latestUnread?.id, v.role).toBe(
         PHONE_SET_UP_ID,
       );
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
@@ -460,7 +485,8 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(buildReleaseList(RELEASES, v, [poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead], null).latestUnread?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(buildReleaseList(RELEASES, v, [maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead], null).latestUnread?.id, v.role).toBe(
         EXPORT_RECEIPT_ACCESS_ID,
       );
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
@@ -468,7 +494,8 @@ describe('the count start access check release: who is told', () => {
       // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the read state takes it too.
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-      expect(legacyAnnouncementsFor(RELEASES, v, { [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true })[0]?.id, v.role).toBe(
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      expect(legacyAnnouncementsFor(RELEASES, v, { [MAINT_ID]: true, [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true, [PHONE_LARGE_ID]: true, [SIGNIN_ID]: true, [BLOCKED_CURRENT_ID]: true, [BLOCKED_ID]: true, [PHONE_SET_UP_ID]: true })[0]?.id, v.role).toBe(
         EXPORT_RECEIPT_ACCESS_ID,
       );
     }

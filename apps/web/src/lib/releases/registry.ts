@@ -179,7 +179,9 @@ export const RELEASES: Release[] = [
     // component search release below is dated 2026-11-30T23:22:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-po-import-number (2026-12-01; was: '2026-11-30T23:22:00Z'): the PO import
     // number release below is dated 2026-12-01T00:17:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-01T00:17:00Z',
+    // Moved again by docs/whats-new-maintenance-photos-link (2026-12-01; was: '2026-12-01T00:17:00Z'): the
+    // maintenance photos link release below is dated 2026-12-01T11:08:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-01T11:08:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -264,6 +266,46 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'maintenance-photos-link-2026-12',
+    revision: 1,
+    // Maintenance emails link to the request photos (PR #698), web and phone (the phone gets it by an over-the-air
+    // update on 1.4.0). publishedAt is the whole minute after both the web deployment and the phone update were
+    // live, as given.
+    // Claims checked against main at 6def4645d: Open in Outlook, Open in Default Email App and Copy Email Details
+    // ask for the link when pressed (apps/web/src/components/maintenance/maintenance-email-action.tsx askForPhotosLink,
+    // apps/mobile/app/maintenance/[id].tsx prepareWithPhotosLink); the photos page opens without an account and reads
+    // the photos live (apps/web/src/app/m/[token]/page.tsx, apps/web/src/server/services/maintenance-share-links.ts);
+    // the same link is reused, never rotated or extended, for 180 days (ensureDraftLink in the same service,
+    // MAINTENANCE_SHARE_LINK_TTL_DAYS in packages/core/src/maintenance/constants.ts); a revoke ends the link in emails
+    // already sent and drafts carry none until a manager makes a new one.
+    // Audience: maintenance_requests:submit or :manage, module maintenance_requests. No link.
+    status: 'published',
+    title: 'Maintenance emails link to the request photos',
+    summary:
+      'When you open the email for a maintenance request that has photos, in Outlook, in your email app or with Copy Email Details, the email now includes a link to the request photos. Whoever reads the email or the ticket can open the photos without signing in. You no longer need to attach the photos yourself, but you still can. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T11:08:00Z',
+    entries: [
+      {
+        id: 'maintenance-photos-link',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Maintenance emails link to the request photos',
+        whatChanged:
+          'When a maintenance request has photos, the email that opens from Open in Outlook, Open in Default Email App or Copy Email Details now includes a line with a link to the request photos. The link opens a page with the request and its photos, including photos added later, without signing in. Opening the email again uses the same link. A link works for about 180 days from when it was made.',
+        whyItMatters:
+          'The team that fixes the problem sees the photos from the email or the ticket. Before, photos reached them only when the requester downloaded and attached them by hand.',
+        howItAffectsYou:
+          'Nothing extra to do: add photos to the request as before and open the email. You may still attach photos yourself. If your organization has turned off photo share links, the email is unchanged.',
+        whatToDo:
+          'No action needed. A maintenance manager can revoke a request\'s link on the request page under Photo share link; the link then stops working, including in emails already sent, and new emails for that request carry no link until a manager creates a new one.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit', 'maintenance_requests:manage'],
+          modules: ['maintenance_requests'],
+        },
       },
     ],
   },
