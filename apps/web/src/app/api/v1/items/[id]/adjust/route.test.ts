@@ -318,6 +318,58 @@ describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
     );
   });
 
+  it('refuses a type of change that goes the other way (the service rule), nothing written', async () => {
+    // The real by-hand entry: its check runs before any read, so the stub
+    // client is never touched.
+    vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRestore();
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    for (const [movementType, quantityChange, message] of [
+      ['add', -2, 'That type of change is for stock being added. Choose another type of change.'],
+      [
+        'remove',
+        3,
+        'That type of change is for stock being removed. Choose another type of change.',
+      ],
+    ] as const) {
+      const { status, body } = await post({
+        quantityChange,
+        movementType,
+        reasonCode: 'correction',
+      });
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        error: 'validation_error',
+        message,
+        details: { reason: 'stock_movement_type_wrong_direction' },
+      });
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(revalidateInventoryList).not.toHaveBeenCalled();
+  });
+
+  it('an older phone (no reasonCode) keeps today’s path whatever the type says', async () => {
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    const { status } = await post({
+      quantityChange: -2,
+      movementType: 'add',
+      reason: 'Mobile detail',
+    });
+
+    expect(status).toBe(200);
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ quantityChange: -2, movementType: 'add', reason: 'Mobile detail' }),
+      { auditExtra: expect.any(Function) },
+    );
+  });
+
   it('answers a missing reason as a 400 with the sentence, nothing written', async () => {
     vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
       new ServiceError('validation_error', 'Choose a reason for this stock change.', {

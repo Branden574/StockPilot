@@ -149,6 +149,61 @@ describe('adjustStockByHand: the reason', () => {
     ).rejects.toMatchObject({ code: 'validation_error' });
   });
 
+  it('refuses a type of change that goes the other way from the quantity, before reading or writing anything', async () => {
+    for (const [movementType, quantityChange, message] of [
+      [
+        'damage',
+        5,
+        'That type of change is for stock being removed. Choose another type of change.',
+      ],
+      [
+        'remove',
+        1,
+        'That type of change is for stock being removed. Choose another type of change.',
+      ],
+      ['add', -3, 'That type of change is for stock being added. Choose another type of change.'],
+      [
+        'return',
+        -1,
+        'That type of change is for stock being added. Choose another type of change.',
+      ],
+    ] as const) {
+      const s = stub({ lines: [line('po-1', 'PO-1001', 10, 0)] });
+      const svc = new InventoryService(makeServiceContext(s.client));
+
+      const err = await svc
+        .adjustStockByHand({
+          itemId: ITEM_ID,
+          quantityChange,
+          movementType,
+          reasonCode: 'correction',
+        })
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(ServiceError);
+      expect(err).toMatchObject({
+        code: 'validation_error',
+        message,
+        details: { reason: 'stock_movement_type_wrong_direction' },
+      });
+      expect(s.fromCalls).toEqual([]);
+      expect(s.rpcCalls).toEqual([]);
+    }
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('a neutral type of change goes either way', async () => {
+    const s = stub();
+    const svc = new InventoryService(makeServiceContext(s.client));
+    await svc.adjustStockByHand({
+      itemId: ITEM_ID,
+      quantityChange: -1,
+      movementType: 'correction',
+      reasonCode: 'correction',
+    });
+    expect(rpcArgs(s)).toMatchObject({ p_quantity_change: -1 });
+  });
+
   it('a removal stores the composed reason and never reads purchase orders', async () => {
     const s = stub({ lines: [line('po-1', 'PO-1001', 10, 0)] });
     const svc = new InventoryService(makeServiceContext(s.client));

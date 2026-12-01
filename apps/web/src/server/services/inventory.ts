@@ -50,6 +50,7 @@ import {
   checkManualStockReason,
   OPEN_PURCHASE_ORDER_WARNING,
   openPurchaseOrderWarningMessage,
+  STOCK_MOVEMENT_TYPE_WRONG_DIRECTION,
   STOCK_REASON_REQUIRED,
   bookCrateAcknowledgementIndex,
   bookCrateFingerprint,
@@ -7226,8 +7227,10 @@ export class InventoryService {
    *
    *   1. THE REASON, checked here whatever the caller checked: a reason from
    *      the one list, offered for this direction, with details where it needs
-   *      them. Refused as a 400 with the sentence the forms show. The stored
-   *      text is "Label" or "Label: details".
+   *      them, and a type of change that goes the same way as the quantity
+   *      (an "in" type never removes, an "out" type never adds). Refused as a
+   *      400 with the sentence the forms show. The stored text is "Label" or
+   *      "Label: details".
    *   2. THE OPEN PURCHASE ORDER WARNING, for a quantity going UP only: when
    *      the item is on an open purchase order this member may open, the add
    *      is refused with a 409 carrying the orders (details.reason
@@ -7247,9 +7250,16 @@ export class InventoryService {
    */
   async adjustStockByHand(input: ManualAdjustStockInput) {
     assertPermission(this.ctx, 'stock:adjust');
+    // The type of change must go the same way as the quantity (input carries
+    // movementType): a crafted "damage +5" or "add -3" is refused here.
     const check = checkManualStockReason(input);
     if (!check.ok) {
-      throw new ServiceError('validation_error', check.message, { reason: STOCK_REASON_REQUIRED });
+      throw new ServiceError('validation_error', check.message, {
+        reason:
+          check.field === 'movementType'
+            ? STOCK_MOVEMENT_TYPE_WRONG_DIRECTION
+            : STOCK_REASON_REQUIRED,
+      });
     }
     const manualEntry: Record<string, unknown> = { reason_code: check.code };
     const adding = input.quantityChange > 0;

@@ -4,6 +4,10 @@ import {
   checkManualStockReason,
   composeManualStockReason,
   describeOpenPurchaseOrder,
+  MANUAL_MOVEMENT_DIRECTION,
+  MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY,
+  MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
+  MANUAL_MOVEMENT_TYPES,
   MANUAL_STOCK_REASON_ADD_ONLY_COPY,
   MANUAL_STOCK_REASON_DETAILS_MAX,
   MANUAL_STOCK_REASON_OTHER_COPY,
@@ -120,6 +124,72 @@ describe('checkManualStockReason', () => {
       }),
     ).toEqual({ ok: false, message: MANUAL_STOCK_REASON_TOO_LONG_COPY });
   });
+
+  it('refuses a type of change that goes the other way from the quantity', () => {
+    // An "in" type with a minus.
+    for (const movementType of ['add', 'return']) {
+      expect(
+        checkManualStockReason({ quantityChange: -3, movementType, reasonCode: 'correction' }),
+      ).toEqual({ ok: false, message: MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY, field: 'movementType' });
+    }
+    // An "out" type with a plus.
+    for (const movementType of ['remove', 'damage', 'loss']) {
+      expect(
+        checkManualStockReason({ quantityChange: 5, movementType, reasonCode: 'correction' }),
+      ).toEqual({
+        ok: false,
+        message: MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
+        field: 'movementType',
+      });
+    }
+  });
+
+  it('accepts each type going its own way, and the neutral types either way', () => {
+    for (const [movementType, quantityChange] of [
+      ['add', 2],
+      ['return', 2],
+      ['remove', -2],
+      ['damage', -2],
+      ['loss', -2],
+      ['adjust', 2],
+      ['adjust', -2],
+      ['correction', 2],
+      ['correction', -2],
+    ] as const) {
+      expect(
+        checkManualStockReason({ quantityChange, movementType, reasonCode: 'correction' }).ok,
+      ).toBe(true);
+    }
+    // Every by-hand type is placed, and only these two go either way.
+    expect(Object.keys(MANUAL_MOVEMENT_DIRECTION).sort()).toEqual(
+      [...MANUAL_MOVEMENT_TYPES].sort(),
+    );
+    expect(
+      MANUAL_MOVEMENT_TYPES.filter((t) => MANUAL_MOVEMENT_DIRECTION[t] === null).sort(),
+    ).toEqual(['adjust', 'correction']);
+  });
+
+  it('without a type of change (the phone sheet) only the reason is asked about', () => {
+    expect(checkManualStockReason({ quantityChange: -1, reasonCode: 'correction' }).ok).toBe(true);
+    expect(
+      checkManualStockReason({
+        quantityChange: -1,
+        movementType: 'receive_po',
+        reasonCode: 'correction',
+      }).ok,
+    ).toBe(true);
+  });
+
+  it('the type-of-change sentences are plain, with no emoji and no "book"', () => {
+    for (const copy of [
+      MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY,
+      MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
+    ]) {
+      expect(copy).toMatch(/^That type of change is for stock being (added|removed)\. /);
+      expect(copy).not.toMatch(/\bbook\b/i);
+      expect(copy).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
+  });
 });
 
 describe('manualAdjustStockSchema (the web action)', () => {
@@ -152,6 +222,27 @@ describe('manualAdjustStockSchema (the web action)', () => {
           .success,
       ).toBe(false);
     }
+  });
+
+  it('refuses a type of change that contradicts the sign, on the type field', () => {
+    const r = manualAdjustStockSchema.safeParse({
+      ...base,
+      quantityChange: 5,
+      movementType: 'damage',
+      reasonCode: 'delivery_without_po',
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({
+      message: MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
+      path: ['movementType'],
+    });
+    const back = manualAdjustStockSchema.safeParse({
+      ...base,
+      quantityChange: -2,
+      movementType: 'add',
+      reasonCode: 'correction',
+    });
+    expect(back.error?.issues[0]?.message).toBe(MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY);
   });
 });
 

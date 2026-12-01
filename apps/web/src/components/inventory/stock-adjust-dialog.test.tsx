@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { checkManualStockReason } from '@stockpilot/core';
+
 /**
  * The item page's Adjust stock dialog (redesign P3.3; by-hand guards 2026-12).
  * Pinned here:
@@ -131,6 +133,31 @@ describe('StockAdjustDialog', () => {
     expect(screen.getByText('-1')).toBeInTheDocument();
     expect(apply).toBeDisabled();
     expect(adjustStockAction).not.toHaveBeenCalled();
+  });
+
+  it('every type of change sends a change going its own way (never one the server refuses)', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByLabelText('Type of change'));
+    const types = (await screen.findAllByRole('option')).map((o) => o.textContent ?? '');
+    await user.keyboard('{Escape}');
+    expect(types).toHaveLength(6);
+    for (const type of types) {
+      await user.click(screen.getByLabelText('Type of change'));
+      await user.click(await screen.findByRole('option', { name: type }));
+      // Offered both ways, so it stays chosen whatever the direction.
+      await chooseReason(user, 'Correction of an earlier entry');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      toast.success.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Adjust stock' }));
+    }
+    expect(adjustStockAction).toHaveBeenCalledTimes(6);
+    for (const [sent] of adjustStockAction.mock.calls) {
+      expect(
+        checkManualStockReason(sent as Parameters<typeof checkManualStockReason>[0]),
+      ).toMatchObject({ ok: true });
+    }
   });
 
   it('shows the open purchase order warning, and Add by hand anyway sends it acknowledged', async () => {

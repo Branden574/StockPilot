@@ -99,8 +99,11 @@ export function StockAdjustDialog({
   const newQty = currentQuantity + change;
   const direction = stockDirectionOf(sign);
   const reasons = manualStockReasonsFor(direction);
+  // With the type too: every preset's sign goes its type's way, so this never
+  // refuses the type, and asks exactly what the server asks.
   const reasonCheck = checkManualStockReason({
     quantityChange: sign,
+    movementType,
     reasonCode: reasonCode || undefined,
     reasonText: details,
   });

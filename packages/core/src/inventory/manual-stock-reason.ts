@@ -78,8 +78,15 @@ export const MANUAL_STOCK_REASON_ADD_ONLY_COPY =
 export const MANUAL_STOCK_REASON_REMOVE_ONLY_COPY =
   'That reason is for stock being removed. Choose another reason.';
 
+export const MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY =
+  'That type of change is for stock being added. Choose another type of change.';
+export const MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY =
+  'That type of change is for stock being removed. Choose another type of change.';
+
 /** details.reason on the refusal of a by-hand change with no usable reason. */
 export const STOCK_REASON_REQUIRED = 'stock_reason_required';
+/** details.reason on the refusal of a by-hand change whose type goes the other way. */
+export const STOCK_MOVEMENT_TYPE_WRONG_DIRECTION = 'stock_movement_type_wrong_direction';
 
 export function isManualStockReasonCode(value: unknown): value is ManualStockReasonCode {
   return (
@@ -119,19 +126,38 @@ export function composeManualStockReason(
 
 export type ManualStockReasonCheck =
   | { ok: true; code: ManualStockReasonCode; details: string | null; reason: string }
-  | { ok: false; message: string };
+  /** `field` is set only when the type of change is what was refused. */
+  | { ok: false; message: string; field?: 'movementType' };
 
 /**
- * THE rule, everywhere: a known reason, offered for this direction, with
- * details where the reason needs them and never too many. Returns the text to
- * store. Every form disables its save until this says ok; the server asks it
- * again and refuses with the sentence when it does not.
+ * THE rule, everywhere: the type of change goes the same way as the quantity,
+ * and a known reason, offered for this direction, with details where the
+ * reason needs them and never too many. Returns the text to store. Every form
+ * disables its save until this says ok; the server asks it again and refuses
+ * with the sentence when it does not.
+ *
+ * `movementType` is optional so a caller that has none (the phone's sheet,
+ * whose type always follows the sign) can still ask about the reason; when it
+ * is given, an "in" type with a minus or an "out" type with a plus is refused
+ * (MANUAL_MOVEMENT_DIRECTION).
  */
 export function checkManualStockReason(input: {
   quantityChange: number;
   reasonCode?: unknown;
   reasonText?: unknown;
+  movementType?: unknown;
 }): ManualStockReasonCheck {
+  const typeDirection = manualMovementDirection(input.movementType);
+  if (typeDirection && typeDirection !== stockDirectionOf(input.quantityChange)) {
+    return {
+      ok: false,
+      message:
+        typeDirection === 'add'
+          ? MANUAL_MOVEMENT_TYPE_ADD_ONLY_COPY
+          : MANUAL_MOVEMENT_TYPE_REMOVE_ONLY_COPY,
+      field: 'movementType',
+    };
+  }
   if (!isManualStockReasonCode(input.reasonCode)) {
     return { ok: false, message: MANUAL_STOCK_REASON_REQUIRED_COPY };
   }
@@ -173,6 +199,36 @@ export const MANUAL_MOVEMENT_TYPES = [
   'correction',
 ] as const;
 
+export type ManualMovementType = (typeof MANUAL_MOVEMENT_TYPES)[number];
+
+/**
+ * Which way each by-hand type of change goes: an "in" type only adds, an
+ * "out" type only removes, and null goes either way. Typed over the whole
+ * list, so a new type cannot be added without saying which.
+ */
+export const MANUAL_MOVEMENT_DIRECTION: Readonly<
+  Record<ManualMovementType, StockDirection | null>
+> = {
+  add: 'add',
+  return: 'add',
+  remove: 'remove',
+  damage: 'remove',
+  loss: 'remove',
+  adjust: null,
+  correction: null,
+};
+
+/** The direction a by-hand type of change requires; null for either way or an unknown type. */
+export function manualMovementDirection(movementType: unknown): StockDirection | null {
+  if (
+    typeof movementType !== 'string' ||
+    !(MANUAL_MOVEMENT_TYPES as readonly string[]).includes(movementType)
+  ) {
+    return null;
+  }
+  return MANUAL_MOVEMENT_DIRECTION[movementType as ManualMovementType];
+}
+
 /**
  * The web Adjust stock dialog's request (adjustStockAction). The reason is
  * required and checked by checkManualStockReason; `acknowledgeOpenPo` is sent
@@ -198,7 +254,11 @@ export const manualAdjustStockSchema = z
   .superRefine((v, ctx) => {
     const check = checkManualStockReason(v);
     if (!check.ok)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: check.message, path: ['reasonCode'] });
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: check.message,
+        path: [check.field ?? 'reasonCode'],
+      });
   });
 export type ManualAdjustStockInput = z.infer<typeof manualAdjustStockSchema>;
 

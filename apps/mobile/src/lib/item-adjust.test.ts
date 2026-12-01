@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  checkManualStockReason,
   CONTEXT_UNAVAILABLE_COPY,
   contextUnavailableBody,
   MANUAL_STOCK_REASON_ADD_ONLY_COPY,
@@ -604,6 +605,15 @@ describe('buildItemAdjustBody', () => {
       reasonCode: 'other',
       reasonText: 'Given to the art room',
     });
+  });
+
+  it('the type of change it sends always goes the way of the quantity (the server refuses one that does not)', () => {
+    for (const delta of [-25, -5, -1, 1, 5, 25]) {
+      const body = buildItemAdjustBody(delta, { code: 'correction' });
+      expect(checkManualStockReason({ ...body, reasonText: body.reasonText })).toMatchObject({
+        ok: true,
+      });
+    }
   });
 
   it('never sends a locationId — the service picks the rack/Unplaced, never Staging', () => {
