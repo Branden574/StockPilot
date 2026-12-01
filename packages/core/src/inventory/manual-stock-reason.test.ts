@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  checkManualStockReason,
+  composeManualStockReason,
+  describeOpenPurchaseOrder,
+  MANUAL_STOCK_REASON_ADD_ONLY_COPY,
+  MANUAL_STOCK_REASON_DETAILS_MAX,
+  MANUAL_STOCK_REASON_OTHER_COPY,
+  MANUAL_STOCK_REASON_REMOVE_ONLY_COPY,
+  MANUAL_STOCK_REASON_REQUIRED_COPY,
+  MANUAL_STOCK_REASON_TOO_LONG_COPY,
+  MANUAL_STOCK_REASONS,
+  manualAdjustStockSchema,
+  manualStockReasonsFor,
+  OPEN_PURCHASE_ORDER_WARNING,
+  openPurchaseOrderWarningMessage,
+  readOpenPurchaseOrderWarning,
+} from './manual-stock-reason';
+
+const ITEM = '11111111-1111-4111-8111-111111111111';
+
+describe('the reason list', () => {
+  it('offers the add reasons for an add and the removal reasons for a removal', () => {
+    expect(manualStockReasonsFor('add').map((r) => r.label)).toEqual([
+      'Delivery received without a purchase order',
+      'Found during a count',
+      'Correction of an earlier entry',
+      'Other',
+    ]);
+    expect(manualStockReasonsFor('remove').map((r) => r.label)).toEqual([
+      'Damaged or lost',
+      'Correction of an earlier entry',
+      'Other',
+    ]);
+  });
+
+  it('every stored text fits the 500 characters the reason column has always been held to', () => {
+    const longest = Math.max(...MANUAL_STOCK_REASONS.map((r) => r.label.length));
+    expect(longest + 2 + MANUAL_STOCK_REASON_DETAILS_MAX).toBeLessThanOrEqual(500);
+  });
+
+  it('never calls the recorded quantity "the book" and uses no emoji', () => {
+    for (const r of MANUAL_STOCK_REASONS) {
+      expect(r.label).not.toMatch(/\bbook\b/i);
+      expect(r.label).not.toMatch(/\p{Extended_Pictographic}/u);
+    }
+  });
+});
+
+describe('checkManualStockReason', () => {
+  it('stores the label alone, or the label and the details', () => {
+    expect(
+      checkManualStockReason({ quantityChange: 4, reasonCode: 'delivery_without_po' }),
+    ).toEqual({
+      ok: true,
+      code: 'delivery_without_po',
+      details: null,
+      reason: 'Delivery received without a purchase order',
+    });
+    expect(
+      checkManualStockReason({
+        quantityChange: -2,
+        reasonCode: 'damaged_or_lost',
+        reasonText: '  Water leak ',
+      }),
+    ).toMatchObject({ ok: true, details: 'Water leak', reason: 'Damaged or lost: Water leak' });
+    expect(composeManualStockReason('other', 'Sample for a teacher')).toBe(
+      'Other: Sample for a teacher',
+    );
+  });
+
+  it('refuses a missing or unknown reason with one sentence', () => {
+    for (const reasonCode of [undefined, null, '', 'shrinkage', 3]) {
+      expect(checkManualStockReason({ quantityChange: 1, reasonCode })).toEqual({
+        ok: false,
+        message: MANUAL_STOCK_REASON_REQUIRED_COPY,
+      });
+    }
+  });
+
+  it('Other needs at least five characters of details, counted after trimming', () => {
+    expect(checkManualStockReason({ quantityChange: 1, reasonCode: 'other' })).toEqual({
+      ok: false,
+      message: MANUAL_STOCK_REASON_OTHER_COPY,
+    });
+    expect(
+      checkManualStockReason({ quantityChange: 1, reasonCode: 'other', reasonText: '  abcd   ' }),
+    ).toEqual({
+      ok: false,
+      message: MANUAL_STOCK_REASON_OTHER_COPY,
+    });
+    expect(
+      checkManualStockReason({ quantityChange: 1, reasonCode: 'other', reasonText: 'abcde' }),
+    ).toMatchObject({
+      ok: true,
+      reason: 'Other: abcde',
+    });
+  });
+
+  it('refuses a reason offered only for the other direction', () => {
+    expect(
+      checkManualStockReason({ quantityChange: -1, reasonCode: 'delivery_without_po' }),
+    ).toEqual({
+      ok: false,
+      message: MANUAL_STOCK_REASON_ADD_ONLY_COPY,
+    });
+    expect(checkManualStockReason({ quantityChange: 3, reasonCode: 'damaged_or_lost' })).toEqual({
+      ok: false,
+      message: MANUAL_STOCK_REASON_REMOVE_ONLY_COPY,
+    });
+  });
+
+  it('refuses details over the limit', () => {
+    expect(
+      checkManualStockReason({
+        quantityChange: 1,
+        reasonCode: 'correction',
+        reasonText: 'x'.repeat(MANUAL_STOCK_REASON_DETAILS_MAX + 1),
+      }),
+    ).toEqual({ ok: false, message: MANUAL_STOCK_REASON_TOO_LONG_COPY });
+  });
+});
+
+describe('manualAdjustStockSchema (the web action)', () => {
+  const base = { itemId: ITEM, quantityChange: 3, movementType: 'add' as const };
+
+  it('accepts a change with a reason', () => {
+    expect(
+      manualAdjustStockSchema.safeParse({ ...base, reasonCode: 'found_in_count' }).success,
+    ).toBe(true);
+  });
+
+  it('refuses a change with no reason, with the sentence the dialog shows', () => {
+    const r = manualAdjustStockSchema.safeParse(base);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toBe(MANUAL_STOCK_REASON_REQUIRED_COPY);
+  });
+
+  it('refuses a zero change and the kinds only other flows write', () => {
+    expect(
+      manualAdjustStockSchema.safeParse({
+        ...base,
+        quantityChange: 0,
+        reasonCode: 'other',
+        reasonText: 'abcdef',
+      }).success,
+    ).toBe(false);
+    for (const movementType of ['receive_po', 'transfer', 'initial']) {
+      expect(
+        manualAdjustStockSchema.safeParse({ ...base, movementType, reasonCode: 'found_in_count' })
+          .success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe('the open purchase order warning', () => {
+  const one = {
+    id: 'po-1',
+    poNumber: 'PO-1001',
+    supplierName: 'Sample Supply Co',
+    quantityExpected: 12,
+  };
+
+  it('names the orders and says what to do', () => {
+    expect(openPurchaseOrderWarningMessage([one])).toBe(
+      'This item is on an open purchase order (PO-1001). If this stock came in on that order, receive it on ' +
+        'the purchase order instead, so it is not counted twice. To add it by hand anyway, make the change ' +
+        'again from the item.',
+    );
+    expect(
+      openPurchaseOrderWarningMessage([one, { ...one, id: 'po-2', poNumber: 'PO-1002' }]),
+    ).toContain(
+      'on open purchase orders (PO-1001, PO-1002). If this stock came in on one of them,',
+    );
+  });
+
+  it('describes one order, leaving out an unknown supplier', () => {
+    expect(describeOpenPurchaseOrder(one)).toBe('PO-1001 · Sample Supply Co · 12 still expected');
+    expect(describeOpenPurchaseOrder({ ...one, supplierName: null, quantityExpected: 2.5 })).toBe(
+      'PO-1001 · 2.5 still expected',
+    );
+  });
+
+  it('reads the warning only from the shape the server sends', () => {
+    expect(
+      readOpenPurchaseOrderWarning({
+        reason: OPEN_PURCHASE_ORDER_WARNING,
+        purchaseOrders: [one],
+        canReceive: true,
+      }),
+    ).toEqual({ purchaseOrders: [one], canReceive: true });
+    expect(readOpenPurchaseOrderWarning({ reason: 'other', purchaseOrders: [one] })).toBeNull();
+    expect(
+      readOpenPurchaseOrderWarning({ reason: OPEN_PURCHASE_ORDER_WARNING, purchaseOrders: [] }),
+    ).toBeNull();
+    expect(readOpenPurchaseOrderWarning(null)).toBeNull();
+    expect(
+      readOpenPurchaseOrderWarning({
+        reason: OPEN_PURCHASE_ORDER_WARNING,
+        purchaseOrders: [
+          { id: 3 },
+          { id: 'po-9', poNumber: 'PO-9', supplierName: ' ', quantityExpected: 'x' },
+        ],
+      }),
+    ).toEqual({
+      purchaseOrders: [{ id: 'po-9', poNumber: 'PO-9', supplierName: null, quantityExpected: 0 }],
+      canReceive: false,
+    });
+  });
+});

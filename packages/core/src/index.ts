@@ -30,6 +30,7 @@ export * from './inventory/item-photo-path';
 export * from './inventory/item-photo-thumb';
 export * from './inventory/placement-resolution';
 export * from './inventory/stock-writeoff';
+export * from './inventory/manual-stock-reason';
 export * from './inventory/location-groups';
 export * from './inventory/holdings-elsewhere';
 export * from './inventory/stock-availability';
