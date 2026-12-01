@@ -25,3 +25,59 @@ export function viewerCaption(position: number, count: number, kind: 'request' |
   const noun = kind === 'resolution' ? 'Resolution proof photo' : 'Photo';
   return count > 1 ? `${noun} ${position} of ${count}` : noun;
 }
+
+/** "2 of 3", or null for a set of one: the position, shown first and on its own line. */
+export function viewerPosition(position: number, count: number): string | null {
+  return count > 1 ? `${position} of ${count}` : null;
+}
+
+/** "Photo" / "Resolution proof photo": the visible name under the position. */
+export function viewerNoun(kind: 'request' | 'resolution'): string {
+  return kind === 'resolution' ? 'Resolution proof photo' : 'Photo';
+}
+
+/** How long the large photo may stay unloaded before the viewer says so. */
+export const PHOTO_LOAD_TIMEOUT_MS = 15000;
+
+export const PHOTO_FAILED_MESSAGE =
+  'This photo could not be loaded. Close it and reopen the request to refresh the link.';
+
+/**
+ * Load state of the one large photo on screen. `attempt` bumps on Try again so
+ * the image remounts and asks again. A refused or stalled connection does not
+ * always reach the image's onError, so a timer drives `onPhotoTimedOut` too.
+ */
+export type PhotoLoadState = {
+  status: 'loading' | 'loaded' | 'failed';
+  reason: 'error' | 'timeout' | null;
+  attempt: number;
+};
+
+export const initialPhotoLoad: PhotoLoadState = { status: 'loading', reason: null, attempt: 0 };
+
+/** A different photo: back to loading, first attempt. */
+export function photoStepped(): PhotoLoadState {
+  return { ...initialPhotoLoad };
+}
+
+/** The image loaded (also after a timeout: a slow photo that arrives wins). */
+export function photoLoaded(s: PhotoLoadState): PhotoLoadState {
+  return { status: 'loaded', reason: null, attempt: s.attempt };
+}
+
+/** onError: only counts while loading; a loaded photo stays loaded. */
+export function photoErrored(s: PhotoLoadState): PhotoLoadState {
+  return s.status === 'loading' ? { ...s, status: 'failed', reason: 'error' } : s;
+}
+
+/** The timer ran out: only counts while still loading. */
+export function photoTimedOut(s: PhotoLoadState): PhotoLoadState {
+  return s.status === 'loading' ? { ...s, status: 'failed', reason: 'timeout' } : s;
+}
+
+/** Try again: the same photo, a new attempt, loading. Ignored unless failed. */
+export function photoRetried(s: PhotoLoadState): PhotoLoadState {
+  return s.status === 'failed'
+    ? { status: 'loading', reason: null, attempt: s.attempt + 1 }
+    : s;
+}
