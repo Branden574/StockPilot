@@ -25,6 +25,7 @@ import {
 } from '@stockpilot/core';
 
 import { CycleCountReassignSheet } from '@/components/cycle-count-reassign-sheet';
+import { FinishedCountNotes, FinishedLineNote } from '@/components/cycle-count-finished-notes';
 import { CycleCountReleaseSheet } from '@/components/cycle-count-release-sheet';
 import { SyncStatusBadge } from '@/components/SyncStatusBadge';
 import { Button } from '@/components/ui/button';
@@ -67,6 +68,7 @@ import {
   type CachedCycleCountLine,
 } from '@/lib/cycle-count-cache';
 import { cycleCountHeaderView, cycleCountIsOpen } from '@/lib/cycle-count-header';
+import { canAddCountNote, isFinishedCount } from '@/lib/cycle-count-notes';
 import { fetchAllCycleCountLines } from '@/lib/cycle-count-lines-fetch';
 import { postCycleCountErrorMessage } from '@/lib/cycle-count-post-errors';
 import { cycleCountSync, useSyncStatus } from '@/lib/cycle-count-sync';
@@ -351,6 +353,12 @@ export default function CycleCountDetail() {
   const [serverLocations, setServerLocations] = React.useState<ReadonlyMap<string, string | null>>(
     () => new Map(),
   );
+
+  // A finished count's reason and note per line, from the online read only (the
+  // phone's cache does not keep them).
+  const [lineNotes, setLineNotes] = React.useState<
+    ReadonlyMap<string, { reason: string | null; notes: string | null }>
+  >(() => new Map());
 
   // How many times OK was answered on "Count not saved" for a line no longer
   // on this phone (lineSaver below is created once and can only set state;
@@ -702,6 +710,18 @@ export default function CycleCountDetail() {
         ((lineRows ?? []) as Record<string, unknown>[]).map((r) => [
           r.id as string,
           (r.counted_location_id as string | null | undefined) ?? null,
+        ]),
+      ),
+    );
+
+    setLineNotes(
+      new Map(
+        ((lineRows ?? []) as Record<string, unknown>[]).map((r) => [
+          r.id as string,
+          {
+            reason: (r.reason as string | null | undefined) ?? null,
+            notes: (r.notes as string | null | undefined) ?? null,
+          },
         ]),
       ),
     );
@@ -1486,6 +1506,13 @@ export default function CycleCountDetail() {
               {exceptionUnrecognizedCopy(linked.data.unrecognized)}
             </Text>
           ) : null}
+          {header && isFinishedCount(header.status) ? (
+            <FinishedCountNotes
+              countId={header.id}
+              notes={header.notes ?? null}
+              canAdd={canAddCountNote({ status: header.status, canWrite })}
+            />
+          ) : null}
           {lines.map((l, i) => {
             const draftVal = draft[l.id];
             const isDrafting = draftVal !== undefined;
@@ -1661,6 +1688,12 @@ export default function CycleCountDetail() {
                       </Text>
                     </View>
                   )}
+                  {header && isFinishedCount(header.status) ? (
+                    <FinishedLineNote
+                      reason={lineNotes.get(l.id)?.reason ?? null}
+                      notes={lineNotes.get(l.id)?.notes ?? null}
+                    />
+                  ) : null}
                 </View>
                 <View style={[styles.countBox, lg && glassCountStyles(lg).countBox]}>
                   {/* The reference's count box: recessed, the stronger border,
