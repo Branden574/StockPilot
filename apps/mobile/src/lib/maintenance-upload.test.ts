@@ -4,6 +4,8 @@ import {
   checkPhotoCap,
   createPhotoAttemptGuard,
   uploadMaintenancePhoto,
+  clearMaintenanceUploadResumes,
+  MAINTENANCE_PHOTO_PREPARE_FAILED_COPY,
   UploadError,
 } from './maintenance-upload';
 
@@ -21,11 +23,13 @@ const apiMock = vi.hoisted(() => {
   class ApiError extends Error {
     status: number;
     code?: string;
-    constructor(message: string, status: number, code?: string) {
+    details?: unknown;
+    constructor(message: string, status: number, code?: string, details?: unknown) {
       super(message);
       this.name = 'ApiError';
       this.status = status;
       this.code = code;
+      this.details = details;
     }
   }
   return { ApiError, api: vi.fn(async () => ({}) as unknown) };
@@ -96,6 +100,7 @@ function mockTask(progressEvents: ProgressEvent[], status = 200) {
 }
 
 beforeEach(() => {
+  clearMaintenanceUploadResumes();
   apiMock.api.mockClear();
   maintenanceApiMock.mintPhotoUpload.mockReset();
   maintenanceApiMock.finalizePhoto.mockReset();
@@ -411,5 +416,107 @@ describe('createPhotoAttemptGuard', () => {
     const t3 = guard.start('photo-1');
     expect(t2).toBeGreaterThan(t1);
     expect(t3).toBeGreaterThan(t2);
+  });
+});
+
+describe('uploadMaintenancePhoto: connection failures and a lost finalize answer', () => {
+  const NATIVE = 'fetch failed: UnexpectedException: The network connection was lost. (at ExpoModulesCore/Promise.swift:56)';
+  const CONNECTION = 'Could not reach the server. Check your connection and try again.';
+  const asset = { uri: 'file:///a.jpg', fileName: 'a.jpg' };
+
+  it('a mint with no answer says the connection sentence, never the native text', async () => {
+    maintenanceApiMock.mintPhotoUpload.mockRejectedValueOnce(new Error(NATIVE));
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect(err).toBeInstanceOf(UploadError);
+    expect((err as UploadError).message).toBe(CONNECTION);
+  });
+
+  it('a PUT the native module rejects says the connection sentence', async () => {
+    fsMock.createUploadTask.mockImplementationOnce(() => ({
+      uploadAsync: async () => {
+        throw new Error(NATIVE);
+      },
+    }));
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect((err as UploadError).kind).toBe('upload_failed');
+    expect((err as UploadError).message).toBe(CONNECTION);
+    expect(maintenanceApiMock.finalizePhoto).not.toHaveBeenCalled();
+  });
+
+  it('a photo that cannot be made ready says so, without the native text or a path', async () => {
+    imageResizeMock.resizeForUpload.mockRejectedValueOnce(new Error('Error: file:///private/var/x.heic (at ExpoImageManipulator.swift:9)'));
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect((err as UploadError).message).toBe(MAINTENANCE_PHOTO_PREPARE_FAILED_COPY);
+  });
+
+  it('a finalize with no answer is NOT "refused by the server": it says the connection sentence', async () => {
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new Error(NATIVE));
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect((err as UploadError).kind).toBe('unconfirmed');
+    expect((err as UploadError).message).toBe(CONNECTION);
+  });
+
+  it('a Retry after a lost finalize answer finalizes the SAME upload and mints nothing new', async () => {
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new Error(NATIVE));
+    await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch(() => undefined);
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(1);
+
+    maintenanceApiMock.finalizePhoto.mockResolvedValueOnce({ id: 'att-1' });
+    const res = await uploadMaintenancePhoto('req-1', asset, vi.fn());
+    expect(res).toEqual({ id: 'att-1' });
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(1);
+    expect(fsMock.createUploadTask).toHaveBeenCalledTimes(1);
+    const [first, second] = maintenanceApiMock.finalizePhoto.mock.calls;
+    expect(second[1].path).toBe(first[1].path);
+  });
+
+  it('the retry reads 409 already_recorded as saved (the row the lost answer recorded) and returns its id', async () => {
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new Error(NATIVE));
+    await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch(() => undefined);
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(
+      new apiMock.ApiError('This photo was already recorded.', 409, 'conflict', {
+        reason: 'already_recorded',
+        attachmentId: 'att-9',
+      }),
+    );
+    expect(await uploadMaintenancePhoto('req-1', asset, vi.fn())).toEqual({ id: 'att-9' });
+    // Recorded: the next upload of this file is a fresh one.
+    await uploadMaintenancePhoto('req-1', asset, vi.fn());
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it('a 500, "being saved" and the finalize limit keep the upload to resume', async () => {
+    for (const [status, details] of [
+      [500, undefined],
+      [409, { reason: 'being_saved' }],
+      [429, undefined],
+    ] as const) {
+      clearMaintenanceUploadResumes();
+      maintenanceApiMock.mintPhotoUpload.mockClear();
+      maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new apiMock.ApiError('server says', status, 'x', details));
+      const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+      expect((err as UploadError).kind).toBe('unconfirmed');
+      expect((err as UploadError).message).toBe('server says');
+      await uploadMaintenancePhoto('req-1', asset, vi.fn());
+      expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('a server refusal says refused and the Retry starts a fresh upload (nothing is resumed)', async () => {
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new apiMock.ApiError('invalid_image', 400, 'validation_error'));
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect((err as UploadError).kind).toBe('rejected');
+    expect((err as UploadError).message).toBe('That photo was refused by the server.');
+    await uploadMaintenancePhoto('req-1', asset, vi.fn());
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it('a different photo (another file, or another request or kind) is never resumed', async () => {
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new Error(NATIVE));
+    await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch(() => undefined);
+    await uploadMaintenancePhoto('req-1', { uri: 'file:///b.jpg' }, vi.fn());
+    await uploadMaintenancePhoto('req-2', asset, vi.fn());
+    await uploadMaintenancePhoto('req-1', asset, vi.fn(), { kind: 'resolution' });
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(4);
   });
 });

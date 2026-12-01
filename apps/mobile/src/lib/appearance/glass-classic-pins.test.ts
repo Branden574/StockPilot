@@ -337,8 +337,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the required fields (Classic is meant to change: the category, building, room, department and
   // contact phone labels carry a required mark, the site's too when the organization has sites, and the form
   // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
-  // pin was e98d670b...5f67.
-  'app/maintenance/new.tsx': '67f0372590cb8af85151b1f0cfa9bebe8d689da5bbf40c1d978776c3ad8d13e8',
+  // pin was e98d670b...5f67. Re-pinned again (was 67f03725...3e8): a failed save or photo says the
+  // connection sentence instead of the network layer's text (owner's yes covers this file).
+  'app/maintenance/new.tsx': 'ed0998f4376020f9a53755de58dafdd47d7f77778c899c4e43c2d647437c778d',
   // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
   // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that

@@ -103,6 +103,7 @@ import {
   uploadMaintenancePhoto,
   UploadError,
 } from '@/lib/maintenance-upload';
+import { describeRequestFailure } from '@/lib/connection-copy';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -398,7 +399,7 @@ function RequestFormScreen({
       onSaved();
       void uploadQueuedPhotos(id);
     } catch (e) {
-      Alert.alert('Could not save', e instanceof Error ? e.message : 'Unknown error');
+      Alert.alert('Could not save', describeRequestFailure(e));
     } finally {
       setSaving(false);
     }
@@ -544,11 +545,7 @@ function RequestFormScreen({
     } catch (e) {
       if (!guard.isCurrent(entry.key, token)) return;
       const message =
-        e instanceof UploadError
-          ? e.message
-          : e instanceof Error
-            ? e.message
-            : 'Photo upload failed. Try again.';
+        e instanceof UploadError && e.message ? e.message : describeRequestFailure(e, 'Photo upload failed. Try again.');
       patchEntry(entry.key, {
         status: 'error',
         progress: 0,
