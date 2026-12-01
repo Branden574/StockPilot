@@ -12,6 +12,7 @@ import {
   MAX_TOOL_CALLS_PER_ROUND,
   MAX_TOOL_HOPS,
   newTurnOriginRegistry,
+  markToolRound,
   runWithUntrustedOrigins,
   scrubDataTags,
   SYSTEM_PROMPT,
@@ -214,6 +215,9 @@ export async function* streamChatClaude(
     messages.push({ role: 'assistant', content: assistantContent });
 
     // Run accepted tools in parallel (max-of-tool-times, not sum).
+    // Before any call starts: which round this is (adjustStock's go-ahead is
+    // accepted in round 0 only, untrusted.ts userGoAheadAllowedThisRound).
+    markToolRound(origins, hop);
     const settled = await Promise.all(
       acceptedCalls.map(async (call): Promise<Anthropic.ToolResultBlockParam> => {
         if (signal?.aborted) {

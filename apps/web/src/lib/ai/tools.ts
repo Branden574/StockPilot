@@ -7,11 +7,10 @@ import { claudeGenerateJsonString } from './claude';
 import { resolveAiProvider } from './provider';
 import { aiProviderFailureKind, ToolRefusal, toolFailureSentence, ToolUnavailableError } from './tool-errors';
 import {
-  confirmationAskedThisTurn,
   dataTag,
-  recordConfirmationAsked,
   untrustedDeep,
   untrustedTag,
+  userGoAheadAllowedThisRound,
 } from './untrusted';
 import { env } from '@/lib/env';
 import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
@@ -28,6 +27,7 @@ import {
 import { fetchAllRowsByIds, reportDegradedRead } from '@/server/services/lib/fetch-by-ids';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import { checkOpenPurchaseOrdersBeforeAdd } from '@/server/services/lib/open-purchase-order-check';
+import { OPEN_PO_NUMBER_FALLBACK } from '@/server/services/lib/open-purchase-orders-for-item';
 import { BooksImportService } from '@/server/services/books-import';
 import { CategoriesService } from '@/server/services/categories';
 import {
@@ -58,10 +58,9 @@ import {
   ORDER_STATUS_KEYS,
   isOrderStatusKey,
   readOpenPurchaseOrderWarning,
-  uuidSchema,
 } from '@stockpilot/core';
 
-import type { MovementType } from '@stockpilot/core';
+import type { MovementType, OpenPurchaseOrderForItem } from '@stockpilot/core';
 
 /**
  * Tool catalog the chatbot can call. Each entry pairs a Gemini-shaped
@@ -85,6 +84,12 @@ export interface ToolExecutor {
    * "WRITE" carries the flag, so omitting it fails CI.
    */
   write?: boolean;
+  /**
+   * For a write tool whose call can return without writing: the `outcome`
+   * the assistant's audit row records for a result (chat.ts executeToolCall;
+   * a call that threw is 'refused').
+   */
+  auditOutcome?: (result: unknown) => string;
   execute: (args: Record<string, unknown>, ctx: ServiceContext) => Promise<unknown>;
 }
 
@@ -1001,41 +1006,85 @@ function resolveAdjustMovementType(raw: unknown): MovementType {
  * Fixed words, never organization text.
  */
 export const ADJUST_STOCK_OPEN_PO_INSTRUCTION =
-  'Nothing was added. Show the user these purchase orders (number, supplier and quantity still expected) and say that receiving the delivery on its purchase order is the usual way, so it is not counted twice. Put each order id in brackets after its number in your reply. Only if the user then explicitly says to add by hand anyway, call adjustStock again in that later turn with acknowledgedPurchaseOrderIds set to exactly these ids.';
+  'Nothing was added. Show the user each of these purchase orders by its number, supplier and quantity still expected (do not show ids), and say that receiving the delivery on its purchase order is the usual way, so it is not counted twice. Where an entry\'s acknowledgeWith is not its number, show that acknowledgeWith value for that order only. Only if the user then explicitly says, in a later message, to add by hand anyway, call adjustStock again with acknowledgedPurchaseOrders set to the acknowledgeWith value of every order shown.';
 
-/** The refusal when the go-ahead would come from the same turn as the notice. */
+/** The refusal of a go-ahead that did not come from the user. */
 export const ADJUST_STOCK_ASK_USER_FIRST =
-  'Refused: the open purchase order notice for these orders was returned in this same turn. Ask the user first: show them the orders, and call adjustStock with acknowledgedPurchaseOrderIds only after they reply that they want to add by hand anyway.';
+  'Refused: acknowledgedPurchaseOrders is accepted only as the first step of your answer to a user message, before any other tool result in this turn. Ask the user first: show them the purchase orders, and call adjustStock with acknowledgedPurchaseOrders only after they reply that they want to add by hand anyway.';
 
-/** The key a notice is recorded under for the turn (per order). */
-function openPurchaseOrderNoticeKey(purchaseOrderId: string): string {
-  return `adjustStock:open_purchase_order:${purchaseOrderId}`;
-}
+/** Longest order number (or id) one acknowledgement may name. */
+const ACKNOWLEDGED_ORDER_MAX_CHARS = 64;
 
-/** `acknowledgedPurchaseOrderIds`: absent, or up to 5 purchase order UUIDs. */
-function readAcknowledgedPurchaseOrderIds(raw: unknown): string[] | undefined {
+/** `acknowledgedPurchaseOrders`: absent, or up to 5 order numbers as the notice showed them. */
+function readAcknowledgedPurchaseOrders(raw: unknown): string[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!Array.isArray(raw)) {
-    throw new ToolRefusal('acknowledgedPurchaseOrderIds must be an array of purchase order ids');
+    throw new ToolRefusal('acknowledgedPurchaseOrders must be an array of purchase order numbers');
   }
   if (raw.length > OPEN_PURCHASE_ORDER_WARNING_MAX) {
     // Fixed words (no-raw-error-text guard); 5 is OPEN_PURCHASE_ORDER_WARNING_MAX.
-    throw new ToolRefusal('acknowledgedPurchaseOrderIds can name at most 5 purchase orders');
+    throw new ToolRefusal('acknowledgedPurchaseOrders can name at most 5 purchase orders');
   }
-  for (const id of raw) {
-    if (!uuidSchema.safeParse(id).success) {
-      throw new ToolRefusal('acknowledgedPurchaseOrderIds must hold purchase order ids (UUIDs)');
+  const out: string[] = [];
+  for (const v of raw) {
+    const text = typeof v === 'string' ? v.trim() : '';
+    if (!text || text.length > ACKNOWLEDGED_ORDER_MAX_CHARS) {
+      throw new ToolRefusal(
+        'acknowledgedPurchaseOrders must hold purchase order numbers of at most 64 characters',
+      );
     }
+    out.push(text);
   }
-  return raw as string[];
+  return out;
+}
+
+/**
+ * What the user names an order by: its number, or its id when the number is
+ * blank (shown as the fallback label) or shared with another open order of
+ * this item, so every value names exactly one order.
+ */
+function acknowledgeWith(
+  po: OpenPurchaseOrderForItem,
+  all: readonly OpenPurchaseOrderForItem[],
+): string {
+  const number = po.poNumber.toLowerCase();
+  const blank = number === OPEN_PO_NUMBER_FALLBACK.toLowerCase();
+  const shared = all.some((o) => o.id !== po.id && o.poNumber.toLowerCase() === number);
+  return blank || shared ? po.id : po.poNumber;
+}
+
+/**
+ * The ids of the open orders the acknowledged values name, against the
+ * orders found by this request's one read. A value that names no order, or
+ * more than one, acknowledges nothing (so the notice comes back).
+ */
+function acknowledgedOrderIds(
+  acknowledged: readonly string[],
+  found: readonly OpenPurchaseOrderForItem[],
+): string[] {
+  const ids: string[] = [];
+  for (const value of acknowledged) {
+    const key = value.toLowerCase();
+    const matches = found.filter((po) => acknowledgeWith(po, found).toLowerCase() === key);
+    if (matches.length === 1) ids.push(matches[0]!.id);
+  }
+  return ids;
+}
+
+/** The assistant's audit row's outcome for an adjustStock call that returned. */
+function adjustStockAuditOutcome(result: unknown): string {
+  return result && typeof result === 'object' && 'needsConfirmation' in result
+    ? 'notice_shown'
+    : 'written';
 }
 
 const adjustStockTool: ToolExecutor = {
   write: true,
+  auditOutcome: adjustStockAuditOutcome,
   declaration: {
     name: 'adjustStock',
     description:
-      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail. An ADD of an item still expected on an open purchase order writes nothing and returns { ok: false, needsConfirmation: 'open_purchase_order', orders, instruction }: follow the instruction, and send acknowledgedPurchaseOrderIds only in a later turn, after the user said to add by hand anyway.",
+      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail. An ADD of an item still expected on an open purchase order writes nothing and returns { ok: false, needsConfirmation: 'open_purchase_order', orders, instruction }: follow the instruction, and send acknowledgedPurchaseOrders only in answer to a later user message saying to add by hand anyway, as your first step.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -1059,11 +1108,11 @@ const adjustStockTool: ToolExecutor = {
           description:
             "Optional movement classification. One of 'adjust' (default), 'damage', 'loss', 'correction'. Any other value is rejected — use 'loss' for shrinkage/theft and 'correction' for cycle-count fixes.",
         },
-        acknowledgedPurchaseOrderIds: {
+        acknowledgedPurchaseOrders: {
           type: SchemaType.ARRAY,
           items: { type: SchemaType.STRING },
           description:
-            "Optional, adds only. The ids of every order an earlier open purchase order notice for this item named (at most 5), sent only after the user explicitly said in a later message to add by hand anyway. Never in the same turn as the notice.",
+            "Optional, adds only. The acknowledgeWith value (usually the order number) of every order an earlier open purchase order notice for this item showed (at most 5), sent only after the user explicitly said in a later message to add by hand anyway, and only as the first step of answering that message.",
         },
       },
       required: ['itemId', 'delta', 'reason'],
@@ -1093,19 +1142,16 @@ const adjustStockTool: ToolExecutor = {
       throw new ToolRefusal('delta must be a non-zero number');
     }
     if (!reason) throw new ToolRefusal('reason is required');
-    const acknowledgedPurchaseOrderIds = readAcknowledgedPurchaseOrderIds(
-      args.acknowledgedPurchaseOrderIds,
+    const acknowledgedPurchaseOrders = readAcknowledgedPurchaseOrders(
+      args.acknowledgedPurchaseOrders,
     );
     const adding = delta > 0;
-    // The go-ahead for an open purchase order notice is the USER's: it is
-    // accepted only in a later turn than the notice (untrusted.ts,
-    // confirmationAskedThisTurn), whatever the model decides in between.
-    if (
-      adding &&
-      acknowledgedPurchaseOrderIds?.some((id) =>
-        confirmationAskedThisTurn(openPurchaseOrderNoticeKey(id)),
-      )
-    ) {
+    // The go-ahead for an open purchase order notice is the USER's. It is
+    // accepted only in the turn's first tool round, before any tool result has
+    // reached the model in this turn (untrusted.ts,
+    // userGoAheadAllowedThisRound), so it can only come from the user's
+    // message or the conversation before it.
+    if (adding && acknowledgedPurchaseOrders?.length && !userGoAheadAllowedThisRound()) {
       throw new ToolRefusal(ADJUST_STOCK_ASK_USER_FIRST);
     }
 
@@ -1138,7 +1184,14 @@ const adjustStockTool: ToolExecutor = {
       try {
         await svc.adjustStock(input, {
           beforeWrite: () =>
-            checkOpenPurchaseOrdersBeforeAdd(ctx, itemId, acknowledgedPurchaseOrderIds, manualEntry),
+            checkOpenPurchaseOrdersBeforeAdd(
+              ctx,
+              itemId,
+              // Numbers resolved against the orders found by the check's own
+              // read; the service then applies the forms' rule to the ids.
+              (found) => acknowledgedOrderIds(acknowledgedPurchaseOrders ?? [], found),
+              manualEntry,
+            ),
           auditExtra: () =>
             manualEntry.open_po_check === 'warning_shown_added_anyway'
               ? { manual_entry: manualEntry }
@@ -1150,21 +1203,22 @@ const adjustStockTool: ToolExecutor = {
             ? readOpenPurchaseOrderWarning(e.details)
             : null;
         if (!warning) throw e;
-        for (const po of warning.purchaseOrders) {
-          recordConfirmationAsked(openPurchaseOrderNoticeKey(po.id));
-        }
         return {
           ok: false,
           needsConfirmation: OPEN_PURCHASE_ORDER_WARNING,
           itemId,
           delta,
           // Order number and supplier are organization text: fenced as data.
-          orders: warning.purchaseOrders.map((po) => ({
-            id: po.id,
-            number: dataTag(po.poNumber),
-            supplier: dataTag(po.supplierName),
-            quantityExpected: po.quantityExpected,
-          })),
+          // No id, except as acknowledgeWith for a blank or shared number.
+          orders: warning.purchaseOrders.map((po) => {
+            const named = acknowledgeWith(po, warning.purchaseOrders);
+            return {
+              number: dataTag(po.poNumber),
+              supplier: dataTag(po.supplierName),
+              quantityExpected: po.quantityExpected,
+              acknowledgeWith: named === po.id ? named : dataTag(named),
+            };
+          }),
           canReceive: warning.canReceive,
           instruction: ADJUST_STOCK_OPEN_PO_INSTRUCTION,
         };

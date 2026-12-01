@@ -152,11 +152,11 @@ export interface UntrustedOriginRegistry {
   /** Normalized N-word shingles, for detecting a long partial quote. */
   readonly shingles: Set<string>;
   /**
-   * Keys of the questions a write tool handed back for the USER to answer in
-   * this turn (see {@link recordConfirmationAsked}). Not taint: kept on the
-   * same per-turn object because it has the same lifetime and scope.
+   * The tool round now running in this turn, 0-based (see
+   * {@link markToolRound}); null before the first. Not taint: kept on the same
+   * per-turn object because it has the same lifetime and scope.
    */
-  readonly confirmationsAsked: Set<string>;
+  toolRound: number | null;
 }
 
 /**
@@ -179,7 +179,7 @@ export function createUntrustedOriginRegistry(): UntrustedOriginRegistry {
   return {
     phrases: new Set<string>(),
     shingles: new Set<string>(),
-    confirmationsAsked: new Set<string>(),
+    toolRound: null,
   };
 }
 
@@ -198,30 +198,27 @@ export function runWithUntrustedOrigins<T>(
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// Questions for the user (per chat turn)
+// The user's go-ahead (per chat turn)
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * Record that a write tool stopped and handed back a question only the USER
- * may answer (for example adjustStock's open purchase order notice, keyed by
- * each order's id). The answer must come in a LATER turn: the user's next
- * message is a new request with a new registry, so the same key is accepted
- * there. No-op outside a registry scope.
+ * Mark the tool round about to run (0-based). Both chat loops call this before
+ * a round's calls start, so a tool can tell whether any tool result has been
+ * returned to the model yet in this turn.
  */
-export function recordConfirmationAsked(key: string): void {
-  originStore.getStore()?.confirmationsAsked.add(key.toLowerCase());
+export function markToolRound(registry: UntrustedOriginRegistry, round: number): void {
+  registry.toolRound = round;
 }
 
 /**
- * Whether the answer to `key` may NOT be given yet: the question was asked in
- * this same turn, so no message from the user has come between the question
- * and the answer. Also true outside a registry scope (both chat loops always
- * run tools inside one), where it cannot be told.
+ * Whether a go-ahead only the USER may give (adjustStock's
+ * acknowledgedPurchaseOrders) may be acted on now: only in the first tool
+ * round of a turn, before any tool result has reached the model in this turn.
+ * Then the go-ahead can only have come from the user's message or the
+ * conversation before it. False outside a chat turn.
  */
-export function confirmationAskedThisTurn(key: string): boolean {
-  const reg = originStore.getStore();
-  if (!reg) return true;
-  return reg.confirmationsAsked.has(key.toLowerCase());
+export function userGoAheadAllowedThisRound(): boolean {
+  return originStore.getStore()?.toolRound === 0;
 }
 
 /** Lowercase, punctuation-to-space, whitespace-collapsed. */

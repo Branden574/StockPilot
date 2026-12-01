@@ -2,6 +2,7 @@ import 'server-only';
 
 import {
   everyOpenPurchaseOrderAcknowledged,
+  type OpenPurchaseOrderForItem,
   OPEN_PURCHASE_ORDER_WARNING,
   openPurchaseOrderWarningMessage,
 } from '@stockpilot/core';
@@ -19,8 +20,10 @@ import { openPurchaseOrdersForItem } from './open-purchase-orders-for-item';
  * When the item is on an open purchase order this member may open
  * (openPurchaseOrdersForItem), the add is refused with a `conflict` carrying
  * the orders (details.reason open_purchase_order) unless
- * `acknowledgedIds` names every order the warning would name now (core
- * everyOpenPurchaseOrderAcknowledged). A member who cannot see purchase
+ * `acknowledged` names every order the warning would name now (core
+ * everyOpenPurchaseOrderAcknowledged). `acknowledged` is the ids sent, or a
+ * function that turns the orders found by this one read into the ids the
+ * caller acknowledged (the assistant names orders by number). A member who cannot see purchase
  * orders gets no warning and no hint. A check that could not be made does not
  * stop the add.
  *
@@ -31,7 +34,11 @@ import { openPurchaseOrdersForItem } from './open-purchase-orders-for-item';
 export async function checkOpenPurchaseOrdersBeforeAdd(
   ctx: ServiceContext,
   itemId: string,
-  acknowledgedIds: readonly string[] | null | undefined,
+  acknowledged:
+    | readonly string[]
+    | null
+    | undefined
+    | ((found: readonly OpenPurchaseOrderForItem[]) => readonly string[]),
   record: Record<string, unknown>,
 ): Promise<void> {
   const found = await openPurchaseOrdersForItem(ctx, itemId);
@@ -53,6 +60,10 @@ export async function checkOpenPurchaseOrdersBeforeAdd(
   // the warning, gets the warning again with the current list, and nothing is
   // written. The ids sent are only compared with what this member's own read
   // found.
+  const acknowledgedIds =
+    typeof acknowledged === 'function'
+      ? acknowledged(found.warning.purchaseOrders)
+      : acknowledged;
   if (!everyOpenPurchaseOrderAcknowledged(found.warning.purchaseOrders, acknowledgedIds)) {
     throw new ServiceError(
       'conflict',
