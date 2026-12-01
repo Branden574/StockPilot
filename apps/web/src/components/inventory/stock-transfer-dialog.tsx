@@ -3,9 +3,7 @@
 import {
   bookCrateAcknowledgementsMatch,
   bookRackAcknowledgementsMatch,
-  crateOnRackHolding,
   describeNewRackPlacement,
-  formatCrateLocationName,
   ELSEWHERE_UNAVAILABLE_NOTE,
   formatElsewhereSourcesNote,
   holdingsElsewhereTotal,
@@ -51,6 +49,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  crateOnRackNotice,
+  crateOnRackSwitch,
+  type CrateSwitch,
+} from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
 import {
   destinationFromFields,
@@ -74,17 +77,6 @@ import { isWritableDestination, transferableHoldings } from '@/lib/placements';
 const NEW_LOCATION_SENTINEL = '__new__';
 
 type ActionDestination = Parameters<typeof transferStockAction>[0]['destination'];
-
-/**
- * The line shown when a RACK pick was switched to the crate on that rack that
- * already holds the item. The crate is named the way its location name starts
- * ("Blue #42", "Crate #42"), without the "on rack" tail, since the sentence
- * says "on this rack" itself.
- */
-function crateOnRackNotice(crateName: string): string {
-  const where = /^crate\b/i.test(crateName) ? crateName : `crate ${crateName}`;
-  return `This item is already in ${where} on this rack, so the crate is selected. Choose the rack again to place it on the rack itself.`;
-}
 
 /**
  * A destination row as this dialog sees it: the put-away dialogs'
@@ -353,7 +345,7 @@ export function StockTransferDialog({
    * an archived one, not one the viewer cannot write), and when the crate with
    * the most units is the SOURCE of this move nothing is switched.
    */
-  function crateOnPickedRack(rack: LocationOption): LocationOption | null {
+  function crateOnPickedRack(rack: LocationOption): CrateSwitch | null {
     const byId = new Map(locations.map((l) => [l.id, l]));
     const candidates = holdings.flatMap((h) => {
       const loc = byId.get(h.locationId);
@@ -369,16 +361,16 @@ export function StockTransferDialog({
         },
       ];
     });
-    const top = crateOnRackHolding(
-      {
+    return crateOnRackSwitch({
+      rack: {
         rackNumber: rack.rackNumber ?? null,
         rackRow: rack.rackRow ?? null,
         warehouseId: rack.warehouse_id,
       },
-      candidates,
-    );
-    if (!top || top.locationId === fromLocation) return null;
-    return destinationLocations.find((l) => l.id === top.locationId) ?? null;
+      holdings: candidates,
+      offered: destinationLocations,
+      excludeLocationId: fromLocation,
+    });
   }
 
   function pickDestination(id: string) {
@@ -397,10 +389,10 @@ export function StockTransferDialog({
         setKeptRackIds((prev) => new Set(prev).add(id));
         setCrateSwitch({
           rackId: id,
-          crateId: crate.id,
-          crateName: formatCrateLocationName(crate.crateColor, crate.crateNumber) || crate.name,
+          crateId: crate.crateId,
+          crateName: crate.crateName,
         });
-        selectDestination(crate.id);
+        selectDestination(crate.crateId);
         return;
       }
     }

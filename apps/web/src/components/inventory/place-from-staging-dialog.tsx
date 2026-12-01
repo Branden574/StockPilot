@@ -50,6 +50,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { crateOnRackNotice, crateOnRackSwitch } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
 import {
   initialPlaceWarehouse,
@@ -123,6 +124,13 @@ interface PlaceFromStagingDialogProps {
    */
   bookStorage?: BookStorageInfo | null;
   /**
+   * Where the item's stock is already placed: each holding's location and
+   * quantity (the destinations supply kind, rack position and warehouse). When
+   * the person picks a rack and a crate on that rack already holds the item,
+   * the pick goes to the crate. Only holdings in the destinations count.
+   */
+  placedHoldings?: ReadonlyArray<{ locationId: string; quantity: number }>;
+  /**
    * Whether this user may MINT the rack/crate the put-away places into
    * (`canMintPlacementDestination`: manager-or-above, or `stock:transfer`, or
    * `locations:manage` — the grants the placement path's SECURITY DEFINER
@@ -149,6 +157,7 @@ export function PlaceFromStagingDialog({
   destinations: holdingDestinations,
   warehouseChoice,
   bookStorage,
+  placedHoldings,
   canMintDestination = true,
   trigger,
 }: PlaceFromStagingDialogProps) {
@@ -231,6 +240,17 @@ export function PlaceFromStagingDialog({
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const isBook = itemType === 'book';
+
+  // ═══ A RACK PICK GOES TO THE CRATE ON THAT RACK THAT HOLDS THE ITEM ═══
+  // The same rule as the Transfer dialog (crate-on-rack-switch.ts): the pick is
+  // switched to the crate once and said under the picker; picking that rack
+  // again keeps the rack, and `keptRackIds` stops it from switching twice.
+  const [crateSwitch, setCrateSwitch] = React.useState<{
+    rackId: string;
+    crateId: string;
+    crateName: string;
+  } | null>(null);
+  const [keptRackIds, setKeptRackIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const isNew = !isBook && destId === NEW_RACK_SENTINEL;
   const selectedDestination = destinations.find((d) => d.id === destId) ?? null;
 
@@ -241,6 +261,8 @@ export function PlaceFromStagingDialog({
     if (!open) return;
     /* eslint-disable react-hooks/set-state-in-effect -- reset all fields when dialog opens */
     setDestId('');
+    setCrateSwitch(null);
+    setKeptRackIds(new Set());
     // A holding with no warehouse opens on the item's own warehouse when the
     // viewer can place there, else on the only one offered, else on none.
     setPickedWarehouseId(
@@ -272,6 +294,8 @@ export function PlaceFromStagingDialog({
   function pickWarehouse(id: string) {
     setPickedWarehouseId(id);
     setDestId('');
+    setCrateSwitch(null);
+    setKeptRackIds(new Set());
   }
 
   const qtyNum = Number.parseInt(quantity, 10);
@@ -284,13 +308,61 @@ export function PlaceFromStagingDialog({
    * write. The selection is remembered so that, while the boxes still equal
    * the row, the request goes by id (nothing to create).
    */
-  function pickExisting(id: string) {
+  function selectExisting(id: string) {
     setDestId(id);
     if (!isBook) return;
     const option = destinations.find((d) => d.id === id);
     if (!option) return;
     setFields(fieldsFromOption(option));
     setUnknownCrateColor(null);
+  }
+
+  /** The crate on the picked rack that already holds the item, or null. */
+  function crateOnPickedRack(rack: DestinationOption) {
+    if (!placedHoldings || !warehouseId) return null;
+    const byId = new Map(destinations.map((d) => [d.id, d]));
+    const candidates = placedHoldings.flatMap((h) => {
+      const dest = byId.get(h.locationId);
+      if (!dest) return [];
+      return [
+        {
+          locationId: h.locationId,
+          quantity: h.quantity,
+          kind: dest.kind,
+          rackNumber: dest.rackNumber,
+          rackRow: dest.rackRow,
+          warehouseId,
+        },
+      ];
+    });
+    return crateOnRackSwitch({
+      rack: { rackNumber: rack.rackNumber, rackRow: rack.rackRow, warehouseId },
+      holdings: candidates,
+      offered: destinations,
+    });
+  }
+
+  function pickExisting(id: string) {
+    const picked = destinations.find((d) => d.id === id);
+    if (picked?.kind === 'rack') {
+      // Picked again (or while the notice is up): the person chose the rack
+      // itself. Keep it, and never switch this rack again.
+      if (keptRackIds.has(id) || crateSwitch?.rackId === id) {
+        setKeptRackIds((prev) => new Set(prev).add(id));
+        setCrateSwitch(null);
+        selectExisting(id);
+        return;
+      }
+      const crate = crateOnPickedRack(picked);
+      if (crate) {
+        setKeptRackIds((prev) => new Set(prev).add(id));
+        setCrateSwitch({ rackId: id, crateId: crate.crateId, crateName: crate.crateName });
+        selectExisting(crate.crateId);
+        return;
+      }
+    }
+    setCrateSwitch(null);
+    selectExisting(id);
   }
 
   /** The destination as chosen in this form — the input to every derivation.
@@ -845,6 +917,11 @@ export function PlaceFromStagingDialog({
                     crateNumber={selectedDestination.crateNumber}
                   />
                 )}
+                {crateSwitch && destId === crateSwitch.crateId && (
+                  <p role="status" className="text-warning text-[12px]">
+                    {crateOnRackNotice(crateSwitch.crateName)}
+                  </p>
+                )}
               </div>
 
               <BookDestinationFields
@@ -873,6 +950,11 @@ export function PlaceFromStagingDialog({
                     <SelectItem value={NEW_RACK_SENTINEL}>+ New rack / crate</SelectItem>
                   </SelectContent>
                 </Select>
+                {crateSwitch && destId === crateSwitch.crateId && (
+                  <p role="status" className="text-warning text-[12px]">
+                    {crateOnRackNotice(crateSwitch.crateName)}
+                  </p>
+                )}
               </div>
 
               {/* Inline new rack inputs */}
