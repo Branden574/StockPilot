@@ -20,6 +20,7 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Modal } from '@/components/ui/modal';
 import { Body } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import {
   getTourState,
   recordTourOutcome,
@@ -68,6 +69,13 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   const lg = useGlass();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH, fontScale } = useWindowDimensions();
+  // A live text-size change left the Tour launcher's word at its old measured
+  // size, cut off (the same stale measurement as docket B10, React Native's).
+  // Only the launcher carries this key, so a new size remounts and measures
+  // it afresh; this component, its offer and step, its started-from-a-link
+  // marker and its Modal stay mounted, so a tour never restarts on a size
+  // change.
+  const scaleKey = fontScaleKey(fontScale);
   const params = useLocalSearchParams<{ tour?: string }>();
   // Mutual lock: if What's New grabbed the interruption slot first, keep this
   // tour's Modal hidden until it closes (we keep our phase, so we re-present).
@@ -226,6 +234,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   return (
     <>
       <Pressable
+        key={`launcher-${scaleKey}`}
         accessibilityRole="button"
         accessibilityLabel={`Start the ${tour.name} tour`}
         onPress={() => {

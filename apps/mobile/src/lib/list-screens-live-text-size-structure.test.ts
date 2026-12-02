@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { printClassic } from './__fixtures__/classic-projection';
 import {
+  attr,
   attrText,
   parseTsx,
   readSource,
@@ -392,5 +393,138 @@ describe("Home's new-look card lays out again without being announced again", ()
       expect(ancestors.some((a) => isScaleKeyed(a, hsf))).toBe(false);
     });
     expect(seen).toBe(1);
+  });
+});
+
+/** Every use of `tag` in `file` is unkeyed and under no text-size key. */
+function neverRemounted(file: string, tag: string): number {
+  const sf = parseTsx(readSource(at(file)), file);
+  let seen = 0;
+  walkJsx(sf, (el, ancestors) => {
+    if (tagOf(el, sf) !== tag) return;
+    seen += 1;
+    expect(isScaleKeyed(el, sf), `${file} ${tag}`).toBe(false);
+    expect(
+      ancestors.some((a) => isScaleKeyed(a, sf)),
+      `${file} ${tag}`,
+    ).toBe(false);
+  });
+  return seen;
+}
+
+/** The keyed elements of `file` and, for each, whether `outer` encloses it. */
+function keyedUnder(file: string, outer: (el: JsxNode, sf: ts.SourceFile) => boolean) {
+  const sf = parseTsx(readSource(at(file)), file);
+  const out: { key: string; under: boolean }[] = [];
+  walkJsx(sf, (el, ancestors) => {
+    if (!isScaleKeyed(el, sf)) return;
+    out.push({ key: attrText(el, 'key', sf)!, under: ancestors.some((a) => outer(a, sf)) });
+  });
+  return { sf, out };
+}
+
+/**
+ * The three shared pieces the owner approved on 2026-12-02 (walk G): the Tour
+ * launcher, the Items and Books select bar and the menu's workspace chip.
+ * Each keys only its words. What holds state or reads the workspace stays
+ * mounted: the tour's offer, step, started-from-a-link marker and Modal; the
+ * bar's role, permission and module hooks and its height report; the chip's
+ * workspace hook and the switcher sheet.
+ */
+describe('the Tour launcher lays out again; the tour itself is never remounted', () => {
+  const file = 'src/components/onboarding/mobile-tour.tsx';
+  const source = readSource(at(file));
+  const sf = parseTsx(source, file);
+
+  it('keys only the launcher, on the live text size', () => {
+    expect(source).toContain("import { fontScaleKey } from '@/lib/dynamic-type-layout';");
+    expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
+    expect(keyedIn(source, file)).toEqual(['Pressable `launcher-${scaleKey}`']);
+    const launchers: JsxNode[] = [];
+    walkJsx(sf, (el) => {
+      if (isScaleKeyed(el, sf)) launchers.push(el);
+    });
+    expect(attrText(launchers[0]!, 'accessibilityLabel', sf)).toBe('`Start the ${tour.name} tour`');
+  });
+
+  it('the Modal and everything in it sit outside the key', () => {
+    expect(neverRemounted(file, 'Modal')).toBe(1);
+  });
+
+  it('the state and the link marker live in the component, which no screen keys', () => {
+    expect(source).toContain(
+      "const [phase, setPhase] = React.useState<'idle' | 'offer' | 'running'>('idle');",
+    );
+    expect(source).toContain('const [step, setStep] = React.useState(0);');
+    expect(source).toContain('const autoStarted = React.useRef(false);');
+    for (const screen of [
+      'app/(drawer)/(tabs)/index.tsx',
+      'app/(drawer)/(tabs)/inventory.tsx',
+      'src/screens/orders.tsx',
+    ]) {
+      expect(neverRemounted(screen, 'MobileTour'), screen).toBe(1);
+    }
+  });
+});
+
+describe('the select bar lays its words out again; the bar and its hooks stay mounted', () => {
+  const file = 'src/components/count-select-bar.tsx';
+  const source = readSource(at(file));
+
+  it('keys the count and the actions, inside the frame that reports the height', () => {
+    expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
+    const { out } = keyedUnder(file, (el, s) => attr(el, 'onLayout', s) !== undefined);
+    expect(out).toEqual([
+      { key: '`count-${scaleKey}`', under: true },
+      { key: '`actions-${scaleKey}`', under: true },
+    ]);
+  });
+
+  it('the frame with onLayout is not keyed, so the height it reports follows the new words', () => {
+    const sf = parseTsx(source, file);
+    let frames = 0;
+    walkJsx(sf, (el, ancestors) => {
+      if (attr(el, 'onLayout', sf) === undefined) return;
+      frames += 1;
+      expect(isScaleKeyed(el, sf)).toBe(false);
+      expect(ancestors.some((a) => isScaleKeyed(a, sf))).toBe(false);
+    });
+    expect(frames).toBe(1);
+  });
+
+  it('the size is read with the other hooks, before the bar returns nothing when hidden', () => {
+    const read = source.indexOf('const { fontScale } = useWindowDimensions();');
+    expect(read).toBeGreaterThan(source.indexOf('const { role } = useRole();'));
+    expect(read).toBeLessThan(source.indexOf('if (!visible) return null;'));
+  });
+
+  it('no screen keys the bar itself (its hooks would load the workspace again)', () => {
+    expect(neverRemounted('app/(drawer)/(tabs)/inventory.tsx', 'CountSelectBar')).toBe(1);
+    expect(neverRemounted('app/(drawer)/(tabs)/books.tsx', 'CountSelectBar')).toBe(1);
+  });
+});
+
+describe('the workspace chip lays its words out again; the chip and the sheet stay mounted', () => {
+  const file = 'src/components/workspace-switcher.tsx';
+  const source = readSource(at(file));
+
+  it("keys only the chip's words, inside the Switch workspace button", () => {
+    expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
+    const { out } = keyedUnder(
+      file,
+      (el, s) => attrText(el, 'accessibilityLabel', s) === 'Switch workspace',
+    );
+    expect(out).toEqual([{ key: '`words-${scaleKey}`', under: true }]);
+  });
+
+  it('the size is read before the chip returns nothing while the workspace loads', () => {
+    const read = source.indexOf('const { fontScale } = useWindowDimensions();');
+    expect(read).toBeGreaterThan(source.indexOf('export function WorkspaceHeaderChip'));
+    expect(read).toBeLessThan(source.indexOf('if (loading || orgs.length === 0) return null;'));
+  });
+
+  it('the menu keys neither the chip nor the sheet, so no load starts and an open sheet stays open', () => {
+    expect(neverRemounted('src/components/drawer-content.tsx', 'WorkspaceHeaderChip')).toBe(1);
+    expect(neverRemounted('src/components/drawer-content.tsx', 'WorkspaceSwitcherSheet')).toBe(1);
   });
 });

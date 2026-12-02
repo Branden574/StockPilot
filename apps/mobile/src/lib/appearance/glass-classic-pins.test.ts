@@ -186,8 +186,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     'df443d9be3157895f7bd77b0e3d0ad60a31aebcccf47bac38e3190c0942ac313',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
+  // out again at a new text size; the chip and its workspace hook stay mounted, so no workspace load
+  // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
   'src/components/workspace-switcher.tsx':
-    '1c57753f88c7a6fb973ff9e842cd2267bbafb742df4233fbbc5d6cd072f8fcbb',
+    '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
   'src/components/AddBookCard.tsx':
     '9264f450228d533b6b939f22fc0115baed0ba832cbf2d981fbb80965acd8e372',
   'src/components/AddItemCard.tsx':
@@ -337,10 +340,16 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     '0c4a16e89035e02cf49b5016452e5ae4f68ad3459af016025464f9ce6c60f560',
   'src/components/signature-pad-modal.tsx':
     '21f544d9257e4afb823fe7fb80376c32107a4f44c7763cce0ac211a023abdb61',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
+  // inside the bar are laid out again at a new text size; the bar, its hooks and its height report
+  // stay mounted; the owner said yes on 2026-12-02). Before this the pin was 87b37fbb...7feb.
   'src/components/count-select-bar.tsx':
-    '87b37fbb15959b696b5f3eac89e2d0ff1d56d0dd49d0802b9849a984c6777feb',
+    'c14acc5f2b33060243971092c80153259be44b707fceed3e7e15385c7b61192a',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
+  // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
+  // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
   'src/components/onboarding/mobile-tour.tsx':
-    'a101da670e5a3d31fbff28e763e95c0bc9f0cf3cae61d716a5d43efe3abbb2f2',
+    '0cafe97a9dfcac5590a6b8b05d249525937c57e1e68a2a7e1e68e56b6631241b',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
