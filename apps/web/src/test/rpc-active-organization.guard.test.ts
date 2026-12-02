@@ -222,6 +222,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Scheduled purge of old AI chat history in every organization; no active organization.',
   ],
+  'app/api/cron/release-api-key-pauses/route.ts::admin_release_due_api_key_pauses': [
+    'not_org_data',
+    "The scheduled timed release of the platform's API key pauses (0486, service role only, behind the cron secret): clears the pauses whose end has come in every organization; no active organization, and no value from a request reaches the call.",
+  ],
   'app/api/cron/security-events-retention/route.ts::platform_security_alert_purge': [
     'not_org_data',
     'Scheduled purge of security alerts older than 400 days and change rows older than 2 years (0480); no active organization.',
@@ -487,8 +491,14 @@ const REGISTRY: Record<string, Entry> = {
     'Passes the active organization.',
   ],
   // Policy sign-off (security tools part 8, migration 0482).
-  'server/services/policies.ts::org_policies_for_member': ['takes_org', 'Passes the active organization.'],
-  'server/services/policies.ts::org_policies_for_admin': ['takes_org', 'Passes the active organization.'],
+  'server/services/policies.ts::org_policies_for_member': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/policies.ts::org_policies_for_admin': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
   'server/services/policies.ts::org_policy_save_draft': [
     'takes_org',
     'Passes the active organization; an existing draft must be a policy of it (the function refuses another).',
@@ -666,7 +676,7 @@ const REGISTRY: Record<string, Entry> = {
     "transfer_stock refuses a location outside the item's organization (0201); every caller resolves the destination in the active organization.",
   ],
   'server/services/item-images.ts::item_image_item_writable': RO(
-    'A yes or no for one item in the organization, answered under the caller\'s own session; it writes nothing.',
+    "A yes or no for one item in the organization, answered under the caller's own session; it writes nothing.",
   ),
   'server/services/item-grouping.ts::apply_item_grouping': [
     'takes_org',
@@ -765,7 +775,7 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/platform/held-uploads.ts::held_upload_mark_released': [
     'not_org_data',
-    "The platform console closes its own claim on a held file as released; no active organization.",
+    'The platform console closes its own claim on a held file as released; no active organization.',
   ],
   'server/services/platform/held-uploads.ts::held_upload_mark_removed': [
     'not_org_data',
@@ -832,7 +842,7 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/platform/auto-response-off.ts::platform_auto_response_set': [
     'not_org_data',
-    "The platform console turns all of automatic response off, its own setting (no organization).",
+    'The platform console turns all of automatic response off, its own setting (no organization).',
   ],
   'server/actions/platform/auto-response.ts::platform_auto_response_kinds_read': RO(
     "Reads only: the database's epoch, read in the same request an on is signed in.",
@@ -898,6 +908,18 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/platform/member-security.ts::admin_list_user_sessions': RO(
     "Reads only: one account's Auth sessions, at most 50 (STABLE in 0485).",
   ),
+  // The platform console's key pause and release (migration 0486; service
+  // role only), behind checkPlatformAdmin with a fresh step-up: each names
+  // the organization the view was opened from (p_org) and the key, read there
+  // just before; the function acts only on that organization's key.
+  'server/services/platform/organization-tools.ts::admin_pause_api_key': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): pauses one key of the organization the press names (p_org), read there just before; the function refuses a key of any other organization.',
+  ],
+  'server/services/platform/organization-tools.ts::admin_release_api_key': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): releases the pause of one key of the organization the press names (p_org); the function refuses a key of any other organization.',
+  ],
   'server/services/platform/session-tools.ts::admin_revoke_session': [
     'not_org_data',
     "The platform console ends one session of one account, found again in that account's own list; an account's session, not an organization's row.",
@@ -1320,13 +1342,11 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   // behind checkPlatformAdmin with a fresh step-up): no active organization;
   // the press names the organization the view was opened from, and each
   // write is filtered to it and to the value just read.
-  'server/services/platform/organization-tools.ts#pauseOrgApiKey::api_keys.update': [
+  // A pause made the earlier way (by the key's expiry, before 0486): the one
+  // write of a key's expiry left in the console, until no such pause remains.
+  'server/services/platform/organization-tools.ts#releaseEarlierPause::api_keys.update': [
     'not_org_data',
-    'Platform console (platform administrators, fresh step-up): pauses one key of the organization the press names, read there just before, only while it holds the expiry read.',
-  ],
-  'server/services/platform/organization-tools.ts#releaseOrgApiKey::api_keys.update': [
-    'not_org_data',
-    'Platform console (platform administrators, fresh step-up): puts back the expiry of one key the platform paused, in the organization the press names, only while it holds the expiry read.',
+    "Platform console (platform administrators, fresh step-up): puts back the expiry of one key the platform paused the earlier way, in the organization the press names, only while it holds the pause's own expiry.",
   ],
   'server/services/platform/organization-tools.ts#revokeOrgApiKey::api_keys.update': [
     'not_org_data',
@@ -3500,11 +3520,14 @@ describe('every table write in apps/web/src stays in the active organization and
     // the 60th to 64th: the platform console's organization tools, pause,
     // release and revoke one key and raise and restore the authenticator
     // rule, each in the organization the press names; the 65th: the daily
-    // cron's stored copy of the network exit list, 0489).
+    // cron's stored copy of the network exit list, 0489). Since the key
+    // pause moved to migration 0486's functions, the console's pause writes
+    // no table and its release writes a key's expiry only for a pause made
+    // the earlier way (releaseEarlierPause): 64.
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(65);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(64);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

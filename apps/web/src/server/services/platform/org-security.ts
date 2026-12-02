@@ -34,13 +34,17 @@ import {
  *     100. The columns are named one by one (API_KEY_COLUMNS) and never
  *     include key_hash: the row's id (what the key tools name a key by), the
  *     name, the display prefix the organization's own admins see, the
- *     scopes, when made, last used, set to expire and revoked. Beside them,
- *     whether the platform paused the key (release S5-R2b, T4): for the keys
- *     that could be paused (an expiry set and passed, not revoked), ONE read
- *     of their pause records in the platform audit trail, newest first, with
- *     a hard cap (readPauseRecordsForKeys, platformPauseOf). A key whose
- *     records may have been cut, or whose read failed, says so on its own
- *     row and shows no Release; the keys still show;
+ *     scopes, when made, last used, set to expire and revoked, and the
+ *     platform's pause on the key row itself (migration 0486: since when,
+ *     until when, and which platform admin; platformHoldOf). Beside them,
+ *     whether the platform paused the key THE EARLIER WAY (release S5-R2b,
+ *     T4, by its expiry, before 0486's columns were used): for the keys that
+ *     could be paused that way (an expiry set and passed, not revoked, no
+ *     pause on the row), ONE read of their pause records in the platform
+ *     audit trail, newest first, with a hard cap (readPauseRecordsForKeys,
+ *     platformPauseOf). A key whose records may have been cut, or whose read
+ *     failed, says so on its own row and shows no Release; the keys still
+ *     show;
  *   - authenticator rule (release S5-R2b, T6): the organization's
  *     mfa_policy, and whether the platform raised it and may restore it
  *     (readAuthenticatorRule);
@@ -69,10 +73,11 @@ export const ORG_ALERT_MEMBER_CAP = 1000;
 /**
  * The api_keys columns read, named one by one. NEVER key_hash: the hash is
  * what a key is checked against, not something to show. The id is the row's
- * own id (what the key tools name a key by), not key material.
+ * own id (what the key tools name a key by), not key material. The three
+ * pause columns are migration 0486's: only its functions write them.
  */
 export const API_KEY_COLUMNS =
-  'id, name, key_prefix, scopes, created_at, last_used_at, expires_at, revoked_at';
+  'id, name, key_prefix, scopes, created_at, last_used_at, expires_at, revoked_at, platform_paused_at, platform_paused_until, platform_paused_by';
 
 /**
  * The most keys of one organization whose pause records the view reads (one
@@ -103,7 +108,24 @@ export const ORG_AUDIT_COLUMNS =
 export const ORG_SIGN_IN_ALERT_COLUMNS =
   'new_device, new_country, client, device_family, country, city, status, resolved_at, created_at, member:user_id (full_name, email)';
 
-/** The platform's pause of one key that Release would undo (T4). */
+/**
+ * The platform's pause of one key on the key row itself (migration 0486,
+ * admin_pause_api_key): the key is refused by the public API from the moment
+ * it is set until a release clears it. No clock decides it: an end that has
+ * passed keeps the key refused until the timed release (the cron
+ * release-api-key-pauses) or a press clears it, and the view says the
+ * release is overdue.
+ */
+export interface PlatformKeyHold {
+  /** When the pause took effect. */
+  since: string;
+  /** When the timed release is due (null: until released by hand). */
+  until: string | null;
+  /** The end has passed and the key is still paused: the timed release has not run yet. */
+  releaseOverdue: boolean;
+}
+
+/** The platform's pause of one key made the EARLIER way (by its expiry, before 0486's columns), that Release would undo (T4). */
 export interface PlatformKeyPause {
   /** When the pause took effect: the instant the key's expiry was set to (its record's `paused_at`). */
   since: string;
@@ -122,8 +144,11 @@ export interface OrgApiKey {
   createdAt: string | null;
   lastUsedAt: string | null;
   expiresAt: string | null;
-  /** `paused`: paused by the platform and not released (platformPause says since when). */
+  /** `paused`: paused by the platform and not released (platformHold or platformPause says since when). */
   status: 'active' | 'revoked' | 'expired' | 'paused';
+  /** The platform's pause on the key row (0486), or null. */
+  platformHold: PlatformKeyHold | null;
+  /** The platform's pause made the earlier way (by its expiry), or null. */
   platformPause: PlatformKeyPause | null;
   /**
    * The platform's records for this key could not be read in full, so whether
@@ -409,7 +434,11 @@ export function sameInstant(a: unknown, b: unknown): boolean {
 }
 
 /**
- * THE PAIRING (T4). A key is paused by the platform exactly when it is not
+ * THE PAIRING (T4), for a pause made THE EARLIER WAY (by the key's expiry,
+ * before 0486's columns were used; the console no longer makes one, and
+ * Release still undoes one that exists). A pause record made through
+ * admin_pause_api_key carries no `previous_expires_at`, so it never pairs
+ * here. A key is paused this way by the platform exactly when it is not
  * revoked and its `expires_at` is the same instant (instantKey) as the
  * `paused_at` of SOME `api_key_paused` record of that key that carries a
  * readable previous expiry; if several match, the newest decides. Release
@@ -644,28 +673,47 @@ async function readRuleBlock(
   return { state: 'failed' };
 }
 
+/**
+ * The platform's pause on a key row (0486's columns), or null: none, or a
+ * revoked key (a revoked key keeps its pause as the record of it; it is
+ * revoked, not paused). `now` decides only whether the release is overdue.
+ */
+export function platformHoldOf(row: Record<string, unknown>, now: number): PlatformKeyHold | null {
+  if (textOrNull(row.revoked_at) !== null) return null;
+  const since = textOrNull(row.platform_paused_at);
+  if (since === null) return null;
+  const until = textOrNull(row.platform_paused_until);
+  const end = until === null ? Number.NaN : Date.parse(until);
+  return { since, until, releaseOverdue: Number.isFinite(end) && end <= now };
+}
+
 function keyStatusOf(
   row: Record<string, unknown>,
+  hold: PlatformKeyHold | null,
   pause: PlatformKeyPause | null,
   now: number,
 ): OrgApiKey['status'] {
   if (textOrNull(row.revoked_at) !== null) return 'revoked';
-  if (pause) return 'paused';
+  if (hold || pause) return 'paused';
   const expires = textOrNull(row.expires_at);
   if (expires !== null && Date.parse(expires) <= now) return 'expired';
   return 'active';
 }
 
-/** A key that could be under the platform's pause: not revoked, its expiry set and already passed. */
+/**
+ * A key that could be under the platform's pause made the earlier way: not
+ * revoked, no pause on the row (0486), its expiry set and already passed.
+ */
 function couldBePaused(row: Record<string, unknown>, now: number): boolean {
   if (textOrNull(row.revoked_at) !== null) return false;
+  if (textOrNull(row.platform_paused_at) !== null) return false;
   const expires = textOrNull(row.expires_at);
   if (expires === null) return false;
   const at = Date.parse(expires);
   return Number.isFinite(at) && at <= now;
 }
 
-/** The organization's API keys, never their hash, each with the platform's open pause. */
+/** The organization's API keys, never their hash, each with the platform's pause on the row or its open pause made the earlier way. */
 async function readApiKeys(
   admin: Admin,
   organizationId: string,
@@ -727,7 +775,8 @@ async function readApiKeys(
         createdAt: textOrNull(r.created_at),
         lastUsedAt: textOrNull(r.last_used_at),
         expiresAt: textOrNull(r.expires_at),
-        status: keyStatusOf(r, platformPause, now),
+        status: keyStatusOf(r, platformHoldOf(r, now), platformPause, now),
+        platformHold: platformHoldOf(r, now),
         platformPause,
         ...(unread ? { pauseUnread: true as const } : {}),
       };

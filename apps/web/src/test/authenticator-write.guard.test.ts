@@ -909,15 +909,19 @@ const REVIEWED: Record<string, Reviewed> = {
   // checkPlatformAdmin({ requireStepUp: true }) first, then reads its target
   // again in the organization the view was opened from, before its one
   // guarded write.
+  // The pause writes no table: 0486's admin_pause_api_key is the one writer
+  // of the pause columns (the earlier expiry write is gone).
   'server/actions/platform/organization-tools.ts#pauseOrgApiKeyAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
-    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+    writes: ['platform_admin_audit.insert', 'rpc:admin_pause_api_key'],
   },
+  // The release: 0486's admin_release_api_key; api_keys.update is the
+  // expiry put back for a pause made the earlier way (releaseEarlierPause).
   'server/actions/platform/organization-tools.ts#releaseOrgApiKeyAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
-    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+    writes: ['api_keys.update', 'platform_admin_audit.insert', 'rpc:admin_release_api_key'],
   },
   'server/actions/platform/organization-tools.ts#revokeOrgApiKeyAction': {
     kind: 'platform',
@@ -1156,15 +1160,19 @@ const REVIEWED: Record<string, Reviewed> = {
   // The organization tools' services (S5-R2b part 2): each asks
   // checkPlatformAdmin({ requireStepUp: true }) itself, first, so a caller
   // cannot skip it.
+  // The pause writes no table: 0486's admin_pause_api_key is the one writer
+  // of the pause columns (the earlier expiry write is gone).
   'server/services/platform/organization-tools.ts#pauseOrgApiKey': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
-    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+    writes: ['platform_admin_audit.insert', 'rpc:admin_pause_api_key'],
   },
+  // The release: 0486's admin_release_api_key; api_keys.update is the
+  // expiry put back for a pause made the earlier way (releaseEarlierPause).
   'server/services/platform/organization-tools.ts#releaseOrgApiKey': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
-    writes: ['api_keys.update', 'platform_admin_audit.insert'],
+    writes: ['api_keys.update', 'platform_admin_audit.insert', 'rpc:admin_release_api_key'],
   },
   'server/services/platform/organization-tools.ts#revokeOrgApiKey': {
     kind: 'platform',

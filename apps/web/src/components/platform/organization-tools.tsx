@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { isControlFlow } from '@/lib/control-flow';
 import {
   pauseOrgApiKeyAction,
@@ -25,6 +26,7 @@ import {
   restoreOrgAuthenticatorRuleAction,
   revokeOrgApiKeyAction,
   type OrgToolDone,
+  type PauseLength,
 } from '@/server/actions/platform/organization-tools';
 
 import {
@@ -38,10 +40,12 @@ import {
  * (security tools part 5, stage 5, release S5-R2b part 2): pressed by hand,
  * by the platform admin, never by anything automatic.
  *
- *   ApiKeyTools            on each key row: "Pause key" (an active key),
- *                          "Release key" (a key the platform paused), and
- *                          "Revoke key" (any key not revoked, with its
- *                          prefix typed).
+ *   ApiKeyTools            on each key row: "Pause key" (an active key;
+ *                          until released or for a fixed length), "Release
+ *                          key" (a key the platform paused, on the key row
+ *                          or the earlier way by its expiry), and "Revoke
+ *                          key" (any key not revoked, with its prefix
+ *                          typed).
  *   AuthenticatorRuleTools under the authenticator rule: "Require
  *                          authenticator for everyone" (the organization's
  *                          name typed), or "Restore previous rule (...)"
@@ -215,9 +219,11 @@ export interface KeyToolTarget {
   /** The display prefix, as the organization's own admins see it. */
   prefix: string;
   status: 'active' | 'revoked' | 'expired' | 'paused';
-  /** The key's expiry now (a paused key's is the pause's time). */
+  /** The key's own expiry now (one paused the earlier way: the pause's time). */
   expiresAt: string | null;
-  /** The platform's open pause: since when, and the expiry Release puts back. */
+  /** The platform's pause on the key row (migration 0486): since when, and until when (null: until released). */
+  platformHold: { since: string; until: string | null; releaseOverdue: boolean } | null;
+  /** The platform's open pause made the earlier way: since when, and the expiry Release puts back. */
   platformPause: {
     since: string;
     previousExpiresAt: string | null;
@@ -228,6 +234,14 @@ export interface KeyToolTarget {
 
 const WEBHOOKS_KEEP_GOING =
   'Webhook subscriptions made with this key keep receiving events; this does not stop them.';
+
+/** The lengths a pause can have, in the order offered (the server turns each into an end from its own clock). */
+const PAUSE_CHOICES: ReadonlyArray<{ value: PauseLength; label: string }> = [
+  { value: 'until_released', label: 'Until released' },
+  { value: '1h', label: '1 hour' },
+  { value: '24h', label: '24 hours' },
+  { value: '7d', label: '7 days' },
+];
 
 /**
  * The key tools on one row: Pause (active), Release (paused by the
@@ -246,8 +260,10 @@ export function ApiKeyTools({
 }) {
   const { press, pending, modal, refresh } = usePress();
   const [which, setWhich] = React.useState<'pause' | 'release' | 'revoke' | null>(null);
+  const [length, setLength] = React.useState<PauseLength>('until_released');
   const k = apiKey;
   if (k.status === 'revoked') return null;
+  const releasable = k.status === 'paused' && (k.platformHold !== null || k.platformPause !== null);
 
   const named = (
     <>
@@ -259,7 +275,7 @@ export function ApiKeyTools({
     const target = { organizationId, keyId: k.id };
     const res =
       kind === 'pause'
-        ? await press(() => pauseOrgApiKeyAction(target))
+        ? await press(() => pauseOrgApiKeyAction({ ...target, length }))
         : kind === 'release'
           ? await press(() => releaseOrgApiKeyAction(target))
           : // What the admin typed goes to the server, which compares it with the stored prefix.
@@ -267,6 +283,7 @@ export function ApiKeyTools({
     if (res === null) return;
     if (res.ok) {
       setWhich(null);
+      setLength('until_released');
       announce(res.data);
       refresh();
       return;
@@ -291,7 +308,7 @@ export function ApiKeyTools({
           Pause key
         </Button>
       ) : null}
-      {k.status === 'paused' && k.platformPause ? (
+      {releasable ? (
         <Button
           variant="outline"
           size="sm"
@@ -323,24 +340,49 @@ export function ApiKeyTools({
         onConfirm={() => void run('pause', '')}
         inputId={`pause-key-${k.id}`}
       >
-        <p>This pauses {named} until you release it.</p>
+        <p>This pauses {named}.</p>
         <p>
           The public API reads the key on every request and keeps no copy, so from its next request
           it answers &quot;API key expired.&quot; A request already under way finishes.
         </p>
+        <div className="space-y-1.5">
+          <p className="text-foreground font-medium" id={`pause-length-${k.id}`}>
+            How long
+          </p>
+          <RadioGroup
+            aria-labelledby={`pause-length-${k.id}`}
+            value={length}
+            onValueChange={(v) => setLength(v as PauseLength)}
+            disabled={pending}
+          >
+            {PAUSE_CHOICES.map((c) => (
+              <RadioGroupItem key={c.value} value={c.value} label={c.label} />
+            ))}
+          </RadioGroup>
+          <p>
+            A pause with an end is released automatically within about 5 minutes after it; until
+            then the key stays refused. You can release it earlier here.
+          </p>
+        </div>
         <p>
-          Its expiry now:{' '}
-          {k.expiresAt ? <ConsoleMoment at={k.expiresAt} timeZone={timeZone} /> : 'none'}. Release
-          key puts that back.
+          {k.expiresAt ? (
+            <>
+              Its own expiry, <ConsoleMoment at={k.expiresAt} timeZone={timeZone} />, is not
+              changed.
+            </>
+          ) : (
+            'It has no expiry of its own, and the pause does not set one.'
+          )}
         </p>
         <p>{WEBHOOKS_KEEP_GOING}</p>
         <p>
-          The organization&apos;s admins are not told. Their own API keys list does not show expiry,
-          so it still shows this key as Active while it is paused.
+          The organization&apos;s admins are not told. Their own API keys list shows this key as
+          &quot;Paused by StockPilot&quot;, with when the pause started and when it ends, but not
+          who paused it. They cannot lift the pause; they can still revoke the key.
         </p>
       </ConfirmDialog>
 
-      {k.platformPause ? (
+      {k.platformHold ? (
         <ConfirmDialog
           open={which === 'release'}
           onOpenChange={(o) => setWhich(o ? 'release' : null)}
@@ -354,6 +396,44 @@ export function ApiKeyTools({
         >
           <p>
             {named} has been paused by the platform since{' '}
+            <ConsoleMoment at={k.platformHold.since} timeZone={timeZone} />
+            {k.platformHold.until ? (
+              <>
+                , until <ConsoleMoment at={k.platformHold.until} timeZone={timeZone} />
+                {k.platformHold.releaseOverdue ? ' (that time has passed; release overdue)' : ''}
+              </>
+            ) : (
+              ', until released'
+            )}
+            .
+          </p>
+          <p>
+            Releasing clears the pause.{' '}
+            {k.expiresAt ? (
+              <>
+                Its own expiry, <ConsoleMoment at={k.expiresAt} timeZone={timeZone} />, is not
+                changed, so the key works again from its next request unless that time has passed.
+              </>
+            ) : (
+              'The key has no expiry of its own, so it works again from its next request.'
+            )}
+          </p>
+          <p>If the organization revoked the key, nothing is changed and you are told.</p>
+        </ConfirmDialog>
+      ) : k.platformPause ? (
+        <ConfirmDialog
+          open={which === 'release'}
+          onOpenChange={(o) => setWhich(o ? 'release' : null)}
+          title="Release this API key?"
+          typed={null}
+          confirmLabel="Release key"
+          pendingLabel="Releasing..."
+          pending={pending}
+          onConfirm={() => void run('release', '')}
+          inputId={`release-key-${k.id}`}
+        >
+          <p>
+            {named} has been paused by the platform the earlier way (by its expiry) since{' '}
             <ConsoleMoment at={k.platformPause.since} timeZone={timeZone} />.
           </p>
           <p>

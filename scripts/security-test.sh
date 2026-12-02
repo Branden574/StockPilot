@@ -1878,6 +1878,14 @@ WEB_TESTS=(
   src/lib/auth/platform-admin.test.ts
   src/lib/auth/platform-passphrase.test.ts
   src/lib/auth/api-key.test.ts
+  # The platform's API key pause (migration 0486): no shipped web code writes
+  # the pause columns, deletes a key, or writes a key's expiry but the release
+  # of a pause made the earlier way; the three pause functions are called only
+  # by the console's pause and release and by the timed-release cron, whose
+  # route fails closed without CRON_SECRET and records each release. Both
+  # files carry the "Security invariant" marker.
+  src/test/api-key-platform-pause.guard.test.ts
+  src/app/api/cron/release-api-key-pauses/route.test.ts
   src/lib/auth/access-predicate.test.ts
   src/lib/auth/account-status.test.ts
   src/server/services/context.mfa.test.ts

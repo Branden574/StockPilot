@@ -40,6 +40,7 @@ import {
   ORG_KEY_PAUSE_READ_LIMIT,
   sameInstant,
   ORG_SIGN_IN_ALERT_COLUMNS,
+  platformHoldOf,
   platformPauseOf,
   PLATFORM_RECORD_COLUMNS,
   readOrganizationSecurityBlocks,
@@ -279,6 +280,9 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
       'last_used_at',
       'expires_at',
       'revoked_at',
+      'platform_paused_at',
+      'platform_paused_until',
+      'platform_paused_by',
     ]);
     const answer = await read();
     if (answer.state !== 'blocks') throw new Error(answer.state);
@@ -301,6 +305,7 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
           lastUsedAt: '2026-11-28T10:00:00Z',
           expiresAt: null,
           status: 'active',
+          platformHold: null,
           platformPause: null,
         },
         {
@@ -312,6 +317,7 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
           lastUsedAt: null,
           expiresAt: null,
           status: 'revoked',
+          platformHold: null,
           platformPause: null,
         },
         {
@@ -324,6 +330,7 @@ describe('readOrganizationSecurityBlocks: the blocks', () => {
           lastUsedAt: null,
           expiresAt: '2026-11-29T11:00:00Z',
           status: 'expired',
+          platformHold: null,
           platformPause: null,
         },
       ],
@@ -779,7 +786,82 @@ describe('platformPauseOf: the key is paused by the platform only while it holds
   });
 });
 
-describe("the key block's pauses on the view (T4)", () => {
+describe("the key block's pause on the key row (T4, migration 0486)", () => {
+  function withRows(over: Record<string, Record<string, unknown>>) {
+    const before = answers.api_keys!;
+    answers.api_keys = (q) => {
+      const a = before(q);
+      return {
+        ...a,
+        data: (a.data as Array<Record<string, unknown>>).map((r) =>
+          over[r.id as string] ? { ...r, ...over[r.id as string] } : r,
+        ),
+      };
+    };
+  }
+
+  it('platformHoldOf: since and until from the row; overdue only once the end has passed; a revoked key is revoked, not paused', () => {
+    const at = '2026-11-29T11:00:00Z';
+    expect(platformHoldOf({ platform_paused_at: null }, NOW)).toBeNull();
+    expect(platformHoldOf({ platform_paused_at: at, platform_paused_until: null }, NOW)).toEqual({
+      since: at,
+      until: null,
+      releaseOverdue: false,
+    });
+    expect(
+      platformHoldOf(
+        { platform_paused_at: at, platform_paused_until: '2026-11-29T12:00:01Z' },
+        NOW,
+      ),
+    ).toEqual({ since: at, until: '2026-11-29T12:00:01Z', releaseOverdue: false });
+    for (const until of ['2026-11-29T12:00:00Z', '2026-11-29T11:59:59Z']) {
+      expect(
+        platformHoldOf({ platform_paused_at: at, platform_paused_until: until }, NOW)
+          ?.releaseOverdue,
+      ).toBe(true);
+    }
+    expect(
+      platformHoldOf({ platform_paused_at: at, revoked_at: '2026-11-29T11:30:00Z' }, NOW),
+    ).toBeNull();
+  });
+
+  it('a key paused on its row is Paused with its pause (whatever its own expiry), is not a candidate for the earlier pairing, and its revoked twin is Revoked', async () => {
+    withRows({
+      [KEY_A]: {
+        platform_paused_at: '2026-11-29T11:00:00Z',
+        platform_paused_until: '2026-11-29T11:30:00Z',
+        platform_paused_by: '0a000000-0000-4000-8000-0000000000ad',
+      },
+      [KEY_B]: { platform_paused_at: '2026-11-29T10:00:00Z' },
+      // KEY_C's expiry passed; a pause on its row means no records are read for it.
+      [KEY_C]: { platform_paused_at: '2026-11-29T10:30:00Z', platform_paused_until: null },
+    });
+    const answer = await read();
+    if (answer.state !== 'blocks' || answer.apiKeys.state !== 'ok') throw new Error('not read');
+    const [a, b, c] = answer.apiKeys.rows;
+    expect(a).toMatchObject({
+      status: 'paused',
+      platformHold: {
+        since: '2026-11-29T11:00:00Z',
+        until: '2026-11-29T11:30:00Z',
+        releaseOverdue: true,
+      },
+      platformPause: null,
+    });
+    expect(b).toMatchObject({ status: 'revoked', platformHold: null });
+    expect(c).toMatchObject({
+      status: 'paused',
+      platformHold: { since: '2026-11-29T10:30:00Z', until: null, releaseOverdue: false },
+    });
+    // No key is a candidate for the earlier pairing: no pause record is read.
+    expect(tableReads('platform_admin_audit').filter(isKeyPauseRead)).toEqual([]);
+    expect(answer.apiKeys.pauseRecords).toBe('read');
+    // The view never names who paused it on the row.
+    expect(JSON.stringify(answer.apiKeys)).not.toContain('0a000000-0000-4000-8000-0000000000ad');
+  });
+});
+
+describe("the key block's pauses made the earlier way (T4)", () => {
   /** The trail answers the ONE read for the candidate keys with their pause rows, newest first, cut at the limit. */
   const forKey =
     (records: Array<Record<string, unknown>>) =>

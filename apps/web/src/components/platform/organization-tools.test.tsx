@@ -78,6 +78,7 @@ function key(over: Partial<KeyToolTarget> = {}): KeyToolTarget {
     prefix: PREFIX,
     status: 'active',
     expiresAt: null,
+    platformHold: null,
     platformPause: null,
     ...over,
   };
@@ -94,6 +95,14 @@ function renderKey(over: Partial<KeyToolTarget> = {}) {
   );
 }
 
+/** Paused on the key row (0486), until released. */
+const HELD: Partial<KeyToolTarget> = {
+  status: 'paused',
+  expiresAt: null,
+  platformHold: { since: '2026-11-29T20:00:01.000Z', until: null, releaseOverdue: false },
+};
+
+/** Paused the earlier way (by its expiry). */
 const PAUSED: Partial<KeyToolTarget> = {
   status: 'paused',
   expiresAt: '2026-11-29T20:00:00.000Z',
@@ -105,11 +114,14 @@ const PAUSED: Partial<KeyToolTarget> = {
 };
 
 describe('the key tools: which buttons each key offers', () => {
-  it('active: Pause and Revoke; paused by the platform: Release and Revoke; expired: Revoke; revoked: none', () => {
+  it('active: Pause and Revoke; paused by the platform (on the row, or the earlier way): Release and Revoke; expired: Revoke; revoked: none', () => {
     const names = () => screen.queryAllByRole('button').map((b) => b.textContent);
     const a = renderKey();
     expect(names()).toEqual(['Pause key', 'Revoke key']);
     a.unmount();
+    const held = renderKey(HELD);
+    expect(names()).toEqual(['Release key', 'Revoke key']);
+    held.unmount();
     const p = renderKey(PAUSED);
     expect(names()).toEqual(['Release key', 'Revoke key']);
     p.unmount();
@@ -128,7 +140,7 @@ describe('the key tools: which buttons each key offers', () => {
 });
 
 describe('Pause key (T4)', () => {
-  it('names the key by name and prefix; says when it stops working, what Release puts back, webhooks, and what the organization sees', async () => {
+  it('names the key by name and prefix; says when it stops working, how long, that its expiry is kept, webhooks, and what the organization sees', async () => {
     const user = userEvent.setup();
     renderKey({ expiresAt: '2027-01-01T08:00:00.000Z' });
     await user.click(screen.getByRole('button', { name: 'Pause key' }));
@@ -136,35 +148,63 @@ describe('Pause key (T4)', () => {
     expect(
       within(dialog).getByRole('heading', { name: 'Pause this API key?' }),
     ).toBeInTheDocument();
-    expect(dialog).toHaveTextContent(
-      `This pauses Warehouse sync (${PREFIX}…) of ${NAME} until you release it.`,
-    );
+    expect(dialog).toHaveTextContent(`This pauses Warehouse sync (${PREFIX}…) of ${NAME}.`);
     expect(dialog).toHaveTextContent(
       'The public API reads the key on every request and keeps no copy, so from its next request it answers "API key expired." A request already under way finishes.',
     );
+    expect(within(dialog).getByRole('radiogroup', { name: 'How long' })).toBeInTheDocument();
+    expect(
+      within(dialog)
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent),
+    ).toEqual(['Until released', '1 hour', '24 hours', '7 days']);
+    expect(within(dialog).getByRole('radio', { name: 'Until released' })).toBeChecked();
     expect(dialog).toHaveTextContent(
-      'Its expiry now: 1 Jan 2027, 12:00 AM PST (1 Jan 2027, 08:00 UTC). Release key puts that back.',
+      'A pause with an end is released automatically within about 5 minutes after it; until then the key stays refused. You can release it earlier here.',
+    );
+    expect(dialog).toHaveTextContent(
+      'Its own expiry, 1 Jan 2027, 12:00 AM PST (1 Jan 2027, 08:00 UTC), is not changed.',
     );
     expect(dialog).toHaveTextContent(
       'Webhook subscriptions made with this key keep receiving events; this does not stop them.',
     );
     expect(dialog).toHaveTextContent(
-      "The organization's admins are not told. Their own API keys list does not show expiry, so it still shows this key as Active while it is paused.",
+      'The organization\'s admins are not told. Their own API keys list shows this key as "Paused by StockPilot", with when the pause started and when it ends, but not who paused it. They cannot lift the pause; they can still revoke the key.',
     );
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(dialog.className).toContain('overflow-y-auto');
   });
 
-  it('presses with the two ids only, then reads the page again', async () => {
+  it('presses with the two ids and the length chosen (until released by default), then reads the page again', async () => {
     const user = userEvent.setup();
     renderKey();
     await user.click(screen.getByRole('button', { name: 'Pause key' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Its expiry now: none.');
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'It has no expiry of its own, and the pause does not set one.',
+    );
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Pause key' }));
-    await waitFor(() => expect(h.pause).toHaveBeenCalledWith({ organizationId: ORG, keyId: KEY }));
+    await waitFor(() =>
+      expect(h.pause).toHaveBeenCalledWith({
+        organizationId: ORG,
+        keyId: KEY,
+        length: 'until_released',
+      }),
+    );
     await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
     expect(h.success).toHaveBeenCalledWith('Key paused.');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a length chosen: sent as its name, never a time', async () => {
+    const user = userEvent.setup();
+    renderKey();
+    await user.click(screen.getByRole('button', { name: 'Pause key' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: '24 hours' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pause key' }));
+    await waitFor(() =>
+      expect(h.pause).toHaveBeenCalledWith({ organizationId: ORG, keyId: KEY, length: '24h' }),
+    );
   });
 
   it('a stale code: asks for it in place and presses once more', async () => {
@@ -232,14 +272,63 @@ describe('Pause key (T4)', () => {
   });
 });
 
-describe('Release key (T4)', () => {
+describe('Release key (T4): a pause on the key row', () => {
+  it('says since when and until when (or until released, or overdue), and that its own expiry is kept', async () => {
+    const user = userEvent.setup();
+    const first = renderKey(HELD);
+    await user.click(screen.getByRole('button', { name: 'Release key' }));
+    let dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      `Warehouse sync (${PREFIX}…) of ${NAME} has been paused by the platform since 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC), until released.`,
+    );
+    expect(dialog).toHaveTextContent(
+      'Releasing clears the pause. The key has no expiry of its own, so it works again from its next request.',
+    );
+    expect(dialog).toHaveTextContent(
+      'If the organization revoked the key, nothing is changed and you are told.',
+    );
+    first.unmount();
+    renderKey({
+      ...HELD,
+      expiresAt: '2027-02-01T08:00:00.000Z',
+      platformHold: {
+        since: '2026-11-29T20:00:01.000Z',
+        until: '2026-11-29T21:00:00.000Z',
+        releaseOverdue: true,
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'Release key' }));
+    dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'until 29 Nov 2026, 1:00 PM PST (29 Nov 2026, 21:00 UTC) (that time has passed; release overdue).',
+    );
+    expect(dialog).toHaveTextContent(
+      'Its own expiry, 1 Feb 2027, 12:00 AM PST (1 Feb 2027, 08:00 UTC), is not changed, so the key works again from its next request unless that time has passed.',
+    );
+  });
+
+  it('presses with the two ids only, then reads the page again', async () => {
+    const user = userEvent.setup();
+    renderKey(HELD);
+    await user.click(screen.getByRole('button', { name: 'Release key' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Release key' }),
+    );
+    await waitFor(() =>
+      expect(h.release).toHaveBeenCalledWith({ organizationId: ORG, keyId: KEY }),
+    );
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('Release key (T4): a pause made the earlier way', () => {
   it('says since when, and what is put back: none, a time ahead, a time that has passed', async () => {
     const user = userEvent.setup();
     const { unmount } = renderKey(PAUSED);
     await user.click(screen.getByRole('button', { name: 'Release key' }));
     let dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent(
-      `Warehouse sync (${PREFIX}…) of ${NAME} has been paused by the platform since 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC).`,
+      `Warehouse sync (${PREFIX}…) of ${NAME} has been paused by the platform the earlier way (by its expiry) since 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC).`,
     );
     expect(dialog).toHaveTextContent(
       'Releasing puts back the expiry it had before the pause: none. The key works again from its next request.',
