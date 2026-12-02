@@ -83,10 +83,12 @@ export async function POST(req: NextRequest) {
     // The phone in the field asks "Create new rack?" on its own screen and
     // sends no answer: a body without `confirmNewRack` keeps creating the
     // rack as before. Same rule, same reason, as POST /api/v1/items.
-    const { rows, placementFailed } = await svc.bulkCreateSizedVariants(
-      parsed.data,
-      bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true },
-    );
+    const { rows, placementFailed } = await svc.bulkCreateSizedVariants(parsed.data, {
+      // Nothing in this request has written before the create, so a failed
+      // read of the caller's own access may answer the retryable 503.
+      retryableWhenAccessUnreadable: true,
+      ...(bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true }),
+    });
 
     // New items change the org's cached Items/Books list — invalidate so the
     // next dashboard view sees them (mirrors POST /api/v1/items).
@@ -107,9 +109,10 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     // A refusal keeps its status and words, with the `details` the service
     // set (the SHOE_SIZE_REQUIRED / VARIANT_ALREADY_EXISTS code); no `details`
-    // key when it set none. A warehouse refusal is a 403, or the retryable 503
-    // when the caller's access could not be read; a fault is reported and
-    // answered with the fixed sentence.
+    // key when it set none. A warehouse refusal is a 403, and the retryable
+    // 503 when the caller's own access could not be read, as POST
+    // /api/v1/items answers it (both before anything is written); a fault is
+    // reported and answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.items.sized-variants.create', {
       organizationId: ctx.organizationId,
     });

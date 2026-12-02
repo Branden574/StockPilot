@@ -368,8 +368,21 @@ async function warehouseInActiveOrganization(
  * This is the *defense* against URL/API tampering: the API never trusts a
  * `warehouse_id` from request input for warehouse-scoped users — it derives
  * it from this function instead.
+ *
+ * When the caller's own access could not be read (getWarehouseAccess's
+ * `unreadable` answer), there is no primary warehouse either, but saying
+ * "no warehouse assignment" would be false: the refusal says the access
+ * could not be checked. It carries `accessUnreadable` (the retryable answer,
+ * whose words say nothing was changed) only when the caller passes
+ * `retryableWhenUnreadable`, which a caller may do only when this call comes
+ * before every write of the request. Callers that can reach it after a write
+ * (a loop that already created or changed records) leave it off, and the
+ * refusal stays a final one with the truthful sentence.
  */
-export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string | null> {
+export async function forcedWarehouseId(
+  ctx?: WarehouseCtxLike,
+  opts: { retryableWhenUnreadable?: boolean } = {},
+): Promise<string | null> {
   const c = ctx ?? (await requireOrgContext());
   if (!isWarehouseScoped(c.role as Role)) return null;
   const access = await getWarehouseAccess(c);
@@ -377,10 +390,23 @@ export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string 
   // warehouse — forcing primary would wrongly narrow their queries.
   if (access.hasAllAccess) return null;
   if (!access.primaryWarehouseId) {
+    if (access.unreadable === true) {
+      throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, {
+        accessUnreadable: opts.retryableWhenUnreadable === true,
+      });
+    }
     throw new ForbiddenError('User has no warehouse assignment.');
   }
   return access.primaryWarehouseId;
 }
+
+/**
+ * forcedWarehouseId's refusal when the caller's own access could not be read.
+ * It neither says nothing was changed nor asks for another try: a caller that
+ * reaches it after a write shows these words as they are.
+ */
+export const WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE =
+  "Your warehouse access couldn't be checked just now.";
 
 export class ForbiddenError extends Error {
   readonly code = 'forbidden' as const;

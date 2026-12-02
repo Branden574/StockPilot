@@ -75,10 +75,12 @@ export async function POST(req: NextRequest) {
     // and sends no answer at all. So a body WITHOUT the key is that phone,
     // which has already asked: its create keeps creating the rack, as before.
     // A body WITH the key, whatever its value, gets the server's question.
-    const item = await svc.create(
-      parsed.data,
-      bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true },
-    );
+    const item = await svc.create(parsed.data, {
+      // Nothing in this request has written before the create, so a failed
+      // read of the caller's own access may answer the retryable 503.
+      retryableWhenAccessUnreadable: true,
+      ...(bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true }),
+    });
 
     // A new item changes the org's cached Items/Books list — invalidate so
     // the next dashboard view sees it (mirrors remove-stock/transfer/restore).
@@ -104,9 +106,12 @@ export async function POST(req: NextRequest) {
     }
     // A refusal keeps its status and words, with the `details` the service
     // set (the SPORTS_* code or the required field the phone's alert names);
-    // no `details` key when it set none. A warehouse refusal is a 403, or the
-    // retryable 503 when the caller's access could not be read. Any other
-    // fault is reported and answered with the fixed sentence.
+    // no `details` key when it set none. A warehouse refusal is a 403. When
+    // the caller's own access could not be read (the chosen warehouse's
+    // check, or, for a warehouse-scoped member, the forced warehouse, which
+    // this route lets answer as retryable) it is the retryable 503; both come
+    // before the create writes anything. Any other fault is reported and
+    // answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.items.create', {
       organizationId: ctx.organizationId,
     });
