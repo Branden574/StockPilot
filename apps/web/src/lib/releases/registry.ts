@@ -191,7 +191,9 @@ export const RELEASES: Release[] = [
     // alert network mark release below is dated 2026-12-02T10:40:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-count-screen-large-text (2026-12-02; was: '2026-12-02T10:40:00Z'): the open cycle
     // count at the largest text sizes release below is dated 2026-12-02T12:45:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T12:45:00Z',
+    // Moved again by docs/whats-new-clearer-messages (2026-12-02; was: '2026-12-02T12:45:00Z'): the clearer messages
+    // release below is dated 2026-12-02T20:15:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T20:15:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -275,6 +277,49 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'clearer-error-messages-2026-12',
+    revision: 1,
+    // Two wording fixes: a warehouse access check that cannot be made for a moment, and a password
+    // change refused because of the current password. publishedAt is the whole minute as given.
+    // Audience: the access entry goes to whoever works with items (items:read, as the item entries below); the password
+    // entry has none, as every member can change their own password. Left out on purpose: how the checks are made.
+    // No links.
+    status: 'published',
+    title: "Clearer messages when something can't be checked or saved",
+    summary:
+      "When StockPilot can't check your warehouse access for a moment, creating an item or a size run, or opening an item's history, now says so and asks you to try again, instead of saying you have no access. When a password change is refused because of the current password, the page now always says which it is.",
+    publishedAt: '2026-12-02T20:15:00Z',
+    entries: [
+      {
+        id: 'warehouse-access-check-try-again',
+        category: 'fixed',
+        area: 'Items',
+        title: "Items say when your warehouse access couldn't be checked, instead of saying you have no access",
+        whatChanged:
+          "In the web and mobile apps, when StockPilot can't check your warehouse access for a moment, creating an item or a size run, or opening an item's history, now says your access couldn't be checked just now and to try again. It used to say you have no access. On the web, the item forms and imports no longer say \"no warehouse assignment\" in that case. If something goes wrong on the server, the mobile app now shows \"Something went wrong. Please try again.\" where it could show a short technical code.",
+        whyItMatters:
+          'Being told you have no access, when the check only failed for a moment, sent people to ask for access they already had.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. When you create an item or a size run and see it, nothing was saved.',
+        whatToDo:
+          'If you see the message, wait a moment and try again. If it stops an import partway, check which rows were added before you run it again.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'password-change-current-password-message',
+        category: 'fixed',
+        area: 'Account',
+        title: 'Changing your password always says when the current password is the problem',
+        whatChanged:
+          'On the web, if a password change is refused because of the current password, the page now says "Enter your current password" or "Current password is incorrect" in every case. Rarely, it said only that something went wrong.',
+        whyItMatters: 'A message that does not say what to fix leaves you guessing.',
+        howItAffectsYou:
+          'When the current password is the reason, you now read it on the page and can fix it right away.',
         whatToDo: 'No action needed.',
       },
     ],
