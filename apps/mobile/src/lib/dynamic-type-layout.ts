@@ -288,22 +288,6 @@ export function shouldCountHeaderScroll(
 }
 
 /**
- * Cycle count line rows (Classic look): the explicit lineHeight, in points,
- * each row text carries. They are the heights these texts laid out at at
- * DEFAULT size (read from the accessibility frames of the walk: 14pt name 17,
- * 11 and 12pt sub-lines 14, 13pt variance 16), so the default layout does not
- * move. Without an explicit lineHeight iOS measured the row's text at the
- * unscaled height while drawing it scaled, so at the accessibility sizes the
- * item name and the Expected line clipped inside their row. RN scales an
- * explicit lineHeight with the text size, like the relative heights of Body.
- */
-export const COUNT_LINE_LINE_HEIGHT = {
-  itemName: 17,
-  small: 14,
-  variance: 16,
-} as const;
-
-/**
  * Cycle count (newer look): where the pinned header ends, measured from the
  * top of the window (so it includes the status bar), on a 874pt phone:
  * about 289pt at default size, 347 at the third accessibility size, 364 at the
