@@ -305,8 +305,9 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Being told you have no access, when the check only failed for a moment, sent people to ask for access they already had.',
         howItAffectsYou:
-          'This is rare and usually passes in a moment. Nothing was saved when you see the message.',
-        whatToDo: 'If you see the message, wait a moment and try again.',
+          'This is rare and usually passes in a moment. When you create an item or a size run and see it, nothing was saved.',
+        whatToDo:
+          'If you see the message, wait a moment and try again. If it stops an import partway, check which rows were added before you run it again.',
         audience: { anyPermission: ['items:read'] },
       },
       {
