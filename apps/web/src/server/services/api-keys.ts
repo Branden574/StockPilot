@@ -22,7 +22,22 @@ export interface ApiKeyListRow {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /**
+   * StockPilot (the platform) paused the key (migration 0486): since when
+   * (null: not paused). The public API refuses it while this is set.
+   */
+  pausedAt: string | null;
+  /** When the platform's pause is due to be released (null: until StockPilot releases it). */
+  pausedUntil: string | null;
 }
+
+/**
+ * The columns the organization's own key list reads, named one by one: never
+ * key_hash, never platform_paused_by. Each is one a member may read
+ * (migration 0487's column grant).
+ */
+export const API_KEY_LIST_COLUMNS =
+  'id, name, key_prefix, scopes, created_at, last_used_at, revoked_at, platform_paused_at, platform_paused_until';
 
 /**
  * Admin-facing management of public API keys (create / list / revoke). Gated on
@@ -58,9 +73,12 @@ export class ApiKeysService {
   async list(): Promise<ApiKeyListRow[]> {
     this.gate();
     // Never select key_hash — the hash is auth material, not for display.
+    // The platform's pause is read as its start and end only, never
+    // platform_paused_by (which platform admin): members may not read that
+    // column (migration 0487), and the organization is not told who.
     const { data, error } = await this.ctx.supabase
       .from('api_keys')
-      .select('id, name, key_prefix, scopes, created_at, last_used_at, revoked_at')
+      .select(API_KEY_LIST_COLUMNS)
       .eq('organization_id', this.ctx.organizationId)
       .order('created_at', { ascending: false });
     if (error) throw new ServiceError('internal_error', error.message);
@@ -74,6 +92,8 @@ export class ApiKeysService {
         createdAt: row.created_at as string,
         lastUsedAt: (row.last_used_at as string | null) ?? null,
         revokedAt: (row.revoked_at as string | null) ?? null,
+        pausedAt: (row.platform_paused_at as string | null) ?? null,
+        pausedUntil: (row.platform_paused_until as string | null) ?? null,
       };
     });
   }
