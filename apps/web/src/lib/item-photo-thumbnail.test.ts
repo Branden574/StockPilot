@@ -108,7 +108,13 @@ describe('makeItemPhotoThumbnail', () => {
     sharpCalls.length = 0;
     await makeItemPhotoThumbnail(await photo(40, 30));
     const call = sharpCalls.find((args) => args[1] !== undefined);
-    expect(call?.[1]).toEqual({ limitInputPixels: 50_000_000, autoOrient: true });
+    expect(call?.[1]).toEqual({
+      limitInputPixels: 50_000_000,
+      autoOrient: true,
+      pages: 1,
+      failOn: 'warning',
+      ignoreIcc: false,
+    });
   });
 
   // S45: the thumbnail is made by the capped decoder (lib/image-decode.ts),
@@ -187,11 +193,15 @@ describe('makeItemPhotoLqip', () => {
       .resize({ width: 16, height: 16, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 50 })
       .toBuffer();
-    expect(await makeItemPhotoLqip(input)).toBe(`data:image/webp;base64,${atConfig.toString('base64')}`);
+    expect(await makeItemPhotoLqip(input)).toBe(
+      `data:image/webp;base64,${atConfig.toString('base64')}`,
+    );
   });
 
   it('answers null for bytes that are not an image, and for an empty file', async () => {
-    expect(await makeItemPhotoLqip(new TextEncoder().encode('<html>not a photo</html>'))).toBeNull();
+    expect(
+      await makeItemPhotoLqip(new TextEncoder().encode('<html>not a photo</html>')),
+    ).toBeNull();
     expect(await makeItemPhotoLqip(new Uint8Array())).toBeNull();
   });
 

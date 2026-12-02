@@ -1616,8 +1616,14 @@ describe('fetchExportImageBytes — the capped decoder (S45)', () => {
     sharpCalls.length = 0;
     const { images } = await fetchAs(avif, 'image/webp', 16);
     expect(readImageDimensions(images.get('a')!.data)).toEqual({ width: 16, height: 8 });
-    expect(callsWith(avif).map((call) => call[1])).toEqual([
-      { limitInputPixels: 16_777_216, autoOrient: true },
-    ]);
+    // The header (for the colour profile), then the decode.
+    const options = {
+      limitInputPixels: 16_777_216,
+      autoOrient: true,
+      pages: 1,
+      failOn: 'warning',
+      ignoreIcc: false,
+    };
+    expect(callsWith(avif).map((call) => call[1])).toEqual([options, options]);
   });
 });
