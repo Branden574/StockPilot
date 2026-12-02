@@ -128,6 +128,8 @@ interface RouteCase {
   send: () => Promise<Response>;
   /** Makes the service method this route calls throw `e`. */
   failWith: (e: unknown) => void;
+  /** The fault's fixed sentence, when the route answers serviceErrorResponse's. */
+  internalSentence?: string;
 }
 
 const ROUTES: RouteCase[] = [
@@ -188,6 +190,9 @@ const ROUTES: RouteCase[] = [
     failWith: (e) => {
       vi.spyOn(BundlesService.prototype, 'distribute').mockRejectedValueOnce(e);
     },
+    // Reported and answered by forbiddenOrInternalResponse (still a 500 the
+    // outbox sends again).
+    internalSentence: 'Something went wrong. Please try again.',
   },
   {
     name: 'append size-count events',
@@ -255,7 +260,10 @@ describe.each(ROUTES)('the outbox route: $name', (route) => {
       mfaEnrolled: false,
     });
     expect(status).toBe(500);
-    expect(body).toEqual({ error: 'internal_error', message: INTERNAL_SENTENCE });
+    expect(body).toEqual({
+      error: 'internal_error',
+      message: route.internalSentence ?? INTERNAL_SENTENCE,
+    });
     expect(JSON.stringify(body)).not.toContain('example_table');
   });
 

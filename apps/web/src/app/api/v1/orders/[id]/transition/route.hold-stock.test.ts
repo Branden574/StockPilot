@@ -68,6 +68,22 @@ function asCaller(rpc: QueryResult, opts: { role?: Role; modules?: ModuleId[]; p
   return stub;
 }
 
+/**
+ * A refusal's body: its code and words, and, since the route answers through
+ * serviceErrorResponse, the service's `details.reason` when it set one (an
+ * app-authored word, never the database's text). A fault carries no details.
+ */
+function refusal(body: unknown, error: string, message: string, status: number) {
+  const reasonOnly = (body as { details?: unknown }).details;
+  expect(body).toEqual({
+    error,
+    message,
+    ...(status !== 500 && reasonOnly !== undefined
+      ? { details: { reason: expect.any(String) } }
+      : {}),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, resetAt: 0 } as never);
@@ -112,7 +128,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     asCaller({ data: null, error: { ...error } });
     const res = await POST(req({ action: 'hold_stock' }), { params });
     expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ error: code, message });
+    refusal(await res.json(), code, message, status);
     expect(revalidateTag).not.toHaveBeenCalled();
     if (status === 500) {
       expect(reportError).toHaveBeenCalledTimes(1);
@@ -144,7 +160,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     expect(res.status).toBe(403);
     // Re-pinned by the small fixes slice 2 review (was HOLD_NO_WAREHOUSE_ACCESS_COPY):
     // outside the order's warehouse, Hold says what every order action says.
-    expect(await res.json()).toEqual({ error: 'forbidden', message: ORDER_WAREHOUSE_WRITE_REFUSED_COPY });
+    refusal(await res.json(), 'forbidden', ORDER_WAREHOUSE_WRITE_REFUSED_COPY, 403);
     expect(stub.rpcCalls).toEqual([]);
     expect(reportError).not.toHaveBeenCalled();
   });
@@ -154,7 +170,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     const stub = asCaller({ data: {}, error: null }, { role: 'viewer', permissions: ['orders:approve', 'orders:request'] });
     const res = await POST(req({ action: 'hold_stock' }), { params });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden', message: HOLD_NO_WAREHOUSE_ACCESS_COPY });
+    refusal(await res.json(), 'forbidden', HOLD_NO_WAREHOUSE_ACCESS_COPY, 403);
     expect(stub.rpcCalls).toEqual([]);
   });
 });

@@ -6,12 +6,8 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import {
-  assertModuleEnabled,
-  assertPermission,
-  serviceErrorStatus,
-  ServiceError,
-} from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { assertModuleEnabled, assertPermission, ServiceError } from '@/server/services/context';
 import {
   linkFamily,
   suggestFamilies,
@@ -35,18 +31,17 @@ export const dynamic = 'force-dynamic';
  * shape of the request, not by a convention.
  */
 
-function errorResponse(e: unknown) {
-  if (e instanceof ServiceError) {
-    return NextResponse.json(
-      // `details` carries the sports vocabulary code (ITEM_ALREADY_GROUPED,
-      // VARIANT_ALREADY_EXISTS) and the offending item ids when the service set
-      // them, so the native client can render the mapped title/action and mark
-      // the exact rows rather than showing one blob of text.
-      { error: e.code, message: e.message, details: e.details ?? null },
-      { status: serviceErrorStatus(e.code) },
-    );
-  }
-  return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+/**
+ * A refusal keeps its status and words, with the `details` the service set
+ * (the sports vocabulary code, ITEM_ALREADY_GROUPED or VARIANT_ALREADY_EXISTS,
+ * and the offending item ids), so a client can name the exact rows; no
+ * `details` key when it set none, and never an internal error's. A warehouse
+ * refusal is a 403, or the retryable 503 when the caller's access could not
+ * be read. A fault is reported under the handler's tag and answered with the
+ * fixed sentence.
+ */
+function errorResponse(e: unknown, tag: string, organizationId: string) {
+  return serviceErrorResponse(e, tag, { organizationId });
 }
 
 /** Suggested families. Reads only — nothing here writes. */
@@ -89,7 +84,7 @@ export async function GET(req: NextRequest) {
     );
     return NextResponse.json({ ok: true, suggestions });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.suggest', ctx.organizationId);
   }
 }
 
@@ -147,7 +142,7 @@ export async function POST(req: NextRequest) {
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.link', ctx.organizationId);
   }
 }
 
@@ -191,6 +186,6 @@ export async function DELETE(req: NextRequest) {
     if (e instanceof ServiceError && e.details?.reason === 'sku_siblings_unfinished') {
       revalidateInventoryList(ctx.organizationId);
     }
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.unlink', ctx.organizationId);
   }
 }

@@ -3,11 +3,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { bodyAnswersNewRack, bulkCreateSizedVariantsSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 
 export const runtime = 'nodejs';
@@ -107,19 +105,13 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        // `details` carries the SHOE_SIZE_REQUIRED / VARIANT_ALREADY_EXISTS code
-        // when the service set one, so the native client can render the mapped
-        // title/action rather than raw text.
-        { error: e.code, message: e.message, details: e.details ?? null },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.items.sized-variants.create' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status and words, with the `details` the service
+    // set (the SHOE_SIZE_REQUIRED / VARIANT_ALREADY_EXISTS code); no `details`
+    // key when it set none. A warehouse refusal is a 403, or the retryable 503
+    // when the caller's access could not be read; a fault is reported and
+    // answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.items.sized-variants.create', {
+      organizationId: ctx.organizationId,
+    });
   }
 }

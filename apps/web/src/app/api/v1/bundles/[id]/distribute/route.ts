@@ -8,7 +8,7 @@ import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { BundlesService } from '@/server/services/bundles';
-import { ServiceError } from '@/server/services/context';
+import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -84,17 +84,12 @@ export async function POST(
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json(out);
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status =
-        e.code === 'validation_error'
-          ? 400
-          : e.code === 'forbidden' || e.code === 'module_disabled'
-            ? 403
-            : e.code === 'not_found'
-              ? 404
-              : e.code === 'conflict'
-                ? 409
-                : 500;
+    // A refusal: serviceErrorStatus's status for its code (401, 403, 404,
+    // 400, or 409 for a conflict or a plan limit, which the outbox treats as
+    // final), with only a string `details.reason`. An internal_error is not a
+    // refusal: it goes below, to be reported and answered with the fixed
+    // sentence (a 500 the outbox sends again).
+    if (e instanceof ServiceError && e.code !== 'internal_error') {
       return NextResponse.json(
         {
           error: e.code,
@@ -103,7 +98,7 @@ export async function POST(
           // (server/lib/refusal-reason.ts).
           ...refusalReasonDetails(e),
         },
-        { status },
+        { status: serviceErrorStatus(e.code) },
       );
     }
     // The warehouse gate's refusal (assertWarehouseAccess, a ForbiddenError)

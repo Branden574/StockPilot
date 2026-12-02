@@ -2,12 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { ServiceError } from '@/server/services/context';
 import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
@@ -213,24 +212,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     expireOrdersCatalogAfterOrderWrite(ctx.organizationId, order);
     return NextResponse.json({ order });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      // hold_stock: a fault is core's "couldn't be held" sentence (the
-      // service reported it with its cause), the web action's words too.
-      const message =
-        a.action === 'hold_stock' && e.code === 'internal_error' ? HOLD_FAILED_COPY : e.message;
+    // hold_stock: a fault is core's "couldn't be held" sentence, the web
+    // action's words too. OrderRequestsService.holdStock has already
+    // reported it with its cause, so it is not reported again here.
+    if (a.action === 'hold_stock' && e instanceof ServiceError && e.code === 'internal_error') {
       return NextResponse.json(
-        { error: e.code, message },
-        { status: serviceErrorStatus(e.code) },
+        { error: 'internal_error', message: HOLD_FAILED_COPY },
+        { status: 500 },
       );
     }
-    // assertWarehouseAccess (every requireWarehouseAccess gate) throws
-    // ForbiddenError, a separate class from ServiceError: without this a
-    // permanent refusal fell through to a generic 500 and an error report
-    // (the lines route's fix, applied here too).
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.transition', extra: { action: a.action } });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // Everything else: a refusal keeps its status, words and details; the
+    // warehouse gate (every requireWarehouseAccess, made before the write) is
+    // a 403, or the retryable 503 when the caller's access could not be read;
+    // a fault is reported once and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.transition', {
+      organizationId: ctx.organizationId,
+      extra: { action: a.action },
+    });
   }
 }

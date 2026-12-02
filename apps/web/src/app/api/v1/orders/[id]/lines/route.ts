@@ -2,11 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
@@ -93,25 +91,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      // The refusal's reason as the web action gives it (returns RX-3 fix
-      // round 2): `details.reason` 'busy' wrote nothing and is safe to send
-      // again; 'partial' saved the top-ups and must never be resent, only
-      // reloaded. Never on an internal error (its details are the server's).
-      const details = e.code !== 'internal_error' && e.details ? { details: e.details } : {};
-      return NextResponse.json(
-        { error: e.code, message: e.message, ...details },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.add_lines' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // The refusal's reason as the web action gives it (returns RX-3 fix
+    // round 2): `details.reason` 'busy' wrote nothing and is safe to send
+    // again; 'partial' saved the top-ups and must never be resent, only
+    // reloaded. serviceErrorResponse never sends an internal error's details.
+    // The warehouse check (made before any write) is a 403, or the retryable
+    // 503 when the caller's access could not be read: the phone's sheet
+    // closes for a 403 and keeps the draft for a 503.
+    return serviceErrorResponse(e, 'api.v1.orders.add_lines', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
 
@@ -169,20 +158,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.update_line' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status, words and details. The warehouse check is
+    // a 403 (a permanent refusal, never the retryable 500 it once fell
+    // through to), or the retryable 503 when the caller's access could not be
+    // read. A fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.update_line', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
 
@@ -227,19 +209,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.remove_line' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status, words and details. The warehouse check is
+    // a 403 (a permanent refusal, never the retryable 500 it once fell
+    // through to), or the retryable 503 when the caller's access could not be
+    // read. A fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.remove_line', {
+      organizationId: ctx.organizationId,
+    });
   }
 }

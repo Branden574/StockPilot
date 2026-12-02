@@ -672,7 +672,12 @@ describe('the S2 release: the code its words rest on', () => {
     expect(source('server/services/order-requests.ts')).toContain(
       'throw new ForbiddenError(ORDER_WAREHOUSE_WRITE_REFUSED_COPY);',
     );
+    // The route answers the refusal through serviceErrorResponse, whose
+    // warehouse arm (forbiddenOrInternalResponse) sends the sentence at 403.
     expect(source('app/api/v1/orders/[id]/transition/route.ts')).toContain(
+      "return serviceErrorResponse(e, 'api.v1.orders.transition', {",
+    );
+    expect(source('server/lib/api-error-response.ts')).toContain(
       "return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });",
     );
     // Not "only what you can do on it": Create return on a completed order

@@ -3,13 +3,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { bodyAnswersNewRack, createItemSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { answerModuleState } from '@/server/lib/api-error-response';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 
 export const runtime = 'nodejs';
@@ -97,25 +95,20 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        // `details` carries the SPORTS_* code when the service set one, so the
-        // native client can render the mapped title/action rather than raw text.
-        { error: e.code, message: e.message, details: e.details ?? null },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
     // A module state that could not be read (docket S81): the fixed try-again
-    // answer at warning level, still a 500 like every other failure here.
+    // answer at warning level, still a 500, under its own tag.
     if (e instanceof ModulesUnavailableError) {
       return answerModuleState(e, 'api.v1.items.create.module_state', {
         organizationId: ctx.organizationId,
       });
     }
-    void reportError(e, { tag: 'api.v1.items.create' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status and words, with the `details` the service
+    // set (the SPORTS_* code or the required field the phone's alert names);
+    // no `details` key when it set none. A warehouse refusal is a 403, or the
+    // retryable 503 when the caller's access could not be read. Any other
+    // fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.items.create', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
