@@ -19,6 +19,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
@@ -52,6 +53,7 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { useAuth } from '@/lib/auth-context';
 import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { homeGreeting, nextDayPartChange } from '@/lib/greeting';
 import { useProfile } from '@/lib/use-profile';
 import { supabase } from '@/lib/supabase';
@@ -177,6 +179,16 @@ export default function Home() {
   const lg = useGlass();
   const profile = useProfile();
   const tabBarHeight = useBottomTabBarHeight();
+  // A live text-size change left the greeting, the figures, the scan card and
+  // the recent movements at their old measured size with the text drawn at
+  // the new one, so they clipped until Home was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The
+  // scroll keeps its place and nothing is read again (the avatar's profile is
+  // served from its cache); the tour and the one-time new-look card are left
+  // mounted (a remount resets them; the card re-lays its own words).
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   // The Bundles card shows by the side menu's own rule: the bundles module on
   // and bundles:read or bundles:distribute held, once the saved permissions
   // and modules are read (screen-access.ts).
@@ -419,6 +431,7 @@ export default function Home() {
           >
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
             <Avatar
+              key={`avatar-${scaleKey}`}
               size={38}
               onPress={() => router.push('/settings')}
               accessibilityLabel="Account settings"
@@ -426,7 +439,9 @@ export default function Home() {
           </View>
           <View style={lg ? GLASS_HOME.navGroup : { flexDirection: 'row', gap: 2 }}>
             {/* The board's sync capsule; Classic says it in the line under the greeting. */}
-            {lg ? <GlassSyncCapsule label={sync.label} tone={sync.tone} /> : null}
+            {lg ? (
+              <GlassSyncCapsule key={`sync-${scaleKey}`} label={sync.label} tone={sync.tone} />
+            ) : null}
             <IconChip
               icon={Bell}
               badge={unread}
@@ -438,9 +453,10 @@ export default function Home() {
           </View>
         </View>
         <View style={lg ? GLASS_HOME.head : styles.head}>
-          {lg ? null : <Eyebrow>{dateLabel}</Eyebrow>}
+          {lg ? null : <Eyebrow key={`date-${scaleKey}`}>{dateLabel}</Eyebrow>}
           {/* The greeting is Home's own title: the board's large title (34/41 700). */}
           <Display
+            key={`greeting-${scaleKey}`}
             size={lg ? 34 : 32}
             style={lg ? GLASS_HOME.title : { marginTop: 12 }}
             accessibilityRole={lg ? 'header' : undefined}
@@ -450,9 +466,15 @@ export default function Home() {
             <Em>{firstName}.</Em>
           </Display>
           {lg ? (
-            <GlassHomeSubline orgName={orgName} now={now} />
+            <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
           ) : (
-            <Mono size={13.5} tracking={0.02} color={c.ink3} style={{ marginTop: 10 }}>
+            <Mono
+              key={`subline-${scaleKey}`}
+              size={13.5}
+              tracking={0.02}
+              color={c.ink3}
+              style={{ marginTop: 10 }}
+            >
               {orgName} ·{' '}
               <Mono size={13.5} tracking={0.02} color={syncColor}>
                 {sync.label}
@@ -481,7 +503,7 @@ export default function Home() {
         {loading && !noWorkspace ? (
           <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} />
         ) : (
-          <>
+          <React.Fragment key={`content-${scaleKey}`}>
             {/* Liquid Glass draws the figures under the hero card, as grouped tiles. */}
             {lg ? null : figures ? (
               <View style={styles.statGrid}>
@@ -652,7 +674,7 @@ export default function Home() {
                 </Pressable>
               </View>
             ) : null}
-          </>
+          </React.Fragment>
         )}
       </ScrollView>
     </View>

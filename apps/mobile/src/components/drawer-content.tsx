@@ -3,7 +3,15 @@ import { useIsFocused, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { LogOut } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   SafeAreaView,
   initialWindowMetrics,
@@ -24,6 +32,7 @@ import {
 } from '@/components/workspace-switcher';
 import { useAuth } from '@/lib/auth-context';
 import { drawerSectionsFor, withPoliciesItem, type DrawerNavItem } from '@/lib/drawer-nav';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
@@ -107,6 +116,15 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   usePermissionsRealtime({ organizationId: activeOrgId, userId: user?.id ?? null, role: role ?? null });
   const router = useRouter();
   const segments = useSegments();
+  // A live text-size change left the menu's words, rows and footer at their
+  // old measured size with the text drawn at the new one, so labels were cut
+  // and the rows' tap areas no longer matched the words drawn over them, until
+  // the app was opened again (the same stale measurement as docket B10, React
+  // Native's). What is laid out at one size carries this key, so a new size
+  // remounts and measures it afresh. The workspace chip is left mounted: its
+  // workspace hook starts a workspace load on every mount.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   // Force-logout lives in RootGate now (app/_layout.tsx) so it is mounted on
   // every screen, not only behind the drawer.
 
@@ -159,7 +177,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
         <StatusBar hidden animated hideTransitionAnimation="fade" style="dark" />
       ) : null}
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <BrandLockup size={26} />
+        <BrandLockup key={`brand-${scaleKey}`} size={26} />
         <View style={{ marginTop: 12 }}>
           <WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />
         </View>
@@ -174,7 +192,10 @@ export function DrawerContent(props: DrawerContentComponentProps) {
         showsVerticalScrollIndicator={false}
       >
         {sections.map((section, sIdx) => (
-          <View key={section.label ?? `section-${sIdx}`} style={{ marginTop: sIdx === 0 ? 0 : 20 }}>
+          <View
+            key={`${section.label ?? `section-${sIdx}`}-${scaleKey}`}
+            style={{ marginTop: sIdx === 0 ? 0 : 20 }}
+          >
             {section.label ? (
               <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
                 {glass ? (
@@ -263,7 +284,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
           footer takes the bottom inset itself (16pt where there is none). */}
       <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) }}>
         <Hair />
-        <View style={styles.profile}>
+        <View key={`profile-${scaleKey}`} style={styles.profile}>
           <Avatar size={36} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Body size={14} color={c.ink} style={{ fontFamily: FONT.display }}>
@@ -275,6 +296,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
           </View>
         </View>
         <Pressable
+          key={`sign-out-${scaleKey}`}
           onPress={() => void signOut()}
           accessibilityRole="button"
           style={({ pressed }) => [

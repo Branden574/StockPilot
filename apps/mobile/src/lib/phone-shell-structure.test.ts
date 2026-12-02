@@ -754,7 +754,8 @@ describe('drawer content: the registry, as the reference sidebar', () => {
   });
 
   it('keeps the brand, the workspace chip and its sheet, the profile and the force-logout note', () => {
-    expect(code).toContain('<BrandLockup size={26} />');
+    // Keyed on the text size (list-screens-live-text-size-structure.test.ts).
+    expect(code).toContain('<BrandLockup key={`brand-${scaleKey}`} size={26} />');
     expect(code).toContain('<WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />');
     expect(code).toContain(
       '<WorkspaceSwitcherSheet visible={switcherOpen} onDismiss={() => setSwitcherOpen(false)} />',

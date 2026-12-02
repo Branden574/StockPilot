@@ -8,6 +8,7 @@ import {
   RefreshControl,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -33,6 +34,7 @@ import { GLASS_LIST } from '@/components/ui/glass/screens/list';
 import { GLASS_NOTE, glassGrayCapsule } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { api } from '@/lib/api';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { canMintPlacementDestination } from '@/lib/move-stock-form';
 import {
   canPlaceStagingRow,
@@ -133,6 +135,15 @@ export default function StagingScreen() {
   const { activeWarehouseId } = useWorkspace();
   const { role } = useRole();
   const permissions = useEffectivePermissions();
+  // A live text-size change left the title, the order chip, the switch and
+  // the cards at their old measured size with the text drawn at the new one,
+  // so they clipped until the screen was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The list
+  // keeps its place; the filter is this screen's state, and nothing is read
+  // again.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
 
   // PUT AWAY FROM AN ORDER (F2-3). The order screen's "Put away" opens this
   // tab with `itemIds` (a comma list) and `orderId`. The params are READ-ONLY
@@ -311,7 +322,7 @@ export default function StagingScreen() {
             <IconChip icon={Menu} onPress={openDrawer} minTap accessibilityLabel="Open menu" />
           </View>
         </View>
-        <View style={lg ? GLASS_LIST.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
           {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
           {lg ? null : (
             <Eyebrow>
@@ -345,7 +356,7 @@ export default function StagingScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink} />
         }
         ListHeaderComponent={
-          <View style={{ gap: 10, marginBottom: 2 }}>
+          <View key={`header-${scaleKey}`} style={{ gap: 10, marginBottom: 2 }}>
             {screenFilter.invalidCopy ? (
               <Body size={13} muted>
                 {screenFilter.invalidCopy}
@@ -421,13 +432,13 @@ export default function StagingScreen() {
             // also claim "Nothing to place" here — an unread request is not an
             // empty worklist, and conflating the two is the same category of
             // lie as the em dash this screen exists to remove.
-            <View style={styles.empty}>
+            <View key={`empty-${scaleKey}`} style={styles.empty}>
               <Body muted style={{ textAlign: 'center', maxWidth: 320 }}>
                 Pull down to try again.
               </Body>
             </View>
           ) : (
-            <View style={styles.empty}>
+            <View key={`empty-${scaleKey}`} style={styles.empty}>
               <View style={{ marginBottom: 12 }}>
                 <LayoutList size={32} color={c.ink4} strokeWidth={1.3} />
               </View>
@@ -441,6 +452,7 @@ export default function StagingScreen() {
         }
         renderItem={({ item }) => (
           <StagingCard
+            key={`row-${scaleKey}`}
             row={item}
             warehouseNames={warehouseNames}
             canPlace={canPlaceStagingRow(item, canPlace)}
