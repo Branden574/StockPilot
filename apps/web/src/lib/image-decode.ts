@@ -5,15 +5,22 @@ import { inflate } from 'node:zlib';
 
 import type { Sharp } from 'sharp';
 
+import {
+  avifStillPictureSize,
+  gifForDecode,
+  iccProfileIsPlain,
+  jpegForDecode,
+  pngForDecode,
+  webpForDecode,
+} from '@/lib/image-decode-limits';
 import { sniffImage } from '@/lib/image-signature';
-import { avifCodedSize, scanDataEnd, webpCanvasSize } from '@/lib/image-structure';
+import { scanDataEnd, webpCanvasSize } from '@/lib/image-structure';
 
-/** The AVIF box limits, read by the box reader both decoders share (lib/image-structure.ts). */
-export {
-  AVIF_MAX_BOXES_INSIDE,
-  AVIF_MAX_ITEMS,
-  AVIF_MAX_TOP_LEVEL_BOXES,
-} from '@/lib/image-structure';
+/** The AVIF box limits, read by the box reader both decoders share
+ *  (lib/image-structure.ts), and the most items the decoder reads an AVIF of
+ *  (the upload check reads up to the larger image-structure AVIF_MAX_ITEMS). */
+export { AVIF_MAX_BOXES_INSIDE, AVIF_MAX_TOP_LEVEL_BOXES } from '@/lib/image-structure';
+export { AVIF_DECODE_MAX_ITEMS as AVIF_MAX_ITEMS } from '@/lib/image-decode-limits';
 
 /**
  * The one capped image decoder for stored photos and logos (S45): the PDF
@@ -30,15 +37,21 @@ export {
  *     offsets or by a bounded walk. For AVIF that is the largest size an item
  *     is coded at (its ispe) or a grid's data states, not the size after a
  *     crop: libheif decodes those sizes, while sharp's own pixel limit sees
- *     the cropped one (avifCodedSize).
- *   - withCappedImage refuses, before sharp is called, a format the caller
- *     does not read, any other bytes, and a size over the format's cap
- *     (DECODE_MAX_INPUT_PIXELS); then it opens sharp with that cap (which
- *     libvips checks from the header as well), the EXIF orientation applied,
- *     and a time limit, libvips' operation cache off (loadSharp). Decodes
- *     that hold the whole image in memory before any resize (AVIF, GIF,
- *     interlaced PNG, progressive and other non-baseline JPEG) run one at a
- *     time in each process.
+ *     the cropped one (avifStillPictureSize, which reads an AVIF only as a
+ *     still picture whose every coded item is bounded).
+ *   - boundedDecodeInput refuses, before sharp is called, a format the
+ *     caller does not read, any other bytes, a size over the format's cap
+ *     (DECODE_MAX_INPUT_PIXELS, or a lower one the caller asks for), and a
+ *     file outside the fixed limits of lib/image-decode-limits.ts; and it
+ *     returns the bytes sharp may open (a PNG without the chunks the decoder
+ *     does not need, a JPEG, WebP or GIF cut at its own end). withCappedImage
+ *     is the one place sharp opens a picture: those bytes, that cap (which
+ *     libvips checks from the header as well), one page, the EXIF
+ *     orientation applied, the embedded colour profile only when plain, and
+ *     a time limit, libvips' operation cache off (loadSharp). Decodes that
+ *     hold the whole image in memory before any resize (AVIF, GIF, interlaced
+ *     PNG, and every JPEG but one sequential scan) run one at a time in each
+ *     process. lib/image-reencode.ts decodes through it too.
  *   - pngPassesUnchanged and jpegPassesUnchanged are the only way PNG or JPEG
  *     bytes reach react-pdf as they are. react-pdf and pdfkit read a PNG's
  *     chunks and a JPEG's segments themselves and take the lengths and sizes
@@ -67,15 +80,29 @@ export const DECODE_MAX_INPUT_PIXELS: Readonly<Record<ImageKind, number>> = Obje
   avif: 4096 * 4096,
 });
 
-/** sharp's own time limit for one decode. A decode at the caps takes under a
- *  second, so only a file that cannot be read in time meets it, and it cannot
- *  hold the one-at-a-time slot for longer. */
+/**
+ * sharp's own time limit for one decode. libvips checks it between its
+ * operations, so it ends a slow resize or encode, but not a load already
+ * running: nothing ends a single load once it starts (libvips gives libheif no
+ * way to cancel, and libjpeg, libpng and libwebp read a frame to its end).
+ * What bounds a load is the fixed limits checked before it starts
+ * (boundedDecodeInput); a load still running after SLOW_DECODE_WARN_MS is
+ * logged while it runs, so a file those limits let through slowly shows up.
+ */
 export const DECODE_TIMEOUT_SECONDS = 20;
+
+/** A decode still running this long is logged (slowDecodeWatch). */
+export const SLOW_DECODE_WARN_MS = 5000;
+
+/** The most row bytes (the rows as pdfkit inflates them) a PNG with
+ *  transparency may have to reach react-pdf unchanged: pdfkit unfilters
+ *  those rows in JavaScript, with nothing else on the server running
+ *  meanwhile. A 400 x 400 RGBA 16-bit photo's rows; a larger one is re-made. */
+export const PNG_PASS_THROUGH_MAX_ROW_BYTES = 1_280_400;
 
 /** libvips' HEIF loader reads an ftyp box of at most this many bytes. A box
  *  that small starts with 00 00, which no other loader claims. */
 const AVIF_FTYP_MAX_BYTES = 2048;
-
 
 /** A refusal by the decoder's own checks, before sharp is called. */
 export class DecodeRefused extends Error {
@@ -233,16 +260,16 @@ function gifHeader(bytes: Uint8Array): ImageHeader | null {
   return { kind: 'gif', width, height, heavy: true };
 }
 
-
 /** An ftyp box the upload sniffer calls AVIF, of 16 to AVIF_FTYP_MAX_BYTES
  *  bytes, a multiple of 4, inside the buffer, and the largest coded size of
- *  its items (avifCodedSize). */
+ *  its items, when it is a still picture within the decoder's limits
+ *  (avifStillPictureSize, lib/image-decode-limits.ts). */
 function avifHeader(bytes: Uint8Array): ImageHeader | null {
   if (bytes.length < 16) return null;
   const box = viewOf(bytes).getUint32(0);
   if (box < 16 || box > AVIF_FTYP_MAX_BYTES || box % 4 !== 0 || box > bytes.length) return null;
   if (sniffImage(bytes)?.kind !== 'avif') return null;
-  const coded = avifCodedSize(bytes);
+  const coded = avifStillPictureSize(bytes);
   if (!coded) return null;
   return { kind: 'avif', width: coded.width, height: coded.height, heavy: true };
 }
@@ -299,33 +326,134 @@ function inHeavySlot<T>(decode: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Hands `work` a sharp instance of `bytes`, opened with exactly
- * `{ limitInputPixels: cap, autoOrient: true }` and DECODE_TIMEOUT_SECONDS,
- * and returns what `work` returns. Throws DecodeRefused, without calling sharp,
- * for bytes readImageHeader does not read, a kind not in `kinds`, or a size
- * over the kind's cap; sharp's own errors (a damaged file) reject as they are.
+ * The bounded entry every decode goes through: the header (readImageHeader),
+ * the kind, then the fixed limits of the kind (lib/image-decode-limits.ts),
+ * and the size, the larger of the header's and the one those limits read,
+ * against the kind's cap (DECODE_MAX_INPUT_PIXELS) or `maxPixels` when
+ * lower. Throws DecodeRefused for anything else. `input` and `cap` are what
+ * sharp is opened with; `header.heavy` whether the decode holds the whole
+ * picture.
+ */
+export function boundedDecodeInput(
+  bytes: Uint8Array,
+  kinds: readonly ImageKind[],
+  maxPixels?: number,
+): { header: ImageHeader; input: Buffer; cap: number } {
+  if (maxPixels !== undefined && !(maxPixels >= 1)) {
+    throw new DecodeRefused('the pixel limit asked for is not a number of pixels');
+  }
+  const read = readImageHeader(bytes);
+  if (!read) throw new DecodeRefused('not a PNG, JPEG, WebP, GIF or AVIF image');
+  if (!kinds.includes(read.kind)) throw new DecodeRefused(`${read.kind} is not read here`);
+  const header = { ...read };
+  const cap = Math.min(DECODE_MAX_INPUT_PIXELS[header.kind], maxPixels ?? Infinity);
+  const overCap = () =>
+    new DecodeRefused(`${header.kind} ${header.width}x${header.height} is over ${cap} pixels`);
+  if (header.width * header.height > cap) throw overCap();
+  let input: Uint8Array | null = null;
+  switch (header.kind) {
+    case 'png':
+      input = pngForDecode(bytes);
+      break;
+    case 'jpeg': {
+      const jpeg = jpegForDecode(bytes);
+      if (jpeg) header.heavy = jpeg.heavy;
+      input = jpeg?.input ?? null;
+      break;
+    }
+    case 'webp':
+      input = webpForDecode(bytes);
+      break;
+    case 'gif': {
+      const gif = gifForDecode(bytes);
+      if (gif) {
+        header.width = Math.max(header.width, gif.size.width);
+        header.height = Math.max(header.height, gif.size.height);
+      }
+      input = gif?.input ?? null;
+      break;
+    }
+    case 'avif':
+      // readImageHeader read it within avifStillPictureSize's limits.
+      input = bytes;
+      break;
+  }
+  if (!input) throw new DecodeRefused(`a ${header.kind} outside the limits read here`);
+  if (header.width * header.height > cap) throw overCap();
+  return { header, cap, input: Buffer.from(input.buffer, input.byteOffset, input.byteLength) };
+}
+
+/** Options for one decode. */
+export interface DecodeLimits {
+  /** A pixel limit lower than the kind's cap. */
+  maxInputPixels?: number;
+  /** sharp's failOn: 'warning' (the default) refuses a file with any decode
+   *  warning; 'none' decodes what it can of a damaged one. */
+  failOn?: 'warning' | 'none';
+}
+
+/**
+ * Hands `work` a sharp instance of the bytes boundedDecodeInput returns,
+ * opened with exactly `{ limitInputPixels: cap, autoOrient: true, pages: 1,
+ * failOn, ignoreIcc }` and DECODE_TIMEOUT_SECONDS, and returns what
+ * `work` returns. One page or frame (no page is named: sharp then reads an
+ * AVIF's primary picture). The embedded colour profile, read from the header first
+ * (metadata(), which applies none), is applied only when iccProfileIsPlain;
+ * otherwise sharp ignores it, and the picture decodes with its colours
+ * unconverted. Throws DecodeRefused, without calling sharp, as
+ * boundedDecodeInput does; sharp's own errors (a damaged file) reject as they
+ * are. Heavy decodes run one at a time in each process. A decode still
+ * running after SLOW_DECODE_WARN_MS, the header read included, is logged
+ * while it runs (slowDecodeWatch).
  */
 export async function withCappedImage<T>(
   bytes: Uint8Array,
   kinds: readonly ImageKind[],
   work: (image: Sharp) => Promise<T>,
+  limits: DecodeLimits = {},
 ): Promise<T> {
-  const header = readImageHeader(bytes);
-  if (!header) throw new DecodeRefused('not a PNG, JPEG, WebP, GIF or AVIF image');
-  if (!kinds.includes(header.kind)) throw new DecodeRefused(`${header.kind} is not read here`);
-  const cap = DECODE_MAX_INPUT_PIXELS[header.kind];
-  if (header.width * header.height > cap) {
-    throw new DecodeRefused(
-      `${header.kind} ${header.width}x${header.height} is over ${cap} pixels`,
-    );
-  }
+  const { header, input, cap } = boundedDecodeInput(bytes, kinds, limits.maxInputPixels);
+  const failOn = limits.failOn === 'none' ? 'none' : 'warning';
   const decode = async () => {
     const sharp = await loadSharp();
-    const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const image = sharp(input, { limitInputPixels: cap, autoOrient: true });
-    return work(image.timeout({ seconds: DECODE_TIMEOUT_SECONDS }));
+    const open = (ignoreIcc: boolean) =>
+      sharp(input, { limitInputPixels: cap, autoOrient: true, pages: 1, failOn, ignoreIcc });
+    const watch = slowDecodeWatch(header, input.byteLength);
+    try {
+      const { icc } = await open(false).metadata();
+      const image = open(icc !== undefined && !iccProfileIsPlain(icc));
+      return await work(image.timeout({ seconds: DECODE_TIMEOUT_SECONDS }));
+    } finally {
+      watch.end();
+    }
   };
   return header.heavy ? inHeavySlot(decode) : decode();
+}
+
+/**
+ * Logs a decode that is still running SLOW_DECODE_WARN_MS after it starts,
+ * at that moment (so one that never returns, or ends the process, is still
+ * logged), and its time when it ends: the kind, size and bytes, never where
+ * the file came from. end() clears the timer.
+ */
+function slowDecodeWatch(header: ImageHeader, byteLength: number): { end(): void } {
+  const what = `${header.kind} ${header.width}x${header.height}, ${byteLength} bytes`;
+  const started = performance.now();
+  const timer = setTimeout(() => {
+    console.warn(
+      `[image-decode] slow decode still running: ${what}, over ${SLOW_DECODE_WARN_MS} ms`,
+    );
+  }, SLOW_DECODE_WARN_MS);
+  timer.unref?.();
+  return {
+    end() {
+      clearTimeout(timer);
+      const ms = Math.round(performance.now() - started);
+      if (ms > SLOW_DECODE_WARN_MS) {
+        console.warn(`[image-decode] slow decode: ${what}, ${ms} ms`);
+      }
+    },
+  };
 }
 
 /** A PNG of `bytes` fit inside `maxEdgePx` (aspect kept, never enlarged),
@@ -363,6 +491,9 @@ const inflateAsync = promisify(inflate);
  * zlib's callback, which ends the process. png-js must also walk the chunks
  * as this does, so no tRNS chunk for a colour type with alpha (png-js does
  * not move past its data), and no tEXt chunk over PNG_MAX_TEXT_CHUNK_BYTES.
+ * A PNG with transparency (an alpha channel or a tRNS chunk), whose rows
+ * pdfkit unfilters in JavaScript, passes only with rows of at most
+ * PNG_PASS_THROUGH_MAX_ROW_BYTES; a larger one is re-made by sharp.
  */
 export async function pngPassesUnchanged(
   bytes: Uint8Array,
@@ -376,11 +507,13 @@ export async function pngPassesUnchanged(
   const idat: Uint8Array[] = [];
   let at = 8;
   let ended = false;
+  let transparency = ihdr.colourType === 4 || ihdr.colourType === 6;
   while (at + 12 <= bytes.length) {
     const length = view.getUint32(at);
     if (length > INT31_MAX || at + 12 + length > bytes.length) return false;
     const type = ascii(bytes, at + 4, 4);
     if (type === 'IHDR' && at !== 8) return false;
+    if (type === 'tRNS') transparency = true;
     // The PNG specification allows tRNS only for colour types without an
     // alpha channel. For 4 and 6 png-js reads none of its data and goes on
     // to read the chunks inside it, which may hold an IDAT and IEND of their
@@ -400,6 +533,7 @@ export async function pngPassesUnchanged(
   if (at !== bytes.length) return false;
   const rowBytes = Math.ceil((ihdr.width * ihdr.bitDepth * PNG_CHANNELS[ihdr.colourType]!) / 8);
   const expected = ihdr.height * (1 + rowBytes);
+  if (transparency && expected > PNG_PASS_THROUGH_MAX_ROW_BYTES) return false;
   let rows: Buffer;
   try {
     rows = await inflateAsync(Buffer.concat(idat), { maxOutputLength: expected });
@@ -423,7 +557,6 @@ export async function pngPassesUnchanged(
  * over 262,000, which took jay-peg 0.3 to 0.5 s each time it was drawn.
  */
 export const JPEG_MAX_PARSED_PARTS = 256;
-
 
 /**
  * A JPEG's frame when the whole file, SOI to EOI, reads exactly as jay-peg
@@ -454,7 +587,9 @@ function jpegFrameAsJayPegReadsIt(bytes: Uint8Array): JpegFrame | null {
     parts += 1;
     // Nothing may follow the end marker of a JPEG passed on as it is (part 6).
     if (marker === 0xd9) {
-      return frame && scans > 0 && parts <= JPEG_MAX_PARSED_PARTS && at + 2 === bytes.length ? frame : null;
+      return frame && scans > 0 && parts <= JPEG_MAX_PARSED_PARTS && at + 2 === bytes.length
+        ? frame
+        : null;
     }
     if (at + 4 > bytes.length) return null;
     const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;

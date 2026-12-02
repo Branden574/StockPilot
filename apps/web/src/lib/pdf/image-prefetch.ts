@@ -377,9 +377,12 @@ export async function prefetchImagesAsDataUris<K>(
 // timestamp in the path), so a changed logo is fetched afresh.
 // v2 (S45): v1 entries hold PNG and JPEG logos exactly as they were fetched,
 // before the structure checks, and would be served for up to 25 days.
+// v3: a logo with transparency passes unchanged only within
+// PNG_PASS_THROUGH_MAX_ROW_BYTES and is re-made otherwise, so no v2 entry is
+// served.
 const getCachedLogoDataUri = unstable_cache(
   async (url: string): Promise<string> => fetchLogoAsDataUri(url),
-  ['pdf-logo-data-uri-v2'],
+  ['pdf-logo-data-uri-v3'],
   { revalidate: DATA_URI_CACHE_TTL_SEC, tags: ['pdf-image-data-uri'] },
 );
 
