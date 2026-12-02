@@ -270,9 +270,11 @@ export const COUNT_HEADER_MAX_WINDOW_SHARE = 0.35;
  * Should the count's header scroll with the page instead of staying pinned?
  * True once the estimated pinned height passes 35 percent of the window, which
  * leaves the lines, the keyboard and the Post bar room. At 874 points that is
- * a font scale above about 1.75 (AX1, 1.64, stays pinned); on a 667 point
- * phone it is about 1.33. A missing or invalid measurement keeps the header
- * pinned, the way it always was.
+ * a font scale above about 1.75; on a 667 point phone it is about 1.33. In
+ * the simulator the first accessibility size already reports about 1.8 on a
+ * tall phone, so the header is pinned at the ordinary sizes and scrolls from
+ * the first accessibility size up. A missing or invalid measurement keeps the
+ * header pinned, the way it always was.
  */
 export function shouldCountHeaderScroll(
   fontScale: number | null | undefined,

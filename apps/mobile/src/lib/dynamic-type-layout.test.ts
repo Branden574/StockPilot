@@ -317,12 +317,13 @@ describe('liveFontScaleKey', () => {
 });
 
 describe('shouldCountHeaderScroll', () => {
-  it('keeps the header pinned at ordinary and Larger Text sizes on a tall phone', () => {
+  it('keeps the header pinned up to a font scale of about 1.75 on a tall phone', () => {
     for (const fs of [0.82, 1, 1.15, 1.35, 1.64])
       expect(shouldCountHeaderScroll(fs, 874)).toBe(false);
   });
-  it('scrolls it from AX2 up on a tall phone', () => {
-    for (const fs of [1.95, 2.35, 2.76, 3.1]) expect(shouldCountHeaderScroll(fs, 874)).toBe(true);
+  it('scrolls it past that on a tall phone', () => {
+    for (const fs of [1.79, 1.95, 2.35, 2.76, 3.1])
+      expect(shouldCountHeaderScroll(fs, 874)).toBe(true);
   });
   it('scrolls it sooner on a short phone', () => {
     expect(shouldCountHeaderScroll(1, 667)).toBe(false);
