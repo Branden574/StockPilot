@@ -1356,6 +1356,16 @@ PGTAP_TESTS=(
   # preflight and the post-condition, replayed, refuse every wrong state;
   # the lock prelude takes one lock; the file resets its lock_timeout.
   supabase/tests/0488_upload_scans.test.sql
+  # The stored copy of the anonymizing-network exit list and the sign-in
+  # alert's mark (0489): one row only, RLS on with no policy, nothing for
+  # PUBLIC, anon or authenticated, service_role SELECT, INSERT and UPDATE
+  # only (no DELETE); the alert's mark is boolean, not null, default false,
+  # never makes an alert on its own, and is read by the member and an
+  # organization's admins through the two reads, whose arguments, grants and
+  # gates are 0474's (a caller that names 0474's columns only reads as
+  # before). The map folds sign_in_tor_exit like the other per-organization
+  # sign-in reasons.
+  supabase/tests/0489_sign_in_network_list.test.sql
   # The request context reads the caller's own rows by index (0471): the same
   # answer as 0413's body for every kind of caller (several organizations, an
   # invitation not accepted, a disabled account, live and expired Act-as

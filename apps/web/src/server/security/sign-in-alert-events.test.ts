@@ -40,7 +40,12 @@ vi.mock('@/lib/error-reporter', () => ({ reportError }));
 import { recordSecurityEvent } from '@/server/security/events';
 import { clientPlaceFromHeaders, clientSourceHash } from '@/lib/client-ip';
 
-import { recordSignInAlertEvent, recordSignInAlertsHeldEvent } from './sign-in-alert-events';
+import {
+  recordSignInAlertEvent,
+  recordSignInAlertsHeldEvent,
+  recordSignInNetworkEvent,
+} from './sign-in-alert-events';
+import { resetSignInNetworkLimitForTests, SIGN_IN_NETWORK_ORGANIZATION_WINDOW_MS } from './sign-in-network-limit';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -54,6 +59,7 @@ beforeEach(() => {
   h.throwOnFrom = false;
   recorded.mockClear();
   reportError.mockClear();
+  resetSignInNetworkLimitForTests();
   vi.stubEnv('VERCEL', '1');
 });
 afterEach(() => {
@@ -226,6 +232,73 @@ describe('recordSignInAlertsHeldEvent: a sign-in turned away by the daily ceilin
     h.throwOnFrom = true;
     await expect(
       recordSignInAlertsHeldEvent({ userId: USER, source: 'web', place: { country: 'MX', city: null } }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('recordSignInNetworkEvent: a sign-in from a listed exit address (record only)', () => {
+  it('phishing / allowed / sign_in_tor_exit in each organization of the account, the row shape the console reads', async () => {
+    h.members.data = [{ organization_id: ORG_A }, { organization_id: ORG_B }];
+    await recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: 'NL', city: 'Amsterdam' } });
+    expect(recorded.mock.calls.map((c) => c[0])).toEqual([
+      { category: 'phishing', outcome: 'allowed', reason: 'sign_in_tor_exit', source: 'web', organizationId: ORG_A },
+      { category: 'phishing', outcome: 'allowed', reason: 'sign_in_tor_exit', source: 'web', organizationId: ORG_B },
+    ]);
+  });
+
+  it('the place as the other sign-in rows hold it, and no address and no hash of one', async () => {
+    h.members.data = [{ organization_id: ORG_A }];
+    await recordSignInNetworkEvent({ userId: USER, source: 'phone', place: { country: 'DE', city: 'Berlin' } });
+    const headers = recorded.mock.calls[0]![1]!;
+    expect(clientPlaceFromHeaders(headers)).toEqual({ country: 'DE', city: 'Berlin' });
+    expect(clientSourceHash(headers)).toBeNull();
+    expect(headers.get('x-forwarded-for')).toBeNull();
+    expect(headers.get('x-real-ip')).toBeNull();
+  });
+
+  it('an account in no organization: one event with no organization', async () => {
+    await recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: null, city: null } });
+    expect(recorded).toHaveBeenCalledTimes(1);
+    expect(recorded.mock.calls[0]![0]).toMatchObject({ reason: 'sign_in_tor_exit', organizationId: null });
+  });
+
+  it('at most one row per organization per minute in this instance, however many accounts sign in', async () => {
+    h.members.data = [{ organization_id: ORG_A }, { organization_id: ORG_B }];
+    for (let i = 0; i < 40; i += 1) {
+      await recordSignInNetworkEvent({
+        userId: `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`,
+        source: i % 2 ? 'web' : 'phone',
+        place: { country: i % 3 ? 'NL' : 'DE', city: null },
+      });
+    }
+    const torRows = recorded.mock.calls.map((c) => c[0]).filter((e) => e.reason === 'sign_in_tor_exit');
+    expect(torRows.map((e) => e.organizationId)).toEqual([ORG_A, ORG_B]);
+    expect(SIGN_IN_NETWORK_ORGANIZATION_WINDOW_MS).toBe(60_000);
+  });
+
+  it('so the overflow path is never reached by this reason: one key of an organization\'s slice and of its minute', async () => {
+    const real = await vi.importActual<typeof import('@/server/security/events')>('@/server/security/events');
+    h.members.data = [{ organization_id: ORG_A }];
+    for (let i = 0; i < 200; i += 1) {
+      await recordSignInNetworkEvent({
+        userId: `22222222-2222-4222-8222-${String(i).padStart(12, '0')}`,
+        source: 'web',
+        place: { country: 'NL', city: null },
+      });
+    }
+    const perOrganization = recorded.mock.calls.filter((c) => c[0].organizationId === ORG_A).length;
+    expect(perOrganization).toBe(1);
+    // Fewer than the recorder's per-organization slice (past which over_buffer_cap rows are made) and the
+    // database's 60 rows a minute (past which over_minute_cap rows are made).
+    expect(perOrganization).toBeLessThan(real.MAX_WAITING_KEYS_PER_ORGANIZATION);
+    expect(perOrganization).toBeLessThan(60);
+    expect(recorded.mock.calls.some((c) => /over_/.test(String(c[0].reason)))).toBe(false);
+  });
+
+  it('never throws', async () => {
+    h.throwOnFrom = true;
+    await expect(
+      recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: null, city: null } }),
     ).resolves.toBeUndefined();
   });
 });

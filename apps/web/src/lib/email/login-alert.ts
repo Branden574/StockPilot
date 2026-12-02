@@ -63,6 +63,8 @@ export async function sendNewDeviceLoginEmail(args: {
   /** What was new (part 3). A device by default. */
   newDevice?: boolean;
   newCountry?: boolean;
+  /** The sign-in came from an address on the stored list of anonymizing-network exits (0489). */
+  anonymizingNetwork?: boolean;
   /** The signed "This was not me" link (part 3), or null when the alert's record could not be written. */
   notMeUrl?: string | null;
 }): Promise<void> {
@@ -88,6 +90,7 @@ export async function sendNewDeviceLoginEmail(args: {
       newDevice: args.newDevice ?? !args.newCountry,
       newCountry: args.newCountry === true,
     },
+    anonymizingNetwork: args.anonymizingNetwork === true,
     notMeUrl: args.notMeUrl ?? null,
   });
 

@@ -67,6 +67,8 @@ export interface OrganizationSignInAlert {
   status: SignInAlertStatus;
   resolvedAt: string | null;
   createdAt: string;
+  /** The sign-in came from an anonymizing network (0489); false when the read does not say. */
+  anonymizingNetwork: boolean;
 }
 
 /** One of the member's own alerts. */
@@ -81,6 +83,8 @@ export interface MySignInAlert {
   city: string | null;
   status: SignInAlertStatus;
   createdAt: string;
+  /** The sign-in came from an anonymizing network (0489); false when the read does not say. */
+  anonymizingNetwork: boolean;
 }
 
 type RpcError = { code?: string | null };
@@ -123,6 +127,7 @@ function organizationRowOf(raw: Record<string, unknown>): OrganizationSignInAler
     status,
     resolvedAt: text(raw.resolved_at),
     createdAt,
+    anonymizingNetwork: raw.anonymizing_network === true,
   };
 }
 
@@ -142,6 +147,7 @@ function myRowOf(raw: Record<string, unknown>): MySignInAlert | null {
     city: text(raw.city),
     status,
     createdAt,
+    anonymizingNetwork: raw.anonymizing_network === true,
   };
 }
 

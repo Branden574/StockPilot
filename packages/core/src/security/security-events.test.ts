@@ -67,6 +67,7 @@ describe('security events: the lists the database checks', () => {
       'sign_in_new_country',
       'sign_in_not_me',
       'sign_in_alerts_held',
+      'sign_in_tor_exit',
       'auth_rate_limited',
       'auth_log_over_cap',
       'unclassified_sign_in_refusals',
@@ -120,11 +121,17 @@ describe('security events: the lists the database checks', () => {
     expect(securityEventReasonLabel('upload_not_fully_checked')).toBe(
       'A file the checks could not fully read was accepted',
     );
-    expect(SECURITY_EVENT_CONSOLE_ONLY_REASONS).toEqual(['upload_not_fully_checked']);
+    expect(SECURITY_EVENT_CONSOLE_ONLY_REASONS).toEqual(['upload_not_fully_checked', 'sign_in_tor_exit']);
     expect(isConsoleOnlySecurityEventReason('upload_not_fully_checked')).toBe(true);
     for (const reason of ['upload_could_not_check', 'wrong_password', '', null, 42]) {
       expect(isConsoleOnlySecurityEventReason(reason)).toBe(false);
     }
+  });
+
+  it('names a sign-in from an anonymizing network, which only the console reads, without naming the network', () => {
+    expect(securityEventReasonLabel('sign_in_tor_exit')).toBe('Sign-in from an anonymizing network');
+    expect(isConsoleOnlySecurityEventReason('sign_in_tor_exit')).toBe(true);
+    expect(securityEventReasonLabel('sign_in_tor_exit')).not.toMatch(/\btor\b/i);
   });
 
   it('the two overflow rows read the same', () => {

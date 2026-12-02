@@ -9,10 +9,16 @@ import { reportError } from '@/lib/error-reporter';
 import { cityForRecord } from '@/lib/place-name';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { anonymizingNetworkLookupAfterResponse } from '@/server/security/anonymizing-network-list';
 import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
+import {
+  SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS,
+  takeSignInNetworkSlot,
+} from '@/server/security/sign-in-network-limit';
 import {
   recordSignInAlertEvent,
   recordSignInAlertsHeldEvent,
+  recordSignInNetworkEvent,
 } from '@/server/security/sign-in-alert-events';
 import { dispatchEvent } from '@/server/services/integration-events';
 
@@ -306,11 +312,19 @@ async function takeBack(
   });
 }
 
+/** The answers for a column the table does not have (PostgREST's schema cache, then Postgres). */
+const MISSING_COLUMN_CODES = new Set(['PGRST204', '42703']);
+
 /**
  * The sign_in_alerts row, written BEFORE the email so the email's link can
  * name it. Its id, or null when it could not be written (reported with the
  * code only): the email then goes without the link, so an alert is never lost
  * for its record.
+ *
+ * THE MARK (migration 0489): anonymizing_network is sent only when it is true
+ * (the column's default is false). When the table does not have the column
+ * yet (this web release ahead of its migration), the answer is a missing
+ * column, and the row is written once more without the mark.
  */
 async function insertAlertRow(
   admin: AdminClient,
@@ -326,9 +340,17 @@ async function insertAlertRow(
     country: string | null;
     city: string | null;
   },
+  anonymizingNetwork: boolean,
 ): Promise<string | null> {
   try {
-    const { data, error } = await admin.from('sign_in_alerts').insert(row).select('id').single();
+    const marked: typeof row & { anonymizing_network?: boolean } = anonymizingNetwork
+      ? { ...row, anonymizing_network: true }
+      : row;
+    let answer = await admin.from('sign_in_alerts').insert(marked).select('id').single();
+    if (anonymizingNetwork && answer.error && MISSING_COLUMN_CODES.has(codeOf(answer.error) ?? '')) {
+      answer = await admin.from('sign_in_alerts').insert(row).select('id').single();
+    }
+    const { data, error } = answer;
     const id = (data as { id?: unknown } | null)?.id;
     if (error || typeof id !== 'string') {
       void reportError(new Error('A sign-in alert could not be recorded'), {
@@ -469,6 +491,14 @@ export async function noteLoginDevice(args: {
   /** Which app signed in. */
   client?: 'web' | 'phone';
 }): Promise<void> {
+  // Record only: a sign-in from a listed exit address writes one security
+  // event, and marks the alert below when one is written anyway. Asked first
+  // and on its own, so nothing below can skip it. This whole function runs
+  // after the sign-in was answered, so on a cold instance the question may
+  // wait up to COLD_START_WAIT_MS for the first read of the list; the event's
+  // own writing is awaited in `finally` below.
+  const networkAnswer = signInFromAnonymizingNetwork(args.ip);
+  const networkNote = networkAnswer.then((match) => (match ? noteSignInNetwork(args) : undefined));
   try {
     const ua = (args.userAgent ?? '').trim() || 'Unknown device';
     const label = args.deviceLabel?.trim() || null;
@@ -563,7 +593,7 @@ export async function noteLoginDevice(args: {
       device_hash: hash,
       country: place.country,
       city: place.city,
-    });
+    }, await networkAnswer);
 
     if (emailHeld && alertId === null) {
       // No email and no row: this sign-in would leave no trace of its alert.
@@ -582,6 +612,7 @@ export async function noteLoginDevice(args: {
         place,
         newDevice,
         newCountry,
+        anonymizingNetwork: await networkAnswer,
         notMeUrl: alertId ? signInAlertLinkUrl({ alertId, userId: args.userId }) : null,
       });
     }
@@ -658,6 +689,59 @@ export async function noteLoginDevice(args: {
   } catch (e) {
     // Never let an alert failure affect sign-in.
     void reportError(e, { tag: 'auth.login_device_note_failed', level: 'warning' });
+  } finally {
+    await networkNote;
+  }
+}
+
+/**
+ * Whether this sign-in's address is on the stored list of anonymizing-network
+ * exits (server/security/anonymizing-network-list.ts). The address is the
+ * caller's `ip`: every caller reads it with lib/client-ip.ts
+ * clientIpForRecord, the app's one trusted rule. The lookup is set membership
+ * in memory, asked at once; with no list in hand yet it starts the read and
+ * waits for it at most COLD_START_WAIT_MS, then answers 'unknown' (not
+ * marked). Never rejects.
+ */
+function signInFromAnonymizingNetwork(ip: string | null): Promise<boolean> {
+  try {
+    return anonymizingNetworkLookupAfterResponse(ip).then(
+      (answer) => answer === 'match',
+      () => false,
+    );
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/**
+ * A sign-in from a listed address: one security event (sign_in_tor_exit,
+ * record only) in each of the account's organizations, at most once per
+ * account per SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS in this instance
+ * (server/security/sign-in-network-limit.ts), with the country only. Nothing
+ * acts on the event: no response and no notice of its own (an alert written
+ * anyway for a new device or a new country carries the mark). Never rejects.
+ */
+function noteSignInNetwork(args: {
+  userId: string;
+  place?: { country: string | null; city: string | null } | null;
+  client?: 'web' | 'phone';
+}): Promise<void> {
+  try {
+    if (!takeSignInNetworkSlot(`account:${args.userId}`, SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS)) {
+      return Promise.resolve();
+    }
+    const country =
+      typeof args.place?.country === 'string' && /^[A-Z]{2}$/.test(args.place.country)
+        ? args.place.country
+        : null;
+    return recordSignInNetworkEvent({
+      userId: args.userId,
+      source: args.client === 'phone' ? 'phone' : 'web',
+      place: { country, city: null },
+    }).catch(() => undefined);
+  } catch {
+    return Promise.resolve();
   }
 }
 

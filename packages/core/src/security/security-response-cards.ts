@@ -587,6 +587,36 @@ export const SECURITY_RESPONSE_CARDS: readonly SecurityResponseCard[] = [
       "It does not say which account, or how many of those sign-ins were really the member's. The held alerts are not listed one by one.",
   },
   {
+    id: 'sign-in-anonymizing-network',
+    title: 'Sign-in from an anonymizing network',
+    reasons: ['sign_in_tor_exit'],
+    whatThisIs:
+      'A member signed in from an address on a published list of exits of an anonymizing network, which hides where a person really is. Some people use one for privacy, and it can also be someone else using their password.',
+    alreadyDid: [
+      'Recorded only: the sign-in went ahead, and nobody was told.',
+      "The organization's own Blocked activity page and its own reads of the record do not list these; only this console does.",
+      'The record keeps the organization, the country the request came from and the time, never the account or the address. At most one is recorded per account an hour.',
+    ],
+    doNow: [
+      {
+        text: 'Usually nothing. One now and then is often a member who values their privacy.',
+      },
+      {
+        text: 'If the same organization also shows wrong passwords, wrong codes or a sign-in a member said was not them in the same hours, treat it as a possible break-in.',
+      },
+      { step: 'look-at-sign-in-alerts' },
+    ],
+    ifGotThrough: [
+      { step: 'ask-member-not-me' },
+      { step: 'stop-access', lead: 'If you cannot reach the member:' },
+      { step: 'send-reset' },
+      { step: 'look-at-audit' },
+      { step: 'tell-the-owner' },
+    ],
+    cannotTell:
+      'It does not say which member signed in or whether it was really them. The list is published by others and changes often, so a sign-in through such a network that is not on the list is not recorded, and an address can be listed after it stopped being an exit. The check covers only the older, four-part form of network address, not the newer, longer form.',
+  },
+  {
     id: 'sign-in-log-unmatched',
     title: 'Refused sign-ins our server has no record of',
     reasons: ['unrecorded_server_form_password', 'unrecorded_server_form_code'],

@@ -479,16 +479,16 @@ select is(
 select is(
   array[pg_temp.list_of('c_folded_reasons'), pg_temp.list_of('c_tally_reasons'),
         pg_temp.list_of('c_flood_reasons'), pg_temp.list_of('c_late_sources')],
-  array['''sign_in_new_country'', ''sign_in_not_me'', ''sign_in_alerts_held''',
+  array['''sign_in_new_country'', ''sign_in_not_me'', ''sign_in_alerts_held'', ''sign_in_tor_exit''',
         '''too_many_forms_to_count'', ''unrecorded_server_form_password'', ''unrecorded_server_form_code''',
         '''over_minute_cap'', ''over_buffer_cap'', ''auth_log_over_cap''',
         '''phone'', ''api'''],
-  '0478/13: the four lists of the counting rules are exactly: recorded once in each organization (sign_in_new_country, sign_in_not_me, sign_in_alerts_held); tallies (too_many_forms_to_count, unrecorded_server_form_password, unrecorded_server_form_code); past a cap (over_minute_cap, over_buffer_cap, auth_log_over_cap); late sources (phone, api)');
+  '0478/13: the four lists of the counting rules are exactly: recorded once in each organization (sign_in_new_country, sign_in_not_me, sign_in_alerts_held; and sign_in_tor_exit since 0489); tallies (too_many_forms_to_count, unrecorded_server_form_password, unrecorded_server_form_code); past a cap (over_minute_cap, over_buffer_cap, auth_log_over_cap); late sources (phone, api)');
 select is(
   (select array[count(*)::int, count(distinct r)::int, count(*) filter (where r !~ '^[a-z][a-z0-9_]{0,47}$')::int]
      from unnest(pg_temp.list_items('c_folded_reasons') || pg_temp.list_items('c_tally_reasons')
                  || pg_temp.list_items('c_flood_reasons')) r),
-  array[9, 9, 0],
+  array[10, 10, 0],
   '0478/14: no reason is in two of the three reason lists, and each is a reason code the record accepts');
 select is(
   (select array_agg((regexp_count(p.prosrc, 'constant text\[\]'))::int order by p.proname)
@@ -808,8 +808,10 @@ select is(
                 (a -> 'no_place' -> 'bots' ->> 'blocked')::int, jsonb_array_length(a -> 'by_country'),
                 (a -> 'by_country' -> 0 ->> 'events')::int, jsonb_array_length(a -> 'flood_rows')]
      from (select public.platform_security_map(pg_temp.m(-45), pg_temp.m(-15), null) as a) x),
-  (select array[3, 10 * n, 10 * n, 1, 3, n] from (select cardinality(pg_temp.list_items('c_flood_reasons')) as n) y),
-  '0478/51: each of the three reasons recorded once in each organization counts 1 for three organizations (3 in all, the only group by country), and each reason past a cap is counted with no place (10 each) and listed');
+  (select array[f, 10 * n, 10 * n, 1, f, n]
+     from (select cardinality(pg_temp.list_items('c_flood_reasons')) as n,
+                  cardinality(pg_temp.list_items('c_folded_reasons')) as f) y),
+  '0478/51: each reason recorded once in each organization counts 1 for three organizations (one per reason in all, the only group by country; four reasons since 0489), and each reason past a cap is counted with no place (10 each) and listed');
 rollback to savepoint every_listed_reason;
 
 -- The city, a live minute with no country, and the window's end on a folded

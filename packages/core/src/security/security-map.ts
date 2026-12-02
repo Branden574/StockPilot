@@ -61,6 +61,9 @@ export const SECURITY_MAP_FOLDED_REASONS = [
   'sign_in_new_country',
   'sign_in_not_me',
   'sign_in_alerts_held',
+  // Since migration 0489: a sign-in from a listed exit address, recorded once
+  // in each organization of the account (sign-in-alert-events.ts).
+  'sign_in_tor_exit',
 ] as const;
 /** A number that can be a count of other rows of the record: in no total; listed apart. */
 export const SECURITY_MAP_TALLY_REASONS = [

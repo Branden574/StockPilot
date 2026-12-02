@@ -145,13 +145,20 @@ export const UPLOAD_SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, string
 };
 
 /**
- * Reasons only the platform console reads (stage 6d): an organization's
+ * Reasons only the platform console reads (stage 6d, and the sign-in network
+ * record): an organization's
  * Blocked activity page leaves them out of its rows and its totals (apps/web
  * server/services/security-events.ts). A file accepted although the checks
  * could not read all of it is a signal for the people who tune the checks,
  * not a refusal to show an organization.
  */
-export const SECURITY_EVENT_CONSOLE_ONLY_REASONS: readonly string[] = ['upload_not_fully_checked'];
+export const SECURITY_EVENT_CONSOLE_ONLY_REASONS: readonly string[] = [
+  'upload_not_fully_checked',
+  // A sign-in from an address on a published list of anonymizing-network
+  // exits (record only, stage 1): a signal for the platform's own people,
+  // never shown to an organization.
+  'sign_in_tor_exit',
+];
 
 export function isConsoleOnlySecurityEventReason(reason: unknown): boolean {
   return typeof reason === 'string' && SECURITY_EVENT_CONSOLE_ONLY_REASONS.includes(reason);
@@ -192,6 +199,10 @@ export const SECURITY_EVENT_REASON_LABELS: Readonly<Record<string, string>> = {
   // app keep the shared label: their wording is a separate decision.
   sign_in_new_country: 'Sign-in from a new country',
   sign_in_not_me: 'A member said a sign-in was not them',
+  // Record only, read on the platform console alone (console-only above):
+  // the sign-in came from an address on a published list of exits of an
+  // anonymizing network. Allowed: the sign-in went ahead and nothing acts on it.
+  sign_in_tor_exit: 'Sign-in from an anonymizing network',
   // Read from the sign-in service's own log (the phone app and direct
   // callers): its own limit refused the attempt, or more refusals came in one
   // hour than could be listed one by one. Stored as flagged, never as blocked

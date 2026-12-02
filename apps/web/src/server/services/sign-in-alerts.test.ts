@@ -161,8 +161,15 @@ describe('forOrganization', () => {
         status: 'open',
         resolvedAt: null,
         createdAt: '2026-11-20T15:30:00+00:00',
+        anonymizingNetwork: false,
       },
     ]);
+  });
+
+  it('the organization\'s list reads the anonymizing-network mark (0489), false when the read does not return it', async () => {
+    const db = client({ data: [{ ...ORG_ROW, anonymizing_network: true }, { ...ORG_ROW, id: 'y' }], error: null });
+    const rows = await service(db, { role: 'admin' }).forOrganization();
+    expect(rows.map((r) => r.anonymizingNetwork)).toEqual([true, false]);
   });
 
   it('a 42501 from the database is forbidden, not reported', async () => {
@@ -207,8 +214,15 @@ describe('mine', () => {
         city: null,
         status: 'open',
         createdAt: '2026-11-20T15:30:00+00:00',
+        anonymizingNetwork: false,
       },
     ]);
+  });
+
+  it('reads the anonymizing-network mark (0489) when the read returns it, and false when it does not (before the migration)', async () => {
+    const db = client({ data: [{ ...MY_ROW, anonymizing_network: true }, { ...MY_ROW, id: 'x' }], error: null });
+    const rows = await service(db, { role: 'staff' }).mine();
+    expect(rows?.map((r) => r.anonymizingNetwork)).toEqual([true, false]);
   });
 
   it('an answer that cannot be read is null; only an error other than 42501 is reported', async () => {

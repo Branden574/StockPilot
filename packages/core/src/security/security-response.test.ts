@@ -66,8 +66,9 @@ const ALL_TEXT = [
 const RECORD_REASONS = Object.keys(SECURITY_EVENT_REASON_LABELS).sort();
 
 describe('every reason code of the record has exactly one card', () => {
-  it('the record holds the 46 reasons the content draft was written for, and the upload reasons of part 6', () => {
-    expect(RECORD_REASONS).toHaveLength(52);
+  it('the record holds the 46 reasons the content draft was written for, the upload reasons of part 6, and the sign-in network record', () => {
+    expect(RECORD_REASONS).toHaveLength(53);
+    expect(securityResponseCardIdFor('sign_in_tor_exit')).toBe('sign-in-anonymizing-network');
     for (const reason of [
       'upload_wrong_type',
       'upload_active_content',
@@ -172,6 +173,7 @@ describe('the urgency levels', () => {
         'repeated-wrong-guesses',
         'second-step-paused',
         'sign-in-alerts-held',
+        'sign-in-anonymizing-network',
         'sign-in-log-unmatched',
         'sign-in-log-unusual',
         'sign-in-new-country',
@@ -187,6 +189,8 @@ describe('the urgency levels', () => {
     expect(securityResponseLevelFor('sign_in_not_me')).toBe('act_now');
     expect(securityResponseLevelFor('sign_in_new_country')).toBe('look_today');
     expect(securityResponseLevelFor('env_file')).toBe('stopped');
+    // Record only, and allowed: never "Stopped: nothing to do", never "Act now".
+    expect(securityResponseLevelFor('sign_in_tor_exit')).toBe('look_today');
   });
 });
 

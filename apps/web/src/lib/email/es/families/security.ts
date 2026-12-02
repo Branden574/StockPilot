@@ -42,7 +42,12 @@ import {
 } from '../components';
 import { esEmailById } from '../registry';
 import { DELETE_ACCOUNT_NEWEST_CODE_ONLY_COPY } from '@/components/settings/delete-account-copy';
-import { NOT_ME_WORDS, reportedMemberName } from '@/lib/auth/sign-in-alert-words';
+import {
+  ANONYMIZING_NETWORK_SENTENCE,
+  ANONYMIZING_NETWORK_WORDS,
+  NOT_ME_WORDS,
+  reportedMemberName,
+} from '@/lib/auth/sign-in-alert-words';
 import { ES_LIGHT, ES_MONO_INLINE, esAssetUrl } from '../tokens';
 
 const L = ES_LIGHT;
@@ -225,6 +230,12 @@ export interface SigninAlertEmailParams {
   /** What was new: the device (the default), the country, or both. Part 3. */
   kind?: { newDevice: boolean; newCountry: boolean };
   /**
+   * The sign-in came from an address on the stored list of anonymizing-network
+   * exits (migration 0489). The IP address row says so, and the text part
+   * has a Network line. Left out or false: the email is as before.
+   */
+  anonymizingNetwork?: boolean;
+  /**
    * The signed "This was not me" link (lib/auth/sign-in-alert-url.ts). With
    * it, the email's primary button; without it (the alert's record could not
    * be written), the buttons are as before. Part 3.
@@ -327,7 +338,9 @@ export function renderSigninAlertEmail(params: SigninAlertEmailParams): Rendered
               {
                 label: 'IP address',
                 valueHtml: ip,
-                subHtml: 'Approximate location signal, based on network',
+                subHtml: params.anonymizingNetwork
+                  ? `${ANONYMIZING_NETWORK_WORDS}. ${ANONYMIZING_NETWORK_SENTENCE}`
+                  : 'Approximate location signal, based on network',
               },
               { label: 'Account', valueHtml: email },
             ],
@@ -387,6 +400,7 @@ export function renderSigninAlertEmail(params: SigninAlertEmailParams): Rendered
     `Device:      ${params.device}`,
     ...(location ? [`Location:    ${location} (approximate)`] : []),
     `IP address:  ${params.ip && params.ip !== 'unknown' ? params.ip : 'Unknown'}`,
+    ...(params.anonymizingNetwork ? [`Network:     ${ANONYMIZING_NETWORK_WORDS}. ${ANONYMIZING_NETWORK_SENTENCE}`] : []),
     `Date & time: ${params.when}`,
     ...(params.kind ? [`Why:         ${kindWords}`] : []),
     '',

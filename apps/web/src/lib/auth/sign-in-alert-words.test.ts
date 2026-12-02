@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ANONYMIZING_NETWORK_SENTENCE,
+  ANONYMIZING_NETWORK_WORDS,
   NOT_ME_WORDS,
   REPORTED_MEMBER_NAME_MAX,
   countryName,
@@ -72,6 +74,17 @@ describe('signInAlertKindWords and signInAlertBadges', () => {
     expect(signInAlertBadges({ newDevice: false, newCountry: true, country: null })).toEqual([
       'New country',
     ]);
+  });
+
+  it('an alert from an anonymizing network (0489) adds the mark last, in plain words', () => {
+    expect(
+      signInAlertBadges({ newDevice: true, newCountry: false, country: null, anonymizingNetwork: true }),
+    ).toEqual(['New device', 'Anonymizing network']);
+    expect(
+      signInAlertBadges({ newDevice: true, newCountry: false, country: null, anonymizingNetwork: false }),
+    ).toEqual(['New device']);
+    expect(ANONYMIZING_NETWORK_WORDS).toBe('Anonymizing network');
+    expect(`${ANONYMIZING_NETWORK_WORDS} ${ANONYMIZING_NETWORK_SENTENCE}`).not.toMatch(/\btor\b/i);
   });
 });
 

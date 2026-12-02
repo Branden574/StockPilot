@@ -215,6 +215,11 @@ const serverSchema = z.object({
   // hook address before use and never printed, logged, answered or committed;
   // tests make up their own.
   SCANNER_LIBRARY_REFRESH_HOOK_URL: optionalSecret.transform((s) => s.trim()),
+  // The record of sign-ins from a published list of anonymizing-network exit
+  // addresses (server/security/anonymizing-network-list.ts): "off" turns it
+  // off (no list is loaded, nothing is recorded). Unset or any other value,
+  // it is on. Read as plain text so a bad value can never stop the app.
+  SECURITY_SIGN_IN_NETWORK_FLAG: optionalSecret.transform((s) => s.trim()),
 });
 
 const clientSchema = z.object({

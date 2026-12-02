@@ -65,6 +65,7 @@ function AlertBadges({ alert }: { alert: MySignInAlert }) {
         newDevice: alert.newDevice,
         newCountry: alert.newCountry,
         country: alert.country,
+        anonymizingNetwork: alert.anonymizingNetwork,
       }).map((words) => (
         <Badge key={words} variant="warning" className="shrink-0">
           {words}

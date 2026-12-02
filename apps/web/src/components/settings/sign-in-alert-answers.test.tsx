@@ -54,6 +54,7 @@ function alert(extra: Partial<MySignInAlert> = {}): MySignInAlert {
     city: 'Tijuana',
     status: 'open',
     createdAt: '2026-11-20T15:30:00Z',
+    anonymizingNetwork: false,
     ...extra,
   };
 }
@@ -167,6 +168,18 @@ describe('a session with an open alert', () => {
     expect(within(row).getByText('New device')).toBeTruthy();
     expect(within(row).queryByRole('button', { name: 'This was me' })).toBeNull();
     expect(within(row).getByText('You said this was you.')).toBeTruthy();
+  });
+
+  it('an alert from an anonymizing network shows the mark beside the others (0489); one without it does not', () => {
+    render(<ActiveSessions sessions={SESSIONS as never} alerts={[alert({ anonymizingNetwork: true })]} />);
+    const row = screen.getByText('Firefox on Windows', { selector: 'span' }).closest('li')!;
+    expect(within(row).getByText('Anonymizing network')).toBeTruthy();
+    expect(within(row).getByText('New device')).toBeTruthy();
+  });
+
+  it('an alert without the mark shows no mark', () => {
+    render(<ActiveSessions sessions={SESSIONS as never} alerts={[alert()]} />);
+    expect(screen.queryByText('Anonymizing network')).toBeNull();
   });
 });
 
