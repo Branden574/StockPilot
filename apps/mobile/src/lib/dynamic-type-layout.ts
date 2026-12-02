@@ -253,3 +253,34 @@ export function liveFontScaleKey(
   const now = fontScaleKey(fontScale);
   return now === fontScaleKey(launchFontScale) ? undefined : now;
 }
+
+/**
+ * Cycle count (Classic look): the pinned header is Back, the eyebrow, the
+ * UNCAPPED reference title, the place and progress line, the progress bar and
+ * the badge row. Measured at AX5 (fontScale about 3.1) it is about 540 of 874
+ * points, so an in-progress count had no scroll area left and no line could be
+ * entered. At default size it is about 175 points; it grows about linearly with
+ * the font scale because the title is uncapped.
+ */
+export const COUNT_HEADER_POINTS_AT_DEFAULT = 175;
+/** The most of the window a pinned count header may take before it scrolls with the page. */
+export const COUNT_HEADER_MAX_WINDOW_SHARE = 0.35;
+
+/**
+ * Should the count's header scroll with the page instead of staying pinned?
+ * True once the estimated pinned height passes 35 percent of the window, which
+ * leaves the lines, the keyboard and the Post bar room. At 874 points that is
+ * a font scale above about 1.75 (AX1, 1.64, stays pinned); on a 667 point
+ * phone it is about 1.33. A missing or invalid measurement keeps the header
+ * pinned, the way it always was.
+ */
+export function shouldCountHeaderScroll(
+  fontScale: number | null | undefined,
+  windowHeight: number | null | undefined,
+): boolean {
+  if (typeof fontScale !== 'number' || !Number.isFinite(fontScale) || fontScale <= 0) return false;
+  if (typeof windowHeight !== 'number' || !Number.isFinite(windowHeight) || windowHeight <= 0)
+    return false;
+  const scale = Math.max(fontScale, 1);
+  return COUNT_HEADER_POINTS_AT_DEFAULT * scale > windowHeight * COUNT_HEADER_MAX_WINDOW_SHARE;
+}

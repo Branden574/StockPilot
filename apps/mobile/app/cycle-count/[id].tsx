@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -55,7 +56,7 @@ import {
   countNotSavedAlert,
 } from '@/lib/count-save-refusal';
 import { notACountMessage } from '@/lib/count-box-words';
-import { footerReservation } from '@/lib/dynamic-type-layout';
+import { footerReservation, shouldCountHeaderScroll } from '@/lib/dynamic-type-layout';
 import {
   cacheCycleCount,
   cacheWriteScope,
@@ -231,6 +232,7 @@ export default function CycleCountDetail() {
   // lines as one grouped surface and the entry card at the foot; every
   // Classic control, box, gate and sentence stays where it is.
   const lg = useGlass();
+  const { fontScale, height: windowHeight } = useWindowDimensions();
   const outline = buttonTone('outline', c);
   const post = buttonTone('primary', c);
   const warnPill = pillTone('warn', c);
@@ -1208,13 +1210,18 @@ export default function CycleCountDetail() {
     );
   }
 
-  // Classic, FINISHED count only: the header (Back, the uncapped title, the
-  // progress, the badges) is tall at the largest text sizes (about 540 of 874
-  // points at AX5). Fixed above the scroll it left no scroll area once the
-  // keyboard opened for "Add a note", so the box and Add note could not be
-  // reached. It scrolls with the page instead. An open count and the newer
-  // look keep it pinned where it always was.
-  const headerInScroll = lg ? false : !!header && isFinishedCount(header.status);
+  // Classic: the header (Back, the uncapped title, the progress, the badges)
+  // is tall at the largest text sizes (about 540 of 874 points at AX5). Pinned
+  // above the scroll it left no scroll area, so a finished count's "Add a note"
+  // box, and on an open count every line, could not be reached. A finished
+  // count always scrolls it with the page; an open count does so only once the
+  // text is large enough that the pinned header would take too much of the
+  // window (shouldCountHeaderScroll), so counters keep the pinned reference and
+  // progress at ordinary sizes. The newer look keeps it pinned.
+  const headerInScroll = lg
+    ? false
+    : (!!header && isFinishedCount(header.status)) ||
+      shouldCountHeaderScroll(fontScale, windowHeight);
   const headerBlock = (
     <View style={[styles.header, { borderBottomColor: c.hair }, lg && glassCountStyles(lg).header]}>
       {/* Liquid Glass: the board's nav (Back circle, the reference as the
