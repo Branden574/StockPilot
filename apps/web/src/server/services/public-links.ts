@@ -148,6 +148,9 @@ export const PUBLIC_TOKEN_RESOLVE_TAG = 'public-org-by-token';
  */
 const TOKEN_RESOLUTION_GONE = { expire: 0 } as const;
 
+/** A new link address or a removal that found the link already changed. */
+const LINK_CHANGED_COPY = 'Public link not found or already changed.';
+
 // Deliberately NO token/token_hash column: since migration 0330 the DB holds
 // only sha256(token), and even the hash never leaves the service — list/get
 // feed client components, and echoing the hash there would put a stable
@@ -445,9 +448,13 @@ export class PublicLinksService {
     const token = generateToken();
     const tokenHash = sha256Hex(token);
 
-    // The organization column first, then the link: should the link write
-    // fail, the column holds a hash whose token was never handed out, and
-    // the old URL still works only through the link row the caller can see.
+    // The organization column first, then the link. The link write matches
+    // the hash read above too, so of two changes to the same link only the
+    // first lands and the other is refused without handing out its token.
+    // Should the link write fail or be refused, the column is left holding a
+    // hash whose token was never handed out (or nothing), never one that
+    // was: it is not put back, because by then another change may have
+    // retired the old hash.
     const organizationTokenMoved = await this.moveOrganizationToken(before.token_hash, tokenHash);
 
     const { data, error } = await this.ctx.supabase
@@ -455,10 +462,11 @@ export class PublicLinksService {
       .update({ token_hash: tokenHash })
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
+      .eq('token_hash', before.token_hash)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!data) throw new ServiceError('not_found', 'Public link not found');
+    if (!data) throw new ServiceError('conflict', LINK_CHANGED_COPY);
 
     await audit(
       {
@@ -481,18 +489,20 @@ export class PublicLinksService {
   async remove(id: string): Promise<void> {
     this.gate();
     const before = await this.loadForAudit(id);
-    // The organization column first, then the link (see rotateToken): a
-    // removed link leaves no organization-level form of its URL behind.
+    // The organization column first, then the link, which must still carry
+    // the hash read above (see rotateToken): a removed link leaves no
+    // organization-level form of its URL behind.
     const organizationTokenCleared = await this.moveOrganizationToken(before.token_hash, null);
     const { data, error } = await this.ctx.supabase
       .from('public_request_links')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
+      .eq('token_hash', before.token_hash)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!data) throw new ServiceError('not_found', 'Public link not found');
+    if (!data) throw new ServiceError('conflict', LINK_CHANGED_COPY);
     // Same audit hygiene as update(): never write the token hash to audit.
     const { token_hash: _beforeHash, ...beforeForAudit } = before;
     await audit(
@@ -810,8 +820,8 @@ export class PublicLinksService {
    * request link", so the two carry the same hash). The public page, the
    * submit route and the tracking reads still accept it. When it equals this
    * link's hash, it follows the link: moved to `nextHash` on a new token,
-   * cleared (`null`) on removal. Any other value is left alone, so a link
-   * that is not the General one never touches the organization row.
+   * cleared (`null`) on removal. Any other value is left alone, so for a link
+   * that is not the General one the organization row does not change.
    *
    * One compare-and-set on the link's own hash, scoped to the active
    * organization. Service-role client because the organizations update

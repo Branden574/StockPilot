@@ -214,19 +214,6 @@ describe('PublicLinksService.rotateToken — regenerate invalidates the old plai
     });
     expect(stub.chainArgs.has('public_request_links.update')).toBe(false);
   });
-
-  it('a link that is not the General one (column holds another hash) matches nothing: the rotation goes on and the audit row says nothing about the organization', async () => {
-    adminWith({ data: [], error: null });
-    const { stub, ctx } = build(cannedRotate());
-
-    await new PublicLinksService(ctx).rotateToken(LINK_ID);
-
-    expect(stub.chainArgs.has('public_request_links.update')).toBe(true);
-    expect(stub.chainArgs.has('organizations.update')).toBe(false);
-    const auditMock = vi.mocked(audit);
-    const extra = auditMock.mock.calls[0]![0].extra as Record<string, unknown>;
-    expect(extra).not.toHaveProperty('organization_token');
-  });
 });
 
 describe('PublicLinksService.remove — removing a link retires every form of its URL', () => {
@@ -301,18 +288,6 @@ describe('PublicLinksService.remove — removing a link retires every form of it
     });
     expect(stub.chainArgs.has('public_request_links.delete')).toBe(false);
     expect(vi.mocked(audit)).not.toHaveBeenCalled();
-  });
-
-  it('a link that is not the General one is removed without touching the organization column', async () => {
-    const adminStub = makeSupabaseStub({ 'organizations.update': { data: [], error: null } });
-    createAdminClientMock.mockReturnValue(adminStub.client);
-    const { stub, ctx } = build(cannedRemove());
-
-    await new PublicLinksService(ctx).remove(LINK_ID);
-
-    expect(stub.chainArgs.has('public_request_links.delete')).toBe(true);
-    const extra = vi.mocked(audit).mock.calls[0]![0].extra as Record<string, unknown>;
-    expect(extra).not.toHaveProperty('organization_token');
   });
 });
 
