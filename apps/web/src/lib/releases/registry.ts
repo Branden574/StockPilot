@@ -185,7 +185,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-01T16:30:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: '2026-12-01T16:30:00Z'): the rack
     // and crate release below is dated 2026-12-01T20:50:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-01T20:50:00Z',
+    // Moved again by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes
+    // and maintenance release below is dated 2026-12-02T02:39:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T02:39:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -270,6 +272,98 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'count-notes-and-maintenance-2026-12',
+    revision: 1,
+    // Notes on a finished cycle count (PR #710 on the web, #716 on the phone), the maintenance request form that asks
+    // where and who and takes photos (#711, #717), maintenance request photos that open larger (#715, #718) and the
+    // phone's move sheet and cycle count at large text sizes (#712, #714, #719). The phone gets its changes by an
+    // over-the-air update on 1.4.0 (published 2026-12-02T02:26Z). publishedAt is the whole minute as given.
+    // Audience: the notes entry follows the count page's own gate (cycle_counts:read or stock:adjust, module cycle
+    // counts; adding a note needs stock:adjust, CycleCountsService.addNote). The request form entry needs
+    // maintenance_requests:submit (MaintenanceRequestsService create) and the maintenance module. The photo entry
+    // reaches whoever can open a request (submit, read_all or manage, as the Maintenance list page checks). The text
+    // size entry is phone only and reaches whoever moves stock or enters a count (stock:adjust or stock:transfer).
+    // No links.
+    status: 'published',
+    title: 'Add notes to a finished cycle count',
+    summary:
+      'A finished cycle count now shows its notes, and a member who can adjust stock can add a note to it. A new maintenance request asks for where and who and takes photos on the form, and request photos open larger when you click or tap them. In the mobile app, the move sheet and a cycle count in progress hold up at large text sizes. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-02T02:39:00Z',
+    entries: [
+      {
+        id: 'finished-cycle-count-notes',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Add notes to a finished cycle count',
+        whatChanged:
+          'A completed or canceled cycle count now shows its notes and each line\'s reason and note, on the web and in the mobile app. A member who can adjust stock can add a note to it afterwards. Each note is stamped with the date, time and name of the person who wrote it. Earlier notes cannot be edited. Nothing else on the count changes.',
+        whyItMatters:
+          'You can record what you learned after a count was finished, such as why a line was off, without reopening it or changing any numbers.',
+        howItAffectsYou:
+          'Open a finished count to read its notes and each line\'s reason and note. Members who can adjust stock also see where to add a note.',
+        whatToDo:
+          'No action needed. To add a note, open the finished count, write it and save.',
+        audience: {
+          anyPermission: ['cycle_counts:read', 'stock:adjust'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'new-maintenance-request-where-and-who',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'A new maintenance request asks for where and who, and takes photos on the form',
+        whatChanged:
+          'The new maintenance request form, on the web and in the mobile app, now needs the Site (where your organization has sites), Category, Building, Room or area, Department and Contact phone. You can choose photos while you fill in the request; they upload after you save. If a photo does not upload, the request names it and you can try it again.',
+        whyItMatters:
+          'The maintenance team knows where to go and whom to call, and the photos arrive with the request instead of being added afterwards.',
+        howItAffectsYou:
+          'You fill in a few more fields before you save a request. Requests already saved are not changed.',
+        whatToDo:
+          'No action needed. Fill in the new fields and choose photos on the form when you create a request.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit'],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'maintenance-photos-open-larger',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Maintenance request photos open larger',
+        whatChanged:
+          'On the web, click a photo or a resolution proof photo on a maintenance request, and in the mobile app, tap it, to open it large. This works on closed requests too. When a request has several photos, use previous and next to move between them.',
+        whyItMatters:
+          'Small photos were hard to read, and you had to leave the request to see the detail.',
+        howItAffectsYou:
+          'Photos on a request open larger. Nothing about adding or removing photos changes.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: [
+            'maintenance_requests:submit',
+            'maintenance_requests:read_all',
+            'maintenance_requests:manage',
+          ],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'phone-move-sheet-and-count-large-text',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The move sheet and a cycle count in progress hold up at large text sizes in the mobile app',
+        whatChanged:
+          'In the mobile app, the quantity row and the Move stock button on the move sheet no longer overlap or get cut off at large text sizes. A cycle count in progress stays usable at the largest text sizes.',
+        whyItMatters:
+          'At the largest text sizes, parts of these screens ran into each other or off the screen, so some buttons were hard or impossible to reach.',
+        howItAffectsYou:
+          'If you use a large text size on your iPhone or iPad, you can reach every control on the move sheet and while you count.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:adjust', 'stock:transfer'] },
       },
     ],
   },

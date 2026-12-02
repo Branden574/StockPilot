@@ -15,18 +15,19 @@ const AT = '2026-12-01T20:50:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the rack and crate release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the stock entry guards release', () => {
+  it('is published once, at revision 1, directly below the count notes and maintenance release and above the stock entry guards release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(STOCK_ID);
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(STOCK_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
-  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+  it('is dated its own whole minute, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-02T02:39:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === STOCK_ID)!.publishedAt),
