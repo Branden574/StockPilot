@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-paused-key-list (2026-12-02): the paused key list
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the phone lists and text size release. It has one improved entry,
+ * web only, for the owners and admins who see the API key list (the API access
+ * module on), with a link to Integrations, and it says in plain words what
+ * the key list now shows and what to do about a key that shows as paused.
+ */
+const ID = 'api-key-paused-by-stockpilot-2026-12';
+const PHONELISTS_ID = 'phone-lists-text-size-2026-12';
+const AT = '2026-12-02T22:15:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the paused API key list release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone lists release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(PHONELISTS_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PHONELISTS_ID)!.publishedAt),
+    );
+  });
+
+  it('has one improved entry for the owners and admins who see the API key list, with a link to Integrations', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['api-key-paused-by-stockpilot', 'improved', 'Settings'],
+    ]);
+    const entry = release().entries[0]!;
+    expect(entry.audience).toEqual({ roles: ['owner', 'admin'], modules: ['api_access'] });
+    expect(entry.link).toEqual({
+      href: '/dashboard/settings/integrations',
+      label: 'Open Integrations',
+    });
+  });
+
+  it('says what the key list shows, what a pause does and what to do, in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Paused by StockPilot',
+      'when the pause started and when it ends',
+      'until StockPilot releases it',
+      'Until now such a key still read Active',
+      'Requests that use a paused key are refused while it is paused',
+      'Only StockPilot can lift the pause; you can still revoke the key',
+      'A pause with an end time is lifted automatically shortly after that time',
+      'If a key shows as paused and you were not expecting it, contact support',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, no promised number of minutes', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['book', '!', 'claude', 'anthropic', ' ai ', 'minute']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});
