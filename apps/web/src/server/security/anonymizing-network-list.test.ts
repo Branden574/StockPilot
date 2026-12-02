@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 198.51.100.0/24, 203.0.113.0/24). Nothing here reaches the network.
  */
 
-type StoreAnswer = { data: unknown; error: unknown } | 'throw' | 'never';
+type StoreAnswer = { data: unknown; error: unknown } | 'throw' | 'never' | Promise<{ data: unknown; error: unknown }>;
 
 const h = vi.hoisted(() => ({
   env: { SECURITY_SIGN_IN_NETWORK_FLAG: '' as string },
@@ -48,6 +48,7 @@ vi.mock('@/lib/supabase/admin', () => ({
           const answer = h.store;
           if (answer === 'throw') return Promise.reject(new Error('made-up outage'));
           if (answer === 'never') return new Promise(() => undefined);
+          if (answer instanceof Promise) return answer;
           return Promise.resolve(answer);
         },
       };
@@ -58,7 +59,9 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import {
   anonymizingNetworkLookup,
+  anonymizingNetworkLookupAfterResponse,
   checkStoredCopy,
+  COLD_START_WAIT_MS,
   EXIT_LIST_MAX_BYTES,
   EXIT_LIST_MAX_ENTRIES,
   EXIT_LIST_MAX_INVALID_SHARE,
@@ -356,5 +359,48 @@ describe('the lookup at sign-in', () => {
     h.env.SECURITY_SIGN_IN_NETWORK_FLAG = 'on';
     await loadStoredAnonymizingNetworkList();
     expect(anonymizingNetworkLookup(LISTED)).toBe('match');
+  });
+});
+
+describe('after the response, a cold instance waits a little for its first read', () => {
+  it('the wait is about a second', () => {
+    expect(COLD_START_WAIT_MS).toBe(1_000);
+  });
+
+  it('a first read that answers within the wait: the sign-in is matched', async () => {
+    let release: (v: { data: unknown; error: unknown }) => void = () => undefined;
+    h.store = new Promise((resolve) => {
+      release = resolve;
+    });
+    const asked = anonymizingNetworkLookupAfterResponse(LISTED);
+    expect(h.reads).toHaveLength(1);
+    release(storedRow());
+    expect(await asked).toBe('match');
+    expect(h.reads).toHaveLength(1);
+  });
+
+  it('a first read that does not answer within the wait: unknown after the wait, and the sign-in itself never waited', async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.setSystemTime(T0);
+    h.store = 'never';
+    // The synchronous question (the one a sign-in's own answer could ask) returns at once.
+    expect(anonymizingNetworkLookup(LISTED)).toBe('unknown');
+    resetAnonymizingNetworkListForTests();
+    let settled: string | null = null;
+    const asked = anonymizingNetworkLookupAfterResponse(LISTED).then((a) => {
+      settled = a;
+      return a;
+    });
+    await vi.advanceTimersByTimeAsync(COLD_START_WAIT_MS - 10);
+    expect(settled).toBeNull();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await asked).toBe('unknown');
+  });
+
+  it('with a copy in hand it answers at once, without waiting', async () => {
+    await loadStoredAnonymizingNetworkList();
+    h.store = 'never';
+    expect(await anonymizingNetworkLookupAfterResponse(LISTED)).toBe('match');
   });
 });

@@ -6,6 +6,7 @@ import { cityForRecord } from '@/lib/place-name';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import { recordSecurityEvent, type SecurityEventHeaders } from './events';
+import { SIGN_IN_NETWORK_ORGANIZATION_WINDOW_MS, takeSignInNetworkSlot } from './sign-in-network-limit';
 
 /**
  * The security events of a sign-in alert (part 3 of the security tools), for
@@ -130,7 +131,15 @@ async function recordInOrganizations(
       } else if (event.reason === 'sign_in_tor_exit') {
         // Allowed, not flagged: the sign-in went ahead and nothing acts on
         // this reason. Only the platform console lists it (core
-        // SECURITY_EVENT_CONSOLE_ONLY_REASONS).
+        // SECURITY_EVENT_CONSOLE_ONLY_REASONS, and the organization's reads
+        // in the database, 0489). At most one row per organization per
+        // minute in this instance (sign-in-network-limit.ts), so it never
+        // fills an organization's slice of the buffer or its minute.
+        if (
+          !takeSignInNetworkSlot(`organization:${organizationId ?? 'none'}`, SIGN_IN_NETWORK_ORGANIZATION_WINDOW_MS)
+        ) {
+          continue;
+        }
         await recordSecurityEvent(
           {
             category: event.category,

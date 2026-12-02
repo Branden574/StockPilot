@@ -38,6 +38,10 @@ describe('the sign-in network reason is known where it must be', () => {
     const card = securityResponseCard('sign-in-anonymizing-network');
     expect(card.reasons).toEqual([REASON]);
     expect(card.alreadyDid.join(' ')).toMatch(/Recorded only/);
+    // Console only: the check covers IPv4 addresses only (said without a digit: the cards give no number,
+    // review rule 1), and at most one a member an hour is recorded.
+    expect(card.cannotTell).toMatch(/The check covers only the older, four-part form of network address/);
+    expect(card.alreadyDid.join(' ')).toMatch(/At most one is recorded per account an hour/);
   });
 });
 

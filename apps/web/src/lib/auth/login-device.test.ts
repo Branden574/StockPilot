@@ -312,7 +312,7 @@ const recordSignInAlertsHeldEvent = vi.hoisted(() =>
 // The exit-address list: no list, no answer, unless a test says it matched.
 const network = vi.hoisted(() => ({ answer: 'unknown' as 'match' | 'no_match' | 'unknown' | 'off' }));
 vi.mock('@/server/security/anonymizing-network-list', () => ({
-  anonymizingNetworkLookup: vi.fn(() => network.answer),
+  anonymizingNetworkLookupAfterResponse: vi.fn(async () => network.answer),
 }));
 const recordSignInNetworkEvent = vi.hoisted(() => vi.fn(async (_args: Record<string, unknown>) => undefined));
 vi.mock('@/server/security/sign-in-alert-events', () => ({
@@ -350,6 +350,8 @@ vi.mock('@/lib/rate-limit', () => ({
     return { allowed: true, count, resetAt: Date.now() + windowMs };
   }),
 }));
+
+import { resetSignInNetworkLimitForTests } from '@/server/security/sign-in-network-limit';
 
 import { TAKE_BACK_RETRY, noteLoginDevice } from './login-device';
 
@@ -397,6 +399,7 @@ beforeEach(() => {
   recordSignInAlertsHeldEvent.mockClear();
   recordSignInNetworkEvent.mockClear();
   network.answer = 'unknown';
+  resetSignInNetworkLimitForTests();
   // The wait before a take-back's one more try: none here, so no test waits.
   TAKE_BACK_RETRY.waitMs = 0;
   limiter.meanwhile = null;

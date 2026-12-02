@@ -59,6 +59,12 @@ export const STORE_RELOAD_AFTER_MS = 3 * 60 * 60_000;
 export const STALE_AFTER_MS = 72 * 60 * 60_000;
 /** After a failed read, this instance does not try again for this long. */
 export const RETRY_AFTER_FAILURE_MS = 15 * 60_000;
+/**
+ * How long the post-response work of a sign-in (lib/auth/login-device.ts,
+ * never the sign-in's own answer) waits for this instance's first read of the
+ * stored copy before it answers 'unknown'.
+ */
+export const COLD_START_WAIT_MS = 1_000;
 /** A stored fetched_at this far ahead of this instance's clock is refused. */
 export const FETCHED_AT_SKEW_MS = 5 * 60_000;
 
@@ -183,6 +189,38 @@ export function anonymizingNetworkLookup(ip: string | null | undefined, now: num
     const listed = asListedForm(ip);
     if (listed === null) return 'no_match';
     return state.addresses.has(listed) ? 'match' : 'no_match';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * The same question, for work that runs AFTER the sign-in has been answered
+ * (noteLoginDevice runs from after()/defer at every caller). On an instance
+ * with no copy in hand yet, whose first read is running, it waits for that
+ * read up to `waitMs` (COLD_START_WAIT_MS) and asks again; otherwise it
+ * answers at once, as anonymizingNetworkLookup does. Never rejects.
+ */
+export async function anonymizingNetworkLookupAfterResponse(
+  ip: string | null | undefined,
+  waitMs: number = COLD_START_WAIT_MS,
+): Promise<ExitListAnswer> {
+  try {
+    const first = anonymizingNetworkLookup(ip);
+    const running = state.inflight;
+    if (first !== 'unknown' || state.addresses !== null || running === null) return first;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      running.then(
+        () => undefined,
+        () => undefined,
+      ),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    return anonymizingNetworkLookup(ip);
   } catch {
     return 'unknown';
   }

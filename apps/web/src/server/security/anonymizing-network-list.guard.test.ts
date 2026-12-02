@@ -36,12 +36,32 @@ const files = sourceFiles(WEB_SRC).map((full) => ({
   text: readFileSync(full, 'utf8'),
 }));
 const isTest = (rel: string) => /\.test\.(ts|tsx)$/.test(rel);
+/** The refresh module named in any import form: '...-refresh', '...-refresh.js' (or .ts, .mjs, .cjs, .tsx),
+ *  in single, double or back quotes, so static and dynamic imports, require and template strings all count. */
+const REFRESH_SPECIFIER = /anonymizing-network-list-refresh(\.[cm]?[jt]sx?)?['"`]/;
+
+describe('the import pattern catches every form', () => {
+  it.each([
+    "import { x } from './anonymizing-network-list-refresh';",
+    "import { x } from './anonymizing-network-list-refresh.js';",
+    "import { x } from '@/server/security/anonymizing-network-list-refresh.ts';",
+    'const m = require("./anonymizing-network-list-refresh");',
+    "const m = await import('./anonymizing-network-list-refresh.mjs');",
+    'const m = await import(`./anonymizing-network-list-refresh`);',
+  ])('%s', (line) => {
+    expect(REFRESH_SPECIFIER.test(line)).toBe(true);
+  });
+
+  it('but not the module name inside other words', () => {
+    expect(REFRESH_SPECIFIER.test('anonymizing-network-list-refresh-notes')).toBe(false);
+  });
+});
 
 describe("the list's source is called by the daily cron only", () => {
   it('only the ssl-check cron route imports the refresh module', () => {
     const importers = files
       .filter((f) => !isTest(f.rel) && f.rel !== REFRESH)
-      .filter((f) => /anonymizing-network-list-refresh['"]/.test(f.text))
+      .filter((f) => REFRESH_SPECIFIER.test(f.text))
       .map((f) => f.rel);
     expect(importers).toEqual(['app/api/cron/ssl-check/route.ts']);
   });
@@ -58,7 +78,7 @@ describe("the list's source is called by the daily cron only", () => {
     const instance = files.find((f) => f.rel === INSTANCE);
     expect(instance).toBeDefined();
     expect(instance!.text).not.toMatch(/\bfetch\s*\(/);
-    expect(instance!.text).not.toMatch(/from\s+['"][^'"]*anonymizing-network-list-refresh['"]/);
+    expect(instance!.text).not.toMatch(REFRESH_SPECIFIER);
     expect(instance!.text).not.toContain(SOURCE_HOST);
   });
 });

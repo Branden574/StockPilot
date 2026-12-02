@@ -15,13 +15,16 @@
 --      organization's read with one argument still takes its default.
 --   4. _security_map_units: the folded list holds sign_in_tor_exit, and two rows of it in one minute in
 --      two organizations are one unit.
+--   5. The organization's security event reads return no row of a reason read on the platform console
+--      only, and count none in the totals, called directly by an owner and by an admin; same signatures,
+--      grants and gates; every body this file writes or replaces has the md5 the migration pins.
 --
 -- Every organization, account and address is made up (documentation ranges). Wrapped in
 -- begin/rollback: nothing leaks. Run via `supabase test db` after `supabase db reset`.
 
 begin;
 
-select plan(34);
+select plan(42);
 
 set local timezone = 'UTC';
 
@@ -29,10 +32,12 @@ set local timezone = 'UTC';
 \set orgB '\'a0489000-0000-4000-8000-0000000000b1\''
 \set own '\'a0489000-0000-4000-8000-0000000000d1\''
 \set mem '\'a0489000-0000-4000-8000-0000000000d2\''
+\set adm '\'a0489000-0000-4000-8000-0000000000d3\''
 
 insert into auth.users (id, email, raw_user_meta_data) values
   (:own, 'net-owner@test.local',  '{"full_name": "Net Owner"}'::jsonb),
-  (:mem, 'net-member@test.local', '{"full_name": "Net Member"}'::jsonb)
+  (:mem, 'net-member@test.local', '{"full_name": "Net Member"}'::jsonb),
+  (:adm, 'net-admin@test.local',  '{"full_name": "Net Admin"}'::jsonb)
   on conflict (id) do nothing;
 insert into public.organizations (id, name, slug, mfa_policy) values
   (:orgA, 'Net Test Org A', 'a0489000-org-a', 'optional'),
@@ -40,6 +45,7 @@ insert into public.organizations (id, name, slug, mfa_policy) values
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:orgA, :own, 'owner', now()),
   (:orgA, :mem, 'staff', now()),
+  (:orgA, :adm, 'admin', now()),
   (:orgB, :mem, 'staff', now());
 
 -- A list's text of n documentation addresses.
@@ -288,6 +294,67 @@ select throws_ok(
   '42501', null,
   '0489/34: a signed-in member still cannot call the units function');
 reset role;
+
+-- ── 5. The organization's security event reads ─────────────────────────────
+-- orgA now holds a sign_in_tor_exit row (above); add an upload_not_fully_checked row and an ordinary one.
+insert into public.security_events (minute, category, outcome, reason, source, organization_id, country, city,
+                                    event_count, dedupe_key)
+values (date_trunc('minute', now()) - interval '4 minutes', 'malware', 'allowed', 'upload_not_fully_checked', 'web',
+        :orgA, null, null, 2, md5(gen_random_uuid()::text)),
+       (date_trunc('minute', now()) - interval '3 minutes', 'password_guessing', 'blocked', 'wrong_password', 'web',
+        :orgA, 'NL', null, 3, md5(gen_random_uuid()::text));
+select is(
+  (select count(*)::int from public.security_events
+    where organization_id = :orgA and reason in ('sign_in_tor_exit', 'upload_not_fully_checked', 'wrong_password')),
+  3,
+  '0489/35: the record holds one row of each of the three reasons for the organization');
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', :own, 'role', 'authenticated')::text, true);
+select results_eq(
+  format($$ select reason from public.security_events_for_organization(%L, 500) $$, :orgA),
+  $$ values ('wrong_password'::text) $$,
+  '0489/36: an owner''s direct call returns the organization''s events without the console-only reasons');
+select results_eq(
+  format($$ select reason, events from public.security_event_totals_for_organization(%L) $$, :orgA),
+  $$ values ('wrong_password'::text, 3::bigint) $$,
+  '0489/37: an owner''s direct call of the totals counts no console-only reason');
+select set_config('request.jwt.claims', json_build_object('sub', :adm, 'role', 'authenticated')::text, true);
+select results_eq(
+  format($$ select reason from public.security_events_for_organization(%L) $$, :orgA),
+  $$ values ('wrong_password'::text) $$,
+  '0489/38: an admin''s direct call returns no console-only reason either');
+select results_eq(
+  format($$ select coalesce(sum(events), 0)::bigint from public.security_event_totals_for_organization(%L, now() - interval '1 day', null) $$, :orgA),
+  $$ values (3::bigint) $$,
+  '0489/39: an admin''s totals add up to the ordinary events only');
+select set_config('request.jwt.claims', json_build_object('sub', :mem, 'role', 'authenticated')::text, true);
+select throws_ok(
+  format($$ select * from public.security_events_for_organization(%L) $$, :orgA),
+  '42501', 'security_events_not_allowed',
+  '0489/40: a staff member still cannot read the organization''s events');
+reset role;
+
+select is(
+  (select string_agg(p.proname || '(' || pg_get_function_arguments(p.oid) || '):' || coalesce(p.proacl::text, 'default')
+                     || ':' || p.prosecdef::text, ' | ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('security_events_for_organization', 'security_event_totals_for_organization')),
+  'security_event_totals_for_organization(p_organization_id uuid, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone):{postgres=X/postgres,authenticated=X/postgres}:true'
+  || ' | security_events_for_organization(p_organization_id uuid, p_limit integer DEFAULT 100):{postgres=X/postgres,authenticated=X/postgres}:true',
+  '0489/41: both organization reads keep 0472''s arguments, defaults, grants and SECURITY DEFINER');
+select is(
+  (select string_agg(p.proname || ':' || md5(p.prosrc), ' | ' order by p.proname)
+     from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and p.proname in ('security_events_for_organization', 'security_event_totals_for_organization',
+                        'my_sign_in_alerts', 'sign_in_alerts_for_organization', '_security_map_units')),
+  '_security_map_units:8a8c768270243a768fb5ea4e2c8e6e67 | my_sign_in_alerts:b965a364fea246a98cf64706268c72b2'
+  || ' | security_event_totals_for_organization:064cf917e3e609a7db4b6e49849e3135'
+  || ' | security_events_for_organization:4a6c4ca39e97b1add4228d320982781a'
+  || ' | sign_in_alerts_for_organization:253d64fdaf16416d0333404db14f42ea',
+  '0489/42: every body this file writes has the md5 its post-condition pins');
 
 select * from finish();
 rollback;

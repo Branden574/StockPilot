@@ -26,7 +26,10 @@ const lookup = vi.hoisted(() =>
     return h.answer;
   }),
 );
-vi.mock('@/server/security/anonymizing-network-list', () => ({ anonymizingNetworkLookup: lookup }));
+vi.mock('@/server/security/anonymizing-network-list', () => ({
+  // The post-response lookup asks the in-memory list at once (synchronously, in the async body's first step).
+  anonymizingNetworkLookupAfterResponse: async (ip: string | null) => lookup(ip),
+}));
 
 const recordSignInNetworkEvent = vi.hoisted(() =>
   vi.fn(async (_args: Record<string, unknown>) => {
@@ -69,6 +72,11 @@ vi.mock('@/lib/supabase/admin', () => ({
   },
 }));
 
+import {
+  resetSignInNetworkLimitForTests,
+  SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS,
+} from '@/server/security/sign-in-network-limit';
+
 import { noteLoginDevice } from './login-device';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -91,6 +99,7 @@ beforeEach(() => {
   h.answer = 'unknown';
   h.order = [];
   h.adminThrows = false;
+  resetSignInNetworkLimitForTests();
   for (const f of [
     lookup,
     recordSignInNetworkEvent,
@@ -122,7 +131,7 @@ describe('noteLoginDevice: the sign-in network record', () => {
     expect(recordSignInNetworkEvent).toHaveBeenCalledWith({
       userId: USER,
       source: 'phone',
-      place: { country: 'NL', city: 'Amsterdam' },
+      place: { country: 'NL', city: null },
     });
     // Record only: no alert, email, webhook, limiter count or automatic response.
     expect(recordSignInAlertEvent).not.toHaveBeenCalled();
@@ -165,5 +174,38 @@ describe('noteLoginDevice: the sign-in network record', () => {
     });
     await expect(noteLoginDevice(base())).resolves.toBeUndefined();
     expect(recordSignInNetworkEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('noteLoginDevice: at most one sign-in network event per account per hour (this instance)', () => {
+  it('N listed sign-ins from one account write one event; another account still writes its own', async () => {
+    h.answer = 'match';
+    for (let i = 0; i < 25; i += 1) await noteLoginDevice(base());
+    expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(1);
+    await noteLoginDevice(base({ userId: '33333333-3333-4333-8333-333333333333' }));
+    expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it('after the window the account is recorded again', async () => {
+    h.answer = 'match';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 1, 9, 0));
+      await noteLoginDevice(base());
+      vi.setSystemTime(Date.UTC(2026, 11, 1, 9, 0) + SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS - 1);
+      await noteLoginDevice(base());
+      expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.UTC(2026, 11, 1, 9, 0) + SIGN_IN_NETWORK_ACCOUNT_WINDOW_MS + 1);
+      await noteLoginDevice(base());
+      expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the event carries the country only, never the city', async () => {
+    h.answer = 'match';
+    await noteLoginDevice(base());
+    expect(recordSignInNetworkEvent.mock.calls[0]![0]).toMatchObject({ place: { country: 'NL', city: null } });
   });
 });

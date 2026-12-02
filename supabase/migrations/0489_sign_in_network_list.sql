@@ -17,9 +17,9 @@
 -- manifest entry in scripts/security-test.sh.
 --
 -- WHAT IT ADDS AND CHANGES (tier B: one new table, one new column with a
--- constant default, one function replaced with the same signature, two read
--- functions dropped and created again with one more column. No stored row
--- changes; no policy, trigger or index is added or changed.)
+-- constant default, three functions replaced with the same signature, two
+-- read functions dropped and created again with one more column. No stored
+-- row changes; no policy, trigger or index is added or changed.)
 --   1. public.sign_in_network_list. One row (id is true, and only true): the
 --      list's addresses as text, one per line (at most 1,000,000 bytes), how
 --      many there are (200 to 20,000, the web's own parse limits), when the
@@ -49,6 +49,19 @@
 --      this file, with 0474's grants and comments (each extended by one
 --      sentence). The bodies are 0474's word for word but for the one column
 --      read and returned.
+--   5. public.security_events_for_organization(uuid, integer) and
+--      public.security_event_totals_for_organization(uuid, timestamptz,
+--      timestamptz), replaced with 0472's bodies word for word and one more
+--      condition each: they return the organization's security events other
+--      than the reasons read on the platform console only
+--      (upload_not_fully_checked, sign_in_tor_exit; packages/core
+--      SECURITY_EVENT_CONSOLE_ONLY_REASONS, which a web test holds equal to
+--      the list here). Same signatures, results, settings, owner and grants;
+--      each comment gains one sentence.
+--
+-- PREVIOUS BODIES: the preflight holds md5(prosrc) of every function this
+-- file replaces or drops to the newest earlier definition (0472, 0474, 0478),
+-- as 0482 does, so a body changed by another file is never replaced unseen.
 --
 -- WHO CAN READ AND WRITE
 --   - sign_in_network_list: no API role but service_role reaches it, and
@@ -191,6 +204,28 @@ begin
           where p.oid = 'public._security_map_units(timestamptz, timestamptz, boolean)'::regprocedure) then
     v_bad := v_bad || ' _security_map_units does not hold 0478''s folded list;';
   end if;
+
+  -- Every function this file replaces or drops, by md5(prosrc) of its newest
+  -- earlier body (0482's form): SECURITY DEFINER or not, owned by postgres.
+  for r in
+    select v.sig, v.want_src, v.want_secdef, p.oid as poid, pg_catalog.md5(p.prosrc) as got_src,
+           p.prosecdef as got_secdef, pg_catalog.pg_get_userbyid(p.proowner) as got_owner
+      from (values
+        ('public.security_events_for_organization(uuid,integer)',                              '4a2a5fe6b5e245331d37f8d4ea06a495', true),
+        ('public.security_event_totals_for_organization(uuid,timestamptz,timestamptz)',        'f304e1037ee85310d45a93fff782f05f', true),
+        ('public.my_sign_in_alerts()',                                                         'c9da17e9fca08715ad3d69c6a1e410ff', true),
+        ('public.sign_in_alerts_for_organization(uuid,integer)',                               'd22a0eb5422a79b72f7892121bd91bfc', true),
+        ('public._security_map_units(timestamptz,timestamptz,boolean)',                        '996acb1615a9c90f519cf9995ae88894', false)
+      ) v(sig, want_src, want_secdef)
+      left join pg_catalog.pg_proc p on p.oid = pg_catalog.to_regprocedure(v.sig)
+  loop
+    if r.poid is null then
+      v_bad := v_bad || pg_catalog.format(' %s missing;', r.sig);
+    elsif r.got_src <> r.want_src or r.got_secdef <> r.want_secdef or r.got_owner <> 'postgres' then
+      v_bad := v_bad || pg_catalog.format(' %s drifted (md5 %s, definer %s, owner %s);',
+                                          r.sig, r.got_src, r.got_secdef, r.got_owner);
+    end if;
+  end loop;
 
   if (select pg_catalog.count(*) from pg_catalog.pg_roles ro
        where ro.rolname in ('anon', 'authenticated', 'service_role')) <> 3 then
@@ -494,7 +529,109 @@ grant execute on function public.sign_in_alerts_for_organization(uuid, integer) 
 comment on function public.sign_in_alerts_for_organization(uuid, integer) is
   'The sign-in alerts of the last 90 days of an organization''s accepted members (not act-as seats), newest first, 1 to 500 (default 100), with each member''s name and email and the device as the organization sees it (device_family); for its admins and owners only, with the second step held where it is owed: 42501 for anyone else. A member of several organizations is listed in each. Never returns a session id, the device row or the full device label. Its work grows with the members times their alerts of 90 days, not with the limit: every such row is read and the newest are kept. The last column says whether the sign-in came from an address on the stored list of anonymizing-network exits (0489).';
 
--- ═══ 6. Post-condition (catalogs only) ══════════════════════════════════════
+-- ═══ 6. The organization's security event reads: 0472's bodies, one condition
+-- more. The reasons excluded are written in these two bodies and nowhere else
+-- in the database; apps/web/src/server/security/console-only-reasons.test.ts
+-- holds them equal to packages/core SECURITY_EVENT_CONSOLE_ONLY_REASONS. ═══════
+create or replace function public.security_events_for_organization(
+  p_organization_id uuid,
+  p_limit integer default 100
+)
+returns table (
+  id            uuid,
+  minute        timestamptz,
+  category      text,
+  outcome       text,
+  reason        text,
+  source        text,
+  country       text,
+  city          text,
+  event_count   integer,
+  last_seen_at  timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  -- The role gate, in this body (security_invariants INV-25 reads it here);
+  -- the check below repeats it and adds the authenticator rule.
+  if p_organization_id is null
+     or not coalesce(public.has_org_role(p_organization_id, 'admin'), false) then
+    raise exception 'security_events_not_allowed' using errcode = '42501';
+  end if;
+  perform public.security_events_reader_check(p_organization_id);
+
+  return query
+    select s.id, s.minute, s.category, s.outcome, s.reason, s.source,
+           s.country, s.city, s.event_count, s.last_seen_at
+      from public.security_events s
+     where s.organization_id = p_organization_id
+       -- The reasons read on the platform console only (0489).
+       and s.reason <> all (array['upload_not_fully_checked', 'sign_in_tor_exit'])
+     order by s.minute desc, s.last_seen_at desc, s.id
+     limit least(greatest(coalesce(p_limit, 100), 1), 500);
+end;
+$$;
+
+comment on function public.security_events_for_organization(uuid, integer) is
+  'The newest security_events rows of one organization (1 to 500, default 100), for its admins and owners only, with the second step held where it is owed: 42501 for anyone else. Never returns source_hash or the row key. Returns no row of a reason read on the platform console only (upload_not_fully_checked, sign_in_tor_exit; 0489).';
+
+create or replace function public.security_event_totals_for_organization(
+  p_organization_id uuid,
+  p_from timestamptz default null,
+  p_to   timestamptz default null
+)
+returns table (
+  category  text,
+  outcome   text,
+  reason    text,
+  source    text,
+  country   text,
+  events    bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_to   timestamptz;
+  v_from timestamptz;
+begin
+  -- The role gate, in this body (INV-25); the check below repeats it and
+  -- adds the authenticator rule.
+  if p_organization_id is null
+     or not coalesce(public.has_org_role(p_organization_id, 'admin'), false) then
+    raise exception 'security_events_not_allowed' using errcode = '42501';
+  end if;
+  perform public.security_events_reader_check(p_organization_id);
+
+  -- From p_from (default: 7 days before the end) up to, not including, p_to
+  -- (default: now); never more than the 90 days rows are kept.
+  v_to   := least(coalesce(p_to, pg_catalog.now()), pg_catalog.now() + interval '1 minute');
+  v_from := greatest(coalesce(p_from, v_to - interval '7 days'), v_to - interval '90 days');
+
+  return query
+    select s.category, s.outcome, s.reason, s.source, s.country,
+           sum(s.event_count)::bigint as events
+      from public.security_events s
+     where s.organization_id = p_organization_id
+       -- The reasons read on the platform console only (0489).
+       and s.reason <> all (array['upload_not_fully_checked', 'sign_in_tor_exit'])
+       and s.minute >= v_from
+       and s.minute < v_to
+     group by s.category, s.outcome, s.reason, s.source, s.country
+     order by 6 desc, 1, 2, 3, 4, 5
+     limit 5000;
+end;
+$$;
+
+comment on function public.security_event_totals_for_organization(uuid, timestamptz, timestamptz) is
+  'Event counts of one organization by category, outcome, reason, source and country, from p_from (default 7 days before the end) up to p_to (default now), at most 90 days, for its admins and owners only, with the second step held where it is owed: 42501 for anyone else. Counts no row of a reason read on the platform console only (upload_not_fully_checked, sign_in_tor_exit; 0489).';
+
+-- ═══ 7. Post-condition (catalogs only) ══════════════════════════════════════
 do $sign_in_network_list_postcondition$
 declare
   v_tbl    oid := 'public.sign_in_network_list'::regclass;
@@ -568,13 +705,33 @@ begin
     into r
     from pg_catalog.pg_proc p
    where p.pronamespace = 'public'::regnamespace
-     and p.proname in ('my_sign_in_alerts', 'sign_in_alerts_for_organization', '_security_map_units');
+     and p.proname in ('my_sign_in_alerts', 'sign_in_alerts_for_organization', '_security_map_units',
+                       'security_events_for_organization', 'security_event_totals_for_organization');
   if r.fns is distinct from
      ('_security_map_units(p_from timestamp with time zone, p_to timestamp with time zone, p_flagged_only boolean):false:s:postgres:search_path="":{postgres=X/postgres}'
       || ' | my_sign_in_alerts():true:s:postgres:search_path="":{postgres=X/postgres,authenticated=X/postgres}'
+      || ' | security_event_totals_for_organization(p_organization_id uuid, p_from timestamp with time zone, p_to timestamp with time zone):true:s:postgres:search_path="":{postgres=X/postgres,authenticated=X/postgres}'
+      || ' | security_events_for_organization(p_organization_id uuid, p_limit integer):true:s:postgres:search_path="":{postgres=X/postgres,authenticated=X/postgres}'
       || ' | sign_in_alerts_for_organization(p_organization_id uuid, p_limit integer):true:s:postgres:search_path="":{postgres=X/postgres,authenticated=X/postgres}') then
     v_bad := v_bad || pg_catalog.format(' the functions are not as described (%s);', r.fns);
   end if;
+  -- Every body this file writes, by md5(prosrc).
+  for r in
+    select v.sig, v.want_src, pg_catalog.md5(p.prosrc) as got_src
+      from (values
+        ('public.security_events_for_organization(uuid,integer)',                       '4a6c4ca39e97b1add4228d320982781a'),
+        ('public.security_event_totals_for_organization(uuid,timestamptz,timestamptz)', '064cf917e3e609a7db4b6e49849e3135'),
+        ('public.my_sign_in_alerts()',                                                  'b965a364fea246a98cf64706268c72b2'),
+        ('public.sign_in_alerts_for_organization(uuid,integer)',                        '253d64fdaf16416d0333404db14f42ea'),
+        ('public._security_map_units(timestamptz,timestamptz,boolean)',                 '8a8c768270243a768fb5ea4e2c8e6e67')
+      ) v(sig, want_src)
+      left join pg_catalog.pg_proc p on p.oid = pg_catalog.to_regprocedure(v.sig)
+  loop
+    if r.got_src is distinct from r.want_src then
+      v_bad := v_bad || pg_catalog.format(' %s body is not this file''s (md5 %s);', r.sig, r.got_src);
+    end if;
+  end loop;
+
   select pg_catalog.string_agg(p.proname || ':' || pg_catalog.array_to_string(p.proargnames, ','), ' | ' order by p.proname) as args
     into r
     from pg_catalog.pg_proc p
