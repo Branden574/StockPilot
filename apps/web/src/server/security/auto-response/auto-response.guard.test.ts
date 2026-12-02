@@ -1769,6 +1769,15 @@ const TRIPWIRE_ALLOWED: TripwireAllowed[] = [
     reason:
       'Existing before S5-R1, listed by the script: runs dynamic SQL beside a system catalog read.',
   },
+  {
+    // The sha256 changes when the rollout kit fills the file's two pins; the
+    // kit's fill step writes the new one here in the same commit.
+    file: 'supabase/migrations/0490_deleted_items_recorded_quantity_correction.sql',
+    sha256: '7093b545931cddbf11453a1fb833c70b9dfd028c0a5218f6ac5b495ddfbed198',
+    reason:
+      'One-time correction of deleted items: switches trg_inventory_items_low_stock off and on again inside its own transaction so no out-of-stock notice is sent, and a post-check refuses to commit unless it reads O again. Names nothing of automatic response.',
+    review: 'REVIEW-0490',
+  },
 ];
 const REVIEW = /^REVIEW-[0-9]{4}(-[0-9]{1,3})?$/;
 
