@@ -183,24 +183,31 @@ export interface OrgToolRefused {
 }
 
 export type PauseKeyResult =
-  | {
+  | ({
       ok: true;
-      recorded: boolean;
       /** When the timed release is due (null: until released by hand). */
       pausedUntil: string | null;
-    }
+    } & AfterRecord)
   | OrgToolRefused;
 export type ReleaseKeyResult =
-  | {
+  | ({
       ok: true;
-      recorded: boolean;
       /** A pause made the earlier way (by the key's expiry) was undone: its expiry was put back. */
       earlierPause: boolean;
+      /**
+       * The key carried BOTH pauses (an old console page paused it the earlier
+       * way on top of its row pause, during the rollout): the row pause was
+       * released, and the earlier one too unless `earlierPauseLeft` says why
+       * not.
+       */
+      bothPauses: boolean;
+      /** With `bothPauses`: the earlier pause could not be undone (the row pause stays released). */
+      earlierPauseLeft: 'changed' | 'write_failed' | 'release_unknown' | null;
       /** The key's own expiry now (null: none). */
       expiresAt: string | null;
       /** That expiry has already passed: the key stays refused. */
       stillExpired: boolean;
-    }
+    } & AfterRecord)
   | OrgToolRefused;
 export type RevokeKeyResult = { ok: true; recorded: boolean } | OrgToolRefused;
 export type RequireAuthenticatorResult =
@@ -493,20 +500,43 @@ function answerText(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
 }
 
+/** How a record written after its change ended. */
+interface AfterRecord {
+  /** It landed. */
+  recorded: boolean;
+  /** No answer came back: it may or may not have landed (it is not written again). */
+  recordUnconfirmed: boolean;
+}
+
 /**
- * A record written AFTER the change it records: tried once more if it could
- * not be written (each failure is reported by the recorder), so a pause or
- * release that stands is recorded whenever the trail takes it. True when it
- * landed.
+ * A record written AFTER the change it records. Tried once more only when the
+ * trail REFUSED it (its error carries a code: nothing was written). When no
+ * answer came back (a timeout, a dropped connection) the row may have landed,
+ * so it is NOT inserted again, which could write it twice: the answer says it
+ * may not be recorded. Each failure is reported by the recorder.
  */
 async function recordAfter(
   actor: Actor,
   action: PlatformAuditAction,
   organizationId: string,
   detail: Record<string, unknown>,
-): Promise<boolean> {
-  if (await record(actor, action, organizationId, detail)) return true;
-  return record(actor, action, organizationId, detail);
+): Promise<AfterRecord> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result: { outcome: PlatformAuditOutcome } = { outcome: 'no_answer' };
+    await recordPlatformAudit({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      action,
+      targetOrganizationId: organizationId,
+      detail,
+      onOutcome: (o) => {
+        result.outcome = o;
+      },
+    });
+    if (result.outcome === 'written') return { recorded: true, recordUnconfirmed: false };
+    if (result.outcome === 'no_answer') return { recorded: false, recordUnconfirmed: true };
+  }
+  return { recorded: false, recordUnconfirmed: false };
 }
 
 /** The refusals admin_pause_api_key answers, as the presses say them. */
@@ -600,7 +630,7 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
   }
 
   const pausedUntil = answerText(answer.paused_until);
-  const recorded = await recordAfter(gated.actor, 'api_key_paused', organizationId, {
+  const after = await recordAfter(gated.actor, 'api_key_paused', organizationId, {
     key_id: keyId,
     prefix: answerText(answer.key_prefix) ?? key.prefix,
     paused_at: answerText(answer.paused_at),
@@ -608,7 +638,7 @@ export async function pauseOrgApiKey(raw: unknown): Promise<PauseKeyResult> {
     paused_by: answerText(answer.paused_by),
     expires_at: answerText(answer.expires_at),
   });
-  return { ok: true, recorded, pausedUntil };
+  return { ok: true, ...after, pausedUntil };
 }
 
 /** The refusals admin_release_api_key answers, as the presses say them. */
@@ -632,6 +662,15 @@ const RELEASE_REFUSALS: Readonly<Record<string, OrgToolRefusal>> = {
  *   - Paused the EARLIER way (no pause on the row; its expiry is the
  *     `paused_at` of a pause record: platformPauseOf): releaseEarlierPause,
  *     as before this release.
+ *   - BOTH (during the rollout an old console page could still pause a key
+ *     the earlier way on top of its row pause): the row pause through the
+ *     function, THEN the earlier one through releaseEarlierPause, in the
+ *     same press, each with its own record. If the earlier one cannot be
+ *     undone, the row release stands and the answer says what is left
+ *     (`earlierPauseLeft`). If the function finds the row pause already
+ *     gone (its timed release came first), the earlier one is undone alone.
+ * The pause records are read first in every case (refused `not_checked`
+ * when they cannot be read).
  */
 export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> {
   const gated = await gate();
@@ -649,17 +688,21 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
   if (!read.ok) return read;
   const { key } = read;
 
+  // The pause made the earlier way (by the key's expiry), if there is one:
+  // read whether or not the row is paused, as an old console page could
+  // still stack one on a row pause during the rollout.
+  const records = await readKeyPauseRecords(admin, organizationId, keyId);
+  if (!records.ok) {
+    reportToolFailure('release', 'records', { code: records.code });
+    return refused('not_checked');
+  }
+  const open = platformPauseOf(
+    { expires_at: key.expiresAt, revoked_at: key.revokedAt },
+    records.records,
+  );
+
   if (key.pausedAt === null) {
-    // Not paused on the row: a pause made the earlier way, if there is one.
-    const records = await readKeyPauseRecords(admin, organizationId, keyId);
-    if (!records.ok) {
-      reportToolFailure('release', 'records', { code: records.code });
-      return refused('not_checked');
-    }
-    const open = platformPauseOf(
-      { expires_at: key.expiresAt, revoked_at: key.revokedAt },
-      records.records,
-    );
+    // Not paused on the row: the earlier pause alone, if there is one.
     if (open) return releaseEarlierPause(gated.actor, admin, organizationId, key, open);
     // Revoked after a pause made the earlier way: said apart from "not paused".
     if (
@@ -682,6 +725,10 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
     if (answer.refused === 'key_revoked') {
       return refused(answerText(answer.paused_at) !== null ? 'revoked_since_pause' : 'key_revoked');
     }
+    // The row pause ended meanwhile (its timed release): the earlier one is what is left.
+    if (answer.refused === 'not_paused' && open) {
+      return releaseEarlierPause(gated.actor, admin, organizationId, key, open);
+    }
     const why = RELEASE_REFUSALS[String(answer.refused)];
     if (why) return refused(why);
   }
@@ -701,7 +748,7 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
   }
 
   const expiresAt = answerText(answer.expires_at);
-  const recorded = await recordAfter(gated.actor, 'api_key_released', organizationId, {
+  const after = await recordAfter(gated.actor, 'api_key_released', organizationId, {
     key_id: keyId,
     prefix: answerText(answer.key_prefix) ?? key.prefix,
     paused_at: answerText(answer.paused_at),
@@ -710,12 +757,32 @@ export async function releaseOrgApiKey(raw: unknown): Promise<ReleaseKeyResult> 
     released_at: answerText(answer.released_at),
     by: 'admin',
   });
-  return {
-    ok: true,
-    recorded,
+  const rowReleased = {
+    ok: true as const,
+    ...after,
     earlierPause: false,
+    bothPauses: false,
+    earlierPauseLeft: null,
     expiresAt,
     stillExpired: expiresAt !== null && Date.parse(expiresAt) <= Date.now(),
+  };
+  if (!open) return rowReleased;
+
+  // BOTH pauses: the earlier one is undone in the same press, through its own
+  // guarded path, with its own record.
+  const earlier = await releaseEarlierPause(gated.actor, admin, organizationId, key, open);
+  if (!earlier.ok) {
+    const left =
+      earlier.code === 'changed' || earlier.code === 'release_unknown'
+        ? earlier.code
+        : 'write_failed';
+    return { ...rowReleased, bothPauses: true, earlierPauseLeft: left };
+  }
+  return {
+    ...earlier,
+    recorded: after.recorded && earlier.recorded,
+    recordUnconfirmed: after.recordUnconfirmed || earlier.recordUnconfirmed,
+    bothPauses: true,
   };
 }
 
@@ -775,11 +842,13 @@ async function releaseEarlierPause(
   }
   if (outcome === 'none') return refused('changed');
 
-  const recorded = await record(actor, 'api_key_released', organizationId, detail);
+  const after = await recordAfter(actor, 'api_key_released', organizationId, detail);
   return {
     ok: true,
-    recorded,
+    ...after,
     earlierPause: true,
+    bothPauses: false,
+    earlierPauseLeft: null,
     expiresAt: restored,
     stillExpired: restored !== null && Date.parse(restored) <= Date.now(),
   };

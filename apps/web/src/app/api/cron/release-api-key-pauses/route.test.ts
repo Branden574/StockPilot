@@ -10,13 +10,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * the function is called again while it says there is more, at most 10 calls
  * and 20 s a run; a busy call (55P03) is tried again 500 ms later and three
  * in a row end the run; every key released gets ONE platform record
- * `api_key_released { key_id, prefix, paused_at, paused_until, by: 'schedule' }`
- * with the admin who paused it as the actor (their email read once per run);
- * a record that cannot be written is counted and reported, and the key stays
- * released; the function missing answers 200 with `missing`; any other
+ * `api_key_released { key_id, prefix, paused_at, paused_until, paused_by,
+ * by: 'schedule', reason }` with the admin who paused it as the actor, taken
+ * from the key's own pause record (a gone account keeps its stamp), else from
+ * their profile, each read tried once more; an actor is never made up: a key
+ * with none is counted, reported and listed by its id; a record is inserted
+ * once (a refusal or a lost answer is counted, never inserted again); the key
+ * stays released; the function missing answers 200 with `missing`; any other
  * failure is reported and answered 500; the route never throws; every report
  * is a fixed sentence with counts and a code, never a key, a prefix, an
- * organization or an account; vercel.json runs it every 5 minutes.
+ * organization or an account (the answer and the log line list unrecorded
+ * keys by id only); vercel.json runs it every 5 minutes.
  *
  * The function's answers are made up here as 0486 defines them. Made-up
  * organizations, keys and accounts only.
@@ -26,11 +30,18 @@ const h = vi.hoisted(() => ({
   env: { CRON_SECRET: 'cron-secret-for-tests' as string | undefined },
   rpc: vi.fn(),
   profiles: vi.fn(),
-  record: vi.fn(async (_input: unknown) => true),
+  pauseRecords: vi.fn(),
+  outcome: vi.fn((_input: unknown): 'written' | 'refused' | 'no_answer' => 'written'),
+  record: vi.fn(async (input: { onOutcome?: (o: string) => void }) => {
+    const o = h.outcome(input);
+    input.onOutcome?.(o);
+    return o === 'written';
+  }),
   report: vi.fn(async (_e: unknown, _c: unknown) => undefined),
   adminThrows: false,
   calls: [] as string[],
   profileQueries: [] as Array<Array<[string, unknown[]]>>,
+  recordQueries: [] as Array<Array<[string, unknown[]]>>,
 }));
 
 vi.mock('@/lib/env', () => ({ env: h.env }));
@@ -45,11 +56,15 @@ vi.mock('@/lib/supabase/admin', () => ({
         return h.rpc(fn, ...rest);
       },
       from: (table: string) => {
-        if (table !== 'user_profiles') throw new Error(`unexpected table ${table}`);
+        const profiles = table === 'user_profiles';
+        if (!profiles && table !== 'platform_admin_audit') {
+          throw new Error(`unexpected table ${table}`);
+        }
         const ops: Array<[string, unknown[]]> = [];
-        h.profileQueries.push(ops);
+        (profiles ? h.profileQueries : h.recordQueries).push(ops);
+        const read = profiles ? h.profiles : h.pauseRecords;
         const builder: Record<string, unknown> = {};
-        for (const m of ['select', 'in']) {
+        for (const m of ['select', 'in', 'eq', 'order', 'limit']) {
           builder[m] = (...args: unknown[]) => {
             ops.push([m, args]);
             return builder;
@@ -57,7 +72,7 @@ vi.mock('@/lib/supabase/admin', () => ({
         }
         builder.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
           Promise.resolve()
-            .then(() => h.profiles(ops))
+            .then(() => read(ops))
             .then(res, rej);
         return builder;
       },
@@ -104,6 +119,45 @@ const PROFILES = {
   error: null,
 };
 
+const STAMP = '2026-11-20T09:00:00+00:00';
+/** The key's own pause record, as the console writes it (0486 era). */
+function pauseRecord(n: number, over: Record<string, unknown> = {}) {
+  const by = n % 2 ? ADMIN_1 : ADMIN_2;
+  return {
+    actor_user_id: by,
+    actor_email: n % 2 ? 'first-admin@example.test' : 'second-admin@example.test',
+    deleted_users: null,
+    detail: { key_id: key(n), paused_by: by, paused_at: '2026-12-01T10:00:00+00:00' },
+    ...over,
+  };
+}
+/** The pause records of the key a query asks for (its detail->>key_id). */
+function recordsByKey(rows: Record<number, unknown[]>) {
+  return (ops: Array<[string, unknown[]]>) => {
+    const k = ops.find(([m, a]) => m === 'eq' && a[0] === 'detail->>key_id')?.[1][1];
+    const n = Object.keys(rows)
+      .map(Number)
+      .find((i) => key(i) === k);
+    return { data: n === undefined ? [] : rows[n], error: null };
+  };
+}
+const REASON = 'Released by the schedule: the pause this admin set reached its end.';
+const released = (n: number, actor: Record<string, unknown>) => ({
+  ...actor,
+  action: 'api_key_released',
+  targetOrganizationId: n % 2 ? ORG_A : ORG_B,
+  detail: {
+    key_id: key(n),
+    prefix: `sk_live_0f2000${String(n).padStart(2, '0')}`,
+    paused_at: '2026-12-01T10:00:00+00:00',
+    paused_until: '2026-12-01T11:00:00+00:00',
+    paused_by: n % 2 ? ADMIN_1 : ADMIN_2,
+    by: 'schedule',
+    reason: REASON,
+  },
+  onOutcome: expect.any(Function),
+});
+
 let info: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -112,9 +166,13 @@ beforeEach(() => {
   h.adminThrows = false;
   h.calls = [];
   h.profileQueries = [];
+  h.recordQueries = [];
   h.rpc.mockResolvedValue(answer([]));
   h.profiles.mockResolvedValue(PROFILES);
-  h.record.mockResolvedValue(true);
+  h.pauseRecords.mockImplementation(
+    recordsByKey({ 1: [pauseRecord(1)], 2: [pauseRecord(2)], 3: [pauseRecord(3)] }),
+  );
+  h.outcome.mockReturnValue('written');
   info = vi.spyOn(console, 'info').mockImplementation(() => {});
 });
 
@@ -154,6 +212,9 @@ describe('a run', () => {
         released: 0,
         recorded: 0,
         notRecorded: 0,
+        unattributed: 0,
+        unconfirmed: 0,
+        notRecordedKeys: [],
         calls: 1,
         stoppedEarly: false,
         stop: null,
@@ -167,32 +228,116 @@ describe('a run', () => {
     expect(h.report).not.toHaveBeenCalled();
   });
 
-  it('each key released: ONE record by schedule, the admin who paused it as the actor; their emails read once', async () => {
+  it("each key released: ONE record by schedule, the actor and email from the key's own pause record; no profile read", async () => {
     h.rpc.mockResolvedValueOnce(answer([entry(1), entry(2), entry(3)]));
     const { status, body } = await run();
     expect(status).toBe(200);
     expect(body).toMatchObject({ ok: true, released: 3, recorded: 3, notRecorded: 0, calls: 1 });
+    expect(h.recordQueries[0]).toEqual([
+      ['select', ['actor_user_id, actor_email, deleted_users, detail']],
+      ['eq', ['target_organization_id', ORG_A]],
+      ['eq', ['action', 'api_key_paused']],
+      ['eq', ['detail->>key_id', key(1)]],
+      ['order', ['created_at', { ascending: false }]],
+      ['limit', [5]],
+    ]);
+    expect(h.profileQueries).toEqual([]);
+    expect(h.record.mock.calls.map(([i]) => i)).toEqual(
+      [1, 2, 3].map((n) =>
+        released(n, {
+          actorUserId: n % 2 ? ADMIN_1 : ADMIN_2,
+          actorEmail: n % 2 ? 'first-admin@example.test' : 'second-admin@example.test',
+        }),
+      ),
+    );
+    expect(h.report).not.toHaveBeenCalled();
+  });
+
+  it('a pausing admin whose account is gone: recorded with no id and the stamp and email of their pause record (never made up)', async () => {
+    h.rpc.mockResolvedValueOnce(answer([entry(1)]));
+    h.pauseRecords.mockImplementation(
+      recordsByKey({
+        1: [
+          // A newer record by someone else is not taken.
+          pauseRecord(1, { actor_user_id: ADMIN_2, actor_email: 'second-admin@example.test' }),
+          pauseRecord(1, {
+            actor_user_id: null,
+            deleted_users: { actor_user_id: STAMP },
+          }),
+        ],
+      }),
+    );
+    h.profiles.mockResolvedValue({ data: [], error: null });
+    const { body } = await run();
+    expect(body).toMatchObject({ released: 1, recorded: 1, notRecorded: 0, unattributed: 0 });
+    expect(h.record.mock.calls.map(([i]) => i)).toEqual([
+      released(1, {
+        actorUserId: null,
+        actorDeletedAt: STAMP,
+        actorEmail: 'first-admin@example.test',
+      }),
+    ]);
+    expect(h.profileQueries).toEqual([]);
+  });
+
+  it('a gone account matches only by its pause record naming the same admin and carrying a stamp', async () => {
+    h.rpc.mockResolvedValueOnce(answer([entry(1)]));
+    h.pauseRecords.mockImplementation(
+      recordsByKey({
+        1: [
+          // No stamp: not taken.
+          pauseRecord(1, { actor_user_id: null }),
+          // Stamped, but its pause was by someone else: not taken.
+          pauseRecord(1, {
+            actor_user_id: null,
+            deleted_users: { actor_user_id: STAMP },
+            detail: { key_id: key(1), paused_by: ADMIN_2 },
+          }),
+        ],
+      }),
+    );
+    const { body } = await run();
+    // Fell back to the profile, which still exists here.
     expect(h.profileQueries).toHaveLength(1);
     expect(h.profileQueries[0]).toEqual([
       ['select', ['id, email']],
-      ['in', ['id', [ADMIN_1, ADMIN_2]]],
+      ['in', ['id', [ADMIN_1]]],
     ]);
-    expect(h.record.mock.calls.map(([i]) => i)).toEqual(
-      [1, 2, 3].map((n) => ({
-        actorUserId: n % 2 ? ADMIN_1 : ADMIN_2,
-        actorEmail: n % 2 ? 'first-admin@example.test' : 'second-admin@example.test',
-        action: 'api_key_released',
-        targetOrganizationId: n % 2 ? ORG_A : ORG_B,
-        detail: {
-          key_id: key(n),
-          prefix: `sk_live_0f2000${String(n).padStart(2, '0')}`,
-          paused_at: '2026-12-01T10:00:00+00:00',
-          paused_until: '2026-12-01T11:00:00+00:00',
-          by: 'schedule',
-        },
-      })),
-    );
-    expect(h.report).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ recorded: 1 });
+    expect(h.record.mock.calls[0]![0]).toMatchObject({
+      actorUserId: ADMIN_1,
+      actorEmail: 'first-admin@example.test',
+    });
+  });
+
+  it('a pause record read that fails is tried once more; failing twice falls back to the profile, read once for the run', async () => {
+    h.rpc.mockResolvedValueOnce(answer([entry(1), entry(3)]));
+    let n = 0;
+    h.pauseRecords.mockImplementation(async (ops: Array<[string, unknown[]]>) => {
+      n += 1;
+      // key 1: fails then answers; key 3: fails twice.
+      const k = ops.find(([m, a]) => m === 'eq' && a[0] === 'detail->>key_id')?.[1][1];
+      if (k === key(1)) {
+        return n <= 2
+          ? { data: null, error: { code: '57014' } }
+          : { data: [pauseRecord(1)], error: null };
+      }
+      throw new Error('socket hang up');
+    });
+    const { body } = await run();
+    expect(body).toMatchObject({ released: 2, recorded: 2, notRecorded: 0 });
+    expect(h.recordQueries).toHaveLength(4);
+    expect(h.profileQueries).toHaveLength(1);
+    expect(h.record).toHaveBeenCalledTimes(2);
+  });
+
+  it('a profile read that fails is tried once more', async () => {
+    h.rpc.mockResolvedValueOnce(answer([entry(1)]));
+    h.pauseRecords.mockResolvedValue({ data: [], error: null });
+    h.profiles.mockRejectedValueOnce(new Error('socket hang up'));
+    const { body } = await run();
+    expect(h.profileQueries).toHaveLength(2);
+    expect(body).toMatchObject({ recorded: 1 });
   });
 
   it('`more`: called again until it says no more', async () => {
@@ -314,56 +459,72 @@ describe('a run', () => {
     expect(JSON.stringify(h.report.mock.calls)).not.toContain('raw database text');
   });
 
-  it("a record that cannot be written (the admin's profile gone, the trail refusing, an entry without its admin): counted, reported once; the keys stay released and the answer is 200", async () => {
+  it('no actor at all (no pause record names them, no profile): NOT recorded, reported as an error with the count, the key listed by id; never a made-up actor', async () => {
+    h.rpc.mockResolvedValueOnce(answer([entry(1), entry(2)]));
+    h.pauseRecords.mockImplementation(recordsByKey({ 2: [pauseRecord(2)] }));
+    h.profiles.mockRejectedValue(new Error('socket hang up'));
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      released: 2,
+      recorded: 1,
+      notRecorded: 1,
+      unattributed: 1,
+      notRecordedKeys: [key(1)],
+    });
+    expect(h.profileQueries).toHaveLength(2);
+    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(reports()).toEqual([
+      {
+        sentence:
+          'API key pause release: released keys with no actor for their record; see the run log for their ids.',
+        tag: 'cron.release-api-key-pauses',
+        level: 'error',
+        extra: { released: 2, unattributed: 1 },
+      },
+    ]);
+    expect(JSON.parse(info.mock.calls[0]![1] as string)).toMatchObject({
+      unattributed: 1,
+      notRecordedKeys: [key(1)],
+    });
+  });
+
+  it('a record refused or without an answer is inserted ONCE (never again: one that landed is not written twice); counted, listed, reported; entries without their admin are unreadable', async () => {
     h.rpc.mockResolvedValueOnce(
       answer([entry(1), entry(2), entry(3, { paused_by: null }), 'nonsense']),
     );
-    h.profiles.mockResolvedValueOnce({
-      data: [{ id: ADMIN_1, email: 'first-admin@example.test' }],
-      error: null,
-    });
-    h.record.mockResolvedValueOnce(false);
+    h.outcome.mockReturnValueOnce('refused').mockReturnValueOnce('no_answer');
     const { status, body } = await run();
     expect(status).toBe(200);
-    // entry 1: refused by the trail; entry 2: no profile; entry 3 and the string: unreadable.
-    expect(body).toMatchObject({ released: 4, recorded: 0, notRecorded: 4 });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(body).toMatchObject({
+      released: 4,
+      recorded: 0,
+      notRecorded: 4,
+      unconfirmed: 1,
+      unattributed: 0,
+      notRecordedKeys: [key(1), key(2)],
+    });
+    expect(h.record).toHaveBeenCalledTimes(2);
     expect(reports()).toEqual([
       {
         sentence: 'API key pause release: released keys whose record could not be written.',
         tag: 'cron.release-api-key-pauses',
         level: 'warning',
-        extra: { released: 4, notRecorded: 4 },
+        extra: { released: 4, notWritten: 2, unconfirmed: 1, unreadable: 2 },
       },
     ]);
   });
 
-  it('a profile read that fails: no record is written with a made-up actor', async () => {
-    h.rpc.mockResolvedValueOnce(answer([entry(1)]));
-    h.profiles.mockRejectedValueOnce(new Error('socket hang up'));
-    const { status, body } = await run();
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ released: 1, recorded: 0, notRecorded: 1 });
-    expect(h.record).not.toHaveBeenCalled();
-  });
-
-  it('no report and no log line names a key, a prefix, an organization or an account', async () => {
+  it('no report names a key; no report and no log line names a prefix, an organization or an account (the log lists unrecorded keys by id only)', async () => {
     h.rpc
       .mockResolvedValueOnce(answer([entry(1), entry(2, { paused_by: null })], true))
       .mockResolvedValueOnce({ data: null, error: { code: '42501', message: 'x' } });
-    h.record.mockResolvedValue(false);
+    h.outcome.mockReturnValue('refused');
     await run();
+    expect(JSON.stringify(h.report.mock.calls)).not.toContain(key(1));
     const said = JSON.stringify([h.report.mock.calls, info.mock.calls]);
-    for (const secret of [
-      key(1),
-      key(2),
-      'sk_live_0f2000',
-      ORG_A,
-      ORG_B,
-      ADMIN_1,
-      ADMIN_2,
-      'example.test',
-    ]) {
+    expect(said).not.toContain(key(2));
+    for (const secret of ['sk_live_0f2000', ORG_A, ORG_B, ADMIN_1, ADMIN_2, 'example.test']) {
       expect(said).not.toContain(secret);
     }
     expect(info).toHaveBeenCalledTimes(1);

@@ -5,7 +5,11 @@ import { isUuid } from '@stockpilot/core';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { recordPlatformAudit } from '@/server/services/platform/audit';
+import {
+  recordPlatformAudit,
+  type PlatformAuditActor,
+  type PlatformAuditOutcome,
+} from '@/server/services/platform/audit';
 import { secretsEqual } from '@/server/services/lib/system-context';
 
 export const runtime = 'nodejs';
@@ -104,18 +108,22 @@ async function report(
  * ends early.
  *
  * Every key released gets ONE record in the platform audit trail,
- * `api_key_released { key_id, prefix, paused_at, paused_until, by: 'schedule' }`,
- * with the platform admin who paused it as the actor (there is no system
- * actor in the trail; the email is read from their profile). A record that
- * cannot be written (the account gone, the trail refusing) is reported once
- * per run with a count; the key stays released.
+ * `api_key_released { key_id, prefix, paused_at, paused_until, paused_by,
+ * by: 'schedule', reason }`, with the platform admin who paused it as the
+ * actor (there is no system actor in the trail; recordReleases says how the
+ * actor is found, including an admin whose account is gone). The reason
+ * (SCHEDULE_RELEASE_REASON) is what tells a timed release from an admin's
+ * press in the console's audit list. A key released without its record is
+ * reported once per run with a count and listed by its id in the answer and
+ * the log line (`notRecordedKeys`); the key stays released.
  *
  * NEVER THROWS. A call that waits 2 s for a busy key (55P03) is tried again
  * BUSY_RETRY_MS later; BUSY_STOP_AFTER in a row end the run. The function
  * missing (42883, PGRST202) ends the run with `missing: true`, reported as a
  * warning, answer 200 (nothing could be released). Any other failure is
  * reported and answered 500. Every report is a fixed sentence with counts
- * and a code; never a key, a prefix, an organization or an account.
+ * and a code; never a key, a prefix, an organization or an account. Only
+ * the answer and the log line name keys, by id alone.
  *
  * Auth: Bearer ${CRON_SECRET}, compared in constant time, FAIL-CLOSED when
  * CRON_SECRET is unset: an unauthenticated GET must never reach the
@@ -199,8 +207,10 @@ export async function GET(req: Request) {
     if (!answer.more) break;
   }
 
-  const records = admin ? await recordReleases(admin, due) : { written: 0, notWritten: due.length };
-  const notRecorded = records.notWritten + unreadable;
+  const records: Records = admin
+    ? await recordReleases(admin, due)
+    : { written: 0, notWritten: due.length, unconfirmed: 0, unattributed: 0, keys: [] };
+  const notRecorded = records.notWritten + records.unattributed + unreadable;
 
   if (failed !== null) {
     await report('API key pause release: a call of the release function failed.', 'error', {
@@ -225,11 +235,18 @@ export async function GET(req: Request) {
       { calls, released, stop },
     );
   }
-  if (notRecorded > 0) {
+  if (records.unattributed > 0) {
+    await report(
+      'API key pause release: released keys with no actor for their record; see the run log for their ids.',
+      'error',
+      { released, unattributed: records.unattributed },
+    );
+  }
+  if (records.notWritten + unreadable > 0) {
     await report(
       'API key pause release: released keys whose record could not be written.',
       'warning',
-      { released, notRecorded },
+      { released, notWritten: records.notWritten, unconfirmed: records.unconfirmed, unreadable },
     );
   }
 
@@ -237,6 +254,10 @@ export async function GET(req: Request) {
     released,
     recorded: records.written,
     notRecorded,
+    unattributed: records.unattributed,
+    unconfirmed: records.unconfirmed,
+    // The released keys left without a record (ids only), to record by hand.
+    notRecordedKeys: records.keys,
     calls,
     stoppedEarly: stop !== null,
     stop,
@@ -249,47 +270,170 @@ export async function GET(req: Request) {
   return NextResponse.json({ ok: !missing, ...summary });
 }
 
+/** The reason the record carries: how the trail tells a timed release from an admin's press. */
+const SCHEDULE_RELEASE_REASON =
+  'Released by the schedule: the pause this admin set reached its end.';
+
+/** Key ids listed in one run's answer and log line, at most. */
+const KEY_LIST_LIMIT = 50;
+
+/** The newest pause records of one key read to find its actor. */
+const ACTOR_RECORD_LIMIT = 5;
+
+/** Who the record names: the admin who paused the key, live or gone. */
+type Actor = { email: string } & PlatformAuditActor;
+
+interface Records {
+  written: number;
+  /** Refused by the trail, or no answer came back (it may exist). */
+  notWritten: number;
+  /** No answer came back: the record may or may not exist. */
+  unconfirmed: number;
+  /** No actor could be established: nothing was written. */
+  unattributed: number;
+  /** The keys of the three above, at most KEY_LIST_LIMIT. */
+  keys: string[];
+}
+
+/** One read, tried once more when it fails; null when both fail. */
+async function readTwice<T>(read: () => Promise<T | null>): Promise<T | null> {
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const v = await read();
+      if (v !== null) return v;
+    } catch {
+      // Tried once more, then counted by the caller.
+    }
+  }
+  return null;
+}
+
 /**
- * ONE record per released key, with the admin who paused it as the actor:
- * their email read once for the run from their profiles (the accounts are
- * the few platform admins). Never throws: a profile read that fails, or a
- * record the trail refuses, counts as not written.
+ * The actor of the key's own pause record: the newest `api_key_paused`
+ * record of the key whose actor is the admin the key names (`paused_by`).
+ * A live account matches by its id; a gone one (0393: id null, stamped)
+ * matches by the record's `detail.paused_by` and keeps its stamp. Null when
+ * no record names them, `'unread'` when the read failed twice.
+ */
+async function actorFromPauseRecord(
+  admin: ReturnType<typeof createAdminClient>,
+  r: Released,
+): Promise<Actor | null | 'unread'> {
+  const rows = await readTwice(async () => {
+    const { data, error } = await admin
+      .from('platform_admin_audit')
+      .select('actor_user_id, actor_email, deleted_users, detail')
+      .eq('target_organization_id', r.organizationId)
+      .eq('action', 'api_key_paused')
+      .eq('detail->>key_id', r.keyId)
+      .order('created_at', { ascending: false })
+      .limit(ACTOR_RECORD_LIMIT);
+    if (error || !Array.isArray(data)) return null;
+    return data as Array<Record<string, unknown>>;
+  });
+  if (rows === null) return 'unread';
+  for (const row of rows) {
+    const email = textOf(row.actor_email);
+    if (!email) continue;
+    const id = textOf(row.actor_user_id);
+    if (id) {
+      if (id.toLowerCase() === r.pausedBy) return { actorUserId: r.pausedBy, email };
+      continue;
+    }
+    const detail =
+      row.detail && typeof row.detail === 'object' && !Array.isArray(row.detail)
+        ? (row.detail as Record<string, unknown>)
+        : null;
+    const marks =
+      row.deleted_users &&
+      typeof row.deleted_users === 'object' &&
+      !Array.isArray(row.deleted_users)
+        ? (row.deleted_users as Record<string, unknown>)
+        : null;
+    const by = textOf(detail?.paused_by);
+    const gone = textOf(marks?.actor_user_id);
+    if (by && by.toLowerCase() === r.pausedBy && gone) {
+      return { actorUserId: null, actorDeletedAt: gone, email };
+    }
+  }
+  return null;
+}
+
+/**
+ * ONE record per released key, with the admin who paused it as the actor
+ * (there is no system actor in the trail), taken from the key's own pause
+ * record (actorFromPauseRecord), else from the admin's profile (read once
+ * for the run, only when needed). Each read is tried once more when it
+ * fails. An actor is never made up: a key with none is NOT recorded,
+ * counted as `unattributed` and listed by its id in the answer and the log
+ * line so it can be found and recorded by hand. Never throws.
+ *
+ * A record is inserted once: a refusal or a lost answer is counted (and the
+ * key listed), never inserted again, so a record that landed with its answer
+ * lost is not written twice.
  */
 async function recordReleases(
   admin: ReturnType<typeof createAdminClient>,
   due: readonly Released[],
-): Promise<{ written: number; notWritten: number }> {
-  if (due.length === 0) return { written: 0, notWritten: 0 };
-  const emails = new Map<string, string>();
-  try {
-    const ids = [...new Set(due.map((r) => r.pausedBy))];
-    const { data, error } = await admin
-      .from('user_profiles')
-      .select('id, email')
-      // in-list-bound: the platform admins who paused the keys of one run (at most MAX_CALLS x 200 keys, a handful of accounts)
-      .in('id', ids);
-    if (!error && Array.isArray(data)) {
-      for (const row of data as Array<{ id?: unknown; email?: unknown }>) {
-        const id = textOf(row.id);
-        const email = textOf(row.email);
-        if (id && email) emails.set(id.toLowerCase(), email);
-      }
-    }
-  } catch {
-    // Counted below: every record without an email is not written.
+): Promise<Records> {
+  const out: Records = { written: 0, notWritten: 0, unconfirmed: 0, unattributed: 0, keys: [] };
+  if (due.length === 0) return out;
+  const list = (keyId: string) => {
+    if (out.keys.length < KEY_LIST_LIMIT) out.keys.push(keyId);
+  };
+
+  const fromRecords: Array<Actor | null | 'unread'> = [];
+  for (let i = 0; i < due.length; i += RECORD_CONCURRENCY) {
+    const batch = due.slice(i, i + RECORD_CONCURRENCY);
+    fromRecords.push(...(await Promise.all(batch.map((r) => actorFromPauseRecord(admin, r)))));
   }
 
-  let written = 0;
-  let notWritten = 0;
+  const needProfiles = [
+    ...new Set(
+      due
+        .filter((_, i) => typeof fromRecords[i] !== 'object' || !fromRecords[i])
+        .map((r) => r.pausedBy),
+    ),
+  ];
+  const emails = new Map<string, string>();
+  if (needProfiles.length > 0) {
+    const rows = await readTwice(async () => {
+      const { data, error } = await admin
+        .from('user_profiles')
+        .select('id, email')
+        // in-list-bound: the platform admins who paused the keys of one run (at most MAX_CALLS x 200 keys, a handful of accounts)
+        .in('id', needProfiles);
+      if (error || !Array.isArray(data)) return null;
+      return data as Array<{ id?: unknown; email?: unknown }>;
+    });
+    for (const row of rows ?? []) {
+      const id = textOf(row.id);
+      const email = textOf(row.email);
+      if (id && email) emails.set(id.toLowerCase(), email);
+    }
+  }
+
+  const actorOf = (r: Released, i: number): Actor | null => {
+    const a = fromRecords[i];
+    if (a && a !== 'unread') return a;
+    const email = emails.get(r.pausedBy);
+    return email ? { actorUserId: r.pausedBy, email } : null;
+  };
+
   for (let i = 0; i < due.length; i += RECORD_CONCURRENCY) {
     const batch = due.slice(i, i + RECORD_CONCURRENCY);
     const results = await Promise.all(
-      batch.map(async (r) => {
-        const email = emails.get(r.pausedBy);
-        if (!email) return false;
-        return recordPlatformAudit({
-          actorUserId: r.pausedBy,
-          actorEmail: email,
+      batch.map(async (r, j): Promise<PlatformAuditOutcome | 'unattributed'> => {
+        const actor = actorOf(r, i + j);
+        if (!actor) return 'unattributed';
+        let outcome: PlatformAuditOutcome = 'no_answer';
+        const who: PlatformAuditActor =
+          actor.actorUserId === null
+            ? { actorUserId: null, actorDeletedAt: actor.actorDeletedAt }
+            : { actorUserId: actor.actorUserId };
+        await recordPlatformAudit({
+          ...who,
+          actorEmail: actor.email,
           action: 'api_key_released',
           targetOrganizationId: r.organizationId,
           detail: {
@@ -297,15 +441,30 @@ async function recordReleases(
             prefix: r.prefix,
             paused_at: r.pausedAt,
             paused_until: r.pausedUntil,
+            paused_by: r.pausedBy,
             by: 'schedule',
+            reason: SCHEDULE_RELEASE_REASON,
+          },
+          onOutcome: (o) => {
+            outcome = o;
           },
         });
+        return outcome;
       }),
     );
-    for (const ok of results) {
-      if (ok) written += 1;
-      else notWritten += 1;
-    }
+    results.forEach((res, j) => {
+      const keyId = batch[j]!.keyId;
+      if (res === 'written') {
+        out.written += 1;
+        return;
+      }
+      list(keyId);
+      if (res === 'unattributed') out.unattributed += 1;
+      else {
+        out.notWritten += 1;
+        if (res === 'no_answer') out.unconfirmed += 1;
+      }
+    });
   }
-  return { written, notWritten };
+  return out;
 }

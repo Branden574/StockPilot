@@ -204,6 +204,71 @@ describe('successes', () => {
     expect(restored.message).toMatch(/Press nothing again: the change stands\.$/);
   });
 
+  it('a record whose answer never came back (it may have landed) is said as possibly not written, never pressed again', async () => {
+    h.pause.mockResolvedValue({
+      ok: true,
+      recorded: false,
+      recordUnconfirmed: true,
+      pausedUntil: null,
+    });
+    const paused = await message(pauseOrgApiKeyAction(KEY_INPUT));
+    expect(paused.complete).toBe(false);
+    expect(paused.message).toMatch(
+      /No answer came back from the platform audit trail, so the record of it may not have been written\. Press nothing again: the pause stands\.$/,
+    );
+    h.release.mockResolvedValue({
+      ok: true,
+      recorded: false,
+      recordUnconfirmed: true,
+      earlierPause: false,
+      bothPauses: false,
+      earlierPauseLeft: null,
+      expiresAt: null,
+      stillExpired: false,
+    });
+    const released = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(released.complete).toBe(false);
+    expect(released.message).toMatch(
+      /may not have been written\. Press nothing again: the change stands\.$/,
+    );
+  });
+
+  it('release of a key carrying BOTH pauses: both released in one press, or what is left said', async () => {
+    const both = {
+      ok: true,
+      recorded: true,
+      recordUnconfirmed: false,
+      earlierPause: true,
+      bothPauses: true,
+      earlierPauseLeft: null,
+      expiresAt: null,
+      stillExpired: false,
+    };
+    h.release.mockResolvedValueOnce(both);
+    const done = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(done).toEqual({
+      message:
+        'Key released. It works again, with no expiry, as before the pause. It also carried a pause made the earlier way (by its expiry); both were released.',
+      complete: true,
+    });
+    for (const [left, says] of [
+      [
+        'changed',
+        /changed while this ran and was left as it is: the key stays refused\. Reload and press Release again\.$/,
+      ],
+      ['write_failed', /could not be undone: the key stays refused\. Press Release again\.$/],
+      ['release_unknown', /no answer came back on undoing that one\./],
+    ] as const) {
+      h.release.mockResolvedValueOnce({ ...both, earlierPause: false, earlierPauseLeft: left });
+      const partial = await message(releaseOrgApiKeyAction(KEY_INPUT));
+      expect(partial.complete).toBe(false);
+      expect(partial.message.startsWith('The pause on the key was released. It also carried')).toBe(
+        true,
+      );
+      expect(partial.message).toMatch(says);
+    }
+  });
+
   it('a raise that is reported done always has its record (it is written first)', async () => {
     h.require.mockResolvedValue({ ok: true, recorded: true, previousPolicy: 'optional' });
     expect(

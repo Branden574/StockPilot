@@ -96,6 +96,23 @@ function tick() {
   vi.setSystemTime(Date.now() + 1000);
 }
 
+/**
+ * The audit insert answers auditError, but the row lands anyway (an answer
+ * lost on the way back). Returns how many inserts were attempted.
+ */
+function beforeInsertLands(): () => number {
+  let attempts = 0;
+  const error = auditError;
+  auditError = null;
+  failInsert = (row) => {
+    attempts += 1;
+    db.platform_admin_audit.push({ ...row, created_at: now() });
+    return { data: null, error };
+  };
+  return () => attempts;
+}
+let failInsert: ((row: Row) => Answer) | null = null;
+
 function valueOf(row: Row, column: string): unknown {
   const json = column.match(/^(\w+)->>(\w+)$/);
   if (json) {
@@ -157,6 +174,7 @@ function run(q: Query): Answer {
   const update = op('update');
   if (insert) {
     if (table !== 'platform_admin_audit') throw new Error(`unexpected insert into ${table}`);
+    if (failInsert) return failInsert(insert[1][0] as Row);
     if (auditError) {
       const error = auditError;
       if (auditErrorTimes !== null && --auditErrorTimes <= 0) auditError = null;
@@ -426,6 +444,7 @@ beforeEach(() => {
   failWrite = {};
   auditError = null;
   auditErrorTimes = null;
+  failInsert = null;
   beforeInsert = null;
   probe = { data: [], error: null };
   rpcCalls = [];
@@ -585,6 +604,7 @@ describe("pauseOrgApiKey (T4): through 0486's admin_pause_api_key, then its reco
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: true,
+      recordUnconfirmed: false,
       pausedUntil: null,
     });
     expect(fnArgs).toEqual([
@@ -636,6 +656,7 @@ describe("pauseOrgApiKey (T4): through 0486's admin_pause_api_key, then its reco
       await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY, length })).resolves.toEqual({
         ok: true,
         recorded: true,
+        recordUnconfirmed: false,
         pausedUntil: stored(until),
       });
       expect(fnArgs[0]!.args.p_until).toBe(until);
@@ -860,13 +881,14 @@ describe("pauseOrgApiKey (T4): through 0486's admin_pause_api_key, then its reco
     expect(keyRow().platform_paused_at).toBeNull();
   });
 
-  it('the record AFTER the pause: tried once more; a record that never lands leaves the pause standing and says so', async () => {
+  it('the record AFTER the pause: tried once more when REFUSED; a record that never lands leaves the pause standing and says so', async () => {
     // The first insert is refused, the second lands.
     auditError = { code: '57014', message: 'timeout' };
     auditErrorTimes = 1;
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: true,
+      recordUnconfirmed: false,
       pausedUntil: null,
     });
     expect(inserts()).toHaveLength(1);
@@ -879,12 +901,28 @@ describe("pauseOrgApiKey (T4): through 0486's admin_pause_api_key, then its reco
     await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: false,
+      recordUnconfirmed: false,
       pausedUntil: null,
     });
     expect(keyRow().platform_paused_at).not.toBeNull();
     expect(
       h.report.mock.calls.filter((c) => (c[1] as { tag?: string }).tag === 'platform-audit.record'),
     ).toHaveLength(2);
+  });
+
+  it('the record AFTER the pause with NO ANSWER (it may have landed): inserted ONCE, never again, said as possibly not recorded', async () => {
+    // An error with no code: no answer came back. Here it did land.
+    auditError = { message: 'TypeError: fetch failed' };
+    const landed = beforeInsertLands();
+    await expect(pauseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: true,
+      recorded: false,
+      recordUnconfirmed: true,
+      pausedUntil: null,
+    });
+    expect(landed()).toBe(1);
+    expect(inserts()).toHaveLength(1);
+    expect(keyRow().platform_paused_at).not.toBeNull();
   });
 
   it('a key that cannot be read: nothing called, nothing changed', async () => {
@@ -920,7 +958,10 @@ describe("releaseOrgApiKey (T4): a pause on the key row, through 0486's admin_re
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: true,
+      recordUnconfirmed: false,
       earlierPause: false,
+      bothPauses: false,
+      earlierPauseLeft: null,
       expiresAt: null,
       stillExpired: false,
     });
@@ -948,12 +989,13 @@ describe("releaseOrgApiKey (T4): a pause on the key row, through 0486's admin_re
         },
       }),
     ]);
-    // A pause on the row needs no pause records: none were read.
+    // The pause records are read even for a pause on the row (one made the
+    // earlier way could sit on top of it): ONE read.
     expect(
-      queries.some(
+      queries.filter(
         (q) => q.table === 'platform_admin_audit' && !q.ops.some(([m]) => m === 'insert'),
       ),
-    ).toBe(false);
+    ).toHaveLength(1);
   });
 
   it("the key's own expiry is untouched: one still ahead works again, one that passed stays expired (said)", async () => {
@@ -1100,7 +1142,10 @@ describe('releaseOrgApiKey (T4): a pause made the earlier way, its expiry put ba
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: true,
+      recordUnconfirmed: false,
       earlierPause: true,
+      bothPauses: false,
+      earlierPauseLeft: null,
       expiresAt: null,
       stillExpired: false,
     });
@@ -1254,7 +1299,10 @@ describe('releaseOrgApiKey (T4): a pause made the earlier way, its expiry put ba
     await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
       ok: true,
       recorded: false,
+      recordUnconfirmed: false,
       earlierPause: true,
+      bothPauses: false,
+      earlierPauseLeft: null,
       expiresAt: null,
       stillExpired: false,
     });
@@ -1368,6 +1416,101 @@ describe('releaseOrgApiKey (T4): a pause made the earlier way, its expiry put ba
 });
 
 // ── T5: revoke ────────────────────────────────────────────────────────────
+
+describe('releaseOrgApiKey (T4): a key carrying BOTH pauses (an old console page paused it the earlier way on top of its row pause)', () => {
+  /** A row pause through the tool, then an earlier-way pause stacked on it. */
+  async function pausedBothWays() {
+    await pausedByTool();
+    const rowPausedAt = keyRow().platform_paused_at as string;
+    pausedEarlierWay();
+    return { rowPausedAt, earlierPausedAt: keyRow().expires_at as string };
+  }
+
+  it('ONE press releases both: the row pause through the function, THEN the earlier one through its guarded update; a record for each', async () => {
+    const { rowPausedAt, earlierPausedAt } = await pausedBothWays();
+    const before = db.platform_admin_audit.length;
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: true,
+      recorded: true,
+      recordUnconfirmed: false,
+      earlierPause: true,
+      bothPauses: true,
+      earlierPauseLeft: null,
+      expiresAt: null,
+      stillExpired: false,
+    });
+    expect(fnArgs).toEqual([{ fn: 'admin_release_api_key', args: { p_org: ORG, p_key: KEY } }]);
+    expect(keyRow()).toMatchObject({
+      platform_paused_at: null,
+      platform_paused_until: null,
+      platform_paused_by: null,
+      expires_at: null,
+    });
+    expect(keyWrites()[0]!.ops).toEqual([
+      ['update', [{ expires_at: null }]],
+      ['eq', ['organization_id', ORG]],
+      ['eq', ['id', KEY]],
+      ['is', ['revoked_at', null]],
+      ['eq', ['expires_at', earlierPausedAt]],
+      ['select', ['id']],
+    ]);
+    expect(db.platform_admin_audit.slice(before)).toEqual([
+      expect.objectContaining({
+        action: 'api_key_released',
+        detail: expect.objectContaining({
+          key_id: KEY,
+          paused_at: stored(rowPausedAt),
+          paused_by: ADMIN,
+          by: 'admin',
+        }),
+      }),
+      expect.objectContaining({
+        action: 'api_key_released',
+        detail: { key_id: KEY, prefix: PREFIX, by: 'admin' },
+      }),
+    ]);
+    // Nothing is left: a second press finds no pause.
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toEqual({
+      ok: false,
+      code: 'not_paused',
+    });
+  });
+
+  it('the earlier pause changed while this ran: the row release stands and is recorded; the answer says what is left', async () => {
+    await pausedBothWays();
+    const before = db.platform_admin_audit.length;
+    beforeWrite.api_keys = () => {
+      Object.assign(keyRow(), { expires_at: '2027-02-01T00:00:00.000Z' });
+    };
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
+      ok: true,
+      recorded: true,
+      earlierPause: false,
+      bothPauses: true,
+      earlierPauseLeft: 'changed',
+    });
+    expect(keyRow().platform_paused_at).toBeNull();
+    expect(db.platform_admin_audit.slice(before)).toHaveLength(1);
+  });
+
+  it('the row pause ended meanwhile (its timed release came first): the earlier pause is undone alone', async () => {
+    await pausedBothWays();
+    beforeFunction.admin_release_api_key = () => {
+      Object.assign(keyRow(), {
+        platform_paused_at: null,
+        platform_paused_until: null,
+        platform_paused_by: null,
+      });
+    };
+    await expect(releaseOrgApiKey({ organizationId: ORG, keyId: KEY })).resolves.toMatchObject({
+      ok: true,
+      earlierPause: true,
+      bothPauses: false,
+      expiresAt: null,
+    });
+    expect(keyRow().expires_at).toBeNull();
+  });
+});
 
 describe("revokeOrgApiKey (T5): the typed prefix, then ApiKeysService.revoke's write", () => {
   it("revokes: the same write as the organization's own revoke, and ONE record { key_id, prefix }", async () => {

@@ -202,6 +202,27 @@ function done(message: string, recorded: boolean, unrecorded = NOT_RECORDED): Or
   return { message: message + (recorded ? '' : unrecorded), complete: recorded };
 }
 
+/**
+ * A record written after its change whose answer never came back: it may
+ * have landed, so it is not written again, and the admin is told so.
+ */
+function unconfirmedNote(what: string): string {
+  return ` No answer came back from the platform audit trail, so the record of it may not have been written. Press nothing again: the ${what} stands.`;
+}
+
+/** Done, for a press whose record was written after its change (recordAfter). */
+function doneAfter(
+  message: string,
+  res: { recorded: boolean; recordUnconfirmed: boolean },
+  unrecorded: string,
+  what: string,
+): OrgToolDone {
+  if (!res.recorded && res.recordUnconfirmed) {
+    return { message: message + unconfirmedNote(what), complete: false };
+  }
+  return done(message, res.recorded, unrecorded);
+}
+
 /** The rule in the words the organization's own settings page uses. */
 function ruleWords(policy: string): string {
   return briefingPolicyLabel(policy) ?? policy;
@@ -216,12 +237,13 @@ export async function pauseOrgApiKeyAction(input: {
   const res = await pauseOrgApiKey(input);
   if (!res.ok) return refusal(res);
   return ok(
-    done(
+    doneAfter(
       res.pausedUntil === null
         ? 'Key paused. The public API answers "API key expired." to it from its next request, until you release it.'
         : 'Key paused. The public API answers "API key expired." to it from its next request. It is released automatically within about 5 minutes after the end shown on this page, or earlier if you release it.',
-      res.recorded,
+      res,
       ' The key IS paused, but the record of it could not be written to the platform audit trail. Press nothing again: the pause stands.',
+      'pause',
     ),
   );
 }
@@ -242,7 +264,22 @@ export async function releaseOrgApiKeyAction(input: {
     : res.stillExpired
       ? 'Key released. Its own expiry has already passed, so the key remains expired: the organization must make a new key.'
       : 'Key released. It works again from its next request.';
-  return ok(done(message, res.recorded, ACTED_NOT_RECORDED));
+  const both = !res.bothPauses
+    ? ''
+    : !res.earlierPauseLeft
+      ? ' It also carried a pause made the earlier way (by its expiry); both were released.'
+      : res.earlierPauseLeft === 'changed'
+        ? ' It also carried a pause made the earlier way (by its expiry), which changed while this ran and was left as it is: the key stays refused. Reload and press Release again.'
+        : res.earlierPauseLeft === 'release_unknown'
+          ? ' It also carried a pause made the earlier way (by its expiry); no answer came back on undoing that one. Reload to see whether the key still reads as paused before pressing Release again.'
+          : ' It also carried a pause made the earlier way (by its expiry), which could not be undone: the key stays refused. Press Release again.';
+  const leftMessage =
+    res.bothPauses && res.earlierPauseLeft
+      ? 'The pause on the key was released.' + both
+      : message + both;
+  const answer = doneAfter(leftMessage, res, ACTED_NOT_RECORDED, 'change');
+  // A pause left on the key is an unfinished step, whatever the records did.
+  return ok(res.earlierPauseLeft ? { ...answer, complete: false } : answer);
 }
 
 /** T5: revoke one API key, confirmed by the typed prefix. */

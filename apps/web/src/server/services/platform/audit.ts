@@ -93,8 +93,18 @@ export type PlatformAuditAction =
   | 'automatic_response_changed'
   | 'automatic_response_undone';
 
-export interface RecordPlatformAuditInput {
-  actorUserId: string;
+/**
+ * Who acted. Normally a live account. For a record written on behalf of an
+ * admin whose account is gone (the timed release of a pause they set), the
+ * row carries no id and the deletion stamp 0393 requires, copied from the
+ * record that already names them (never made up): `actorDeletedAt` is the
+ * time on that record's `deleted_users.actor_user_id`.
+ */
+export type PlatformAuditActor =
+  | { actorUserId: string; actorDeletedAt?: undefined }
+  | { actorUserId: null; actorDeletedAt: string };
+
+export type RecordPlatformAuditInput = PlatformAuditActor & {
   actorEmail: string;
   action: PlatformAuditAction;
   targetOrganizationId?: string | null;
@@ -108,7 +118,7 @@ export interface RecordPlatformAuditInput {
    * failures apart (the console's key and rule tools).
    */
   onOutcome?: (outcome: PlatformAuditOutcome) => void;
-}
+};
 
 /** How an audit insert ended. */
 export type PlatformAuditOutcome = 'written' | 'refused' | 'no_answer';
@@ -126,6 +136,11 @@ export async function recordPlatformAudit(input: RecordPlatformAuditInput): Prom
       target_organization_id: input.targetOrganizationId ?? null,
       target_user_id: input.targetUserId ?? null,
       detail: input.detail ?? {},
+      // Only for a gone actor: the stamp 0393's check requires with a null id
+      // (its insert trigger keeps a service-role stamp for a null column).
+      ...(input.actorUserId === null
+        ? { deleted_users: { actor_user_id: input.actorDeletedAt } }
+        : {}),
     });
     if (error) {
       const code = (error as { code?: unknown }).code;
