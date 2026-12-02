@@ -195,7 +195,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-02T20:15:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-lists-text-size (2026-12-02; was: '2026-12-02T20:15:00Z'): the phone lists and text
     // size release below is dated 2026-12-02T21:35:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T21:35:00Z',
+    // Moved again by docs/whats-new-paused-key-list (2026-12-02; was: '2026-12-02T21:35:00Z'): the paused key list
+    // release below is dated 2026-12-02T22:15:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T22:15:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -280,6 +282,37 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'api-key-paused-by-stockpilot-2026-12',
+    revision: 1,
+    // The organization's API key list showing a key StockPilot has paused (PR #730): Settings, Integrations, API keys.
+    // Web only. publishedAt is the whole minute as given.
+    // Audience: the key list is shown with the API access module on and an owner or admin role
+    // (app/(dashboard)/dashboard/settings/integrations/page.tsx: showApiKeys), so that is who is told.
+    // Left out on purpose: how a pause is started or lifted on StockPilot's side, and the lift timing.
+    status: 'published',
+    title: 'Your API key list shows when StockPilot has paused a key',
+    summary:
+      'In Settings, Integrations, an API key that StockPilot has paused now reads Paused by StockPilot, with when the pause started and when it ends, or that it lasts until StockPilot releases it. Until now such a key still read Active.',
+    publishedAt: '2026-12-02T22:15:00Z',
+    entries: [
+      {
+        id: 'api-key-paused-by-stockpilot',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Your API key list shows when StockPilot has paused a key',
+        whatChanged:
+          'In Settings, Integrations, an API key that StockPilot has paused now reads Paused by StockPilot, with when the pause started and when it ends, or that it lasts until StockPilot releases it. Until now such a key still read Active. Requests that use a paused key are refused while it is paused. Only StockPilot can lift the pause; you can still revoke the key. A pause with an end time is lifted automatically shortly after that time.',
+        whyItMatters: 'You could not tell from your own key list why a key had stopped working.',
+        howItAffectsYou:
+          'Nothing changes unless StockPilot pauses one of your keys, which it does only when a key looks to be at risk. If it does, your key list tells you.',
+        whatToDo:
+          'No action needed. If a key shows as paused and you were not expecting it, contact support.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { roles: ['owner', 'admin'], modules: ['api_access'] },
       },
     ],
   },
