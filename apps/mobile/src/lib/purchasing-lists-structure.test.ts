@@ -330,7 +330,7 @@ describe('D27: the Receive tab', () => {
       "const failure: DataListFailure | null = noWorkspace ? { title: 'Could not load your workspace.', body: 'Check your connection and pull down to try again.', } : list?.failed ? { title: 'Could not load purchase orders.', body: 'Check your connection and pull down to try again.', reloadNote: 'Could not refresh the purchase orders. Pull down to try again.', } : null;",
     );
     expect(code).toMatch(
-      /ListEmptyComponent=\{ failure \? \( <View style=\{styles\.empty\}> <View style=\{\{ marginBottom: 12 \}\}> <TriangleAlert size=\{32\} color=\{c\.warnText\} strokeWidth=\{1\.3\} \/> <\/View> <Display size=\{18\} accessibilityRole="alert" style=\{\{ textAlign: 'center' \}\}> \{failure\.title\} <\/Display> <Body muted style=\{\{ marginTop: 6, textAlign: 'center', maxWidth: 320 \}\}> \{failure\.body\} <\/Body> <\/View> \) : \( <View style=\{styles\.empty\}> <Display size=\{18\}>Nothing to receive\.<\/Display>/,
+      /ListEmptyComponent=\{ failure \? \( <View key=\{`empty-\$\{scaleKey\}`\} style=\{styles\.empty\}> <View style=\{\{ marginBottom: 12 \}\}> <TriangleAlert size=\{32\} color=\{c\.warnText\} strokeWidth=\{1\.3\} \/> <\/View> <Display size=\{18\} accessibilityRole="alert" style=\{\{ textAlign: 'center' \}\}> \{failure\.title\} <\/Display> <Body muted style=\{\{ marginTop: 6, textAlign: 'center', maxWidth: 320 \}\}> \{failure\.body\} <\/Body> <\/View> \) : \( <View key=\{`empty-\$\{scaleKey\}`\} style=\{styles\.empty\}> <Display size=\{18\}>Nothing to receive\.<\/Display>/,
     );
     expect(code).toContain(
       'When a PO is approved on the web, it&apos;ll appear here ready to scan and receive.',
@@ -340,7 +340,7 @@ describe('D27: the Receive tab', () => {
   it('a refresh that failed keeps the purchase orders and says so above them, on the warning wash', () => {
     expect(code).toContain('const reloadNote = dataListReloadNote(failure, pos.length);');
     expect(code).toMatch(
-      /ListHeaderComponent=\{ reloadNote \? \( <View style=\{\[styles\.reloadNote, \{ backgroundColor: c\.warnWash \}\]\}> <TriangleAlert size=\{16\} color=\{c\.warnText\}[^>]*\/> <Body size=\{13\.5\} color=\{c\.warnText\} accessibilityRole="alert" style=\{\{ flex: 1 \}\}> \{reloadNote\} <\/Body> <\/View> \) : undefined \}/,
+      /ListHeaderComponent=\{ reloadNote \? \( <View key=\{`reload-\$\{scaleKey\}`\} style=\{\[styles\.reloadNote, \{ backgroundColor: c\.warnWash \}\]\} > <TriangleAlert size=\{16\} color=\{c\.warnText\}[^>]*\/> <Body size=\{13\.5\} color=\{c\.warnText\} accessibilityRole="alert" style=\{\{ flex: 1 \}\}> \{reloadNote\} <\/Body> <\/View> \) : undefined \}/,
     );
   });
 

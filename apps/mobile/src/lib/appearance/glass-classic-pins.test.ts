@@ -30,8 +30,12 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
   // side menu offers Bundles to). Before S75 the projection was c7144f5a...0f51, the pin it had.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its date line, greeting, workspace line, figures, scan
+  // card and recent movements are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 50b1e96f...3cd7.
   'app/(drawer)/(tabs)/index.tsx':
-    '50b1e96fe08be09e95a00998ec1360a3e03bdcd93901dfca044e650e765d3cd7',
+    '7daad415e3fbf8f013c4115bffcb1921a4be3b71b3340d116ee31b0d480aa83a',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -43,10 +47,18 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: with no workspace known the
   // list says so over it instead of a skeleton that does not end, quotes no count, and a pull
   // asks for the workspace again). Before this the pin was 3d61fa51...8fa2.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search area, rows, empty states, pager and
+  // select bar are laid out again at the new size instead of keeping the old size and clipping; the
+  // list keeps its place). Before this the pin was b7382825...6340.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'b73828250a2946276b983032f4e7230cb700ed7b4445c9b430d9e77077a36340',
+    'a5728c01783588db97228616703eaa743abfde060f2d4b5073c04f04034727b8',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, scan card, section line, notes, empty states
+  // and purchase orders are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 6d32450d...43f6.
   'app/(drawer)/(tabs)/receive.tsx':
-    '6d32450d4607d50dfe274dc2c06b9fc3d655c40dbe673efa8f546910de3b43f6',
+    '582d73bdccc4ea253b9feb395b04b9147f1568f17b05c620c37bd2a8dc442040',
   // Re-pinned for B124 (Classic is meant to change: a code or photo that matches nothing opens
   // the add book or add item card only for a member who can create items; anyone else gets a
   // plain Not found). Before B124 the projection was 99ebd17a...50da, the pin it had.
@@ -241,8 +253,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // workspace is still loading and the not-synced sentence shows only once that load has ended
   // without one; another account in the same workspace starts that account's own view). Before
   // this the pin was b73e7837...91ef.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, tiles, search and filters, empty states, count
+  // cards and footer are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was c0b91151...af46.
   'app/(drawer)/(tabs)/cycle-counts.tsx':
-    'c0b911519348b7efecf2b02c772d3282f731988f163fb2129d04804e69b8af46',
+    '3f7e7f0cb395ec072dadc969dae801bfe75561cab118aedf12ab59cb54751298',
   // The order storefront (native-core). checkout.tsx and catalog-screen.tsx
   // are pinned to main's own files at 778b42231 (Add all, #494, merged in
   // 2026-11-10): Classic changed on main, and the pin follows main's code.
@@ -300,7 +316,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // with Add photo to add it again on the item's page). Before this the pin was
   // fc818785...06b9.
   'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
-  'app/order/manage-items.tsx': 'b3ce102b118248db26bd598f835ecc7532a00e46e7dcaf16a0812d0cbf427e45',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search line, rows, empty state, pager and
+  // selection bar are laid out again at the new size instead of keeping the old size and clipping;
+  // the list keeps its place). Before this the pin was b3ce102b...7e45.
+  'app/order/manage-items.tsx': '720d924cb0d7bb700caf9cd3bb1a43961984e6f3186c70adf83cfe993c1f9d2d',
   // Re-pinned for the PO number (Classic is meant to change: the scan screen has an optional PO
   // number box). Before this the pin was 30b004eb...ee0c.
   'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
@@ -316,11 +336,27 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'src/components/onboarding/mobile-tour.tsx':
     'a101da670e5a3d31fbff28e763e95c0bc9f0cf3cae61d716a5d43efe3abbb2f2',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
-  'app/(drawer)/exceptions.tsx': 'ab2fd7042ee896ac2f2c8a7cf478de3a708cb04fb38867043098fa5a5f94ea6d',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
+  // rows and recount bar are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was ab2fd704...ea6d.
+  'app/(drawer)/exceptions.tsx': 'cbd85f84acf7ed1495ece96ffbbc2a1181c62653a118e0510bf3219b3d7e2af4',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its New button, title, switch, chips, search box, notes,
+  // empty and error states and rows are laid out again at the new size instead of keeping the old
+  // size and clipping; the list keeps its place). Before this the pin was 9bf1602f...1557.
   'app/(drawer)/maintenance.tsx':
-    '9bf1602fce0e5569a335be53b7ac8d4933078975bc2d1fd02d54479376301557',
-  'app/(drawer)/returns.tsx': '2e39381f23762d920821d12cf8479f364de946d901331fafd9cc012005f416ec',
-  'app/(drawer)/staging.tsx': '52122f436736abaf6fe696759a1be6b32620d2361b8c3df5500c12eac86834d3',
+    '3f3094fc39d69a4942341ff67aa70de4581f6c5e68fb4c7ba9f09b77cc935b4b',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, filter chips, search box, notes, empty and
+  // error states and rows are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 2e39381f...16ec.
+  'app/(drawer)/returns.tsx': '77f405884378803fe4a69391067c7760c1f27814867cb1195ebe8083e03777db',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, order chip, switch, empty states and cards are
+  // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
+  // place). Before this the pin was 52122f43...34d3.
+  'app/(drawer)/staging.tsx': 'ef4ebe1ffee77abc487f630593104c60d270345c7f124e33d20648a2763d4a61',
   // Re-pinned for S75 (Classic is meant to change: the bundle is read and shown only for a member
   // the side menu offers Bundles to, with a not-available state otherwise). Before S75 the
   // projection was 2cd32b50...e1c9, the pin it had.
@@ -377,8 +413,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/rentals/new.tsx': 'e2dca591e7f9432b719cb9b3108d2fde791a675544faa9965addafe3c3056f65',
   'app/reports/book-order-totals/[itemId].tsx':
     'a8aadefce0a01a268c630eed737ba80d36164f256e1fb25175659f99fff7021d',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search line, summary, empty states, rows and
+  // pager are laid out again at the new size instead of keeping the old size and clipping; the list
+  // keeps its place). Before this the pin was 26885e24...5257.
   'app/reports/book-order-totals/index.tsx':
-    '26885e242c8250d3de4999fb83a40a2f52644e9fde5fdd387e9b09ecf7495257',
+    '6448c1fcc2f54ba12af504dc0f6cc0e4b67c4079518a0184eca510260f6c82ff',
   'app/returns/[id].tsx': '92e9db95b722388ef09f399cd2e85ca79ce850905d81b076fbc699143e4c0a3a',
   'app/schedule/new.tsx': '835390cf0c1e4b6cd8d2b1cab591885008998a4d8bfceea475a14e99c5884058',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',

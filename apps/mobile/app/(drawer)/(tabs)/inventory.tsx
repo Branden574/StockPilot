@@ -62,7 +62,7 @@ import {
   readDisplayGroups,
   runGroupRowAccessibilityAction,
 } from '@/lib/display-groups';
-import { TRAILING_COLUMN_MAX_WIDTH, shouldStackRow } from '@/lib/dynamic-type-layout';
+import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
@@ -234,6 +234,15 @@ export default function Inventory() {
   // re-renders until the user actually changes Larger Text.
   const { fontScale } = useWindowDimensions();
   const stackRows = shouldStackRow(fontScale);
+  // A live text-size change left the title, the search area's lines, the rows
+  // and the pager at their old measured size with the text drawn at the new
+  // one, so they clipped until the screen was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The list
+  // keeps its place; the search words, filters, selection and page are this
+  // screen's state. The tour is left mounted (a remount resets it). A string
+  // that changes only with the size, so the memoised rows stay memo-stable.
+  const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
   const { activeOrgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
   // Derived, not stored: orgId IS the workspace switcher's active org. It used
@@ -896,6 +905,7 @@ export default function Inventory() {
       if (row.kind === 'header') {
         return (
           <GroupHeaderRow
+            key={`row-${scaleKey}`}
             baseName={row.baseName}
             total={row.total}
             sizeCount={row.sizeCount}
@@ -915,6 +925,7 @@ export default function Inventory() {
         // overruling P5's "no cover"; none keeps the placeholder).
         return (
           <SkuGroupHeaderRow
+            key={`row-${scaleKey}`}
             name={row.name}
             imageUrl={row.coverUrl}
             total={row.total}
@@ -935,6 +946,7 @@ export default function Inventory() {
       if (row.kind === 'sku-header') {
         return (
           <SkuGroupHeaderRow
+            key={`row-${scaleKey}`}
             name={row.name}
             total={row.total}
             reorderPoint={row.reorderPoint}
@@ -957,6 +969,7 @@ export default function Inventory() {
       }
       const itemRow = (
         <ItemRow
+          key={`row-${scaleKey}`}
           item={row.item}
           placementLabel={row.placementLabel}
           groupChip={row.groupChip ?? null}
@@ -971,7 +984,11 @@ export default function Inventory() {
         />
       );
       // First visible row doubles as the tour's "tap an item" spotlight.
-      return index === 0 ? <TourRowAnchor>{itemRow}</TourRowAnchor> : itemRow;
+      return index === 0 ? (
+        <TourRowAnchor key={`row-${scaleKey}`}>{itemRow}</TourRowAnchor>
+      ) : (
+        itemRow
+      );
     },
     [
       groupedRows.length,
@@ -988,6 +1005,7 @@ export default function Inventory() {
       onToggleSelect,
       stackRows,
       narrowed,
+      scaleKey,
     ],
   );
 
@@ -1016,6 +1034,7 @@ export default function Inventory() {
               (iOS-Lookup: .ios-large.f1 before the nav's circles). */}
           {lg ? (
             <Display
+              key={`title-${scaleKey}`}
               size={GLASS_LOOKUP_NAV_TITLE}
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -1061,7 +1080,7 @@ export default function Inventory() {
               holds no rows, so it quotes no count rather than "0". */}
           {/* Liquid Glass says the count under the search field, as the board. */}
           {lg ? null : (
-            <Eyebrow>
+            <Eyebrow key={`eyebrow-${scaleKey}`}>
               {listFailed
                 ? 'INVENTORY · ITEMS'
                 : `INVENTORY · ${datasetRowCount.toLocaleString()} ITEMS`}
@@ -1069,7 +1088,7 @@ export default function Inventory() {
           )}
           {/* Liquid Glass draws the title in the nav, as the board. */}
           {lg ? null : (
-            <Display size={34} style={{ marginTop: 12 }}>
+            <Display key={`title-${scaleKey}`} size={34} style={{ marginTop: 12 }}>
               Items
               <Em>.</Em>
             </Display>
@@ -1080,6 +1099,7 @@ export default function Inventory() {
         </View>
 
         <View
+          key={`search-${scaleKey}`}
           style={
             lg
               ? GLASS_LOOKUP.searchArea
@@ -1211,16 +1231,16 @@ export default function Inventory() {
                must not claim the org has no items yet. Both states take the
                Books tab's look (its twin), the words unchanged. */
             listFailed ? (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>Items did not load.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Pull down to try again.
                 </Body>
               </View>
             ) : tourActive && datasetRowCount === 0 && !q.trim() && filterCount === 0 ? (
-              <SampleItemRow />
+              <SampleItemRow key={`empty-${scaleKey}`} />
             ) : (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>No items match.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Adjust filters or add items from the web app.
@@ -1235,6 +1255,7 @@ export default function Inventory() {
                slice, because group-whole pages hold a variable number of
                rows and `page × pageSize` would be a fiction. */
             <Paginator
+              key={`pager-${scaleKey}`}
               page={pageView.page}
               pageCount={pageView.pageCount}
               rangeStart={pageView.rangeStart}
@@ -1264,6 +1285,7 @@ export default function Inventory() {
       />
 
       <CountSelectBar
+        key={`select-bar-${scaleKey}`}
         visible={selectMode}
         bottomInset={tabBarHeight}
         onHeight={setSelectBarHeight}
