@@ -193,7 +193,9 @@ export const RELEASES: Release[] = [
     // count at the largest text sizes release below is dated 2026-12-02T12:45:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-clearer-messages (2026-12-02; was: '2026-12-02T12:45:00Z'): the clearer messages
     // release below is dated 2026-12-02T20:15:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T20:15:00Z',
+    // Moved again by docs/whats-new-lists-text-size (2026-12-02; was: '2026-12-02T20:15:00Z'): the phone lists and text
+    // size release below is dated 2026-12-02T21:35:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T21:35:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -278,6 +280,36 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-lists-text-size-2026-12',
+    revision: 1,
+    // The phone lists, the side menu, the Tour button and the select bar at changing text sizes (PR #729): they lay their
+    // words out again when the text size changes while a screen is open. The phone gets it by an over-the-air update.
+    // publishedAt is the whole minute as given.
+    // Audience: none. Phone only, and Home and the side menu are for every member. Left out on purpose: how the lists are
+    // built. No links.
+    status: 'published',
+    title: 'Lists in the mobile app stay readable when you change the text size',
+    summary:
+      'In the mobile app, if you change the text size while a screen is open, the lists now lay their words out again at the new size, so names and buttons are no longer cut off. This covers the side menu and the bar that appears when you select items too.',
+    publishedAt: '2026-12-02T21:35:00Z',
+    entries: [
+      {
+        id: 'phone-lists-text-size-change',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'Lists in the mobile app stay readable when you change the text size',
+        whatChanged:
+          'In the mobile app, if you change the text size while a screen is open, the lists now lay their words out again at the new size, so names and buttons are no longer cut off. This covers Home, Items, Receive, Cycle counts, Exceptions, Maintenance, Returns, Staging, managing an order\'s items and the order totals report, plus the side menu, the Tour button and the bar that appears when you select items. Your search, filters, selections and place in the list are kept.',
+        whyItMatters:
+          'After a text size change, the words in a list could stay laid out for the old size, so names and buttons ran off the edge until you left the screen and came back.',
+        howItAffectsYou:
+          'If you change the text size on your iPhone or iPad while a list is open, you can read every name and reach every button right away, without losing your place.',
+        whatToDo:
+          'No action needed. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
       },
     ],
   },
