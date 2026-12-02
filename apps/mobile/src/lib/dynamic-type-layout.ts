@@ -286,3 +286,57 @@ export function shouldCountHeaderScroll(
   const scale = Math.max(fontScale, 1);
   return COUNT_HEADER_POINTS_AT_DEFAULT * scale > windowHeight * COUNT_HEADER_MAX_WINDOW_SHARE;
 }
+
+/**
+ * Cycle count (newer look): where the pinned header ends, measured from the
+ * top of the window (so it includes the status bar), on a 874pt phone:
+ * about 289pt at default size, 347 at the third accessibility size, 364 at the
+ * largest. Most of it (Back, the nav, the scan capsules) is capped, so it grows
+ * far slower than Classic's 175 to 540: about 43pt per unit of scale.
+ */
+export const GLASS_COUNT_HEADER_POINTS_AT_DEFAULT = 289;
+export const GLASS_COUNT_HEADER_POINTS_PER_SCALE = 43;
+/** The most of the window the pinned newer-look header may take. */
+export const GLASS_COUNT_HEADER_MAX_WINDOW_SHARE = 0.4;
+/** Never scroll the header at or below this scale (the largest ordinary size is 1.35). */
+export const GLASS_COUNT_HEADER_MIN_FONT_SCALE = ROW_STACK_FONT_SCALE;
+
+/**
+ * Should the newer look's open count scroll its header with the page? A sibling
+ * of shouldCountHeaderScroll with its own constants: Classic's estimate (175pt
+ * times the scale) would overshoot this header at every size. Ordinary sizes
+ * (up to 1.4) and a missing or invalid measurement keep it pinned.
+ */
+export function shouldGlassCountHeaderScroll(
+  fontScale: number | null | undefined,
+  windowHeight: number | null | undefined,
+): boolean {
+  if (typeof fontScale !== 'number' || !Number.isFinite(fontScale) || fontScale <= 0) return false;
+  if (typeof windowHeight !== 'number' || !Number.isFinite(windowHeight) || windowHeight <= 0)
+    return false;
+  if (fontScale <= GLASS_COUNT_HEADER_MIN_FONT_SCALE) return false;
+  const points =
+    GLASS_COUNT_HEADER_POINTS_AT_DEFAULT + (fontScale - 1) * GLASS_COUNT_HEADER_POINTS_PER_SCALE;
+  return points > windowHeight * GLASS_COUNT_HEADER_MAX_WINDOW_SHARE;
+}
+
+/**
+ * Cycle count (both looks): should the pinned footer's words scroll at the end
+ * of the lines instead of staying pinned?
+ *
+ * WHY (walk E, iPhone SE, largest size). For someone who cannot post, the
+ * pinned footer is only words ("A manager reviews and posts this count.", or
+ * the checking and could-not-check notes with their Check again), and at the
+ * accessibility sizes it covered about half the screen, leaving a strip of
+ * lines to scroll. The owner chose to move the words to the end of the lines
+ * there and keep only Post pinned. So: every footer but Post (`footerKind`
+ * 'post'), only past ROW_STACK_FONT_SCALE (the first accessibility size and
+ * up; shouldStackRow's rule), so every ordinary size keeps the footer exactly
+ * as it was. An invalid scale is the default size: pinned.
+ */
+export function countFooterNoteScrolls(
+  footerKind: string,
+  fontScale: number | null | undefined,
+): boolean {
+  return footerKind !== 'post' && shouldStackRow(fontScale);
+}

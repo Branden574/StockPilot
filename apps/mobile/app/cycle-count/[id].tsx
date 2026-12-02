@@ -5,6 +5,8 @@ import * as React from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -56,7 +58,14 @@ import {
   countNotSavedAlert,
 } from '@/lib/count-save-refusal';
 import { notACountMessage } from '@/lib/count-box-words';
-import { footerReservation, shouldCountHeaderScroll } from '@/lib/dynamic-type-layout';
+import {
+  countFooterNoteScrolls,
+  fontScaleKey,
+  footerReservation,
+  shouldCountHeaderScroll,
+  shouldGlassCountHeaderScroll,
+} from '@/lib/dynamic-type-layout';
+import { scrollToClearKeyboard } from '@/lib/keyboard-clearance';
 import {
   cacheCycleCount,
   cacheWriteScope,
@@ -233,6 +242,48 @@ export default function CycleCountDetail() {
   // Classic control, box, gate and sentence stays where it is.
   const lg = useGlass();
   const { fontScale, height: windowHeight } = useWindowDimensions();
+  // A live text-size change left the rows, the Expected note and the footer at
+  // their old measured size with the text drawn at the new one, so it clipped
+  // until the screen was opened again (walk E; the same stale measurement as
+  // docket B10, React Native's, not this screen's styles). What is laid out at
+  // one size carries this key, so a new size remounts and measures it afresh.
+  // The scroll itself keeps its place; the finished count's notes keep their
+  // unsent note.
+  const scaleKey = fontScaleKey(fontScale);
+  // The keyboard: the scroll's automaticallyAdjustKeyboardInsets brings only
+  // the caret to the keyboard's edge, once, so a tall box at the larger sizes
+  // ended part under the keyboard, and further under when typing grew its row.
+  // The box being typed in is kept whole above the keyboard, with room
+  // (lib/keyboard-clearance.ts), when the keyboard shows and when its row moves.
+  const scrollRef = React.useRef<ScrollView>(null);
+  const scrollY = React.useRef(0);
+  const keyboardTop = React.useRef<number | null>(null);
+  const focusedLine = React.useRef<string | null>(null);
+  const countInputs = React.useRef(new Map<string, TextInput>());
+  const keepFocusedBoxClear = React.useCallback(() => {
+    const top = keyboardTop.current;
+    const lineId = focusedLine.current;
+    const input = lineId ? countInputs.current.get(lineId) : undefined;
+    if (top === null || !input) return;
+    input.measureInWindow((_x, y, _w, h) => {
+      const by = scrollToClearKeyboard(y + h, top);
+      if (by > 0) scrollRef.current?.scrollTo({ y: scrollY.current + by, animated: true });
+    });
+  }, []);
+  React.useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const shown = Keyboard.addListener('keyboardDidShow', (e) => {
+      keyboardTop.current = e.endCoordinates.screenY;
+      keepFocusedBoxClear();
+    });
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardTop.current = null;
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [keepFocusedBoxClear]);
   const outline = buttonTone('outline', c);
   const post = buttonTone('primary', c);
   const warnPill = pillTone('warn', c);
@@ -1094,6 +1145,11 @@ export default function CycleCountDetail() {
     countedCount,
     total: lines.length,
   });
+  // At the accessibility sizes the footer's words (a manager posts, checking,
+  // could not check with its Check again) covered about half a small phone
+  // pinned; there they go to the end of the lines, read after them as before.
+  // Post stays pinned at every size, and every ordinary size is unchanged.
+  const footerNoteInScroll = countFooterNoteScrolls(footer.kind, fontScale);
 
   if (emptyState === 'read-failed') {
     const failedView = countReadFailedView(readError);
@@ -1217,21 +1273,30 @@ export default function CycleCountDetail() {
   // count always scrolls it with the page; an open count does so only once the
   // text is large enough that the pinned header would take too much of the
   // window (shouldCountHeaderScroll), so counters keep the pinned reference and
-  // progress at ordinary sizes. The newer look keeps it pinned.
+  // progress at ordinary sizes. The newer look does the same for an open count,
+  // by its own measured rule (shouldGlassCountHeaderScroll); a finished count
+  // there keeps its pinned header.
   const headerInScroll = lg
-    ? false
+    ? !!header &&
+      !isFinishedCount(header.status) &&
+      shouldGlassCountHeaderScroll(fontScale, windowHeight)
     : (!!header && isFinishedCount(header.status)) ||
       shouldCountHeaderScroll(fontScale, windowHeight);
   const headerBlock = (
-    <View style={[styles.header, { borderBottomColor: c.hair }, lg && glassCountStyles(lg).header]}>
+    <View
+      key={`head-${scaleKey}`}
+      style={[styles.header, { borderBottomColor: c.hair }, lg && glassCountStyles(lg).header]}
+    >
       {/* Liquid Glass: the board's nav (Back circle, the reference as the
             title, the sync capsule); Classic's Back stays its words. */}
       {lg ? (
-        <View style={glassCountStyles(lg).nav}>
+        <View style={headerInScroll ? glassCountStyles(lg).navGrowing : glassCountStyles(lg).nav}>
           <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
           <Text
             style={glassCountStyles(lg).navTitle}
-            numberOfLines={1}
+            // Pinned: one line, as always. Scrolling with the page it wraps, so a
+            // long reference is read whole at the largest sizes.
+            numberOfLines={headerInScroll ? undefined : 1}
             selectable
             accessibilityLabel={
               headerView.kind === 'known' && headerView.reference
@@ -1434,6 +1499,37 @@ export default function CycleCountDetail() {
     </View>
   );
 
+  // The footer's words, when it has no Post: pinned at its foot, or at the end
+  // of the lines at the accessibility sizes (footerNoteInScroll).
+  const footerNote =
+    footer.kind === 'post' ? null : (
+      <View style={{ gap: space.sm }}>
+        <Text
+          style={[styles.footerNote, { color: c.ink3 }, lg && glassCountStyles(lg).footerNote]}
+          accessibilityRole="text"
+        >
+          {footer.text}
+        </Text>
+        {footer.kind === 'unknown' && footer.retry ? (
+          <Pressable
+            onPress={() => {
+              setCloseGate({ kind: 'loading' });
+              setCloseGateNonce((n) => n + 1);
+            }}
+            style={({ pressed }) => [
+              styles.footerRetry,
+              { backgroundColor: outline.bg, borderColor: outline.border },
+              lg && glassCountStyles(lg).footerRetry,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.releaseBtnLabel, { color: outline.fg }]}>Check again</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+
   return (
     <SafeAreaView
       style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
@@ -1445,6 +1541,7 @@ export default function CycleCountDetail() {
 
       {conflictBanner && (
         <View
+          key={`banner-${scaleKey}`}
           style={[
             styles.conflictBanner,
             { backgroundColor: c.warnWash, borderBottomColor: c.hair },
@@ -1489,10 +1586,16 @@ export default function CycleCountDetail() {
         // insets itself by the keyboard on iOS and brings the box being typed
         // in into view.
         <ScrollView
+          ref={scrollRef}
           automaticallyAdjustKeyboardInsets
+          onScroll={(e) => {
+            scrollY.current = e.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={16}
           contentContainerStyle={{
             padding: space.md,
-            paddingBottom: footerReservation(footerHeight, 140),
+            // No pinned footer while its words scroll: only the floor.
+            paddingBottom: footerReservation(footerNoteInScroll ? null : footerHeight, 140),
           }}
         >
           {headerInScroll ? (
@@ -1505,6 +1608,7 @@ export default function CycleCountDetail() {
           ) : null}
           {lines.length > 0 ? (
             <Text
+              key={`hint-${scaleKey}`}
               style={[
                 styles.expectedHint,
                 { color: c.ink3 },
@@ -1518,6 +1622,7 @@ export default function CycleCountDetail() {
           ) : null}
           {linked.kind === 'failed' ? (
             <Text
+              key={`linked-failed-${scaleKey}`}
               style={[styles.linkedNote, { color: c.ink3 }, lg && glassCountStyles(lg).linkedNote]}
               accessibilityRole="alert"
             >
@@ -1525,6 +1630,7 @@ export default function CycleCountDetail() {
             </Text>
           ) : linked.kind === 'ready' && exceptionUnrecognizedCopy(linked.data.unrecognized) ? (
             <Text
+              key={`linked-unrecognized-${scaleKey}`}
               style={[styles.linkedNote, { color: c.ink3 }, lg && glassCountStyles(lg).linkedNote]}
             >
               {exceptionUnrecognizedCopy(linked.data.unrecognized)}
@@ -1583,7 +1689,10 @@ export default function CycleCountDetail() {
             // draws the top edge and corners, the last the bottom ones.
             return (
               <View
-                key={l.id}
+                key={`${l.id}-${scaleKey}`}
+                onLayout={() => {
+                  if (focusedLine.current === l.id) keepFocusedBoxClear();
+                }}
                 style={[
                   styles.line,
                   { backgroundColor: c.card, borderColor: c.hair },
@@ -1724,6 +1833,18 @@ export default function CycleCountDetail() {
                       mono and right-aligned. Named for its line, so VoiceOver
                       says which item a count is for (it read only the value). */}
                   <TextInput
+                    ref={(input) => {
+                      if (input) countInputs.current.set(l.id, input);
+                      else countInputs.current.delete(l.id);
+                    }}
+                    onFocus={() => {
+                      focusedLine.current = l.id;
+                      // Box to box with the keyboard already up.
+                      if (keyboardTop.current !== null) keepFocusedBoxClear();
+                    }}
+                    onBlur={() => {
+                      if (focusedLine.current === l.id) focusedLine.current = null;
+                    }}
                     style={[
                       styles.countInput,
                       { color: c.ink, backgroundColor: c.sunk, borderColor: c.hair2 },
@@ -1743,8 +1864,15 @@ export default function CycleCountDetail() {
             );
           })}
 
+          {lines.length > 0 && isOpen && canAdjust && footerNoteInScroll ? (
+            <View key={`footer-note-${scaleKey}`} style={styles.footerNoteInScroll}>
+              {footerNote}
+            </View>
+          ) : null}
+
           {lines.length === 0 && (
             <Text
+              key={`empty-${scaleKey}`}
               style={[styles.emptyText, { color: c.ink3 }, lg && glassCountStyles(lg).emptyText]}
             >
               This count has no lines yet. Add lines from the web first.
@@ -1753,10 +1881,11 @@ export default function CycleCountDetail() {
         </ScrollView>
       )}
 
-      {!loading && lines.length > 0 && isOpen && canAdjust && (
+      {!loading && lines.length > 0 && isOpen && canAdjust && !footerNoteInScroll && (
         // Clear of the home indicator: the footer is pinned to the bottom of
         // the screen, and the Post button sat over the home indicator's strip.
         <View
+          key={`footer-${scaleKey}`}
           style={[
             styles.footer,
             {
@@ -1800,35 +1929,7 @@ export default function CycleCountDetail() {
               </Text>
             </Pressable>
           ) : (
-            <View style={{ gap: space.sm }}>
-              <Text
-                style={[
-                  styles.footerNote,
-                  { color: c.ink3 },
-                  lg && glassCountStyles(lg).footerNote,
-                ]}
-                accessibilityRole="text"
-              >
-                {footer.text}
-              </Text>
-              {footer.kind === 'unknown' && footer.retry ? (
-                <Pressable
-                  onPress={() => {
-                    setCloseGate({ kind: 'loading' });
-                    setCloseGateNonce((n) => n + 1);
-                  }}
-                  style={({ pressed }) => [
-                    styles.footerRetry,
-                    { backgroundColor: outline.bg, borderColor: outline.border },
-                    lg && glassCountStyles(lg).footerRetry,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.releaseBtnLabel, { color: outline.fg }]}>Check again</Text>
-                </Pressable>
-              ) : null}
-            </View>
+            footerNote
           )}
         </View>
       )}
@@ -2060,6 +2161,8 @@ const styles = StyleSheet.create({
   },
   conflictDismiss: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 12 },
   footerNote: { fontFamily: FONT.displayRegular, fontSize: 14, textAlign: 'center' },
+  // The footer's words at the end of the lines (the accessibility sizes).
+  footerNoteInScroll: { marginTop: space.lg },
   footerRetry: {
     alignSelf: 'center',
     minHeight: MIN_TAP,
