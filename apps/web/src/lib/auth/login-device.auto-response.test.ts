@@ -140,6 +140,10 @@ vi.mock('@/lib/error-reporter', () => ({
 vi.mock('@/lib/auth/sign-in-alert-url', () => ({
   signInAlertLinkUrl: ({ alertId }: { alertId: string }) => `https://app.example.test/sign-in-alert?a=${alertId}`,
 }));
+// The exit-address list (record only) is never loaded here: no list, no answer.
+vi.mock('@/server/security/anonymizing-network-list', () => ({
+  anonymizingNetworkLookup: vi.fn(() => 'unknown'),
+}));
 vi.mock('@/server/security/sign-in-alert-events', () => ({
   recordSignInAlertEvent: async (a: unknown) => {
     h.steps.push('event');

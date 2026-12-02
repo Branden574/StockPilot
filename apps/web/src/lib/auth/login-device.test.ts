@@ -309,6 +309,10 @@ const recordSignInAlertEvent = vi.hoisted(() =>
 const recordSignInAlertsHeldEvent = vi.hoisted(() =>
   vi.fn(async (_args: Record<string, unknown>) => undefined),
 );
+// The exit-address list (record only) is never loaded here: no list, no answer.
+vi.mock('@/server/security/anonymizing-network-list', () => ({
+  anonymizingNetworkLookup: vi.fn(() => 'unknown'),
+}));
 vi.mock('@/server/security/sign-in-alert-events', () => ({
   recordSignInAlertEvent,
   recordSignInAlertsHeldEvent,

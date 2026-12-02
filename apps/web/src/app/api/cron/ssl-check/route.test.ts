@@ -34,6 +34,14 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@/lib/env', () => ({ env: h.env }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
+// The exit-address list step has tests of its own
+// (server/security/anonymizing-network-list.test.ts): here it answers at once.
+const listRefresh = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: true as const, entries: 1234 })),
+);
+vi.mock('@/server/security/anonymizing-network-list', () => ({
+  refreshAnonymizingNetworkList: listRefresh,
+}));
 // The certificate check's TLS handshake, answered in a microtask.
 vi.mock('node:tls', () => ({
   connect: (_opts: unknown, onConnect: () => void) => {
@@ -117,8 +125,8 @@ async function run(mode: CertMode) {
   const res = await GET(req());
   const text = await res.text();
   const body = JSON.parse(text) as Record<string, unknown>;
-  const { scannerLibraryRefresh, ...hostBody } = body;
-  return { res, text, scannerLibraryRefresh, hostBody };
+  const { scannerLibraryRefresh, signInNetworkList, ...hostBody } = body;
+  return { res, text, scannerLibraryRefresh, signInNetworkList, hostBody };
 }
 
 function expectHostAnswerUnchanged(
@@ -135,6 +143,8 @@ beforeEach(() => {
   h.env.CRON_SECRET = CRON_VALUE;
   h.env.SCANNER_LIBRARY_REFRESH_HOOK_URL = '';
   h.report.mockClear();
+  listRefresh.mockClear();
+  listRefresh.mockImplementation(async () => ({ ok: true as const, entries: 1234 }));
   fetchSpy = vi.fn(async () => hookAnswer(201));
   vi.stubGlobal('fetch', fetchSpy);
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
@@ -160,6 +170,7 @@ describe('GET /api/cron/ssl-check: the secret check comes first', () => {
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: 'unauthorized' });
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(listRefresh).not.toHaveBeenCalled();
   });
 
   it('refuses every request while the secret is unset and sends nothing', async () => {
@@ -168,6 +179,23 @@ describe('GET /api/cron/ssl-check: the secret check comes first', () => {
     const res = await GET(req());
     expect(res.status).toBe(401);
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(listRefresh).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(CERT_MODES)('GET /api/cron/ssl-check, certificate %s: the exit-address list step', (mode) => {
+  it('refreshes the list once and answers its fixed-words result', async () => {
+    const got = await run(mode);
+    expect(listRefresh).toHaveBeenCalledTimes(1);
+    expect(got.signInNetworkList).toEqual({ ok: true, entries: 1234 });
+    expectHostAnswerUnchanged(mode, got);
+  });
+
+  it('a failed refresh changes nothing else in the answer', async () => {
+    listRefresh.mockImplementation(async () => ({ ok: false, reason: 'unreachable' }) as never);
+    const got = await run(mode);
+    expect(got.signInNetworkList).toEqual({ ok: false, reason: 'unreachable' });
+    expectHostAnswerUnchanged(mode, got);
   });
 });
 
@@ -343,7 +371,7 @@ describe.each(CERT_MODES)('GET /api/cron/ssl-check, certificate %s: the scanner 
     expect(signal?.aborted).toBe(true);
 
     const text = await res.text();
-    const { scannerLibraryRefresh, ...hostBody } = JSON.parse(text) as Record<string, unknown>;
+    const { scannerLibraryRefresh, signInNetworkList: _list, ...hostBody } = JSON.parse(text) as Record<string, unknown>;
     expect(scannerLibraryRefresh).toEqual({ ok: false, reason: 'timeout' });
     const reports = stepReports();
     expect(reports).toHaveLength(1);
@@ -361,7 +389,7 @@ describe.each(CERT_MODES)('GET /api/cron/ssl-check, certificate %s: the scanner 
     const pending = GET(req());
     await vi.advanceTimersByTimeAsync(SCANNER_REFRESH_TIMEOUT_MS);
     const res = await pending;
-    const { scannerLibraryRefresh, ...hostBody } = (await res.json()) as Record<string, unknown>;
+    const { scannerLibraryRefresh, signInNetworkList: _list, ...hostBody } = (await res.json()) as Record<string, unknown>;
     expect(scannerLibraryRefresh).toEqual({ ok: false, reason: 'timeout' });
     expect(stepReports()).toHaveLength(1);
     expectHostAnswerUnchanged(mode, { res, hostBody });

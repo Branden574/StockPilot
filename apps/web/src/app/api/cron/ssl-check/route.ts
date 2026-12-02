@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { daysUntilExpiry, isCertExpiringSoon } from '@/server/security/monitors';
+import { refreshAnonymizingNetworkList } from '@/server/security/anonymizing-network-list';
 import { refreshScannerLibrary } from '@/server/security/scanner-library-refresh';
 
 export const runtime = 'nodejs';
@@ -68,6 +69,12 @@ function fetchCertValidTo(host: string): Promise<string> {
  * fixed-words result is answered under `scannerLibraryRefresh`; the
  * certificate's answer and status are the same whatever it says.
  *
+ * And, the same way, refreshes the published list of anonymizing-network
+ * exit addresses held by this instance (server/security/
+ * anonymizing-network-list.ts): at most 5 seconds, never throws, its
+ * fixed-words result under `signInNetworkList` ({ ok, entries } or
+ * { ok: false, reason }). Other instances load the list on first use.
+ *
  * Schedule: 0 9 * * * (daily at 09:00 UTC) — see vercel.json.
  * Auth: Bearer ${CRON_SECRET} — fail-closed.
  */
@@ -82,9 +89,14 @@ export async function GET(req: Request) {
   }
 
   const scannerLibraryRefresh = refreshScannerLibrary();
+  const signInNetworkList = refreshAnonymizingNetworkList();
   const certificate = await checkCertificate();
   return NextResponse.json(
-    { ...certificate.body, scannerLibraryRefresh: await scannerLibraryRefresh },
+    {
+      ...certificate.body,
+      scannerLibraryRefresh: await scannerLibraryRefresh,
+      signInNetworkList: await signInNetworkList,
+    },
     { status: certificate.status },
   );
 }

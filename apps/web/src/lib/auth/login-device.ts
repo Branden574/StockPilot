@@ -9,10 +9,12 @@ import { reportError } from '@/lib/error-reporter';
 import { cityForRecord } from '@/lib/place-name';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { anonymizingNetworkLookup } from '@/server/security/anonymizing-network-list';
 import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import {
   recordSignInAlertEvent,
   recordSignInAlertsHeldEvent,
+  recordSignInNetworkEvent,
 } from '@/server/security/sign-in-alert-events';
 import { dispatchEvent } from '@/server/services/integration-events';
 
@@ -469,6 +471,11 @@ export async function noteLoginDevice(args: {
   /** Which app signed in. */
   client?: 'web' | 'phone';
 }): Promise<void> {
+  // Record only (stage 1): a sign-in from a listed exit address writes one
+  // security event. Asked first and on its own, so nothing below can skip it;
+  // the lookup itself is synchronous (no network call, nothing awaited), and
+  // the event's own writing is awaited in `finally` below.
+  const networkNote = noteSignInNetwork(args);
   try {
     const ua = (args.userAgent ?? '').trim() || 'Unknown device';
     const label = args.deviceLabel?.trim() || null;
@@ -658,6 +665,41 @@ export async function noteLoginDevice(args: {
   } catch (e) {
     // Never let an alert failure affect sign-in.
     void reportError(e, { tag: 'auth.login_device_note_failed', level: 'warning' });
+  } finally {
+    await networkNote;
+  }
+}
+
+/**
+ * Whether this sign-in's address is on the published list of Tor exits
+ * (server/security/anonymizing-network-list.ts), and if it is, one security
+ * event (sign_in_tor_exit, record only) in each of the account's
+ * organizations. The address is the caller's `ip`: every caller reads it with
+ * lib/client-ip.ts clientIpForRecord, the app's one trusted rule. The lookup
+ * is set membership in memory; with no list loaded yet it starts the load in
+ * the background and answers 'unknown', so this sign-in records nothing.
+ * Nothing acts on the event: no alert, no email, no response, no notice.
+ * Never rejects.
+ */
+function noteSignInNetwork(args: {
+  userId: string;
+  ip: string | null;
+  place?: { country: string | null; city: string | null } | null;
+  client?: 'web' | 'phone';
+}): Promise<void> {
+  try {
+    if (anonymizingNetworkLookup(args.ip) !== 'match') return Promise.resolve();
+    const country =
+      typeof args.place?.country === 'string' && /^[A-Z]{2}$/.test(args.place.country)
+        ? args.place.country
+        : null;
+    return recordSignInNetworkEvent({
+      userId: args.userId,
+      source: args.client === 'phone' ? 'phone' : 'web',
+      place: { country, city: country ? cityForRecord(args.place?.city) : null },
+    }).catch(() => undefined);
+  } catch {
+    return Promise.resolve();
   }
 }
 

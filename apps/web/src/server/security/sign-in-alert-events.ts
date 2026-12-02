@@ -21,6 +21,9 @@ import { recordSecurityEvent, type SecurityEventHeaders } from './events';
  *     sign-ins from new devices or countries in a day reads as someone
  *     working with the password. One event per sign-in turned away; the
  *     recorder adds them up by minute, so they cannot flood.
+ *   - sign_in_tor_exit: a sign-in from an address on the published list of
+ *     Tor exits (lib/auth/login-device.ts). phishing / allowed, record only,
+ *     read on the platform console alone.
  *
  * THE ORGANIZATIONS COME FROM THE SERVER: the account's own memberships, read
  * here with the service role from the account id (an accepted membership that
@@ -83,11 +86,11 @@ async function organizationsOf(userId: string): Promise<string[] | null> {
   }
 }
 
-/** One flagged event in each organization of the account, or one with none. Never throws. */
+/** One event in each organization of the account, or one with none. Never throws. */
 async function recordInOrganizations(
   event: {
     category: 'phishing' | 'password_guessing';
-    reason: SignInAlertEventReason | 'sign_in_alerts_held';
+    reason: SignInAlertEventReason | 'sign_in_alerts_held' | 'sign_in_tor_exit';
     source: 'web' | 'phone';
   },
   userId: string,
@@ -119,6 +122,20 @@ async function recordInOrganizations(
             category: event.category,
             outcome: 'flagged',
             reason: 'sign_in_not_me',
+            source: event.source,
+            organizationId,
+          },
+          headers,
+        );
+      } else if (event.reason === 'sign_in_tor_exit') {
+        // Allowed, not flagged: the sign-in went ahead and nothing acts on
+        // this reason. Only the platform console lists it (core
+        // SECURITY_EVENT_CONSOLE_ONLY_REASONS).
+        await recordSecurityEvent(
+          {
+            category: event.category,
+            outcome: 'allowed',
+            reason: 'sign_in_tor_exit',
             source: event.source,
             organizationId,
           },
@@ -169,6 +186,27 @@ export async function recordSignInAlertsHeldEvent(args: {
 }): Promise<void> {
   await recordInOrganizations(
     { category: 'password_guessing', reason: 'sign_in_alerts_held', source: args.source },
+    args.userId,
+    args.place,
+  );
+}
+
+/**
+ * A sign-in came from an address on the published list of anonymizing-network
+ * exits (server/security/anonymizing-network-list.ts; lib/auth/login-device.ts
+ * asks). RECORD ONLY: phishing / allowed / sign_in_tor_exit, in each
+ * organization of the account (the same read and the same rule as above), with
+ * the sign-in's place and no address, as the other sign-in rows here. The
+ * sign-in went ahead; no alert, response or notice follows from this event.
+ * Never throws.
+ */
+export async function recordSignInNetworkEvent(args: {
+  userId: string;
+  source: 'web' | 'phone';
+  place: { country: string | null; city: string | null };
+}): Promise<void> {
+  await recordInOrganizations(
+    { category: 'phishing', reason: 'sign_in_tor_exit', source: args.source },
     args.userId,
     args.place,
   );

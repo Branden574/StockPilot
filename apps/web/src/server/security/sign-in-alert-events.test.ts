@@ -40,7 +40,11 @@ vi.mock('@/lib/error-reporter', () => ({ reportError }));
 import { recordSecurityEvent } from '@/server/security/events';
 import { clientPlaceFromHeaders, clientSourceHash } from '@/lib/client-ip';
 
-import { recordSignInAlertEvent, recordSignInAlertsHeldEvent } from './sign-in-alert-events';
+import {
+  recordSignInAlertEvent,
+  recordSignInAlertsHeldEvent,
+  recordSignInNetworkEvent,
+} from './sign-in-alert-events';
 
 const USER = '11111111-1111-4111-8111-111111111111';
 const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -226,6 +230,40 @@ describe('recordSignInAlertsHeldEvent: a sign-in turned away by the daily ceilin
     h.throwOnFrom = true;
     await expect(
       recordSignInAlertsHeldEvent({ userId: USER, source: 'web', place: { country: 'MX', city: null } }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('recordSignInNetworkEvent: a sign-in from a listed exit address (record only)', () => {
+  it('phishing / allowed / sign_in_tor_exit in each organization of the account, the row shape the console reads', async () => {
+    h.members.data = [{ organization_id: ORG_A }, { organization_id: ORG_B }];
+    await recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: 'NL', city: 'Amsterdam' } });
+    expect(recorded.mock.calls.map((c) => c[0])).toEqual([
+      { category: 'phishing', outcome: 'allowed', reason: 'sign_in_tor_exit', source: 'web', organizationId: ORG_A },
+      { category: 'phishing', outcome: 'allowed', reason: 'sign_in_tor_exit', source: 'web', organizationId: ORG_B },
+    ]);
+  });
+
+  it('the place as the other sign-in rows hold it, and no address and no hash of one', async () => {
+    h.members.data = [{ organization_id: ORG_A }];
+    await recordSignInNetworkEvent({ userId: USER, source: 'phone', place: { country: 'DE', city: 'Berlin' } });
+    const headers = recorded.mock.calls[0]![1]!;
+    expect(clientPlaceFromHeaders(headers)).toEqual({ country: 'DE', city: 'Berlin' });
+    expect(clientSourceHash(headers)).toBeNull();
+    expect(headers.get('x-forwarded-for')).toBeNull();
+    expect(headers.get('x-real-ip')).toBeNull();
+  });
+
+  it('an account in no organization: one event with no organization', async () => {
+    await recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: null, city: null } });
+    expect(recorded).toHaveBeenCalledTimes(1);
+    expect(recorded.mock.calls[0]![0]).toMatchObject({ reason: 'sign_in_tor_exit', organizationId: null });
+  });
+
+  it('never throws', async () => {
+    h.throwOnFrom = true;
+    await expect(
+      recordSignInNetworkEvent({ userId: USER, source: 'web', place: { country: null, city: null } }),
     ).resolves.toBeUndefined();
   });
 });
