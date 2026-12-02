@@ -13,6 +13,7 @@ import {
   itemTabStackedLabelRoom,
   liveFontScaleKey,
   pillWidth,
+  shouldCountHeaderScroll,
   shouldStackItemTabs,
   shouldStackRow,
 } from './dynamic-type-layout';
@@ -312,5 +313,26 @@ describe('liveFontScaleKey', () => {
       expect(liveFontScaleKey(1, bad)).toBeUndefined();
       expect(liveFontScaleKey(bad, 1.353)).toBe('1.353');
     }
+  });
+});
+
+describe('shouldCountHeaderScroll', () => {
+  it('keeps the header pinned up to a font scale of about 1.75 on a tall phone', () => {
+    for (const fs of [0.82, 1, 1.15, 1.35, 1.64])
+      expect(shouldCountHeaderScroll(fs, 874)).toBe(false);
+  });
+  it('scrolls it past that on a tall phone', () => {
+    for (const fs of [1.79, 1.95, 2.35, 2.76, 3.1])
+      expect(shouldCountHeaderScroll(fs, 874)).toBe(true);
+  });
+  it('scrolls it sooner on a short phone', () => {
+    expect(shouldCountHeaderScroll(1, 667)).toBe(false);
+    expect(shouldCountHeaderScroll(1.64, 667)).toBe(true);
+  });
+  it('treats a bad measurement as the default pinned header', () => {
+    expect(shouldCountHeaderScroll(NaN, 874)).toBe(false);
+    expect(shouldCountHeaderScroll(3, 0)).toBe(false);
+    expect(shouldCountHeaderScroll(null, 874)).toBe(false);
+    expect(shouldCountHeaderScroll(3, undefined)).toBe(false);
   });
 });
