@@ -207,6 +207,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'catalog-thumbnails:user:': SIGNED_IN,
   'client-error:': SIGNED_IN,
   'customer-status:': SIGNED_IN,
+  'cycle-count-note:': SIGNED_IN,
   'cycle-count-post:': SIGNED_IN,
   'cycle-count-reassign:': SIGNED_IN,
   'cycle-count-record:': SIGNED_IN,

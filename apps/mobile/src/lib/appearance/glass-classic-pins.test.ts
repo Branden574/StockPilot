@@ -100,7 +100,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // whether the workspace is still loading with none known, so a workspace hook reload with a
   // workspace shown makes no new load; the clear closes the Reassign and Release sheets). Before
   // this the pin was 0bb4d9e1...e039.
-  'app/cycle-count/[id].tsx': '995fb341ca42bfd5b11da22e1b9cdd14d875e73107329abb24c3c729e64a2506',
+  // Re-pinned for the finished-count notes (Classic is meant to change: a completed or canceled
+  // count shows its notes, each line's reason and note, and Add a note for a member who may
+  // adjust stock; the lines read also asks for reason and notes; the owner approved this re-pin).
+  // Before this the pin was 995fb341...2506.
+  // Re-pinned for the finished-count notes at the largest text size (Classic is meant to change:
+  // on a completed or canceled count the tall header scrolls with the page, so the Add a note box
+  // and button stay reachable with the keyboard open; an open count keeps its pinned header; the
+  // owner approved this re-pin). Before this the pin was 19efa661...cc0.
+  'app/cycle-count/[id].tsx': '09f1bf8a2a4813e1033d188434664d249513e9dc91595061dbd87e98e9c31d16',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.

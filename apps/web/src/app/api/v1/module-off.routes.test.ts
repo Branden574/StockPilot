@@ -53,6 +53,7 @@ import {
 import { POST as distributePOST } from './bundles/[id]/distribute/route';
 import { POST as recordPOST } from './cycle-counts/[id]/lines/[lineId]/record/route';
 import { POST as reassignPOST } from './cycle-counts/[id]/reassign/route';
+import { POST as notesPOST } from './cycle-counts/[id]/notes/route';
 import { POST as releasePOST } from './cycle-counts/[id]/release/route';
 
 const BUNDLE = '11111111-0000-4000-8000-000000000201';
@@ -109,12 +110,18 @@ const release = () =>
     params: Promise.resolve({ id: COUNT }),
   });
 
+const addNote = () =>
+  notesPOST(post(`/api/v1/cycle-counts/${COUNT}/notes`, { text: 'Rack B was moved' }), {
+    params: Promise.resolve({ id: COUNT }),
+  });
+
 const ROUTES: Array<[string, string, () => Promise<Response>]> = [
   ['POST /api/v1/bundles/[id]/distribute', 'bundles', distribute],
   ['POST /api/v1/cycle-counts/[id]/lines/[lineId]/record', 'cycle_counts', record],
   // The count's manager actions answer the same way.
   ['POST /api/v1/cycle-counts/[id]/reassign', 'cycle_counts', reassign],
   ['POST /api/v1/cycle-counts/[id]/release', 'cycle_counts', release],
+  ['POST /api/v1/cycle-counts/[id]/notes', 'cycle_counts', addNote],
 ];
 
 /** Each answer of the module rows read that leaves the module state unread. */
