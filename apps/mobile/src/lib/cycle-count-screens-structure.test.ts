@@ -454,7 +454,12 @@ describe('count screen: the gates are unchanged', () => {
 
   it('the count boxes are frozen unless the count is open and this reader can count', () => {
     expect(code).toContain('editable={isOpen && canAdjust}');
-    expect(code).toMatch(/\{!loading && lines\.length > 0 && isOpen && canAdjust && \(/);
+    // The footer, pinned or (its words, at the accessibility sizes) at the end
+    // of the lines, under the same gate.
+    expect(code).toMatch(
+      /\{!loading && lines\.length > 0 && isOpen && canAdjust && !footerNoteInScroll && \(/,
+    );
+    expect(code).toMatch(/\{lines\.length > 0 && isOpen && canAdjust && footerNoteInScroll \? \(/);
   });
 });
 
@@ -764,7 +769,10 @@ describe('count screen: offline capture and the Post rule', () => {
     );
     // Liquid Glass's floating entry card clears the home indicator too.
     expect(code).toContain('lg && { paddingBottom: Math.max(14, insets.bottom - 8) },');
-    expect(code).toContain('paddingBottom: footerReservation(footerHeight, 140),');
+    // No pinned footer while its words scroll with the lines: only the floor.
+    expect(code).toContain(
+      'paddingBottom: footerReservation(footerNoteInScroll ? null : footerHeight, 140),',
+    );
   });
 
   // Fix: a count box opens a number pad, which covered the lower lines with

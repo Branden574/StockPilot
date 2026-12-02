@@ -59,6 +59,7 @@ import {
 } from '@/lib/count-save-refusal';
 import { notACountMessage } from '@/lib/count-box-words';
 import {
+  countFooterNoteScrolls,
   fontScaleKey,
   footerReservation,
   shouldCountHeaderScroll,
@@ -1144,6 +1145,11 @@ export default function CycleCountDetail() {
     countedCount,
     total: lines.length,
   });
+  // At the accessibility sizes the footer's words (a manager posts, checking,
+  // could not check with its Check again) covered about half a small phone
+  // pinned; there they go to the end of the lines, read after them as before.
+  // Post stays pinned at every size, and every ordinary size is unchanged.
+  const footerNoteInScroll = countFooterNoteScrolls(footer.kind, fontScale);
 
   if (emptyState === 'read-failed') {
     const failedView = countReadFailedView(readError);
@@ -1493,6 +1499,37 @@ export default function CycleCountDetail() {
     </View>
   );
 
+  // The footer's words, when it has no Post: pinned at its foot, or at the end
+  // of the lines at the accessibility sizes (footerNoteInScroll).
+  const footerNote =
+    footer.kind === 'post' ? null : (
+      <View style={{ gap: space.sm }}>
+        <Text
+          style={[styles.footerNote, { color: c.ink3 }, lg && glassCountStyles(lg).footerNote]}
+          accessibilityRole="text"
+        >
+          {footer.text}
+        </Text>
+        {footer.kind === 'unknown' && footer.retry ? (
+          <Pressable
+            onPress={() => {
+              setCloseGate({ kind: 'loading' });
+              setCloseGateNonce((n) => n + 1);
+            }}
+            style={({ pressed }) => [
+              styles.footerRetry,
+              { backgroundColor: outline.bg, borderColor: outline.border },
+              lg && glassCountStyles(lg).footerRetry,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.releaseBtnLabel, { color: outline.fg }]}>Check again</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+
   return (
     <SafeAreaView
       style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
@@ -1557,7 +1594,8 @@ export default function CycleCountDetail() {
           scrollEventThrottle={16}
           contentContainerStyle={{
             padding: space.md,
-            paddingBottom: footerReservation(footerHeight, 140),
+            // No pinned footer while its words scroll: only the floor.
+            paddingBottom: footerReservation(footerNoteInScroll ? null : footerHeight, 140),
           }}
         >
           {headerInScroll ? (
@@ -1826,6 +1864,12 @@ export default function CycleCountDetail() {
             );
           })}
 
+          {lines.length > 0 && isOpen && canAdjust && footerNoteInScroll ? (
+            <View key={`footer-note-${scaleKey}`} style={styles.footerNoteInScroll}>
+              {footerNote}
+            </View>
+          ) : null}
+
           {lines.length === 0 && (
             <Text
               key={`empty-${scaleKey}`}
@@ -1837,7 +1881,7 @@ export default function CycleCountDetail() {
         </ScrollView>
       )}
 
-      {!loading && lines.length > 0 && isOpen && canAdjust && (
+      {!loading && lines.length > 0 && isOpen && canAdjust && !footerNoteInScroll && (
         // Clear of the home indicator: the footer is pinned to the bottom of
         // the screen, and the Post button sat over the home indicator's strip.
         <View
@@ -1885,35 +1929,7 @@ export default function CycleCountDetail() {
               </Text>
             </Pressable>
           ) : (
-            <View style={{ gap: space.sm }}>
-              <Text
-                style={[
-                  styles.footerNote,
-                  { color: c.ink3 },
-                  lg && glassCountStyles(lg).footerNote,
-                ]}
-                accessibilityRole="text"
-              >
-                {footer.text}
-              </Text>
-              {footer.kind === 'unknown' && footer.retry ? (
-                <Pressable
-                  onPress={() => {
-                    setCloseGate({ kind: 'loading' });
-                    setCloseGateNonce((n) => n + 1);
-                  }}
-                  style={({ pressed }) => [
-                    styles.footerRetry,
-                    { backgroundColor: outline.bg, borderColor: outline.border },
-                    lg && glassCountStyles(lg).footerRetry,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.releaseBtnLabel, { color: outline.fg }]}>Check again</Text>
-                </Pressable>
-              ) : null}
-            </View>
+            footerNote
           )}
         </View>
       )}
@@ -2145,6 +2161,8 @@ const styles = StyleSheet.create({
   },
   conflictDismiss: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 12 },
   footerNote: { fontFamily: FONT.displayRegular, fontSize: 14, textAlign: 'center' },
+  // The footer's words at the end of the lines (the accessibility sizes).
+  footerNoteInScroll: { marginTop: space.lg },
   footerRetry: {
     alignSelf: 'center',
     minHeight: MIN_TAP,

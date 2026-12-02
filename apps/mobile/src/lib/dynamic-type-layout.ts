@@ -319,3 +319,24 @@ export function shouldGlassCountHeaderScroll(
     GLASS_COUNT_HEADER_POINTS_AT_DEFAULT + (fontScale - 1) * GLASS_COUNT_HEADER_POINTS_PER_SCALE;
   return points > windowHeight * GLASS_COUNT_HEADER_MAX_WINDOW_SHARE;
 }
+
+/**
+ * Cycle count (both looks): should the pinned footer's words scroll at the end
+ * of the lines instead of staying pinned?
+ *
+ * WHY (walk E, iPhone SE, largest size). For someone who cannot post, the
+ * pinned footer is only words ("A manager reviews and posts this count.", or
+ * the checking and could-not-check notes with their Check again), and at the
+ * accessibility sizes it covered about half the screen, leaving a strip of
+ * lines to scroll. The owner chose to move the words to the end of the lines
+ * there and keep only Post pinned. So: every footer but Post (`footerKind`
+ * 'post'), only past ROW_STACK_FONT_SCALE (the first accessibility size and
+ * up; shouldStackRow's rule), so every ordinary size keeps the footer exactly
+ * as it was. An invalid scale is the default size: pinned.
+ */
+export function countFooterNoteScrolls(
+  footerKind: string,
+  fontScale: number | null | undefined,
+): boolean {
+  return footerKind !== 'post' && shouldStackRow(fontScale);
+}

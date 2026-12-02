@@ -6,6 +6,7 @@ import {
   LONGEST_STOCK_PILL_CHARS,
   ROW_STACK_FONT_SCALE,
   TRAILING_COLUMN_MAX_WIDTH,
+  countFooterNoteScrolls,
   fontScaleKey,
   footerReservation,
   itemTabLabelRoom,
@@ -358,5 +359,24 @@ describe('shouldGlassCountHeaderScroll', () => {
     expect(shouldGlassCountHeaderScroll(3, 0)).toBe(false);
     expect(shouldGlassCountHeaderScroll(null, 874)).toBe(false);
     expect(shouldGlassCountHeaderScroll(3, undefined)).toBe(false);
+  });
+});
+
+describe('countFooterNoteScrolls', () => {
+  const NOTES = ['manager_posts', 'checking', 'unknown'];
+  it('keeps every footer pinned at the ordinary sizes, including the largest (1.35)', () => {
+    for (const kind of [...NOTES, 'post'])
+      for (const fs of [0.82, 1, 1.12, 1.24, 1.35, ROW_STACK_FONT_SCALE])
+        expect(countFooterNoteScrolls(kind, fs)).toBe(false);
+  });
+  it('moves the words, never Post, from the first accessibility size up', () => {
+    for (const fs of [1.64, 1.79, 2.14, 2.64, 3.12, 3.57]) {
+      for (const kind of NOTES) expect(countFooterNoteScrolls(kind, fs)).toBe(true);
+      expect(countFooterNoteScrolls('post', fs)).toBe(false);
+    }
+  });
+  it('a missing or invalid scale keeps the footer pinned', () => {
+    for (const fs of [NaN, 0, -1, Infinity, null, undefined])
+      expect(countFooterNoteScrolls('manager_posts', fs)).toBe(false);
   });
 });

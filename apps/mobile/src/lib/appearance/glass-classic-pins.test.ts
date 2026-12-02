@@ -118,7 +118,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // new size instead of keeping the old size and clipping; and the count box being typed in is
   // scrolled whole above the keyboard, with room, when the keyboard shows and when its row grows;
   // the owner approved this re-pin). Before this the pin was da8ea12c...8bd0.
-  'app/cycle-count/[id].tsx': '730eb0362ebfda667fafc9c063bd0d4e2d4056771db7bfec43fca9645e3de373',
+  // Re-pinned for the count's footer at the accessibility sizes (Classic is meant to change: for
+  // someone who cannot post, the footer's words, with Check again when it has one, move from the
+  // pinned footer to the end of the lines from the first accessibility size up; Post stays pinned
+  // and every ordinary size is unchanged; the owner approved this). Before this the pin was
+  // 730eb036...e373.
+  'app/cycle-count/[id].tsx': '344200eeac37385356ebdaba24e928c0367755f35abac9bbb795a452d6c4df5b',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
