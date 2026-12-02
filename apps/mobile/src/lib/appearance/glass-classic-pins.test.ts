@@ -341,7 +341,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // server's photos-link answer, the address is checked, and a switched-off notice replaces the button.
   // Re-pinned again (was 2190a63f...c5bd): a manager's Revoke button (also while links are off), and the
   // card's own link kept apart from the draft answer.
-  'app/maintenance/[id].tsx': '33c46728e3c38b975a16cb39cb9835351da087f26c168cda2557b9b12f61f3b6',
+  // Re-pinned again (was 33c46728...f3b6, with the owner's yes for this file only): the request and
+  // resolution-proof photo thumbnails come from MaintenancePhotoGrid and a tap opens the photo larger.
+  'app/maintenance/[id].tsx': '55116cd5acb691b53ebb7853019b23ab594266a91092f349294bc823384e3bdd',
   // Re-pinned for the required fields (Classic is meant to change: the category, building, room, department and
   // contact phone labels carry a required mark, the site's too when the organization has sites, and the form
   // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
