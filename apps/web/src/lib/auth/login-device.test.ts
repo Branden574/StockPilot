@@ -309,13 +309,16 @@ const recordSignInAlertEvent = vi.hoisted(() =>
 const recordSignInAlertsHeldEvent = vi.hoisted(() =>
   vi.fn(async (_args: Record<string, unknown>) => undefined),
 );
-// The exit-address list (record only) is never loaded here: no list, no answer.
+// The exit-address list: no list, no answer, unless a test says it matched.
+const network = vi.hoisted(() => ({ answer: 'unknown' as 'match' | 'no_match' | 'unknown' | 'off' }));
 vi.mock('@/server/security/anonymizing-network-list', () => ({
-  anonymizingNetworkLookup: vi.fn(() => 'unknown'),
+  anonymizingNetworkLookup: vi.fn(() => network.answer),
 }));
+const recordSignInNetworkEvent = vi.hoisted(() => vi.fn(async (_args: Record<string, unknown>) => undefined));
 vi.mock('@/server/security/sign-in-alert-events', () => ({
   recordSignInAlertEvent,
   recordSignInAlertsHeldEvent,
+  recordSignInNetworkEvent,
 }));
 // The bucket table, in memory, with lib/rate-limit's own answer when its
 // store cannot be reached: a closed bucket refuses, an open one allows.
@@ -392,6 +395,8 @@ beforeEach(() => {
   db.clock = 0;
   recordSignInAlertEvent.mockClear();
   recordSignInAlertsHeldEvent.mockClear();
+  recordSignInNetworkEvent.mockClear();
+  network.answer = 'unknown';
   // The wait before a take-back's one more try: none here, so no test waits.
   TAKE_BACK_RETRY.waitMs = 0;
   limiter.meanwhile = null;
@@ -635,6 +640,7 @@ describe('noteLoginDevice — the label names the device to the person, the fami
       place: { country: null, city: null },
       newDevice: true,
       newCountry: false,
+      anonymizingNetwork: false,
       notMeUrl: `https://app.example.test/sign-in-alert?a=${db.alerts[0]!.id}&i=20261120&t=${'x'.repeat(43)}`,
     });
     expect(db.devices[1]!.user_agent).toBe(LABEL);
@@ -1655,5 +1661,63 @@ describe('noteLoginDevice — the alert row (part 3)', () => {
     db.insertError = { code: 'XX000', message: 'boom' };
     db.insertErrorTable = 'user_login_devices';
     await expect(phone(INSTALL_1)).resolves.toBeUndefined();
+  });
+});
+
+describe('noteLoginDevice — the anonymizing-network mark on an alert written anyway (0489)', () => {
+  it('a listed address on a new device: the alert row and its email carry the mark, and the event is written', async () => {
+    await phone(INSTALL_1);
+    network.answer = 'match';
+    await phone(INSTALL_2);
+    expect(db.alerts).toHaveLength(1);
+    expect(db.alerts[0]).toMatchObject({ new_device: true, anonymizing_network: true });
+    expect(sendNewDeviceLoginEmail).toHaveBeenCalledWith(expect.objectContaining({ anonymizingNetwork: true }));
+    expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a listed address on a known device makes no alert: the mark never makes one on its own', async () => {
+    await phone(INSTALL_1);
+    network.answer = 'match';
+    await phone(INSTALL_1);
+    expect(db.alerts).toEqual([]);
+    expect(sendNewDeviceLoginEmail).not.toHaveBeenCalled();
+    expect(recordSignInNetworkEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('no match: the row does not name the mark (the column default, false) and the email does not carry it', async () => {
+    await phone(INSTALL_1);
+    network.answer = 'no_match';
+    await phone(INSTALL_2);
+    expect(db.alerts).toHaveLength(1);
+    expect('anonymizing_network' in db.alerts[0]!).toBe(false);
+    expect(sendNewDeviceLoginEmail).toHaveBeenCalledWith(expect.objectContaining({ anonymizingNetwork: false }));
+  });
+
+  it.each(['PGRST204', '42703'])(
+    'the table without the column yet (%s, web ahead of its migration): the alert is written once more without the mark',
+    async (code) => {
+      await phone(INSTALL_1);
+      network.answer = 'match';
+      db.insertError = { code, message: "Could not find the 'anonymizing_network' column" };
+      db.insertErrorTable = 'sign_in_alerts';
+      await phone(INSTALL_2);
+      expect(db.ops.filter((o) => o === 'insert:sign_in_alerts')).toHaveLength(2);
+      expect(db.alerts).toHaveLength(1);
+      expect('anonymizing_network' in db.alerts[0]!).toBe(false);
+      // The email still says so: the mark comes from the sign-in, not from the row.
+      expect(sendNewDeviceLoginEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ anonymizingNetwork: true, notMeUrl: expect.stringContaining(db.alerts[0]!.id) }),
+      );
+    },
+  );
+
+  it('any other refusal is not retried without the mark', async () => {
+    await phone(INSTALL_1);
+    network.answer = 'match';
+    db.insertError = { code: '57014', message: 'timeout' };
+    db.insertErrorTable = 'sign_in_alerts';
+    await phone(INSTALL_2);
+    expect(db.ops.filter((o) => o === 'insert:sign_in_alerts')).toHaveLength(1);
+    expect(db.alerts).toEqual([]);
   });
 });

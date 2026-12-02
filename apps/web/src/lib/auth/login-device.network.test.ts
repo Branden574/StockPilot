@@ -2,13 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The sign-in network record at the match point (record only, stage 1):
+ * The sign-in network record at the match point (record only):
  * noteLoginDevice asks the in-memory list about the sign-in's address, the
  * one its caller read with the trusted rule (lib/client-ip.ts), and on a
  * match writes one sign_in_tor_exit event through the sign-in event writer.
- * Nothing else follows from it: no alert, email, webhook, limiter count or
- * automatic response. The lookup is synchronous and asked before any database
- * call, so a failure anywhere in the device work cannot skip it.
+ * On its own it makes no alert, email, webhook, limiter count or automatic
+ * response (an alert written anyway for a new device or country carries the
+ * mark: login-device.test.ts). The lookup is synchronous and asked before any
+ * database call, so a failure anywhere in the device work cannot skip it.
  *
  * Addresses are from the documentation ranges; ids are made up.
  */

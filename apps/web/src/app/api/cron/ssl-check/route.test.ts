@@ -39,7 +39,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 const listRefresh = vi.hoisted(() =>
   vi.fn(async () => ({ ok: true as const, entries: 1234 })),
 );
-vi.mock('@/server/security/anonymizing-network-list', () => ({
+vi.mock('@/server/security/anonymizing-network-list-refresh', () => ({
   refreshAnonymizingNetworkList: listRefresh,
 }));
 // The certificate check's TLS handshake, answered in a microtask.
@@ -195,6 +195,13 @@ describe.each(CERT_MODES)('GET /api/cron/ssl-check, certificate %s: the exit-add
     listRefresh.mockImplementation(async () => ({ ok: false, reason: 'unreachable' }) as never);
     const got = await run(mode);
     expect(got.signInNetworkList).toEqual({ ok: false, reason: 'unreachable' });
+    expectHostAnswerUnchanged(mode, got);
+  });
+
+  it('with no stored copy table yet (web ahead of its migration), a plain no_store and nothing else changes', async () => {
+    listRefresh.mockImplementation(async () => ({ ok: false, reason: 'no_store' }) as never);
+    const got = await run(mode);
+    expect(got.signInNetworkList).toEqual({ ok: false, reason: 'no_store' });
     expectHostAnswerUnchanged(mode, got);
   });
 });

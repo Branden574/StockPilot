@@ -17,10 +17,11 @@ import { securityResponseLevelFor } from './security-response';
 import { securityResponseCard } from './security-response-cards';
 
 /**
- * The sign-in network record (stage 1) is RECORD ONLY: its reason has words,
- * a card and a level, is read on the platform console alone, and is on no
- * list that acts (an automatic response, a serious flag, a guessing count) or
- * that changes how the map counts a row.
+ * The sign-in network record is RECORD ONLY: its reason has words, a card and
+ * a level, is read on the platform console alone, and is on no list that acts
+ * (an automatic response, a serious flag, a guessing count). The one list it
+ * joins (migration 0489) is the map's counting rule for a reason written once
+ * in each organization of an account, so one sign-in counts once.
  */
 const REASON = 'sign_in_tor_exit';
 
@@ -53,8 +54,8 @@ describe('the sign-in network reason is on no list that acts', () => {
     expect([...FLOOD_REASONS] as string[]).not.toContain(REASON);
   });
 
-  it('the map has no rule of its own for it (no migration in stage 1)', () => {
-    expect([...SECURITY_MAP_FOLDED_REASONS] as string[]).not.toContain(REASON);
+  it('the map counts one such sign-in once across organizations (0489), and has no other rule for it', () => {
+    expect([...SECURITY_MAP_FOLDED_REASONS] as string[]).toContain(REASON);
     expect([...SECURITY_MAP_TALLY_REASONS] as string[]).not.toContain(REASON);
     expect([...SECURITY_MAP_FLOOD_REASONS] as string[]).not.toContain(REASON);
   });

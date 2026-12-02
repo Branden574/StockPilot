@@ -49,11 +49,23 @@ export function signInAlertKindWords(kind: { newDevice: boolean; newCountry: boo
   return 'New device';
 }
 
-/** The short badges a session row shows: "New device", "New country: Mexico". */
+/**
+ * The mark of an alert whose sign-in came from an address on the stored list
+ * of anonymizing-network exits (migration 0489), as every page and email
+ * names it. Plain words; the list's own name is never shown.
+ */
+export const ANONYMIZING_NETWORK_WORDS = 'Anonymizing network';
+
+/** What the mark means, in one sentence, where there is room for one. */
+export const ANONYMIZING_NETWORK_SENTENCE =
+  'This sign-in came through an anonymizing network, so the place shown may not be where it was made.';
+
+/** The short badges a session row shows: "New device", "New country: Mexico", "Anonymizing network". */
 export function signInAlertBadges(alert: {
   newDevice: boolean;
   newCountry: boolean;
   country: string | null;
+  anonymizingNetwork?: boolean;
 }): string[] {
   const badges: string[] = [];
   if (alert.newDevice) badges.push('New device');
@@ -61,6 +73,7 @@ export function signInAlertBadges(alert: {
     const name = countryName(alert.country);
     badges.push(name ? `New country: ${name}` : 'New country');
   }
+  if (alert.anonymizingNetwork === true) badges.push(ANONYMIZING_NETWORK_WORDS);
   return badges;
 }
 

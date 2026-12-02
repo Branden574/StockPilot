@@ -349,6 +349,7 @@ describe("the four lists are the contract's, to the letter", () => {
       'sign_in_new_country',
       'sign_in_not_me',
       'sign_in_alerts_held',
+      'sign_in_tor_exit',
     ]);
     expect(SECURITY_MAP_TALLY_REASONS).toEqual([
       'too_many_forms_to_count',

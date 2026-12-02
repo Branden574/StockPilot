@@ -1251,6 +1251,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'own_row',
     "The caller's own sign-in alert, by its id and the caller's id, marked as theirs.",
   ],
+  'server/security/anonymizing-network-list-refresh.ts#storeCopy::sign_in_network_list.upsert': [
+    'not_org_data',
+    "The daily cron's stored copy of a published list of network exit addresses (0489): one row keyed by id true; no organization's row.",
+  ],
   'lib/books/lookup.ts#writeBookCache::book_metadata_cache.upsert': [
     'not_org_data',
     "Shared book metadata cache keyed by ISBN; no organization's row.",
@@ -3495,11 +3499,12 @@ describe('every table write in apps/web/src stays in the active organization and
     // passkey switches, a platform setting and one organization's switch row;
     // the 60th to 64th: the platform console's organization tools, pause,
     // release and revoke one key and raise and restore the authenticator
-    // rule, each in the organization the press names).
+    // rule, each in the organization the press names; the 65th: the daily
+    // cron's stored copy of the network exit list, 0489).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(64);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(65);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

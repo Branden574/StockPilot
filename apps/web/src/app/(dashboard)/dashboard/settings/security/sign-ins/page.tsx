@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { AuditTime } from '@/components/admin/audit-time';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { SettingsPage, SettingsPanel } from '@/components/settings/settings-nav';
+import { Badge } from '@/components/ui/badge';
 import {
   Table,
   TableBody,
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/table';
 import { AUTHENTICATOR_SET_UP_URL } from '@/lib/auth/authenticator-set-up';
 import {
+  ANONYMIZING_NETWORK_WORDS,
   signInAlertAnswerWords,
   signInAlertKindWords,
   signInAlertPlaceWords,
@@ -153,6 +155,11 @@ export default async function SignInAlertsPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {signInAlertKindWords({ newDevice: row.newDevice, newCountry: row.newCountry })}
+                    {row.anonymizingNetwork ? (
+                      <Badge variant="warning" className="mt-1 block w-fit">
+                        {ANONYMIZING_NETWORK_WORDS}
+                      </Badge>
+                    ) : null}
                   </TableCell>
                   <TableCell
                     className={row.status === 'not_me' ? 'text-destructive font-medium' : 'text-muted-foreground'}

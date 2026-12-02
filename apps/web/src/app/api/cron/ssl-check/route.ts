@@ -6,7 +6,7 @@ import { NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { daysUntilExpiry, isCertExpiringSoon } from '@/server/security/monitors';
-import { refreshAnonymizingNetworkList } from '@/server/security/anonymizing-network-list';
+import { refreshAnonymizingNetworkList } from '@/server/security/anonymizing-network-list-refresh';
 import { refreshScannerLibrary } from '@/server/security/scanner-library-refresh';
 
 export const runtime = 'nodejs';
@@ -70,10 +70,12 @@ function fetchCertValidTo(host: string): Promise<string> {
  * certificate's answer and status are the same whatever it says.
  *
  * And, the same way, refreshes the published list of anonymizing-network
- * exit addresses held by this instance (server/security/
- * anonymizing-network-list.ts): at most 5 seconds, never throws, its
- * fixed-words result under `signInNetworkList` ({ ok, entries } or
- * { ok: false, reason }). Other instances load the list on first use.
+ * exit addresses (server/security/anonymizing-network-list-refresh.ts, the
+ * one caller of the list's source): fetches and checks it (at most 5
+ * seconds), then stores it in public.sign_in_network_list for every
+ * instance to read. Never throws; its fixed-words result is under
+ * `signInNetworkList` ({ ok, entries } or { ok: false, reason }, reason
+ * no_store while the table is not there yet).
  *
  * Schedule: 0 9 * * * (daily at 09:00 UTC) — see vercel.json.
  * Auth: Bearer ${CRON_SECRET} — fail-closed.

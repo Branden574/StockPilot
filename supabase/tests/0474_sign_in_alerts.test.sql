@@ -197,8 +197,9 @@ select has_table('public', 'sign_in_alerts', '0474/1: sign_in_alerts exists');
 select has_table('public', 'user_sign_in_countries', '0474/2: user_sign_in_countries exists');
 select columns_are('public', 'sign_in_alerts',
   array['id', 'user_id', 'session_id', 'new_device', 'new_country', 'client', 'device_label',
-        'device_family', 'device_hash', 'country', 'city', 'status', 'resolved_at', 'created_at'],
-  '0474/3: sign_in_alerts has exactly the designed columns, none for an address, an email or a user agent');
+        'device_family', 'device_hash', 'country', 'city', 'status', 'resolved_at', 'created_at',
+        'anonymizing_network'],
+  '0474/3: sign_in_alerts has exactly the designed columns, none for an address, an email or a user agent (0489 adds the mark)');
 select columns_are('public', 'user_sign_in_countries',
   array['user_id', 'country', 'first_seen_at', 'last_seen_at'],
   '0474/4: user_sign_in_countries has exactly the designed columns');
@@ -260,8 +261,8 @@ select is(
     where a.attrelid = 'public.sign_in_alerts'::regclass and a.attnum > 0
       and not a.attisdropped and a.attnotnull),
   array['id', 'user_id', 'new_device', 'new_country', 'client', 'device_label', 'device_family',
-        'status', 'created_at'],
-  '0474/13: sign_in_alerts requires the account, both flags, the client, both device words, the status and the time');
+        'status', 'created_at', 'anonymizing_network'],
+  '0474/13: sign_in_alerts requires the account, both flags, the client, both device words, the status and the time (and 0489''s mark, default false)');
 select is(
   (select array_agg(a.attname::text order by a.attnum) from pg_attribute a
     where a.attrelid = 'public.user_sign_in_countries'::regclass and a.attnum > 0
@@ -541,17 +542,17 @@ select results_eq(
   $$ values
      ('a0474000-0000-0000-0000-000000000101'::uuid, 'a0474000-0000-0000-0000-0000000005e1'::uuid,
         true, false, 'web'::text, 'Chrome on macOS'::text, 'US'::text, 'Fresno'::text, 'open'::text,
-        now() - interval '1 hour'),
+        now() - interval '1 hour', false),
      ('a0474000-0000-0000-0000-000000000102'::uuid, null, false, true, 'phone',
-        'StockPilot app on iPhone 15 Pro (iOS 18.1)', 'MX', 'Tijuana', 'was_me', now() - interval '2 days'),
+        'StockPilot app on iPhone 15 Pro (iOS 18.1)', 'MX', 'Tijuana', 'was_me', now() - interval '2 days', false),
      ('a0474000-0000-0000-0000-000000000103'::uuid, null, true, false, 'web', 'Firefox on Windows',
-        null, null, 'open', now() - interval '30 days') $$,
+        null, null, 'open', now() - interval '30 days', false) $$,
   '0474/44: a member reads their own alerts of the last 30 days, newest first, with the full device label, the one exactly 30 days old included and the one a microsecond older left out');
 select is(
   (select proargnames from pg_proc where oid = 'public.my_sign_in_alerts()'::regprocedure),
   array['id', 'session_id', 'new_device', 'new_country', 'client', 'device_label', 'country', 'city',
-        'status', 'created_at'],
-  '0474/45: the member''s read returns the designed columns: the full label, not the family, and not the device row');
+        'status', 'created_at', 'anonymizing_network'],
+  '0474/45: the member''s read returns the designed columns: the full label, not the family, and not the device row (and, last, 0489''s mark)');
 
 select set_config('request.jwt.claims',
   json_build_object('sub', 'a0474000-0000-0000-0000-0000000000c7', 'role', 'authenticated')::text, true);
@@ -647,25 +648,25 @@ select results_eq(
      ('a0474000-0000-0000-0000-000000000101'::uuid, 'a0474000-0000-0000-0000-0000000000c6'::uuid,
         'Alert Member A'::text, 'a-member-alerts@test.local'::text, true, false, 'web'::text,
         'Chrome on macOS'::text, 'US'::text, 'Fresno'::text, 'open'::text, null::timestamptz,
-        now() - interval '1 hour'),
+        now() - interval '1 hour', false),
      ('a0474000-0000-0000-0000-000000000111'::uuid, 'a0474000-0000-0000-0000-0000000000c2'::uuid,
         'Alert Admin A', 'a-admin-alerts@test.local', true, true, 'web',
         'Edge on Windows', 'CA', 'St. John''s', 'not_me', now() - interval '2 hours',
-        now() - interval '3 hours'),
+        now() - interval '3 hours', false),
      ('a0474000-0000-0000-0000-000000000135'::uuid, 'a0474000-0000-0000-0000-0000000000cd'::uuid,
         null, 'a-disabled-alerts@test.local', false, true, 'web',
-        'Chrome on Linux', 'FR', 'Saint-Denis', 'open', null, now() - interval '11 hours'),
+        'Chrome on Linux', 'FR', 'Saint-Denis', 'open', null, now() - interval '11 hours', false),
      ('a0474000-0000-0000-0000-000000000102'::uuid, 'a0474000-0000-0000-0000-0000000000c6'::uuid,
         'Alert Member A', 'a-member-alerts@test.local', false, true, 'phone',
         'StockPilot app on iPhone', 'MX', 'Tijuana', 'was_me', now() - interval '1 day',
-        now() - interval '2 days') $$,
+        now() - interval '2 days', false) $$,
   '0474/57: each alert comes with the member''s id, name (empty when the profile has none) and email, the device family (a phone without its model), the answer and its time; a disabled member''s alerts are listed');
 select is(
   (select proargnames from pg_proc
     where oid = 'public.sign_in_alerts_for_organization(uuid, integer)'::regprocedure),
   array['p_organization_id', 'p_limit', 'id', 'user_id', 'full_name', 'email', 'new_device',
         'new_country', 'client', 'device_family', 'country', 'city', 'status', 'resolved_at',
-        'created_at'],
+        'created_at', 'anonymizing_network'],
   '0474/58: the organization''s list returns the family and no session id, device row or full label');
 select throws_ok(
   $$ select * from public.sign_in_alerts_for_organization('a0474000-0000-0000-0000-0000000000b1', 10) $$,

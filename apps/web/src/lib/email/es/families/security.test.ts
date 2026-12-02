@@ -491,6 +491,19 @@ describe('signin (part 3): the place, which kind it is, and "This was not me"', 
     assertWeight(res);
   });
 
+  it('a sign-in from an anonymizing network (0489): the IP address row and the text part say so in plain words', () => {
+    const res = renderSigninAlertEmail({ ...base, location: 'Tijuana, Mexico', anonymizingNetwork: true });
+    expect(res.html).toContain('Anonymizing network. This sign-in came through an anonymizing network');
+    expect(res.html).not.toContain('Approximate location signal, based on network');
+    expect(res.text).toContain('Network:     Anonymizing network.');
+    expect(`${res.html}${res.text}${res.subject}`).not.toMatch(/\btor\b/i);
+    assertWeight(res);
+    const plain = renderSigninAlertEmail({ ...base, location: 'Tijuana, Mexico' });
+    expect(plain.html).toContain('Approximate location signal, based on network');
+    expect(plain.html).not.toContain('Anonymizing network');
+    expect(plain.text).not.toContain('Network:');
+  });
+
   it('no Location row when the place is not known', () => {
     for (const location of [undefined, null, '', '   ']) {
       const res = renderSigninAlertEmail({ ...base, location });

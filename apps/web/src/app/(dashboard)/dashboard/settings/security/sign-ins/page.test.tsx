@@ -98,6 +98,7 @@ const ROWS: OrganizationSignInAlert[] = [
     status: 'not_me',
     resolvedAt: '2026-11-20T15:40:00Z',
     createdAt: '2026-11-20T15:30:00Z',
+    anonymizingNetwork: false,
   },
   {
     id: 'a2',
@@ -113,6 +114,7 @@ const ROWS: OrganizationSignInAlert[] = [
     status: 'open',
     resolvedAt: null,
     createdAt: '2026-11-19T09:00:00Z',
+    anonymizingNetwork: false,
   },
   {
     id: 'a3',
@@ -128,6 +130,7 @@ const ROWS: OrganizationSignInAlert[] = [
     status: 'was_me',
     resolvedAt: '2026-11-18T08:05:00Z',
     createdAt: '2026-11-18T08:00:00Z',
+    anonymizingNetwork: false,
   },
 ];
 
@@ -237,6 +240,15 @@ describe('what an owner or admin sees', () => {
         'Member confirmed',
       ],
     ]);
+  });
+
+  it('an alert whose sign-in came from an anonymizing network shows the mark on its row only (0489)', async () => {
+    h.forOrganization.mockResolvedValueOnce([{ ...ROWS[0]!, anonymizingNetwork: true }, ROWS[1]!]);
+    render(await SignInAlertsPage());
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(rows[0]!).getByText('Anonymizing network')).toBeTruthy();
+    expect(within(rows[1]!).queryByText('Anonymizing network')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\btor\b/i);
   });
 
   it('fewer alerts than the list can hold: it does not say any are left out', async () => {
