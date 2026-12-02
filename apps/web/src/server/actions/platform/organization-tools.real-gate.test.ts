@@ -119,6 +119,10 @@ let server: FakeAuthServer;
 let calls: Call[] = [];
 /** The key's expiry and the organization's rule as the database answers them. */
 let keyExpiresAt: string | null = null;
+/** The platform's pause on the key row (0486), as the database answers it. */
+let keyPausedAt: string | null = null;
+/** Each call of 0486's key functions, with its arguments. */
+let fnCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 let policy = 'admins_required';
 /** The platform's own records the tools read (pause and raise). */
 let records: Array<Record<string, unknown>> = [];
@@ -132,7 +136,15 @@ function answerFor(c: Call): Answer {
     case 'api_keys':
       if (has(c, 'update')) return { data: [{ id: KEY }], error: null };
       return {
-        data: { id: KEY, key_prefix: PREFIX, expires_at: keyExpiresAt, revoked_at: null },
+        data: {
+          id: KEY,
+          key_prefix: PREFIX,
+          expires_at: keyExpiresAt,
+          revoked_at: null,
+          platform_paused_at: keyPausedAt,
+          platform_paused_until: null,
+          platform_paused_by: keyPausedAt ? ADMIN : null,
+        },
         error: null,
       };
     case 'organizations':
@@ -148,10 +160,48 @@ function answerFor(c: Call): Answer {
   }
 }
 
-/** The readiness probe (0485's session list): an account that does not exist has no sessions. */
-const rpc = async (fn: string) => {
-  if (fn !== 'admin_list_user_sessions') throw new Error(`unexpected function ${fn}`);
-  return { data: [], error: null };
+/**
+ * The readiness probe (0485's session list: an account that does not exist
+ * has no sessions), and 0486's two key functions, answering as they do.
+ */
+const rpc = async (fn: string, args: Record<string, unknown> = {}) => {
+  if (fn === 'admin_list_user_sessions') return { data: [], error: null };
+  fnCalls.push({ fn, args });
+  const key = {
+    key_id: KEY,
+    organization_id: ORG,
+    key_prefix: PREFIX,
+    expires_at: null,
+    revoked_at: null,
+  };
+  if (fn === 'admin_pause_api_key') {
+    return {
+      data: {
+        paused: true,
+        refused: null,
+        ...key,
+        paused_at: '2026-11-29T10:00:00.4+00:00',
+        paused_until: null,
+        paused_by: args.p_by,
+      },
+      error: null,
+    };
+  }
+  if (fn === 'admin_release_api_key') {
+    return {
+      data: {
+        released: true,
+        refused: null,
+        ...key,
+        paused_at: keyPausedAt,
+        paused_until: null,
+        paused_by: ADMIN,
+        released_at: '2026-11-29T10:05:00+00:00',
+      },
+      error: null,
+    };
+  }
+  throw new Error(`unexpected function ${fn}`);
 };
 
 /** A service client whose every query is recorded; no Auth admin or function call exists on it. */
@@ -191,6 +241,8 @@ beforeEach(() => {
   jar = new Map();
   calls = [];
   keyExpiresAt = null;
+  keyPausedAt = null;
+  fnCalls = [];
   policy = 'admins_required';
   records = [];
   h.session = 'none';
@@ -245,21 +297,48 @@ const ENTRY_POINTS: ReadonlyArray<{
     run: () => pauseOrgApiKeyAction({ organizationId: ORG, keyId: KEY }),
     setup: () => {},
     changes: () => {
-      const [w] = writesOf('api_keys');
-      expect(w?.ops).toContainEqual(['eq', ['organization_id', ORG]]);
-      expect(w?.ops).toContainEqual(['eq', ['id', KEY]]);
-      expect(w?.ops).toContainEqual(['filter', ['expires_at', 'is', 'null']]);
+      // Through 0486's function only, naming the admin Auth verified; no table write.
+      expect(writesOf('api_keys')).toEqual([]);
+      expect(fnCalls).toEqual([
+        {
+          fn: 'admin_pause_api_key',
+          args: { p_org: ORG, p_key: KEY, p_by: ADMIN, p_until: null },
+        },
+      ]);
     },
     word: 'api_key_paused',
     detail: {
       key_id: KEY,
       prefix: PREFIX,
-      previous_expires_at: null,
-      paused_at: expect.stringMatching(/Z$/),
+      paused_at: '2026-11-29T10:00:00.4+00:00',
+      paused_until: null,
+      paused_by: ADMIN,
+      expires_at: null,
     },
   },
   {
-    name: 'releaseOrgApiKeyAction (release a paused key)',
+    name: 'releaseOrgApiKeyAction (release a key paused on its row)',
+    run: () => releaseOrgApiKeyAction({ organizationId: ORG, keyId: KEY }),
+    setup: () => {
+      keyPausedAt = '2026-11-29T10:00:00.4+00:00';
+    },
+    changes: () => {
+      expect(writesOf('api_keys')).toEqual([]);
+      expect(fnCalls).toEqual([{ fn: 'admin_release_api_key', args: { p_org: ORG, p_key: KEY } }]);
+    },
+    word: 'api_key_released',
+    detail: {
+      key_id: KEY,
+      prefix: PREFIX,
+      paused_at: '2026-11-29T10:00:00.4+00:00',
+      paused_until: null,
+      paused_by: ADMIN,
+      released_at: '2026-11-29T10:05:00+00:00',
+      by: 'admin',
+    },
+  },
+  {
+    name: 'releaseOrgApiKeyAction (release a key paused the earlier way)',
     run: () => releaseOrgApiKeyAction({ organizationId: ORG, keyId: KEY }),
     setup: () => {
       keyExpiresAt = PAUSED_AT;
@@ -280,6 +359,7 @@ const ENTRY_POINTS: ReadonlyArray<{
       const [w] = writesOf('api_keys');
       expect(w?.ops[0]).toEqual(['update', [{ expires_at: null }]]);
       expect(w?.ops).toContainEqual(['eq', ['expires_at', PAUSED_AT]]);
+      expect(fnCalls).toEqual([]);
     },
     word: 'api_key_released',
     detail: { key_id: KEY, prefix: PREFIX, by: 'admin' },

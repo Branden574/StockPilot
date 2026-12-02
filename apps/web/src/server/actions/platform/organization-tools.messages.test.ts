@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * What the console's organization tools tell the admin (S5-R2b part 2):
  * each success in plain words (a released key whose own expiry has passed
- * says it stays expired), a record that could not be written is said, a
+ * says it stays expired; a timed pause says it is released automatically),
+ * a record that could not be written is said, a
  * REFUSAL says nothing was changed, and a press that got NO ANSWER says it
  * may or may not have happened (never "nothing was changed"). No sentence
  * carries a key, a hash or a time. The services are stubs here; their own
@@ -63,23 +64,61 @@ async function refusal(p: Promise<unknown>) {
 }
 
 describe('successes', () => {
-  it('pause: refused as expired from its next request, until released', async () => {
-    h.pause.mockResolvedValue({ ok: true, recorded: true, previousExpiresAt: null });
+  it('pause: refused as expired from its next request; until released, or released automatically after its end', async () => {
+    h.pause.mockResolvedValue({ ok: true, recorded: true, pausedUntil: null });
     const done = await message(pauseOrgApiKeyAction(KEY_INPUT));
     expect(done).toEqual({
       message:
-        'Key paused. The public API answers "API key expired." to it from its next request, until you release it. Its expiry before the pause is kept in the platform audit trail for Release key.',
+        'Key paused. The public API answers "API key expired." to it from its next request, until you release it.',
       complete: true,
     });
     // The service gets exactly what the page sent.
     expect(h.pause).toHaveBeenCalledWith(KEY_INPUT);
+    h.pause.mockResolvedValue({
+      ok: true,
+      recorded: true,
+      pausedUntil: '2026-11-30T12:00:00+00:00',
+    });
+    const input = { ...KEY_INPUT, length: '24h' as const };
+    const timed = await message(pauseOrgApiKeyAction(input));
+    expect(timed.message).toBe(
+      'Key paused. The public API answers "API key expired." to it from its next request. It is released automatically within about 5 minutes after the end shown on this page, or earlier if you release it.',
+    );
+    expect(timed.message).not.toContain('2026');
+    expect(h.pause).toHaveBeenLastCalledWith(input);
   });
 
-  it('release: no expiry, an expiry ahead, and an expiry that has passed (stays expired)', async () => {
+  it('release (a pause on the key row): works again, or stays expired by its own expiry', async () => {
     h.release.mockResolvedValueOnce({
       ok: true,
       recorded: true,
-      restoredExpiresAt: null,
+      earlierPause: false,
+      expiresAt: null,
+      stillExpired: false,
+    });
+    expect((await message(releaseOrgApiKeyAction(KEY_INPUT))).message).toBe(
+      'Key released. It works again from its next request.',
+    );
+    h.release.mockResolvedValueOnce({
+      ok: true,
+      recorded: true,
+      earlierPause: false,
+      expiresAt: '2026-11-01T00:00:00+00:00',
+      stillExpired: true,
+    });
+    const passed = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(passed.message).toBe(
+      'Key released. Its own expiry has already passed, so the key remains expired: the organization must make a new key.',
+    );
+    expect(passed.message).not.toContain('2026');
+  });
+
+  it('release (a pause made the earlier way): no expiry, an expiry ahead, and an expiry that has passed (stays expired)', async () => {
+    h.release.mockResolvedValueOnce({
+      ok: true,
+      recorded: true,
+      earlierPause: true,
+      expiresAt: null,
       stillExpired: false,
     });
     expect((await message(releaseOrgApiKeyAction(KEY_INPUT))).message).toBe(
@@ -88,7 +127,8 @@ describe('successes', () => {
     h.release.mockResolvedValueOnce({
       ok: true,
       recorded: true,
-      restoredExpiresAt: '2027-01-01T00:00:00.000Z',
+      earlierPause: true,
+      expiresAt: '2027-01-01T00:00:00.000Z',
       stillExpired: false,
     });
     expect((await message(releaseOrgApiKeyAction(KEY_INPUT))).message).toBe(
@@ -97,7 +137,8 @@ describe('successes', () => {
     h.release.mockResolvedValueOnce({
       ok: true,
       recorded: true,
-      restoredExpiresAt: '2026-11-01T00:00:00.000Z',
+      earlierPause: true,
+      expiresAt: '2026-11-01T00:00:00.000Z',
       stillExpired: true,
     });
     const passed = await message(releaseOrgApiKeyAction(KEY_INPUT));
@@ -141,11 +182,18 @@ describe('successes', () => {
     );
   });
 
-  it('a release or a restore that acted but whose record failed says the change stands and not to press again', async () => {
+  it('a pause, a release or a restore that acted but whose record failed says the change stands and not to press again', async () => {
+    h.pause.mockResolvedValue({ ok: true, recorded: false, pausedUntil: null });
+    const paused = await message(pauseOrgApiKeyAction(KEY_INPUT));
+    expect(paused.complete).toBe(false);
+    expect(paused.message).toMatch(
+      /The key IS paused, but the record of it could not be written to the platform audit trail\. Press nothing again: the pause stands\.$/,
+    );
     h.release.mockResolvedValue({
       ok: true,
       recorded: false,
-      restoredExpiresAt: null,
+      earlierPause: false,
+      expiresAt: null,
       stillExpired: false,
     });
     const released = await message(releaseOrgApiKeyAction(KEY_INPUT));
@@ -156,9 +204,77 @@ describe('successes', () => {
     expect(restored.message).toMatch(/Press nothing again: the change stands\.$/);
   });
 
-  it('a pause or a raise that is reported done always has its record (it is written first)', async () => {
-    h.pause.mockResolvedValue({ ok: true, recorded: true, previousExpiresAt: null });
-    expect((await message(pauseOrgApiKeyAction(KEY_INPUT))).complete).toBe(true);
+  it('a record whose answer never came back (it may have landed) is said as possibly not written, never pressed again', async () => {
+    h.pause.mockResolvedValue({
+      ok: true,
+      recorded: false,
+      recordUnconfirmed: true,
+      pausedUntil: null,
+    });
+    const paused = await message(pauseOrgApiKeyAction(KEY_INPUT));
+    expect(paused.complete).toBe(false);
+    expect(paused.message).toMatch(
+      /No answer came back from the platform audit trail, so the record of it may not have been written\. Press nothing again: the pause stands\.$/,
+    );
+    h.release.mockResolvedValue({
+      ok: true,
+      recorded: false,
+      recordUnconfirmed: true,
+      earlierPause: false,
+      bothPauses: false,
+      earlierPauseLeft: null,
+      expiresAt: null,
+      stillExpired: false,
+    });
+    const released = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(released.complete).toBe(false);
+    expect(released.message).toMatch(
+      /may not have been written\. Press nothing again: the change stands\.$/,
+    );
+  });
+
+  it('release of a key carrying BOTH pauses: both released in one press, or what is left said', async () => {
+    const both = {
+      ok: true,
+      recorded: true,
+      recordUnconfirmed: false,
+      earlierPause: true,
+      bothPauses: true,
+      earlierPauseLeft: null,
+      expiresAt: null,
+      stillExpired: false,
+    };
+    h.release.mockResolvedValueOnce(both);
+    const done = await message(releaseOrgApiKeyAction(KEY_INPUT));
+    expect(done).toEqual({
+      message:
+        'Key released. It works again, with no expiry, as before the pause. It also carried a pause made the earlier way (by its expiry); both were released.',
+      complete: true,
+    });
+    for (const [left, says] of [
+      [
+        'changed',
+        /changed while this ran and was left as it is: the key stays refused\. Reload and press Release again\.$/,
+      ],
+      ['write_failed', /could not be undone: the key stays refused\. Press Release again\.$/],
+      ['release_unknown', /no answer came back on undoing that one\./],
+    ] as const) {
+      h.release.mockResolvedValueOnce({ ...both, earlierPause: false, earlierPauseLeft: left });
+      const partial = await message(releaseOrgApiKeyAction(KEY_INPUT));
+      expect(partial.complete).toBe(false);
+      expect(partial.message.startsWith('The pause on the key was released. It also carried')).toBe(
+        true,
+      );
+      expect(partial.message).toMatch(says);
+    }
+  });
+
+  it('a raise that is reported done always has its record (it is written first)', async () => {
+    h.require.mockResolvedValue({ ok: true, recorded: true, previousPolicy: 'optional' });
+    expect(
+      (await message(requireOrgAuthenticatorAction({ organizationId: ORG, confirmName: 'x' })))
+        .complete,
+    ).toBe(true);
   });
 });
 
@@ -190,6 +306,7 @@ describe('refusals and no answer', () => {
       'not_raised',
       'policy_changed',
       'changed',
+      'busy',
       'write_failed',
       'not_available',
       'record_refused',
@@ -209,7 +326,7 @@ describe('refusals and no answer', () => {
       return (await refusal(releaseOrgApiKeyAction(KEY_INPUT))).message;
     };
     expect(await said('revoked_since_pause')).toBe(
-      'This key was revoked after it was paused, so it stays revoked. Nothing was changed. The page has been reloaded.',
+      'This key was revoked after it was paused, so it stays revoked, and the pause stays on it as the record of it. Nothing was changed. The page has been reloaded.',
     );
     expect(await said('expiry_changed')).toBe(
       "This key's expiry was changed after the platform paused it, so the earlier expiry was not put back. Nothing was changed. The page has been reloaded.",
@@ -224,7 +341,13 @@ describe('refusals and no answer', () => {
       'No answer came back from the platform audit trail, so nothing was changed. A record of the attempt may exist. Try again.',
     );
     expect(await said('not_available')).toBe(
-      'This tool is not available yet: the database update it needs is not in place. Nothing was changed.',
+      'This tool is not available: the database update it needs is not in place. Nothing was changed.',
+    );
+    expect(await said('busy')).toBe(
+      'The key was being changed by something else at the same moment, so nothing was changed. Wait a few seconds and press again.',
+    );
+    expect(await said('key_expired')).toBe(
+      "This key's expiry has already passed (it expired, or the platform paused it the earlier way), so it was not paused. Nothing was changed. The page has been reloaded.",
     );
     expect(await said('prefix_mismatch')).toBe(
       "That is not this key's prefix. Nothing was changed.",

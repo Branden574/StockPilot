@@ -763,9 +763,21 @@ export function OrganizationView({
                   not offered.
                 </span>
               ) : null}
-              {k.platformPause ? (
+              {k.platformHold ? (
                 <span className="text-foreground text-[12.5px]">
                   Paused by the platform since{' '}
+                  <ConsoleMoment at={k.platformHold.since} timeZone={timeZone} />
+                  {k.platformHold.until ? (
+                    <>
+                      , until <ConsoleMoment at={k.platformHold.until} timeZone={timeZone} />
+                    </>
+                  ) : (
+                    ', until released'
+                  )}
+                </span>
+              ) : k.platformPause ? (
+                <span className="text-foreground text-[12.5px]">
+                  Paused by the platform the earlier way (by its expiry) since{' '}
                   <ConsoleMoment at={k.platformPause.since} timeZone={timeZone} />
                 </span>
               ) : k.status !== 'revoked' && k.expiresAt ? (
@@ -774,6 +786,9 @@ export function OrganizationView({
                   at={k.expiresAt}
                   timeZone={timeZone}
                 />
+              ) : null}
+              {k.platformHold?.releaseOverdue ? (
+                <Badge variant="warning">Release overdue</Badge>
               ) : null}
               {k.id ? (
                 <ApiKeyTools
@@ -785,6 +800,7 @@ export function OrganizationView({
                     prefix: k.keyPrefix,
                     status: k.status,
                     expiresAt: k.expiresAt,
+                    platformHold: k.platformHold,
                     platformPause: k.platformPause
                       ? {
                           ...k.platformPause,

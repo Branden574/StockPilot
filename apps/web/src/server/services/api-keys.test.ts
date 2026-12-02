@@ -7,7 +7,7 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 vi.mock('./audit', () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock('./integration-events', () => ({ dispatchEvent: vi.fn(async () => undefined) }));
 
-import { ApiKeysService } from './api-keys';
+import { API_KEY_LIST_COLUMNS, ApiKeysService } from './api-keys';
 import { audit } from './audit';
 import { dispatchEvent } from './integration-events';
 
@@ -139,5 +139,60 @@ describe('ApiKeysService writes an audit row when a key is made or revoked', () 
     );
     await svc.revoke(KEY_ID);
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("ApiKeysService.list: the platform's pause, as the organization's own list shows it", () => {
+  it('reads the pause start and end, never who paused it and never the hash, and hands them on', async () => {
+    const { stub, svc } = service(
+      {
+        'api_keys.select': {
+          data: [
+            {
+              id: KEY_ID,
+              name: 'Ledger sync',
+              key_prefix: 'sk_live_0a0b0c0d',
+              scopes: ['inventory:read'],
+              created_at: '2026-11-01T10:00:00Z',
+              last_used_at: null,
+              revoked_at: null,
+              platform_paused_at: '2026-11-29T10:00:00+00:00',
+              platform_paused_until: '2026-11-30T10:00:00+00:00',
+            },
+            {
+              id: '7a000000-0000-4000-8000-00000000000b',
+              name: 'Spare',
+              key_prefix: 'sk_live_1a1b1c1d',
+              scopes: [],
+              created_at: '2026-10-01T10:00:00Z',
+              last_used_at: null,
+              revoked_at: null,
+              platform_paused_at: null,
+              platform_paused_until: null,
+            },
+          ],
+          error: null,
+        },
+      },
+      REQUIRED_SATISFIED,
+    );
+    const rows = await svc.list();
+    expect(API_KEY_LIST_COLUMNS.split(',').map((c) => c.trim())).toEqual([
+      'id',
+      'name',
+      'key_prefix',
+      'scopes',
+      'created_at',
+      'last_used_at',
+      'revoked_at',
+      'platform_paused_at',
+      'platform_paused_until',
+    ]);
+    expect(API_KEY_LIST_COLUMNS).not.toMatch(/key_hash|platform_paused_by|\*/);
+    expect(JSON.stringify(stub.chainArgs.get('api_keys.select'))).toContain(API_KEY_LIST_COLUMNS);
+    expect(rows.map((r) => [r.pausedAt, r.pausedUntil])).toEqual([
+      ['2026-11-29T10:00:00+00:00', '2026-11-30T10:00:00+00:00'],
+      [null, null],
+    ]);
   });
 });

@@ -202,6 +202,7 @@ function orgRead(over: Partial<OrganizationSecurityDetails> = {}): OrganizationS
           lastUsedAt: null,
           expiresAt: null,
           status: 'active',
+          platformHold: null,
           platformPause: null,
         },
         {
@@ -213,6 +214,7 @@ function orgRead(over: Partial<OrganizationSecurityDetails> = {}): OrganizationS
           lastUsedAt: '2026-10-02T18:00:00Z',
           expiresAt: null,
           status: 'revoked',
+          platformHold: null,
           platformPause: null,
         },
       ],
@@ -802,7 +804,58 @@ describe("OrganizationView: one organization's details", () => {
     }
   });
 
-  it('a key the platform paused: Paused, since when, and Release key; its expiry is not shown as its own', () => {
+  it('a key the platform paused on its row: Paused, since when and until when, overdue when its end passed, and Release key', () => {
+    const base = orgRead().apiKeys;
+    if (base.state !== 'ok') throw new Error('fixture');
+    render(
+      <OrganizationView
+        read={orgRead({
+          apiKeys: {
+            ...base,
+            rows: [
+              {
+                ...base.rows[0]!,
+                status: 'paused',
+                platformHold: {
+                  since: '2026-11-29T20:00:01.000Z',
+                  until: '2026-11-29T21:00:00.000Z',
+                  releaseOverdue: true,
+                },
+              },
+              {
+                ...base.rows[0]!,
+                id: KEY_B,
+                name: 'Second',
+                status: 'paused',
+                platformHold: {
+                  since: '2026-11-29T20:00:01.000Z',
+                  until: null,
+                  releaseOverdue: false,
+                },
+              },
+            ],
+          },
+        })}
+        timeZone="America/Los_Angeles"
+      />,
+    );
+    const keys = sectionOf('API keys');
+    expect(within(keys).getAllByText('Paused')).toHaveLength(2);
+    expect(keys).toHaveTextContent(
+      'Paused by the platform since 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC), until 29 Nov 2026, 1:00 PM PST',
+    );
+    expect(keys).toHaveTextContent(
+      'Paused by the platform since 29 Nov 2026, 12:00 PM PST (29 Nov 2026, 20:00 UTC), until released',
+    );
+    expect(within(keys).getAllByText('Release overdue')).toHaveLength(1);
+    expect(
+      within(keys)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Release key', 'Revoke key', 'Release key', 'Revoke key']);
+  });
+
+  it('a key the platform paused the earlier way: Paused, since when, and Release key; its expiry is not shown as its own', () => {
     const base = orgRead().apiKeys;
     if (base.state !== 'ok') throw new Error('fixture');
     render(
@@ -829,7 +882,9 @@ describe("OrganizationView: one organization's details", () => {
     );
     const keys = sectionOf('API keys');
     expect(within(keys).getByText('Paused')).toBeInTheDocument();
-    expect(keys).toHaveTextContent('Paused by the platform since 29 Nov 2026, 12:00 PM PST');
+    expect(keys).toHaveTextContent(
+      'Paused by the platform the earlier way (by its expiry) since 29 Nov 2026, 12:00 PM PST',
+    );
     expect(keys).not.toHaveTextContent('Expires');
     expect(
       within(keys)
