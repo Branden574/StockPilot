@@ -14,6 +14,7 @@ import {
   liveFontScaleKey,
   pillWidth,
   shouldCountHeaderScroll,
+  COUNT_LINE_LINE_HEIGHT,
   shouldStackItemTabs,
   shouldStackRow,
 } from './dynamic-type-layout';
@@ -334,5 +335,14 @@ describe('shouldCountHeaderScroll', () => {
     expect(shouldCountHeaderScroll(3, 0)).toBe(false);
     expect(shouldCountHeaderScroll(null, 874)).toBe(false);
     expect(shouldCountHeaderScroll(3, undefined)).toBe(false);
+  });
+});
+
+describe('COUNT_LINE_LINE_HEIGHT', () => {
+  it('keeps every row line at least as tall as its glyphs, with no gap that changes the default row', () => {
+    expect(COUNT_LINE_LINE_HEIGHT.itemName / 14).toBeGreaterThanOrEqual(1.15);
+    expect(COUNT_LINE_LINE_HEIGHT.small / 12).toBeGreaterThanOrEqual(1.15);
+    expect(COUNT_LINE_LINE_HEIGHT.variance / 13).toBeGreaterThanOrEqual(1.15);
+    expect(COUNT_LINE_LINE_HEIGHT.small / 11).toBeLessThanOrEqual(1.3);
   });
 });

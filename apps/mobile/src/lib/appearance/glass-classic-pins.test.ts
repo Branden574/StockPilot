@@ -113,7 +113,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // pinned header would take more than about a third of the window, so the lines can be counted
   // at the largest accessibility size; at ordinary sizes it stays pinned; the owner approved this
   // re-pin). Before this the pin was 09f1bf8a...1d16.
-  'app/cycle-count/[id].tsx': 'da8ea12cdb67482a0097d38f9b115c5127e43af0468e616c509fe1a0e1788bd0',
+  // Re-pinned for the count line rows at the middle large text sizes (Classic is meant to change:
+  // each row's item name, SKU, Expected and variance text now carries an explicit line height,
+  // the one it measured at at default size, so at the first three accessibility sizes the row
+  // grows with its text instead of clipping it; the owner approved this re-pin). Before this the
+  // pin was da8ea12c...8bd0.
+  'app/cycle-count/[id].tsx': '9004d428553163bac0e53c689cdc408555865d95d4c066689c11c5c34e32f8e7',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.

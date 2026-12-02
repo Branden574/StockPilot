@@ -56,7 +56,11 @@ import {
   countNotSavedAlert,
 } from '@/lib/count-save-refusal';
 import { notACountMessage } from '@/lib/count-box-words';
-import { footerReservation, shouldCountHeaderScroll } from '@/lib/dynamic-type-layout';
+import {
+  COUNT_LINE_LINE_HEIGHT as LH,
+  footerReservation,
+  shouldCountHeaderScroll,
+} from '@/lib/dynamic-type-layout';
 import {
   cacheCycleCount,
   cacheWriteScope,
@@ -1979,14 +1983,30 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: RADIUS.card,
     borderBottomRightRadius: RADIUS.card,
   },
-  itemName: { fontFamily: FONT.display, fontWeight: '500', fontSize: 14 },
-  itemVariant: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 12, marginTop: 1 },
-  captured: { fontFamily: FONT.displayRegular, fontSize: 12, marginTop: 2 },
-  itemSku: { fontFamily: FONT.monoRegular, fontSize: 11, marginTop: 2 },
-  expected: { fontFamily: FONT.displayRegular, fontSize: 12, marginTop: 4 },
-  expectedHint: { fontFamily: FONT.displayRegular, fontSize: 12, marginBottom: space.sm },
+  // Each count-line text carries an explicit lineHeight (LH, the heights these
+  // measured at default size). Without one, iOS laid the text out at the
+  // unscaled height while drawing it scaled, so at the accessibility sizes the
+  // name and the Expected line clipped inside their row; RN scales an explicit
+  // lineHeight with the user's text size, so the row grows with its text.
+  itemName: { fontFamily: FONT.display, fontWeight: '500', fontSize: 14, lineHeight: LH.itemName },
+  itemVariant: {
+    fontFamily: FONT.displaySemi,
+    fontWeight: '600',
+    fontSize: 12,
+    lineHeight: LH.small,
+    marginTop: 1,
+  },
+  captured: { fontFamily: FONT.displayRegular, fontSize: 12, lineHeight: LH.small, marginTop: 2 },
+  itemSku: { fontFamily: FONT.monoRegular, fontSize: 11, lineHeight: LH.small, marginTop: 2 },
+  expected: { fontFamily: FONT.displayRegular, fontSize: 12, lineHeight: LH.small, marginTop: 4 },
+  expectedHint: {
+    fontFamily: FONT.displayRegular,
+    fontSize: 12,
+    lineHeight: LH.small,
+    marginBottom: space.sm,
+  },
   varianceRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  variance: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 13 },
+  variance: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 13, lineHeight: LH.variance },
   countBox: { alignItems: 'flex-end', justifyContent: 'center', minWidth: 110 },
   // A 44pt target (the box was about 36pt tall); minHeight, so the typed
   // number still grows the box at the larger text sizes.
@@ -2068,7 +2088,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: 'center',
   },
-  linkedNote: { fontFamily: FONT.displayRegular, fontSize: 12, marginBottom: space.sm },
+  linkedNote: {
+    fontFamily: FONT.displayRegular,
+    fontSize: 12,
+    lineHeight: LH.small,
+    marginBottom: space.sm,
+  },
   linkRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   linkFrame: { minHeight: MIN_TAP, justifyContent: 'center', flexShrink: 1 },
   linkChip: {
@@ -2081,6 +2106,11 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   linkChipText: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 12 },
-  destination: { fontFamily: FONT.displayRegular, fontSize: 13, marginTop: 4 },
-  destinationPending: { fontFamily: FONT.displayRegular, fontSize: 12, marginTop: 4 },
+  destination: { fontFamily: FONT.displayRegular, fontSize: 13, lineHeight: LH.variance, marginTop: 4 },
+  destinationPending: {
+    fontFamily: FONT.displayRegular,
+    fontSize: 12,
+    lineHeight: LH.small,
+    marginTop: 4,
+  },
 });
