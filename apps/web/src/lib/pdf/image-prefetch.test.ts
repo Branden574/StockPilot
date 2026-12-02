@@ -368,13 +368,13 @@ describe('photos through the capped decoder (S45)', () => {
   }
 
   it.each(Object.entries(CHECKED))(
-    'from storage, %s: no image, and the cached function stores nothing',
+    'from storage, %s: no image, and the cached function stores only the unreadable mark',
     async (_label, bytes) => {
       const uri = await prefetchOne(bytes);
       expect(uri).toBeNull();
       const cached = cachedFns.get('pdf-image-data-uri-v8');
       expect(cached).toBeDefined();
-      await expect(cached!(SIGNED)).rejects.toThrow();
+      await expect(cached!(SIGNED)).resolves.toMatch(/^undecodable:\d+$/);
     },
   );
 

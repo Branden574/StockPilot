@@ -1167,8 +1167,8 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
     expires_at: futureIso,
   };
   const ATT_ROWS = [
-    { storage_path: 'org/req/att-1.jpg', mime_type: 'image/jpeg', safe_filename: 'first.jpg' },
-    { storage_path: 'org/req/att-2.webp', mime_type: 'image/webp', safe_filename: 'second.webp' },
+    { id: 'att-1', created_at: '2026-08-01T10:00:00Z', storage_path: 'org/req/att-1.jpg', mime_type: 'image/jpeg', safe_filename: 'first.jpg' },
+    { id: 'att-2', created_at: '2026-08-01T10:05:00Z', storage_path: 'org/req/att-2.webp', mime_type: 'image/webp', safe_filename: 'second.webp' },
   ];
 
   it('returns the raw storage path + stored mime type for a valid index', async () => {
@@ -1180,11 +1180,15 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
       storagePath: 'org/req/att-1.jpg',
       mimeType: 'image/jpeg',
       filename: 'first.jpg',
+      attachmentId: 'att-1',
+      createdAt: '2026-08-01T10:00:00Z',
     });
     await expect(resolveMaintenanceSharePhoto(TOKEN, 1)).resolves.toEqual({
       storagePath: 'org/req/att-2.webp',
       mimeType: 'image/webp',
       filename: 'second.webp',
+      attachmentId: 'att-2',
+      createdAt: '2026-08-01T10:05:00Z',
     });
   });
 
@@ -1223,7 +1227,7 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
   it('index correspondence: a malformed row is filtered out for BOTH functions identically, so the page\'s photos[i] and photo/i always name the same attachment', async () => {
     const rowsWithOneBroken = [
       { storage_path: '', mime_type: 'image/jpeg', safe_filename: 'broken.jpg' },
-      { storage_path: 'org/req/ok.jpg', mime_type: 'image/png', safe_filename: 'ok.jpg' },
+      { id: 'att-ok', created_at: '2026-08-01T11:00:00Z', storage_path: 'org/req/ok.jpg', mime_type: 'image/png', safe_filename: 'ok.jpg' },
     ];
     buildAdmin({
       'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
@@ -1236,6 +1240,8 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
       storagePath: 'org/req/ok.jpg',
       mimeType: 'image/png',
       filename: 'ok.jpg',
+      attachmentId: 'att-ok',
+      createdAt: '2026-08-01T11:00:00Z',
     });
     await expect(resolveMaintenanceSharePhoto(TOKEN, 1)).resolves.toBeNull();
   });

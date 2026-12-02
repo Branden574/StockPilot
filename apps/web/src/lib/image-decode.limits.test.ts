@@ -55,7 +55,12 @@ import {
 import * as limits from './image-decode-limits';
 import {
   boundedDecodeInput,
+  DecodeBusy,
   DecodeRefused,
+  HEAVY_MAX_WAIT_MS,
+  HEAVY_MAX_WAITING,
+  inHeavySlot,
+  LIGHT_MAX_PIXELS,
   PNG_PASS_THROUGH_MAX_ROW_BYTES,
   SLOW_DECODE_WARN_MS,
   pngPassesUnchanged,
@@ -1359,20 +1364,65 @@ describe('JPEG: the scans are counted', () => {
     expect(await opened(endInComment)).toBe(false);
   });
 
-  it(`refuses a JPEG holding more than ${4096} APP1, APP2 and APP13 markers in the picture; hands on ${4096}`, async () => {
+  it(`refuses a JPEG handing on more than ${4096} APP1, APP2 and APP13 markers; hands on ${4096}`, async () => {
     expect(limits.JPEG_MAX_APP_MARKERS).toBe(4096);
-    const empty = (marker: number) => jpegSegment(marker, Buffer.alloc(0));
-    const mixed = (n: number) =>
-      Array.from({ length: n }, (_, i) => empty([0xe1, 0xe2, 0xed][i % 3]!));
+    // EXIF and profile segments are handed on, so they are counted.
+    const kept = (i: number) =>
+      i % 2 === 0
+        ? jpegSegment(0xe1, Buffer.from('Exif\0\0', 'latin1'))
+        : jpegSegment(0xe2, Buffer.from('ICC_PROFILE\0', 'latin1'));
+    const mixed = (n: number) => Array.from({ length: n }, (_, i) => kept(i));
     expect(await opened(jpegFrameThen(...mixed(4096)))).toBe(true);
     expect(await opened(jpegFrameThen(...mixed(4097)))).toBe(false);
+    // Past the most segments the walk reads, nothing is dropped and all are counted.
+    const empty = (marker: number) => jpegSegment(marker, Buffer.alloc(0));
     expect(await opened(jpegFrameThen(repeated(empty(0xe1), 400_000)))).toBe(false);
-    // Comments are not kept, so they are not counted.
-    expect(await opened(jpegFrameThen(repeated(empty(0xfe), 20_000)))).toBe(true);
+    // Other APP segments and comments are not handed on, so not counted.
+    const others = Array.from({ length: 20_000 }, (_, i) =>
+      empty([0xe1, 0xe2, 0xed, 0xfe][i % 4]!),
+    );
+    expect(await opened(jpegFrameThen(...others))).toBe(true);
     // After the picture's end they are not handed on, so not counted.
     const picture = jpegFrameThen();
-    const after = Buffer.concat([picture, repeated(empty(0xe2), 4097)]);
+    const after = Buffer.concat([picture, repeated(kept(1), 4097)]);
     expect(boundedDecodeInput(after, ['jpeg']).input.equals(picture)).toBe(true);
+  });
+
+  it('hands the decoder a JPEG without the APP and comment segments it does not read, keeping JFIF, EXIF, the profile and Adobe', async () => {
+    const base = await rgb(64, 48)
+      .withIccProfile('p3')
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    // Several MB of made-up data in segments a decoder skips, before the frame.
+    const filler = (seed: number) => {
+      const data = Buffer.alloc(65_000);
+      let x = seed;
+      for (let i = 0; i < data.length; i += 1) {
+        x = (Math.imul(x, 1_103_515_245) + 12_345) >>> 0;
+        data[i] = x >>> 24;
+      }
+      return data;
+    };
+    const unread = Array.from({ length: 64 }, (_, i) =>
+      jpegSegment([0xe3, 0xe1, 0xed, 0xfe][i % 4]!, filler(i + 1)),
+    );
+    const adobe = jpegSegment(0xee, Buffer.from('Adobe\0\x64\0\0\0\0\0', 'latin1'));
+    const bytes = Buffer.concat([base.subarray(0, 2), adobe, ...unread, base.subarray(2)]);
+    expect(bytes.length).toBeGreaterThan(4_000_000);
+    const { header, input } = boundedDecodeInput(bytes, ['jpeg']);
+    expect(header).toMatchObject({ kind: 'jpeg', width: 64, height: 48 });
+    expect(
+      Buffer.from(input).equals(Buffer.concat([base.subarray(0, 2), adobe, base.subarray(2)])),
+    ).toBe(true);
+    // The orientation and the profile still apply.
+    const out = await withCappedImage(bytes, ['jpeg'], (img) => img.png().toBuffer());
+    expect(await sharp(out).metadata()).toMatchObject({ width: 48, height: 64 });
+    const meta = await withCappedImage(bytes, ['jpeg'], (img) => img.metadata());
+    expect(meta.icc).toBeDefined();
+    expect(meta.orientation).toBe(6);
+    // A file with nothing to drop is handed on as it is.
+    expect(boundedDecodeInput(base, ['jpeg']).input.equals(base)).toBe(true);
   });
 
   it('JPEGs from sharp read as before: baseline light, progressive and mozjpeg heavy, none refused', async () => {
@@ -1552,12 +1602,11 @@ describe('WebP: one still picture, cut at its own end', () => {
     }
   });
 
-  it('refuses chunks that do not fill the file exactly, a chunk it does not read, two pictures, and more than 16 chunks', () => {
+  it('refuses chunks that do not fill the file exactly, two pictures, a second VP8X, and more than 64 chunks', () => {
     const whole = still(8, 8, riffChunk('EXIF', Buffer.alloc(40)));
     expect(() => boundedDecodeInput(whole, ['webp'])).not.toThrow();
     const refused = {
       'cut short': whole.subarray(0, whole.length - 10),
-      'an unknown chunk': still(8, 8, riffChunk('ABCD', Buffer.alloc(4))),
       'two pictures': still(8, 8, webpVp8lChunk(8, 8)),
       'two EXIF chunks': still(
         8,
@@ -1565,6 +1614,7 @@ describe('WebP: one still picture, cut at its own end', () => {
         riffChunk('EXIF', Buffer.alloc(4)),
         riffChunk('EXIF', Buffer.alloc(4)),
       ),
+      'a second VP8X': still(8, 8, riffChunk('VP8X', Buffer.alloc(10))),
       'no picture': webpOfChunks(8, 8, 0, []),
       'a picture of another size than the canvas': webpOfChunks(8, 8, 0, [webpVp8lChunk(16, 8)]),
       'a chunk whose size runs past the end': Buffer.concat([
@@ -1573,11 +1623,44 @@ describe('WebP: one still picture, cut at its own end', () => {
         Buffer.from([0xff, 0xff, 0xff, 0x00]),
         whole.subarray(20),
       ]),
+      'more than 64 chunks': still(
+        8,
+        8,
+        ...Array.from({ length: 63 }, () => riffChunk('ABCD', Buffer.alloc(2))),
+      ),
     };
     for (const [label, bytes] of Object.entries(refused)) {
       expect(() => boundedDecodeInput(bytes, ['webp']), label).toThrow(DecodeRefused);
     }
-    expect(limits.WEBP_MAX_CHUNKS).toBe(16);
+    expect(limits.WEBP_MAX_CHUNKS).toBe(64);
+    // 64 chunks in all (VP8X, 62 others, the picture) still read.
+    const at64 = still(
+      8,
+      8,
+      ...Array.from({ length: 62 }, () => riffChunk('ABCD', Buffer.alloc(2))),
+    );
+    expect(() => boundedDecodeInput(at64, ['webp'])).not.toThrow();
+  });
+
+  it('reads a WebP holding chunks it does not use, and hands the decoder a rebuilt file without them', async () => {
+    const real = await rgb(24, 16).webp({ lossless: true }).toBuffer();
+    // The picture chunk of a real file, wrapped in the extended format with
+    // made-up chunks before and after it.
+    const vp8l = real.subarray(12);
+    const extra = riffChunk('ABCD', Buffer.alloc(33, 0x5a));
+    const bytes = webpOfChunks(24, 16, 0, [extra, vp8l, riffChunk('ZZZZ', Buffer.alloc(6))]);
+    const { header, input } = boundedDecodeInput(bytes, ['webp']);
+    expect(header).toMatchObject({ kind: 'webp', width: 24, height: 16 });
+    const handed = Buffer.from(input);
+    expect(handed.includes(Buffer.from('ABCD'))).toBe(false);
+    expect(handed.includes(Buffer.from('ZZZZ'))).toBe(false);
+    expect(handed.equals(webpOfChunks(24, 16, 0, [vp8l]))).toBe(true);
+    expect(await opened(bytes)).toBe(true);
+    // The simple format: only the picture chunk is handed on.
+    const simpleWithMore = Buffer.concat([real, riffChunk('ABCD', Buffer.alloc(9))]);
+    simpleWithMore.writeUInt32LE(simpleWithMore.length - 8, 4);
+    expect(Buffer.from(boundedDecodeInput(simpleWithMore, ['webp']).input).equals(real)).toBe(true);
+    expect(await opened(simpleWithMore)).toBe(true);
   });
 
   it('hands the decoder the RIFF file only: bytes after the end its header states are not handed on', () => {
@@ -1786,4 +1869,206 @@ describe('photos as phones and cameras make them are still read', () => {
       expect(await opened(bytes)).toBe(true);
     }
   }, 60_000);
+});
+
+describe('PNG: the compressed rows are bounded by the rows the header states', () => {
+  /** An `size` x `size` 8-bit RGB PNG whose IDAT chunks hold `idat` bytes
+   *  in all (made-up bytes; not decodable), split into `parts` chunks. */
+  function pngWithIdat(size: number, idat: number, parts = 1, interlace = 0): Buffer {
+    const data = Buffer.alloc(idat, 0x41);
+    const step = Math.ceil(idat / parts);
+    const chunks: Buffer[] = [];
+    for (let at = 0; at < idat; at += step)
+      chunks.push(pngChunk('IDAT', data.subarray(at, at + step)));
+    return Buffer.concat([
+      PNG_SIGNATURE,
+      pngIhdr(size, size, { colourType: 2, interlace }),
+      ...chunks,
+      PNG_IEND,
+    ]);
+  }
+
+  it('reads the raw row size from the header, for every pass of an interlaced picture', () => {
+    // 8 rows of a filter byte and 8 x 3 bytes.
+    expect(limits.pngRawBytes(pngWithIdat(8, 1))).toBe(200);
+    // Adam7 on 8 x 8: passes of 1x1, 1x1, 2x1, 2x2, 4x2, 4x4 and 8x4 pixels.
+    expect(limits.pngRawBytes(pngWithIdat(8, 1, 1, 1))).toBe(4 + 4 + 7 + 14 + 26 + 52 + 100);
+    expect(limits.pngMaxIdatBytes(200)).toBe(200 + 25 + 1024);
+  });
+
+  it('refuses IDAT data past the bound, counted over every IDAT chunk; reads it at the bound', () => {
+    const max = limits.pngMaxIdatBytes(200);
+    expect(() => boundedDecodeInput(pngWithIdat(8, max), ['png'])).not.toThrow();
+    expect(() => boundedDecodeInput(pngWithIdat(8, max, 7), ['png'])).not.toThrow();
+    expect(() => boundedDecodeInput(pngWithIdat(8, max + 1), ['png'])).toThrow(DecodeRefused);
+    expect(() => boundedDecodeInput(pngWithIdat(8, max + 1, 7), ['png'])).toThrow(DecodeRefused);
+    const interlacedMax = limits.pngMaxIdatBytes(207);
+    expect(() => boundedDecodeInput(pngWithIdat(8, interlacedMax, 1, 1), ['png'])).not.toThrow();
+    expect(() => boundedDecodeInput(pngWithIdat(8, interlacedMax + 1, 1, 1), ['png'])).toThrow(
+      DecodeRefused,
+    );
+  });
+
+  it('PNGs from sharp, with rows that do not compress, read and decode: 16-bit, interlaced, palette, stored', async () => {
+    const noise = (width: number, height: number, channels: 3 | 4) => {
+      const data = Buffer.alloc(width * height * channels);
+      let x = 7;
+      for (let i = 0; i < data.length; i += 1) {
+        x = (Math.imul(x, 1_103_515_245) + 12_345) >>> 0;
+        data[i] = x >>> 24;
+      }
+      return sharp(data, { raw: { width, height, channels } });
+    };
+    for (const bytes of [
+      await noise(64, 48, 4).toColourspace('rgb16').png().toBuffer(),
+      await noise(64, 48, 4).png({ progressive: true }).toBuffer(),
+      await noise(64, 48, 3).png({ palette: true }).toBuffer(),
+      await noise(64, 48, 4).png({ compressionLevel: 0 }).toBuffer(),
+      await noise(64, 48, 4)
+        .toColourspace('rgb16')
+        .png({ progressive: true, compressionLevel: 0 })
+        .toBuffer(),
+    ]) {
+      expect(() => boundedDecodeInput(bytes, ['png'])).not.toThrow();
+      const out = await withCappedImage(bytes, ['png'], (img) =>
+        img.raw().toBuffer({ resolveWithObject: true }),
+      );
+      expect([out.info.width, out.info.height]).toEqual([64, 48]);
+    }
+  });
+});
+
+describe('which decodes run one at a time', () => {
+  it(`a WebP over ${2048 * 2048} pixels is heavy; one at that size is light`, async () => {
+    expect(LIGHT_MAX_PIXELS).toBe(2048 * 2048);
+    const at = await rgb(2048, 2048).webp({ quality: 10 }).toBuffer();
+    const over = await rgb(2049, 2048).webp({ quality: 10 }).toBuffer();
+    expect(boundedDecodeInput(at, ['webp']).header.heavy).toBe(false);
+    expect(boundedDecodeInput(over, ['webp']).header.heavy).toBe(true);
+  });
+
+  /** Whether `bytes` decoded with `limits` waits for a heavy decode already
+   *  running. The light control in the same test shows the wait is long
+   *  enough for a decode that does not queue to finish. */
+  async function waitsForTheSlot(bytes: Buffer, limits: { fullSize?: boolean }): Promise<boolean> {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const blocker = inHeavySlot(() => held);
+    let done = false;
+    const decode = withCappedImage(
+      bytes,
+      ['jpeg', 'png'],
+      async (img) => {
+        await img.metadata();
+        done = true;
+      },
+      limits,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const finishedWhileHeld = done;
+    release();
+    await blocker;
+    await decode;
+    return !finishedWhileHeld;
+  }
+
+  it('a picture turned by its EXIF orientation and decoded at full size over the limit waits; the same at or under it, mirrored only, or resized afterwards does not', async () => {
+    const turned = (width: number, height: number, orientation: number) =>
+      rgb(width, height).withMetadata({ orientation }).jpeg({ quality: 30 }).toBuffer();
+    const over = await turned(2100, 2048, 6);
+    expect(boundedDecodeInput(over, ['jpeg']).header.heavy).toBe(false);
+    expect(await waitsForTheSlot(over, { fullSize: true })).toBe(true);
+    expect(await waitsForTheSlot(await turned(2100, 2048, 3), { fullSize: true })).toBe(true);
+    expect(await waitsForTheSlot(await turned(2100, 2048, 8), { fullSize: true })).toBe(true);
+    expect(await waitsForTheSlot(over, {})).toBe(false);
+    expect(await waitsForTheSlot(await turned(2048, 2048, 6), { fullSize: true })).toBe(false);
+    expect(await waitsForTheSlot(await turned(2100, 2048, 2), { fullSize: true })).toBe(false);
+    expect(await waitsForTheSlot(await turned(2100, 2048, 1), { fullSize: true })).toBe(false);
+    // Any kind: a PNG with the same orientation.
+    const png = await rgb(2100, 2048)
+      .withMetadata({ orientation: 6 })
+      .png({ compressionLevel: 1 })
+      .toBuffer();
+    expect((await sharp(png).metadata()).orientation).toBe(6);
+    expect(await waitsForTheSlot(png, { fullSize: true })).toBe(true);
+  }, 60_000);
+});
+
+describe('the heavy slot: a bounded queue', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it(`refuses at once past ${56} waiting, and runs every waiter in order once the slot frees`, async () => {
+    expect(HEAVY_MAX_WAITING).toBe(56);
+    const first = deferred();
+    const order: number[] = [];
+    const running = inHeavySlot(() => first.promise);
+    const waiting = Array.from({ length: HEAVY_MAX_WAITING }, (_, i) =>
+      inHeavySlot(async () => {
+        order.push(i);
+      }),
+    );
+    await expect(inHeavySlot(async () => 'never')).rejects.toBeInstanceOf(DecodeBusy);
+    first.resolve();
+    await running;
+    await Promise.all(waiting);
+    expect(order).toEqual(Array.from({ length: HEAVY_MAX_WAITING }, (_, i) => i));
+    // The slot is free again.
+    await expect(inHeavySlot(async () => 'ran')).resolves.toBe('ran');
+  });
+
+  it(`refuses a decode that waited ${30_000} ms, and the slot carries on`, async () => {
+    expect(HEAVY_MAX_WAIT_MS).toBe(30_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const first = deferred();
+    const running = inHeavySlot(() => first.promise);
+    let ran = false;
+    const waiter = inHeavySlot(async () => {
+      ran = true;
+    });
+    const refused = expect(waiter).rejects.toBeInstanceOf(DecodeBusy);
+    vi.advanceTimersByTime(HEAVY_MAX_WAIT_MS - 1);
+    const later = inHeavySlot(async () => 'later');
+    vi.advanceTimersByTime(1);
+    await refused;
+    first.resolve();
+    await running;
+    await expect(later).resolves.toBe('later');
+    expect(ran).toBe(false);
+  });
+
+  it('drops a waiting decode when its request ends, and refuses one whose request already ended', async () => {
+    const first = deferred();
+    const running = inHeavySlot(() => first.promise);
+    const controller = new AbortController();
+    let ran = false;
+    const waiter = inHeavySlot(async () => {
+      ran = true;
+    }, controller.signal);
+    const next = inHeavySlot(async () => 'next');
+    controller.abort();
+    await expect(waiter).rejects.toBeInstanceOf(DecodeBusy);
+    await expect(inHeavySlot(async () => 'x', controller.signal)).rejects.toBeInstanceOf(
+      DecodeBusy,
+    );
+    first.resolve();
+    await running;
+    await expect(next).resolves.toBe('next');
+    expect(ran).toBe(false);
+  });
+
+  it('a busy refusal is a DecodeRefused, so every path answers it as a refusal', () => {
+    expect(new DecodeBusy('x')).toBeInstanceOf(DecodeRefused);
+  });
 });

@@ -85,6 +85,9 @@ export interface ReencodeOptions {
   /** JPEG/WEBP quality of the master, 1-100. PNG is lossless and ignores
    *  it. Default DEFAULT_QUALITY. */
   quality?: number;
+  /** The request's signal: a decode still waiting for the one-at-a-time
+   *  slot when the request ends is dropped (lib/image-decode.ts). */
+  signal?: AbortSignal;
 }
 
 const CONTENT_TYPE: Record<ReencodeKind, ReencodedPhoto['contentType']> = {
@@ -117,7 +120,7 @@ export async function reencodeWithoutMetadata(
             ? image.png({ compressionLevel: 9 })
             : image.webp({ quality })
         ).toBuffer({ resolveWithObject: true }),
-      { maxInputPixels },
+      { maxInputPixels, fullSize: true, signal: options.signal },
     );
     // The master is this function's own output; its decode is capped the
     // same way.
@@ -199,7 +202,7 @@ export async function stripMetadataForServing(
             ? image.png({ compressionLevel: 9 })
             : image.webp({ quality })
         ).toBuffer(),
-      { maxInputPixels, failOn: 'none' },
+      { maxInputPixels, failOn: 'none', fullSize: true, signal: options.signal },
     );
     // Checked again before it leaves: the output's own header must show no
     // metadata and the asked format.

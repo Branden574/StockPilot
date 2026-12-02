@@ -3,6 +3,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 
 import {
+  DecodeBusy,
   hasPngSignature,
   jpegPassesUnchanged,
   pngFitInside,
@@ -15,6 +16,9 @@ import { fetchItemImage, itemImageFetchRoute } from '@/lib/item-image-fetch';
 /** How long one image or logo fetch may take before it is aborted. */
 export const PDF_IMAGE_TIMEOUT_MS = 8_000;
 const DATA_URI_CACHE_TTL_SEC = 25 * 24 * 60 * 60; // 25 days
+/** How long a picture the decoder could not read is remembered as unreadable
+ *  before it is fetched and decoded again (see prefetchImagesAsDataUris). */
+export const PDF_UNDECODABLE_REMEMBER_SEC = 10 * 60;
 /** Largest image this helper will read. Checked on Content-Length first,
  *  then on the bytes actually streamed, so a host that omits or lies about
  *  the length cannot make a function buffer an unbounded body. */
@@ -105,6 +109,9 @@ async function ensurePdfCompatibleBytes(
     });
     return { bytes: jpegBytes, contentType: 'image/jpeg' };
   } catch (err) {
+    // A decoder too busy to take the picture now says nothing about the
+    // picture: it is passed on, so the failure is not remembered.
+    if (err instanceof DecodeBusy) throw err;
     // A refusal or a sharp failure: log why, so a blank image in a PDF is
     // diagnosable instead of silent. Caller treats null as "no image".
     console.warn(
@@ -130,6 +137,7 @@ async function downscaleForPdf(rawBytes: Buffer, maxEdgePx: number): Promise<Buf
       maxEdgePx,
     });
   } catch (err) {
+    if (err instanceof DecodeBusy) throw err;
     console.warn(
       `[pdf-image] downscale failed: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -195,14 +203,38 @@ async function fetchImageAsDataUri(url: string, maxEdgePx: number | null): Promi
   const { body: rawBuf, contentType } = await fetchImageBody(url);
   if (maxEdgePx !== null) {
     const small = await downscaleForPdf(rawBuf, maxEdgePx);
-    if (!small) throw new Error('pdf-image undecodable bytes');
+    if (!small) throw new UndecodableImage();
     return `data:image/jpeg;base64,${small.toString('base64')}`;
   }
   const declaredCt = contentType ?? 'image/webp';
   const compat = await ensurePdfCompatibleBytes(rawBuf, declaredCt);
-  if (!compat) throw new Error('pdf-image undecodable bytes');
+  if (!compat) throw new UndecodableImage();
   const b64 = compat.bytes.toString('base64');
   return `data:${compat.contentType};base64,${b64}`;
+}
+
+/** The fetch worked and the decoder refused or could not read the bytes. */
+class UndecodableImage extends Error {
+  constructor() {
+    super('pdf-image undecodable bytes');
+    this.name = 'UndecodableImage';
+  }
+}
+
+/** What a cache entry holds for a picture the decoder could not read: this
+ *  prefix and the time it was found, never a data: URI. */
+const UNDECODABLE_PREFIX = 'undecodable:';
+
+/** fetchImageAsDataUri, with an unreadable picture answered by a marker
+ *  (which the caches store) instead of a throw. Every other failure (fetch,
+ *  timeout, byte cap, a busy decoder) still throws and is never stored. */
+async function dataUriOrUndecodable(url: string, maxEdgePx: number | null): Promise<string> {
+  try {
+    return await fetchImageAsDataUri(url, maxEdgePx);
+  } catch (err) {
+    if (err instanceof UndecodableImage) return `${UNDECODABLE_PREFIX}${Date.now()}`;
+    throw err;
+  }
 }
 
 /** One image URL's body (under the byte cap) and declared type, fetched by its
@@ -278,7 +310,7 @@ async function fetchLogoAsDataUri(url: string): Promise<string> {
 // PDF until someone bumped the cache-key version (the recurring v2/v3/v4 saga).
 // The caller (prefetchImagesAsDataUris) catches the throw → placeholder.
 const getCachedImageDataUri = unstable_cache(
-  async (url: string): Promise<string> => fetchImageAsDataUri(url, null),
+  async (url: string): Promise<string> => dataUriOrUndecodable(url, null),
   // v5 (2026-06-02): bumped to evict 25-day-poisoned null entries from earlier
   // transient failures (the cause of "a lot of item images missing in PDFs"),
   // AND the fn now throws-instead-of-caching-null so this stops recurring.
@@ -295,10 +327,41 @@ const getCachedImageDataUri = unstable_cache(
  *  a sized entry and an unsized one for the same URL never collide. Its
  *  entries were always sharp's own JPEG, so the key stays. */
 const getCachedSizedImageDataUri = unstable_cache(
-  async (url: string, maxEdgePx: number): Promise<string> => fetchImageAsDataUri(url, maxEdgePx),
+  async (url: string, maxEdgePx: number): Promise<string> => dataUriOrUndecodable(url, maxEdgePx),
   ['pdf-image-data-uri-v6'],
   { revalidate: DATA_URI_CACHE_TTL_SEC, tags: ['pdf-image-data-uri'] },
 );
+
+/**
+ * The second look at a picture the caches above hold as unreadable, once
+ * that answer is older than PDF_UNDECODABLE_REMEMBER_SEC. Keyed by the
+ * window of that length it falls in, so each URL is fetched and decoded
+ * again at most once per window, and a new answer (now readable, or still
+ * not) is kept for the rest of it. The long caches above keep their marker;
+ * an entry that reads as unreadable only costs this one extra lookup.
+ */
+const getRetriedImageDataUri = unstable_cache(
+  async (url: string, maxEdgePx: number | null, _window: number): Promise<string> =>
+    dataUriOrUndecodable(url, maxEdgePx),
+  ['pdf-image-data-uri-retry-v1'],
+  { revalidate: PDF_UNDECODABLE_REMEMBER_SEC, tags: ['pdf-image-data-uri'] },
+);
+
+/** A cache answer as the worker hands it on: a data: URI, or null for a
+ *  picture that is unreadable (looked at again after
+ *  PDF_UNDECODABLE_REMEMBER_SEC). */
+async function dataUriFromCaches(url: string, maxEdgePx: number | null): Promise<string | null> {
+  const first =
+    maxEdgePx === null
+      ? await getCachedImageDataUri(url)
+      : await getCachedSizedImageDataUri(url, maxEdgePx);
+  if (!first.startsWith(UNDECODABLE_PREFIX)) return first;
+  const windowMs = PDF_UNDECODABLE_REMEMBER_SEC * 1000;
+  const foundAt = Number(first.slice(UNDECODABLE_PREFIX.length));
+  if (Number.isFinite(foundAt) && Date.now() - foundAt < windowMs) return null;
+  const again = await getRetriedImageDataUri(url, maxEdgePx, Math.floor(Date.now() / windowMs));
+  return again.startsWith(UNDECODABLE_PREFIX) ? null : again;
+}
 
 /**
  * Fetches a batch of image URLs in PARALLEL and returns each as a
@@ -347,16 +410,14 @@ export async function prefetchImagesAsDataUris<K>(
       const entry = list[cursor++];
       if (!entry) break;
       const [key, url] = entry;
-      // The cached fns throw on failure (so failures aren't negatively
-      // cached). Swallow here → null → consumer renders a placeholder, and the
-      // NEXT render retries the fetch instead of serving a stuck null.
+      // The cached fns throw on a failed fetch or a busy decoder (so those
+      // aren't negatively cached). Swallow here → null → consumer renders a
+      // placeholder, and the NEXT render retries the fetch instead of serving
+      // a stuck null. A picture fetched fine that the decoder cannot read is
+      // remembered as such for PDF_UNDECODABLE_REMEMBER_SEC (dataUriFromCaches),
+      // so the same bad file is not fetched and decoded again on every render.
       try {
-        out.set(
-          key,
-          maxEdgePx === null
-            ? await getCachedImageDataUri(url)
-            : await getCachedSizedImageDataUri(url, maxEdgePx),
-        );
+        out.set(key, await dataUriFromCaches(url, maxEdgePx));
       } catch (err) {
         console.warn(
           `[pdf-image] prefetch failed for ${pdfImageLogLabel(url)}: ${err instanceof Error ? err.message : String(err)}`,

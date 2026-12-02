@@ -343,24 +343,25 @@ describe('readImageHeader', () => {
 
   it('reads the size of the 38-byte WebP headers without sharp', () => {
     sharpCalls.length = 0;
+    // Each is over LIGHT_MAX_PIXELS, so heavy (libvips holds a WebP's whole picture).
     expect(readImageHeader(WEBP_7072)).toEqual({
       kind: 'webp',
       width: 7072,
       height: 7072,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(WEBP_16383)).toEqual({
       kind: 'webp',
       width: 16383,
       height: 16383,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(gifHeader(4097, 4096))).toMatchObject({ width: 4097, height: 4096 });
     expect(readImageHeader(WEBP_100_BY_1000000)).toEqual({
       kind: 'webp',
       width: 100,
       height: 1_000_000,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(webpVp8xHeader(1_000_000, 100))).toMatchObject({
       width: 1_000_000,

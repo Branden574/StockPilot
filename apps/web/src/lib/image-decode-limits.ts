@@ -50,6 +50,14 @@ export const PNG_MAX_ICC_BYTES = 4 * 1024 * 1024;
 export const PNG_MAX_EXIF_BYTES = 4 * 1024 * 1024;
 /** The largest any other kept ancillary chunk may be (all are a few bytes). */
 export const PNG_MAX_SMALL_CHUNK_BYTES = 1024;
+/** The most IDAT bytes a PNG of `rawBytes` of rows may hold: the rows'
+ *  raw size, one eighth more (deflate's fixed codes take at most 9 bits for
+ *  a byte, and zlib stores a block it cannot shrink with 5 bytes of
+ *  overhead), and 1 KiB for headers and checksums. Real encoders stay far
+ *  under it; filler beyond what the rows could need is refused. */
+export function pngMaxIdatBytes(rawBytes: number): number {
+  return rawBytes + Math.ceil(rawBytes / 8) + 1024;
+}
 
 /** The most SOS markers (the byte pair FF DA) a JPEG handed to the decoder
  *  may hold: an honest progressive photo has about ten. Each scan costs a
@@ -60,9 +68,10 @@ export const JPEG_MAX_SCAN_MARKERS = 100;
  *  hold (libvips keeps each such segment). Photos hold under twenty. */
 export const JPEG_MAX_APP_MARKERS = 4096;
 
-/** The most chunks a still WebP may hold (VP8X, ICCP, ALPH, the picture,
- *  EXIF, XMP). */
-export const WEBP_MAX_CHUNKS = 16;
+/** The most chunks a WebP may hold: a still picture needs at most six (VP8X,
+ *  ICCP, ALPH, the picture, EXIF, XMP); the rest are chunks the decoder does
+ *  not read, which are not handed on. */
+export const WEBP_MAX_CHUNKS = 64;
 
 /** The most frames a GIF may hold; only the first is decoded, but the decoder
  *  reads every frame's header first. */
@@ -179,6 +188,43 @@ function pngIccpWithinLimit(bytes: Uint8Array, at: number, length: number): bool
   }
 }
 
+/** Channels by PNG colour type. */
+const PNG_CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+/**
+ * The size of a PNG's rows as its IHDR states them, before compression: for
+ * each row one filter byte and the row's pixels at the bit depth and
+ * channels of its colour type, rounded up to a byte; for an interlaced
+ * picture, the rows of each of the seven passes that holds any pixel. 0 when
+ * the IHDR does not read (the header read refuses such a file first).
+ */
+export function pngRawBytes(bytes: Uint8Array): number {
+  if (bytes.length < 29) return 0;
+  const view = viewOf(bytes);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  const channels = PNG_CHANNELS[bytes[25]!];
+  if (!channels) return 0;
+  const bits = bytes[24]! * channels;
+  const rows = (w: number, h: number) => (w > 0 && h > 0 ? h * (1 + Math.ceil((w * bits) / 8)) : 0);
+  if (bytes[28] !== 1) return rows(width, height);
+  // Adam7: each pass's first column and row, and steps.
+  const passes = [
+    [0, 0, 8, 8],
+    [4, 0, 8, 8],
+    [0, 4, 4, 8],
+    [2, 0, 4, 4],
+    [0, 2, 2, 4],
+    [1, 0, 2, 2],
+    [0, 1, 1, 2],
+  ] as const;
+  let total = 0;
+  for (const [x0, y0, dx, dy] of passes) {
+    total += rows(Math.ceil((width - x0) / dx), Math.ceil((height - y0) / dy));
+  }
+  return total;
+}
+
 /**
  * The PNG to hand the decoder: only IHDR, PLTE, IDAT, IEND and, before the
  * first IDAT, the first of each chunk in PNG_KEPT_ANCILLARY within its limit.
@@ -194,7 +240,8 @@ function pngIccpWithinLimit(bytes: Uint8Array, at: number, length: number): bool
  * IEND. null for more than PNG_MAX_CHUNKS chunks, a chunk that does not lie
  * inside the file with a name of four letters, an IHDR after the first
  * chunk, an unknown critical chunk (libpng refuses it too), an eXIf over
- * PNG_MAX_EXIF_BYTES, or no IDAT. The bytes themselves when nothing is
+ * PNG_MAX_EXIF_BYTES, IDAT data larger than the rows the IHDR states could
+ * take compressed (pngMaxIdatBytes of pngRawBytes), or no IDAT. The bytes themselves when nothing is
  * dropped.
  */
 export function pngForDecode(bytes: Uint8Array): Uint8Array | null {
@@ -206,6 +253,8 @@ export function pngForDecode(bytes: Uint8Array): Uint8Array | null {
     else kept.push([start, end]);
   };
   const seen = new Set<string>();
+  const maxIdat = pngMaxIdatBytes(pngRawBytes(bytes));
+  let idatBytes = 0;
   let at = 8;
   let chunks = 0;
   let idat = false;
@@ -226,7 +275,11 @@ export function pngForDecode(bytes: Uint8Array): Uint8Array | null {
     if (type === 'IHDR' && start !== 8) return null;
     if (type === 'IHDR' || type === 'PLTE' || type === 'IDAT' || type === 'IEND') {
       keep(start, at);
-      if (type === 'IDAT') idat = true;
+      if (type === 'IDAT') {
+        idat = true;
+        idatBytes += length;
+        if (idatBytes > maxIdat) return null;
+      }
       if (type === 'IEND') {
         ended = true;
         break;
@@ -298,19 +351,71 @@ function jpegIsOneFullScan(input: Buffer): boolean {
   return false;
 }
 
+/** Whether a JPEG marker segment at `at` (marker `marker`, contents from
+ *  at + 4 to `end`) is one the decoder needs: every segment but APP and COM
+ *  segments, and of those APP0 (JFIF), APP14 (Adobe colour transform), APP1
+ *  holding EXIF (the orientation) and APP2 holding the colour profile. */
+function jpegSegmentNeeded(input: Buffer, marker: number, at: number, end: number): boolean {
+  if (marker === 0xfe) return false;
+  if (marker < 0xe0 || marker > 0xef) return true;
+  if (marker === 0xe0 || marker === 0xee) return true;
+  const head = (text: string) =>
+    end - (at + 4) >= text.length &&
+    input.toString('latin1', at + 4, at + 4 + text.length) === text;
+  if (marker === 0xe1) return head('Exif\0\0');
+  if (marker === 0xe2) return head('ICC_PROFILE\0');
+  return false;
+}
+
+/** The most segments jpegWithoutUnreadSegments walks before the first scan. */
+const JPEG_MAX_SEGMENTS_BEFORE_SCAN = 65_536;
+
+/**
+ * The JPEG with the segments before its first scan header that the decoder
+ * does not need dropped (jpegSegmentNeeded: other metadata, previews,
+ * comments), the rest copied byte for byte: from SOI, every marker exactly
+ * where the segment before it ends, every length inside the file, up to the
+ * first SOS, then everything from that SOS on unchanged. The input itself
+ * when nothing is dropped or that walk does not reach a scan.
+ */
+function jpegWithoutUnreadSegments(input: Buffer): Buffer {
+  if (input.length < 4 || input[0] !== 0xff || input[1] !== 0xd8) return input;
+  const kept: Buffer[] = [input.subarray(0, 2)];
+  let dropped = false;
+  let at = 2;
+  for (let walked = 0; walked < JPEG_MAX_SEGMENTS_BEFORE_SCAN; walked += 1) {
+    if (at + 4 > input.length || input[at] !== 0xff) return input;
+    const marker = input[at + 1]!;
+    if (marker === 0xff || marker === 0x00 || marker === 0x01) return input;
+    if (marker >= 0xd0 && marker <= 0xd9) return input;
+    if (marker === 0xda) {
+      return dropped ? Buffer.concat([...kept, input.subarray(at)]) : input;
+    }
+    const length = (input[at + 2]! << 8) | input[at + 3]!;
+    const end = at + 2 + length;
+    if (length < 2 || end > input.length) return input;
+    if (jpegSegmentNeeded(input, marker, at, end)) kept.push(input.subarray(at, end));
+    else dropped = true;
+    at = end;
+  }
+  return input;
+}
+
 /**
  * The JPEG to hand the decoder, and whether its decode holds the whole
  * picture (heavy): the bytes up to the picture's own end marker as
  * jpegStructure finds it (so a video or a second picture carried after it is
- * not handed on), or the whole file when that walk finds no end. null when
- * those bytes hold more than JPEG_MAX_SCAN_MARKERS SOS markers or more than
- * JPEG_MAX_APP_MARKERS APP1, APP2 and APP13 markers. The markers are counted
- * as byte pairs over exactly the bytes handed on, so whatever way a decoder
- * walks them, it cannot find more. Light only when jpegIsOneFullScan.
+ * not handed on), or the whole file when that walk finds no end, without the
+ * segments before its first scan that the decoder does not need
+ * (jpegWithoutUnreadSegments). null when the bytes handed on hold more than
+ * JPEG_MAX_SCAN_MARKERS SOS markers or more than JPEG_MAX_APP_MARKERS APP1,
+ * APP2 and APP13 markers. The markers are counted as byte pairs over exactly
+ * the bytes handed on, so whatever way a decoder walks them, it cannot find
+ * more. Light only when jpegIsOneFullScan.
  */
 export function jpegForDecode(bytes: Uint8Array): { input: Uint8Array; heavy: boolean } | null {
   const { end } = jpegStructure(bytes);
-  const input = asBuffer(end !== null ? bytes.subarray(0, end) : bytes);
+  const input = jpegWithoutUnreadSegments(asBuffer(end !== null ? bytes.subarray(0, end) : bytes));
   if (pairCount(input, JPEG_SCAN_MARKER, JPEG_MAX_SCAN_MARKERS) > JPEG_MAX_SCAN_MARKERS) {
     return null;
   }
@@ -344,16 +449,25 @@ function webpPictureSize(bytes: Uint8Array, at: number, type: string): Size | nu
   return width < 1 || height < 1 ? null : { width, height };
 }
 
+/** Chunks that refuse a WebP wherever they stand at its top level: an
+ *  animation, a second extended header. */
+const WEBP_REFUSED_CHUNKS = new Set(['ANIM', 'ANMF', 'VP8X']);
+
 /**
- * The WebP to hand the decoder: the RIFF file cut at the end its header
- * states, when it is one still picture. Its chunks (at most WEBP_MAX_CHUNKS)
- * must fill that RIFF exactly, each a printable type and a size, padded to
- * an even length (the last one may end unpadded). Either one VP8 or VP8L
- * chunk alone (the simple format), or VP8X without the animation flag, then
- * only ICCP, ALPH, EXIF and XMP chunks around exactly one VP8 or VP8L chunk,
- * at most one of each, ALPH before the picture: so no ANIM or ANMF chunk,
- * the only chunk libwebp reads other chunks inside. The picture's own coded
- * size must equal the canvas the first chunk states. null otherwise.
+ * The WebP to hand the decoder, when it is one still picture: a RIFF file
+ * rebuilt from the chunks the decoder needs, each copied byte for byte. The
+ * chunks (at most WEBP_MAX_CHUNKS) must fill the RIFF size the header states
+ * exactly, each a printable type and a size, padded to an even length (the
+ * last may end unpadded); bytes after that size are not handed on. Either a
+ * VP8 or VP8L chunk first (the simple format; any chunk after it is not
+ * handed on), or VP8X without the animation flag, then ICCP, ALPH, EXIF and
+ * XMP chunks around exactly one VP8 or VP8L chunk, at most one of each, ALPH
+ * before the picture. A chunk of any other name is not handed on (libwebp
+ * skips such chunks too). An ANIM or ANMF chunk anywhere at the top level,
+ * or a second VP8X, refuses the file: ANMF is the only chunk libwebp reads
+ * other chunks inside, so the decoder reads no chunk this walk did not read.
+ * The picture's own coded size must equal the canvas the first chunk
+ * states. null otherwise.
  */
 export function webpForDecode(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 20 || ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WEBP') {
@@ -361,7 +475,7 @@ export function webpForDecode(bytes: Uint8Array): Uint8Array | null {
   }
   const end = 8 + le32(bytes, 4);
   if (end < 20 || end > bytes.length) return null;
-  const chunks: Array<{ type: string; at: number }> = [];
+  const chunks: Array<{ type: string; at: number; size: number }> = [];
   for (let at = 12; at < end;) {
     if (chunks.length === WEBP_MAX_CHUNKS || at + 8 > end) return null;
     const type = ascii(bytes, at, 4);
@@ -369,29 +483,32 @@ export function webpForDecode(bytes: Uint8Array): Uint8Array | null {
     const size = le32(bytes, at + 4);
     const dataEnd = at + 8 + size;
     if (dataEnd > end) return null;
-    chunks.push({ type, at });
+    chunks.push({ type, at, size });
     at = dataEnd === end ? end : dataEnd + (size & 1);
     if (at > end) return null;
   }
   const [first, ...rest] = chunks;
   if (!first) return null;
+  if (rest.some((chunk) => WEBP_REFUSED_CHUNKS.has(chunk.type))) return null;
+  const kept = [first];
   let picture: { type: string; at: number } | undefined;
   let canvas: Size | null;
   if (first.type === 'VP8 ' || first.type === 'VP8L') {
-    if (rest.length > 0) return null;
     picture = first;
     canvas = webpPictureSize(bytes, first.at, first.type);
   } else if (first.type === 'VP8X') {
-    if (le32(bytes, first.at + 4) < 10) return null;
+    if (first.size < 10) return null;
     if ((bytes[first.at + 8]! & WEBP_ANIMATION_FLAG) !== 0) return null;
     const seen = new Set<string>();
     for (const chunk of rest) {
-      if (!WEBP_STILL_CHUNKS.has(chunk.type) || seen.has(chunk.type)) return null;
+      if (!WEBP_STILL_CHUNKS.has(chunk.type)) continue;
+      if (seen.has(chunk.type)) return null;
       const isPicture = chunk.type === 'VP8 ' || chunk.type === 'VP8L';
       if (isPicture && picture) return null;
       if (chunk.type === 'ALPH' && picture) return null;
       if (isPicture) picture = chunk;
       seen.add(chunk.type);
+      kept.push(chunk);
     }
     const flags = first.at + 8;
     canvas = {
@@ -404,7 +521,15 @@ export function webpForDecode(bytes: Uint8Array): Uint8Array | null {
   if (!picture || !canvas) return null;
   const coded = webpPictureSize(bytes, picture.at, picture.type);
   if (!coded || coded.width !== canvas.width || coded.height !== canvas.height) return null;
-  return end === bytes.length ? bytes : bytes.subarray(0, end);
+  if (kept.length === chunks.length) return end === bytes.length ? bytes : bytes.subarray(0, end);
+  const parts = kept.map(({ at, size }) =>
+    Buffer.concat([bytes.subarray(at, at + 8 + size), Buffer.alloc(size & 1)]),
+  );
+  const riff = Buffer.alloc(12);
+  riff.write('RIFF', 0, 'latin1');
+  riff.writeUInt32LE(4 + parts.reduce((n, part) => n + part.length, 0), 4);
+  riff.write('WEBP', 8, 'latin1');
+  return Buffer.concat([riff, ...parts]);
 }
 
 // ═══════════════════ GIF ═══════════════════
