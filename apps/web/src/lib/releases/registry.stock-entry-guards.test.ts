@@ -18,8 +18,8 @@ describe('the stock entry guards release', () => {
   it('is published once, at revision 1, directly below the rack and crate release and above the maintenance photos link release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[3]?.id).toBe(ID);
-    expect(RELEASES[4]?.id).toBe(MAINT_ID);
+    expect(RELEASES[4]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe(MAINT_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -28,7 +28,7 @@ describe('the stock entry guards release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the rack and crate release.
     // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-02T02:39:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-02T10:40:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === MAINT_ID)!.publishedAt),

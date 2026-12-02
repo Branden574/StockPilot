@@ -187,7 +187,9 @@ export const RELEASES: Release[] = [
     // and crate release below is dated 2026-12-01T20:50:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes
     // and maintenance release below is dated 2026-12-02T02:39:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T02:39:00Z',
+    // Moved again by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: '2026-12-02T02:39:00Z'): the sign-in
+    // alert network mark release below is dated 2026-12-02T10:40:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T10:40:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -271,6 +273,36 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'sign-in-alert-network-mark-2026-12',
+    revision: 1,
+    // The mark that reads "Anonymizing network" on a sign-in alert (PRs #700 to #721; the mark starts on new alerts
+    // after the next daily update of the list). publishedAt is the whole minute as given.
+    // Audience: none, as the sign-in alerts entry below (sign-in-alert-not-me): every member sees their own alerts. The
+    // same entry names the organization's Sign-in alerts page (owners and admins) and the alert email.
+    // Left out on purpose: how the list is made and kept, and how an alert is decided.
+    // No links.
+    status: 'published',
+    title: 'Sign-in alerts mark a sign-in that came through an anonymizing network',
+    summary:
+      'A sign-in alert now says when the sign-in came through an anonymizing network, with a mark that reads Anonymizing network. It shows on your own sign-in alerts, on the organization\'s Sign-in alerts page and in the alert email.',
+    publishedAt: '2026-12-02T10:40:00Z',
+    entries: [
+      {
+        id: 'sign-in-alert-anonymizing-network',
+        category: 'improved',
+        area: 'Security',
+        title: 'Sign-in alerts say when a sign-in came through an anonymizing network',
+        whatChanged:
+          'A sign-in alert (the one you get for a sign-in from a new device or a new country) now says when that sign-in came through an anonymizing network, with a mark that reads "Anonymizing network". The mark shows on your own sign-in alerts, on the organization\'s Sign-in alerts page for owners and admins, and in the alert email. It appears on new alerts.',
+        whyItMatters:
+          'The place shown for such a sign-in may not be where the sign-in was really made. The mark tells you so, and you can weigh the alert with that in mind.',
+        howItAffectsYou:
+          'Nothing is blocked and nobody is signed out because of the mark. Alerts work as before, and some new ones now carry it.',
         whatToDo: 'No action needed.',
       },
     ],
