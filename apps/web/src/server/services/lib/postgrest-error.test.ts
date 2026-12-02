@@ -66,6 +66,70 @@ describe('postgrestErrorText', () => {
     );
   });
 
+  // The text is kept where the reporter does not see it first (a console
+  // line, a row's last_error), so it is redacted and cut here, by the
+  // reporter's own rule, and the same text comes out wherever it is kept.
+  describe('redacts and cuts every piece itself', () => {
+    const SIGNED_URL =
+      'https://example.test/storage/v1/object/sign/sample/a.png?token=sample-signed-token';
+    // Built at run time, as lib/redact-urls.test.ts builds its sample, so no
+    // token-shaped literal sits in the source; no key material anywhere.
+    const b64url = (value: string) => Buffer.from(value, 'utf8').toString('base64url');
+    const JWT = [
+      b64url('{"alg":"HS256","typ":"JWT"}'),
+      b64url('{"sub":"sample-user"}'),
+      b64url('SampleSignatureText'),
+    ].join('.');
+
+    it("redacts a credential URL and a token in a no-answer request's cause", () => {
+      const text = postgrestErrorText(
+        {
+          message: '',
+          code: '',
+          details: `TypeError: fetch failed\nCaused by: connect ECONNREFUSED ${SIGNED_URL} ${JWT}`,
+        },
+        { status: 0 },
+      );
+      expect(text).not.toContain('sample-signed-token');
+      expect(text).not.toContain(JWT);
+      expect(text).toContain(
+        'cause: connect ECONNREFUSED https://example.test/storage/v1/object/sign/sample/a.png?[redacted] [redacted]',
+      );
+    });
+
+    it('redacts a credential URL and a token in a hint', () => {
+      const text = postgrestErrorText(
+        { message: '', code: 'PGRST000', hint: `see ${SIGNED_URL} with ${JWT}` },
+        { status: 503 },
+      );
+      expect(text).not.toContain('sample-signed-token');
+      expect(text).not.toContain(JWT);
+      expect(text).toContain(
+        'hint: see https://example.test/storage/v1/object/sign/sample/a.png?[redacted] with [redacted]',
+      );
+    });
+
+    it('redacts a credential URL and a token in a message', () => {
+      const text = postgrestErrorText({ message: `request to ${SIGNED_URL} failed (${JWT})` });
+      expect(text).toBe(
+        'request to https://example.test/storage/v1/object/sign/sample/a.png?[redacted] failed ([redacted])',
+      );
+    });
+
+    it('cuts a hint or a cause to 200 characters and a message to 500, after redacting', () => {
+      const long = 'x'.repeat(1000);
+      expect(postgrestErrorText({ message: long })).toBe(`${'x'.repeat(500)}…`);
+      const text = postgrestErrorText({ message: '', code: 'P0001', hint: long }, { status: 400 });
+      expect(text).toBe(`HTTP 400, code P0001, hint: ${'x'.repeat(200)}… (empty error message)`);
+    });
+
+    it('a blank hint is left out', () => {
+      expect(postgrestErrorText({ message: '', code: 'P0001', hint: '   ' }, { status: 400 })).toBe(
+        'HTTP 400, code P0001 (empty error message)',
+      );
+    });
+  });
+
   it('never returns an empty string', () => {
     expect(postgrestErrorText({ message: '' })).toBe(
       'PostgREST error with an empty message and no status',

@@ -7,6 +7,7 @@ import {
   getWarehouseAccess,
   ForbiddenError,
   roleSeesEveryWarehouse,
+  WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE,
 } from '@/lib/auth/warehouse';
 import { isIsbnSearch } from '@/lib/books/isbn-variants';
 import { rankItemMatches, type ItemMatchTier } from '@/lib/inventory/rank-item-matches';
@@ -3423,6 +3424,14 @@ export class InventoryService {
        * it, so a payload cannot hide or show anything.
        */
       orderCatalogVisible?: boolean;
+      /**
+       * The warehouse forcing (forcedWarehouseId) may answer a failed read of
+       * the caller's own access as the retryable "couldn't be checked"
+       * refusal. Only for a caller whose request has written nothing before
+       * this create: POST /api/v1/items and /api/v1/items/sized-variants. A
+       * loop that has already created or changed records leaves it off.
+       */
+      retryableWhenAccessUnreadable?: boolean;
     } = {},
   ) {
     assertPermission(this.ctx, 'items:create');
@@ -3547,7 +3556,9 @@ export class InventoryService {
     // BEFORE the group find-or-create (2026-10-24, with the new-rack question
     // below): both are refusals, and a refusal must come before the first
     // write, or a refused create leaves an empty product group behind.
-    const forced = await forcedWarehouseId(this.ctx);
+    const forced = await forcedWarehouseId(this.ctx, {
+      retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true,
+    });
     const resolvedWarehouseId = forced ?? input.warehouseId ?? null;
     if (!resolvedWarehouseId) {
       throw new ServiceError(
@@ -4499,6 +4510,8 @@ export class InventoryService {
     opts: {
       /** create()'s option of the same name: the phone build that asks on its own screen. */
       allowUnconfirmedNewRack?: boolean;
+      /** create()'s option of the same name. */
+      retryableWhenAccessUnreadable?: boolean;
     } = {},
   ): Promise<{
     rows: Array<{ id: string; name: string; sku: string }>;
@@ -4665,7 +4678,9 @@ export class InventoryService {
     // Resolve warehouse: warehouse-scoped users get their assignment
     // forced; managers must specify a warehouse they can write to.
     // Mirrors create() exactly so the security gates are identical.
-    const forced = await forcedWarehouseId(this.ctx);
+    const forced = await forcedWarehouseId(this.ctx, {
+      retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true,
+    });
     const resolvedWarehouseId = forced ?? input.warehouseId ?? null;
     if (!resolvedWarehouseId) {
       throw new ServiceError(
@@ -10226,6 +10241,12 @@ export class InventoryService {
     //    surfaces as a generic 500 (recurring trap #23).
     const access = await getWarehouseAccess(this.ctx);
     if (!access.hasAllAccess && (!item.warehouse_id || !access.readableIds.includes(item.warehouse_id))) {
+      // A failed read of the caller's own access is not a refusal of where
+      // they work: say it could not be checked, marked so the caller can
+      // answer the retryable 503 (this is a read; nothing is written).
+      if (access.unreadable === true) {
+        throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, { accessUnreadable: true });
+      }
       throw new ForbiddenError('No access to this item’s warehouse.');
     }
 

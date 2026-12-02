@@ -15,9 +15,10 @@ const bodySchema = z.object({
   accuracy: z.number().nonnegative().optional(),
 });
 
-// Mobile driver location ping. Bearer-auth'd; reuses the web service's gates
-// (live_tracking module + assigned-driver + in_transit). Both foreground and
-// the background TaskManager task POST here.
+// Driver location ping. Bearer-auth'd; reuses the web service's gates
+// (live_tracking module + assigned-driver + in_transit). No app posts here
+// today: the web shares a location through its server action
+// (actions/delivery-tracking.ts), and the phone has no location sharing yet.
 export async function POST(req: NextRequest) {
   try {
     const ctx = await withApiContext(req);

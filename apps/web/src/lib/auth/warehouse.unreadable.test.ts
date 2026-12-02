@@ -40,6 +40,7 @@ import {
   forcedWarehouseId,
   getWarehouseAccess,
   type WarehouseAccess,
+  WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE,
 } from './warehouse';
 
 type Role = 'owner' | 'admin' | 'manager' | 'staff' | 'viewer';
@@ -268,6 +269,40 @@ describe('assertWarehouseAccess and forcedWarehouseId deny on an unreadable answ
 
   it('forcedWarehouseId refuses instead of returning null (which would mean "no pin")', async () => {
     await expect(forcedWarehouseId(failedStaff())).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('forcedWarehouseId says the access could not be checked, never "no warehouse assignment"', async () => {
+    const e = await forcedWarehouseId(failedStaff()).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect((e as ForbiddenError).message).toBe(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE);
+    expect((e as ForbiddenError).message).not.toContain('assignment');
+    // Not marked retryable unless the caller says the call precedes every write.
+    expect((e as ForbiddenError).accessUnreadable).toBe(false);
+  });
+
+  it('forcedWarehouseId marks it access-unreadable only for a caller that asks', async () => {
+    const e = await forcedWarehouseId(failedStaff(), { retryableWhenUnreadable: true }).catch(
+      (x: unknown) => x,
+    );
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect((e as ForbiddenError).accessUnreadable).toBe(true);
+    expect((e as ForbiddenError).message).toBe(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE);
+  });
+
+  it('a staff member with genuinely no assignment keeps the final refusal, asked or not', async () => {
+    for (const opts of [{}, { retryableWhenUnreadable: true }]) {
+      const ctx = bearerCtx(
+        'staff',
+        client({
+          'user_warehouse_assignments.select': { data: [], error: null },
+          'organization_members.select': member(false),
+        }).client,
+      );
+      const e = await forcedWarehouseId(ctx, opts).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(ForbiddenError);
+      expect((e as ForbiddenError).message).toBe('User has no warehouse assignment.');
+      expect((e as ForbiddenError).accessUnreadable).toBe(false);
+    }
   });
 
   it("a manager is allowed a warehouse the organization's own read finds, though the list failed", async () => {

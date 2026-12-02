@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { apiContextGate } from '@/server/lib/api-context-gate';
+import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { ServiceError } from '@/server/services/context';
 import { RentalsService } from '@/server/services/rentals';
 
@@ -118,9 +119,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: e.code, message: e.message }, { status });
     }
     // assertWarehouseAccess throws this, not a ServiceError — without the arm
-    // a warehouse-scoped refusal would surface as an opaque 500.
+    // a warehouse-scoped refusal would surface as an opaque 500. Answered by
+    // the shared arm: a 403 with its words, or the retryable 503 for a failed
+    // read of the caller's own access. RentalsService.create makes no
+    // warehouse check today, so this arm is a safety net, not a path.
     if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
+      return forbiddenOrInternalResponse(e, 'api.v1.rentals.create', {
+        organizationId: ctx.organizationId,
+      });
     }
     // Never the error's own text: a raw PostgREST/RLS string names tables,
     // columns and policies (S13). The detail goes to the reporter, not the

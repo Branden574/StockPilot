@@ -139,19 +139,10 @@ const OWN_ANSWERS: Record<string, { branches: number; reason: string }> = {
     branches: 1,
     reason: 'Count drain: sends details.reason only (refusalReasonDetails).',
   },
-  'v1/cycle-counts/[id]/reassign/route.ts': {
-    branches: 1,
-    reason:
-      'Deferred to its own change: its own status table (no plan-limit case, an internal_error not reported); the phone sheet shows only the message, so it can move.',
-  },
-  'v1/cycle-counts/[id]/release/route.ts': {
-    branches: 1,
-    reason:
-      'Deferred to its own change: its own status table (no plan-limit case, an internal_error not reported); the phone sheet shows only the message, so it can move.',
-  },
   'v1/bundles/[id]/distribute/route.ts': {
     branches: 1,
-    reason: 'Outbox route: its own status table, with details.reason only (refusalReasonDetails).',
+    reason:
+      'Outbox route: a refusal sends details.reason only (refusalReasonDetails) with serviceErrorStatus; faults go to forbiddenOrInternalResponse.',
   },
   'v1/po/[id]/receipts/route.ts': {
     branches: 1,
@@ -164,42 +155,19 @@ const OWN_ANSWERS: Record<string, { branches: number; reason: string }> = {
       'Outbox route: a module or plan refusal is a 403 (plan_limit_exceeded included), and a refusal before the order is the receipt refusal.',
   },
   // Items: the sentence or details the phone acts on.
-  'v1/items/route.ts': {
-    branches: 1,
-    reason:
-      "Deferred until the phone's item screens are checked: sends details (null when the service set none) for the sports codes; a ForbiddenError is a 403.",
-  },
-  'v1/items/sized-variants/route.ts': {
-    branches: 1,
-    reason:
-      "Deferred until the phone's size screens are checked: sends details (null when the service set none) for the size codes; a ForbiddenError is a 403.",
-  },
-  'v1/product-groups/linking/route.ts': {
-    branches: 1,
-    reason:
-      "Sends details (null when the service set none) with the sports codes and item ids for the phone's rows.",
-  },
   'v1/items/[id]/adjust/route.ts': {
     branches: 1,
     reason: 'Sends details for the authenticator refusal; a ForbiddenError is answered after it.',
   },
   'v1/items/[id]/transfer/route.ts': {
-    branches: 2,
+    branches: 1,
     reason:
-      'An insufficient_stock fault is a 400 with the move sentence; details carry the crate confirmation.',
+      'An insufficient_stock fault is a 400 with the move sentence; everything else uses serviceErrorResponse.',
   },
   'v1/items/[id]/remove-stock/route.ts': {
     branches: 1,
     reason:
       'An insufficient_stock fault is a 400 with the remove sentence; everything else uses serviceErrorResponse.',
-  },
-  'v1/items/[id]/history/route.ts': {
-    branches: 1,
-    reason: "Deferred until the phone's item history is checked: a ForbiddenError is a final 403.",
-  },
-  'v1/inventory/staging/route.ts': {
-    branches: 1,
-    reason: "Deferred until the phone's staging list is checked: a ForbiddenError is a final 403.",
   },
   // Grouping.
   'v1/items/grouping/route.ts': {
@@ -228,19 +196,10 @@ const OWN_ANSWERS: Record<string, { branches: number; reason: string }> = {
       'Grouping: the status from GROUPING_ERROR_TABLE by details.reason, and the grouping fault sentence.',
   },
   // Orders: the sentence or details.reason the phone's order screens act on.
-  'v1/orders/[id]/lines/route.ts': {
-    branches: 3,
-    reason:
-      "details.reason busy or partial for the phone's order sheet; a ForbiddenError is a 403.",
-  },
-  'v1/orders/[id]/pick-line/route.ts': {
-    branches: 1,
-    reason: "Deferred until the phone's picker is checked: a ForbiddenError is a final 403.",
-  },
   'v1/orders/[id]/transition/route.ts': {
     branches: 1,
     reason:
-      "Deferred until the phone's order screens are checked: the hold_stock fault sentence; a ForbiddenError is a final 403.",
+      "hold_stock's fault is the hold_stock fault sentence, already reported by the service; everything else uses serviceErrorResponse.",
   },
   'v1/orders/[id]/needed-by/route.ts': {
     branches: 1,
@@ -386,6 +345,141 @@ function scan(): Map<string, number> {
   }
   return found;
 }
+
+/**
+ * A warehouse check's ForbiddenError (lib/auth/warehouse.ts) answered by hand
+ * as a final 403 for every case. When the caller's own access could not be
+ * read (`accessUnreadable`), the answer is the retryable 503
+ * (forbiddenOrInternalResponse, which serviceErrorResponse uses), so a
+ * hand-written branch has to leave that case to the helper by testing
+ * `accessUnreadable` in its condition, or be listed here with its reason.
+ */
+const OWN_WAREHOUSE_ANSWERS: Record<string, { branches: number; reason: string }> = {
+  'v1/items/[id]/adjust/route.ts': {
+    branches: 1,
+    reason:
+      'By the time the catch runs the adjustment may have been written (docket S26), so no 503 marker is answered; the refusal is the fixed adjust sentence.',
+  },
+};
+
+const HAND_ANSWER_RE = /NextResponse\.json\(|new NextResponse\(|new Response\(|Response\.json\(/;
+const SHARED_ANSWER_RE = /forbiddenOrInternalResponse\(|serviceErrorResponse\(/;
+
+/** A test that the caught value is a warehouse refusal: by class or by name. */
+const WAREHOUSE_TEST_RE = /instanceof\s+ForbiddenError\b|\.name\s*===?\s*['"`]ForbiddenError['"`]/g;
+
+/**
+ * Whether a branch's condition leaves the unreadable case out: it requires
+ * `!x.accessUnreadable`, `x.accessUnreadable === false` or `!== true`, and has
+ * no `||` that could let the unreadable case in anyway. Merely naming the
+ * field (`&& e.accessUnreadable`, `|| e.accessUnreadable`) is not enough.
+ */
+function excludesUnreadable(condition: string): boolean {
+  if (/\|\|/.test(condition)) return false;
+  return (
+    /!\s*[\w$.?]+\.accessUnreadable\b(?!\s*[=!]==?)/.test(condition) ||
+    /\.accessUnreadable\s*===\s*false\b/.test(condition) ||
+    /\.accessUnreadable\s*!==\s*true\b/.test(condition)
+  );
+}
+
+/** Hand-written ForbiddenError answers that do not leave the unreadable case to the helper. */
+function ownWarehouseAnswers(source: string): number {
+  const src = stripComments(source);
+  let count = 0;
+  for (const m of src.matchAll(WAREHOUSE_TEST_RE)) {
+    const at = m.index!;
+    let branch = branchAt(src, at);
+    const branchAtIndex = src.indexOf(branch, at);
+    const condition = src.slice(at, branchAtIndex === -1 ? at : branchAtIndex);
+    // `if (!(e instanceof ForbiddenError)) throw e;`: the answer is below it.
+    const negated = /!\(\s*[\w.]+\s*$/.test(src.slice(Math.max(0, at - 60), at));
+    if (negated && /\bthrow\b/.test(branch)) {
+      branch = restOfBlock(src, branchAtIndex + branch.length);
+    } else if (excludesUnreadable(condition)) continue;
+    if (HAND_ANSWER_RE.test(branch) && !SHARED_ANSWER_RE.test(branch)) count++;
+  }
+  return count;
+}
+
+function scanWarehouse(): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const file of walk(API_ROOT)) {
+    const n = ownWarehouseAnswers(readFileSync(file, 'utf8'));
+    if (n > 0) found.set(relative(API_ROOT, file).split(sep).join('/'), n);
+  }
+  return found;
+}
+
+describe('warehouse refusals under app/api answer the unreadable case as the retryable 503', () => {
+  it('the detector counts a final 403 for every case and nothing else', () => {
+    expect(
+      ownWarehouseAnswers(`
+        } catch (e) {
+          if (e instanceof ForbiddenError) {
+            return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
+          }
+        }`),
+    ).toBe(1);
+    expect(
+      ownWarehouseAnswers(`
+        } catch (e) {
+          // a comment that names instanceof ForbiddenError with status: 403
+          if (e instanceof ForbiddenError && !e.accessUnreadable) {
+            return NextResponse.json({ error: 'forbidden', message: 'Fixed.' }, { status: 403 });
+          }
+          if (e instanceof ForbiddenError) {
+            return forbiddenOrInternalResponse(e, 'tag');
+          }
+          return serviceErrorResponse(e, 'tag');
+        }`),
+    ).toBe(0);
+  });
+
+  it('naming the field, or testing the class by name, does not exempt a final 403', () => {
+    const answer = "return NextResponse.json({ error: 'forbidden' }, { status: 403 });";
+    for (const condition of [
+      'e instanceof ForbiddenError && e.accessUnreadable',
+      'e instanceof ForbiddenError && (e.accessUnreadable || true)',
+      'e instanceof ForbiddenError && !e.accessUnreadable || other',
+      'e instanceof ForbiddenError && e.accessUnreadable === true',
+      "e instanceof Error && e.name === 'ForbiddenError'",
+      "(e as Error).name == 'ForbiddenError'",
+    ]) {
+      expect(ownWarehouseAnswers(`if (${condition}) {\n  ${answer}\n}`), condition).toBe(1);
+    }
+    expect(
+      ownWarehouseAnswers(
+        `} catch (e) {\n  if (!(e instanceof ForbiddenError)) throw e;\n  ${answer}\n}`,
+      ),
+    ).toBe(1);
+    for (const condition of [
+      'e instanceof ForbiddenError && !e.accessUnreadable',
+      'e instanceof ForbiddenError && e.accessUnreadable === false',
+      "e instanceof Error && e.name === 'ForbiddenError' && e.accessUnreadable !== true",
+    ]) {
+      expect(ownWarehouseAnswers(`if (${condition}) {\n  ${answer}\n}`), condition).toBe(0);
+    }
+  });
+
+  it('every hand-written warehouse answer is listed, with the count in its file', () => {
+    const found = scanWarehouse();
+    const unlisted = [...found.entries()]
+      .filter(([file, n]) => OWN_WAREHOUSE_ANSWERS[file]?.branches !== n)
+      .map(([file, n]) => `${file}: ${n} (listed ${OWN_WAREHOUSE_ANSWERS[file]?.branches ?? 0})`);
+    expect(unlisted).toEqual([]);
+  });
+
+  it('every listed file still has the answers it is listed for, and a reason', () => {
+    const found = scanWarehouse();
+    const stale = Object.entries(OWN_WAREHOUSE_ANSWERS)
+      .filter(
+        ([file, { branches, reason }]) => found.get(file) !== branches || reason.trim().length < 20,
+      )
+      .map(([file]) => file);
+    expect(stale).toEqual([]);
+  });
+});
 
 describe('ServiceError answers under app/api go through serviceErrorResponse', () => {
   it('the detector counts a hand-written answer and nothing else', () => {

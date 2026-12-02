@@ -84,7 +84,7 @@ describe('POST /api/v1/orders/[id]/lines answers a refusal with its reason', () 
     ['no details', new ServiceError('validation_error', 'Pick at least one item to add.'), 400,
       { error: 'validation_error', message: 'Pick at least one item to add.' }],
     ['internal, never its details', new ServiceError('internal_error', 'relation secret', { table: 'secret' }), 500,
-      { error: 'internal_error', message: 'An internal error occurred. Please try again.' }],
+      { error: 'internal_error', message: 'Something went wrong. Please try again.' }],
   ])('%s', async (_name, refusal, status, body) => {
     addLines.mockRejectedValueOnce(refusal);
     const res = await POST(req('POST', { lines: [{ itemId: ITEM, quantity: 3 }] }), { params });

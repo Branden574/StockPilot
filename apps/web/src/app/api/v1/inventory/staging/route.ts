@@ -2,10 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { reportError } from '@/lib/error-reporter';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { InventoryService } from '@/server/services/inventory';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
@@ -147,18 +145,10 @@ export async function GET(req: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // getWarehouseAccess and friends throw ForbiddenError, not ServiceError —
-    // several v1 routes have previously let it fall through to a generic 500.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.inventory.staging' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status and words; a fault is reported and answered
+    // with the fixed sentence. The worklist is narrowed by the caller's access
+    // (and by RLS), never refused by it, so no warehouse refusal reaches here
+    // today.
+    return serviceErrorResponse(e, 'api.v1.inventory.staging');
   }
 }

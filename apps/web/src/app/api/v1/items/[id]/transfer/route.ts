@@ -9,10 +9,10 @@ import {
   toPlaceDest,
   type PlaceDest,
 } from '@/lib/locations/destination-option';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { assertPermission, ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 import { LocationsService } from '@/server/services/locations';
 
@@ -427,21 +427,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { status: 400 },
       );
     }
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        {
-          error: e.code,
-          message: e.message,
-          // APP-AUTHORED structured metadata only — the book-crate confirmation
-          // payload the phone retries on. `internal_error` details are raw
-          // DB/PostgREST text and must stay server-side (S13), the same
-          // boundary the web action layer applies in toResult().
-          ...(e.code !== 'internal_error' && e.details ? { details: e.details } : {}),
-        },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.items.transfer' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // Everything else. A refusal keeps its status and words, with its
+    // APP-AUTHORED details (the book-crate confirmation payload the phone
+    // retries on); an internal_error's details stay server-side (S13). The
+    // placement gate (LocationsService) answers a warehouse refusal as a
+    // ServiceError (403), and a failed read of the caller's own access as a
+    // retryable 409 conflict, so no ForbiddenError reaches here today. A fault
+    // is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.items.transfer', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
