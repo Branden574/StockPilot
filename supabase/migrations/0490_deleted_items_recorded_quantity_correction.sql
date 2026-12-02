@@ -12,7 +12,10 @@
 -- holds no item, organization or person id. It recognises the one database it
 -- is meant for by two one-way pins, filled in from a read of that database
 -- before this file is merged (the rollout kit's job):
---   PIN_ORGANIZATION  md5 of the organization's id (text form);
+--   PIN_ORGANIZATION  md5 of the organization's id and its created_at (as
+--                     id || '/' || extract(epoch from created_at), the same in
+--                     every session time zone): a list of organization ids
+--                     alone cannot confirm which one was corrected;
 --   PIN_FINGERPRINT   md5 over the matched items, their holdings and their
 --                     holds, the expression in fingerprint() below (the same
 --                     as the read's).
@@ -82,7 +85,9 @@
 -- (0400's pattern, as 0483 and 0488): it never queues; 40 busy attempts 50 to
 -- 150 ms apart (about 4 s) raise 55P03 and nothing is applied. While held,
 -- every write to inventory_items in every organization waits until commit
--- (measured 17 to 22 ms for the same statements on the lab); reads never wait.
+-- (measured 17 to 22 ms for the same statements on the lab; the whole call
+-- took 14 ms on migtest beside 400,000 notification rows, P7 an index scan
+-- of 0.05 ms); reads never wait.
 -- On the other paths the file takes no lock beyond a plain read. lock_timeout
 -- 2s bounds anything unforeseen (a level row held by another writer). It is a
 -- plain SET (the CLI batch is atomic but not a transaction block, so SET LOCAL
@@ -147,9 +152,10 @@ declare
 begin
   -- ── First look (a plain read, no lock) ──────────────────────────────────
   select pg_catalog.count(*), pg_catalog.count(distinct x.organization_id),
-         coalesce(pg_catalog.bool_or(pg_catalog.md5(x.organization_id::text) = p_pin_organization), false)
+         coalesce(pg_catalog.bool_or(pg_catalog.md5(o.id::text || '/' || (extract(epoch from o.created_at))::text) = p_pin_organization), false)
     into v_n, v_orgs, v_pinned_org
     from public.inventory_items x
+    join public.organizations o on o.id = x.organization_id
    where x.deleted_at is not null and x.quantity_on_hand <> 0;
 
   if v_n = 0 then
@@ -206,7 +212,9 @@ begin
   perform 1 from public.item_stock_levels s where s.item_id = any (v_ids) order by s.id for update;
 
   -- G2. The shape.
-  if v_n <> p_expected_count or v_orgs <> 1 or pg_catalog.md5(v_org::text) <> p_pin_organization then
+  if v_n <> p_expected_count or v_orgs <> 1
+     or (select pg_catalog.md5(o.id::text || '/' || (extract(epoch from o.created_at))::text)
+           from public.organizations o where o.id = v_org) is distinct from p_pin_organization then
     raise exception 'correction_guard: G2 % item(s) in % organization(s); expected % in the pinned organization only', v_n, v_orgs, p_expected_count
       using errcode = '55000', hint = 'correction_guard';
   end if;
@@ -486,9 +494,16 @@ begin
     raise exception 'correction_postcondition: P6 the audit row is missing'
       using errcode = '55000', hint = 'correction_postcondition';
   end if;
-  -- P7
+  -- P7. Bounded so it never scans the whole table while item writes wait:
+  -- unread rows of this organization's members created in this transaction,
+  -- which notifications_user_unread_idx (user_id, created_at) serves; the
+  -- low-stock notice goes to owners, admins and managers, all members.
   if exists (select 1 from public.notifications n
-              where n.created_at >= pg_catalog.now()
+              where n.user_id in (select om.user_id from public.organization_members om
+                                   where om.organization_id = v_org)
+                and n.read_at is null
+                and n.created_at >= pg_catalog.now()
+                and n.organization_id = v_org
                 and (n.metadata ->> 'item_id') in (select u::text from pg_catalog.unnest(v_ids) u)) then
     raise exception 'correction_postcondition: P7 a notification about these items was written'
       using errcode = '55000', hint = 'correction_postcondition';
