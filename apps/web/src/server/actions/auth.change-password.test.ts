@@ -753,6 +753,18 @@ describe('changePasswordAction — current password and plain-word refusals', ()
       { code: 'session_not_found', status: 403 },
       { code: 'unauthenticated', message: 'Sign in again, then try again.' },
     ],
+    // GoTrue's "Require current password" check (on in production since
+    // 2026-12-01): the same words as the form's own and the app's own check.
+    [
+      'current_password_required',
+      { name: 'AuthApiError', code: 'current_password_required', status: 400 },
+      { code: 'validation_error', message: 'Enter your current password' },
+    ],
+    [
+      'current_password_invalid',
+      { name: 'AuthApiError', code: 'current_password_invalid', status: 400 },
+      { code: 'forbidden', message: 'Current password is incorrect' },
+    ],
   ])('%s answers fixed plain words, never the provider text', async (_label, refusal, answer) => {
     updateUser.mockResolvedValueOnce({
       data: { user: null },
