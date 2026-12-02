@@ -34,8 +34,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its date line, greeting, workspace line, figures, scan
   // card and recent movements are laid out again at the new size instead of keeping the old size and
   // clipping; the list keeps its place). Before this the pin was 50b1e96f...3cd7.
+  // Re-pinned again for walk G (Classic is meant to change: the avatar's initials in the top bar are
+  // laid out again at a new text size too; its profile comes from the cache, so nothing is read).
+  // Before this the pin was 7daad415...a83a.
   'app/(drawer)/(tabs)/index.tsx':
-    '7daad415e3fbf8f013c4115bffcb1921a4be3b71b3340d116ee31b0d480aa83a',
+    'b206594cbaed5ae25cc94f079e0788a4aa0a11fc92373f8c06ca33d770040585',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -51,8 +54,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, search area, rows, empty states, pager and
   // select bar are laid out again at the new size instead of keeping the old size and clipping; the
   // list keeps its place). Before this the pin was b7382825...6340.
+  // Re-pinned again for walk G (Classic is meant to change: the select bar is no longer remounted at
+  // a new text size, because its hooks started a workspace load, three reads, on every mount).
+  // Before this the pin was a5728c01...27b8.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'a5728c01783588db97228616703eaa743abfde060f2d4b5073c04f04034727b8',
+    '04629fa4d3c88010b223a8b5738c08b891cbba7112de65d96b7598c148492119',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and

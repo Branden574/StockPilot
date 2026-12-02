@@ -81,7 +81,6 @@ const SCREENS: readonly Screen[] = [
       k('SampleItemRow', 'empty'),
       k('View', 'empty'),
       k('Paginator', 'pager'),
-      k('CountSelectBar', 'select-bar'),
     ],
     // The newer look's title sits in the nav.
     glassOnly: [k('Display', 'title')],
@@ -102,6 +101,8 @@ const SCREENS: readonly Screen[] = [
   {
     file: 'app/(drawer)/(tabs)/index.tsx',
     keyed: [
+      // Its profile comes from useProfile's cache, so a remount reads nothing.
+      k('Avatar', 'avatar'),
       k('GlassSyncCapsule', 'sync'),
       k('Eyebrow', 'date'),
       k('Display', 'greeting'),
@@ -186,9 +187,18 @@ const SCREENS: readonly Screen[] = [
   },
 ];
 
-/** Left mounted on purpose: a remount would reset them, read again or re-announce. */
+/**
+ * Left mounted on purpose: a remount would reset them, read again or
+ * re-announce. The select bar and the workspace chip read the workspace
+ * through useWorkspace, whose mount effect starts a whole workspace load
+ * (organization_members, user_profiles, warehouses): keyed, every size change
+ * read all three again (walk G).
+ */
 const KEPT_MOUNTED = new Set([
   'MobileTour',
+  'CountSelectBar',
+  'WorkspaceHeaderChip',
+  'WorkspaceSwitcherSheet',
   'AppearanceIntroNotice',
   'ReturnWorkbenchView',
   'MoveStockModal',
@@ -297,5 +307,90 @@ describe('a list empty state is never a keyed Fragment', () => {
       if (p && ts.isJsxAttribute(p)) expect(p.name.getText(sf)).not.toBe('ListEmptyComponent');
       if (p && ts.isVariableDeclaration(p)) expect(p.name.getText(sf)).not.toBe('empty');
     });
+  });
+});
+
+/**
+ * The side menu (walk G): after a live size change it kept its old layout, the
+ * labels cut and the rows' tap areas no longer under the words drawn over
+ * them. Its words are keyed the same way; the workspace chip is not (it would
+ * load the workspace again on each remount).
+ */
+describe('the side menu lays its words out again at a new text size', () => {
+  const file = 'src/components/drawer-content.tsx';
+  const source = readSource(at(file));
+  const sf = parseTsx(source, file);
+
+  it('reads the live text size and turns it into a key', () => {
+    expect(source).toMatch(/import \{[^}]*\buseWindowDimensions\b[^}]*\} from 'react-native';/);
+    expect(source).toContain("import { fontScaleKey } from '@/lib/dynamic-type-layout';");
+    expect(source).toContain('const { fontScale } = useWindowDimensions();');
+    expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
+  });
+
+  it('keys the brand, each section of rows, the profile and Sign out; not the scroller or the chip', () => {
+    expect(keyedIn(source, file)).toEqual([
+      'BrandLockup `brand-${scaleKey}`',
+      'View `${section.label ?? `section-${sIdx}`}-${scaleKey}`',
+      'View `profile-${scaleKey}`',
+      'Pressable `sign-out-${scaleKey}`',
+    ]);
+    walkJsx(sf, (el, ancestors) => {
+      const tag = tagOf(el, sf);
+      if (!SCROLLERS.has(tag) && !KEPT_MOUNTED.has(tag)) return;
+      expect(isScaleKeyed(el, sf), tag).toBe(false);
+      expect(
+        ancestors.some((a) => isScaleKeyed(a, sf)),
+        tag,
+      ).toBe(false);
+    });
+  });
+});
+
+/**
+ * Home's one-time new-look card (walk G, D2): it stayed at its old size, cut
+ * off. The card is keyed inside AppearanceIntroNotice, so it is measured
+ * again, while the component that says it to VoiceOver once stays mounted
+ * (Home never keys it), so the announcement is not said again at each size.
+ */
+describe("Home's new-look card lays out again without being announced again", () => {
+  const file = 'src/components/appearance-intro-notice.tsx';
+  const source = readSource(at(file));
+
+  it('the card is keyed on the text size; nothing else is', () => {
+    expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
+    expect(keyedIn(source, file)).toEqual(['AppearanceNoticeCard `intro-${scaleKey}`']);
+  });
+
+  it('the announce-once effect sits in the component above the key', () => {
+    const effectAt = source.indexOf('AccessibilityInfo.announceForAccessibility(');
+    const cardAt = source.indexOf('<AppearanceNoticeCard');
+    expect(effectAt).toBeGreaterThan(-1);
+    expect(effectAt).toBeLessThan(cardAt);
+    expect(source).toMatch(
+      /React\.useEffect\(\(\) => \{\s*if \(introVisible\) \{\s*AccessibilityInfo\.announceForAccessibility/,
+    );
+    // The effect follows introVisible only, never the size.
+    expect(source).toMatch(/\}, \[introVisible\]\);/);
+    // The card itself has no effect of its own to re-run.
+    const card = readSource(at('src/components/appearance-fallback-notice.tsx'));
+    const from = card.indexOf('export function AppearanceNoticeCard');
+    const next = card.indexOf('\nexport ', from + 1);
+    const body = card.slice(from, next === -1 ? undefined : next);
+    expect(from).toBeGreaterThan(-1);
+    expect(body).not.toMatch(/useEffect|useState|announceForAccessibility/);
+  });
+
+  it('Home renders it unkeyed, outside the keyed scroll content', () => {
+    const home = 'app/(drawer)/(tabs)/index.tsx';
+    const hsf = parseTsx(readSource(at(home)), home);
+    let seen = 0;
+    walkJsx(hsf, (el, ancestors) => {
+      if (tagOf(el, hsf) !== 'AppearanceIntroNotice') return;
+      seen += 1;
+      expect(isScaleKeyed(el, hsf)).toBe(false);
+      expect(ancestors.some((a) => isScaleKeyed(a, hsf))).toBe(false);
+    });
+    expect(seen).toBe(1);
   });
 });

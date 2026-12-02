@@ -240,8 +240,11 @@ export default function Inventory() {
   // measurement as docket B10, React Native's). What is laid out at one size
   // carries this key, so a new size remounts and measures it afresh. The list
   // keeps its place; the search words, filters, selection and page are this
-  // screen's state. The tour is left mounted (a remount resets it). A string
-  // that changes only with the size, so the memoised rows stay memo-stable.
+  // screen's state. The tour is left mounted (a remount resets it), and so is
+  // the select bar: its role, permission and module hooks start a workspace
+  // load (organization_members, user_profiles, warehouses) on every mount. A
+  // string that changes only with the size, so the memoised rows stay
+  // memo-stable.
   const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
   const { activeOrgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
@@ -1285,7 +1288,6 @@ export default function Inventory() {
       />
 
       <CountSelectBar
-        key={`select-bar-${scaleKey}`}
         visible={selectMode}
         bottomInset={tabBarHeight}
         onHeight={setSelectBarHeight}

@@ -184,8 +184,9 @@ export default function Home() {
   // the new one, so they clipped until Home was opened again (the same stale
   // measurement as docket B10, React Native's). What is laid out at one size
   // carries this key, so a new size remounts and measures it afresh. The
-  // scroll keeps its place and nothing is read again; the tour and the
-  // one-time new-look card are left mounted (a remount resets them).
+  // scroll keeps its place and nothing is read again (the avatar's profile is
+  // served from its cache); the tour and the one-time new-look card are left
+  // mounted (a remount resets them; the card re-lays its own words).
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
   // The Bundles card shows by the side menu's own rule: the bundles module on
@@ -430,6 +431,7 @@ export default function Home() {
           >
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
             <Avatar
+              key={`avatar-${scaleKey}`}
               size={38}
               onPress={() => router.push('/settings')}
               accessibilityLabel="Account settings"
