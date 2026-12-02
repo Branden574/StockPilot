@@ -205,8 +205,13 @@ export async function requestMaintenanceDraftLink(id: string): Promise<{ url: st
  */
 export async function createMaintenanceRequest(
   values: MaintenanceRequestFormValues,
+  opts: { formVersion?: number } = {},
 ): Promise<{ id: string }> {
-  return api('/api/v1/maintenance-requests', { method: 'POST', body: values });
+  // `formVersion` (lib/maintenance-new-form.ts) tells the server this build
+  // asks for the required place and contact fields, so it applies that rule.
+  // Without it the body is sent exactly as before.
+  const body = opts.formVersion === undefined ? values : { ...values, formVersion: opts.formVersion };
+  return api('/api/v1/maintenance-requests', { method: 'POST', body });
 }
 
 /**

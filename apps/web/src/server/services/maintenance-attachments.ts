@@ -106,6 +106,13 @@ const OVER_CAP_RETRY_QUALITY = 75;
 
 const ALREADY_RECORDED = 'This photo was already recorded.';
 
+/** The marker a client reads: 409 + details.reason. A phone whose finalize
+ *  answer was lost sends the SAME upload again and reads already_recorded as
+ *  success (with the row's id), so a retry never records a second copy;
+ *  being_saved means another finalize of it is still running: try again. */
+const ALREADY_RECORDED_REASON = 'already_recorded';
+const BEING_SAVED_REASON = 'being_saved';
+
 type AdminClient = ReturnType<typeof createAdminClient>;
 type AdminBucket = ReturnType<AdminClient['storage']['from']>;
 
@@ -309,6 +316,28 @@ export class MaintenanceAttachmentsService {
     );
   }
 
+  /** 409 already recorded, carrying the recorded row's id when it can be
+   *  read (the id is a convenience: a failed look still answers). */
+  private async alreadyRecordedError(admin: AdminClient, path: string): Promise<ServiceError> {
+    let attachmentId: string | undefined;
+    try {
+      const { data } = await admin
+        .from('maintenance_request_attachments')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('storage_path', path)
+        .limit(1)
+        .maybeSingle();
+      if (data && typeof (data as { id?: unknown }).id === 'string') attachmentId = (data as { id: string }).id;
+    } catch {
+      // No id: the reason alone says the photo is recorded.
+    }
+    return new ServiceError('conflict', ALREADY_RECORDED, {
+      reason: ALREADY_RECORDED_REASON,
+      ...(attachmentId ? { attachmentId } : {}),
+    });
+  }
+
   /** The storage paths recorded under this upload's NAME: its uuid with any
    *  of the four extensions (they all derive the same thumbnail name). Read
    *  with the service role, so no row is missed for being out of the caller's
@@ -470,7 +499,7 @@ export class MaintenanceAttachmentsService {
     //    caller's sight; a failed look touches nothing.
     const recordedPaths = await this.recordedUploadNames(admin, args.path);
     if (recordedPaths.includes(args.path)) {
-      throw new ServiceError('conflict', ALREADY_RECORDED);
+      throw await this.alreadyRecordedError(admin, args.path);
     }
     if (recordedPaths.length > 0) {
       await removeAndAudit(store, [args.path], 'maintenance_photo', 'path_refusal', {
@@ -498,7 +527,7 @@ export class MaintenanceAttachmentsService {
       FINALIZE_UPLOAD_CLAIM_MS,
       'closed',
     );
-    if (!claim.allowed) throw new ServiceError('conflict', BEING_SAVED);
+    if (!claim.allowed) throw new ServiceError('conflict', BEING_SAVED, { reason: BEING_SAVED_REASON });
 
     /**
      * THE cleanup for every refusal from here on. Step 0 saw nothing
@@ -525,7 +554,7 @@ export class MaintenanceAttachmentsService {
         });
         throw err;
       }
-      if (recorded.includes(args.path)) throw new ServiceError('conflict', ALREADY_RECORDED);
+      if (recorded.includes(args.path)) throw await this.alreadyRecordedError(admin, args.path);
       const removing = recorded.length > 0 ? [args.path] : [args.path, thumbPath];
       // Part 6: every removal of a refused upload leaves one audit line, of
       // what storage answered.
@@ -646,7 +675,7 @@ export class MaintenanceAttachmentsService {
       // (review 2026-09-27). Nothing is deleted, written or recorded. The
       // claim (step 1) keeps a second finalize from getting this far; this
       // stays as the defence behind it.
-      throw new ServiceError('conflict', BEING_SAVED);
+      throw new ServiceError('conflict', BEING_SAVED, { reason: BEING_SAVED_REASON });
     }
     // The whole original, through the one upload check: its kind again, and
     // a file hidden after the picture (the re-encode below would drop it from
@@ -740,7 +769,7 @@ export class MaintenanceAttachmentsService {
       // 3 migration) caught a second finalize racing the SAME object — one
       // row already backs it. Do NOT remove the storage object here: it
       // still belongs to whichever insert won.
-      throw new ServiceError('conflict', ALREADY_RECORDED);
+      throw await this.alreadyRecordedError(admin, args.path);
     }
     if (error || !row) {
       // A failed metadata insert leaves an orphan object — roll it back
