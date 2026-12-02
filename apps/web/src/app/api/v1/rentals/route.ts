@@ -119,9 +119,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: e.code, message: e.message }, { status });
     }
     // assertWarehouseAccess throws this, not a ServiceError — without the arm
-    // a warehouse-scoped refusal would surface as an opaque 500. A 403 with
-    // its words, or, when the caller's own access could not be read, the
-    // retryable 503 (reported as a warning), never a final "no access".
+    // a warehouse-scoped refusal would surface as an opaque 500. Answered by
+    // the shared arm: a 403 with its words, or the retryable 503 for a failed
+    // read of the caller's own access. RentalsService.create makes no
+    // warehouse check today, so this arm is a safety net, not a path.
     if (e instanceof ForbiddenError) {
       return forbiddenOrInternalResponse(e, 'api.v1.rentals.create', {
         organizationId: ctx.organizationId,

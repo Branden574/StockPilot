@@ -221,10 +221,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { status: 500 },
       );
     }
-    // Everything else: a refusal keeps its status, words and details; the
-    // warehouse gate (every requireWarehouseAccess, made before the write) is
-    // a 403, or the retryable 503 when the caller's access could not be read;
-    // a fault is reported once and answered with the fixed sentence.
+    // Everything else: a refusal keeps its status, words and details; a
+    // fault is reported once and answered with the fixed sentence.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
     return serviceErrorResponse(e, 'api.v1.orders.transition', {
       organizationId: ctx.organizationId,
       extra: { action: a.action },

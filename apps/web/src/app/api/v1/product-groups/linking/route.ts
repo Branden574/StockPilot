@@ -35,10 +35,10 @@ export const dynamic = 'force-dynamic';
  * A refusal keeps its status and words, with the `details` the service set
  * (the sports vocabulary code, ITEM_ALREADY_GROUPED or VARIANT_ALREADY_EXISTS,
  * and the offending item ids), so a client can name the exact rows; no
- * `details` key when it set none, and never an internal error's. A warehouse
- * refusal is a 403, or the retryable 503 when the caller's access could not
- * be read. A fault is reported under the handler's tag and answered with the
- * fixed sentence.
+ * `details` key when it set none, and never an internal error's. A fault
+ * is reported under the handler's tag and answered with the fixed sentence.
+ * The linking services make no warehouse check, so no warehouse refusal
+ * reaches here today.
  */
 function errorResponse(e: unknown, tag: string, organizationId: string) {
   return serviceErrorResponse(e, tag, { organizationId });

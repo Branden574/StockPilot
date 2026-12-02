@@ -47,7 +47,15 @@ import { POST as createRental } from './v1/rentals/route';
  *     database's text, cause or hint, and none of an internal error's
  *     details.
  *
- * Each service method throws whatever the case names.
+ * Each service method throws whatever the case names, so this proves the
+ * routes' mapping only, not which answers their services can produce today.
+ * Where the services stand (route comments say the same): the order and
+ * placement services answer a failed access read as a retryable 409, and the
+ * staging, linking, count and rental paths raise no warehouse refusal; the
+ * 503 is reachable on item create and size runs, item history and kit
+ * distribution. The real sources are tested in lib/auth/
+ * warehouse.unreadable.test.ts (forcedWarehouseId) and
+ * server/services/inventory.itemHistory.test.ts.
  */
 
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));

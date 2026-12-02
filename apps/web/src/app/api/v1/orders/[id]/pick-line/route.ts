@@ -63,11 +63,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await new OrderRequestsService(ctx).recordPickedLine(id, parsed.data.lineId, parsed.data.quantity);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    // A refusal keeps its status, words and details. The warehouse check
-    // (write access to the order's warehouse) is a 403 with its sentence for
-    // the picker, never a reported 500 (small fixes slice 2 review), or the
-    // retryable 503 when the caller's access could not be read. A fault is
-    // reported and answered with the fixed sentence.
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.orders.pick_line', {
       organizationId: ctx.organizationId,
     });

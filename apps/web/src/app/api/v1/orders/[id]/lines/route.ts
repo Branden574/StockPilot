@@ -95,9 +95,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // round 2): `details.reason` 'busy' wrote nothing and is safe to send
     // again; 'partial' saved the top-ups and must never be resent, only
     // reloaded. serviceErrorResponse never sends an internal error's details.
-    // The warehouse check (made before any write) is a 403, or the retryable
-    // 503 when the caller's access could not be read: the phone's sheet
-    // closes for a 403 and keeps the draft for a 503.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
     return serviceErrorResponse(e, 'api.v1.orders.add_lines', {
       organizationId: ctx.organizationId,
     });
@@ -158,10 +159,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    // A refusal keeps its status, words and details. The warehouse check is
-    // a 403 (a permanent refusal, never the retryable 500 it once fell
-    // through to), or the retryable 503 when the caller's access could not be
-    // read. A fault is reported and answered with the fixed sentence.
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.orders.update_line', {
       organizationId: ctx.organizationId,
     });
@@ -209,10 +212,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    // A refusal keeps its status, words and details. The warehouse check is
-    // a 403 (a permanent refusal, never the retryable 500 it once fell
-    // through to), or the retryable 503 when the caller's access could not be
-    // read. A fault is reported and answered with the fixed sentence.
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.orders.remove_line', {
       organizationId: ctx.organizationId,
     });

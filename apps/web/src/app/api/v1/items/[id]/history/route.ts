@@ -85,9 +85,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     return NextResponse.json(page, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
-    // A refusal keeps its status and words; a warehouse refusal is a 403, or
-    // the retryable 503 when the caller's access could not be read; a fault is
-    // reported and answered with the fixed sentence.
+    // A refusal keeps its status and words; a fault is reported and answered
+    // with the fixed sentence. itemMovementHistory refuses an item outside the
+    // caller's warehouses (403), and, when the caller's own access could not
+    // be read, says so with the access-unreadable mark: the retryable 503.
     return serviceErrorResponse(e, 'api.v1.items.history');
   }
 }

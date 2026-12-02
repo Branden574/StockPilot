@@ -429,10 +429,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     // Everything else. A refusal keeps its status and words, with its
     // APP-AUTHORED details (the book-crate confirmation payload the phone
-    // retries on); an internal_error's details stay server-side (S13). A
-    // warehouse refusal is a 403, or the retryable 503 when the caller's
-    // access could not be read (both are decided before the move is written).
-    // A fault is reported and answered with the fixed sentence.
+    // retries on); an internal_error's details stay server-side (S13). The
+    // placement gate (LocationsService) answers a warehouse refusal as a
+    // ServiceError (403), and a failed read of the caller's own access as a
+    // retryable 409 conflict, so no ForbiddenError reaches here today. A fault
+    // is reported and answered with the fixed sentence.
     return serviceErrorResponse(e, 'api.v1.items.transfer', {
       organizationId: ctx.organizationId,
     });

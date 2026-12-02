@@ -365,16 +365,38 @@ const OWN_WAREHOUSE_ANSWERS: Record<string, { branches: number; reason: string }
 const HAND_ANSWER_RE = /NextResponse\.json\(|new NextResponse\(|new Response\(|Response\.json\(/;
 const SHARED_ANSWER_RE = /forbiddenOrInternalResponse\(|serviceErrorResponse\(/;
 
+/** A test that the caught value is a warehouse refusal: by class or by name. */
+const WAREHOUSE_TEST_RE = /instanceof\s+ForbiddenError\b|\.name\s*===?\s*['"`]ForbiddenError['"`]/g;
+
+/**
+ * Whether a branch's condition leaves the unreadable case out: it requires
+ * `!x.accessUnreadable`, `x.accessUnreadable === false` or `!== true`, and has
+ * no `||` that could let the unreadable case in anyway. Merely naming the
+ * field (`&& e.accessUnreadable`, `|| e.accessUnreadable`) is not enough.
+ */
+function excludesUnreadable(condition: string): boolean {
+  if (/\|\|/.test(condition)) return false;
+  return (
+    /!\s*[\w$.?]+\.accessUnreadable\b(?!\s*[=!]==?)/.test(condition) ||
+    /\.accessUnreadable\s*===\s*false\b/.test(condition) ||
+    /\.accessUnreadable\s*!==\s*true\b/.test(condition)
+  );
+}
+
 /** Hand-written ForbiddenError answers that do not leave the unreadable case to the helper. */
 function ownWarehouseAnswers(source: string): number {
   const src = stripComments(source);
   let count = 0;
-  for (const m of src.matchAll(/instanceof\s+ForbiddenError\b/g)) {
+  for (const m of src.matchAll(WAREHOUSE_TEST_RE)) {
     const at = m.index!;
-    const branch = branchAt(src, at);
+    let branch = branchAt(src, at);
     const branchAtIndex = src.indexOf(branch, at);
     const condition = src.slice(at, branchAtIndex === -1 ? at : branchAtIndex);
-    if (/accessUnreadable/.test(condition)) continue;
+    // `if (!(e instanceof ForbiddenError)) throw e;`: the answer is below it.
+    const negated = /!\(\s*[\w.]+\s*$/.test(src.slice(Math.max(0, at - 60), at));
+    if (negated && /\bthrow\b/.test(branch)) {
+      branch = restOfBlock(src, branchAtIndex + branch.length);
+    } else if (excludesUnreadable(condition)) continue;
     if (HAND_ANSWER_RE.test(branch) && !SHARED_ANSWER_RE.test(branch)) count++;
   }
   return count;
@@ -412,6 +434,32 @@ describe('warehouse refusals under app/api answer the unreadable case as the ret
           return serviceErrorResponse(e, 'tag');
         }`),
     ).toBe(0);
+  });
+
+  it('naming the field, or testing the class by name, does not exempt a final 403', () => {
+    const answer = "return NextResponse.json({ error: 'forbidden' }, { status: 403 });";
+    for (const condition of [
+      'e instanceof ForbiddenError && e.accessUnreadable',
+      'e instanceof ForbiddenError && (e.accessUnreadable || true)',
+      'e instanceof ForbiddenError && !e.accessUnreadable || other',
+      'e instanceof ForbiddenError && e.accessUnreadable === true',
+      "e instanceof Error && e.name === 'ForbiddenError'",
+      "(e as Error).name == 'ForbiddenError'",
+    ]) {
+      expect(ownWarehouseAnswers(`if (${condition}) {\n  ${answer}\n}`), condition).toBe(1);
+    }
+    expect(
+      ownWarehouseAnswers(
+        `} catch (e) {\n  if (!(e instanceof ForbiddenError)) throw e;\n  ${answer}\n}`,
+      ),
+    ).toBe(1);
+    for (const condition of [
+      'e instanceof ForbiddenError && !e.accessUnreadable',
+      'e instanceof ForbiddenError && e.accessUnreadable === false',
+      "e instanceof Error && e.name === 'ForbiddenError' && e.accessUnreadable !== true",
+    ]) {
+      expect(ownWarehouseAnswers(`if (${condition}) {\n  ${answer}\n}`), condition).toBe(0);
+    }
   });
 
   it('every hand-written warehouse answer is listed, with the count in its file', () => {

@@ -145,9 +145,10 @@ export async function GET(req: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (e) {
-    // A refusal keeps its status and words; a warehouse refusal is a 403, or
-    // the retryable 503 when the caller's access could not be read; a fault is
-    // reported and answered with the fixed sentence.
+    // A refusal keeps its status and words; a fault is reported and answered
+    // with the fixed sentence. The worklist is narrowed by the caller's access
+    // (and by RLS), never refused by it, so no warehouse refusal reaches here
+    // today.
     return serviceErrorResponse(e, 'api.v1.inventory.staging');
   }
 }

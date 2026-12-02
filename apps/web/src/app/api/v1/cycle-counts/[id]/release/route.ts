@@ -66,10 +66,10 @@ export async function POST(
     return NextResponse.json({ ok: true, cycleCount: row });
   } catch (e) {
     // A refusal keeps its status (serviceErrorStatus, plan limit included),
-    // words and details; the warehouse refusal is answered as the count
-    // routes answer it (403, or the retryable 503 when the caller's access
-    // could not be read); a fault is reported and answered with the fixed
-    // sentence (S16). The phone's sheet shows only the message.
+    // words and details; a fault is reported and answered with the fixed
+    // sentence (S16). release makes no warehouse check of its own (the RPC
+    // decides), so no warehouse refusal reaches here today. The phone's sheet
+    // shows only the message.
     return serviceErrorResponse(e, 'api.v1.cycle_counts.release', {
       organizationId: ctx.organizationId,
     });
