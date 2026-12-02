@@ -16,6 +16,7 @@ import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { uncheckedAccessMessage } from '@/server/lib/action-error-result';
 import { fetchCountAssignees } from '@/server/lib/count-assignees';
+import { SERVER_BUSY_CODE, ServerBusyError } from '@/server/lib/server-busy';
 import { ServiceError, withContext, type ServiceContext } from '@/server/services/context';
 import { ExceptionEscalationService } from '@/server/services/exception-escalation';
 import { ExceptionEvidenceService } from '@/server/services/exception-evidence';
@@ -97,6 +98,18 @@ function fail(e: unknown, tag: string, opts: { serverProblem?: string } = {}): F
   // (reported there, as a warning), never "Something went wrong".
   const unchecked = uncheckedAccessMessage(e, tag);
   if (unchecked) return { error: { message: unchecked, reason: null } };
+  // The server was busy and wrote nothing: the same request may be sent
+  // again (the photo panel resends the same upload's finalize).
+  if (e instanceof ServerBusyError) {
+    void reportError(e, { tag, level: 'warning' });
+    return {
+      error: {
+        message: 'Something went wrong. Please try again.',
+        reason: SERVER_BUSY_CODE,
+        retryable: true,
+      },
+    };
+  }
   if (!(e instanceof ServiceError) || e.code === 'internal_error') {
     // A bug or a database failure: reported, and answered generically (the
     // /api/v1/exceptions routes report the same way).

@@ -439,6 +439,23 @@ describe('a lost answer is asked for again, never started over', () => {
     expect(finalizes().map((f) => (f.body as { path: string }).path)).toEqual([MINTED_PATH, MINTED_PATH]);
   });
 
+  it("the server's busy answer (503 server_busy, the picture decoder was full, nothing written) is sent again with the same path, and the photo is saved once", async () => {
+    finalizeQueue = [
+      {
+        status: 503,
+        body: { error: 'server_busy', message: 'Something went wrong. Please try again.' },
+      },
+      sameRow,
+    ];
+    const res = await runWithClock(() => upload(), ITEM_PHOTO_UNAVAILABLE_WAIT_MS * 2);
+    expect(res).toMatchObject({ ok: true });
+    expect(finalizes().map((f) => (f.body as { path: string }).path)).toEqual([
+      MINTED_PATH,
+      MINTED_PATH,
+    ]);
+    expect(fetchSteps().filter((s) => s.url.endsWith('/images/upload-url'))).toHaveLength(1);
+  });
+
   it('503 every time: the same cap of sends, then "The server had a problem. Try again in a moment."', async () => {
     answers.finalize = { status: 503, body: { error: 'unavailable' } };
     const res = await runWithClock(() => upload(), ITEM_PHOTO_UNAVAILABLE_WAIT_MS * ITEM_PHOTO_FINALIZE_ATTEMPTS);

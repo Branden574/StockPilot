@@ -68,6 +68,10 @@ vi.mock('@/lib/rate-limit', () => ({
     limiter.counts.set(key, count + 1);
     return { allowed: true, count: count + 1, resetAt };
   }),
+  releaseRateLimitClaim: vi.fn(async (key: string) => {
+    limiter.counts.delete(key);
+    return true;
+  }),
 }));
 /** The per-person finalize limit's key for the tests' user. */
 const PERSON_KEY = 'maintenance:finalize:user-test';
@@ -80,6 +84,9 @@ vi.mock('@/lib/image-reencode', async (importOriginal) => {
 const adminHolder = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => adminHolder.client) }));
 
+import { DecodeBusy } from '@/lib/image-decode';
+import { releaseRateLimitClaim } from '@/lib/rate-limit';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { recordSecurityEvent } from '@/server/security/events';
 import { expectOneRefusal, HTML_PAGE, withArchiveAfter } from '@/test/upload-fixtures';
 
@@ -1344,5 +1351,50 @@ describe('the upload check (part 6)', () => {
     await expect(svc.finalize(REQ, finalizeArgs('jpeg'))).rejects.toMatchObject({ message: 'invalid_image' });
     expect(bucket.objects.has(`${stem}.jpg`)).toBe(false);
     expect(inserted).toHaveLength(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('a busy picture decoder refuses nothing', () => {
+  it('answers "try again": the upload and its thumbnail name are kept, nothing written, recorded or told, the claim given back; the same finalize then records it', async () => {
+    bucket.put(`${stem}.jpg`, await phonePhoto('jpeg'), 'image/jpeg');
+    bucket.put(THUMB, clientThumb, 'image/jpeg');
+    const { svc, inserted } = setup();
+    vi.mocked(reencodeWithoutMetadata).mockRejectedValueOnce(new DecodeBusy('made-up full slot'));
+
+    await expect(svc.finalize(REQ, finalizeArgs('jpeg'))).rejects.toBeInstanceOf(ServerBusyError);
+    expect(bucket.objects.has(`${stem}.jpg`)).toBe(true);
+    expect(bucket.objects.has(THUMB)).toBe(true);
+    expect(bucket.calls.remove).toEqual([]);
+    expect(bucket.calls.upload).toEqual([]);
+    expect(inserted).toHaveLength(0);
+    expect(notify).not.toHaveBeenCalled();
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(audit).mock.calls.some(([e]) => e.event === 'security.upload_refused_removed'),
+    ).toBe(false);
+    expect(releaseRateLimitClaim).toHaveBeenCalledWith(`maintenance:finalize-upload:${stem}`);
+
+    // Sent again at once: not "being saved", and recorded once.
+    await expect(svc.finalize(REQ, finalizeArgs('jpeg'))).resolves.toMatchObject({ id: 'att-1' });
+    expect(inserted).toHaveLength(1);
+  });
+
+  it('busy on the second, lower-quality re-encode: the same answer, nothing deleted', async () => {
+    bucket.put(`${stem}.jpg`, await phonePhoto('jpeg'), 'image/jpeg');
+    const { svc, inserted } = setup();
+    const real =
+      await vi.importActual<typeof import('@/lib/image-reencode')>('@/lib/image-reencode');
+    const first = await real.reencodeWithoutMetadata(bucket.bytes(`${stem}.jpg`)!, 'jpeg');
+    const grown = { ...first!, master: new Uint8Array(MAINTENANCE_MAX_PHOTO_BYTES + 1) };
+    vi.mocked(reencodeWithoutMetadata)
+      .mockResolvedValueOnce(grown)
+      .mockRejectedValueOnce(new DecodeBusy('made-up full slot'));
+
+    await expect(svc.finalize(REQ, finalizeArgs('jpeg'))).rejects.toBeInstanceOf(ServerBusyError);
+    expect(bucket.calls.remove).toEqual([]);
+    expect(inserted).toHaveLength(0);
+    expect(notify).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { withCappedImage } from './image-decode';
+import { DecodeBusy, withCappedImage } from './image-decode';
 import { IMAGE_VARIANTS } from './image-variants.config';
 
 /**
@@ -24,7 +24,9 @@ import { IMAGE_VARIANTS } from './image-variants.config';
  * must be a PNG, JPEG, WebP or AVIF within that format's pixel cap (50
  * million; AVIF 4096 x 4096), and it opens sharp with the EXIF orientation
  * applied. null when the bytes cannot be decoded (not one of those formats,
- * over the cap, or a file sharp's build cannot read).
+ * over the cap, or a file sharp's build cannot read). DecodeBusy (the
+ * decoder's one-at-a-time slot was full) is thrown as it is: it says nothing
+ * about the photo, and the caller tries again later.
  */
 
 /** The config's 0-1 qualities, as sharp's 1-100. */
@@ -41,7 +43,8 @@ export async function makeItemPhotoThumbnail(bytes: Uint8Array): Promise<Uint8Ar
     );
     if (out.byteLength === 0) return null;
     return new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
-  } catch {
+  } catch (e) {
+    if (e instanceof DecodeBusy) throw e;
     return null;
   }
 }
@@ -57,7 +60,8 @@ export async function makeItemPhotoThumbnail(bytes: Uint8Array): Promise<Uint8Ar
  * `data:image/webp;base64,...` URL. A value longer than
  * IMAGE_VARIANTS.lqip.maxChars (the 0122 size check) is dropped, as the web
  * drops it, and the row is then written with no placeholder. Same capped
- * decode as the thumbnail above; null when the bytes cannot be decoded.
+ * decode as the thumbnail above; null when the bytes cannot be decoded, and
+ * DecodeBusy thrown as it is.
  */
 export async function makeItemPhotoLqip(bytes: Uint8Array): Promise<string | null> {
   try {
@@ -71,7 +75,8 @@ export async function makeItemPhotoLqip(bytes: Uint8Array): Promise<string | nul
     if (out.byteLength === 0) return null;
     const url = `data:image/webp;base64,${out.toString('base64')}`;
     return url.length <= IMAGE_VARIANTS.lqip.maxChars ? url : null;
-  } catch {
+  } catch (e) {
+    if (e instanceof DecodeBusy) throw e;
     return null;
   }
 }

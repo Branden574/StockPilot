@@ -428,3 +428,23 @@ describe('stripMetadataForServing', () => {
     }
   });
 });
+
+describe('a busy picture decoder is not a refused photo', () => {
+  it('reencodeWithoutMetadata passes DecodeBusy on; bytes it cannot read still answer null', async () => {
+    const { DecodeBusy } = await import('./image-decode');
+    const { whileHeavySlotFull } = await import('@/test/heavy-slot');
+    // A progressive JPEG decodes in the one-at-a-time slot.
+    const heavy = new Uint8Array(
+      await sharp({ create: { width: 64, height: 48, channels: 3, background: '#368' } })
+        .jpeg({ progressive: true })
+        .toBuffer(),
+    );
+    await whileHeavySlotFull(async () => {
+      await expect(reencodeWithoutMetadata(heavy, 'jpeg')).rejects.toBeInstanceOf(DecodeBusy);
+    });
+    await expect(reencodeWithoutMetadata(heavy, 'jpeg')).resolves.not.toBeNull();
+    await expect(
+      reencodeWithoutMetadata(new Uint8Array([0xff, 0xd8, 0xff]), 'jpeg'),
+    ).resolves.toBeNull();
+  });
+});

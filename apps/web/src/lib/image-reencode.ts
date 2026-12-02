@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { withCappedImage, type ImageKind } from '@/lib/image-decode';
+import { DecodeBusy, withCappedImage, type ImageKind } from '@/lib/image-decode';
 
 /**
  * Re-encode an uploaded photo WITHOUT its metadata, and derive its thumbnail
@@ -46,7 +46,10 @@ import { withCappedImage, type ImageKind } from '@/lib/image-decode';
  * through the capped decoder (lib/image-decode.ts withCappedImage), which
  * checks the bytes against fixed limits before sharp opens them. Any failure,
  * a refusal by those limits included, resolves to null; the caller rejects
- * the upload and deletes the object.
+ * the upload and deletes the object. One does not: DecodeBusy (the decoder's
+ * one-at-a-time slot was full or waited on too long) is thrown as it is,
+ * since it says nothing about the photo; the caller answers "try again" and
+ * keeps the upload.
  */
 
 export type ReencodeKind = 'jpeg' | 'png' | 'webp';
@@ -146,7 +149,8 @@ export async function reencodeWithoutMetadata(
       width: info.width ?? null,
       height: info.height ?? null,
     };
-  } catch {
+  } catch (e) {
+    if (e instanceof DecodeBusy) throw e;
     return null;
   }
 }

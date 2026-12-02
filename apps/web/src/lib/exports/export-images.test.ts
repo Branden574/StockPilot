@@ -47,6 +47,7 @@ vi.mock('@/server/services/item-images', () => ({
 import { ItemImagesService } from '@/server/services/item-images';
 
 import { COVER_HOST_ALLOWLIST } from '@/lib/books/cover-hosts';
+import { DecodeBusy } from '@/lib/image-decode';
 import { readImageDimensions } from '@/lib/inventory-export-xlsx';
 
 import {
@@ -1417,6 +1418,43 @@ describe('fetchExportImageBytes — WebP is decoded server-side (sharp)', () => 
     expect(skippedReasons.unsupported).toBe(1);
   });
 
+  it('a decoder too busy to take it (DecodeBusy) is tried again, never counted as unsupported', async () => {
+    const webp = await makeWebp(8);
+    const fetchImpl = vi.fn(async () => bytesResponse(webp, 'image/webp'));
+    let calls = 0;
+    const decodeImage = vi.fn(async (): Promise<EmbeddedImage | null> => {
+      calls += 1;
+      if (calls === 1) throw new DecodeBusy('made-up full slot');
+      return { data: new Uint8Array(PNG_SIGNATURE), extension: 'png' };
+    });
+    const { images, skipped, skippedReasons } = await fetchExportImageBytes(
+      new Map([['a', 'https://signed.example/a.webp']]),
+      { fetchImpl: fetchImpl as unknown as typeof fetch, decodeImage, sleep: async () => {} },
+    );
+    expect(images.has('a')).toBe(true);
+    expect(skipped).toBe(0);
+    expect(skippedReasons.unsupported).toBe(0);
+    expect(decodeImage).toHaveBeenCalledTimes(2);
+  });
+
+  it('busy on every try: skipped, counted as "other", not as unsupported', async () => {
+    const webp = await makeWebp(8);
+    const fetchImpl = vi.fn(async () => bytesResponse(webp, 'image/webp'));
+    const { skipped, skippedReasons } = await fetchExportImageBytes(
+      new Map([['a', 'https://signed.example/a.webp']]),
+      {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        decodeImage: async () => {
+          throw new DecodeBusy('made-up full slot');
+        },
+        sleep: async () => {},
+      },
+    );
+    expect(skipped).toBe(1);
+    expect(skippedReasons.unsupported).toBe(0);
+    expect(skippedReasons.other).toBe(1);
+  });
+
   it('magic wins over the header: WebP bytes under application/octet-stream still decode', async () => {
     const webp = await makeWebp(8);
     const fetchImpl = vi.fn(async () => bytesResponse(webp, 'application/octet-stream'));
@@ -1625,5 +1663,18 @@ describe('fetchExportImageBytes — the capped decoder (S45)', () => {
       ignoreIcc: false,
     };
     expect(callsWith(avif).map((call) => call[1])).toEqual([options, options]);
+  });
+});
+
+describe('webpToPng and a busy decoder', () => {
+  it('passes DecodeBusy on (the export tries again) and still answers null for bytes it cannot read', async () => {
+    const { whileHeavySlotFull } = await import('@/test/heavy-slot');
+    const big = await makeWebp(2100, 2048);
+    await whileHeavySlotFull(async () => {
+      await expect(webpToPng(big, 200)).rejects.toBeInstanceOf(DecodeBusy);
+      // A light decode still runs while the slot is full.
+      expect(await webpToPng(await makeWebp(8), 200)).not.toBeNull();
+    });
+    expect(await webpToPng(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0]), 200)).toBeNull();
   });
 });

@@ -368,6 +368,27 @@ describe('POST /api/admin/backfill-item-thumbs: refusals', () => {
     expect(world.updates).toHaveLength(0);
   });
 
+  it('a busy picture decoder is reported as busy (run it again), never as a photo that cannot be decoded, and nothing is stored', async () => {
+    const { whileHeavySlotFull } = await import('@/test/heavy-slot');
+    const progressive = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: '#468' },
+    })
+      .jpeg({ progressive: true })
+      .toBuffer();
+    world.objects.set(MASTER_A, { bytes: new Uint8Array(progressive), contentType: 'image/jpeg' });
+    const body = await whileHeavySlotFull(async () => (await call(`?ids=${ROW_A}`)).json());
+    expect(body.results[0]).toMatchObject({
+      id: ROW_A,
+      outcome: 'failed',
+      error: 'the server was busy; run it again',
+    });
+    expect(world.uploads).toHaveLength(0);
+    expect(world.updates).toHaveLength(0);
+    // The next run makes it.
+    const again = await (await call(`?ids=${ROW_A}`)).json();
+    expect(again.results).toEqual([{ id: ROW_A, outcome: 'created', thumbPath: THUMB_A }]);
+  });
+
   it('a photo that is missing is reported', async () => {
     world.objects.delete(MASTER_A);
     const body = await (await call(`?ids=${ROW_A}`)).json();

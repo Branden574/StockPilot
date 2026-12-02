@@ -212,3 +212,23 @@ describe('makeItemPhotoLqip', () => {
     expect(sharpCalls).toEqual([]);
   });
 });
+
+describe('a busy picture decoder', () => {
+  it('is passed on (the caller answers "try again"); bytes that cannot be decoded still answer null', async () => {
+    const { DecodeBusy } = await import('./image-decode');
+    const { whileHeavySlotFull } = await import('@/test/heavy-slot');
+    const heavy = new Uint8Array(
+      await sharp({ create: { width: 64, height: 48, channels: 3, background: '#368' } })
+        .jpeg({ progressive: true })
+        .toBuffer(),
+    );
+    await whileHeavySlotFull(async () => {
+      await expect(makeItemPhotoThumbnail(heavy)).rejects.toBeInstanceOf(DecodeBusy);
+      await expect(makeItemPhotoLqip(heavy)).rejects.toBeInstanceOf(DecodeBusy);
+    });
+    await expect(makeItemPhotoThumbnail(heavy)).resolves.not.toBeNull();
+    const junk = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    await expect(makeItemPhotoThumbnail(junk)).resolves.toBeNull();
+    await expect(makeItemPhotoLqip(junk)).resolves.toBeNull();
+  });
+});

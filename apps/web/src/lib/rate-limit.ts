@@ -116,6 +116,30 @@ async function countRequest(
 }
 
 /**
+ * Gives back a one-holder claim taken with checkRateLimit(key, 1, ...): the
+ * bucket of `key` is deleted, so the next checkRateLimit of that key is
+ * allowed at once. Only the request that was allowed the claim calls this,
+ * and only when it wrote nothing (a finalize the picture decoder was too
+ * busy to take), so a resend of the same finalize is not told "being saved"
+ * for the rest of the claim's window. Never throws: a release that fails
+ * leaves the claim to expire as before. Answers whether the bucket is gone.
+ */
+export async function releaseRateLimitClaim(key: string): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    const { error } = await admin.from('rate_limit_buckets').delete().eq('key', key);
+    if (error) {
+      console.warn('[rate-limit] claim not released', error.message);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn('[rate-limit] claim not released', e);
+    return false;
+  }
+}
+
+/**
  * Test-only — clears all buckets from the table. Tests should reset
  * to a known state between runs.
  */
