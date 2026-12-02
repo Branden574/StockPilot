@@ -316,7 +316,6 @@ export function shouldGlassCountHeaderScroll(
     return false;
   if (fontScale <= GLASS_COUNT_HEADER_MIN_FONT_SCALE) return false;
   const points =
-    GLASS_COUNT_HEADER_POINTS_AT_DEFAULT +
-    (fontScale - 1) * GLASS_COUNT_HEADER_POINTS_PER_SCALE;
+    GLASS_COUNT_HEADER_POINTS_AT_DEFAULT + (fontScale - 1) * GLASS_COUNT_HEADER_POINTS_PER_SCALE;
   return points > windowHeight * GLASS_COUNT_HEADER_MAX_WINDOW_SHARE;
 }
