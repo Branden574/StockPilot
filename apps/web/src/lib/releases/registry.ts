@@ -308,7 +308,7 @@ export const RELEASES: Release[] = [
           'In Settings, Integrations, an API key that StockPilot has paused now reads Paused by StockPilot, with when the pause started and when it ends, or that it lasts until StockPilot releases it. Until now such a key still read Active. Requests that use a paused key are refused while it is paused. Only StockPilot can lift the pause; you can still revoke the key. A pause with an end time is lifted automatically shortly after that time.',
         whyItMatters: 'You could not tell from your own key list why a key had stopped working.',
         howItAffectsYou:
-          'Nothing changes unless StockPilot pauses one of your keys, which it does only when a key looks to be at risk. If it does, your key list tells you.',
+          'Nothing changes unless StockPilot pauses one of your keys, for example when a key looks to be at risk. If it does, your key list tells you.',
         whatToDo:
           'No action needed. If a key shows as paused and you were not expecting it, contact support.',
         link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
