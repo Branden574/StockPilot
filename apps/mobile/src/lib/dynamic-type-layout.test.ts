@@ -14,6 +14,7 @@ import {
   liveFontScaleKey,
   pillWidth,
   shouldCountHeaderScroll,
+  shouldGlassCountHeaderScroll,
   COUNT_LINE_LINE_HEIGHT,
   shouldStackItemTabs,
   shouldStackRow,
@@ -335,6 +336,27 @@ describe('shouldCountHeaderScroll', () => {
     expect(shouldCountHeaderScroll(3, 0)).toBe(false);
     expect(shouldCountHeaderScroll(null, 874)).toBe(false);
     expect(shouldCountHeaderScroll(3, undefined)).toBe(false);
+  });
+});
+
+describe('shouldGlassCountHeaderScroll', () => {
+  it('stays pinned at every ordinary size, on a tall and a small phone', () => {
+    for (const h of [667, 874]) for (const fs of [0.8, 1, 1.15, 1.35, 1.4])
+      expect(shouldGlassCountHeaderScroll(fs, h)).toBe(false);
+  });
+  it('tall phone: pinned through AX3 (about 2.35), scrolls from about 2.4 up to AX5', () => {
+    for (const fs of [1.64, 1.79, 2.1, 2.3]) expect(shouldGlassCountHeaderScroll(fs, 874)).toBe(false);
+    for (const fs of [2.5, 2.8, 3.1]) expect(shouldGlassCountHeaderScroll(fs, 874)).toBe(true);
+  });
+  it('small phone: scrolls from the first accessibility size', () => {
+    expect(shouldGlassCountHeaderScroll(1.64, 667)).toBe(true);
+    expect(shouldGlassCountHeaderScroll(3.1, 667)).toBe(true);
+  });
+  it('a missing or invalid measurement keeps it pinned', () => {
+    expect(shouldGlassCountHeaderScroll(NaN, 874)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(3, 0)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(null, 874)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(3, undefined)).toBe(false);
   });
 });
 

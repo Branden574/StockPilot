@@ -302,3 +302,37 @@ export const COUNT_LINE_LINE_HEIGHT = {
   small: 14,
   variance: 16,
 } as const;
+
+/**
+ * Cycle count (newer look): where the pinned header ends, measured from the
+ * top of the window (so it includes the status bar), on a 874pt phone:
+ * about 289pt at default size, 347 at the third accessibility size, 364 at the
+ * largest. Most of it (Back, the nav, the scan capsules) is capped, so it grows
+ * far slower than Classic's 175 to 540: about 43pt per unit of scale.
+ */
+export const GLASS_COUNT_HEADER_POINTS_AT_DEFAULT = 289;
+export const GLASS_COUNT_HEADER_POINTS_PER_SCALE = 43;
+/** The most of the window the pinned newer-look header may take. */
+export const GLASS_COUNT_HEADER_MAX_WINDOW_SHARE = 0.4;
+/** Never scroll the header at or below this scale (the largest ordinary size is 1.35). */
+export const GLASS_COUNT_HEADER_MIN_FONT_SCALE = ROW_STACK_FONT_SCALE;
+
+/**
+ * Should the newer look's open count scroll its header with the page? A sibling
+ * of shouldCountHeaderScroll with its own constants: Classic's estimate (175pt
+ * times the scale) would overshoot this header at every size. Ordinary sizes
+ * (up to 1.4) and a missing or invalid measurement keep it pinned.
+ */
+export function shouldGlassCountHeaderScroll(
+  fontScale: number | null | undefined,
+  windowHeight: number | null | undefined,
+): boolean {
+  if (typeof fontScale !== 'number' || !Number.isFinite(fontScale) || fontScale <= 0) return false;
+  if (typeof windowHeight !== 'number' || !Number.isFinite(windowHeight) || windowHeight <= 0)
+    return false;
+  if (fontScale <= GLASS_COUNT_HEADER_MIN_FONT_SCALE) return false;
+  const points =
+    GLASS_COUNT_HEADER_POINTS_AT_DEFAULT +
+    (fontScale - 1) * GLASS_COUNT_HEADER_POINTS_PER_SCALE;
+  return points > windowHeight * GLASS_COUNT_HEADER_MAX_WINDOW_SHARE;
+}

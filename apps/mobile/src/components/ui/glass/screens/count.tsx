@@ -77,6 +77,14 @@ function build(lg: GlassLook) {
       alignItems: 'center',
       gap: GLASS_METRICS.nav.gap,
     },
+    // The nav when the header scrolls with the page at the largest text sizes:
+    // the title wraps, so the row may grow past the 44pt it keeps otherwise.
+    navGrowing: {
+      minHeight: GLASS_METRICS.nav.height,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: GLASS_METRICS.nav.gap,
+    },
     // .ios-nav .ttl [701]: 17/600, -0.4, centred.
     navTitle: {
       ...semi(17, lg.c.ink),

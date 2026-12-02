@@ -60,6 +60,7 @@ import {
   COUNT_LINE_LINE_HEIGHT as LH,
   footerReservation,
   shouldCountHeaderScroll,
+  shouldGlassCountHeaderScroll,
 } from '@/lib/dynamic-type-layout';
 import {
   cacheCycleCount,
@@ -1221,9 +1222,11 @@ export default function CycleCountDetail() {
   // count always scrolls it with the page; an open count does so only once the
   // text is large enough that the pinned header would take too much of the
   // window (shouldCountHeaderScroll), so counters keep the pinned reference and
-  // progress at ordinary sizes. The newer look keeps it pinned.
+  // progress at ordinary sizes. The newer look does the same for an open count,
+  // by its own measured rule (shouldGlassCountHeaderScroll); a finished count
+  // there keeps its pinned header.
   const headerInScroll = lg
-    ? false
+    ? !!header && !isFinishedCount(header.status) && shouldGlassCountHeaderScroll(fontScale, windowHeight)
     : (!!header && isFinishedCount(header.status)) ||
       shouldCountHeaderScroll(fontScale, windowHeight);
   const headerBlock = (
@@ -1231,11 +1234,13 @@ export default function CycleCountDetail() {
       {/* Liquid Glass: the board's nav (Back circle, the reference as the
             title, the sync capsule); Classic's Back stays its words. */}
       {lg ? (
-        <View style={glassCountStyles(lg).nav}>
+        <View style={headerInScroll ? glassCountStyles(lg).navGrowing : glassCountStyles(lg).nav}>
           <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
           <Text
             style={glassCountStyles(lg).navTitle}
-            numberOfLines={1}
+            // Pinned: one line, as always. Scrolling with the page it wraps, so a
+            // long reference is read whole at the largest sizes.
+            numberOfLines={headerInScroll ? undefined : 1}
             selectable
             accessibilityLabel={
               headerView.kind === 'known' && headerView.reference
