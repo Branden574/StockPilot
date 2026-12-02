@@ -885,12 +885,14 @@ export async function completePasswordResetAction(
   const atUpdate = atUpdateNow.claims;
   if (!openedFromResetLink(atUpdate.amr, Math.floor(Date.now() / 1000))) {
     return err('forbidden', RESET_NEEDS_LINK);
-  // No current_password here: a reset link's session has none to send. Whether
-  // GoTrue's "Require current password when updating" exempts a recovery
-  // session must be proven against a real provider (a reset link completed
-  // with the switch on) before that switch is turned on.
   }
 
+  // No current_password here: a reset link's session has none to send.
+  // GoTrue's "Require current password" check does not ask it of a session
+  // made by an emailed link's verify (amr 'otp'), which is how every reset
+  // link here opens (/auth/confirm); the lab walk of 2026-12-01 completed a
+  // reset link with the switch on. Should GoTrue ask anyway, its
+  // current_password_* code falls to the fixed sentence below, reported.
   const { data: updated, error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });
@@ -1020,6 +1022,9 @@ export async function completePasswordResetAction(
   return ok({ next: '/signin?reset=success' });
 }
 
+/** The signed-in change's words for a current password that did not match. */
+const CURRENT_PASSWORD_INCORRECT = 'Current password is incorrect';
+
 /**
  * GoTrue's refusal of the signed-in password change, in plain words: read by
  * its code only (auth-error-classify.ts), never its text, which can echo what
@@ -1050,6 +1055,13 @@ function changePasswordRefusal(updateError: unknown): ActionResult<never> {
       );
     case 'session_gone':
       return err('unauthenticated', SESSION_CHANGED);
+    // GoTrue's "Require current password" check. The action always sends the
+    // current password it checked itself, so these say the same as the form's
+    // own words and the app's own check: nothing more about the account.
+    case 'current_required':
+      return err('validation_error', 'Enter your current password');
+    case 'current_invalid':
+      return err('forbidden', CURRENT_PASSWORD_INCORRECT);
     default:
       return unexpectedActionError(updateError, 'actions.auth.change_password');
   }
@@ -1136,7 +1148,7 @@ export async function changePasswordAction(
     if (pw.reason === 'internal_error') {
       return err('internal_error', 'Could not verify your current password. Please try again.');
     }
-    return err('forbidden', 'Current password is incorrect');
+    return err('forbidden', CURRENT_PASSWORD_INCORRECT);
   }
 
   // For MFA-enabled accounts, Supabase requires AAL2 on the SSR session
@@ -1183,11 +1195,10 @@ export async function changePasswordAction(
       'Could not confirm your sign-in just now, so your password was not changed. Try again in a moment.',
     );
   }
-  // current_password goes with the new one, so the change keeps working once
-  // GoTrue's "Require current password when updating" is on (auth-js 2.116.0
+  // current_password goes with the new one, so the change works with GoTrue's
+  // "Require current password when updating" on (auth-js 2.116.0
   // UserAttributes.current_password, sent in the PUT /user body). While that
   // switch is off GoTrue ignores it; the app's own check above stays either way.
-
   const { data: updated, error: updateError } = await supabase.auth.updateUser({
     current_password: parsed.data.currentPassword,
     password: parsed.data.newPassword,

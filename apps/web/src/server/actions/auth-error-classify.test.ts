@@ -90,6 +90,8 @@ describe('classifyPasswordUpdateError', () => {
     [{ code: 'reauthentication_needed', status: 400 }, { kind: 'reauth' }],
     [{ code: 'reauthentication_not_valid', status: 400 }, { kind: 'reauth' }],
     [{ code: 'reauth_nonce_missing', status: 400 }, { kind: 'reauth' }],
+    [{ code: 'current_password_required', status: 400 }, { kind: 'current_required' }],
+    [{ code: 'current_password_invalid', status: 400 }, { kind: 'current_invalid' }],
   ])('reads %j as %j', (error, expected) => {
     expect(classifyPasswordUpdateError(error)).toEqual(expected);
   });
@@ -114,6 +116,14 @@ describe('classifyPasswordUpdateError', () => {
       }),
     ).toBeNull();
     expect(classifyPasswordUpdateError({ message: 'Auth session missing!' })).toBeNull();
+    // GoTrue's text for both current-password refusals is the same sentence;
+    // only the code tells them apart, and the text alone decides nothing.
+    expect(
+      classifyPasswordUpdateError({
+        status: 400,
+        message: 'Current password required when setting new password.',
+      }),
+    ).toBeNull();
     expect(
       classifyPasswordUpdateError({ code: 'unexpected_failure', message: 'insufficient_aal' }),
     ).toBeNull();
@@ -140,6 +150,9 @@ describe('classifyPasswordUpdateError', () => {
     ).toBeNull();
     expect(
       classifyPasswordUpdateError({ name: { toString: () => 'AuthSessionMissingError' } }),
+    ).toBeNull();
+    expect(
+      classifyPasswordUpdateError({ code: { toString: () => 'current_password_invalid' } }),
     ).toBeNull();
   });
 });
