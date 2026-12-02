@@ -189,7 +189,9 @@ export const RELEASES: Release[] = [
     // and maintenance release below is dated 2026-12-02T02:39:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: '2026-12-02T02:39:00Z'): the sign-in
     // alert network mark release below is dated 2026-12-02T10:40:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T10:40:00Z',
+    // Moved again by docs/whats-new-count-screen-large-text (2026-12-02; was: '2026-12-02T10:40:00Z'): the open cycle
+    // count at the largest text sizes release below is dated 2026-12-02T12:45:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-02T12:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -274,6 +276,38 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'count-screen-large-text-2026-12',
+    revision: 1,
+    // The open cycle count screen on the phone at the largest text sizes (PR #723): the lines are laid out again when the
+    // text size changes, the quantity box is lifted fully above the keyboard on iPhone, and the note at the bottom moves
+    // to the end of the list at the largest sizes. The phone gets it by an over-the-air update. publishedAt is the whole
+    // minute as given.
+    // Audience: phone only, and whoever enters a count (stock:adjust, as the text size entry in the count notes release
+    // below), with the cycle counts module on. Left out on purpose: how the screen is built. No links.
+    status: 'published',
+    title: 'An open cycle count stays readable at the largest text sizes',
+    summary:
+      'In the mobile app, an open cycle count lays its lines out again when you change the text size, so item names and quantities are no longer cut off. On iPhone, the quantity box you tap sits fully above the keyboard. At the largest text sizes the note at the bottom moves to the end of the list.',
+    publishedAt: '2026-12-02T12:45:00Z',
+    entries: [
+      {
+        id: 'phone-open-count-large-text',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'An open cycle count stays readable at the largest text sizes in the mobile app',
+        whatChanged:
+          'In the mobile app, if you change the text size while a count is open, the lines are laid out again at the new size, so item names and quantities are no longer cut off. What you typed is kept. On iPhone, the quantity box you tap is now moved fully above the keyboard. At the largest text sizes, the note at the bottom of the screen moves to the end of the list, so the lines have the room. The Post button stays where it was.',
+        whyItMatters:
+          'At large text sizes, lines ran off the edge, the box you were typing in could be hidden behind the keyboard, and the note at the bottom took room the lines needed.',
+        howItAffectsYou:
+          'If you use a large text size on your iPhone or iPad, you can read every line and see the box you are typing in while you count.',
+        whatToDo:
+          'No action needed. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },
