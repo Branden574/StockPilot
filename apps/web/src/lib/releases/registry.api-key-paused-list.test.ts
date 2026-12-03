@@ -10,6 +10,7 @@ import { RELEASES } from './registry';
  * the key list now shows and what to do about a key that shows as paused.
  */
 const ID = 'api-key-paused-by-stockpilot-2026-12';
+const ADMIN_ID = 'admin-screens-follow-permissions-2026-12';
 const PICTURE_ID = 'picture-upload-limits-2026-12';
 const PHONELISTS_ID = 'phone-lists-text-size-2026-12';
 const AT = '2026-12-02T22:15:00Z';
@@ -19,9 +20,10 @@ describe('the paused API key list release', () => {
   it('is published once, at revision 1, directly below the photo uploads release (published later) and above the phone lists release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(PICTURE_ID);
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe(PHONELISTS_ID);
+    expect(RELEASES[1]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[2]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

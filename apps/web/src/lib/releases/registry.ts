@@ -199,7 +199,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-02T22:15:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-picture-limits (2026-12-03; was: '2026-12-02T22:15:00Z'): the photo uploads
     // when the server is busy release below is dated 2026-12-03T02:40:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-03T02:40:00Z',
+    // Moved again by docs/whats-new-admin-permissions (2026-12-03; was: '2026-12-03T02:40:00Z'): the Admin screens
+    // following permissions release below is dated 2026-12-03T06:53:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-03T06:53:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -284,6 +286,36 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'admin-screens-follow-permissions-2026-12',
+    revision: 1,
+    // Admin links and screens follow permissions (PR #738). The web sidebar needs no app update; the phone part went
+    // out in a phone update, so this is published after it.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member is told, since what each person sees depends on their own permissions.
+    // Left out on purpose: how the permission checks are made.
+    status: 'published',
+    title: 'Admin screens follow your permissions',
+    summary:
+      'The Admin links in the web sidebar and the phone menu, and the Admin screens on the phone, now follow the Edit organization details permission instead of the admin and owner roles. With the standard roles nothing changes. If someone changed your permissions, you may see more or fewer Admin links and screens than before.',
+    publishedAt: '2026-12-03T06:53:00Z',
+    entries: [
+      {
+        id: 'admin-screens-follow-permissions',
+        category: 'improved',
+        area: 'Admin',
+        title: 'Admin screens follow your permissions',
+        whatChanged:
+          "The Admin links in the web sidebar and the phone menu, and the Admin screens on the phone, now follow the Edit organization details permission instead of the admin and owner roles. The phone's Audit log follows audit log access, and the phone's Integrations follows the Manage integrations permission. This went to phones in an update.",
+        whyItMatters:
+          "What you see now matches what your workspace's roles and permissions allow, on the web and on the phone.",
+        howItAffectsYou:
+          'With the standard roles nothing changes. If someone changed your permissions, you may see more or fewer Admin links and screens than before. A screen you cannot open says No access and who to ask. A phone that has not finished syncing a workspace says Not synced yet instead of guessing.',
+        whatToDo:
+          'If you need a screen you cannot open, ask someone who manages roles in your workspace.',
       },
     ],
   },
