@@ -374,13 +374,13 @@ export default function RejectedWorkScreen() {
                 {lg ? (
                   <GlassSyncSectionHead
                     lg={lg}
-                    title="Never sent"
+                    title="Not sent"
                     count={neverSentRows.length}
                     tone="danger"
                   />
                 ) : (
                   <View style={{ paddingHorizontal: 4, paddingBottom: 10 }}>
-                    <Eyebrow>{`NEVER SENT · ${neverSentRows.length}`}</Eyebrow>
+                    <Eyebrow>{`NOT SENT · ${neverSentRows.length}`}</Eyebrow>
                   </View>
                 )}
                 <Card padding={0} style={lg ? GLASS_SYNC_LIST : undefined}>

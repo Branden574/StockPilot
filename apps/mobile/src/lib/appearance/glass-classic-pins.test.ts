@@ -678,8 +678,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // bc783ca9...b41f.
   'app/(drawer)/settings/integrations.tsx':
     '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
+  // Re-pinned for the "Not sent" heading (Classic is meant to change: the group of changes that
+  // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
+  // owner said yes to changing this file for this change). The Classic projection and the Liquid
+  // Glass branch differ from before only by that heading. Before this the pin was 0cab0f20...139c.
   'app/(drawer)/settings/rejected-work.tsx':
-    '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
+    '684fca88e3bdec7f835577ef262d884bf6c796df58ceebc36906a8541867cdf6',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was

@@ -786,7 +786,7 @@ describe('Settings: the account screen', () => {
       });
     expect(run(false, 0, 0, 0)).toBe('None');
     expect(run(true, 0, 0, 0)).toBeUndefined();
-    expect(run(false, 3, 1, 1)).toBe('2 never sent · 1 not confirmed · 1 from another account');
+    expect(run(false, 3, 1, 1)).toBe('2 not sent · 1 not confirmed · 1 from another account');
     expect(run(true, 3, 1, 1)).toBeUndefined();
     // Each catch marks this read failed; the flag is set once all three
     // counts have answered or failed, so a read that answers clears it.
@@ -1179,7 +1179,7 @@ describe('Settings: Unsent work', () => {
       'Unsent <Em>work.</Em>',
       '{`QUEUED BY ANOTHER ACCOUNT · ${held.length}`}',
       '{`NOT CONFIRMED · ${unconfirmedRows.length}`}',
-      '{`NEVER SENT · ${neverSentRows.length}`}',
+      '{`NOT SENT · ${neverSentRows.length}`}',
       "'Clear this list?'",
       "'Discard this change?'",
       'Nothing was left unsent.',

@@ -194,7 +194,8 @@ describe('the local record survives', () => {
     // Unsent work lists those adjustments apart, under "Not confirmed".
     expect(rejectedScreen).toContain('(rows ?? []).filter(isUnconfirmedAdjustRow)');
     expect(rejectedScreen).toContain('`NOT CONFIRMED · ${unconfirmedRows.length}`');
-    expect(rejectedScreen).toContain('`NEVER SENT · ${neverSentRows.length}`');
+    expect(rejectedScreen).toContain('`NOT SENT · ${neverSentRows.length}`');
+    expect(rejectedScreen).not.toContain('NEVER SENT');
     expect(rejectedScreen).not.toContain('those changes were never applied');
     expect(rejectedScreen).toContain('listHeld(REJECTED_KEEP_MAX)');
     expect(rejectedScreen).toContain('discardHeldAction(row.id)');
