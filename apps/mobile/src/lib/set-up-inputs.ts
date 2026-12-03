@@ -339,6 +339,20 @@ export function recordMembershipInputs(
   return true;
 }
 
+/**
+ * The number of this run's kept membership answer for the account when that
+ * answer came from a read that STARTED AFTER `readSeq` (a later read that
+ * answered first), else null. Null too for a read that started before a
+ * sign-out: nothing kept since speaks for it. use-workspace.ts loadOrgs hands
+ * the caller of a read the recorder ignored this later answer in its place.
+ */
+export function laterMembershipAnswerKept(userId: string, readSeq: number): number | null {
+  if (readSeq <= forgottenAt) return null;
+  const current = memberships.get(userId);
+  if (!current || current.readSeq === null || current.readSeq <= readSeq) return null;
+  return current.readSeq;
+}
+
 /** Keeps what this answer says for the two-step removal (SignInAnswers). */
 function noteSignInAnswer(
   userId: string,

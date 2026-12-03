@@ -11,6 +11,7 @@ import { readSessionForMembership, signedInSessionId } from './membership-read-s
 import { monotonicNow } from './monotonic-clock';
 import {
   beginSetUpRead,
+  laterMembershipAnswerKept,
   membershipAnswerStands,
   noteMembershipReadFailed,
   recordMembershipInputs,
@@ -156,6 +157,9 @@ function publish(next: Partial<WorkspaceState>) {
   for (const fn of listeners) fn(cached);
 }
 
+/** The last answer loadOrgs handed back, with its read's number (see there). */
+let lastAnswerHanded: { userId: string; readSeq: number; orgs: OrgOption[] } | null = null;
+
 /**
  * The user's accepted memberships, or null when the read FAILED (offline, a
  * dropped connection, a 5xx) or COULD NOT CHECK. A failed read is not "a
@@ -176,7 +180,9 @@ function publish(next: Partial<WorkspaceState>) {
  * is recorded as an answer, and null is returned. So is an answer the
  * recorder ignores (set-up-inputs.ts recordMembershipInputs answers false):
  * a read that started before the answer already kept and landed after it
- * never leaves the workspace shown, nor hands its older list to a load.
+ * never leaves the workspace shown, nor hands its older list to a load. Its
+ * caller gets the later answer instead when this function handed that one
+ * back (lastAnswerHanded).
  *
  * An answer that lists NO workspace at all removes nothing by itself: it is
  * what a disabled account reads too. It is recorded, the account check is
@@ -225,8 +231,24 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
   );
   // Ignored by the recorder (it started before the answer already kept, or
   // before a sign-out): an older answer that landed late says less, so it
-  // leaves nothing and chooses nothing. Could not check.
-  if (!recorded) return null;
+  // leaves nothing and chooses nothing.
+  if (!recorded) {
+    // A LATER READ ANSWERED FIRST (simulator walk N2, 2026-12-03). The
+    // workspace loads share one read, numbered as the first screen mounts;
+    // at sign-in the set-up check's own read is numbered after its user
+    // read, goes out in the same millisecond, and can answer first. That
+    // answer, once handed back here, is the caller's answer too: before, the
+    // shared read came back "could not check", every load that shared it
+    // chose no workspace, and nothing loaded until the 60 s retry. Not when
+    // the later answer was not handed back (an empty list before the account
+    // check): could not check, as for that read itself.
+    const later = laterMembershipAnswerKept(userId, readSeq);
+    const handed = lastAnswerHanded;
+    if (later !== null && handed?.userId === userId && handed.readSeq === later) {
+      return handed.orgs.map((o) => ({ ...o }));
+    }
+    return null;
+  }
   if (!membershipAnswerStands(userId)) {
     // No workspace at all, and the account not yet known to be live.
     requestAccountCheck();
@@ -243,6 +265,8 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
       };
     })
     .filter((o) => !!o.id);
+  // Kept before anything below can start another read (see !recorded above).
+  lastAnswerHanded = { userId, readSeq, orgs };
   // Whoever read it (a workspace load, or the holding screen's Check again):
   // the workspace shown is left at once when this answer no longer lists it.
   leaveRemovedWorkspace(userId, orgs);

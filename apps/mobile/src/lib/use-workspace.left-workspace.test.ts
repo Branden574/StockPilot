@@ -252,7 +252,9 @@ describe('an older membership read that lands late is ignored, and does nothing 
     held[1]!(['org-a', 'org-b']);
     expect((await newer)?.map((o) => o.id)).toEqual(['org-a', 'org-b']);
     held[0]!(['org-b']);
-    expect(await older).toBeNull();
+    // Its own older list is never handed on: its caller is handed the later
+    // answer, as a workspace load that shared it needs (simulator walk N2).
+    expect((await older)?.map((o) => o.id)).toEqual(['org-a', 'org-b']);
     await settle();
     expect(told.at(-1)).toMatchObject({ activeOrgId: 'org-a' });
     expect(told.slice(from).some((t) => t.activeOrgId === null)).toBe(false);

@@ -73,6 +73,8 @@ const lab = vi.hoisted(() => ({
   membershipUsers: [] as string[],
   /** Workspace loads run (each reads the cache-repair record once). */
   loadsRun: 0,
+  /** The workspaces the next membership read lists, as each read is sent. */
+  listed: ['org-a'] as string[],
 }));
 
 vi.mock('./supabase', () => {
@@ -98,13 +100,11 @@ vi.mock('./supabase', () => {
         lab.failMemberships
           ? { data: null, error: { message: 'TypeError: Network request failed' }, status: 0 }
           : {
-              data: [
-                {
-                  role: 'staff',
-                  organization_id: 'org-a',
-                  organizations: { name: 'A', mfa_policy: 'optional' },
-                },
-              ],
+              data: lab.listed.map((id) => ({
+                role: 'staff',
+                organization_id: id,
+                organizations: { name: id.toUpperCase(), mfa_policy: 'optional' },
+              })),
               error: null,
               status: 200,
             },
@@ -179,6 +179,7 @@ beforeEach(async () => {
   lab.throwMemberships = false;
   lab.membershipUsers = [];
   lab.loadsRun = 0;
+  lab.listed = ['org-a'];
   auth.user = { id: 'u1' };
   published.length = 0;
 });
@@ -262,6 +263,75 @@ describe('the workspace loads share one read of each kind', () => {
     release();
     await own;
     await settled();
+  });
+});
+
+// Re-walk N2 of df60598ed: at an account's first sign-in Home stayed on "Your
+// workspace" for about 60 s. The loads' one shared membership read is
+// numbered as the screens mount; the set-up check's own read is numbered
+// after its user read, goes out in the same millisecond, and answered first.
+// The shared read then came back "could not check" (set-up-inputs.ts keeps
+// the later answer), every load chose no workspace and read no warehouses,
+// and only the 60 s retry loaded it. Before the reads were shared, one of
+// about ten reads always landed first.
+describe('at sign-in, the set-up check read answering before the loads shared read', () => {
+  /** The set-up check's read (set-up-inputs-source.ts readSetUpInputsNow), held on `wait`. */
+  const setUpCheckRead = async (wait: Promise<void>) => {
+    lab.hold.organization_members = wait;
+    const read = loadOrgs('u1');
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(2));
+    return read;
+  };
+
+  it('the loads still choose the workspace and read its warehouses, with no third read', async () => {
+    freshSignIn();
+    const shared = gate();
+    lab.hold.organization_members = shared.wait;
+    mountTen(); // the screens mounting at sign-in: one read, numbered now
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    const own = gate();
+    const setUpCheck = setUpCheckRead(own.wait);
+    own.open(); // numbered later, answers first, and is kept
+    expect((await setUpCheck)?.map((o) => o.id)).toEqual(['org-a']);
+    shared.open(); // the loads' read lands after it
+    await settled();
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: 'org-a' });
+    expect(lab.sent.warehouses).toBe(1);
+    expect(lab.sent.organization_members).toBe(2);
+  });
+
+  it('the loads take the later answer, never the older list their own read brought', async () => {
+    freshSignIn();
+    const shared = gate();
+    lab.hold.organization_members = shared.wait;
+    mountTen(); // this read lists A
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    lab.listed = ['org-b']; // taken out of A and added to B since
+    const own = gate();
+    const setUpCheck = setUpCheckRead(own.wait);
+    own.open();
+    await setUpCheck;
+    shared.open();
+    await settled();
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: 'org-b' });
+    expect(published.some((p) => p.activeOrgId === 'org-a')).toBe(false);
+  });
+
+  it('a later answer that lists no workspace, before the account check, chooses nothing for them either', async () => {
+    freshSignIn();
+    const shared = gate();
+    lab.hold.organization_members = shared.wait;
+    mountTen(); // this read lists A
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    lab.listed = []; // what a disabled account reads too: could not check
+    const own = gate();
+    const setUpCheck = setUpCheckRead(own.wait);
+    own.open();
+    expect(await setUpCheck).toBeNull();
+    shared.open();
+    await settled();
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: null });
+    expect(lab.sent.warehouses).toBe(0);
   });
 });
 
