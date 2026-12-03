@@ -84,7 +84,7 @@ describe('item screen: only a record of the workspace shown (B127)', () => {
   });
 
   it('reads again when the workspace changes', () => {
-    expect(code).toContain('const { orgId } = useOrg();');
+    expect(code).toContain('const { orgId, loading: workspaceLoading } = useOrg();');
     expect(code).toContain('}, [id, router, role, orgId]);');
     expect(code).toContain('React.useEffect(() => { void load(); }, [load]);');
   });

@@ -158,7 +158,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // in this workspace." under its Not found title and leaves, draws nothing while no workspace is
   // known, and reads the item again when the workspace changes; the owner said yes to changing
   // this file for this change). Before this the pin was 005fc8bf...82ce.
-  'app/item/[id].tsx': '864998debb471d1be90b9fa315c9ccdc34c0be8eb561fe266ac64cdca5889922',
+  // Re-pinned for the review of B170 (Classic is meant to change: while no workspace is known the
+  // spinner shows the screen's Back control, and when the account has no workspace, or none is
+  // known within 20 seconds, the screen says "Could not load this item" and OK leaves it, Home at
+  // a cold start; approved for this file). Before this the pin was 864998de...9922.
+  'app/item/[id].tsx': '1ff820aeb18fbc384e97f3bc3d94576506a9403653e30a3ead298dbdd144a657',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that

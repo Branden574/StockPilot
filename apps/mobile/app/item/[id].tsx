@@ -117,6 +117,7 @@ import { useEnabledModules } from '@/lib/enabled-modules';
 import { isOfflineState } from '@/lib/exceptions-api';
 import { canOpenCountScreen } from '@/lib/verification-api';
 import { useOrg } from '@/lib/use-org';
+import { waitForWorkspace } from '@/lib/item-workspace-wait';
 import { signItemImage } from '@/lib/image-cache';
 import { uploadItemPhoto, type ItemPhotoPlacement } from '@/lib/item-photo-upload';
 import { ADJUST_STOCK_KIND, describeQueuedChanges } from '@/lib/adjust-outbox';
@@ -570,7 +571,7 @@ export default function ItemDetail() {
   const router = useRouter();
   const { c } = useTheme();
   const lg = useGlass();
-  const { orgId } = useOrg();
+  const { orgId, loading: workspaceLoading } = useOrg();
   const { role } = useRole();
   // The three tabs stack, one per line, when Movements at the user's text size
   // is wider than its segment (docket B10), rather than being cut or shrunk.
@@ -755,6 +756,26 @@ export default function ItemDetail() {
   // The workspace and item whose "not in this workspace" alert is up: `load`
   // runs again when the role or the workspace changes, after the alert.
   const notInWorkspaceAlertedFor = React.useRef<string | null>(null);
+  // Whether the "Could not load this item" alert for no workspace is up.
+  const noWorkspaceAlerted = React.useRef(false);
+
+  // NO ENDLESS SPINNER (review of docket B170). Nothing of the item is drawn
+  // until the workspace is known (load), and the spinner shows the screen's
+  // back control meanwhile. When the account turns out to have no workspace,
+  // or none is known within 20 seconds (item-workspace-wait.ts), the screen
+  // says it could not load the item, and OK leaves it: back, or Home at a
+  // cold start from a notification, where nothing is behind it.
+  React.useEffect(
+    () =>
+      waitForWorkspace({ orgId, loading: workspaceLoading }, () => {
+        if (noWorkspaceAlerted.current) return;
+        noWorkspaceAlerted.current = true;
+        Alert.alert('Could not load this item', 'Check your connection and try again.', [
+          { text: 'OK', onPress: () => leaveItemScreen(router) },
+        ]);
+      }),
+    [orgId, workspaceLoading, router],
+  );
 
   const load = React.useCallback(async () => {
     if (!id) return;
@@ -1830,16 +1851,25 @@ export default function ItemDetail() {
   }
 
   // Nothing of a record of another workspace, or of one shown before the
-  // workspace changed and not yet read again for it (load, docket B127).
+  // workspace changed and not yet read again for it (load, docket B127). The
+  // back control is there while it waits (review of docket B170).
   if (!item || item.organization_id !== orgId) {
     return (
-      <View
-        style={[
-          styles.root,
-          { backgroundColor: c.paper, justifyContent: 'center', alignItems: 'center' },
-        ]}
-      >
-        <ActivityIndicator color={c.ink} />
+      <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+        {lg ? <SceneBackground /> : null}
+        <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+          <View style={lg ? GLASS_ITEM.nav : styles.topbar}>
+            <IconChip
+              icon={ChevronLeft}
+              onPress={() => leaveItemScreen(router)}
+              accessibilityLabel="Back"
+              minTap
+            />
+          </View>
+        </SafeAreaView>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator color={c.ink} />
+        </View>
       </View>
     );
   }
