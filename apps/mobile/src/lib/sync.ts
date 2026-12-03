@@ -42,7 +42,12 @@ import {
   parseBundleRefill,
   serializeBundleRefill,
 } from './bundle-refill';
-import { classifyDrainFailure, keptForSetUpCheck, keptRowDue } from './drain-failure';
+import {
+  answeredWithRefusal,
+  classifyDrainFailure,
+  keptForSetUpCheck,
+  keptRowDue,
+} from './drain-failure';
 import {
   ENABLED_MODULES_META_KEY,
   refreshEnabledModules,
@@ -996,6 +1001,9 @@ export async function drainQueue(): Promise<{
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
+      // Answered with a refusal: recorded on the row as a send that changed
+      // nothing, so its parked words may say so (parked-access-words.ts).
+      const refused = answeredWithRefusal(e);
       // AT MOST ONCE. Retried only when provably not written (never handed
       // off, answered before the route could write, or refused before any
       // write by the server's own mark); parked, never re-sent, when it may
@@ -1008,7 +1016,7 @@ export async function drainQueue(): Promise<{
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
         if (verdict === 'failed') {
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'held-for-set-up') {
           // Refused at the permission check, before any write: kept for the
@@ -1016,7 +1024,7 @@ export async function drainQueue(): Promise<{
           // adjustments wait behind it, as below.
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'refused-before-write') {
           // The server could not check this account's access here and refused
@@ -1024,7 +1032,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -1067,7 +1075,7 @@ export async function drainQueue(): Promise<{
         if (keptForSetUpCheck(e)) {
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
         }
-        await markFailed(action.id, msg);
+        await markFailed(action.id, msg, refused);
         failed += 1;
       }
     }

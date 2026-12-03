@@ -1,5 +1,5 @@
 import { ADJUST_STOCK_KIND, describeQueuedAdjust } from './adjust-outbox';
-import { removedWorkspaceSentence } from './parked-access-words';
+import { type SendRecord, removedWorkspaceSentence } from './parked-access-words';
 import { accountLiveSinceAnswer, requestAccountCheck } from './set-up-inputs';
 
 /**
@@ -8,7 +8,9 @@ import { accountLiveSinceAnswer, requestAccountCheck } from './set-up-inputs';
  * (outbox-scope.ts 'workspace-removed'); this says what is stored when it is
  * parked, so the sentence in Settings > Unsent work is true for that row:
  *
- *   - sent before (one attempt or more): the server refused it;
+ *   - every send of it answered with a refusal: the server refused it;
+ *   - any other send recorded, or a row that does not record enough to tell
+ *     (parked-access-words.ts sendHistory): sent but not confirmed;
  *   - never sent, and the account is known to be live (the membership answer
  *     listed another workspace, or a session check that started after the
  *     answer renewed the session): it was not sent, as the account is no
@@ -26,11 +28,11 @@ import { accountLiveSinceAnswer, requestAccountCheck } from './set-up-inputs';
  * adjustment does (adjust-outbox.ts).
  */
 export function removedWorkspaceParkedMessage(
-  row: { kind: string; payload: Record<string, unknown>; attempts?: number | null },
+  row: { kind: string; payload: Record<string, unknown> } & SendRecord,
   /** The live account the send decision named (outbox-scope.ts). */
   userId: string,
 ): string | null {
-  const sentence = removedWorkspaceSentence(row.attempts, accountLiveSinceAnswer(userId));
+  const sentence = removedWorkspaceSentence(row, accountLiveSinceAnswer(userId));
   if (sentence === null) {
     requestAccountCheck();
     return null;

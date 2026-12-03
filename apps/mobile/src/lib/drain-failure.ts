@@ -140,6 +140,19 @@ export function keptForSetUpCheck(err: unknown): boolean {
   return (err as { status?: unknown } | null | undefined)?.status === 403;
 }
 
+/**
+ * Whether a failed send was ANSWERED with a refusal: a 4xx status, which only
+ * a server answer carries (api.ts ApiError). The row records it
+ * (queue.ts markFailed, cycle-count-cache.ts outboxBumpFailure), so its
+ * parked sentence may say "Nothing was changed" (parked-access-words.ts
+ * sendHistory). No answer, a timeout and a 5xx are not refusals: the change
+ * may have been applied.
+ */
+export function answeredWithRefusal(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null | undefined)?.status;
+  return typeof status === 'number' && status >= 400 && status < 500;
+}
+
 /** The longest wait between two sends of a row kept for that check. */
 export const KEPT_ROW_MAX_BACKOFF_MS = 5 * 60 * 1000;
 

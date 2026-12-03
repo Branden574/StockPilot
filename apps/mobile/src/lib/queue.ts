@@ -8,7 +8,7 @@ import {
 } from './adjust-outbox';
 import { getDb, queuedWrite } from './db';
 import { HELD_FOR_OTHER_SQL, OWNED_BY_USER_SQL } from './outbox-scope';
-import { PARKED_SERVER_REFUSED } from './parked-access-words';
+import { PARKED_SENT_NOT_CONFIRMED, PARKED_SERVER_REFUSED } from './parked-access-words';
 import { shownLastError } from './parked-set-up-words';
 import { REJECTED_KEEP_MAX, rejectedPruneCutoff } from './rejected-work';
 import { liveOutboxScope, outboxWriteScope } from './session-scope';
@@ -55,6 +55,10 @@ export interface PendingActionRow {
   organizationId: string | null;
   /** The account that queued it; NULL on a legacy row (outbox-scope.ts). */
   userId: string | null;
+  /** Sends that went out with no refusal answer; NULL when not recorded (parked-access-words.ts SendRecord). */
+  sendsOpen?: number | null;
+  /** Sends answered with a refusal; NULL when not recorded. */
+  sendsRefused?: number | null;
 }
 
 /** A pending_actions row as SQLite returns it. */
@@ -70,6 +74,8 @@ interface PendingActionDbRow {
   status: string;
   organization_id?: string | null;
   user_id?: string | null;
+  sends_open?: number | null;
+  sends_refused?: number | null;
 }
 
 function uuid(): string {
@@ -111,8 +117,9 @@ export async function enqueue(
   const result = await queuedWrite((db) =>
     db.runAsync(
       `insert into pending_actions
-         (kind, idempotency_key, payload_json, created_at, organization_id, user_id)
-       values (?, ?, ?, ?, ?, ?)`,
+         (kind, idempotency_key, payload_json, created_at, organization_id, user_id,
+          sends_open, sends_refused)
+       values (?, ?, ?, ?, ?, ?, 0, 0)`,
       [kind, idempotencyKey, JSON.stringify(payload), Date.now(), scope.orgId, scope.userId],
     ),
   );
@@ -158,7 +165,9 @@ export async function pendingCount(): Promise<number> {
  * (outboxSendDecision): a legacy row missing its organization or user is
  * stamped with it here, in the same statement, so a row is only ever sent
  * under the first account that sent it. coalesce() never overwrites an owner
- * already stored.
+ * already stored. The send is counted open until it is answered with a
+ * refusal or held back (parked-access-words.ts SendRecord; NULL, on a row
+ * that does not record its sends, stays NULL).
  */
 export async function markSending(
   id: number,
@@ -170,6 +179,7 @@ export async function markSending(
         set status = 'sending',
             attempts = attempts + 1,
             last_attempt_at = ?,
+            sends_open = sends_open + 1,
             organization_id = coalesce(organization_id, ?),
             user_id = coalesce(user_id, ?)
       where id = ?`,
@@ -192,16 +202,24 @@ export async function markOk(id: number): Promise<void> {
  * on the wire, discardUnsyncedFor) or rejected by an account eviction
  * (rejectAllPending). Re-arming it here would send, later, work the person
  * discarded or that a disabled account queued.
+ *
+ * `refused`: the server answered this send with a refusal
+ * (drain-failure.ts answeredWithRefusal), so it changed nothing and is
+ * recorded as such. Any other failure leaves the send open: it may have been
+ * applied (parked-access-words.ts sendHistory).
  */
-export async function markFailed(id: number, error: string): Promise<void> {
+export async function markFailed(id: number, error: string, refused = false): Promise<void> {
+  const answered = refused ? 1 : 0;
   await queuedWrite((db) =>
     db.runAsync(
       `update pending_actions
         set status = 'failed',
             last_error = ?,
-            last_attempt_at = ?
+            last_attempt_at = ?,
+            sends_open = sends_open - ?,
+            sends_refused = sends_refused + ?
       where id = ? and status = 'sending'`,
-      [error.slice(0, 1000), Date.now(), id],
+      [error.slice(0, 1000), Date.now(), answered, answered, id],
     ),
   );
 }
@@ -250,6 +268,32 @@ export async function markRejectedWithin(
 }
 
 /**
+ * parked-access-words.ts sendHistory in SQL, choosing a parked row's
+ * sentence per row in one statement (rejectAllPending). A row that records
+ * its sends (sends_open and sends_refused both set): any send still open is
+ * not confirmed; else one refused send or more is refused; else never sent.
+ * A row that does not: any attempt or send time is not confirmed, else never
+ * sent. Parameters from parkedSentenceParams, in this order.
+ */
+export const PARKED_SENTENCE_SQL = `case
+  when sends_open is not null and sends_refused is not null then
+    case when sends_open <> 0 then ? when sends_refused > 0 then ? else ? end
+  when attempts > 0 or last_attempt_at is not null then ?
+  else ?
+end`;
+
+/** The parameters of PARKED_SENTENCE_SQL, with `neverSent` for a row never sent. */
+export function parkedSentenceParams(neverSent: string): string[] {
+  return [
+    PARKED_SENT_NOT_CONFIRMED,
+    PARKED_SERVER_REFUSED,
+    neverSent,
+    PARKED_SENT_NOT_CONFIRMED,
+    neverSent,
+  ];
+}
+
+/**
  * Reject the DISABLED ACCOUNT'S outbox at once. Called from the account
  * eviction, where the account has been confirmed disabled out of band: nothing
  * it queued will ever be accepted, and the drain will not get another chance to
@@ -273,9 +317,11 @@ export async function markRejectedWithin(
  * immediately afterwards, so there is no line left to strand.
  *
  * THE WORDS ARE TRUE PER ROW (docket B170 N7). `error` says the change was
- * not sent; it is stored only on a row with no attempt recorded. A row this
- * phone already sent (one attempt or more: refused, or kept for a check)
- * says the server refused it (parked-access-words.ts), never "not sent".
+ * not sent; it is stored only on a row that records no send. A row every
+ * send of which was answered with a refusal says the server refused it; any
+ * other row that went out says it was sent but not confirmed
+ * (parked-access-words.ts sendHistory, here as PARKED_SENTENCE_SQL), never
+ * "not sent".
  *
  * @returns how many rows were rejected (for logging / the hand-test).
  */
@@ -292,20 +338,20 @@ export async function rejectAllPending(
         db.runAsync(
           `update pending_actions
             set status = 'rejected',
-                last_error = case when attempts > 0 then ? else ? end,
+                last_error = ${PARKED_SENTENCE_SQL},
                 last_attempt_at = ?,
                 user_id = coalesce(user_id, ?)
           where status in ('pending','sending','failed')
             and ${OWNED_BY_USER_SQL}`,
-          [PARKED_SERVER_REFUSED, neverSent, Date.now(), evictedUserId, evictedUserId],
+          [...parkedSentenceParams(neverSent), Date.now(), evictedUserId, evictedUserId],
         )
       : db.runAsync(
           `update pending_actions
             set status = 'rejected',
-                last_error = case when attempts > 0 then ? else ? end,
+                last_error = ${PARKED_SENTENCE_SQL},
                 last_attempt_at = ?
           where status in ('pending','sending','failed')`,
-          [PARKED_SERVER_REFUSED, neverSent, Date.now()],
+          [...parkedSentenceParams(neverSent), Date.now()],
         ),
   );
   return result.changes;
@@ -476,12 +522,16 @@ export async function countUnconfirmedAdjust(): Promise<number> {
 /**
  * Put a row the drain had marked 'sending' back in the queue, untouched, when
  * api() found the account changed at the moment of sending
- * (OutboxSessionChangedError). Nothing was sent, so it is not a failure.
+ * (OutboxSessionChangedError). Nothing was sent, so it is not a failure, and
+ * the send counted open as it started is taken off again.
  */
 export async function markHeld(id: number): Promise<void> {
   await queuedWrite((db) =>
     db.runAsync(
-      `update pending_actions set status = 'pending' where id = ? and status = 'sending'`,
+      `update pending_actions
+          set status = 'pending',
+              sends_open = sends_open - 1
+        where id = ? and status = 'sending'`,
       [id],
     ),
   );
@@ -584,6 +634,8 @@ function rowFromDb(r: PendingActionDbRow): PendingActionRow {
     status: r.status as PendingActionRow['status'],
     organizationId: r.organization_id ?? null,
     userId: r.user_id ?? null,
+    sendsOpen: r.sends_open ?? null,
+    sendsRefused: r.sends_refused ?? null,
   };
 }
 

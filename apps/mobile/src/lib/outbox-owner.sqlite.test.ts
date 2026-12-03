@@ -416,11 +416,11 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
     expect(await queue.countRejected()).toBe(0);
   });
 
-  it('the parked words are true per row: a row sent before is "refused", never "not sent" (B170 N7)', async () => {
+  it('the parked words are true per row: a row sent before is never "not sent", nor "refused" unless it records so (B170 N7)', async () => {
     const { ACCOUNT_DISABLED_REJECTION } = await import('./drain-failure');
-    const { PARKED_ACCOUNT_DISABLED, PARKED_SERVER_REFUSED } =
+    const { PARKED_ACCOUNT_DISABLED, PARKED_SENT_NOT_CONFIRMED } =
       await import('./parked-access-words');
-    // Row 2 was sent twice and refused (a 403, then a 401) before the eviction.
+    // Row 2 was sent twice by a build that did not record the answers.
     raw.prepare('update pending_actions set attempts = 2 where id = 2').run();
     await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
     const lastError = (id: number) =>
@@ -430,7 +430,7 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
         }
       ).last_error;
     expect(lastError(1)).toBe(PARKED_ACCOUNT_DISABLED);
-    expect(lastError(2)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(2)).toBe(PARKED_SENT_NOT_CONFIRMED);
     expect(lastError(3)).toBe(PARKED_ACCOUNT_DISABLED);
     for (const id of [1, 2, 3]) expect(lastError(id)).not.toMatch(/never sent/i);
     // Another account's rows are not touched.
@@ -454,6 +454,176 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
     seed({ id: 6, user: 'u2' });
     await wipeForEviction(null);
     expect(statuses().map(([id]) => id)).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+/**
+ * WHAT A ROW RECORDS ABOUT ITS SENDS (docket B170 N7), through the real
+ * statements of both engines: "The server refused this change. Nothing was
+ * changed." only when every send was answered with a refusal; any send that
+ * went out without one, or a row that cannot tell, is "sent but not
+ * confirmed". The eviction's SQL and the drains' rule (sendHistory) agree on
+ * every row.
+ */
+describe('the parked words follow what each send was answered', () => {
+  const sends = () =>
+    raw.prepare('select id, sends_open, sends_refused from pending_actions order by id').all() as {
+      id: number;
+      sends_open: number | null;
+      sends_refused: number | null;
+    }[];
+  const lastError = (id: number) =>
+    (
+      raw.prepare('select last_error from pending_actions where id = ?').get(id) as {
+        last_error: string;
+      }
+    ).last_error;
+  const engine1 = async () =>
+    (await queue.enqueue('distribute_bundle', { bundleId: 'b1', quantity: 1 })).id;
+  const send = (id: number) => queue.markSending(id, { orgId: 'org-a', userId: 'u1' });
+
+  it('both writers record from the first send: a new row starts at 0, 0; a row queued before reads NULL', async () => {
+    const id = await engine1();
+    cacheLine('l1');
+    const count = await cache.updateLocalLine('l1', 7);
+    seed({ id: 50, user: 'u1' });
+    expect(sends()).toEqual([
+      { id, sends_open: 0, sends_refused: 0 },
+      { id: count?.outboxId, sends_open: 0, sends_refused: 0 },
+      { id: 50, sends_open: null, sends_refused: null },
+    ]);
+  });
+
+  it('engine 1: each answer is recorded, and the eviction words each row by it', async () => {
+    const { ACCOUNT_DISABLED_REJECTION } = await import('./drain-failure');
+    const { PARKED_ACCOUNT_DISABLED, PARKED_SENT_NOT_CONFIRMED, PARKED_SERVER_REFUSED } =
+      await import('./parked-access-words');
+    const neverSent = await engine1();
+    const refused = await engine1(); // a 403, then a 429: both refusals
+    await send(refused);
+    await queue.markFailed(refused, 'forbidden', true);
+    await send(refused);
+    await queue.markFailed(refused, 'too many', true);
+    const network = await engine1(); // no answer
+    await send(network);
+    await queue.markFailed(network, 'Network request failed');
+    const serverError = await engine1(); // a 503
+    await send(serverError);
+    await queue.markFailed(serverError, 'unavailable', false);
+    const refusedThenLost = await engine1();
+    await send(refusedThenLost);
+    await queue.markFailed(refusedThenLost, 'forbidden', true);
+    await send(refusedThenLost);
+    await queue.markFailed(refusedThenLost, 'Request timed out.');
+    const lostThenRefused = await engine1();
+    await send(lostThenRefused);
+    await queue.markFailed(lostThenRefused, 'Request timed out.');
+    await send(lostThenRefused);
+    await queue.markFailed(lostThenRefused, 'forbidden', true);
+    const inFlight = await engine1(); // the eviction lands mid-send
+    await send(inFlight);
+    const heldOnly = await engine1(); // the account changed before it left the device
+    await send(heldOnly);
+    await queue.markHeld(heldOnly);
+    const heldThenRefused = await engine1();
+    await send(heldThenRefused);
+    await queue.markHeld(heldThenRefused);
+    await send(heldThenRefused);
+    await queue.markFailed(heldThenRefused, 'forbidden', true);
+
+    expect(sends().map((r) => [r.id, r.sends_open, r.sends_refused])).toEqual([
+      [neverSent, 0, 0],
+      [refused, 0, 2],
+      [network, 1, 0],
+      [serverError, 1, 0],
+      [refusedThenLost, 1, 1],
+      [lostThenRefused, 1, 1],
+      [inFlight, 1, 0],
+      [heldOnly, 0, 0],
+      [heldThenRefused, 0, 1],
+    ]);
+
+    await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
+    expect(lastError(neverSent)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(refused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(network)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(serverError)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(refusedThenLost)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(lostThenRefused)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(inFlight)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(heldOnly)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(heldThenRefused)).toBe(PARKED_SERVER_REFUSED);
+  });
+
+  it('engine 2: a count refused is recorded so; one with no answer, or cut off, is left open', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, PARKED_SERVER_REFUSED } =
+      await import('./parked-access-words');
+    const owner = { orgId: 'org-a', userId: 'u1' };
+    const ids: number[] = [];
+    for (const line of ['l1', 'l2', 'l3']) {
+      cacheLine(line);
+      ids.push((await cache.updateLocalLine(line, 4))?.outboxId ?? -1);
+    }
+    const [refused, lost, cutOff] = ids;
+    await cache.outboxMarkSending(refused, owner);
+    await cache.outboxBumpFailure(refused, 'forbidden', true);
+    await cache.outboxMarkSending(lost, owner);
+    await cache.outboxBumpFailure(lost, 'Network request failed');
+    // The app died mid-send; the next launch puts it back to pending.
+    await cache.outboxMarkSending(cutOff, owner);
+    raw.prepare("update pending_actions set status = 'pending' where id = ?").run(cutOff);
+
+    expect(sends().map((r) => [r.id, r.sends_open, r.sends_refused])).toEqual([
+      [refused, 0, 1],
+      [lost, 1, 0],
+      [cutOff, 1, 0],
+    ]);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(refused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(lost)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(cutOff)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it('a row queued before the counters can never read "refused": NULL stays NULL through every send', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED } = await import('./parked-access-words');
+    seed({ id: 60, user: 'u1', kind: 'receive_po_line' });
+    await send(60);
+    await queue.markFailed(60, 'forbidden', true);
+    expect(sends()).toEqual([{ id: 60, sends_open: null, sends_refused: null }]);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(60)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it("the eviction's SQL and the drains' rule choose the same sentence for every row", async () => {
+    const { PARKED_NOT_A_MEMBER, removedWorkspaceSentence } = await import('./parked-access-words');
+    const cases: [number | null, number | null, number, number | null][] = [];
+    for (const open of [null, 0, 1, 2])
+      for (const refusedSends of [null, 0, 1])
+        for (const attempts of [0, 2])
+          for (const lastAttemptAt of [null, 7])
+            cases.push([open, refusedSends, attempts, lastAttemptAt]);
+    cases.forEach(([open, refusedSends, attempts, lastAttemptAt], i) => {
+      seed({ id: 100 + i, user: 'u1', kind: 'receive_po_line' });
+      raw
+        .prepare(
+          `update pending_actions
+              set sends_open = ?, sends_refused = ?, attempts = ?, last_attempt_at = ?
+            where id = ?`,
+        )
+        .run(open, refusedSends, attempts, lastAttemptAt, 100 + i);
+    });
+    const before = await queue.listPending();
+    expect(before).toHaveLength(cases.length);
+    await queue.rejectAllPending('NEVER', 'u1');
+    for (const row of before) {
+      // The drains' sentence for a row never sent waits on the account; with
+      // it known live, it is the "not a member" one where the eviction's is its own.
+      const drains = removedWorkspaceSentence(row, true);
+      expect([row.id, lastError(row.id)]).toEqual([
+        row.id,
+        drains === PARKED_NOT_A_MEMBER ? 'NEVER' : drains,
+      ]);
+    }
   });
 });
 

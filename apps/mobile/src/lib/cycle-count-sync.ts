@@ -16,7 +16,7 @@ import {
 import { clearCountPath, isClearCountPayload } from './cycle-count-clear';
 import { recordCountBody } from './cycle-count-record-body';
 import { latestRowsPerLine } from './outbox-order';
-import { classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
+import { answeredWithRefusal, classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
 import {
   canSettleOutbox,
   heldForSetUp,
@@ -490,7 +490,7 @@ class CycleCountSyncEngine {
               noteKeptRefusal(decision.userId, decision.orgId, row.idempotencyKey);
             }
             anyFailed = true;
-            await outboxBumpFailure(row.id, msg);
+            await outboxBumpFailure(row.id, msg, answeredWithRefusal(e));
           }
         }
       }

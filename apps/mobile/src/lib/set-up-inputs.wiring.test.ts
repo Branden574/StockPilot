@@ -78,13 +78,13 @@ describe('both drains: the hold, the check after a kept 403, and the read that r
     [
       'sync.ts',
       'action',
-      'markFailed(action.id, msg)',
+      'markFailed(action.id, msg, refused)',
       'await markRejected(action.id, parked); forgetRowRefusal(action.idempotencyKey); rejected += 1;',
     ],
     [
       'cycle-count-sync.ts',
       'row',
-      'outboxBumpFailure(row.id, msg)',
+      'outboxBumpFailure(row.id, msg, answeredWithRefusal(e))',
       'anyRejected = true; await outboxReject(row.id, parked); forgetRowRefusal(row.idempotencyKey);',
     ],
   ])('%s', (file, rowName, keep, park) => {
@@ -123,7 +123,7 @@ describe('both drains: the hold, the check after a kept 403, and the read that r
       'handedOff: handedOffAt !== null, setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey), });',
     );
     expect(src).toContain(
-      "} else if (verdict === 'held-for-set-up') { noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey); heldScopes.add(scopeOf(decision)); await markFailed(action.id, msg); failed += 1; }",
+      "} else if (verdict === 'held-for-set-up') { noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey); heldScopes.add(scopeOf(decision)); await markFailed(action.id, msg, refused); failed += 1; }",
     );
   });
 

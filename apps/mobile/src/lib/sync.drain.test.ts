@@ -7,7 +7,11 @@ import { contextUnavailableBody } from '@stockpilot/core';
 
 import { adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
 import { OutboxSessionChangedError } from './outbox-scope';
-import { PARKED_NOT_A_MEMBER, PARKED_SERVER_REFUSED } from './parked-access-words';
+import {
+  PARKED_NOT_A_MEMBER,
+  PARKED_SENT_NOT_CONFIRMED,
+  PARKED_SERVER_REFUSED,
+} from './parked-access-words';
 import {
   beginSetUpRead,
   keptRefusalCountForTests,
@@ -142,6 +146,8 @@ type Row = {
   userId?: string | null;
   attempts?: number;
   lastAttemptAt?: number | null;
+  sendsOpen?: number | null;
+  sendsRefused?: number | null;
 };
 
 function httpError(status: number, message = 'boom'): Error {
@@ -905,7 +911,9 @@ describe('drainQueue — refused before any write: the adjustment stays queued, 
     // Nothing is in doubt, and the server did answer: the send gate stays open.
     expect(unconfirmedStock.get('a1')).toBeNull();
     expect(adjustSendGate.canSend()).toBe(true);
-    expect(queueMock.markFailed).toHaveBeenCalledWith(41, contextUnavailableBody().message);
+    // A 5xx, even marked as refused before any write, is not recorded as a
+    // refusal answer: only a 4xx is (parked-access-words.ts sendHistory).
+    expect(queueMock.markFailed).toHaveBeenCalledWith(41, contextUnavailableBody().message, false);
   });
 
   it('the next pass sends the refused row first, then the one behind it; while still refused, the one behind waits again', async () => {
@@ -1828,13 +1836,16 @@ describe('every sync asks the header badge to count the outbox again', () => {
  */
 describe('drainQueue — a row of a workspace the account is no longer in is parked, never sent', () => {
   const RECEIPT_A: Row = { ...RECEIPT, organizationId: 'org-a', userId: 'u1', attempts: 0 };
-  const ADJUST_A_SENT_ONCE: Row = {
+  const ADJUST_A_REFUSED: Row = {
     id: 29,
     kind: 'adjust_stock',
     idempotencyKey: 'k29',
     organizationId: 'org-a',
     userId: 'u1',
     attempts: 1,
+    // Its one send was answered with a refusal (markFailed, refused).
+    sendsOpen: 0,
+    sendsRefused: 1,
     payload: { itemId: 'item-1', quantityChange: 1, movementType: 'add', itemLabel: 'Delta' },
   };
   const answer = (orgIds: string[]) =>
@@ -1859,9 +1870,9 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     return call?.[1] as string | undefined;
   }
 
-  it('removed, another workspace listed: parked at once, nothing sent; a row sent before says it was refused', async () => {
+  it('removed, another workspace listed: parked at once, nothing sent; a row whose send was refused says so', async () => {
     answer(['org-b']);
-    pending([RECEIPT_A, ADJUST_A_SENT_ONCE]);
+    pending([RECEIPT_A, ADJUST_A_REFUSED]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 2 });
     expect(apiMock.api).not.toHaveBeenCalled();
     expect(queueMock.markSending).not.toHaveBeenCalled();
@@ -1870,9 +1881,9 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     expect(checks.count).toBe(0);
   });
 
-  it('an answer with no workspace at all: a row sent before is parked as refused; a row never sent waits for the account check', async () => {
+  it('an answer with no workspace at all: a row refused before is parked as refused; a row never sent waits for the account check', async () => {
     answer([]);
-    pending([RECEIPT_A, ADJUST_A_SENT_ONCE]);
+    pending([RECEIPT_A, ADJUST_A_REFUSED]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
     expect(apiMock.api).not.toHaveBeenCalled();
     expect(lastErrorOf(29)).toBe(`+1 to Delta: ${PARKED_SERVER_REFUSED}`);
@@ -1885,6 +1896,38 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     pending([RECEIPT_A]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
     expect(checks.count).toBe(1);
+  });
+
+  it('a row sent with no refusal answer, or one that does not record its answers, is parked as sent but not confirmed', async () => {
+    // No answer, a timeout or a 5xx: the send stayed open (markFailed, not refused).
+    const UNANSWERED: Row = {
+      ...RECEIPT_A,
+      id: 41,
+      idempotencyKey: 'k41',
+      attempts: 1,
+      sendsOpen: 1,
+      sendsRefused: 0,
+    };
+    const REFUSED_THEN_LOST: Row = {
+      ...UNANSWERED,
+      id: 42,
+      idempotencyKey: 'k42',
+      attempts: 2,
+      sendsRefused: 1,
+    };
+    // Queued before the answers were recorded: it cannot tell.
+    const NOT_RECORDED: Row = { ...RECEIPT_A, id: 43, idempotencyKey: 'k43', attempts: 2 };
+    const ADJUST_UNANSWERED: Row = { ...ADJUST_A_REFUSED, sendsOpen: 1, sendsRefused: 0 };
+    // No workspace listed at all: these words do not wait on the account.
+    answer([]);
+    pending([UNANSWERED, REFUSED_THEN_LOST, NOT_RECORDED, ADJUST_UNANSWERED]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 4 });
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(lastErrorOf(41)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastErrorOf(42)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastErrorOf(43)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastErrorOf(29)).toBe(`+1 to Delta: ${PARKED_SENT_NOT_CONFIRMED}`);
+    expect(checks.count).toBe(0);
   });
 
   it('once a check that started after the answer found the session live, the row never sent is parked as not a member', async () => {
@@ -1906,5 +1949,58 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     pending([RECEIPT_A]);
     expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
     expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * docket B170 (N7): every failed send records whether the server answered it
+ * with a refusal (a 4xx), the one answer after which "Nothing was changed" is
+ * true (parked-access-words.ts sendHistory). No answer, a timeout and a 5xx
+ * leave the send open.
+ */
+describe('drainQueue — a failed send records whether it was answered with a refusal', () => {
+  it.each([
+    ['a 403 kept for the authenticator check', httpError(403, 'forbidden'), true],
+    ['a 401 on an account not known disabled', httpError(401, 'unauthorized'), true],
+    ['a 429', httpError(429, 'slow down'), true],
+    ['a 500', httpError(500, 'server error'), false],
+    ['a 503', httpError(503, 'unavailable'), false],
+    ['no answer', new TypeError('Network request failed'), false],
+    ['a timeout', new Error('Request timed out. Check your connection and try again.'), false],
+  ])('%s', async (_name, error, refused) => {
+    apiMock.api.mockImplementation(async () => {
+      throw error;
+    });
+    pending([BUNDLE]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
+    expect(queueMock.markFailed).toHaveBeenCalledWith(3, error.message, refused);
+  });
+
+  it('a stock adjustment the same way: refused before any write, or not handed off', async () => {
+    const ADJUST_ROW: Row = {
+      id: 33,
+      kind: 'adjust_stock',
+      idempotencyKey: 'k33',
+      organizationId: 'org-a',
+      userId: 'u1',
+      payload: { itemId: 'item-3', quantityChange: 1, movementType: 'add', itemLabel: 'Echo' },
+    };
+    apiMock.api.mockImplementation(async (_path: string, opts?: { onSend?: () => void }) => {
+      opts?.onSend?.();
+      throw httpError(403, 'Missing permission: stock:adjust');
+    });
+    pending([ADJUST_ROW]);
+    await drainQueue();
+    expect(queueMock.markFailed).toHaveBeenLastCalledWith(
+      33,
+      'Missing permission: stock:adjust',
+      true,
+    );
+
+    apiMock.api.mockImplementation(async () => {
+      throw new TypeError('Network request failed');
+    });
+    await drainQueue();
+    expect(queueMock.markFailed).toHaveBeenLastCalledWith(33, 'Network request failed', false);
   });
 });

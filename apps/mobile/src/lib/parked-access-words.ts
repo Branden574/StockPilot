@@ -6,14 +6,17 @@
  * What a queued change says in Settings > Unsent work when it was parked
  * because the account can no longer send it, and what the holding screen
  * says while the workspace it showed is no longer the account's. Each
- * sentence is chosen by what the phone KNOWS, so it is true
- * (removedWorkspaceSentence, and the eviction's per-row choice in queue.ts
- * rejectAllPending):
+ * sentence is chosen by what the row RECORDS about its sends (sendHistory
+ * below), so it is true (removedWorkspaceSentence, and the eviction's per-row
+ * choice in queue.ts rejectAllPending):
  *
- *   - "was not sent" only for a change this phone never sent (no attempt
- *     recorded on the row);
- *   - a change that was sent and refused (one attempt or more) says so, and
- *     never "not sent";
+ *   - "was not sent" only for a change this phone never sent;
+ *   - "the server refused this change. Nothing was changed." only when every
+ *     send of it was answered with a refusal (a 4xx answer, recorded on the
+ *     row as it came);
+ *   - any other change that went out (no answer, a timeout, a 5xx, a send cut
+ *     off, or a row that does not record enough to tell) was sent but not
+ *     confirmed, and says so: it may have been applied;
  *   - "no longer a member" only once the account is known to be live (the
  *     membership answer still listed another workspace, or a session refresh
  *     that started after that answer renewed the session): a disabled
@@ -28,8 +31,16 @@ export const PARKED_NOT_A_MEMBER =
 /** A change parked by the account eviction (the account is disabled), never sent. */
 export const PARKED_ACCOUNT_DISABLED = 'This account is disabled, so this change was not sent.';
 
-/** A change that was sent and refused, parked for either reason. */
+/** A change every send of which was answered with a refusal, parked for either reason. */
 export const PARKED_SERVER_REFUSED = 'The server refused this change. Nothing was changed.';
+
+/**
+ * A change that went out and was not answered with a refusal (no answer, a
+ * timeout, a 5xx, a send cut off), or whose row does not record enough to
+ * tell: it may have been applied. Parked for either reason.
+ */
+export const PARKED_SENT_NOT_CONFIRMED =
+  'This change was sent but not confirmed. Check the item before entering it again.';
 
 /** The holding screen's heading while the workspace it showed is no longer the account's. */
 export const REMOVED_HOLD_TITLE = 'This workspace is no longer available';
@@ -42,15 +53,52 @@ export const REMOVED_HOLD_TITLE = 'This workspace is no longer available';
 export const REMOVED_HOLD_BODY = 'Your account is no longer listed as a member of this workspace.';
 
 /**
+ * What a queued row records about its sends. queue.ts and
+ * cycle-count-cache.ts keep the two counters on every row this build queues
+ * (pending_actions.sends_open and sends_refused, db.ts): a send adds one to
+ * sends_open as it goes out; a refusal answer (drain-failure.ts
+ * answeredWithRefusal) moves it to sends_refused; a send held back before it
+ * left the device (markHeld) takes it off again. Any other end (no answer, a
+ * timeout, a 5xx, the app killed mid-send) leaves it open. A row queued
+ * before the counters existed reads NULL for both.
+ */
+export interface SendRecord {
+  attempts?: number | null;
+  lastAttemptAt?: number | null;
+  /** Sends that went out and were not answered with a refusal; NULL: not recorded. */
+  sendsOpen?: number | null;
+  /** Sends answered with a refusal; NULL: not recorded. */
+  sendsRefused?: number | null;
+}
+
+export type SendHistory = 'never-sent' | 'refused' | 'not-confirmed';
+
+/**
+ * What can truly be said of a row's sends. "Refused" needs every send to
+ * have been answered with a refusal: one that went out with no such answer
+ * may have been applied, whatever came after it. A row that does not record
+ * its sends (queued before the counters, or by an older build) is "not
+ * confirmed" once anything shows a send (an attempt, or a send time).
+ * queue.ts PARKED_SENTENCE_SQL is the same rule in SQL.
+ */
+export function sendHistory(row: SendRecord): SendHistory {
+  const { sendsOpen, sendsRefused } = row;
+  if (typeof sendsOpen === 'number' && typeof sendsRefused === 'number') {
+    if (sendsOpen !== 0) return 'not-confirmed';
+    return sendsRefused > 0 ? 'refused' : 'never-sent';
+  }
+  return (row.attempts ?? 0) > 0 || row.lastAttemptAt != null ? 'not-confirmed' : 'never-sent';
+}
+
+/**
  * The sentence for a queued change of a workspace the account is no longer
  * in, or null while the true one cannot be told yet: a change never sent,
  * with no workspace listed and the account not yet known to be live (it may
  * be a disabled account, whose sentence differs).
  */
-export function removedWorkspaceSentence(
-  attempts: number | null | undefined,
-  accountLive: boolean,
-): string | null {
-  if ((attempts ?? 0) > 0) return PARKED_SERVER_REFUSED;
+export function removedWorkspaceSentence(row: SendRecord, accountLive: boolean): string | null {
+  const history = sendHistory(row);
+  if (history === 'refused') return PARKED_SERVER_REFUSED;
+  if (history === 'not-confirmed') return PARKED_SENT_NOT_CONFIRMED;
   return accountLive ? PARKED_NOT_A_MEMBER : null;
 }

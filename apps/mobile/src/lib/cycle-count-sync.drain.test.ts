@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
-import { PARKED_NOT_A_MEMBER, PARKED_SERVER_REFUSED } from './parked-access-words';
+import {
+  PARKED_NOT_A_MEMBER,
+  PARKED_SENT_NOT_CONFIRMED,
+  PARKED_SERVER_REFUSED,
+} from './parked-access-words';
 import {
   beginSetUpRead,
   keptRefusalCountForTests,
@@ -47,6 +51,9 @@ type Row = {
   status: string;
   organizationId: string | null;
   userId: string | null;
+  /** What its sends were answered (cycle-count-cache outboxQueued). */
+  sendsOpen?: number | null;
+  sendsRefused?: number | null;
   /** Backoff elapsed (cycle-count-cache outboxQueued). */
   due: boolean;
 };
@@ -920,15 +927,28 @@ describe('CycleCountSyncEngine drain — a count of a workspace the account is n
 
   it('removed, another workspace listed: parked at once with the true sentence, nothing sent', async () => {
     answer(['org-b']);
-    const sentBefore = { ...countRow(2, 'l2', { org: 'org-a', user: 'u1' }), attempts: 2 };
-    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' }), sentBefore];
+    const own = { org: 'org-a', user: 'u1' };
+    // Both sends answered with a refusal.
+    const refused = { ...countRow(2, 'l2', own), attempts: 2, sendsOpen: 0, sendsRefused: 2 };
+    // One send with no refusal answer (no answer, a timeout, a 5xx).
+    const unanswered = { ...countRow(3, 'l3', own), attempts: 1, sendsOpen: 1, sendsRefused: 0 };
+    // Sent by a build that did not record the answers: it cannot tell.
+    const notRecorded = { ...countRow(4, 'l4', own), attempts: 2 };
+    cacheMock.rows = [countRow(1, 'l1', own), refused, unanswered, notRecorded];
 
     await cycleCountSync.forceSync();
 
     expect(apiMock.api).not.toHaveBeenCalled();
-    expect(calls.log).toEqual(['outboxReject:1', 'outboxReject:2']);
+    expect(calls.log).toEqual([
+      'outboxReject:1',
+      'outboxReject:2',
+      'outboxReject:3',
+      'outboxReject:4',
+    ]);
     expect(rejectedWith(1)).toBe(PARKED_NOT_A_MEMBER);
     expect(rejectedWith(2)).toBe(PARKED_SERVER_REFUSED);
+    expect(rejectedWith(3)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(rejectedWith(4)).toBe(PARKED_SENT_NOT_CONFIRMED);
   });
 
   it('an answer with no workspace at all: a count never sent is neither sent nor parked yet', async () => {
@@ -939,5 +959,35 @@ describe('CycleCountSyncEngine drain — a count of a workspace the account is n
 
     expect(apiMock.api).not.toHaveBeenCalled();
     expect(calls.log).toEqual([]);
+  });
+});
+
+/**
+ * docket B170 (N7), the twin of sync.drain.test.ts: a failed count send
+ * records whether the server answered it with a refusal (a 4xx), the one
+ * answer after which "Nothing was changed" is true.
+ */
+describe('CycleCountSyncEngine drain — a failed send records whether it was answered with a refusal', () => {
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+
+  it.each([
+    ['a 403 kept for the authenticator check', 403, true],
+    ['a 429', 429, true],
+    ['a 503', 503, false],
+    ['no answer', null, false],
+  ])('%s', async (_name, status, refused) => {
+    const error =
+      status === null
+        ? new TypeError('Network request failed')
+        : Object.assign(new Error(`status ${status}`), { status });
+    apiMock.api.mockImplementation(async () => {
+      throw error;
+    });
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+
+    await cycleCountSync.forceSync();
+
+    expect(cacheMock.outboxBumpFailure).toHaveBeenCalledWith(1, error.message, refused);
   });
 });

@@ -70,8 +70,8 @@ const drainOutbox = (() => {
 
 describe('engine 1 — sync.ts drainQueue', () => {
   it('classifies every drain failure against the live account state', () => {
-    expect(sync).toContain(
-      "import { classifyDrainFailure, keptForSetUpCheck, keptRowDue } from './drain-failure'",
+    expect(flat(sync)).toContain(
+      "import { answeredWithRefusal, classifyDrainFailure, keptForSetUpCheck, keptRowDue, } from './drain-failure'",
     );
     expect(sync).toContain("import { getAccountDisabled } from './account-disabled-state'");
     expect(classifies(sync, 'action')).toBe(true);
@@ -85,7 +85,7 @@ describe('engine 1 — sync.ts drainQueue', () => {
     );
     expect(drain).toMatch(/if \(outcome === 'rejected'\)[\s\S]*markRejected\(action\.id, msg\)/);
     // The retryable branch must still exist — a 5xx must not be discarded.
-    expect(drain).toContain('markFailed(action.id, msg)');
+    expect(drain).toContain('markFailed(action.id, msg, refused)');
   });
 
   it('reports rejections separately so a caller can never read them as successes', () => {
@@ -97,7 +97,7 @@ describe('engine 1 — sync.ts drainQueue', () => {
 describe('engine 2 — CycleCountSyncEngine (the flagship offline flow)', () => {
   it('classifies its failures with the SAME predicate as engine 1', () => {
     expect(cycleSync).toContain(
-      "import { classifyDrainFailure, keptForSetUpCheck } from './drain-failure'",
+      "import { answeredWithRefusal, classifyDrainFailure, keptForSetUpCheck } from './drain-failure'",
     );
     expect(cycleSync).toContain("import { getAccountDisabled } from './account-disabled-state'");
     expect(classifies(cycleSync, 'row')).toBe(true);
@@ -108,9 +108,9 @@ describe('engine 2 — CycleCountSyncEngine (the flagship offline flow)', () => 
     expect(drainOutbox).toMatch(/outcome === 'rejected'/);
     // outboxBumpFailure must survive, but only on the retryable branch: a 5xx
     // during a disable window is still real work that has to be re-sent.
-    expect(drainOutbox).toContain('outboxBumpFailure(row.id, msg)');
+    expect(drainOutbox).toContain('outboxBumpFailure(row.id, msg, answeredWithRefusal(e))');
     const rejectAt = drainOutbox.indexOf('outboxReject(row.id, msg)');
-    const bumpAt = drainOutbox.indexOf('outboxBumpFailure(row.id, msg)');
+    const bumpAt = drainOutbox.indexOf('outboxBumpFailure(row.id, msg, answeredWithRefusal(e))');
     expect(rejectAt).toBeGreaterThan(-1);
     expect(rejectAt).toBeLessThan(bumpAt);
   });
