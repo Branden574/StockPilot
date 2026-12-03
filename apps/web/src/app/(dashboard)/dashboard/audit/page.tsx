@@ -5,12 +5,17 @@ import { Fragment } from 'react';
 
 import { AUDIT_CATEGORIES } from '@/components/admin/audit-categories';
 import { AuditTime } from '@/components/admin/audit-time';
-import { diffMetadataFields, MetadataDiff } from '@/components/audit/metadata-diff';
+import {
+  diffMetadataFields,
+  humanizeFieldName,
+  MetadataDiff,
+} from '@/components/audit/metadata-diff';
 import { FilterChipLink } from '@/components/patterns/chip';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +28,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  AI_WRITE_TOOL_RESULT_LABELS,
+  aiWriteToolRow,
+  type AiWriteToolRowResult,
   formatAuditEvent,
   formatEntityType,
   recordedDetailFields,
@@ -58,6 +66,13 @@ import '@/styles/liquid-glass/pages/insights.css';
 
 const PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
+
+/** The pill tone for an AI Assistant write's result; its words come from AI_WRITE_TOOL_RESULT_LABELS. */
+const AI_WRITE_RESULT_TONE: Record<AiWriteToolRowResult, 'success' | 'warning' | 'destructive'> = {
+  done: 'success',
+  refused: 'warning',
+  failed: 'destructive',
+};
 
 interface SearchParams {
   /** Category quick-chip slug (see AUDIT_CATEGORIES) → event-prefix filter. */
@@ -322,6 +337,9 @@ export default async function AuditLogPage({
                 const entityType = (meta.entity_type as string | null | undefined) ?? null;
                 const entityId = (meta.entity_id as string | null | undefined) ?? null;
                 const actorName = auditActorName(row);
+                // An AI Assistant write names its tool and whether it went
+                // through; its arguments are never shown.
+                const aiWrite = aiWriteToolRow(row.event, meta);
                 // Precomputed (rather than letting <MetadataDiff> decide
                 // internally) so we know whether to render the extra diff
                 // row at all — an always-rendered empty row would leave
@@ -362,6 +380,18 @@ export default async function AuditLogPage({
                       </TableCell>
                       <TableCell className="text-foreground">
                         {formatAuditEvent(row.event)}
+                        {aiWrite ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
+                            {aiWrite.tool ? (
+                              <span className="text-muted-foreground">
+                                Tool: {humanizeFieldName(aiWrite.tool)}
+                              </span>
+                            ) : null}
+                            <Badge variant={AI_WRITE_RESULT_TONE[aiWrite.result]}>
+                              {AI_WRITE_TOOL_RESULT_LABELS[aiWrite.result]}
+                            </Badge>
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-[12.5px]">
                         {entityType ? (

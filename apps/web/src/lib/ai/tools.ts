@@ -73,6 +73,10 @@ import type { MovementType, OpenPurchaseOrderForItem } from '@stockpilot/core';
  * docs and the prompt tokens scale with the catalog size.
  */
 
+/** What became of one AI write tool call, as its audit row records it
+ *  (`result`). The Audit log reads refused as "Not done". */
+export type AiWriteToolResult = 'done' | 'refused' | 'failed';
+
 export interface ToolExecutor {
   declaration: FunctionDeclaration;
   /**
@@ -87,9 +91,19 @@ export interface ToolExecutor {
   /**
    * For a write tool whose call can return without writing: the `outcome`
    * the assistant's audit row records for a result (chat.ts executeToolCall;
-   * a call that threw is 'refused').
+   * a call that threw records its result word, refused or failed).
    */
   auditOutcome?: (result: unknown) => string;
+  /**
+   * For a write tool whose call can RETURN without having written what was
+   * asked: what its result says was written, as the audit row's `result`
+   * (chat.ts executeToolCall; the Audit log shows done, Not done or failed).
+   * done: something asked for was written. refused (Not done): nothing was
+   * written and nothing broke (a notice, nothing to do). failed: nothing was
+   * written because every part of it failed. Without it, a call that returned
+   * is done. A call that threw is read from its error (aiWriteToolResult).
+   */
+  auditResult?: (result: unknown) => AiWriteToolResult;
   execute: (args: Record<string, unknown>, ctx: ServiceContext) => Promise<unknown>;
 }
 
@@ -1081,6 +1095,8 @@ function adjustStockAuditOutcome(result: unknown): string {
 const adjustStockTool: ToolExecutor = {
   write: true,
   auditOutcome: adjustStockAuditOutcome,
+  // The open purchase order notice writes nothing: Not done.
+  auditResult: (result) => (adjustStockAuditOutcome(result) === 'written' ? 'done' : 'refused'),
   declaration: {
     name: 'adjustStock',
     description:
@@ -1332,8 +1348,20 @@ const previewBulkBookImportTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for executeBulkBookImport: done when at least one book
+ * was created; failed when none was and some failed; Not done when every ISBN
+ * was skipped (already there, or a repeat in the list).
+ */
+export function bulkBookImportAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { created?: unknown; failed?: unknown };
+  if (Number(r.created) > 0) return 'done';
+  return Array.isArray(r.failed) && r.failed.length > 0 ? 'failed' : 'refused';
+}
+
 const executeBulkBookImportTool: ToolExecutor = {
   write: true,
+  auditResult: bulkBookImportAuditResult,
   declaration: {
     name: 'executeBulkBookImport',
     description:
@@ -1517,8 +1545,22 @@ const exportInventoryTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for draftPos and draftPosFromForecast: done when at
+ * least one draft purchase order was created (some suppliers may have failed);
+ * failed when none was and a supplier failed; Not done when there was nothing
+ * to draft (no item matched, every item was skipped or already on an open
+ * purchase order).
+ */
+export function draftPurchaseOrdersAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { createdPoIds?: unknown; supplierFailures?: unknown };
+  if (Array.isArray(r.createdPoIds) && r.createdPoIds.length > 0) return 'done';
+  return Array.isArray(r.supplierFailures) && r.supplierFailures.length > 0 ? 'failed' : 'refused';
+}
+
 const draftPosTool: ToolExecutor = {
   write: true,
+  auditResult: draftPurchaseOrdersAuditResult,
   declaration: {
     name: 'draftPos',
     description:
@@ -1837,6 +1879,7 @@ const suggestReorderPointsTool: ToolExecutor = {
 
 const draftPosFromForecastTool: ToolExecutor = {
   write: true,
+  auditResult: draftPurchaseOrdersAuditResult,
   declaration: {
     name: 'draftPosFromForecast',
     description:
@@ -2554,6 +2597,10 @@ const approveOrderTool: ToolExecutor = {
     if (!orderId) throw new ToolRefusal('orderId is required');
     assertPermission(ctx, 'orders:approve');
     const svc = new OrderRequestsService(ctx);
+    // OrderRequestsService.approve saves the internal notes BEFORE the
+    // approval, so a refused approval can leave the note saved. The service is
+    // left as it is; the audit row's result follows the approval, so that
+    // call reads Not done (or failed) even though the note was written.
     const row = await svc.approve(orderId, internalNotes);
     return {
       ok: true,
@@ -3215,8 +3262,20 @@ const searchInventorySemanticTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for backfillEmbeddings: done when at least one item's
+ * search data was written; failed when none was and items failed or the batch
+ * stopped early (its `note`); Not done when there was nothing to fill in.
+ */
+export function backfillEmbeddingsAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { embedded?: unknown; failed?: unknown; note?: unknown };
+  if (Number(r.embedded) > 0) return 'done';
+  return Number(r.failed) > 0 || r.note !== undefined ? 'failed' : 'refused';
+}
+
 const backfillEmbeddingsTool: ToolExecutor = {
   write: true,
+  auditResult: backfillEmbeddingsAuditResult,
   declaration: {
     name: 'backfillEmbeddings',
     description:

@@ -283,7 +283,12 @@ export function ScheduleEventForm({
         else toast.error(res.error.message);
         return;
       }
-      toast.success(isEdit ? 'Event updated.' : 'Event created.');
+      // A completion saved without its kit handed out (Bundles is off) says
+      // so under the success message.
+      const saved = isEdit ? 'Event updated.' : 'Event created.';
+      const notice = 'notice' in res.data ? res.data.notice : null;
+      if (typeof notice === 'string' && notice) toast.success(saved, { description: notice });
+      else toast.success(saved);
       router.push(`/dashboard/schedule/${res.data.id}`);
       router.refresh();
     } finally {

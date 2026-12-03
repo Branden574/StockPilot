@@ -2180,6 +2180,12 @@ WEB_TESTS=(
   # under apps/web/src, holds each to both rules, and takes the row proof,
   # the read or the filter out of each changed site in turn.
   src/server/services/row-writes.other-organization.test.ts
+  # The same "no row changed" rule for writes the guard above takes as proved
+  # by the read that precedes them (the public request message and a
+  # warehouse's public orders switch read their row first, for the audit row):
+  # a write that changed no row is refused with no audit row. Also the
+  # refusals of bins, member charters, unit conversions and vendor mappings.
+  src/server/services/settings-writes.audit-and-refusals.test.ts
 
   # Book Order Totals (0379): the service gate (reports:read with the MFA
   # step-up, orders and books modules) before any read, the verified

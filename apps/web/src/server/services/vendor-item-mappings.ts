@@ -20,6 +20,11 @@ export {
   type MatchSource,
 };
 
+/** A delete the row policy refused: it lets only managers and above write
+ *  vendor item mappings. Who may delete is unchanged. */
+export const VENDOR_MAPPING_DELETE_MANAGERS_ONLY_COPY =
+  'Only managers can delete vendor item mappings.';
+
 /**
  * V5: Escape `%` and `_` so a vendor SKU like `AB_12%` is matched
  * literally by PostgREST `.ilike()` — otherwise these characters are
@@ -214,7 +219,12 @@ export class VendorItemMappingsService {
     assertPermission(this.ctx, 'purchase_orders:manage');
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves a mapping of this
-    // organization was deleted. No row answers not_found and records nothing.
+    // organization was deleted. No row records nothing, and is one of two
+    // things: the mapping is not there (not_found), or it is there and the
+    // row policy refused the delete. The policy lets only managers and above
+    // write mappings, while purchase_orders:manage, the gate above, can be
+    // granted below manager; such a member read "Vendor item mapping not
+    // found." for a mapping on screen. A read of the row tells the two apart.
     const { data: row, error } = await this.ctx.supabase
       .from('vendor_item_mappings')
       .delete()
@@ -223,7 +233,17 @@ export class VendorItemMappingsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('not_found', 'Vendor item mapping not found.');
+    if (!row) {
+      const { data: still, error: readErr } = await this.ctx.supabase
+        .from('vendor_item_mappings')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .maybeSingle();
+      if (readErr) throw new ServiceError('internal_error', readErr.message);
+      if (still) throw new ServiceError('forbidden', VENDOR_MAPPING_DELETE_MANAGERS_ONLY_COPY);
+      throw new ServiceError('not_found', 'Vendor item mapping not found.');
+    }
     // V3: emit a delete audit event. We pass entityId so the audit
     // viewer can still link to the (now-deleted) mapping by id.
     await audit(

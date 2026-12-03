@@ -339,7 +339,7 @@ describe('completing as a member who may write the kit warehouse', () => {
   it('the web action answers ok and refreshes the schedule pages', async () => {
     signIn({}, 'manager');
     const res = await updateScheduleEventAction(EVENT, { status: 'completed' });
-    expect(res).toEqual({ ok: true, data: { id: EVENT } });
+    expect(res).toEqual({ ok: true, data: { id: EVENT, notice: null } });
     expect(stub.rpcCalls).toHaveLength(1);
     expect(revalidatePath).toHaveBeenCalledWith(`/dashboard/schedule/${EVENT}`);
   });

@@ -1779,11 +1779,6 @@ const S41_ROW_PROOFS: ReadonlyArray<{ file: string; member: string; write: strin
     write: 'vendor_item_mappings.delete',
   },
   {
-    file: 'server/services/order-requests.ts',
-    member: 'OrderRequestsService.setWarehousePublicOrderable',
-    write: 'warehouses.update',
-  },
-  {
     file: 'server/services/team.ts',
     member: 'TeamService.revokeInvite',
     write: 'organization_invites.delete',
@@ -1798,10 +1793,14 @@ const S41_ROW_PROOFS: ReadonlyArray<{ file: string; member: string; write: strin
  * hit; `read`: the readInActiveOrg call; `filter`: the organization filter)
  * and the words the guard must then say about `write`.
  *
- * ScheduleService.delete and the row's own write in WarehousesService.update
- * are not here: a read of the row precedes each, which this scan accepts as
- * the row's proof without seeing that a miss refuses.
- * row-writes.other-organization.test.ts covers both.
+ * ScheduleService.delete, the row's own write in WarehousesService.update and
+ * OrderRequestsService.setWarehousePublicOrderable (which reads the setting
+ * it had, for its audit row) are not here: a read of the row precedes each,
+ * which this scan accepts as the row's proof without seeing that a miss
+ * refuses. row-writes.other-organization.test.ts covers all three for a row
+ * of another organization, and settings-writes.audit-and-refusals.test.ts
+ * (also in scripts/security-test.sh) proves that setWarehousePublicOrderable
+ * refuses a write that changed no row after its read.
  */
 const S41_SITES: ReadonlyArray<{
   file: string;

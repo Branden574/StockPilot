@@ -990,6 +990,19 @@ type OrderEventWrite = {
   eventStatus: string | null;
 };
 
+/**
+ * A public request setting whose update changed no row after the row was read:
+ * the row policy refused it. Only admins and owners may write organizations
+ * and warehouses, while `organization:update` can be granted lower through
+ * permission overrides, so such a member passes the app's check and is
+ * refused by the database. Nothing is saved or audited, and the message box's
+ * auto-save stops sending (public-requests-global-settings.tsx).
+ */
+export const PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change the request page message.';
+export const PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change which warehouses take requests.';
+
 export class OrderRequestsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -5311,11 +5324,44 @@ export class OrderRequestsService {
     assertModuleEnabled(this.ctx, 'public_requests');
     // C1: writes `organizations.public_request_blurb`; RLS requires admin+.
     assertPermission(this.ctx, 'organization:update');
-    const { error } = await this.ctx.supabase
+    // The message it had is read first, to tell whether it changed. The UPDATE asks
+    // for its row back: an update the row policy refused changes no row and
+    // raises no error, so only the returned row proves the message was saved,
+    // and a refused save writes no audit row. The organization was just read,
+    // so no row back is the row policy's admin-and-owner rule.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('organizations')
+      .select('public_request_blurb')
+      .eq('id', this.ctx.organizationId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    const before =
+      (current as { public_request_blurb: string | null } | null)?.public_request_blurb ?? null;
+    const { data: row, error } = await this.ctx.supabase
       .from('organizations')
       .update({ public_request_blurb: blurb })
-      .eq('id', this.ctx.organizationId);
+      .eq('id', this.ctx.organizationId)
+      .select('id')
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    if (!row) throw new ServiceError('forbidden', PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY);
+    if (before === blurb) return;
+    // The message is free text: the row records that it changed and whether
+    // there is one now, never its words (as maintenance_request.resolved
+    // records has_note).
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'organization',
+        entityId: this.ctx.organizationId,
+        extra: {
+          changed_keys: ['public_request_blurb'],
+          had_blurb: before !== null && before !== '',
+          has_blurb: blurb !== null && blurb !== '',
+        },
+      },
+      this.ctx,
+    );
   }
 
   async setWarehousePublicOrderable(warehouseId: string, on: boolean): Promise<void> {
@@ -5325,9 +5371,24 @@ export class OrderRequestsService {
     // let a manager-scoped session through the service gate and then trip
     // an RLS denial — confusing for the user.
     assertPermission(this.ctx, 'organization:update');
+    // The setting the warehouse had is read first, for the audit row; a
+    // warehouse not in this organization is not found and nothing is written.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('warehouses')
+      .select('is_public_orderable')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', warehouseId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    if (!current) throw new ServiceError('not_found', 'Warehouse not found.');
+    const before = Boolean(
+      (current as { is_public_orderable: boolean | null }).is_public_orderable,
+    );
     // The changed row is asked back (S41): a filtered update that matches no
     // row is not an error, so only the returned row proves a warehouse of
-    // this organization changed.
+    // this organization changed, and only then is the change audited. The
+    // warehouse was just read, so no row back is an update the row policy
+    // refused (its admin-and-owner rule): nothing was saved.
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ is_public_orderable: on })
@@ -5336,7 +5397,21 @@ export class OrderRequestsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
+    if (!row) {
+      throw new ServiceError('forbidden', PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY);
+    }
+    if (before === on) return;
+    await audit(
+      {
+        event: 'warehouse.updated',
+        entityType: 'warehouse',
+        entityId: warehouseId,
+        warehouseId,
+        before: { is_public_orderable: before },
+        after: { is_public_orderable: on },
+      },
+      this.ctx,
+    );
   }
 
   async getPublicSettings(): Promise<{

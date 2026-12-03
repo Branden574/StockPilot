@@ -8,6 +8,7 @@ import { kitRefusal } from './bundles';
 import {
   assertModuleEnabled,
   assertPermission,
+  isModuleEnabled,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -66,6 +67,16 @@ export interface ScheduleEventDistribution {
   warehouseId: string;
 }
 
+/**
+ * What update() answers: the saved event, and `notice`, one sentence for the
+ * person when the save went through but something they may expect did not
+ * happen (null otherwise). Today that is a completion whose kit was not
+ * handed out because Bundles is turned off.
+ */
+export interface ScheduleEventUpdated extends ScheduleEventRow {
+  notice: string | null;
+}
+
 /** One event as its page shows it (get()). */
 export interface ScheduleEventDetail extends ScheduleEventRow {
   /** The event's bundle_distributions row (0082 allows one per event): the
@@ -121,6 +132,14 @@ const KIT_HAND_OUT_REFUSED_AFTER_SAVE = 'Only a manager can hand out a kit.';
 /** How the "marked complete, but" sentence ends: the next step, for a member who may hand the kit out from its page, and for one who may not. */
 const KIT_HAND_OUT_RETRY = "Hand it out from the kit's page.";
 const KIT_HAND_OUT_ASK_A_MANAGER = "Ask a manager to hand it out from the kit's page.";
+/**
+ * Completing an event that names a kit while the Bundles module is off: the
+ * completion is saved and the kit is not handed out (the Bundles page and the
+ * phone's Distribute refuse a hand-out while Bundles is off, and so does the
+ * completion). update() answers this as its notice.
+ */
+export const SCHEDULE_KIT_NOT_HANDED_OUT_BUNDLES_OFF =
+  "This event's kit was not handed out because Bundles is turned off.";
 
 /**
  * Allowed status transitions. The form's status dropdown lets the
@@ -490,7 +509,7 @@ export class ScheduleService {
     return row;
   }
 
-  async update(id: string, patch: UpdateScheduleEventInput): Promise<ScheduleEventRow> {
+  async update(id: string, patch: UpdateScheduleEventInput): Promise<ScheduleEventUpdated> {
     assertModuleEnabled(this.ctx, 'schedule');
     assertPermission(this.ctx, 'schedule:manage');
 
@@ -581,6 +600,17 @@ export class ScheduleService {
     // without bundles:distribute (0415), so a manager whose permission is
     // revoked completes and the kit is handed out.
     const completing = patch.status === 'completed' && beforeStatus === 'in_progress';
+    // With Bundles off, completing hands nothing out (below), so neither
+    // check guards anything and neither refuses the completion. Whether
+    // Bundles is on is read HERE, before the status write, on every
+    // completion that has not handed a kit out, kit or not: the saved row's
+    // kit decides the hand-out below, and isModuleEnabled throws
+    // (ModulesUnavailableError) when the module state could not be read.
+    // Asked after the save, that throw would leave a completion saved without
+    // its audit row; asked here, it refuses the completion before anything is
+    // saved. Any other save never asks, so it is never stopped by it.
+    const bundlesOn =
+      completing && !distributedBefore.has(id) ? isModuleEnabled(this.ctx, 'bundles') : null;
     if (completing && !distributedBefore.has(id)) {
       const kitId =
         patch.bundleId !== undefined ? patch.bundleId : (beforeRow.bundle_id as string | null);
@@ -594,11 +624,14 @@ export class ScheduleService {
         patch.bundleWarehouseId !== undefined
           ? patch.bundleWarehouseId
           : (beforeRow.bundle_warehouse_id as string | null);
-      if (kitId && kitQuantity && kitWarehouseId && !roleCanHandOutKits(this.ctx.role)) {
-        throw new ServiceError('forbidden', SCHEDULE_COMPLETE_KIT_HAND_OUT_REFUSED);
-      }
-      if (kitId && kitQuantity && kitWarehouseId && kitWarehouseId !== patch.bundleWarehouseId) {
-        await this.assertWarehouseWrite(kitWarehouseId, SCHEDULE_COMPLETE_KIT_WAREHOUSE_REFUSED);
+      // A kit with Bundles off is not handed out, so its checks are skipped.
+      if (!kitId || !kitQuantity || !kitWarehouseId || bundlesOn) {
+        if (kitId && kitQuantity && kitWarehouseId && !roleCanHandOutKits(this.ctx.role)) {
+          throw new ServiceError('forbidden', SCHEDULE_COMPLETE_KIT_HAND_OUT_REFUSED);
+        }
+        if (kitId && kitQuantity && kitWarehouseId && kitWarehouseId !== patch.bundleWarehouseId) {
+          await this.assertWarehouseWrite(kitWarehouseId, SCHEDULE_COMPLETE_KIT_WAREHOUSE_REFUSED);
+        }
       }
     }
 
@@ -673,6 +706,10 @@ export class ScheduleService {
     // the call itself saw. The completion audit records it; the re-read below
     // is for display and degrades to "not distributed" when it fails.
     let distributedNow = distributedBefore.has(id);
+    // A completion that named a kit and handed nothing out because Bundles is
+    // off: the completion stands, the audit row says why, and the person
+    // reads SCHEDULE_KIT_NOT_HANDED_OUT_BUNDLES_OFF.
+    let kitSkippedBundlesOff = false;
     if (
       patch.status === 'completed' &&
       beforeStatus === 'in_progress'
@@ -690,7 +727,17 @@ export class ScheduleService {
       const bundleWarehouseId =
         (saved.bundle_warehouse_id as string | null | undefined) ?? null;
 
-      if (bundleId && bundleQuantity && bundleWarehouseId) {
+      if (
+        bundleId &&
+        bundleQuantity &&
+        bundleWarehouseId &&
+        !distributedBefore.has(id) &&
+        bundlesOn === false
+      ) {
+        // Bundles is off: distribute_bundle is not called (the database does
+        // not check the Bundles switch on this path, B108).
+        kitSkippedBundlesOff = true;
+      } else if (bundleId && bundleQuantity && bundleWarehouseId) {
         // Defense in depth: the in-process duplicate check + the new
         // unique partial index on bundle_distributions(schedule_event_id)
         // together prevent double-fire. If the unique constraint trips
@@ -806,7 +853,10 @@ export class ScheduleService {
           warehouseId: row.warehouseId,
           before: { status: beforeStatus },
           after: { status: 'completed' },
-          extra: { autoDistributed: distributedNow },
+          extra: {
+            autoDistributed: distributedNow,
+            ...(kitSkippedBundlesOff ? { kitNotHandedOut: 'bundles_off' } : {}),
+          },
         },
         this.ctx,
       );
@@ -857,7 +907,10 @@ export class ScheduleService {
       );
     }
 
-    return row;
+    return {
+      ...row,
+      notice: kitSkippedBundlesOff ? SCHEDULE_KIT_NOT_HANDED_OUT_BUNDLES_OFF : null,
+    };
   }
 
   async delete(id: string): Promise<void> {

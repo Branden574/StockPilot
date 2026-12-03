@@ -253,6 +253,7 @@ describe('executeToolCall: write auditing', () => {
       tool: 'fakeWrite',
       args: { itemId: '8f14e45f-ceea-467a-9b9d-c1e0e5f0a1b2', delta: -2, reason: 'shrinkage' },
       ok: true,
+      result: 'done',
     });
   });
 
