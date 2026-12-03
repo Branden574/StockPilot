@@ -134,11 +134,11 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   }, [segments]);
 
   // Drawer is derived from the shared @stockpilot/core registry:
-  // resolveSurface filters the admin section out for non-admins (mirroring
-  // web's navForRole()) and drops items for modules the org hasn't enabled.
-  // While the role is still loading we treat the user as 'staff' — that
-  // yields exactly the non-admin drawer the old code showed while isAdmin
-  // was false, so there's no flicker for the admin section. enabledModules
+  // resolveSurface shows the Admin links only to a member who holds
+  // organization:update (the web sidebar's rule too) and drops items for
+  // modules the org hasn't enabled. While the role is still loading we treat
+  // the user as 'staff', whose defaults lack that permission, so the Admin
+  // section does not flicker in before the saved permissions say so. enabledModules
   // defaults to DEFAULT_MODULE_IDS until a snapshot persists, so the
   // grandfathered all-modules-on org renders its full drawer offline too.
   const registrySections = React.useMemo(
