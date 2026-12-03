@@ -2,6 +2,7 @@ import { type User } from '@supabase/supabase-js';
 import * as React from 'react';
 
 import { useAuth } from './auth-context';
+import { createSharedReads } from './shared-read';
 import { supabase } from './supabase';
 
 export interface Profile {
@@ -25,6 +26,43 @@ function initialsFor(name: string | null | undefined, email: string | null | und
 }
 
 const cache = new Map<string, Profile>();
+
+/**
+ * One read out at a time per account: Home's chip, the drawer, Settings and
+ * the avatar mount together at sign-in, each with nothing cached, and sent
+ * four identical reads (simulator walk N2, 2026-12-03). Keyed with the
+ * invalidations too, so a screen that mounts after invalidateProfile (a new
+ * avatar) never joins a read sent before it.
+ */
+const profileReads = createSharedReads();
+let invalidations = 0;
+
+async function readProfile(user: User, cacheKey: string): Promise<Profile> {
+  const startedAt = invalidations;
+  // user_profiles.id IS the auth.users.id (one-to-one mirror table).
+  // The web app's profile loader uses the same .eq('id', userId) shape
+  // — keep them in sync so avatars uploaded on web show up here.
+  const { data } = await supabase
+    .from('user_profiles')
+    .select('full_name, avatar_url, email')
+    .eq('id', user.id)
+    .maybeSingle();
+  const fullName =
+    (data?.full_name as string | undefined) ??
+    (user.user_metadata?.full_name as string | undefined) ??
+    null;
+  const avatarUrl = (data?.avatar_url as string | undefined) ?? null;
+  const email = (data?.email as string | undefined) ?? user.email ?? null;
+  const next: Profile = {
+    fullName,
+    avatarUrl,
+    email,
+    initials: initialsFor(fullName, email),
+  };
+  // Not cached when invalidated while it was out: it may be from before the change.
+  if (invalidations === startedAt) cache.set(cacheKey, next);
+  return next;
+}
 
 /**
  * Fetches the user's profile (full name + avatar URL) from
@@ -65,31 +103,15 @@ export function useProfile(): Profile {
       return;
     }
     let cancelled = false;
-    void (async () => {
-      // user_profiles.id IS the auth.users.id (one-to-one mirror table).
-      // The web app's profile loader uses the same .eq('id', userId) shape
-      // — keep them in sync so avatars uploaded on web show up here.
-      const { data } = await supabase
-        .from('user_profiles')
-        .select('full_name, avatar_url, email')
-        .eq('id', user.id)
-        .maybeSingle();
-      if (cancelled) return;
-      const fullName =
-        (data?.full_name as string | undefined)
-          ?? (user.user_metadata?.full_name as string | undefined)
-          ?? null;
-      const avatarUrl = (data?.avatar_url as string | undefined) ?? null;
-      const email = (data?.email as string | undefined) ?? user.email ?? null;
-      const next: Profile = {
-        fullName,
-        avatarUrl,
-        email,
-        initials: initialsFor(fullName, email),
-      };
-      cache.set(cacheKey, next);
-      setProfile(next);
-    })();
+    void profileReads
+      .read(`${cacheKey}\u0000${invalidations}`, () => readProfile(user, cacheKey))
+      .then(
+        (next) => {
+          if (!cancelled) setProfile(next);
+        },
+        // A read that threw keeps what is shown; the next mount reads again.
+        () => undefined,
+      );
     return () => {
       cancelled = true;
     };
@@ -105,6 +127,7 @@ export function useProfile(): Profile {
  */
 export function invalidateProfile(user: User | null): void {
   if (!user) return;
+  invalidations += 1;
   // Every key for this user, whatever email it was cached under.
   for (const key of cache.keys()) {
     if (key.startsWith(`${user.id}:`)) cache.delete(key);
