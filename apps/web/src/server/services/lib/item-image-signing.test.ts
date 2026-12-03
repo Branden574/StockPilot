@@ -127,7 +127,7 @@ describe('primaryImagesWithThumbsWithoutDataCache', () => {
     expect(out.get(ids[0]!)?.url).toBe(`https://signed.test/batch/${master(ids[0]!)}`);
   });
 
-  it('does not write its own URLs to the memo: the member pages still read theirs from the cached signer', async () => {
+  it('does not write its own URLs to the member memo: the member pages still read theirs from the cached signer', async () => {
     const ids = [itemId('d', 1)];
     await primaryImagesWithThumbsWithoutDataCache(ctxWithPhotos(ids), ids);
     cachedCalls.length = 0;
@@ -160,5 +160,24 @@ describe('primaryImagesWithThumbsWithoutDataCache', () => {
     const out = await primaryImagesWithThumbsWithoutDataCache(ctxWithPhotos([]), []);
     expect(out.size).toBe(0);
     expect(createSignedUrlsMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the return request page's URLs on one instance", () => {
+  it('a second sign of the same photos on this instance reuses its URLs, with no storage call', async () => {
+    const ids = [itemId('f', 1)];
+    const first = await primaryImagesWithThumbsWithoutDataCache(ctxWithPhotos(ids), ids);
+    createSignedUrlsMock.mockClear();
+    createSignedUrlsMock.mockImplementation(async (paths: string[]) => ({
+      data: paths.map((path) => ({
+        path,
+        signedUrl: `https://signed.test/later/${path}`,
+        error: null,
+      })),
+      error: null,
+    }));
+    const second = await primaryImagesWithThumbsWithoutDataCache(ctxWithPhotos(ids), ids);
+    expect(createSignedUrlsMock).not.toHaveBeenCalled();
+    expect(second.get(ids[0]!)).toEqual(first.get(ids[0]!));
   });
 });

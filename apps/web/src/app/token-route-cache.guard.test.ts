@@ -31,6 +31,14 @@ import { describe, expect, it } from 'vitest';
  * so does a listed pair that no longer exists, and a listed pair reached by
  * any other path than through its named module. The maintenance share photo
  * route (/m/[token]/photo/[n]) must reach none at all.
+ *
+ * WHAT THE SCAN FOLLOWS: static `import` and `export ... from` (type-only
+ * ones aside) and `import('...')` with a plain string, through `@/` and
+ * relative paths. It does NOT follow `require()`, an `import()` of a template
+ * string or any other expression, a workspace package (`@stockpilot/*`) or
+ * any other bare package name, or another path alias. It finds a call to
+ * unstable_cache by its name, and every 'use cache' directive, its variants
+ * ('use cache: remote', 'use cache: private') included.
  */
 
 const APP = path.resolve(__dirname);
@@ -54,8 +62,9 @@ const KNOWN: ReadonlyMap<string, string | null> = new Map<string, string | null>
     'app/returns/request/[token]/page.tsx -> server/services/item-images.ts',
     'server/services/returns-workbench.ts',
   ],
-  // A GET that takes the link's token in its query string and signs its
-  // thumbnails with ItemImagesService's cached signer. Follow-up, reported.
+  // The link catalog's photo map still signs through the cached signer: its
+  // 25-day URLs keep the browser and image caches warm, and a stable-URL
+  // design without the data cache is a separate piece of work.
   ['app/api/v1/public/catalog-thumbnails/route.ts -> server/services/item-images.ts', null],
 ]);
 
@@ -67,6 +76,8 @@ const SPECIAL_FILE =
 /** The files that wrap every page below their folder. */
 const WRAPPER_FILE = /^(layout|template)\.(tsx?|jsx?)$/;
 const TOKEN_SEGMENT = /\[[^\]]*token[^\]]*\]/i;
+/** 'use cache' and every variant ('use cache: remote', 'use cache: private'). */
+const USE_CACHE_DIRECTIVE = /^\s*use cache\b/;
 /** Query parameters that carry a link's token on this site. */
 const TOKEN_QUERY_KEYS: ReadonlySet<string> = new Set(['t', 'token', 'token_hash']);
 
@@ -229,7 +240,7 @@ function scanSource(sf: ts.SourceFile): Scan {
     if (
       ts.isExpressionStatement(node) &&
       ts.isStringLiteral(node.expression) &&
-      node.expression.text === 'use cache'
+      USE_CACHE_DIRECTIVE.test(node.expression.text)
     ) {
       caches = true;
     }
@@ -321,7 +332,11 @@ describe('link pages do not use the shared data cache', () => {
       ),
     ).toBe(true);
     expect(caches("async function f() {\n  'use cache';\n  return 1;\n}")).toBe(true);
+    expect(caches("'use cache: remote';\nexport async function f() {\n  return 1;\n}")).toBe(true);
+    expect(caches("async function f() {\n  'use cache: private';\n  return 1;\n}")).toBe(true);
+    expect(caches('async function f() {\n  "use cache:custom";\n  return 1;\n}')).toBe(true);
     expect(caches('// unstable_cache is not used here\nconst x = 1;')).toBe(false);
+    expect(caches("const note = 'we use caches elsewhere';\n'use client';")).toBe(false);
   });
 
   it('the query-token check sees the usual reads, and not other parameters', () => {
@@ -335,7 +350,7 @@ describe('link pages do not use the shared data cache', () => {
     expect(reads('const sp = await searchParams;\nconst v = sp.w;')).toBe(false);
   });
 
-  it('a cached call planted under a token segment, or in a layout above one, is found', () => {
+  it('a cached call or directive planted under a token segment, or in a layout above one, is found', () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'token-route-guard-'));
     try {
       const app = path.join(root, 'app');
@@ -382,6 +397,18 @@ describe('link pages do not use the shared data cache', () => {
         "import { kept } from '@/lib/kept';\nexport async function GET(req: Request) {\n  const t = new URL(req.url).searchParams.get('t');\n  return Response.json({ t, v: await kept() });\n}\n",
       );
       expect([...pairsUnder(app, root)]).toEqual(['app/z/route.ts -> lib/kept.ts']);
+
+      // A 'use cache: remote' function under the token segment instead.
+      write('app/z/route.ts', 'export async function GET() {\n  return Response.json({});\n}\n');
+      write(
+        'lib/remote.ts',
+        "export async function remote() {\n  'use cache: remote';\n  return 1;\n}\n",
+      );
+      write(
+        'app/x/[token]/page.tsx',
+        "import { remote } from '@/lib/remote';\nexport default remote;\n",
+      );
+      expect([...pairsUnder(app, root)]).toEqual(['app/x/[token]/page.tsx -> lib/remote.ts']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

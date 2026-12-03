@@ -1,41 +1,57 @@
 import 'server-only';
 
 /**
- * A public request link's catalog, kept in THIS server instance's memory.
+ * A public request link's item details, kept in THIS server instance's memory.
  *
  * Link pages do not use the shared data cache (unstable_cache, 'use cache'):
  * that cache labels what it keeps with the page's address, and a link page's
  * address is the link itself (app/token-route-cache.guard.test.ts). So the
- * link page's catalog (getPublicCatalogForLink in ../public-catalog.ts) is
- * kept here instead:
+ * link page's item details (getPublicCatalogForLink in ../public-catalog.ts)
+ * are kept here instead:
  *
- *   - for PUBLIC_CATALOG_KEEP_MS (60 s, the old cache's revalidate window)
- *     from when its read began;
+ *   - for PUBLIC_CATALOG_KEEP_MS (60 s) from when their read began;
  *   - keyed by link, organization, warehouse and availability display mode,
- *     the old cache's key parts, so two links or two warehouses never share
- *     an entry, and a display-mode change starts a new one;
- *   - at most PUBLIC_CATALOG_MAX_ENTRIES entries: expired ones go first, then
- *     the oldest. An entry holds at most 500 public-safe rows (CATALOG_LIMIT),
- *     so the cap bounds this map to tens of megabytes in the worst case;
+ *     so two links or two warehouses never share an entry, and a display-mode
+ *     change starts a new one;
+ *   - at most PUBLIC_CATALOG_MAX_ITEMS items in all (see its note for the
+ *     memory that bounds); expired entries are removed on every call, then the
+ *     oldest go until the total fits;
  *   - never a failure: a read that throws is dropped, so the next request
- *     reads again (the old cache never kept a throw either);
+ *     reads again;
  *   - one read at a time per key: requests that arrive while a read is
  *     running share it.
  *
- * A change to a link, its entries or an organization's item visibility drops
- * the entries ON THIS INSTANCE at once (forgetPublicCatalog,
- * forgetOrgPublicCatalogs). OTHER INSTANCES CAN SERVE THE OLD CATALOG FOR UP
- * TO 60 SECONDS after such a change. What keeps that safe: the submit route
- * re-checks every line against the database and refuses what is no longer
- * eligible, and getPublicCatalogForLink removes items hidden from ordering
- * since the entry's read on every render (withoutRecentlyHidden).
+ * WHICH ITEMS A VISITOR SEES IS NEVER TAKEN FROM HERE. getPublicCatalogForLink
+ * asks the eligibility function on every view and shows only the kept items
+ * it names, so a Hide, a removal or a switched-off type disappears on the
+ * next view from every instance, whatever this memory still holds. What can
+ * lag up to 60 s on an instance that kept an entry is the item details only:
+ * public name, description, category label, cover, blur placeholder, stock
+ * shown, and the order the list is sorted in.
+ *
+ * A change to a link, its entries or an organization's item visibility also
+ * drops the entries ON THIS INSTANCE at once (forgetPublicCatalog,
+ * forgetOrgPublicCatalogs), so the instance that made the change reads the
+ * details again.
  */
 
 /** How long an entry is served, from when its read began. */
 export const PUBLIC_CATALOG_KEEP_MS = 60_000;
 
-/** The most entries one instance keeps. */
-export const PUBLIC_CATALOG_MAX_ENTRIES = 100;
+/**
+ * The most items one instance keeps, over all entries.
+ *
+ * An item is at most about 10 KB here: a display name of at most 300
+ * characters and a description of at most 2,000 (0261's checks; two bytes a
+ * character when not Latin-1, so up to 4.6 KB), a blur image of at most 2,000
+ * (0122's check, base64, one byte each), a cover URL under 2,000 (cut in
+ * public-catalog.ts), a category label, two ids, and the objects around them.
+ * A link shows at most 500 items (CATALOG_LIMIT), so 5,000 items is ten full
+ * links, about 50 MB in the worst case; a typical item (a short description, a
+ * blur image of a few hundred characters, no cover) is nearer 1.5 KB, about
+ * 8 MB in all.
+ */
+export const PUBLIC_CATALOG_MAX_ITEMS = 5_000;
 
 export interface PublicCatalogKey {
   linkId: string;
@@ -50,52 +66,97 @@ interface Kept {
   /** Epoch ms after which the entry is not served. */
   keptUntil: number;
   value: Promise<unknown>;
+  /** The answer, once the read answered (undefined while it runs). */
+  answer?: unknown;
+  /** Items counted against PUBLIC_CATALOG_MAX_ITEMS (0 while the read runs;
+   *  at least 1 once it answered, so empty entries are bounded too). */
+  items: number;
 }
 
 /** Insertion order is age order: every entry lives the same time. */
 const kept = new Map<string, Kept>();
+let keptItems = 0;
 
 function keyOf(key: PublicCatalogKey): string {
   return JSON.stringify([key.linkId, key.organizationId, key.warehouseId, key.availabilityDisplay]);
 }
 
-/** Drops expired entries, then the oldest, until one more fits. */
-function makeRoom(now: number): void {
-  if (kept.size < PUBLIC_CATALOG_MAX_ENTRIES) return;
+function remove(id: string, entry: Kept): void {
+  if (kept.get(id) !== entry) return;
+  kept.delete(id);
+  keptItems -= entry.items;
+}
+
+/** Removes every expired entry. Runs on every call; the map holds at most a
+ *  few thousand entries, so a full pass is microseconds. */
+function removeExpired(now: number): void {
   for (const [id, entry] of kept) {
-    if (entry.keptUntil <= now) kept.delete(id);
+    if (entry.keptUntil <= now) remove(id, entry);
   }
-  for (const id of kept.keys()) {
-    if (kept.size < PUBLIC_CATALOG_MAX_ENTRIES) break;
-    kept.delete(id);
+}
+
+/** Drops the oldest entries until the item total fits the cap. */
+function fitCap(): void {
+  for (const [id, entry] of kept) {
+    if (keptItems <= PUBLIC_CATALOG_MAX_ITEMS) return;
+    remove(id, entry);
   }
 }
 
 /**
- * The kept value for `key`, or `load()`'s, kept for PUBLIC_CATALOG_KEEP_MS.
- * A `load()` that rejects rejects for every request that shared it and is
- * not kept.
+ * The kept value for `key`, or `load()`'s, kept for PUBLIC_CATALOG_KEEP_MS
+ * and counted as `countItems(value)` items. A `load()` that rejects rejects
+ * for every request that shared it and is not kept.
  */
-export function keptPublicCatalog<T>(key: PublicCatalogKey, load: () => Promise<T>): Promise<T> {
+export function keptPublicCatalog<T>(
+  key: PublicCatalogKey,
+  load: () => Promise<T>,
+  countItems: (value: T) => number,
+): Promise<T> {
   const now = Date.now();
+  removeExpired(now);
   const id = keyOf(key);
   const hit = kept.get(id);
-  if (hit && hit.keptUntil > now) return hit.value as Promise<T>;
-  if (hit) kept.delete(id);
-  makeRoom(now);
+  if (hit) return hit.value as Promise<T>;
   const value = load();
   const entry: Kept = {
     linkId: key.linkId,
     organizationId: key.organizationId,
     keptUntil: now + PUBLIC_CATALOG_KEEP_MS,
     value,
+    items: 0,
   };
   kept.set(id, entry);
-  value.catch(() => {
-    // Only this read's own entry: a forget, or a newer read, may own the key now.
-    if (kept.get(id) === entry) kept.delete(id);
-  });
+  value.then(
+    (answer) => {
+      // Only this read's own entry: a forget, or a newer read, may own the key now.
+      if (kept.get(id) !== entry) return;
+      entry.answer = answer;
+      entry.items = Math.max(1, countItems(answer));
+      keptItems += entry.items;
+      fitCap();
+    },
+    () => remove(id, entry),
+  );
   return value;
+}
+
+/**
+ * Drops `stale` (an answer this memory gave) when it is still the entry for
+ * `key`, then answers as keptPublicCatalog: a newer entry another request
+ * already started is used as is. For a kept answer that no longer covers what
+ * the caller must show.
+ */
+export function replaceKeptPublicCatalog<T>(
+  key: PublicCatalogKey,
+  stale: T,
+  load: () => Promise<T>,
+  countItems: (value: T) => number,
+): Promise<T> {
+  const id = keyOf(key);
+  const entry = kept.get(id);
+  if (entry && entry.answer === stale) remove(id, entry);
+  return keptPublicCatalog(key, load, countItems);
 }
 
 /** Drops every entry of one link (all its warehouses and display modes) on
@@ -104,7 +165,7 @@ export function forgetPublicCatalog(linkId: string): number {
   let dropped = 0;
   for (const [id, entry] of kept) {
     if (entry.linkId === linkId) {
-      kept.delete(id);
+      remove(id, entry);
       dropped += 1;
     }
   }
@@ -117,7 +178,7 @@ export function forgetOrgPublicCatalogs(organizationId: string): number {
   let dropped = 0;
   for (const [id, entry] of kept) {
     if (entry.organizationId === organizationId) {
-      kept.delete(id);
+      remove(id, entry);
       dropped += 1;
     }
   }
@@ -127,9 +188,10 @@ export function forgetOrgPublicCatalogs(organizationId: string): number {
 /** Drops every entry (tests). */
 export function forgetAllPublicCatalogs(): void {
   kept.clear();
+  keptItems = 0;
 }
 
-/** How many entries are kept (tests). */
-export function keptPublicCatalogCount(): number {
-  return kept.size;
+/** How many entries and items are kept (tests). */
+export function keptPublicCatalogSize(): { entries: number; items: number } {
+  return { entries: kept.size, items: keptItems };
 }

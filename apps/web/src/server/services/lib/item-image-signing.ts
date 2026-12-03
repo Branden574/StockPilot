@@ -25,34 +25,53 @@ import { SIGN_PATHS_PER_CALL, withStorageSignSlot } from './storage-sign-limiter
  *  item-images.ts keeps it for 25 of them. */
 export const SIGNED_URL_TTL_SEC = 30 * 24 * 60 * 60;
 
-/** In-process memo of per-path SUCCESSES (never nulls — pattern #6). */
-const signedUrlMemo = new Map<string, { url: string; expiresAtMs: number }>();
 const MEMO_TTL_MS = 60 * 60 * 1000; // 1h — tiny vs the 25-day cache window
 const MEMO_MAX_ENTRIES = 20_000;
 
+/** An in-process memo of per-path SUCCESSES (never nulls — pattern #6). */
+function signedUrlMemo() {
+  const memo = new Map<string, { url: string; expiresAtMs: number }>();
+  return {
+    get(path: string): { url: string } | null {
+      const hit = memo.get(path);
+      if (!hit) return null;
+      if (hit.expiresAtMs < Date.now()) {
+        memo.delete(path);
+        return null;
+      }
+      return hit;
+    },
+    set(path: string, url: string): void {
+      if (memo.size >= MEMO_MAX_ENTRIES) {
+        // Crude but sufficient eviction at this scale: drop the oldest
+        // insertion-order entries (Map preserves insertion order).
+        let toDrop = Math.ceil(MEMO_MAX_ENTRIES / 10);
+        for (const key of memo.keys()) {
+          memo.delete(key);
+          if (--toDrop <= 0) break;
+        }
+      }
+      memo.set(path, { url, expiresAtMs: Date.now() + MEMO_TTL_MS });
+    },
+  };
+}
+
+/** URLs that came out of the per-path cache: the member pages' URLs. */
+const memberMemo = signedUrlMemo();
+/** URLs minted by signedUrlsWithoutDataCache, whose only caller is the
+ *  return request page (a handful of photos): kept apart, so the member pages
+ *  never see one, and reused on this instance for an hour, so that page's
+ *  photos keep one URL per instance rather than one per view. */
+const linkPageMemo = signedUrlMemo();
+
 export function memoGet(path: string): { url: string } | null {
-  const hit = signedUrlMemo.get(path);
-  if (!hit) return null;
-  if (hit.expiresAtMs < Date.now()) {
-    signedUrlMemo.delete(path);
-    return null;
-  }
-  return hit;
+  return memberMemo.get(path);
 }
 
 /** Only ItemImagesService.signedUrls writes here, with URLs that came out of
  *  its per-path cache (see the batch-sign plumbing header in item-images.ts). */
 export function memoSet(path: string, url: string): void {
-  if (signedUrlMemo.size >= MEMO_MAX_ENTRIES) {
-    // Crude but sufficient eviction at this scale: drop the oldest
-    // insertion-order entries (Map preserves insertion order).
-    let toDrop = Math.ceil(MEMO_MAX_ENTRIES / 10);
-    for (const key of signedUrlMemo.keys()) {
-      signedUrlMemo.delete(key);
-      if (--toDrop <= 0) break;
-    }
-  }
-  signedUrlMemo.set(path, { url, expiresAtMs: Date.now() + MEMO_TTL_MS });
+  memberMemo.set(path, url);
 }
 
 /**
@@ -141,20 +160,22 @@ export function reportSignFailures(
 
 /**
  * Signed URLs for `paths` that never touch the shared data cache: this
- * instance's memo first, then ONE batched createSignedUrls (batchSignPaths)
- * for the rest.
+ * instance's member memo first (a URL out of the per-path cache, the same one
+ * the member pages use), then this instance's link-page memo, then ONE
+ * batched createSignedUrls (batchSignPaths) for the rest.
  *
- * The URLs minted here are NOT written to the memo, so the memo keeps holding
- * only URLs that came out of the per-path cache (the stability rule in
- * item-images.ts: same path, same URL for the member pages that read it). A
- * path the batch could not sign gets no URL, reported once per call with a
- * count; a malformed path is dropped by batchSignPaths and is not a failure.
+ * The URLs minted here go to the link-page memo only, never the member memo,
+ * so the member memo keeps holding only URLs that came out of the per-path
+ * cache (the stability rule in item-images.ts: same path, same URL for the
+ * member pages that read it). A path the batch could not sign gets no URL,
+ * reported once per call with a count; a malformed path is dropped by
+ * batchSignPaths and is not a failure.
  */
 export async function signedUrlsWithoutDataCache(paths: string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   const unmemoized: string[] = [];
   for (const path of new Set(paths)) {
-    const memo = memoGet(path);
+    const memo = memberMemo.get(path) ?? linkPageMemo.get(path);
     if (memo) map.set(path, memo.url);
     else unmemoized.push(path);
   }
@@ -163,8 +184,10 @@ export async function signedUrlsWithoutDataCache(paths: string[]): Promise<Map<s
   let failed = 0;
   for (const path of unmemoized) {
     const url = signed.get(path);
-    if (url) map.set(path, url);
-    else if (isSignableItemImagePath(path)) failed += 1;
+    if (url) {
+      map.set(path, url);
+      linkPageMemo.set(path, url);
+    } else if (isSignableItemImagePath(path)) failed += 1;
   }
   reportSignFailures(
     'signedUrlsWithoutDataCache',

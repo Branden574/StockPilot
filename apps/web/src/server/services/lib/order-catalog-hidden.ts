@@ -9,8 +9,10 @@ import { fetchAllRows } from './paginate';
 /**
  * ORDERING VISIBILITY FRESHNESS (design 7.2, migration 0413).
  *
- * The requester catalogs (Place an Order on the web and the phone, a public
- * request link's page) are served from unstable_cache entries. Expiring a tag
+ * The requester catalogs (Place an Order on the web and the phone) are served
+ * from unstable_cache entries. (A public request link's page does not use
+ * this: it asks the eligibility predicate on every view, public-catalog.ts.)
+ * Expiring a tag
  * is not enough to promise "a fresh request after Hide commits never offers
  * the hidden item": unstable_cache serves a stale entry once while it
  * recomputes, and a recompute that READ before the hide but STORED after the

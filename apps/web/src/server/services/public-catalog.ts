@@ -7,8 +7,12 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 
 import { fetchAllRowsByIds, reportDegradedRead, settleAsDataError } from './lib/fetch-by-ids';
-import { withoutRecentlyHidden } from './lib/order-catalog-hidden';
-import { forgetOrgPublicCatalogs, keptPublicCatalog } from './lib/public-catalog-memory';
+import {
+  forgetOrgPublicCatalogs,
+  keptPublicCatalog,
+  replaceKeptPublicCatalog,
+  type PublicCatalogKey,
+} from './lib/public-catalog-memory';
 import type { PublicAvailability, PublicCatalogItem } from '@/components/orders/public-v2/types';
 
 /**
@@ -35,22 +39,24 @@ import type { PublicAvailability, PublicCatalogItem } from '@/components/orders/
  * (unstable_cache, 'use cache'): it labels what it keeps with the page's
  * address, which on a link page is the link itself
  * (app/token-route-cache.guard.test.ts). The link is resolved once per
- * request (resolvePublicRequestToken, React cache()), and the catalog is kept
- * for 60 s in this server instance's memory, per (link, organization,
- * warehouse, display mode) (lib/public-catalog-memory.ts). A link's own
- * changes (PublicLinksService) and an organization's visibility changes drop
- * that memory on the instance that made them; OTHER INSTANCES CAN SERVE THE
- * OLD CATALOG FOR UP TO 60 SECONDS. Submit always re-validates fresh, so a
- * stale render fails closed.
+ * request (resolvePublicRequestToken, React cache()).
  *
- * ORDERING VISIBILITY (0413, design 7.2 item 5). The predicate leaves out an
- * item hidden from new ordering, and a Show or Hide drops the organization's
- * kept catalogs (expireOrgPublicCatalogs). An entry read before a hide can
- * still be served after it (on another instance, or by a read that began
- * before the hide), so the kept value carries `readStartedAt` and every
- * render removes, uncached, the items hidden since (withoutRecentlyHidden).
- * This page has no request context and so no hide mark: the check runs on
- * every render that has rows.
+ * WHICH ITEMS ARE SHOWN IS DECIDED ON EVERY VIEW. getPublicCatalogForLink
+ * calls the eligibility predicate on every render, so a Hide (ordering, item,
+ * bulk or category), an entry removed from the link, a switched-off books,
+ * items or public-pool setting, and a Show all take effect on the next view
+ * from every server instance; the per-request cap (max_qty) comes from that
+ * same answer. Only the item DETAILS are kept, for 60 s in this instance's
+ * memory per (link, organization, warehouse, display mode)
+ * (lib/public-catalog-memory.ts): an instance that kept them can show, for
+ * up to 60 s after a change, the old public name, description, category
+ * label, cover, blur placeholder, stock shown and sort order. A newly
+ * eligible item the kept details do not hold makes the details load again on
+ * that view. Submit re-validates every line either way.
+ *
+ * The recently-hidden overlay (lib/order-catalog-hidden.ts) is not used here:
+ * the predicate leaves out an item hidden from ordering (0413), and it is
+ * asked on every view, after any hide that committed.
  */
 
 // ── Public schema ───────────────────────────────────────────────────────────
@@ -121,6 +127,10 @@ function externalCoverUrl(customFields: Record<string, unknown> | null): string 
   if (typeof raw !== 'string') return null;
   const url = raw.trim();
   if (!/^https?:\/\//i.test(url)) return null;
+  // Under 2,000 characters, as the thumbnails route's cover fallback: the
+  // field is free-form, and the kept details are sized by it
+  // (PUBLIC_CATALOG_MAX_ITEMS).
+  if (url.length >= 2000) return null;
   return url;
 }
 
@@ -314,85 +324,129 @@ export function isLinkOpen(
 
 // ── Link-aware catalog ──────────────────────────────────────────────────────
 
+/** One row of the eligibility predicate's answer. */
+interface EligibleRow {
+  item_id: string;
+  max_qty: number | null;
+}
+
+/**
+ * The item details kept in this instance's memory (lib/public-catalog-memory):
+ * deep-frozen, because every request on the instance reads the same objects.
+ */
 interface KeptPublicCatalog {
-  items: PublicCatalogItem[];
-  /** Epoch ms, taken before the entry's eligibility read. */
-  readStartedAt: number;
+  /** Sorted for display, at most CATALOG_LIMIT. Their maxQty is not used:
+   *  each view takes it from its own eligibility answer. */
+  items: readonly Readonly<PublicCatalogItem>[];
+  /** When more items were eligible than CATALOG_LIMIT and the list was cut:
+   *  a digest of every eligible id at the read, else null. */
+  cutFrom: string | null;
+}
+
+/** A digest of a set of ids, the same for the same set in any order. */
+function idSetDigest(ids: readonly string[]): string {
+  return sha256Hex([...ids].sort().join('\n'));
+}
+
+/**
+ * Whether the kept details can answer this view. Uncut: when they hold every
+ * item the fresh answer names (items no longer named are left out below). Cut
+ * at CATALOG_LIMIT: only when the eligible set is unchanged, since any change
+ * can change which items make the cut.
+ */
+function keptCovers(entry: KeptPublicCatalog, freshIds: readonly string[]): boolean {
+  if (entry.cutFrom !== null) return entry.cutFrom === idSetDigest(freshIds);
+  const held = new Set(entry.items.map((i) => i.id));
+  return freshIds.every((id) => held.has(id));
+}
+
+function deepFreeze(items: PublicCatalogItem[]): readonly Readonly<PublicCatalogItem>[] {
+  for (const item of items) {
+    Object.freeze(item.availability);
+    Object.freeze(item);
+  }
+  return Object.freeze(items);
 }
 
 export async function getPublicCatalogForLink(
   link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
   warehouseId: string,
 ): Promise<PublicCatalogItem[]> {
-  // Kept 60 s in this instance's memory per (link, organization, warehouse,
-  // display mode), never in the shared data cache (see the header and
-  // lib/public-catalog-memory.ts). A failed read throws and is not kept.
-  const entry = await keptPublicCatalog<KeptPublicCatalog>(
-    {
-      linkId: link.id,
-      organizationId: link.organizationId,
-      warehouseId,
-      availabilityDisplay: link.availabilityDisplay,
-    },
-    async () => {
-      const readStartedAt = Date.now();
-      const items = await loadPublicCatalogUncached(
-        link.id,
-        link.organizationId,
-        warehouseId,
-        link.availabilityDisplay,
-      );
-      return { items, readStartedAt };
-    },
-  );
-  // The kept list is shared between requests: hand each one its own copy.
-  return withoutRecentlyHidden(entry.items.slice(), {
+  const admin = createAdminClient();
+
+  // 1. THE eligibility predicate (shared with submit), on EVERY view: which
+  // items are shown and their per-request caps never come from memory.
+  const { data: eligibleRows, error: eligErr } = await admin.rpc('public_link_eligible_items', {
+    p_link_id: link.id,
+    p_warehouse_id: warehouseId,
+  });
+  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
+  const eligible = (eligibleRows ?? []) as EligibleRow[];
+  if (eligible.length === 0) return [];
+  const freshIds = eligible.map((r) => r.item_id);
+  const maxQtyByItem = new Map<string, number | null>(eligible.map((r) => [r.item_id, r.max_qty]));
+
+  // 2. The item details: kept 60 s in this instance's memory, never in the
+  // shared data cache (see the header). A failed read throws and is not kept.
+  // A load reuses this view's eligibility answer, so it never asks twice.
+  const key: PublicCatalogKey = {
+    linkId: link.id,
     organizationId: link.organizationId,
     warehouseId,
-    readStartedAt: entry.readStartedAt,
-    // No request context here, so the mark is unknown: always check.
-    lastHideAt: undefined,
+    availabilityDisplay: link.availabilityDisplay,
+  };
+  const load = async (): Promise<KeptPublicCatalog> => ({
+    items: deepFreeze(
+      await loadPublicCatalogDetails(
+        admin,
+        link.organizationId,
+        eligible,
+        link.availabilityDisplay,
+      ),
+    ),
+    cutFrom: eligible.length > CATALOG_LIMIT ? idSetDigest(freshIds) : null,
   });
+  const count = (entry: KeptPublicCatalog) => entry.items.length;
+  let entry = await keptPublicCatalog(key, load, count);
+  if (!keptCovers(entry, freshIds)) {
+    // A Show (or a cut list whose eligible set changed): load the details
+    // again on this view, so a newly eligible item appears now.
+    entry = await replaceKeptPublicCatalog(key, entry, load, count);
+  }
+
+  // 3. Only what this view's answer names, with this view's caps. Each request
+  // gets its own array and item objects; the nested availability object is
+  // the kept one, frozen.
+  return entry.items
+    .filter((item) => maxQtyByItem.has(item.id))
+    .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null }));
 }
 
 /**
- * Drops every public request link's kept catalog of `organizationId` on THIS
- * server instance, at once: a Show or Hide changes what each link's
- * eligibility answers. Other instances can serve their kept catalog for up to
- * 60 seconds; the overlay in getPublicCatalogForLink removes a newly hidden
- * item there on every render, and submit refuses it. Answers how many kept
- * catalogs were dropped. Reads nothing and never throws.
+ * Drops every public request link's kept item details of `organizationId` on
+ * THIS server instance, at once, so this instance reads them again. Which
+ * items are shown never depended on it: every view asks the eligibility
+ * predicate. Answers how many kept entries were dropped. Reads nothing and
+ * never throws.
  */
 export async function expireOrgPublicCatalogs(organizationId: string): Promise<number> {
   return forgetOrgPublicCatalogs(organizationId);
 }
 
-async function loadPublicCatalogUncached(
-  linkId: string,
+/** The display details of the eligible items, sorted for display and cut at
+ *  CATALOG_LIMIT. THROWS on a failed item or reservation read. */
+async function loadPublicCatalogDetails(
+  admin: ReturnType<typeof createAdminClient>,
   orgId: string,
-  warehouseId: string,
+  eligible: readonly EligibleRow[],
   availabilityDisplay: 'exact' | 'bucket' | 'none',
 ): Promise<PublicCatalogItem[]> {
-  const admin = createAdminClient();
-
-  // 1. THE eligibility predicate (shared with submit) → eligible ids + caps.
-  const { data: eligibleRows, error: eligErr } = await admin.rpc(
-    'public_link_eligible_items',
-    { p_link_id: linkId, p_warehouse_id: warehouseId },
-  );
-  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
-  const eligible = (eligibleRows ?? []) as Array<{
-    item_id: string;
-    max_qty: number | null;
-  }>;
-  if (eligible.length === 0) return [];
-
   const maxQtyByItem = new Map<string, number | null>(
     eligible.map((r) => [r.item_id, r.max_qty]),
   );
   const eligibleIds = eligible.map((r) => r.item_id);
 
-  // 2. Item rows for the eligible set. ONLY public-safe columns are selected —
+  // Item rows for the eligible set. ONLY public-safe columns are selected —
   // never unit_cost, retail_price, sku, reorder_point, bin_location,
   // charter_id, or custom_fields.
   type ItemRow = {
@@ -435,7 +489,7 @@ async function loadPublicCatalogUncached(
     ...new Set(page.map((i) => i.category_id).filter((v): v is string => Boolean(v))),
   ];
 
-  // 3. Reservations (only when a stock signal ships), category labels, and
+  // Reservations (only when a stock signal ships), category labels, and
   // LQIP blurs in parallel. Signed thumbnail URLs stay deferred to the client.
   //
   // All three are batched: a page is up to CATALOG_LIMIT ids, and one `.in()`

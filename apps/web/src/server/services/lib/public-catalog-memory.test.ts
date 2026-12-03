@@ -5,17 +5,19 @@ import {
   forgetOrgPublicCatalogs,
   forgetPublicCatalog,
   keptPublicCatalog,
-  keptPublicCatalogCount,
+  keptPublicCatalogSize,
   PUBLIC_CATALOG_KEEP_MS,
-  PUBLIC_CATALOG_MAX_ENTRIES,
+  PUBLIC_CATALOG_MAX_ITEMS,
+  replaceKeptPublicCatalog,
   type PublicCatalogKey,
 } from './public-catalog-memory';
 
 /**
- * A public request link's catalog, kept in one server instance's memory:
- * 60 s from its read, keyed by link, organization, warehouse and display
- * mode, capped in count, dropped at once by a link or organization change on
- * this instance, and never kept when its read fails. Made-up ids only.
+ * A public request link's item details, kept in one server instance's
+ * memory: 60 s from the read, keyed by link, organization, warehouse and
+ * display mode, capped by the items held in all, expired entries removed on
+ * every call, dropped at once by a link or organization change on this
+ * instance, and never kept when the read fails. Made-up ids only.
  */
 
 const key = (over: Partial<PublicCatalogKey> = {}): PublicCatalogKey => ({
@@ -28,9 +30,14 @@ const key = (over: Partial<PublicCatalogKey> = {}): PublicCatalogKey => ({
 
 /** A loader that counts its reads and answers `value`. */
 function loader<T>(value: T) {
-  const fn = vi.fn(async () => value);
-  return fn;
+  return vi.fn(async () => value);
 }
+/** Items counted for an answer that is an array. */
+const length = (v: unknown[]) => v.length;
+const keep = <T extends unknown[]>(k: PublicCatalogKey, load: () => Promise<T>) =>
+  keptPublicCatalog(k, load, length);
+/** Lets the answered-read bookkeeping (a `.then` on the read) run. */
+const settle = () => new Promise((r) => setImmediate(r));
 
 beforeEach(() => {
   forgetAllPublicCatalogs();
@@ -46,23 +53,35 @@ const seconds = (n: number) => vi.setSystemTime(Date.now() + n * 1000);
 describe('expiry', () => {
   it('a second request inside 60 s reads nothing; after 60 s it reads again', async () => {
     const load = loader(['a']);
-    expect(await keptPublicCatalog(key(), load)).toEqual(['a']);
+    expect(await keep(key(), load)).toEqual(['a']);
     seconds(59);
-    expect(await keptPublicCatalog(key(), load)).toEqual(['a']);
+    expect(await keep(key(), load)).toEqual(['a']);
     expect(load).toHaveBeenCalledTimes(1);
 
     seconds(1);
     const fresh = loader(['b']);
-    expect(await keptPublicCatalog(key(), fresh)).toEqual(['b']);
+    expect(await keep(key(), fresh)).toEqual(['b']);
     expect(fresh).toHaveBeenCalledTimes(1);
     expect(PUBLIC_CATALOG_KEEP_MS).toBe(60_000);
+  });
+
+  it('every call removes every expired entry, whatever key it asks for', async () => {
+    await keep(key({ warehouseId: 'wh-a' }), loader(['a', 'b']));
+    await keep(key({ warehouseId: 'wh-b' }), loader(['c']));
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 2, items: 3 });
+
+    seconds(60);
+    await keep(key({ warehouseId: 'wh-c' }), loader(['d']));
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 1, items: 1 });
   });
 
   it('requests that arrive while a read runs share it', async () => {
     let finish: (v: string[]) => void = () => {};
     const load = vi.fn(() => new Promise<string[]>((r) => (finish = r)));
-    const first = keptPublicCatalog(key(), load);
-    const second = keptPublicCatalog(key(), load);
+    const first = keep(key(), load);
+    const second = keep(key(), load);
     finish(['a']);
     expect(await first).toEqual(['a']);
     expect(await second).toEqual(['a']);
@@ -70,23 +89,24 @@ describe('expiry', () => {
   });
 
   it('a read that fails is not kept: every request that shared it fails, and the next one reads again', async () => {
-    const failing = vi.fn(async () => {
-      throw new Error('eligibility read failed');
+    const failing = vi.fn(async (): Promise<string[]> => {
+      throw new Error('details read failed');
     });
-    const a = keptPublicCatalog(key(), failing);
-    const b = keptPublicCatalog(key(), failing);
-    await expect(a).rejects.toThrow('eligibility read failed');
-    await expect(b).rejects.toThrow('eligibility read failed');
-    expect(keptPublicCatalogCount()).toBe(0);
+    const a = keep(key(), failing);
+    const b = keep(key(), failing);
+    await expect(a).rejects.toThrow('details read failed');
+    await expect(b).rejects.toThrow('details read failed');
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 0, items: 0 });
 
     const load = loader(['a']);
-    expect(await keptPublicCatalog(key(), load)).toEqual(['a']);
+    expect(await keep(key(), load)).toEqual(['a']);
     expect(load).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('key separation', () => {
-  it('two links, two warehouses and two display modes never share an entry', async () => {
+  it('two links, two warehouses, two display modes and two organizations never share an entry', async () => {
     const keys = [
       key(),
       key({ linkId: 'link-2' }),
@@ -95,94 +115,122 @@ describe('key separation', () => {
       key({ organizationId: 'org-2' }),
     ];
     for (const [i, k] of keys.entries()) {
-      expect(await keptPublicCatalog(k, loader([`v${i}`]))).toEqual([`v${i}`]);
+      expect(await keep(k, loader([`v${i}`]))).toEqual([`v${i}`]);
     }
     for (const [i, k] of keys.entries()) {
       const unused = loader(['never']);
-      expect(await keptPublicCatalog(k, unused)).toEqual([`v${i}`]);
+      expect(await keep(k, unused)).toEqual([`v${i}`]);
       expect(unused).not.toHaveBeenCalled();
     }
   });
 });
 
-describe('cap', () => {
-  it('keeps at most PUBLIC_CATALOG_MAX_ENTRIES, dropping the oldest first', async () => {
-    for (let i = 0; i < PUBLIC_CATALOG_MAX_ENTRIES + 5; i += 1) {
-      await keptPublicCatalog(key({ warehouseId: `wh-${i}` }), loader([i]));
+describe('item cap', () => {
+  it('keeps at most PUBLIC_CATALOG_MAX_ITEMS items in all, dropping the oldest entries first', async () => {
+    const full = Array.from({ length: 500 }, (_, i) => `item-${i}`);
+    const links = PUBLIC_CATALOG_MAX_ITEMS / 500;
+    for (let i = 0; i < links + 2; i += 1) {
+      await keep(key({ linkId: `link-${i}` }), loader(full));
+      await settle();
     }
-    expect(keptPublicCatalogCount()).toBe(PUBLIC_CATALOG_MAX_ENTRIES);
+    expect(keptPublicCatalogSize()).toEqual({ entries: links, items: PUBLIC_CATALOG_MAX_ITEMS });
 
-    // The five oldest were dropped; the newest is still kept.
+    // The two oldest were dropped; the newest is still kept.
     const oldest = loader(['read again']);
-    expect(await keptPublicCatalog(key({ warehouseId: 'wh-0' }), oldest)).toEqual(['read again']);
+    expect(await keep(key({ linkId: 'link-0' }), oldest)).toEqual(['read again']);
     const newest = loader(['never']);
-    expect(
-      await keptPublicCatalog(key({ warehouseId: `wh-${PUBLIC_CATALOG_MAX_ENTRIES + 4}` }), newest),
-    ).toEqual([PUBLIC_CATALOG_MAX_ENTRIES + 4]);
+    expect(await keep(key({ linkId: `link-${links + 1}` }), newest)).toBe(full);
     expect(newest).not.toHaveBeenCalled();
   });
 
-  it('drops expired entries before live ones when full', async () => {
-    await keptPublicCatalog(key({ warehouseId: 'old' }), loader(['old']));
-    seconds(61);
-    for (let i = 0; i < PUBLIC_CATALOG_MAX_ENTRIES - 1; i += 1) {
-      await keptPublicCatalog(key({ warehouseId: `wh-${i}` }), loader([i]));
+  it('counts items, not entries: many small catalogs stay where few large ones would not', async () => {
+    for (let i = 0; i < 200; i += 1) {
+      await keep(key({ linkId: `small-${i}` }), loader([`only-${i}`]));
     }
-    // Full: the expired one goes, the first live one stays.
-    await keptPublicCatalog(key({ warehouseId: 'one-more' }), loader(['one more']));
-    expect(keptPublicCatalogCount()).toBe(PUBLIC_CATALOG_MAX_ENTRIES);
-    const firstLive = loader(['never']);
-    expect(await keptPublicCatalog(key({ warehouseId: 'wh-0' }), firstLive)).toEqual([0]);
-    expect(firstLive).not.toHaveBeenCalled();
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 200, items: 200 });
+  });
+
+  it('an empty answer still counts as one, so empty entries are bounded too', async () => {
+    await keep(key(), loader([]));
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 1, items: 1 });
+  });
+
+  it('the cap is sized for ten full links (500 items each)', () => {
+    expect(PUBLIC_CATALOG_MAX_ITEMS).toBe(5_000);
+  });
+});
+
+describe('replacing an answer that no longer covers the view', () => {
+  it('drops the stale answer and reads again', async () => {
+    const stale = await keep(key(), loader(['a']));
+    await settle();
+    const fresh = loader(['a', 'b']);
+    expect(await replaceKeptPublicCatalog(key(), stale, fresh, length)).toEqual(['a', 'b']);
+    await settle();
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(keptPublicCatalogSize()).toEqual({ entries: 1, items: 2 });
+  });
+
+  it('uses a newer entry another request already started, instead of reading a third time', async () => {
+    const stale = await keep(key(), loader(['a']));
+    await settle();
+    const newer = await replaceKeptPublicCatalog(key(), stale, loader(['a', 'b']), length);
+    await settle();
+    const unused = loader(['never']);
+    expect(await replaceKeptPublicCatalog(key(), stale, unused, length)).toBe(newer);
+    expect(unused).not.toHaveBeenCalled();
   });
 });
 
 describe('clear on change (this instance)', () => {
   it("a link change drops that link's entries, every warehouse and mode, and no other link's", async () => {
-    await keptPublicCatalog(key(), loader(['a']));
-    await keptPublicCatalog(key({ warehouseId: 'wh-2' }), loader(['b']));
-    await keptPublicCatalog(key({ availabilityDisplay: 'none' }), loader(['c']));
-    await keptPublicCatalog(key({ linkId: 'link-2' }), loader(['other link']));
+    await keep(key(), loader(['a']));
+    await keep(key({ warehouseId: 'wh-2' }), loader(['b']));
+    await keep(key({ availabilityDisplay: 'none' }), loader(['c']));
+    await keep(key({ linkId: 'link-2' }), loader(['other link']));
+    await settle();
 
     expect(forgetPublicCatalog('link-1')).toBe(3);
+    expect(keptPublicCatalogSize()).toEqual({ entries: 1, items: 1 });
 
     const reread = loader(['fresh']);
-    expect(await keptPublicCatalog(key(), reread)).toEqual(['fresh']);
+    expect(await keep(key(), reread)).toEqual(['fresh']);
     expect(reread).toHaveBeenCalledTimes(1);
     const other = loader(['never']);
-    expect(await keptPublicCatalog(key({ linkId: 'link-2' }), other)).toEqual(['other link']);
+    expect(await keep(key({ linkId: 'link-2' }), other)).toEqual(['other link']);
     expect(other).not.toHaveBeenCalled();
   });
 
   it("an organization change drops every link of that organization, and no other organization's", async () => {
-    await keptPublicCatalog(key(), loader(['a']));
-    await keptPublicCatalog(key({ linkId: 'link-2' }), loader(['b']));
-    await keptPublicCatalog(
-      key({ linkId: 'link-9', organizationId: 'org-2' }),
-      loader(['other org']),
-    );
+    await keep(key(), loader(['a']));
+    await keep(key({ linkId: 'link-2' }), loader(['b']));
+    await keep(key({ linkId: 'link-9', organizationId: 'org-2' }), loader(['other org']));
 
     expect(forgetOrgPublicCatalogs('org-1')).toBe(2);
 
     const other = loader(['never']);
-    expect(
-      await keptPublicCatalog(key({ linkId: 'link-9', organizationId: 'org-2' }), other),
-    ).toEqual(['other org']);
+    expect(await keep(key({ linkId: 'link-9', organizationId: 'org-2' }), other)).toEqual([
+      'other org',
+    ]);
     expect(other).not.toHaveBeenCalled();
     const reread = loader(['fresh']);
-    expect(await keptPublicCatalog(key({ linkId: 'link-2' }), reread)).toEqual(['fresh']);
+    expect(await keep(key({ linkId: 'link-2' }), reread)).toEqual(['fresh']);
   });
 
-  it('a read that began before a change is not kept after it', async () => {
+  it('a read that began before a change is not kept after it, and is not counted', async () => {
     let finish: (v: string[]) => void = () => {};
     const slow = vi.fn(() => new Promise<string[]>((r) => (finish = r)));
-    const before = keptPublicCatalog(key(), slow);
+    const before = keep(key(), slow);
     forgetPublicCatalog('link-1');
     finish(['read before the change']);
     expect(await before).toEqual(['read before the change']);
+    await settle();
+    expect(keptPublicCatalogSize()).toEqual({ entries: 0, items: 0 });
 
     const after = loader(['read after the change']);
-    expect(await keptPublicCatalog(key(), after)).toEqual(['read after the change']);
+    expect(await keep(key(), after)).toEqual(['read after the change']);
     expect(after).toHaveBeenCalledTimes(1);
   });
 });
