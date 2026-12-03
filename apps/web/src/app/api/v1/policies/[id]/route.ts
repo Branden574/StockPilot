@@ -5,6 +5,7 @@ import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { PolicyMemberService } from '@/server/services/policies';
 
 import { NO_STORE, POLICY_ID_INVALID, policiesCouldNotCheckResponse, policiesErrorResponse, textJson } from '../http';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
 
   const { id } = await params;
   const badId = invalidPathIdResponse(id, POLICY_ID_INVALID, NO_STORE);

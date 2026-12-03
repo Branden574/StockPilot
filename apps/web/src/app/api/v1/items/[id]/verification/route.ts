@@ -28,7 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return verificationUnauthenticatedResponse();
+  if (!ctx) return verificationUnauthenticatedResponse(req);
 
   const { id } = await params;
   try {

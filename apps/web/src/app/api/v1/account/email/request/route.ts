@@ -5,6 +5,7 @@ import { emailChangeErrorResponse, mfaPostureFromContext } from '@/server/lib/em
 import { requestEmailChange } from '@/server/services/email-change';
 
 import { changeEmailSchema } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   let body: unknown = {};
   try {

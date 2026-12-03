@@ -12,6 +12,7 @@ import { renderPurchaseOrderPdf } from '@/server/lib/purchase-order-pdf';
 import { audit } from '@/server/services/audit';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 // @react-pdf/renderer needs Node APIs (Buffer, fs-style streams) — Edge runtime
 // is a non-starter and dynamic = force-dynamic prevents Vercel from trying to
@@ -32,7 +33,7 @@ export async function GET(
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(req, { error: 'unauthenticated' });
     }
     // A malformed id is a 400 before anything is read or spent (B63).
     const invalidId = invalidPathIdResponse(id, 'That purchase order id is not valid.');

@@ -19,6 +19,7 @@ import {
 } from '@/server/lib/api-error-response';
 import { checkUploadBytes } from '@/server/security/upload-checks';
 import { assertModuleEnabled, ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -67,7 +68,7 @@ const RESPONSE_FIELDS: Record<string, Schema> = {
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // Module gate — the AI Assistant is an optional module. Enforce here
   // since there's no AI service class; enabledModules rides on the ctx.

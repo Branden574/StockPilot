@@ -30,7 +30,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ grou
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return manageUnauthenticated();
+  if (!ctx) return manageUnauthenticated(req);
 
   const rl = await checkRateLimit(`order-catalog-manage:${ctx.userId}`, 120, 60_000);
   if (!rl.allowed) return manageRateLimited(rl.resetAt, ctx.organizationId);

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     const read = await apiReadContext(req);
     if ('response' in read) return read.response;
     ctx = read.ctx;
-    if (!ctx) return reportExportUnauthenticated();
+    if (!ctx) return reportExportUnauthenticated(req);
     assertPermission(ctx, 'reports:export');
     const reportsSvc = new ReportsService(ctx);
     reportsSvc.gate('inventory-valuation');

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceRequestsService } from '@/server/services/maintenance-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

@@ -21,10 +21,18 @@ import * as credential from '@/server/lib/account-deletion-credential';
 const WEB_SRC = resolve(__dirname, '../../../../..');
 const source = (rel: string) => readFileSync(resolve(WEB_SRC, rel), 'utf8');
 
-/** Every `error: '<code>'` in a route with the first `status: <n>` after it. */
+/**
+ * Every `error: '<code>'` in a route with the first `status: <n>` after it.
+ * The body a route hands signedOutAnswer (server/lib/api-signed-out.ts) is its
+ * 401 for a null context, so it reads as 401.
+ */
 function answeredPairs(text: string): Array<{ status: number; error: string }> {
   const pairs: Array<{ status: number; error: string }> = [];
   for (const m of text.matchAll(/error:\s*'([a-z0-9_]+)'/g)) {
+    if (/signedOutAnswer\(\s*\w+,\s*\{\s*$/.test(text.slice(0, m.index))) {
+      pairs.push({ status: 401, error: m[1]! });
+      continue;
+    }
     const after = text.slice(m.index! + m[0].length);
     const status = after.match(/status:\s*(\d{3})/);
     expect(status, `a status after error '${m[1]}'`).not.toBeNull();

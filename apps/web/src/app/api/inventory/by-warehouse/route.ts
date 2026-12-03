@@ -4,6 +4,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { InventoryService } from '@/server/services/inventory';
 import { ItemImagesService } from '@/server/services/item-images';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest) {
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      return signedOutAnswer(req, { error: 'unauthorized' });
     }
 
     const url = new URL(req.url);

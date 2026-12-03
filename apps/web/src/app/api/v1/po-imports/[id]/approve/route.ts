@@ -7,6 +7,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService } from '@/server/services/po-imports';
 
 import { approvePoImportSchema } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ const bodySchema = approvePoImportSchema.omit({ poImportId: true });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle shared across the po-imports write family —
   // defense-in-depth on top of the service's purchase_orders:manage gate,

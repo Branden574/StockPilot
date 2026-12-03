@@ -14,6 +14,7 @@ import {
   unlinkItems,
 } from '@/server/services/product-group-linking';
 import { ProductGroupsService } from '@/server/services/product-groups';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`v1-group-linking-suggest:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -91,7 +92,7 @@ export async function GET(req: NextRequest) {
 /** Link an EXPLICIT list of item ids into one group. */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Writes are rarer and heavier than the reads above: one call can touch 200
   // rows and emit 200 audit events.
@@ -149,7 +150,7 @@ export async function POST(req: NextRequest) {
 /** Undo a link. Same gates as POST. */
 export async function DELETE(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`v1-group-linking-write:${ctx.userId}`, 30, 60_000);
   if (!rl.allowed) {

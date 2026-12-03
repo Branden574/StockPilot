@@ -6,6 +6,7 @@ import { isUuid } from '@stockpilot/core';
 import { apiContextGate } from '@/server/lib/api-context-gate';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ItemImagesService } from '@/server/services/item-images';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!isUuid(id)) {

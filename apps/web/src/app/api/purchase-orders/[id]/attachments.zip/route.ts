@@ -17,6 +17,7 @@ import { audit } from '@/server/services/audit';
 import { PoAttachmentsService } from '@/server/services/po-attachments';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /** The longest the zip waits for its purchase order PDF. */
 const PDF_RENDER_LIMIT_MS = 20_000;
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const read = await apiReadContext(req);
     if ('response' in read) return read.response;
     const ctx = read.ctx;
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
     // A malformed id is a 400 before anything is read or spent (B63).
     const invalidId = invalidPathIdResponse(id, 'That purchase order id is not valid.');
     if (invalidId) return invalidId;

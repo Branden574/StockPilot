@@ -5,6 +5,7 @@ import { can } from '@stockpilot/core';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
 import { fetchAcceptedMembers } from '@/server/lib/maintenance-members';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   if (!can(ctx, 'maintenance_requests:manage')) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }

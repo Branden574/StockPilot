@@ -8,6 +8,7 @@ import {
   listMessages,
 } from '@/lib/ai/sessions';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function GET(
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
   const { sessionId } = await params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
     return NextResponse.json({ error: 'invalid_session_id' }, { status: 400 });
@@ -46,7 +47,7 @@ export async function DELETE(
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
   const { sessionId } = await params;
   // Validate UUID shape at the route layer so a malformed id can't
   // poison RLS arg-coercion logs with arbitrary user-supplied text.

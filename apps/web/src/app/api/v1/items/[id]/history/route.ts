@@ -7,6 +7,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { InventoryService } from '@/server/services/inventory';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const read = await apiReadContext(req);
     if ('response' in read) return read.response;
     const ctx = read.ctx;
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
     // Route-level gate matching the web page: RLS alone would return an empty
     // history rather than refuse, which reads as "nothing ever happened"

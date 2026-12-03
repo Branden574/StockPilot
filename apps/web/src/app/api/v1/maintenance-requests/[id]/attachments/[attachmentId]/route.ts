@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceAttachmentsService } from '@/server/services/maintenance-attachments';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; attachmentId: string }> },
 ) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id, attachmentId } = await params;
   if (!z.string().uuid().safeParse(id).success) {

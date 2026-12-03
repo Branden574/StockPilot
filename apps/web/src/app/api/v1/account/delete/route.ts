@@ -46,6 +46,7 @@ import {
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 
 import { ACCOUNT_DELETE_TYPE_DELETE_COPY } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 
@@ -103,7 +104,7 @@ export const runtime = 'nodejs';
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
   let body: { confirm?: unknown; password?: unknown; code?: unknown; challenge?: unknown } = {};

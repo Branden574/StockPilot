@@ -6,6 +6,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { OrderRequestsService } from '@/server/services/order-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Picking a large order fires one save per line; 120/min/user comfortably
   // covers a real pick pass while stopping scripted abuse.

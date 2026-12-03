@@ -9,6 +9,7 @@ import { answerModuleState } from '@/server/lib/api-error-response';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the service's items:create
   // permission gate and plan-limit check. 60/min mirrors the other

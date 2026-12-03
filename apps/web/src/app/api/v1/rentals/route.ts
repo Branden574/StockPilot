@@ -8,6 +8,7 @@ import { ServiceError } from '@/server/services/context';
 import { RentalsService } from '@/server/services/rentals';
 
 import { createRentalSchema } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
   const gate = await apiContextGate(req, { modules: ['rentals'] });
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {
     // `.catch(() => null)` because a truncated/garbage body from a flaky mobile

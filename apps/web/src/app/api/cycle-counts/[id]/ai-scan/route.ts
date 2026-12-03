@@ -23,6 +23,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { checkUploadBytes } from '@/server/security/upload-checks';
 import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import { CycleCountsService } from '@/server/services/cycle-counts';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,7 @@ export async function POST(
 
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A malformed id is a 400 before anything is read with it (B63).
   const invalidId = invalidPathIdResponse(cycleCountId, 'That cycle count id is not valid.');

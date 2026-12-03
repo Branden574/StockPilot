@@ -5,6 +5,7 @@ import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { refuseSetUpOwedRead } from '@/server/lib/api-read-context';
 import { ServiceError, serviceErrorStatus, type ServiceContext } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The /api/v1/returns routes' shared plumbing (returns RX-1): cookie or
@@ -49,9 +50,10 @@ export async function returnsContext(
   }
   if (!ctx) {
     return {
-      response: NextResponse.json(
+      response: signedOutAnswer(
+        req,
         { error: 'unauthenticated', message: 'Sign in again.' },
-        { status: 401, headers: NO_STORE },
+        NO_STORE,
       ),
     };
   }
