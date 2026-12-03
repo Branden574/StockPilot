@@ -544,8 +544,8 @@ declare
   v_result jsonb;
 begin
   v_result := public._correct_deleted_items_quantity_2026_12(
-    p_pin_fingerprint  => 'PIN-FINGERPRINT-AT-SITTING',
-    p_pin_organization => 'PIN-ORGANIZATION-AT-SITTING',
+    p_pin_fingerprint  => '1fdaf0bbe88734bded7d5983ae1dbc9e',
+    p_pin_organization => 'e999754701cb83dbec262beef056affc',
     p_expected_count   => 11,
     p_deleted_from     => '2026-06-25T00:00:00Z',
     p_deleted_before   => '2026-08-23T00:00:00Z');
