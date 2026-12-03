@@ -10,7 +10,7 @@ import { ServiceError } from '@/server/services/context';
 import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
-import { HOLD_FAILED_COPY } from '@stockpilot/core';
+import { HOLD_FAILED_COPY, pickRacksChoiceSchema } from '@stockpilot/core';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -23,7 +23,15 @@ export const dynamic = 'force-dynamic';
  * this stays a thin wrapper and authorization is enforced server-side (a member
  * without the right role gets the service's ServiceError → 403, never a bypass).
  *
- * Body: { action, reason?, target?, deliveryUserId?, internalNotes? }
+ * Body: { action, reason?, target?, deliveryUserId?, internalNotes?, racks? }
+ *
+ * `racks` (complete_picking only, 0495): [{ lineId, racks: [{ locationId,
+ * quantity }] }], the racks the picker took each changed line from (core
+ * pickRacksChoiceSchema). Left out or empty, every line is drawn in the
+ * automatic order, as before. A refused choice is 400 (the choice) or 409
+ * (stock moved since the racks were read: pick_rack_short,
+ * pick_rack_not_holding) with core's sentence and details { reason: the
+ * database's code, lineId, locationId }. GET ./pick-racks lists the racks.
  *
  * Every action answers { order }, except hold_stock (F2-2, "Hold available
  * stock"), which answers { hold: { held: [{itemId, added}], stillShort:
@@ -65,6 +73,8 @@ const bodySchema = z.object({
   /** Required for confirm_physical_signature (who signed the paper). */
   signerName: z.string().min(1).max(120).optional(),
   internalNotes: z.string().max(2000).optional(),
+  /** complete_picking only: the racks chosen per line (0495). */
+  racks: pickRacksChoiceSchema.optional(),
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -94,6 +104,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     );
   }
   const a = parsed.data;
+  if (a.racks && a.racks.length > 0 && a.action !== 'complete_picking') {
+    return NextResponse.json(
+      { error: 'validation_error', message: 'racks is only for complete_picking.' },
+      { status: 400 },
+    );
+  }
   const svc = new OrderRequestsService(ctx);
 
   try {
@@ -133,7 +149,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         order = await svc.releasePicking(id);
         break;
       case 'complete_picking':
-        order = await svc.completePicking(id);
+        order = await svc.completePicking(id, a.racks);
         break;
       case 'reopen_picking':
         if (!a.reason || a.reason.trim() === '') {

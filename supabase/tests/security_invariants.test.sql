@@ -497,6 +497,7 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.draw_scope', 'ledger.tg_forget_draw_scope', 'clears the draw scope cache (0373; also INV-40)'),
   ('stockpilot.add_lines', 'public.add_order_request_lines', 'raises the flag around its own top-ups and new lines, and puts the previous value back; the top-up helper runs only under it (0413)'),
   ('stockpilot.exchange_kept_lines', 'public.change_return_replacement', 'names the exchange lines it keeps, one per item check, and puts the previous value back (0413)'),
+  ('stockpilot.pick_from', 'public.complete_picking_with_racks', 'names the racks the picker chose for one line, keyed to its own transaction and item, around that line''s adjust_stock only, and puts the previous value back; the draw engine reads it for a recorded placed decrement of that item only (0495; also 0495 C1e, F)'),
   ('stockpilot.derived_write', 'public.set_order_catalog_visibility', 'writes the two order catalog columns without moving updated_at, and puts the previous value back (0413)'),
   ('stockpilot.derived_write', 'public._backfill_variant_size',       'the 0303 size backfill, which leaves updated_at alone'),
   ('stockpilot.idempotency_write', 'ledger.post_receipt_v2',   'raises the flag (the transaction id) around its own retry key insert, and puts the previous value back (0464; also 0464 P6, F1)'),

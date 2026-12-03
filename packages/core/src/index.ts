@@ -108,6 +108,7 @@ export * from './orders/needed-by-words';
 export * from './orders/shortfall-po';
 export * from './orders/place-order';
 export * from './orders/order-line-item-name';
+export * from './orders/pick-racks';
 export * from './orders/order-cancel';
 export * from './orders/catalog-visibility';
 export * from './rentals/borrower';

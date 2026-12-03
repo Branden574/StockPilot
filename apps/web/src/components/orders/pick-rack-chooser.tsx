@@ -1,0 +1,271 @@
+'use client';
+
+import * as React from 'react';
+
+import {
+  pickRackPlaceLabel,
+  pickRacksTotal,
+  pickRacksUnlisted,
+  suggestedPickRacks,
+  type PickRackOption,
+  type PickRackTake,
+} from '@stockpilot/core';
+
+import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+
+/**
+ * What the picker chose for one line (0495). Undefined is "left alone": the
+ * line sends nothing and is drawn in the automatic order, as before.
+ *   - single: the whole line from one rack (the quantity follows the line's);
+ *   - split: a quantity per rack.
+ */
+export type PickRackLineState =
+  | { mode: 'single'; locationId: string }
+  | { mode: 'split'; takes: Record<string, number> };
+
+/** The racks a line's choice takes for `picking` units, as the server reads them. */
+export function pickRackTakes(state: PickRackLineState, picking: number): PickRackTake[] {
+  if (state.mode === 'single') {
+    return picking > 0 ? [{ locationId: state.locationId, quantity: picking }] : [];
+  }
+  return Object.entries(state.takes)
+    .filter(([, q]) => q > 0)
+    .map(([locationId, quantity]) => ({ locationId, quantity }));
+}
+
+/** The DOM id of a line's rack group (a refused choice lands on it). */
+export function pickRackGroupId(lineId: string): string {
+  return `pick-racks-${lineId}`;
+}
+
+interface PickRackChooserProps {
+  lineId: string;
+  itemName: string;
+  /** This line's places (pick_rack_options), any order: drawn by drawRank. */
+  options: readonly PickRackOption[];
+  /** What the line will take at completion: min(entered, owed). */
+  picking: number;
+  state: PickRackLineState | undefined;
+  onChange: (next: PickRackLineState | undefined) => void;
+  disabled?: boolean;
+}
+
+function qty(n: number): string {
+  return String(Math.round(n * 10_000) / 10_000);
+}
+
+/**
+ * Where a line is taken from: the racks holding the item in the order's
+ * warehouse, in the order the pick takes them, the suggested one first and
+ * preselected. One rack: a radio per rack (one that holds too little alone is
+ * offered but disabled). "Split across racks": a box and a quantity per rack,
+ * with the running total. "Use suggested" goes back to the automatic order.
+ * Nothing is sent for a line the picker leaves alone.
+ *
+ * Tap only: no rack or location barcode exists to scan (the item scan reads
+ * item barcodes and SKUs).
+ */
+export function PickRackChooser({
+  lineId,
+  itemName,
+  options,
+  picking,
+  state,
+  onChange,
+  disabled = false,
+}: PickRackChooserProps) {
+  const headingId = React.useId();
+  const ordered = React.useMemo(
+    () => [...options].sort((a, b) => a.drawRank - b.drawRank),
+    [options],
+  );
+  if (ordered.length === 0) return null;
+
+  // Nothing entered yet: where the item is, in the order a pick takes it.
+  if (!(picking > 0)) {
+    return (
+      <p
+        className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]"
+        data-testid="pick-rack-where"
+      >
+        On {ordered.map((o) => `${pickRackPlaceLabel(o)} ×${qty(o.quantity)}`).join(' · ')}
+      </p>
+    );
+  }
+
+  const suggestion = suggestedPickRacks(ordered, picking);
+  const suggestedIds = new Set(suggestion.map((t) => t.locationId));
+  const unlisted = pickRacksUnlisted(ordered, picking);
+  const effective: PickRackLineState =
+    state ??
+    (suggestion.length === 1 && unlisted === 0
+      ? { mode: 'single', locationId: suggestion[0]!.locationId }
+      : { mode: 'split', takes: Object.fromEntries(suggestion.map((t) => [t.locationId, t.quantity])) });
+  const takes = pickRackTakes(effective, picking);
+  const total = pickRacksTotal(takes);
+
+  function label(o: PickRackOption): React.ReactNode {
+    return (
+      <>
+        {pickRackPlaceLabel(o)}
+        {suggestedIds.has(o.locationId) ? (
+          <>
+            {' '}
+            <span className="text-muted-foreground ml-1 text-[11.5px] font-normal">Suggested</span>
+          </>
+        ) : null}
+      </>
+    );
+  }
+
+  function splitFromHere(): void {
+    onChange({
+      mode: 'split',
+      takes: Object.fromEntries(takes.map((t) => [t.locationId, t.quantity])),
+    });
+  }
+
+  return (
+    <div
+      id={pickRackGroupId(lineId)}
+      role="group"
+      aria-labelledby={headingId}
+      tabIndex={-1}
+      className="border-border mt-2.5 rounded-md border px-3 py-2.5 focus-visible:outline-none"
+      data-testid="pick-rack-chooser"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span id={headingId} className="text-[12.5px] font-medium leading-[18px]">
+          Take {qty(picking)} of {itemName} from
+        </span>
+        <div className="flex items-center gap-1">
+          {effective.mode === 'single' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[12px] max-sm:h-11"
+              disabled={disabled}
+              onClick={splitFromHere}
+            >
+              Split across racks
+            </Button>
+          ) : null}
+          {state ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[12px] max-sm:h-11"
+              disabled={disabled}
+              onClick={() => onChange(undefined)}
+            >
+              Use suggested
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {effective.mode === 'single' ? (
+        <RadioGroup
+          aria-labelledby={headingId}
+          value={effective.locationId}
+          onValueChange={(v) => onChange({ mode: 'single', locationId: v })}
+          disabled={disabled}
+          className="mt-1.5"
+        >
+          {ordered.map((o) => (
+            <RadioGroupItem
+              key={o.locationId}
+              value={o.locationId}
+              label={label(o)}
+              description={
+                o.quantity < picking
+                  ? `Holds ${qty(o.quantity)}, not enough on its own`
+                  : `Holds ${qty(o.quantity)}`
+              }
+              disabled={o.quantity < picking && effective.locationId !== o.locationId}
+              data-testid="pick-rack-option"
+            />
+          ))}
+        </RadioGroup>
+      ) : (
+        <>
+          <ul className="mt-1.5 grid gap-1.5">
+            {ordered.map((o) => {
+              const chosen = effective.takes[o.locationId];
+              const selected = chosen !== undefined;
+              const placeLabel = pickRackPlaceLabel(o);
+              return (
+                <li
+                  key={o.locationId}
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+                  data-testid="pick-rack-split-row"
+                >
+                  <Checkbox
+                    checked={selected}
+                    disabled={disabled}
+                    onCheckedChange={(on) => {
+                      const next = { ...effective.takes };
+                      if (on) {
+                        const others = pickRacksTotal(
+                          Object.entries(next).map(([locationId, quantity]) => ({ locationId, quantity })),
+                        );
+                        next[o.locationId] = Math.min(o.quantity, Math.max(0, picking - others));
+                      } else {
+                        delete next[o.locationId];
+                      }
+                      onChange({ mode: 'split', takes: next });
+                    }}
+                  >
+                    <span>
+                      {label(o)}
+                      <span className="text-muted-foreground"> · holds {qty(o.quantity)}</span>
+                    </span>
+                  </Checkbox>
+                  <BlankZeroNumberInput
+                    aria-label={`Quantity from ${placeLabel}`}
+                    min={0}
+                    max={o.quantity}
+                    step="any"
+                    value={chosen ?? 0}
+                    disabled={disabled || !selected}
+                    onValueChange={(n) =>
+                      onChange({
+                        mode: 'split',
+                        takes: { ...effective.takes, [o.locationId]: Math.max(0, n) },
+                      })
+                    }
+                    placeholder="Qty"
+                    className="bg-sunk h-8 w-[72px] text-right font-mono tabular-nums max-sm:h-11"
+                  />
+                </li>
+              );
+            })}
+          </ul>
+          <p
+            aria-live="polite"
+            className={
+              total === picking
+                ? 'text-muted-foreground mt-1.5 text-[12px] leading-[18px]'
+                : 'text-destructive mt-1.5 text-[12px] leading-[18px]'
+            }
+            data-testid="pick-rack-total"
+          >
+            {qty(total)} of {qty(picking)} chosen
+          </p>
+        </>
+      )}
+
+      {!state && unlisted > 0 ? (
+        <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]">
+          {qty(unlisted)} will come from places not listed here (another warehouse, or a place you
+          can&apos;t see), unless you choose racks.
+        </p>
+      ) : null}
+    </div>
+  );
+}

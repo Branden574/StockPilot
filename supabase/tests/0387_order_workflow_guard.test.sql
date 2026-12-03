@@ -752,11 +752,17 @@ select is(
   -- approval column (AL9a) and both are DEFINER (AL9b).
   'public.approve_order_request:postgres,public.approve_partial:postgres,public.assign_order_delivery:postgres,'
   'public.assign_picking:postgres,public.cancel_order_request:postgres,public.claim_picking:postgres,public.close_partial:postgres,'
-  'public.complete_picking:postgres,public.confirm_order_signature:postgres,public.confirm_physical_signature:postgres,'
+  'public.complete_picking:postgres,public.complete_picking_with_racks:postgres,public.confirm_order_signature:postgres,public.confirm_physical_signature:postgres,'
   'public.confirm_public_order_request:postgres,public.generate_order_packing_slips:postgres,'
   'public.mark_order_in_transit:postgres,public.partial_pick_line:postgres,public.release_picking:postgres,'
   'public.reopen_picking:postgres,public.resume_fulfillment:postgres,public.revise_order_needed_by:postgres,'
   'public.tg_auth_users_before_delete:postgres',
+  -- Re-pinned by 0495 (was 0393's 19, without complete_picking_with_racks):
+  -- complete_picking's body verbatim plus lines tagged -- pick-rack (0495 P2),
+  -- so the same gates (signed in, warehouse write, assigned picker, status
+  -- under the row lock; 0495 E1-E2) and the same status write
+  -- (picking_complete). It assigns no approval column (AL9a) and is DEFINER
+  -- (AL9b).
   -- Re-pinned by 0393 (was 0390's 18, without tg_auth_users_before_delete):
   -- the account trigger releases a deleted person's open picks and
   -- deliveries (assigned_picker_id and picking_claimed_*,
@@ -771,7 +777,7 @@ select is(
   -- warehouse write) and writes only picking_complete/packing_slip_generated
   -- -> packing_slip_generated, an edge the guard allows API roles anyway;
   -- 0389_order_secrets_expand.test.sql G1-G8 prove its gates.
-  'AL9c: the SECURITY DEFINER writers of order_requests, in every schema and whoever may EXECUTE them, are exactly these 19 (0389 added the packing-slip mint; 0390 added the delivery assignment and the in-transit mark; 0393 the account trigger''s release), owned by postgres (each bypasses the guard by design, and a trigger function needs no EXECUTE to fire: a new one fails here and is reviewed for its own gate)');
+  'AL9c: the SECURITY DEFINER writers of order_requests, in every schema and whoever may EXECUTE them, are exactly these 20 (0389 added the packing-slip mint; 0390 added the delivery assignment and the in-transit mark; 0393 the account trigger''s release; 0495 the pick with chosen racks), owned by postgres (each bypasses the guard by design, and a trigger function needs no EXECUTE to fire: a new one fails here and is reviewed for its own gate)');
 select is(
   (select coalesce(string_agg(f.fn || ':' || f.owner, ',' order by f.fn collate "C"), '')
      from fn_scope f

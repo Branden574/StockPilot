@@ -824,7 +824,13 @@ $m$]),
 select is(
   (select md5(string_agg(p.oid::regprocedure::text || '|'
                          || case when p.oid = 'ledger.reverse_receipt(uuid,text)'::regprocedure
-                                 then '11a98ae96479445f86c303d85c9e0b8f' else md5(p.prosrc) end
+                                 then '11a98ae96479445f86c303d85c9e0b8f'
+                                 -- 0495 restates the draw engine with lines tagged
+                                 -- -- pick-rack (its P1 takes them out and gets the
+                                 -- 0373 body, 9c3301fe), so it is swapped back too.
+                                 when p.oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure
+                                 then '9c3301fedd607398dccc72c7b4cfe371'
+                                 else md5(p.prosrc) end
                          || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_userbyid(p.proowner)
                          || '|' || coalesce(p.proacl::text, ''), E'\n' order by p.oid::regprocedure::text)) || '|' || count(*)
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'ledger')
@@ -835,7 +841,7 @@ select is(
     where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and c.relname in ('purchase_orders', 'purchase_order_items')
       and t.tgname <> 'trg_po_destination_write_guard'),
   '7e62f415c0fee59d829acffae47f602c|18 b8cf49572ed3d9556416e8d4b89a7094|4',
-  'C10: ledger.* with ledger.reverse_receipt at its old text, and the PO triggers without trg_po_destination_write_guard, are main''s at 0490, so the re-pins elsewhere move by this file''s changes alone');
+  'C10: ledger.* with ledger.reverse_receipt (and 0495''s draw engine) at its old text, and the PO triggers without trg_po_destination_write_guard, are main''s at 0490, so the re-pins elsewhere move by this file''s changes alone');
 
 -- Every write policy of the three tables asks write access
 -- to the destination's warehouse (user_can_access_warehouse, 'write') and

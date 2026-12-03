@@ -1712,7 +1712,9 @@ select is(
      from (values
        ('public.process_return_disposition(uuid)',                    '7ec76cc98b9cefc31707590071ac14d9'),
        ('ledger.apply_holding_delta(uuid,uuid,numeric)',              'f135bb5c02eb9c919cb8c0d8f8d62faa'),
-       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '9c3301fedd607398dccc72c7b4cfe371'),
+       -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack only
+       -- (0495 P1); a pick with chosen racks still records a placed draw, which J and K read.
+       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '6a9420130554a73e02d6578c2845d46b'),
        ('public.location_in_org(uuid,uuid)',                          'b39dcfeb29d7083d049882e18d6b2a8f'),
        ('public.caller_can_write_location(uuid)',                     '188634bf8552a0064bfbf1ebfecf814f'),
        ('public.caller_can_read_item(uuid)',                          '80523d2cc0fafe7fc6b3599903d7f014'),

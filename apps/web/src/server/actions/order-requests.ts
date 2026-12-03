@@ -21,6 +21,8 @@ import {
   ORDER_BODY_UNREADABLE_COPY,
   ORDER_FAULT_COPY,
   parseWallClock,
+  PICK_RACK_REFUSAL_COPY,
+  pickRacksChoiceSchema,
   wallClockToInstant,
   type ActionResult,
   type HoldOrderStockResult,
@@ -712,16 +714,30 @@ export async function recordPickedLineAction(
   }
 }
 
-const completePickingSchema = z.object({ id: z.string().uuid() });
+// `racks` (0495): the racks the picker took each changed line from (core
+// pickRacksChoiceSchema, the /api/v1 transition's too). Left out, or empty,
+// completion draws every line in the automatic order, as before.
+const completePickingSchema = z.object({
+  id: z.string().uuid(),
+  racks: pickRacksChoiceSchema.optional(),
+});
 
 export async function completePickingAction(
   input: z.input<typeof completePickingSchema>,
 ): Promise<ActionResult<void>> {
   const parsed = completePickingSchema.safeParse(input);
-  if (!parsed.success) return err('validation_error', 'Invalid input');
+  if (!parsed.success) {
+    // A bad rack choice says which rule it broke, in the database's words.
+    const rackIssue = parsed.error.issues.find((i) => i.path[0] === 'racks');
+    if (rackIssue) {
+      const code = rackIssue.path.at(-1) === 'quantity' ? 'pick_rack_quantity_invalid' : 'pick_racks_invalid';
+      return err('validation_error', PICK_RACK_REFUSAL_COPY[code], { reason: code });
+    }
+    return err('validation_error', 'Invalid input');
+  }
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    const row = await svc.completePicking(parsed.data.id);
+    const row = await svc.completePicking(parsed.data.id, parsed.data.racks);
     revalidatePath('/dashboard/orders');
     revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);

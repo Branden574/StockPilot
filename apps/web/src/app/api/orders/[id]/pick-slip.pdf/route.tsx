@@ -13,6 +13,7 @@ import { OrderRequestsService } from '@/server/services/order-requests';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { fetchRackHoldingsByItem } from '@/server/services/rack-holdings';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { pickRackHoldingsByItem } from '@stockpilot/core';
 
 // @react-pdf/renderer needs Node APIs (Buffer, fs-style streams) — Edge
 // runtime is a non-starter. `force-dynamic` keeps Vercel from trying to
@@ -109,11 +110,20 @@ export async function GET(
     // full breakdown in the LOCATION column instead of a single
     // (possibly stale/misleading) bin_location label — see locationFor
     // in lib/pdf/pick-slip.tsx.
-    const rackHoldingsByItemId = await fetchRackHoldingsByItem(
-      ctx,
-      itemIds,
-      detail.request.warehouse_id,
-    );
+    //
+    // Draw order (0495): a split item's racks are listed in the order the pick
+    // takes them (pick_rack_options, the pick screen's read), so the picker
+    // walks to the first rack first. Racks and crates only, as before. If that
+    // read fails the slip keeps the name order from the plain holdings read.
+    const drawOrder = await (async () => svc.pickRackOptions(id))().catch((e: unknown) => {
+      if (!(e instanceof ServiceError) || e.code === 'internal_error') {
+        void reportError(e, { tag: 'pdf.pick_slip_draw_order', level: 'warning' });
+      }
+      return null;
+    });
+    const rackHoldingsByItemId = drawOrder
+      ? pickRackHoldingsByItem(drawOrder)
+      : await fetchRackHoldingsByItem(ctx, itemIds, detail.request.warehouse_id);
 
     const orgTimezone = await getCachedOrgTimezone(ctx.organizationId);
     const pdf = await renderPickSlipPdf(detail, {

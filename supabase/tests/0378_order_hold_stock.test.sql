@@ -772,7 +772,10 @@ select is(
   'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c|true|{search_path=public}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   'ledger.adjust_stock(uuid,numeric,text,uuid,text,text,text)|e78aa783a243eebbda087eb2cbbb9647|false|{search_path=public}|postgres\n'
-  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|9c3301fedd607398dccc72c7b4cfe371|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack
+  -- draw the racks complete_picking_with_racks names through stockpilot.pick_from
+  -- (0495 P1: removing them gives the 0373 body exactly); posture unchanged.
+  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|6a9420130554a73e02d6578c2845d46b|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0464 (was f044c3a1ea7b125a094a42f736db77c8): lines tagged -- 0464 match a
   -- replay to its receipt and raise stockpilot.idempotency_write around the key insert
   -- (0464 P4: removing them gives the earlier body exactly); posture unchanged.

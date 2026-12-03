@@ -1194,7 +1194,13 @@ select is(
   -- and C10 shows ledger.* is 7e62f415|18 again with that body, so nothing
   -- else in ledger moved. Computed on the local stack.
   -- F2-5's function reverses no receipt.
-  'ledger.*|2d64b8267a3413f4f839cb8df6946a3d|18\n'
+  -- Re-pinned again by 0495 (pick rack choice; on top of 0491):
+  -- ledger.apply_level_delta_for gained its lines tagged -- pick-rack (header,
+  -- owner and ACL unchanged; 0495 P1 takes them out and gets the 0373 body, and
+  -- 0491 C10 shows ledger.* is 7e62f415|18 with both originals swapped back;
+  -- was 2d64b8267a3413f4f839cb8df6946a3d|18 after 0491). Computed on the local
+  -- stack with 0491-0493 and 0495 applied.
+  'ledger.*|3c22fa51e8e2e502c9f6db1c5b45d47d|18\n'
   -- Re-pinned by 0390 (was a85d7406f48ad916cb5fcdb2193fa201|8): order_requests_update
   -- (USING and WITH CHECK) and order_requests_insert lost the has_org_role
   -- manager term; every other term and both schedule_events policies are
