@@ -1,3 +1,9 @@
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthUnknownError,
+  createClient,
+} from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -37,6 +43,71 @@ describe('authCheckDidNotAnswer: only "no verdict" counts', () => {
     ['an API error with no status', { name: 'AuthApiError' }],
     ['a plain Error', new Error('socket hang up')],
   ])('%s: a verdict, or nothing to judge', (_label, error) => {
+    expect(authCheckDidNotAnswer(error)).toBe(false);
+  });
+});
+
+/**
+ * The installed auth-js's own answers: a real client asks a fake auth server
+ * for the user, and the error getUser returns beside the null user is what
+ * withApiContext judges. No network call leaves the test.
+ */
+describe('authCheckDidNotAnswer on the errors the installed auth-js returns', () => {
+  function clientAnswering(answer: () => Promise<Response>) {
+    return createClient('https://example.supabase.co', 'made-up-anon-key', {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: () => answer() },
+    });
+  }
+  const json = (status: number, body: unknown) => async () =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const html = (status: number) => async () =>
+    new Response('<html><body>Error</body></html>', {
+      status,
+      headers: { 'content-type': 'text/html' },
+    });
+
+  it.each([
+    [
+      'no answer at all',
+      async () => {
+        throw new TypeError('fetch failed');
+      },
+      AuthRetryableFetchError,
+    ],
+    ['a 503 in JSON', json(503, { message: 'unavailable' }), AuthRetryableFetchError],
+    ['a 502 page that is not JSON', html(502), AuthRetryableFetchError],
+    ['a 500 in JSON', json(500, { message: 'boom' }), AuthRetryableFetchError],
+    [
+      'a 429 in JSON',
+      json(429, { code: 'over_request_rate_limit', message: 'rate limit' }),
+      AuthApiError,
+    ],
+    ['a 505 in JSON', json(505, { message: 'not supported' }), AuthApiError],
+  ])('%s: no verdict (the retryable 503)', async (_l, answer, kind) => {
+    const { data, error } = await clientAnswering(answer).auth.getUser('a.b.c');
+    expect(data.user).toBeNull();
+    expect(error).toBeInstanceOf(kind);
+    expect(authCheckDidNotAnswer(error)).toBe(true);
+  });
+
+  it.each([
+    ['a 429 page that is not JSON', html(429), AuthUnknownError],
+    ['a 505 page that is not JSON', html(505), AuthUnknownError],
+    [
+      'a refused token (403 bad_jwt)',
+      json(403, { code: 'bad_jwt', message: 'invalid JWT' }),
+      AuthApiError,
+    ],
+    [
+      'a session that is gone (403 session_not_found)',
+      json(403, { code: 'session_not_found', message: 'Session not found' }),
+      AuthApiError,
+    ],
+  ])('%s: a verdict (the 401)', async (_l, answer, kind) => {
+    const { data, error } = await clientAnswering(answer).auth.getUser('a.b.c');
+    expect(data.user).toBeNull();
+    expect(error).toBeInstanceOf(kind);
     expect(authCheckDidNotAnswer(error)).toBe(false);
   });
 });

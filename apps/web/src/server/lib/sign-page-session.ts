@@ -1,10 +1,10 @@
 import 'server-only';
 
-import { combineChunks, stringFromBase64URL } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 
 import { env } from '@/lib/env';
+import { accessTokenFromAuthCookie, authCookieKey } from '@/lib/supabase/auth-cookie';
 
 /**
  * Who is signed in on the PUBLIC sign page (`/orders/sign/<token>`), verified
@@ -26,37 +26,8 @@ import { env } from '@/lib/env';
  * Never throws: anything unreadable is "nobody".
  */
 
-const BASE64_PREFIX = 'base64-';
-
-/** supabase-js's default storage key, which the SSR cookie storage uses as the cookie name. */
-export function authCookieKey(supabaseUrl: string): string {
-  return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
-}
-
-/**
- * The access token in the (possibly chunked, possibly base64url-encoded) auth
- * cookie, read the way @supabase/ssr's cookie storage reads it, or null.
- */
-export async function accessTokenFromAuthCookie(
-  getCookie: (name: string) => string | undefined,
-  key: string,
-): Promise<string | null> {
-  try {
-    const combined = await combineChunks(key, (name) => getCookie(name) ?? null);
-    if (!combined) return null;
-    const json = combined.startsWith(BASE64_PREFIX)
-      ? stringFromBase64URL(combined.slice(BASE64_PREFIX.length))
-      : combined;
-    const stored = JSON.parse(json) as {
-      access_token?: unknown;
-      currentSession?: { access_token?: unknown } | null;
-    } | null;
-    const token = stored?.access_token ?? stored?.currentSession?.access_token;
-    return typeof token === 'string' && token.length > 0 ? token : null;
-  } catch {
-    return null;
-  }
-}
+// The cookie reader is shared with withApiContext (lib/supabase/auth-cookie.ts).
+export { accessTokenFromAuthCookie, authCookieKey };
 
 /** The verified, unexpired session user of this request's cookies, or null. */
 export async function verifiedSessionUserIdWithoutRefresh(): Promise<string | null> {

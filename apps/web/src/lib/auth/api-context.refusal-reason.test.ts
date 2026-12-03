@@ -23,8 +23,15 @@ vi.mock('@/lib/env', () => ({
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
   },
 }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => refs.client }));
+// The client is faked; the error classes are the installed auth-js's own.
+vi.mock('@supabase/supabase-js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@supabase/supabase-js')>()),
+  createClient: () => refs.client,
+}));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => refs.client }));
+
+import { createChunks, stringToBase64URL } from '@supabase/ssr';
+import { AuthApiError, AuthRetryableFetchError, AuthUnknownError } from '@supabase/supabase-js';
 
 import { CONTEXT_UNAVAILABLE_COPY } from '@stockpilot/core';
 
@@ -181,6 +188,38 @@ const cookie = (init: RequestInit & { headers?: Record<string, string> } = {}) =
     ...init,
     headers: { cookie: 'sb-example-auth-token=abc', ...(init.headers ?? {}) },
   });
+
+/** The auth cookie's name for the mocked project URL (lib/supabase/auth-cookie.ts authCookieKey). */
+const AUTH_COOKIE = 'sb-example-auth-token';
+
+/**
+ * A request carrying a Supabase session cookie as @supabase/ssr writes it:
+ * the session JSON, base64url-encoded behind `base64-` (or raw), in one
+ * cookie or in chunks `<name>.0`, `<name>.1`.
+ */
+function sessionCookie(
+  accessToken: string,
+  form: 'base64' | 'raw' | 'chunked' = 'base64',
+): Request {
+  const json = JSON.stringify({
+    access_token: accessToken,
+    refresh_token: 'made-up-refresh-token',
+    token_type: 'bearer',
+    expires_in: 3600,
+    user: { id: USER },
+  });
+  const value = form === 'raw' ? json : `base64-${stringToBase64URL(json)}`;
+  const parts =
+    form === 'chunked' ? createChunks(AUTH_COOKIE, value, 120) : [{ name: AUTH_COOKIE, value }];
+  if (form === 'chunked') expect(parts.length).toBeGreaterThan(1);
+  return new Request('https://app.test/api/v1/me/permissions', {
+    headers: {
+      cookie: parts
+        .map((p) => `${p.name}=${form === 'raw' ? encodeURIComponent(p.value) : p.value}`)
+        .join('; '),
+    },
+  });
+}
 
 /** The route's null-context answer, as me/permissions gives it. */
 async function answerOf(req: Request) {
@@ -395,12 +434,70 @@ describe('the auth server gave no verdict: a retryable 503, never the 401', () =
     expect(await answerOf(req)).toEqual(COULD_NOT_CHECK_503);
   });
 
-  it('cookie session: a network failure', async () => {
+  it.each([
+    ['one cookie', 'base64'],
+    ['chunked cookies', 'chunked'],
+    ['a raw JSON cookie', 'raw'],
+  ] as const)(
+    'cookie session whose access token is current, in %s: a network failure',
+    async (_l, form) => {
+      world.user = null;
+      world.userError = authErrors.network;
+      const req = sessionCookie(token(), form);
+      expect(await withApiContext(req)).toBeNull();
+      expect(apiRefusalOf(req)).toBe('auth_unavailable');
+      expect(await answerOf(req)).toEqual(COULD_NOT_CHECK_503);
+    },
+  );
+
+  it.each([
+    ['a cookie that is not a session', () => cookie()],
+    [
+      'base64 that is not JSON',
+      () =>
+        new Request('https://app.test/api/v1/me/permissions', {
+          headers: { cookie: `${AUTH_COOKIE}=base64-${stringToBase64URL('not json')}` },
+        }),
+    ],
+    [
+      'a session with no access token',
+      () =>
+        new Request('https://app.test/api/v1/me/permissions', {
+          headers: {
+            cookie: `${AUTH_COOKIE}=base64-${stringToBase64URL('{"refresh_token":"r"}')}`,
+          },
+        }),
+    ],
+    ['a session whose access token is malformed', () => sessionCookie('not-a-token')],
+    [
+      'a session whose access token has no expiry',
+      () =>
+        sessionCookie(
+          `eyJhbGciOiJIUzI1NiJ9.${Buffer.from('{"sub":"x"}').toString('base64url')}.c2ln`,
+        ),
+    ],
+    [
+      'a session whose access token expired (its refresh failed too)',
+      () => sessionCookie(token(-60)),
+    ],
+    [
+      'another project cookie holding a current token',
+      () =>
+        new Request('https://app.test/api/v1/me/permissions', {
+          headers: {
+            cookie: `sb-other-auth-token=base64-${stringToBase64URL(
+              JSON.stringify({ access_token: token() }),
+            )}`,
+          },
+        }),
+    ],
+  ])('cookie: %s keeps its 401 even when the auth server is unreachable', async (_l, make) => {
     world.user = null;
     world.userError = authErrors.network;
-    const req = cookie();
+    const req = make();
     expect(await withApiContext(req)).toBeNull();
-    expect(await answerOf(req)).toEqual(COULD_NOT_CHECK_503);
+    expect(apiRefusalOf(req)).toBeNull();
+    expect(await answerOf(req)).toEqual(PLAIN_401);
   });
 
   it.each([
@@ -443,5 +540,70 @@ describe('the auth server gave no verdict: a retryable 503, never the 401', () =
     const other = bearer();
     expect(apiRefusalOf(other)).toBeNull();
     expect(await answerOf(other)).toEqual(PLAIN_401);
+  });
+});
+
+/**
+ * The same outcomes with the installed auth-js's own error classes, as
+ * getUser returns them beside a null user (auth-js lib/fetch.js handleError):
+ * a request with no answer or a retryable 5xx is AuthRetryableFetchError, a
+ * JSON answer with any other 5xx or a 429 is AuthApiError, and an answer that
+ * is not JSON (outside auth-js's retry list) is AuthUnknownError.
+ */
+describe('auth-js own error classes', () => {
+  const noVerdict = [
+    ['no answer at all', () => new AuthRetryableFetchError('fetch failed', 0)],
+    ['a retryable 503', () => new AuthRetryableFetchError('HTTP 503', 503)],
+    ['a retryable 500', () => new AuthRetryableFetchError('HTTP 500', 500)],
+    ['a 429', () => new AuthApiError('Request rate limit reached', 429, 'over_request_rate_limit')],
+    [
+      'a 505 answered in JSON',
+      () => new AuthApiError('HTTP Version Not Supported', 505, undefined),
+    ],
+  ] as const;
+
+  it.each(noVerdict)('bearer, %s: the retryable 503', async (_l, make) => {
+    world.user = null;
+    world.userError = make();
+    const req = bearer();
+    expect(await withApiContext(req)).toBeNull();
+    expect(await answerOf(req)).toEqual(COULD_NOT_CHECK_503);
+  });
+
+  it.each(noVerdict)(
+    'cookie session with a current token, %s: the retryable 503',
+    async (_l, make) => {
+      world.user = null;
+      world.userError = make();
+      const req = sessionCookie(token());
+      expect(await withApiContext(req)).toBeNull();
+      expect(await answerOf(req)).toEqual(COULD_NOT_CHECK_503);
+    },
+  );
+
+  it.each([
+    ['bearer', () => bearer()],
+    ['cookie session with a current token', () => sessionCookie(token())],
+  ])('%s, an answer that was not JSON (AuthUnknownError): the 401', async (_l, make) => {
+    world.user = null;
+    world.userError = new AuthUnknownError(
+      'Unexpected token <',
+      new SyntaxError('Unexpected token <'),
+    );
+    const req = make();
+    expect(await withApiContext(req)).toBeNull();
+    expect(apiRefusalOf(req)).toBeNull();
+    expect(await answerOf(req)).toEqual(PLAIN_401);
+  });
+
+  it.each([
+    ['a refused token', () => new AuthApiError('invalid JWT', 401, 'bad_jwt')],
+    ['a banned account', () => new AuthApiError('User is banned', 403, 'user_banned')],
+  ])('bearer, %s (AuthApiError 4xx): the 401', async (_l, make) => {
+    world.user = null;
+    world.userError = make();
+    const req = bearer();
+    expect(await withApiContext(req)).toBeNull();
+    expect(await answerOf(req)).toEqual(PLAIN_401);
   });
 });

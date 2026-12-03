@@ -1,9 +1,11 @@
 import 'server-only';
 
+import { parseCookieHeader } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
+import { accessTokenFromAuthCookie, authCookieKey } from '@/lib/supabase/auth-cookie';
 import { createClient } from '@/lib/supabase/server';
 import { guardedServerSupabaseFetch } from '@/lib/supabase/url-length-guard.server';
 import { loadEffectivePermissions } from '@/lib/auth/effective-permissions';
@@ -807,6 +809,26 @@ function refusedAsDisabled(req: Request | undefined): null {
 }
 
 /**
+ * Whether the session the request's auth cookie holds has an access token
+ * that may still be good (lib/auth/api-refusal.ts tokenMayStillBeCurrent):
+ * the cookie read as @supabase/ssr reads it (lib/supabase/auth-cookie.ts),
+ * with no client, no network call and no cookie written. False for a cookie
+ * that does not read as a session. Used only to choose between the 401 and
+ * the retryable 503 when the auth server gave no verdict.
+ */
+async function cookieSessionMayStillBeCurrent(
+  cookieHeader: string,
+  nowMs: number,
+): Promise<boolean> {
+  const cookies = parseCookieHeader(cookieHeader);
+  const token = await accessTokenFromAuthCookie(
+    (name) => cookies.find((c) => c.name === name)?.value,
+    authCookieKey(env.NEXT_PUBLIC_SUPABASE_URL),
+  );
+  return token !== null && tokenMayStillBeCurrent(token, nowMs);
+}
+
+/**
  * The Supabase SSR client's session cookie, `sb-<projectRef>-auth-token[.N]`.
  * Without one in the request there is no cookie session to read.
  */
@@ -1075,9 +1097,16 @@ export async function withApiContext(
   } = await supabase.auth.getUser();
   if (!user) {
     // As on the bearer path: no verdict from the auth server is a retryable
-    // 503. The cookie session's tokens are the client's own to refresh, so
-    // there is no token here to judge by shape.
-    if (authCheckDidNotAnswer(userError)) noteApiRefusal(req, 'auth_unavailable');
+    // 503, and only for a session whose access token may still be good. A
+    // cookie that does not read as a session, or whose access token is
+    // malformed or already expired (its refresh then failed too), keeps the
+    // 401 it has always had.
+    if (
+      authCheckDidNotAnswer(userError) &&
+      (await cookieSessionMayStillBeCurrent(cookieHeader, Date.now()))
+    ) {
+      noteApiRefusal(req, 'auth_unavailable');
+    }
     return null;
   }
 

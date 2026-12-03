@@ -97,6 +97,13 @@ const ENTRY = 'lib/auth/api-context.ts';
  *     error's name and status read, and a token's `exp` claim decoded. In
  *     memory only; it imports nothing. Its one `.delete(` is on that WeakMap
  *     and is listed below.
+ *   lib/supabase/auth-cookie.ts  the access token in the auth cookie, read as
+ *     @supabase/ssr reads it (its chunk and base64url readers, then
+ *     JSON.parse), so the cookie path can judge the token's shape and expiry
+ *     when the auth server gave no verdict. No client, no network call, no
+ *     cookie written; strings in, a string or null out. It imports only
+ *     @supabase/ssr. Moved here from server/lib/sign-page-session.ts, which
+ *     uses it too.
  */
 const REVIEWED_CLOSURE = [
   'lib/auth/account-status.ts',
@@ -119,6 +126,7 @@ const REVIEWED_CLOSURE = [
   'lib/redact-urls.ts',
   'lib/security/csp.ts',
   'lib/share-paths.ts',
+  'lib/supabase/auth-cookie.ts',
   'lib/supabase/forwarded-user-agent.ts',
   'lib/supabase/middleware.ts',
   'lib/supabase/server.ts',
