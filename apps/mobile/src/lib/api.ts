@@ -232,7 +232,7 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       // only ASKS for a probe. The bus filters to 401 (a 403 is a permission
       // answer, not an identity one), throttles to one getUser() per burst, and
       // never throws back into this path.
-      notifyUnauthorized({ status: res.status, code, details });
+      notifyUnauthorized({ status: res.status });
       // A 403 whose details.reason is 'mfa_required': this account must set
       // up an authenticator in this workspace. That only ASKS for the set-up
       // inputs to be read again (set-up-inputs.ts); the holding screen comes
@@ -240,8 +240,8 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       askForSetUpReadOnRefusal(res.status, details);
       throw new ApiError(message, res.status, code, details);
     }
-    // Answered with success under the session's own bearer: a forced
-    // refresh may run again at once when one is next needed
+    // Answered with success under the session's own bearer: the 401's
+    // forced refresh is back at its first step, 30 s
     // (forced-refresh-budget.ts).
     if (auth.userId !== null) noteAuthenticatedAnswer();
     return (await res.json()) as T;

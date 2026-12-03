@@ -123,7 +123,7 @@ describe('the customer status change on the wire', () => {
   it('a 401 asks for the account probe and says sign in again, never the code word', async () => {
     respondWith(401, JSON.stringify({ error: 'unauthenticated' }));
     const outcome = await changeCustomerStatus(CUSTOMER, 'active', ORG, USER);
-    expect(notifyUnauthorized).toHaveBeenCalledWith({ status: 401, code: 'unauthenticated' });
+    expect(notifyUnauthorized).toHaveBeenCalledWith({ status: 401 });
     expect(outcome).toEqual({
       kind: 'refused',
       title: 'Could not update',

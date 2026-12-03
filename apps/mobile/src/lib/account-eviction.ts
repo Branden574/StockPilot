@@ -3,7 +3,7 @@ import {
   shouldProbeAfterFailure,
   type AuthProbeResult,
 } from './account-disabled-probe';
-import { forcedRefreshEnded, takeForcedRefresh } from './forced-refresh-budget';
+import { authenticatedAnswerCount, unauthorizedRefreshBudget } from './forced-refresh-budget';
 
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
 
@@ -355,26 +355,27 @@ export async function probeAndSettle(
 /**
  * What a forced session refresh found (docket #598 A25, and its review):
  *   'live'    the server renewed the session;
- *   'gone'    the auth server said in so many words that the user or the
- *             session is no longer valid: a code in SESSION_INVALID_CODES
- *             (a banned user, a deleted user, a session or refresh token it
- *             no longer knows, or one already used, an invalid grant), or
- *             auth-js's AuthSessionMissingError (the server's
- *             session_not_found, which auth-js rethrows without a code, or
- *             no session left to refresh);
+ *   'gone'    the auth server refused it for good: a code in
+ *             SESSION_INVALID_CODES (a banned user, a deleted user, a session
+ *             or refresh token it no longer knows, or one already used, an
+ *             invalid grant), auth-js's AuthSessionMissingError (the server's
+ *             session_not_found, which auth-js rethrows without a code, or no
+ *             session left to refresh), or any other refusal auth-js does not
+ *             retry that carries a 4xx status other than 429;
  *   'unknown' everything else: no answer in time, a thrown call, a failure
- *             auth-js retries (no connection, a 502/503/504), a 500, a 429,
- *             an HTML page, an error with no code or one not listed. No
- *             sign-out is decided on it here. auth-js itself removes the
- *             session on some of these (every refusal it does not retry, a
- *             500 and a 429 among them), so the callers look afterwards
- *             whether a session is still stored (answerUnauthorized).
+ *             auth-js retries (AuthRetryableFetchError: no connection, a
+ *             502/503/504), any 5xx, a 429, an answer with no status (an HTML
+ *             page). Nothing is decided on it here. auth-js itself removes
+ *             the session on some of these (every refusal it does not retry,
+ *             a 500 and a 429 among them), so every caller looks afterwards
+ *             whether a session is still stored, and signs the phone out
+ *             locally when none is (answerUnauthorized, checkAccountNow).
  *
  * Decided by the refresh's own answer, never by the user read: the auth
  * server answers the user read for a banned user while the access token
  * lives (the lab walk of 2026-11-21), which is why the probe alone said
- * 'active' to a disabled account. Codes only, never the message: the auth
- * server's sentences are not ours.
+ * 'active' to a disabled account. Codes and statuses only, never the
+ * message: the auth server's sentences are not ours.
  */
 export type ForcedRefreshResult = 'live' | 'gone' | 'unknown';
 
@@ -402,55 +403,65 @@ export function classifyForcedRefresh(
   if (!res) return 'unknown';
   const error = res.error;
   if (!error) return res.data?.session ? 'live' : 'unknown';
+  // auth-js retries these itself: no connection, a 502/503/504.
+  if (error.name === 'AuthRetryableFetchError') return 'unknown';
   if (error.name === 'AuthSessionMissingError') return 'gone';
-  return typeof error.code === 'string' && SESSION_INVALID_CODES.has(error.code)
+  if (typeof error.code === 'string' && SESSION_INVALID_CODES.has(error.code)) return 'gone';
+  const status = error.status;
+  // Any other refusal: a 4xx but a 429 is for good; a 5xx, a 429 or no
+  // status says nothing about this session.
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 429
     ? 'gone'
     : 'unknown';
 }
 
-/**
- * Whether a 401 from our API says that the SESSION is not valid, which is
- * the one 401 a forced refresh can answer. The web API answers 401 for other
- * reasons too, with the same body: a workspace named in X-Organization-Id
- * that the account is not a member of, a session that still owes its
- * authenticator code (lib/auth/api-context.ts withApiContext returns null
- * for each, and every route answers that null with `{ error:
- * 'unauthenticated' }` or `{ error: 'unauthorized' }`), and a disabled
- * account. A refresh answers none of those. So only a body whose `error`
- * code, or `details.reason`, is one of SESSION_INVALID_CODES (or `bad_jwt`,
- * the auth server's word for an access token it will not read) forces one;
- * a body that does not say, as every 401 the web API sends today, forces
- * none. The user read (the probe) still runs for every 401.
- */
-export function unauthorizedNamesInvalidSession(err: unknown): boolean {
-  const e = err as { status?: unknown; code?: unknown; details?: unknown } | null | undefined;
-  if (e?.status !== 401) return false;
-  const reason = (e.details as { reason?: unknown } | null | undefined)?.reason;
-  return [e.code, reason].some(
-    (word) => typeof word === 'string' && (SESSION_INVALID_CODES.has(word) || word === 'bad_jwt'),
-  );
+/** What the device holds now, read without a refresh (supabase.ts readDeviceAuthSession). */
+export interface StoredSessionRead {
+  present: boolean;
+  userId: string | null;
 }
+
+export interface UnauthorizedAnswerDeps {
+  /** The gate's own user read; it applies its own verdict. */
+  probe: () => Promise<AuthProbeResult>;
+  current: () => AccountGateState;
+  refresh: () => Promise<unknown>;
+  signOutLocal: () => Promise<void>;
+  /** The session stored on the device, read without a refresh. */
+  storedSession: () => Promise<StoredSessionRead>;
+  /** Applies a gate this answer settles on (the scheduled retry has no caller to return to). */
+  applyGate: (gate: AccountGateState) => void;
+}
+
+/** The one retry a 401 refused by the budget waits for (null: none). */
+let unauthorizedRetry: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * THE 401 BUS'S ANSWER (docket #598 A25, and its review). A 401 from our API
  * is the prompt; the user read (`probe`, the gate's own, applied as before)
- * comes first. A session refresh is forced only when all of these hold:
- *   - the user read says the account is 'active' (every other answer is
- *     already acted on by the probe);
- *   - the 401's body said the session is not valid (`forceRefresh`, from
- *     unauthorizedNamesInvalidSession): never for a workspace the account is
- *     not a member of, or a session that still owes its code;
- *   - the shared budget allows one (forced-refresh-budget.ts: 30 s, then
- *     5 min, then 30 min after each refresh that did not sign out).
- * Its answer decides:
- *   - 'gone': the phone is signed out at once through the local sign-out,
- *     marked as a session that ended (the sign-in screen, where a password
- *     grant learns the truth). The queue is kept, as on every involuntary
- *     sign-out; the eviction at the next sign-in parks a disabled account's;
- *   - 'live' or 'unknown': nothing is decided here. When auth-js removed the
- *     session anyway (it does on a 500 or a 429), `sessionPresent` finds none
- *     stored and the session-ended latch stays up, so the phone lands on the
- *     sign-in screen with its queue kept, never on the welcome screen.
+ * comes first. When it says the account is 'active', ONE session refresh is
+ * forced, whatever the 401's body says: the web API answers every 401 with
+ * the same body (`{ error: 'unauthenticated' }` or `{ error: 'unauthorized'
+ * }`, lib/auth/api-context.ts withApiContext returning null), whether the
+ * session is not valid, the account is disabled, the workspace named in
+ * X-Organization-Id is not one of the account's, or the session still owes
+ * its authenticator code; nothing in it tells them apart, so nothing is
+ * narrowed on it. What bounds it is its own budget (forced-refresh-budget.ts
+ * unauthorizedRefreshBudget: 30 s, then 5 min, then 30 min across repeats
+ * with no success under the session in between), never the account check's.
+ * A 401 the budget refuses is not dropped: ONE retry is scheduled for when
+ * the window opens. It runs only while the same account is still signed in
+ * and no request has been answered with success under the session since.
+ *
+ * The refresh's answer decides (classifyForcedRefresh), and the stored
+ * session is read after it in every case:
+ *   - 'gone', or no session stored any more (auth-js removed it, as it does
+ *     on a 500 or a 429): the phone is signed out at once through the local
+ *     sign-out, marked as a session that ended (the sign-in screen, where a
+ *     password grant learns the truth). The queue is kept, as on every
+ *     involuntary sign-out; the eviction at the next sign-in parks a
+ *     disabled account's;
+ *   - otherwise nothing is decided here.
  * One call per 401 burst: notifyUnauthorized forwards at most one per
  * PROBE_MIN_INTERVAL_MS, and a 403 (a permission answer) or a network
  * failure is never forwarded.
@@ -460,23 +471,21 @@ export function unauthorizedNamesInvalidSession(err: unknown): boolean {
  * call, and the redirect must find the destination decided by then. It comes
  * down again only while a session is still stored.
  */
-export async function answerUnauthorized(deps: {
-  probe: () => Promise<AuthProbeResult>;
-  current: () => AccountGateState;
-  refresh: () => Promise<unknown>;
-  signOutLocal: () => Promise<void>;
-  /** The 401 said the session is not valid (unauthorizedNamesInvalidSession). */
-  forceRefresh: boolean;
-  /** Whether a session is still stored on the device (read without a refresh). */
-  sessionPresent: () => Promise<boolean>;
-}): Promise<{
+export async function answerUnauthorized(deps: UnauthorizedAnswerDeps): Promise<{
   probe: AuthProbeResult;
   refresh: ForcedRefreshResult | null;
   gate: AccountGateState | null;
 }> {
   const probe = await deps.probe();
-  if (probe !== 'active' || !deps.forceRefresh) return { probe, refresh: null, gate: null };
-  if (!takeForcedRefresh()) return { probe, refresh: null, gate: null };
+  if (probe !== 'active') return { probe, refresh: null, gate: null };
+  const budget = unauthorizedRefreshBudget;
+  if (!budget.take()) {
+    const wait = budget.waitMs();
+    // Refused by the wait (not by a refresh already under way, which answers
+    // this one too): one retry when the window opens.
+    if (wait > 0) await scheduleUnauthorizedRetry(deps, wait);
+    return { probe, refresh: null, gate: null };
+  }
   let signedOut = false;
   try {
     markSessionEnded();
@@ -488,19 +497,50 @@ export async function answerUnauthorized(deps: {
       raw = null;
     }
     const refresh = classifyForcedRefresh(raw as Parameters<typeof classifyForcedRefresh>[0]);
-    if (refresh === 'gone') {
+    // Unreadable storage counts as a session still stored: nothing is decided on it.
+    const present =
+      refresh !== 'gone' &&
+      (await deps.storedSession().then(
+        (s) => s.present,
+        () => true,
+      ));
+    if (!present) {
       signedOut = true;
       const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);
+      if (gate) deps.applyGate(gate);
       return { probe, refresh, gate };
     }
-    // Unreadable storage counts as a session still stored: nothing is decided on it.
-    const present = await deps.sessionPresent().catch(() => true);
-    if (present) clearSessionEnded();
-    else signedOut = true;
+    clearSessionEnded();
     return { probe, refresh, gate: null };
   } finally {
-    forcedRefreshEnded(signedOut);
+    budget.ended(signedOut);
   }
+}
+
+/** Schedules the one retry (answerUnauthorized), unless one is already waiting. */
+async function scheduleUnauthorizedRetry(deps: UnauthorizedAnswerDeps, waitMs: number) {
+  if (unauthorizedRetry) return;
+  const forUser = await deps.storedSession().then(
+    (s) => (s.present ? s.userId : null),
+    () => null,
+  );
+  if (!forUser || unauthorizedRetry) return;
+  const answeredBefore = authenticatedAnswerCount();
+  unauthorizedRetry = setTimeout(() => {
+    unauthorizedRetry = null;
+    void (async () => {
+      // A request answered with success since: the session works, nothing to retry.
+      if (authenticatedAnswerCount() !== answeredBefore) return;
+      const now = await deps.storedSession().catch(() => null);
+      // Signed out, or another account signed in, meanwhile: not this one's.
+      if (!now?.present || now.userId !== forUser) return;
+      try {
+        await answerUnauthorized(deps);
+      } catch (e) {
+        console.warn('[account-eviction] scheduled 401 answer failed', e);
+      }
+    })();
+  }, waitMs);
 }
 
 /**
@@ -588,17 +628,15 @@ export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promi
   });
 }
 
-let unauthorizedHandler: ((err: unknown) => void) | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 let lastNotifiedAt: number | null = null;
 
 /**
  * Registered once by RootGate. api.ts calls `notifyUnauthorized` from a plain
  * module, so this indirection is what lets a 401 anywhere in the app reach the
  * React-side probe without api.ts importing supabase, the router or the DB.
- * The handler is handed the failure as notified (its status, and the body's
- * code and details when api.ts read them: unauthorizedNamesInvalidSession).
  */
-export function setUnauthorizedHandler(handler: ((err: unknown) => void) | null): void {
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
@@ -615,7 +653,7 @@ export function notifyUnauthorized(err: unknown, now: number = Date.now()): void
   if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
   lastNotifiedAt = now;
   try {
-    unauthorizedHandler(err);
+    unauthorizedHandler();
   } catch (e) {
     console.warn('[account-eviction] unauthorized handler failed', e);
   }
@@ -625,6 +663,8 @@ export function notifyUnauthorized(err: unknown, now: number = Date.now()): void
 export function __resetUnauthorizedBusForTests(): void {
   unauthorizedHandler = null;
   lastNotifiedAt = null;
+  if (unauthorizedRetry) clearTimeout(unauthorizedRetry);
+  unauthorizedRetry = null;
 }
 
 /** Test-only. */

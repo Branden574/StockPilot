@@ -67,8 +67,8 @@ import { monotonicNow } from './monotonic-clock';
  *             still signed in after it, is recorded at all (use-workspace.ts
  *             loadOrgs): "could not check" is never "removed".
  * The refresh (the account check) is asked for when such an answer arrives
- * and by the drains (requestAccountCheck), within the forced-refresh budget;
- * one the server refuses ends the session (auth-js signs out).
+ * and by the drains (requestAccountCheck), within its own forced-refresh
+ * budget; one the server refuses for good signs the phone out locally.
  *
  * 'removed' HOLDS a queued row; it does not park it. A row is parked only
  * once the removal is CONFIRMED (workspaceRemovalConfirmed): a second
@@ -756,7 +756,7 @@ export const ACCOUNT_CHECK_MIN_INTERVAL_MS = SET_UP_READ_MIN_INTERVAL_MS;
  * answer is what a disabled account reads too, and a queued row never sent
  * waits on it for its sentence. One at a time, and at most one per
  * ACCOUNT_CHECK_MIN_INTERVAL_MS (monotonic) however many ask; the check
- * itself also waits for the forced-refresh budget. Never throws.
+ * itself also waits for its own forced-refresh budget. Never throws.
  */
 export function requestAccountCheck(now: number = monotonicNow()): void {
   if (!accountCheck || accountCheckInFlight) return;

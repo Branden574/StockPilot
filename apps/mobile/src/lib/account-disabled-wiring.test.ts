@@ -424,12 +424,10 @@ describe('the paths that can raise the gate', () => {
 
   it('every failed request rings the bus, which filters to 401 itself', () => {
     expect(apiSrc).toContain("import { notifyUnauthorized } from './account-eviction'");
-    // With the body's code and details, which say whether a 401 names an
-    // invalid session (account-eviction.ts unauthorizedNamesInvalidSession).
-    expect(apiSrc).toContain('notifyUnauthorized({ status: res.status, code, details });');
+    expect(apiSrc).toContain('notifyUnauthorized({ status: res.status });');
   });
 
-  it('a success under the session starts the forced-refresh steps again', () => {
+  it("a success under the session takes the 401's forced-refresh budget back to its first step", () => {
     expect(apiSrc).toContain("import { noteAuthenticatedAnswer } from './forced-refresh-budget';");
     expect(apiSrc).toMatch(
       /throw new ApiError\(message, res\.status, code, details\);\s*\}[\s\S]{0,300}if \(auth\.userId !== null\) noteAuthenticatedAnswer\(\);\s*return \(await res\.json\(\)\) as T;/,
@@ -585,17 +583,21 @@ describe('the init failure log names the subsystem that actually failed', () => 
 describe('a 401 the user read cannot explain forces one bounded refresh', () => {
   it('the bus runs answerUnauthorized with the gate probe and a bounded refreshSession', () => {
     const src = flat(gate);
-    expect(src).toContain('setUnauthorizedHandler((err) => { void onUnauthorized(err); });');
+    expect(src).toContain('setUnauthorizedHandler(() => { void onUnauthorized(); });');
     expect(src).toContain(
       "probe: runProbe, current: getAccountGateState, refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null), signOutLocal: async () => { await supabase.auth.signOut({ scope: 'local' }); },",
     );
-    // Forced only for a 401 that says the session is not valid, and the
-    // latch decided by the session stored after it (review of #598 A25).
+    // Forced for every 401 the probe says active, whatever the body says
+    // (the web API's 401 bodies do not tell the reasons apart), and the
+    // session stored after it read in every case (review of #598 A25). The
+    // gate a settled answer reaches is applied by answerUnauthorized itself,
+    // as its scheduled retry has no caller to hand it to.
     expect(src).toContain(
-      'forceRefresh: unauthorizedNamesInvalidSession(err), sessionPresent: async () => (await readDeviceAuthSession()).present,',
+      'storedSession: readDeviceAuthSession, applyGate: setAccountGateState, });',
     );
+    expect(src).not.toMatch(/forceRefresh|unauthorizedNamesInvalidSession/);
     const handler = src.slice(src.indexOf('const onUnauthorized = React.useCallback('));
-    expect(handler.slice(0, handler.indexOf('[runProbe],'))).not.toMatch(
+    expect(handler.slice(0, handler.indexOf('}, [runProbe]);'))).not.toMatch(
       /rejectAllPending|wipeFor/,
     );
   });

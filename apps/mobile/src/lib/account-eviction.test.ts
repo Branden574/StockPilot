@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   __resetSessionEndedForTests,
@@ -26,14 +26,13 @@ import {
   signedOutRoute,
   UNVERIFIED_RETRY_DELAYS_MS,
   unverifiedRetryDelayMs,
-  unauthorizedNamesInvalidSession,
   withTimeout,
 } from './account-eviction';
 import {
-  forcedRefreshEnded,
+  accountCheckRefreshBudget,
   noteAuthenticatedAnswer,
-  resetForcedRefreshBudgetForTests,
-  takeForcedRefresh,
+  resetForcedRefreshBudgetsForTests,
+  unauthorizedRefreshBudget,
 } from './forced-refresh-budget';
 import { setMonotonicClockForTests } from './monotonic-clock';
 
@@ -668,20 +667,27 @@ describe('unverifiedRetryDelayMs', () => {
 });
 
 /**
- * docket #598 A25. A disabled account's writes are refused 401 ("Sign in
- * again to continue."), but the auth server still answers the user read for
- * a banned user while the access token lives, so the probe said 'active' and
- * the phone stayed signed in until its next token refresh. Now a 401 the user
- * read cannot explain forces ONE session refresh; a refresh the server
- * refuses signs the phone out at once (the involuntary path: the sign-in
- * screen, the queue kept). The refresh is decided by its own answer, never by
- * the user read.
+ * docket #598 A25, and its review. A disabled account's writes are refused
+ * 401 ("Sign in again to continue."), but the auth server still answers the
+ * user read for a banned user while the access token lives, so the probe said
+ * 'active' and the phone stayed signed in until its next token refresh. Now a
+ * 401 the user read cannot explain forces ONE session refresh, whatever the
+ * 401's body says (the web API's bodies do not tell the reasons apart). A
+ * refresh refused for good, or one after which no session is stored, signs
+ * the phone out at once (the sign-in screen, the queue kept). The refresh is
+ * decided by its own answer, never by the user read, and on a budget of its
+ * own; a 401 the budget refuses is retried once when it allows.
  */
 describe('a 401 the user read cannot explain forces one session refresh (#598 A25)', () => {
   beforeEach(() => {
     __resetSessionEndedForTests();
     __resetUnauthorizedBusForTests();
-    resetForcedRefreshBudgetForTests();
+    resetForcedRefreshBudgetsForTests();
+    setMonotonicClockForTests(null);
+  });
+  afterEach(() => {
+    __resetUnauthorizedBusForTests();
+    vi.useRealTimers();
     setMonotonicClockForTests(null);
   });
 
@@ -711,11 +717,10 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     code: 'over_request_rate_limit',
   });
   const HTML_PAGE = refused({ name: 'AuthUnknownError', status: 502 });
+  const NO_STATUS = refused({ name: 'AuthUnknownError', message: 'Unexpected token <' });
   const NO_CODE_400 = refused({ name: 'AuthApiError', status: 400 });
-  // A 401 whose body says the session is not valid; the web API sends none today.
-  const SESSION_401 = { status: 401, code: 'session_not_found' };
 
-  it('classifies the refresh by its own answer: gone only when the auth server says so', () => {
+  it('gone for the explicit invalid-session codes and for any other refusal with a 4xx status but 429', () => {
     expect(classifyForcedRefresh(live)).toBe('live');
     expect(classifyForcedRefresh(BANNED)).toBe('gone');
     for (const code of [
@@ -733,24 +738,26 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     expect(classifyForcedRefresh(refused({ name: 'AuthSessionMissingError', status: 400 }))).toBe(
       'gone',
     );
-    // auth-js keeps the session on these: nothing is known, nothing ends.
-    expect(classifyForcedRefresh(OFFLINE)).toBe('unknown');
-    expect(classifyForcedRefresh(refused({ name: 'AuthRetryableFetchError', status: 503 }))).toBe(
-      'unknown',
-    );
-    expect(classifyForcedRefresh(null)).toBe('unknown');
-    expect(classifyForcedRefresh({ data: { session: null, user: null }, error: null })).toBe(
-      'unknown',
-    );
+    // A refusal auth-js does not retry, with no code, or one not listed.
+    for (const status of [400, 401, 403, 404, 422]) {
+      expect(classifyForcedRefresh(refused({ name: 'AuthApiError', status }))).toBe('gone');
+      expect(
+        classifyForcedRefresh(refused({ name: 'AuthApiError', status, code: 'validation_failed' })),
+      ).toBe('gone');
+    }
   });
 
-  it('a 500, a 429, an HTML page or an error with no code is unknown, never gone', () => {
+  it('unknown for a failure auth-js retries, a 5xx, a 429 and an answer with no status', () => {
     for (const answer of [
+      OFFLINE,
+      refused({ name: 'AuthRetryableFetchError', status: 503 }),
       SERVER_ERROR,
       SERVER_ERROR_NO_CODE,
       RATE_LIMITED,
       HTML_PAGE,
-      NO_CODE_400,
+      NO_STATUS,
+      null,
+      { data: { session: null, user: null }, error: null },
     ]) {
       expect(classifyForcedRefresh(answer)).toBe('unknown');
     }
@@ -760,10 +767,16 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     ).toBe('unknown');
   });
 
-  function deps(probe: string, refreshAnswer: unknown, opts: { stored?: boolean } = {}) {
+  function deps(
+    probe: string,
+    refreshAnswer: unknown,
+    opts: { stored?: boolean; userId?: string } = {},
+  ) {
     const calls: string[] = [];
+    const device = { stored: opts.stored ?? true, userId: opts.userId ?? 'u1' };
     return {
       calls,
+      device,
       deps: {
         probe: async () => {
           calls.push('probe');
@@ -777,8 +790,13 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
         signOutLocal: async () => {
           calls.push('signOutLocal');
         },
-        forceRefresh: true,
-        sessionPresent: async () => opts.stored ?? true,
+        storedSession: async () => ({
+          present: device.stored,
+          userId: device.stored ? device.userId : null,
+        }),
+        applyGate: (gate: string) => {
+          calls.push(`applyGate:${gate}`);
+        },
       },
     };
   }
@@ -791,6 +809,13 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
   });
 
+  it('a refusal with a 4xx and no listed code signs out the same way', async () => {
+    const { calls, deps: d } = deps('active', NO_CODE_400);
+    expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'gone' });
+    expect(calls).toEqual(['probe', 'refresh', 'signOutLocal']);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+  });
+
   it('the refresh renews the session: nothing ends, and the latch is down', async () => {
     const { calls, deps: d } = deps('active', live);
     expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'live', gate: null });
@@ -798,15 +823,15 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
   });
 
-  it('a plain network failure, or no answer in time, never signs out', async () => {
+  it('a plain network failure, or no answer in time, with the session still stored, never signs out', async () => {
     for (const answer of [OFFLINE, null]) {
-      resetForcedRefreshBudgetForTests();
+      resetForcedRefreshBudgetsForTests();
       const { calls, deps: d } = deps('active', answer);
       expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'unknown', gate: null });
       expect(calls).toEqual(['probe', 'refresh']);
       expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
     }
-    resetForcedRefreshBudgetForTests();
+    resetForcedRefreshBudgetsForTests();
     const { calls, deps: d } = deps('active', live);
     d.refresh = async () => {
       calls.push('refresh');
@@ -816,9 +841,9 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     expect(calls).not.toContain('signOutLocal');
   });
 
-  it('a 500 or a 429 decides no sign-out; a session auth-js removed meanwhile lands on sign-in, not welcome', async () => {
-    for (const answer of [SERVER_ERROR, RATE_LIMITED, HTML_PAGE]) {
-      resetForcedRefreshBudgetForTests();
+  it('a 500, a 429 or no status is never gone; when auth-js removed the session anyway, the phone signs out locally to sign-in', async () => {
+    for (const answer of [SERVER_ERROR, RATE_LIMITED, HTML_PAGE, NO_STATUS]) {
+      resetForcedRefreshBudgetsForTests();
       __resetSessionEndedForTests();
       // Still stored: the latch comes down, nothing ends.
       const kept = deps('active', answer, { stored: true });
@@ -826,17 +851,14 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
       expect(kept.calls).toEqual(['probe', 'refresh']);
       expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
 
-      // auth-js removed it inside the refresh (as it does on a 500 or a 429):
-      // the latch stays up, so the involuntary sign-out goes to sign-in, with
-      // the queue kept; this code signed nothing out itself.
-      resetForcedRefreshBudgetForTests();
+      // auth-js removed it inside the refresh (as it does on a 500 or a
+      // 429): the local sign-out, marked as a session that ended, so the
+      // phone lands on sign-in with its queue kept.
+      resetForcedRefreshBudgetsForTests();
       __resetSessionEndedForTests();
       const removed = deps('active', answer, { stored: false });
-      expect(await answerUnauthorized(removed.deps)).toMatchObject({
-        refresh: 'unknown',
-        gate: null,
-      });
-      expect(removed.calls).toEqual(['probe', 'refresh']);
+      expect(await answerUnauthorized(removed.deps)).toMatchObject({ refresh: 'unknown' });
+      expect(removed.calls).toEqual(['probe', 'refresh', 'signOutLocal']);
       expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
     }
   });
@@ -849,78 +871,39 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     }
   });
 
-  it('only a 401 that says the session is not valid forces one', () => {
-    expect(unauthorizedNamesInvalidSession(SESSION_401)).toBe(true);
-    expect(
-      unauthorizedNamesInvalidSession({
-        status: 401,
-        details: { reason: 'refresh_token_not_found' },
-      }),
-    ).toBe(true);
-    expect(unauthorizedNamesInvalidSession({ status: 401, code: 'bad_jwt' })).toBe(true);
-    // What the web API answers today for every reason (lib/auth/api-context.ts
-    // withApiContext null, then the route's own 401): a workspace header the
-    // account is not a member of, a session that owes its code, a disabled
-    // account. The body does not say which, so nothing is forced.
-    for (const body of [
-      { status: 401, code: 'unauthenticated' },
-      { status: 401, code: 'unauthorized' },
-      { status: 401 },
-      { status: 401, code: undefined, details: undefined },
-      { status: 403, code: 'session_not_found' },
-      null,
-    ]) {
-      expect(unauthorizedNamesInvalidSession(body)).toBe(false);
-    }
-  });
-
-  it('no forced refresh for a 401 that names no invalid session: a workspace header not a member of, a code still owed', async () => {
-    for (const body of [
-      // X-Organization-Id names a workspace the account is not a member of.
-      { status: 401, code: 'unauthenticated' },
-      // The session still owes its authenticator code (aal1).
-      { status: 401, code: 'unauthorized' },
-    ]) {
-      const { calls, deps: d } = deps('active', BANNED);
-      d.forceRefresh = unauthorizedNamesInvalidSession(body);
-      expect(await answerUnauthorized(d)).toMatchObject({
-        probe: 'active',
-        refresh: null,
-        gate: null,
-      });
-      expect(calls).toEqual(['probe']);
-      expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
-    }
-  });
-
-  it('through the bus: a burst of 401s forces one refresh; a 403 or a network failure forces none', async () => {
+  it('through the bus: every 401 forces one, whatever its body says; a burst forces one; a 403 or a network failure none', async () => {
     const { calls, deps: d } = deps('active', live);
-    setUnauthorizedHandler((err) => {
-      void answerUnauthorized({ ...d, forceRefresh: unauthorizedNamesInvalidSession(err) });
+    setUnauthorizedHandler(() => {
+      void answerUnauthorized(d);
     });
     notifyUnauthorized({ status: 403 }, 500);
     notifyUnauthorized(new Error('Network request failed'), 600);
     expect(calls).toEqual([]);
-    for (const at of [1_000, 1_200, 5_000, 20_000]) notifyUnauthorized(SESSION_401, at);
+    // The bodies the web API sends for every reason (lib/auth/api-context.ts
+    // withApiContext null): they do not say which, so nothing is narrowed.
+    for (const at of [1_000, 1_200, 5_000, 20_000]) {
+      notifyUnauthorized({ status: 401, code: 'unauthenticated' }, at);
+    }
     await vi.waitFor(() => expect(calls).toEqual(['probe', 'refresh']));
-    // After the window, a new burst asks again: the probe runs, and the
-    // refresh waits for the budget (30 s after one that did not sign out).
     noteAuthenticatedAnswer();
-    notifyUnauthorized(SESSION_401, 1_000 + PROBE_MIN_INTERVAL_MS);
-    await vi.waitFor(() => expect(calls).toEqual(['probe', 'refresh', 'probe', 'refresh']));
-    // A 401 whose body does not say: the probe only.
-    notifyUnauthorized({ status: 401, code: 'unauthenticated' }, 1_000 + 2 * PROBE_MIN_INTERVAL_MS);
-    await vi.waitFor(() =>
-      expect(calls).toEqual(['probe', 'refresh', 'probe', 'refresh', 'probe']),
-    );
+    let now = 0;
+    setMonotonicClockForTests(() => now);
+    resetForcedRefreshBudgetsForTests();
+    for (const [i, body] of [{ status: 401, code: 'unauthorized' }, { status: 401 }].entries()) {
+      notifyUnauthorized(body, 1_000 + (i + 1) * PROBE_MIN_INTERVAL_MS);
+      await vi.waitFor(() => expect(calls.filter((c) => c === 'refresh')).toHaveLength(i + 2));
+      now += PROBE_MIN_INTERVAL_MS;
+      noteAuthenticatedAnswer();
+    }
   });
 
-  it('backs off after each refresh that did not sign out: 30 s, then 5 min, then 30 min; a success starts again', async () => {
+  it('backs off after each refresh that did not sign out, with no success in between: 30 s, then 5 min, then 30 min', async () => {
     let now = 1_000_000;
     setMonotonicClockForTests(() => now);
     const refreshes = async () => {
       const { calls, deps: d } = deps('active', live);
       await answerUnauthorized(d);
+      __resetUnauthorizedBusForTests(); // the retry each refusal schedules: tested below
       return calls.filter((c) => c === 'refresh').length;
     };
     expect(await refreshes()).toBe(1);
@@ -938,11 +921,92 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     expect(await refreshes()).toBe(1); // 30 min after the third
     now += 29 * 60_000;
     expect(await refreshes()).toBe(0); // and 30 min after every later one
-    // A request answered with success under the session starts the steps again.
+    // A request answered with success under the session in between: back
+    // to the first step, so one runs 30 s after the last, never sooner.
     noteAuthenticatedAnswer();
+    now -= 29 * 60_000 - 29_999;
+    expect(await refreshes()).toBe(0);
+    now += 1;
     expect(await refreshes()).toBe(1);
-    now += 30_000;
-    expect(await refreshes()).toBe(1);
+  });
+
+  it('has a budget of its own: an account check backing off never holds it back', async () => {
+    let now = 0;
+    setMonotonicClockForTests(() => now);
+    // The account check has run three times and waits 30 minutes.
+    for (let i = 0; i < 3; i += 1) {
+      now += accountCheckRefreshBudget.waitMs(now);
+      expect(accountCheckRefreshBudget.take(now)).toBe(true);
+      accountCheckRefreshBudget.ended(false, now);
+    }
+    expect(accountCheckRefreshBudget.waitMs(now)).toBe(30 * 60_000);
+    // ...and one is under way right now.
+    now += 30 * 60_000;
+    expect(accountCheckRefreshBudget.take(now)).toBe(true);
+    const first = deps('active', live);
+    await answerUnauthorized(first.deps);
+    expect(first.calls).toEqual(['probe', 'refresh']);
+    // Every 30 s while the check backs off, with a success in between.
+    for (let i = 0; i < 3; i += 1) {
+      now += 30_000;
+      noteAuthenticatedAnswer();
+      const next = deps('active', live);
+      await answerUnauthorized(next.deps);
+      expect(next.calls).toEqual(['probe', 'refresh']);
+    }
+    accountCheckRefreshBudget.ended(false, now);
+  });
+
+  it('a 401 refused by the budget is retried once, when the window opens', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    setMonotonicClockForTests(() => now);
+    const advance = async (ms: number) => {
+      now += ms;
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    await answerUnauthorized(deps('active', live).deps);
+    // 10 s later: refused by the budget (30 s), and not dropped.
+    await advance(10_000);
+    const refusedNow = deps('active', BANNED);
+    await answerUnauthorized(refusedNow.deps);
+    expect(refusedNow.calls).toEqual(['probe']);
+    // A second 401 meanwhile schedules no second retry.
+    const another = deps('active', BANNED);
+    await answerUnauthorized(another.deps);
+    await advance(19_999);
+    expect(refusedNow.calls).toEqual(['probe']);
+    await advance(1);
+    await vi.waitFor(() =>
+      expect(refusedNow.calls).toEqual(['probe', 'probe', 'refresh', 'signOutLocal']),
+    );
+    expect(another.calls).toEqual(['probe']);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+  });
+
+  it('the retry is dropped when the account signed out, another signed in, or a request succeeded under the session meanwhile', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    setMonotonicClockForTests(() => now);
+    const advance = async (ms: number) => {
+      now += ms;
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    const cases: [string, (d: ReturnType<typeof deps>) => void][] = [
+      ['signed out', (d) => (d.device.stored = false)],
+      ['another account', (d) => (d.device.userId = 'u2')],
+      ['a success', () => noteAuthenticatedAnswer()],
+    ];
+    for (const [, meanwhile] of cases) {
+      resetForcedRefreshBudgetsForTests();
+      await answerUnauthorized(deps('active', live).deps);
+      const waiting = deps('active', BANNED);
+      await answerUnauthorized(waiting.deps);
+      expect(waiting.calls).toEqual(['probe']);
+      meanwhile(waiting);
+      await advance(30 * 60_000);
+      expect(waiting.calls).toEqual(['probe']);
+    }
   });
 
   it('the wait is on the monotonic clock: setting the phone clock back or ahead does not reopen it', async () => {
@@ -979,12 +1043,13 @@ describe('a 401 the user read cannot explain forces one session refresh (#598 A2
     const next = deps('active', live);
     await answerUnauthorized(next.deps);
     expect(next.calls).toContain('refresh');
-    // One already under way refuses a second (the account check shares it).
+    // One already under way refuses a second, and schedules no retry: its
+    // answer is this one's too.
     now += 60 * 60_000;
-    expect(takeForcedRefresh(now)).toBe(true);
+    expect(unauthorizedRefreshBudget.take(now)).toBe(true);
     const meanwhile = deps('active', live);
     await answerUnauthorized(meanwhile.deps);
     expect(meanwhile.calls).toEqual(['probe']);
-    forcedRefreshEnded(false, now);
+    unauthorizedRefreshBudget.ended(false, now);
   });
 });
