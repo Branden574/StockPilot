@@ -352,6 +352,96 @@ export async function probeAndSettle(
 }
 
 /**
+ * What a forced session refresh found (docket #598 A25):
+ *   'live'    the server renewed the session;
+ *   'gone'    the server refused it (a banned user, a revoked session, a
+ *             refresh token it no longer knows), or there was no session to
+ *             refresh. auth-js has already removed the session itself: it does
+ *             so on every refusal it does not retry;
+ *   'unknown' no answer in time, a thrown call, or a failure auth-js retries
+ *             (no connection, a 502/503/504): it keeps the session, and so
+ *             does the app.
+ *
+ * Decided by the refresh's own answer, never by the user read: the auth
+ * server answers the user read for a banned user while the access token
+ * lives (the lab walk of 2026-11-21), which is why the probe alone said
+ * 'active' to a disabled account.
+ */
+export type ForcedRefreshResult = 'live' | 'gone' | 'unknown';
+
+export function classifyForcedRefresh(
+  res:
+    | {
+        // refreshSession's answer; only `session` and the error are read.
+        data?: { session?: unknown; user?: unknown } | null;
+        error?: { name?: unknown; status?: unknown; code?: unknown; message?: unknown } | null;
+      }
+    | null
+    | undefined,
+): ForcedRefreshResult {
+  if (!res) return 'unknown';
+  const error = res.error;
+  if (!error) return res.data?.session ? 'live' : 'unknown';
+  // auth-js's own line between "try again" and "this session is over"
+  // (GoTrueClient _callRefreshToken): only this error keeps the session.
+  if (error.name === 'AuthRetryableFetchError') return 'unknown';
+  const status = error.status;
+  return typeof status === 'number' && status > 0 ? 'gone' : 'unknown';
+}
+
+/**
+ * THE 401 BUS'S ANSWER (docket #598 A25). A 401 from our API is the prompt;
+ * the user read (`probe`, the gate's own, applied as before) comes first.
+ * When it says the account is 'active', the 401 is not explained: a disabled
+ * account's writes are refused 401 while the auth server still answers its
+ * user read. So ONE session refresh is forced (`refresh`, bounded by the
+ * caller), and its answer decides:
+ *   - 'gone': the phone is signed out at once through the local sign-out,
+ *     marked as a session that ended (the sign-in screen, where a password
+ *     grant learns the truth). The queue is kept, as on every involuntary
+ *     sign-out; the eviction at the next sign-in parks a disabled account's;
+ *   - 'live' or 'unknown': nothing ends. A plain network failure never signs
+ *     anyone out.
+ * Every other probe answer is already acted on by the probe, so no refresh
+ * is forced for it. One call per 401 burst: notifyUnauthorized forwards at
+ * most one per PROBE_MIN_INTERVAL_MS, and a 403 (a permission answer) or a
+ * network failure is never forwarded.
+ *
+ * The session-ended latch goes up BEFORE the refresh, for the reason
+ * probeAndSettle gives: auth-js removes a refused session from INSIDE the
+ * call, and the redirect must find the destination decided by then. It comes
+ * down again unless the session is gone.
+ */
+export async function answerUnauthorized(deps: {
+  probe: () => Promise<AuthProbeResult>;
+  current: () => AccountGateState;
+  refresh: () => Promise<unknown>;
+  signOutLocal: () => Promise<void>;
+}): Promise<{
+  probe: AuthProbeResult;
+  refresh: ForcedRefreshResult | null;
+  gate: AccountGateState | null;
+}> {
+  const probe = await deps.probe();
+  if (probe !== 'active') return { probe, refresh: null, gate: null };
+  markSessionEnded();
+  let raw: unknown = null;
+  try {
+    raw = await deps.refresh();
+  } catch {
+    // A rejected refresh is inconclusive, never evidence of anything.
+    raw = null;
+  }
+  const refresh = classifyForcedRefresh(raw as Parameters<typeof classifyForcedRefresh>[0]);
+  if (refresh !== 'gone') {
+    clearSessionEnded();
+    return { probe, refresh, gate: null };
+  }
+  const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);
+  return { probe, refresh, gate };
+}
+
+/**
  * The verdict for a TARGETED revocation broadcast, and the only place the
  * broadcast's reason is allowed to matter.
  *

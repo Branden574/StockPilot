@@ -4,8 +4,10 @@ import {
   __resetSessionEndedForTests,
   __resetUnauthorizedBusForTests,
   accountScopedStorageKeys,
+  answerUnauthorized,
   AUTH_SIGN_IN_ROUTE,
   AUTH_WELCOME_ROUTE,
+  classifyForcedRefresh,
   EVICTION_STEP_ORDER,
   evictedAccountId,
   gateForRevocation,
@@ -654,5 +656,136 @@ describe('unverifiedRetryDelayMs', () => {
     for (const attempt of [-5, -1, 0, 1, 4, 40]) {
       expect(unverifiedRetryDelayMs(attempt)).toBeGreaterThan(0);
     }
+  });
+});
+
+/**
+ * docket #598 A25. A disabled account's writes are refused 401 ("Sign in
+ * again to continue."), but the auth server still answers the user read for
+ * a banned user while the access token lives, so the probe said 'active' and
+ * the phone stayed signed in until its next token refresh. Now a 401 the user
+ * read cannot explain forces ONE session refresh; a refresh the server
+ * refuses signs the phone out at once (the involuntary path: the sign-in
+ * screen, the queue kept). The refresh is decided by its own answer, never by
+ * the user read.
+ */
+describe('a 401 the user read cannot explain forces one session refresh (#598 A25)', () => {
+  beforeEach(() => {
+    __resetSessionEndedForTests();
+    __resetUnauthorizedBusForTests();
+  });
+
+  const live = { data: { session: { user: { id: 'u1' } }, user: { id: 'u1' } }, error: null };
+  const refused = (error: Record<string, unknown>) => ({
+    data: { session: null, user: null },
+    error,
+  });
+  const BANNED = refused({
+    name: 'AuthApiError',
+    status: 400,
+    code: 'user_banned',
+    message: 'Invalid Refresh Token: User Banned',
+  });
+  const OFFLINE = refused({
+    name: 'AuthRetryableFetchError',
+    status: 0,
+    message: 'Network request failed',
+  });
+
+  it('classifies the refresh by its own answer', () => {
+    expect(classifyForcedRefresh(live)).toBe('live');
+    expect(classifyForcedRefresh(BANNED)).toBe('gone');
+    expect(
+      classifyForcedRefresh(
+        refused({ name: 'AuthApiError', status: 400, code: 'refresh_token_not_found' }),
+      ),
+    ).toBe('gone');
+    expect(classifyForcedRefresh(refused({ name: 'AuthSessionMissingError', status: 400 }))).toBe(
+      'gone',
+    );
+    // auth-js keeps the session on these: nothing is known, nothing ends.
+    expect(classifyForcedRefresh(OFFLINE)).toBe('unknown');
+    expect(classifyForcedRefresh(refused({ name: 'AuthRetryableFetchError', status: 503 }))).toBe(
+      'unknown',
+    );
+    expect(classifyForcedRefresh(null)).toBe('unknown');
+    expect(classifyForcedRefresh({ data: { session: null, user: null }, error: null })).toBe(
+      'unknown',
+    );
+  });
+
+  function deps(probe: string, refreshAnswer: unknown) {
+    const calls: string[] = [];
+    return {
+      calls,
+      deps: {
+        probe: async () => {
+          calls.push('probe');
+          return probe as Parameters<typeof nextGateForProbe>[1];
+        },
+        current: () => 'ok' as const,
+        refresh: async () => {
+          calls.push('refresh');
+          return refreshAnswer;
+        },
+        signOutLocal: async () => {
+          calls.push('signOutLocal');
+        },
+      },
+    };
+  }
+
+  it('the user read says active and the refresh is refused: signed out at once, to sign-in', async () => {
+    const { calls, deps: d } = deps('active', BANNED);
+    const out = await answerUnauthorized(d);
+    expect(out).toMatchObject({ probe: 'active', refresh: 'gone' });
+    expect(calls).toEqual(['probe', 'refresh', 'signOutLocal']);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+  });
+
+  it('the refresh renews the session: nothing ends, and the latch is down', async () => {
+    const { calls, deps: d } = deps('active', live);
+    expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'live', gate: null });
+    expect(calls).toEqual(['probe', 'refresh']);
+    expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
+  });
+
+  it('a plain network failure, or no answer in time, never signs out', async () => {
+    for (const answer of [OFFLINE, null]) {
+      const { calls, deps: d } = deps('active', answer);
+      expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'unknown', gate: null });
+      expect(calls).toEqual(['probe', 'refresh']);
+      expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
+    }
+    const { calls, deps: d } = deps('active', live);
+    d.refresh = async () => {
+      calls.push('refresh');
+      throw new Error('offline');
+    };
+    expect(await answerUnauthorized(d)).toMatchObject({ refresh: 'unknown' });
+    expect(calls).not.toContain('signOutLocal');
+  });
+
+  it('no refresh when the user read already answered (signed out, disabled, or nothing known)', async () => {
+    for (const probe of ['signed-out', 'disabled', 'unknown', 'unavailable']) {
+      const { calls, deps: d } = deps(probe, BANNED);
+      expect(await answerUnauthorized(d)).toMatchObject({ probe, refresh: null });
+      expect(calls).toEqual(['probe']);
+    }
+  });
+
+  it('through the bus: a burst of 401s forces one refresh; a 403 or a network failure forces none', async () => {
+    const { calls, deps: d } = deps('active', live);
+    setUnauthorizedHandler(() => {
+      void answerUnauthorized(d);
+    });
+    notifyUnauthorized({ status: 403 }, 500);
+    notifyUnauthorized(new Error('Network request failed'), 600);
+    expect(calls).toEqual([]);
+    for (const at of [1_000, 1_200, 5_000, 20_000]) notifyUnauthorized({ status: 401 }, at);
+    await vi.waitFor(() => expect(calls).toEqual(['probe', 'refresh']));
+    // After the window, a new burst may ask again.
+    notifyUnauthorized({ status: 401 }, 1_000 + PROBE_MIN_INTERVAL_MS);
+    await vi.waitFor(() => expect(calls).toEqual(['probe', 'refresh', 'probe', 'refresh']));
   });
 });

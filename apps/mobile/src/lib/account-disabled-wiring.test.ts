@@ -565,3 +565,28 @@ describe('the init failure log names the subsystem that actually failed', () => 
     expect(rootLayout).toContain("'[init] rejected-work prune failed'");
   });
 });
+
+/**
+ * docket #598 A25: the 401 bus probes, and when the user read says the
+ * account is active (the auth server answers it for a banned user while the
+ * access token lives), forces one bounded session refresh. A refusal signs
+ * the phone out through the local sign-out; the queue is left to the
+ * involuntary path, never rejected here.
+ */
+describe('a 401 the user read cannot explain forces one bounded refresh', () => {
+  it('the bus runs answerUnauthorized with the gate probe and a bounded refreshSession', () => {
+    const src = flat(gate);
+    expect(src).toContain('setUnauthorizedHandler(() => { void onUnauthorized(); });');
+    expect(src).toContain(
+      "probe: runProbe, current: getAccountGateState, refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null), signOutLocal: async () => { await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    const handler = src.slice(src.indexOf('const onUnauthorized = React.useCallback('));
+    expect(handler.slice(0, handler.indexOf('}, [runProbe]);'))).not.toMatch(
+      /rejectAllPending|wipeFor/,
+    );
+  });
+
+  it('the refresh is not asked for anywhere else in the gate', () => {
+    expect(flat(gate).match(/refreshSession\(/g)).toHaveLength(1);
+  });
+});
