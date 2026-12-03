@@ -8,7 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * kit was not handed out because Bundles is turned off. The completion is
  * never refused for it, and the hand-out's own checks (the role and the kit
  * warehouse) do not apply when nothing is handed out. With Bundles on,
- * completing still hands the kit out.
+ * completing still hands the kit out. Whether Bundles is on is read before
+ * the status write on every completion: when it cannot be read, the
+ * completion is refused before anything is saved, never saved without its
+ * audit row.
  */
 
 const h = vi.hoisted(() => ({ withContext: vi.fn() }));
@@ -33,6 +36,7 @@ import {
 } from '@stockpilot/core';
 
 import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
+import { ModulesUnavailableError, UnreadableModuleSet } from '@/lib/modules/module-state';
 import { updateScheduleEventAction } from '@/server/actions/schedule';
 import {
   callArgs,
@@ -84,18 +88,26 @@ let stub: SupabaseStub;
 const WITHOUT_BUNDLES = new Set<ModuleId>(
   [...DEFAULT_MODULE_IDS, 'schedule' as ModuleId].filter((m) => m !== 'bundles'),
 );
+// Every module's state read except Bundles': asking about Bundles throws
+// ModulesUnavailableError, as a context whose module rows could not be read
+// does.
+const BUNDLES_UNREADABLE = new UnreadableModuleSet(
+  [...DEFAULT_MODULE_IDS, 'schedule' as ModuleId].filter((m) => m !== 'bundles'),
+);
 const WITH_BUNDLES = new Set<ModuleId>([
   ...DEFAULT_MODULE_IDS,
   'schedule' as ModuleId,
   'bundles' as ModuleId,
 ]);
 
-function signIn(role: Role, modules: Set<ModuleId>, over: Row = {}) {
+function signIn(role: Role, modules: Set<ModuleId>, over: Row = {}, changedMeanwhile: Row = {}) {
   row = eventRow(over);
   stub = makeSupabaseStub({
     'schedule_events.select': () => ({ data: [row], error: null }),
     'schedule_events.update': (call: MockCall) => {
-      row = { ...row, ...((callArgs(call, 'update')?.[0] ?? {}) as Row) };
+      // `changedMeanwhile`: what another save wrote between this save's read
+      // and its update.
+      row = { ...row, ...changedMeanwhile, ...((callArgs(call, 'update')?.[0] ?? {}) as Row) };
       return { data: [row], error: null };
     },
     'bundle_distributions.select': { data: [], error: null },
@@ -199,5 +211,94 @@ describe('completing an event with a kit while Bundles is on', () => {
     expect(stub.rpcCalls.filter((c) => c.name === 'distribute_bundle')).toHaveLength(1);
     expect(saved.notice).toBeNull();
     expect(completedRow()?.extra).toEqual({ autoDistributed: true });
+  });
+});
+
+describe('completing when whether Bundles is on could not be read', () => {
+  it('refuses before anything is saved, with no audit row', async () => {
+    const svc = signIn('manager', BUNDLES_UNREADABLE);
+
+    await expect(svc.update(EVENT, { status: 'completed' })).rejects.toBeInstanceOf(
+      ModulesUnavailableError,
+    );
+    expect(stub.chainsAll.get('schedule_events.update')).toBeUndefined();
+    expect(row.status).toBe('in_progress');
+    expect(stub.rpcCalls).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a completion with no kit the same way, since the saved row can name one', async () => {
+    const svc = signIn('manager', BUNDLES_UNREADABLE, {
+      bundle_id: null,
+      bundle_quantity: null,
+      bundle_warehouse_id: null,
+    });
+
+    await expect(svc.update(EVENT, { status: 'completed' })).rejects.toBeInstanceOf(
+      ModulesUnavailableError,
+    );
+    expect(stub.chainsAll.get('schedule_events.update')).toBeUndefined();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('refuses before the save even when a kit is put on the event after the read, so no completion is saved without its audit row', async () => {
+    // The event had no kit when this save read it; another save puts one on
+    // before this one writes. Asked only after the save, the unreadable
+    // Bundles state threw with the completion saved and no audit row.
+    const svc = signIn(
+      'manager',
+      BUNDLES_UNREADABLE,
+      { bundle_id: null, bundle_quantity: null, bundle_warehouse_id: null },
+      { bundle_id: KIT, bundle_quantity: 3, bundle_warehouse_id: KIT_WAREHOUSE },
+    );
+
+    await expect(svc.update(EVENT, { status: 'completed' })).rejects.toBeInstanceOf(
+      ModulesUnavailableError,
+    );
+    expect(stub.chainsAll.get('schedule_events.update')).toBeUndefined();
+    expect(row.status).toBe('in_progress');
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('the action answers the try-again sentence and nothing is saved', async () => {
+    signIn('manager', BUNDLES_UNREADABLE);
+
+    const res = await updateScheduleEventAction(EVENT, { status: 'completed' });
+
+    expect(res).toMatchObject({
+      ok: false,
+      error: { message: 'Your access could not be checked. Please try again.' },
+    });
+    expect(row.status).toBe('in_progress');
+  });
+
+  it('any other save is not stopped by it', async () => {
+    const svc = signIn('manager', BUNDLES_UNREADABLE);
+
+    const saved = await svc.update(EVENT, { title: 'Book fair teardown' });
+
+    expect(saved.title).toBe('Book fair teardown');
+    expect(saved.status).toBe('in_progress');
+  });
+});
+
+describe('a kit put on the event between the read and the save, with Bundles off', () => {
+  it('is not handed out, and the completion is audited', async () => {
+    const svc = signIn(
+      'manager',
+      WITHOUT_BUNDLES,
+      { bundle_id: null, bundle_quantity: null, bundle_warehouse_id: null },
+      { bundle_id: KIT, bundle_quantity: 3, bundle_warehouse_id: KIT_WAREHOUSE },
+    );
+
+    const saved = await svc.update(EVENT, { status: 'completed' });
+
+    expect(saved.status).toBe('completed');
+    expect(saved.notice).toBe(SCHEDULE_KIT_NOT_HANDED_OUT_BUNDLES_OFF);
+    expect(stub.rpcCalls).toEqual([]);
+    expect(completedRow()?.extra).toEqual({
+      autoDistributed: false,
+      kitNotHandedOut: 'bundles_off',
+    });
   });
 });

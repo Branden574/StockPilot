@@ -601,11 +601,16 @@ export class ScheduleService {
     // revoked completes and the kit is handed out.
     const completing = patch.status === 'completed' && beforeStatus === 'in_progress';
     // With Bundles off, completing hands nothing out (below), so neither
-    // check guards anything and neither refuses the completion. The module is
-    // asked about only when a completion names a kit, so a module state that
-    // could not be read stops no other save.
-    let bundlesOnRead: boolean | undefined;
-    const bundlesOn = () => (bundlesOnRead ??= isModuleEnabled(this.ctx, 'bundles'));
+    // check guards anything and neither refuses the completion. Whether
+    // Bundles is on is read HERE, before the status write, on every
+    // completion that has not handed a kit out, kit or not: the saved row's
+    // kit decides the hand-out below, and isModuleEnabled throws
+    // (ModulesUnavailableError) when the module state could not be read.
+    // Asked after the save, that throw would leave a completion saved without
+    // its audit row; asked here, it refuses the completion before anything is
+    // saved. Any other save never asks, so it is never stopped by it.
+    const bundlesOn =
+      completing && !distributedBefore.has(id) ? isModuleEnabled(this.ctx, 'bundles') : null;
     if (completing && !distributedBefore.has(id)) {
       const kitId =
         patch.bundleId !== undefined ? patch.bundleId : (beforeRow.bundle_id as string | null);
@@ -620,7 +625,7 @@ export class ScheduleService {
           ? patch.bundleWarehouseId
           : (beforeRow.bundle_warehouse_id as string | null);
       // A kit with Bundles off is not handed out, so its checks are skipped.
-      if (!kitId || !kitQuantity || !kitWarehouseId || bundlesOn()) {
+      if (!kitId || !kitQuantity || !kitWarehouseId || bundlesOn) {
         if (kitId && kitQuantity && kitWarehouseId && !roleCanHandOutKits(this.ctx.role)) {
           throw new ServiceError('forbidden', SCHEDULE_COMPLETE_KIT_HAND_OUT_REFUSED);
         }
@@ -727,7 +732,7 @@ export class ScheduleService {
         bundleQuantity &&
         bundleWarehouseId &&
         !distributedBefore.has(id) &&
-        !bundlesOn()
+        bundlesOn === false
       ) {
         // Bundles is off: distribute_bundle is not called (the database does
         // not check the Bundles switch on this path, B108).
