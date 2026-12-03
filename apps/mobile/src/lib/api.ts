@@ -6,6 +6,7 @@ import { resolveApiUrl } from './api-host';
 import { appVersionHeaders } from './app-version-headers';
 import { readErrorBody, statusSentence } from './api-error-body';
 import { REQUEST_TIMED_OUT_COPY } from './connection-copy';
+import { noteAuthenticatedAnswer } from './forced-refresh-budget';
 import { OutboxSessionChangedError } from './outbox-scope';
 import { registerInFlight } from './request-cancellation';
 import { askForSetUpReadOnRefusal } from './set-up-inputs';
@@ -231,7 +232,7 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       // only ASKS for a probe. The bus filters to 401 (a 403 is a permission
       // answer, not an identity one), throttles to one getUser() per burst, and
       // never throws back into this path.
-      notifyUnauthorized({ status: res.status });
+      notifyUnauthorized({ status: res.status, code, details });
       // A 403 whose details.reason is 'mfa_required': this account must set
       // up an authenticator in this workspace. That only ASKS for the set-up
       // inputs to be read again (set-up-inputs.ts); the holding screen comes
@@ -239,6 +240,10 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       askForSetUpReadOnRefusal(res.status, details);
       throw new ApiError(message, res.status, code, details);
     }
+    // Answered with success under the session's own bearer: a forced
+    // refresh may run again at once when one is next needed
+    // (forced-refresh-budget.ts).
+    if (auth.userId !== null) noteAuthenticatedAnswer();
     return (await res.json()) as T;
   } catch (err) {
     // Our timeout aborted (the caller did NOT cancel) → surface a clear,

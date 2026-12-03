@@ -125,11 +125,25 @@ describe('api() words a failure as before the reader moved', () => {
   });
 
   // The bus probes only on a 401 (account-eviction.ts); api() hands it every
-  // refusal's status.
+  // refusal's status, with the body's code and details, which say whether
+  // the 401 names an invalid session (the web API's today never do).
   it('a 401 is handed to the account probe', async () => {
     respondWith(401, JSON.stringify({ error: 'unauthenticated' }));
     const e = (await api('/x').catch((x: unknown) => x)) as ApiError;
     expect(e.message).toBe('unauthenticated');
-    expect(vi.mocked(notifyUnauthorized).mock.calls).toEqual([[{ status: 401 }]]);
+    expect(vi.mocked(notifyUnauthorized).mock.calls).toEqual([
+      [{ status: 401, code: 'unauthenticated', details: undefined }],
+    ]);
+  });
+
+  it('a 401 that names the session hands the bus its code and details', async () => {
+    respondWith(
+      401,
+      JSON.stringify({ error: 'session_not_found', details: { reason: 'session_not_found' } }),
+    );
+    await api('/x').catch(() => undefined);
+    expect(vi.mocked(notifyUnauthorized).mock.calls.at(-1)).toEqual([
+      { status: 401, code: 'session_not_found', details: { reason: 'session_not_found' } },
+    ]);
   });
 });

@@ -19,6 +19,7 @@ import {
   setUnauthorizedHandler,
   shouldRunEviction,
   unverifiedRetryDelayMs,
+  unauthorizedNamesInvalidSession,
   withTimeout,
 } from './account-eviction';
 import { endAccountEpoch } from './account-epoch';
@@ -178,30 +179,37 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
 
   /**
    * A 401's answer (account-eviction.ts answerUnauthorized, docket #598 A25):
-   * the probe, then, when the user read says the account is active, ONE
-   * bounded session refresh. The auth server answers the user read for a
-   * banned user while the access token lives, so a disabled account's
-   * refused writes left the phone signed in until its next token refresh. A
-   * refresh the server refuses signs this phone out at once (local scope);
-   * the queue is kept, as on every involuntary sign-out.
+   * the probe, then, when the user read says the account is active AND the
+   * 401 said the session is not valid (unauthorizedNamesInvalidSession), ONE
+   * bounded session refresh, within the shared budget
+   * (forced-refresh-budget.ts). A refresh the server refuses in so many
+   * words signs this phone out at once (local scope); the queue is kept, as
+   * on every involuntary sign-out. Any other answer decides nothing; a
+   * session auth-js removed meanwhile lands on sign-in (the stored session,
+   * read without a refresh).
    */
-  const onUnauthorized = React.useCallback(async (): Promise<void> => {
-    const { gate } = await answerUnauthorized({
-      probe: runProbe,
-      current: getAccountGateState,
-      refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null),
-      signOutLocal: async () => {
-        await supabase.auth.signOut({ scope: 'local' });
-      },
-    });
-    if (gate) setAccountGateState(gate);
-  }, [runProbe]);
+  const onUnauthorized = React.useCallback(
+    async (err: unknown): Promise<void> => {
+      const { gate } = await answerUnauthorized({
+        probe: runProbe,
+        current: getAccountGateState,
+        refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null),
+        signOutLocal: async () => {
+          await supabase.auth.signOut({ scope: 'local' });
+        },
+        forceRefresh: unauthorizedNamesInvalidSession(err),
+        sessionPresent: async () => (await readDeviceAuthSession()).present,
+      });
+      if (gate) setAccountGateState(gate);
+    },
+    [runProbe],
+  );
 
   // Any 401, anywhere in the app, gets ONE throttled answer. Registered here so
   // api.ts stays a plain module with no supabase / router / SQLite imports.
   React.useEffect(() => {
-    setUnauthorizedHandler(() => {
-      void onUnauthorized();
+    setUnauthorizedHandler((err) => {
+      void onUnauthorized(err);
     });
     return () => setUnauthorizedHandler(null);
   }, [onUnauthorized]);
