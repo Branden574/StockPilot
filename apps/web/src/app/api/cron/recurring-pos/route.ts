@@ -156,8 +156,9 @@ export async function GET(req: Request) {
           // every template whose purchase order the save refused or could not
           // make (its destination deleted after it was saved, ...), with why.
           // A skipped template's creator is told too, while they can still
-          // edit templates: whoever set the template up is the one who fixes
-          // it, and may be a manager.
+          // manage and read purchase orders (purchase_orders:manage, which
+          // editing a template needs, and purchase_orders:read): whoever set
+          // the template up is the one who fixes it, and may be a manager.
           if (recurringRunNotice(summary)) {
             await notifyAdmins(admin, orgId, summary);
           }
@@ -210,9 +211,9 @@ export async function GET(req: Request) {
 /**
  * Notify the org's owners/admins about a recurring-PO run, and the creators
  * of the templates the run skipped who are still accepted members of the
- * org and can still edit templates and read purchase orders. Each person once, with the notice for
- * them (recurringRunNotice with `recipientId`: the templates they created
- * named first, every one). Best-effort.
+ * org and can still manage and read purchase orders. Each person once, with
+ * the notice for them (recurringRunNotice with `recipientId`: the templates
+ * they created named first, every one). Best-effort.
  *
  * The owners and admins are the accepted ones (never an Act-as seat) who
  * still hold purchase_orders:manage and purchase_orders:read with the
@@ -240,7 +241,7 @@ async function notifyAdmins(
     (id) => !recipients.has(id),
   );
   if (creatorIds.length > 0) {
-    for (const userId of await creatorsWhoEditTemplates(admin, orgId, creatorIds)) {
+    for (const userId of await creatorsWhoManageAndReadPurchaseOrders(admin, orgId, creatorIds)) {
       recipients.add(userId);
     }
   }
@@ -281,14 +282,14 @@ async function notifyAdmins(
  * (loadEffectivePermissions) refuses on the same failure (docket S19); here
  * the notice is optional, so it is skipped rather than failing the run.
  */
-function creatorsWhoEditTemplates(
+function creatorsWhoManageAndReadPurchaseOrders(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
   creatorIds: string[],
 ): Promise<string[]> {
   return noticeAudience(admin, {
     organizationId: orgId,
-    // The distinct creators of this run's skipped templates, at most the org's members.
+    // The distinct creators of this run's skipped templates (sent in batches of at most 100).
     userIds: creatorIds,
     permissions: PURCHASE_ORDER_NOTICE_AUDIENCE.permissions,
     tag: 'cron.recurring-pos.creator_permissions',

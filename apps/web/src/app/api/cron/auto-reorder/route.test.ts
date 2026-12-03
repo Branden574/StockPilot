@@ -293,6 +293,21 @@ describe('GET /api/cron/auto-reorder — only owners and admins who still hold t
     expect(told()).toEqual(['owner-1']);
   });
 
+  // A role override applies to its own role only: one that takes the
+  // permission from managers does not take it from the admins.
+  it('a role override that takes purchase_orders:manage from managers leaves the admins told', async () => {
+    state.roleOverrides = [
+      {
+        organization_id: 'org-1',
+        role: 'manager',
+        permission: 'purchase_orders:manage',
+        granted: false,
+      },
+    ];
+    await runWithMembers();
+    expect(told()).toEqual(['admin-1', 'admin-2', 'owner-1']);
+  });
+
   it('the owner is told even when overrides name the owner', async () => {
     state.roleOverrides = [
       {

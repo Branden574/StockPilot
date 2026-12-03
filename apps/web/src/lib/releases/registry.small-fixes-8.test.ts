@@ -647,8 +647,9 @@ describe('the small fixes slice 8 release', () => {
     expect(text).not.toMatch(/email sent|emailed|automatically sent|guarantee/i);
     // The run says why; it does not fix the template by itself.
     expect(entry('recurring-run-says-why').whatChanged).toContain('names the template and why');
-    // A creator is told only while they hold purchase_orders:manage (the
-    // cron's creatorsWhoEditTemplates, slice 8 review), and only of a
+    // A creator is told only while they hold purchase_orders:manage and
+    // purchase_orders:read (the cron's
+    // creatorsWhoManageAndReadPurchaseOrders, slice 8 review), and only of a
     // template whose purchase order could not be saved: the cron's creators
     // are templatesSkipped's, and the templates whose purchase order could
     // not be sent, or that had nothing to order, are names alone (review of

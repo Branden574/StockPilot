@@ -214,10 +214,10 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
   /**
    * organization_members answered as PostgREST would: each read's own
    * filters (its organization, the roles or user ids it names, accepted, not
-   * a support session), its limit and its selected columns are applied to
-   * MEMBERS, so a read that drops a filter gets a row it must not and a test
-   * fails. Evaluated here because servedLikePostgrest cannot evaluate `.not`;
-   * any other method throws.
+   * a support session), its order, its limit or range and its selected
+   * columns are applied to MEMBERS, so a read that drops a filter gets a row
+   * it must not and a test fails. Evaluated here because servedLikePostgrest
+   * cannot evaluate `.not`; any other method throws.
    */
   function members(call: MockCall): QueryResult {
     if (creatorsRead.error && inFilters(call).some(([col]) => col === 'user_id')) {
@@ -233,6 +233,7 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
     let rows: Array<Record<string, unknown>> = [...MEMBERS];
     let columns: string[] = [];
     let limit = Infinity;
+    let offset = 0;
     call.methods.forEach((method, i) => {
       const [col, a, b] = (call.args[i] ?? []) as [string, unknown, unknown];
       const get = (r: Record<string, unknown>) => r[col] ?? null;
@@ -261,12 +262,21 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
         case 'limit':
           limit = Number(col);
           break;
+        case 'order':
+          rows = [...rows].sort((x, y) => String(get(x)).localeCompare(String(get(y))));
+          break;
+        case 'range':
+          offset = Number(col);
+          limit = Number(a) - offset + 1;
+          break;
         default:
           throw new Error(`members cannot evaluate .${method}()`);
       }
     });
     return {
-      data: rows.slice(0, limit).map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))),
+      data: rows
+        .slice(offset, offset + limit)
+        .map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))),
       error: null,
     };
   }
@@ -390,7 +400,7 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
   // template they cannot open (slice 8 review). The creator is told only
   // while they hold it: role defaults, then the organization's role
   // overrides, then their own (the owner always), as the gate resolves it.
-  describe('only while the creator can still edit templates (purchase_orders:manage)', () => {
+  describe('only while the creator can still manage and read purchase orders', () => {
     it('a creator moved to staff or viewer is not told', async () => {
       await runWith(skipped('staff-1'));
       expect(told()).toEqual(['admin-1']);
