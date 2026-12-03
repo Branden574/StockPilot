@@ -1398,6 +1398,12 @@ PGTAP_TESTS=(
   # The lock footprint is
   # scripts/db-concurrency/0491_migration_lock_footprint.sh.
   supabase/tests/0491_purchase_order_access_by_warehouse.test.sql
+  # Purchase order notices (0492): the PO status and receipt notices go to
+  # the purchase order's creator and to the owners, admins and managers who
+  # hold Manage and View purchase orders, and only to those of them who may
+  # read that purchase order (its warehouse included). Both helper functions
+  # answer service_role only.
+  supabase/tests/0492_purchase_order_notices_follow_permission.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
