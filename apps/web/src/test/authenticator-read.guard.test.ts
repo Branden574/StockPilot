@@ -254,6 +254,11 @@ const OTHER_READS: Record<string, Open> = {
     reason:
       "The website's error beacon: it reports what the browser sent and returns no organization data.",
   },
+  'app/api/csp-report/route.ts POST': {
+    kind: 'no-session',
+    reason:
+      "The report-only Content Security Policy's report endpoint (docket B17): no session is read, nothing of any organization is read or served, and every post gets the same empty answer.",
+  },
   'app/api/v1/account/delete/code/route.ts POST': {
     kind: 'own-account',
     reason:
