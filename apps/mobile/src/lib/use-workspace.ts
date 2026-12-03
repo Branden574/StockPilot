@@ -96,8 +96,51 @@ function noWorkspace(loading: boolean): WorkspaceState {
   };
 }
 
+/** See useWorkspaceSwitchCount. */
+let workspaceSwitches = 0;
+
+/**
+ * HOW MANY TIMES THE WORKSPACE SHOWN WAS REPLACED in this app run (docket
+ * B127): a switch, a load that chose another workspace than the one shown,
+ * and a workspace left because the account is no longer in it
+ * (leaveRemovedWorkspace). The side menu's navigator is keyed by it
+ * (app/(drawer)/_layout.tsx), so every screen under it starts again with the
+ * new workspace: before, a screen kept the previous workspace's rows in its
+ * own state (the Scan tab its scanned item, and Report a problem then opened
+ * for that item; Integrations the previous connection when its first read
+ * failed), and a write from there went to the new workspace.
+ *
+ * Not for the first workspace shown at launch or at sign-in (nothing was
+ * shown before it, so nothing is replaced and no screen mounts twice), a load
+ * that shows the same workspace again, or a sign-out (the side menu leaves
+ * the screen for the sign-in screens, and the next account's first workspace
+ * is a first one). The rows queued offline, the senders mounted at the root
+ * and the detail screens over the side menu are not under it.
+ */
+export function workspaceSwitchCount(): number {
+  return workspaceSwitches;
+}
+
+function subscribeWorkspace(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** workspaceSwitchCount, as a hook: renders again each time it goes up. */
+export function useWorkspaceSwitchCount(): number {
+  return React.useSyncExternalStore(subscribeWorkspace, workspaceSwitchCount);
+}
+
 function publish(next: Partial<WorkspaceState>) {
+  const shownBefore = cached.activeOrgId;
   cached = { ...cached, ...next };
+  // One workspace replaced by another (a switch, or a load that chose
+  // another): counted before any screen hears of it (workspaceSwitchCount).
+  if (shownBefore !== null && cached.activeOrgId !== null && cached.activeOrgId !== shownBefore) {
+    workspaceSwitches += 1;
+  }
   // The workspace the holding screen checks (set-up-hold.ts): the one shown.
   noteHoldWorkspace(epochUserId ?? null, cached.activeOrgId);
   for (const fn of listeners) fn(cached);
@@ -180,6 +223,9 @@ export function leaveRemovedWorkspace(userId: string, memberships?: OrgOption[])
   shownEpoch = null;
   forgetWorkspacePicks();
   cached = { ...noWorkspace(true), orgs: memberships ?? [] };
+  // Replaced by none: the screens under the side menu start again with no
+  // workspace (workspaceSwitchCount), and the next one chosen is a first one.
+  workspaceSwitches += 1;
   for (const fn of listeners) fn(cached);
   noteHoldWorkspace(userId, null);
   void retryWorkspace(memberships);
