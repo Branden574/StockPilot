@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { DEFAULT_MODULE_IDS, type ModuleId, type Permission, type Role } from '@stockpilot/core';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
+import { attrText, parseTsx, tagOf, walkJsx, type JsxNode } from './__fixtures__/jsx-touch-audit';
 import { screenCallback } from './__fixtures__/screen-functions';
 import {
   ADMIN_NOT_AVAILABLE,
@@ -351,4 +353,108 @@ describe('Integrations: not synced and unreadable come first, then the module, t
       'open',
     );
   });
+});
+
+describe('a wrapped heading is centred in the access states, and only there', () => {
+  const LIST = 'src/components/data-list-screen.tsx';
+  const tree = (file: string) => parseTsx(readFileSync(path.join(MOBILE, file), 'utf8'), file);
+
+  // The two headings of the list screen's panels: the empty one and the
+  // failed one (No access. comes through the first, Not synced yet. and
+  // Could not check your access. through the second).
+  function headings() {
+    const sf = tree(LIST);
+    const found: { child: string; style: string | undefined }[] = [];
+    walkJsx(sf, (el) => {
+      if (tagOf(el, sf) !== 'Display' || !ts.isJsxElement(el)) return;
+      const child = el.children
+        .map((c) => c.getText(sf).trim())
+        .filter(Boolean)
+        .join('');
+      if (child === '{failed.title}' || child === '{emptyTitle}') {
+        found.push({ child, style: attrText(el, 'style', sf) });
+      }
+    });
+    return { sf, found };
+  }
+
+  // The style each heading gets, worked out from the file's own expression and
+  // its own `stateHeading` entry.
+  function headingStyle(on: boolean): unknown[] {
+    const { sf, found } = headings();
+    let entry: string | undefined;
+    const visit = (n: ts.Node): void => {
+      if (ts.isPropertyAssignment(n) && n.name.getText(sf) === 'stateHeading') {
+        entry = n.initializer.getText(sf);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(entry).toBe("{ textAlign: 'center' }");
+    const styles = { stateHeading: new Function(`return (${entry});`)() as object };
+    return found.map(
+      (h) =>
+        new Function('centerStateHeadings', 'styles', `return (${h.style});`)(
+          on ? true : undefined,
+          styles,
+        ) as unknown,
+    );
+  }
+
+  it('the list screen draws both headings through the one opt-in style', () => {
+    const { found } = headings();
+    expect(found.map((h) => h.child).sort()).toEqual(['{emptyTitle}', '{failed.title}']);
+    for (const h of found) {
+      expect(h.style).toBe('centerStateHeadings ? styles.stateHeading : undefined');
+    }
+  });
+
+  it('prop off: neither heading gets any style, as before', () => {
+    expect(headingStyle(false)).toEqual([undefined, undefined]);
+  });
+
+  it('prop on: both headings are centred', () => {
+    expect(headingStyle(true)).toEqual([{ textAlign: 'center' }, { textAlign: 'center' }]);
+  });
+
+  it('the prop is optional and off unless a screen passes it', () => {
+    const src = code(LIST).replace(/\s+/g, ' ');
+    expect(src).toContain('centerStateHeadings?: boolean;');
+    expect(src).toContain(' ItemSeparator, centerStateHeadings, }: {');
+    expect(src.match(/styles\.stateHeading/g)).toHaveLength(2);
+  });
+
+  it.each(Object.keys(ADMIN_SCREENS))(
+    '%s passes it in the restricted and message states only',
+    (file) => {
+      const sf = tree(file);
+      const gated = new Set<JsxNode>();
+      const visit = (n: ts.Node): void => {
+        if (ts.isIfStatement(n)) {
+          const cond = n.expression.getText(sf);
+          if (
+            cond === "gate.view.kind === 'restricted'" ||
+            cond === "gate.view.kind === 'message'"
+          ) {
+            walkJsx(n.thenStatement, (el) => {
+              if (tagOf(el, sf) === 'DataListScreen') gated.add(el);
+            });
+          }
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(sf);
+      const lists: JsxNode[] = [];
+      walkJsx(sf, (el) => {
+        if (tagOf(el, sf) === 'DataListScreen') lists.push(el);
+      });
+      expect(gated.size).toBe(2);
+      // The allowed state (and the Admin overview's wait) is drawn too, and
+      // keeps its headings as before: a real "No bins yet." or a failed read.
+      expect(lists.length).toBeGreaterThan(2);
+      for (const el of lists) {
+        expect(attrText(el, 'centerStateHeadings', sf)).toBe(gated.has(el) ? 'true' : undefined);
+      }
+    },
+  );
 });

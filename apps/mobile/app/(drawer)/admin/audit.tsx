@@ -132,6 +132,7 @@ export default function AuditLogAdmin() {
         emptyIcon={FileLock}
         emptyTitle="Requires audit log access."
         emptyBody="Ask someone who manages roles in this workspace to grant audit log access."
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -152,6 +153,7 @@ export default function AuditLogAdmin() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}

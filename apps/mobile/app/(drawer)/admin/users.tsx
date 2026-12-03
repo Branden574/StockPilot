@@ -245,6 +245,7 @@ export default function UsersAdmin() {
         emptyIcon={Users}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/users']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -265,6 +266,7 @@ export default function UsersAdmin() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}

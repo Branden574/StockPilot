@@ -165,8 +165,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/po/[id].tsx': '0213c026ac203d5f8ddadc0bac956c91c09a80b9c7f66c81d56cc43991c93b43',
   'src/components/biometric-optin-sheet.tsx':
     '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
+  // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
+  // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
+  // wraps at a large text size is centred like the glyph and words under it; with it off both
+  // headings are drawn as before; the owner said yes on 2026-12-03). Before this the pin was
+  // 63de1a32...2058.
   'src/components/data-list-screen.tsx':
-    '63de1a324372f8bb67d3d9e8bf097c5cafa83e976fcb5bd51337b13f7d892058',
+    '1520810c2d1d037e2a563b1998ad1902935945678410ae7850c72ee63ff76ff7',
   'src/components/digital-pick.tsx':
     'dddd6f275d2176dcd34675cd1aa2b3caac84d241718575451e5af72502eab656',
   'src/components/filter-sheet.tsx':
@@ -490,8 +495,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
   // restricted screen keeps the screen's own title, and asks someone who manages roles to grant
   // audit log access; the owner said yes on 2026-12-03). Before this the pin was 00935a0d...fe97.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 23976dcf...f0df.
   'app/(drawer)/admin/audit.tsx':
-    '23976dcfce64a7f6c677b2c0c49fe8da113242225b5f790ca3007edcf0aaf0df',
+    'f9ab55422f0c9126719dc6f5270c52881ae88c4e02b32ee3e5aeed92f54e34d3',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
@@ -505,7 +515,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was e8c7c404...b421.
-  'app/(drawer)/admin/bins.tsx': '7fa9a3cf962bf3247aeb94858be93b7294307dd0c02b4333bd71b307bebade4f',
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 7fa9a3cf...de4f.
+  'app/(drawer)/admin/bins.tsx': '85f65459cd6fcaaa2e47d7ac9942d0f7825634ec6481dafb678ac760d3cc395e',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
@@ -519,8 +534,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was cde44d18...5ef3.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // d4e86e38...f8d4.
   'app/(drawer)/admin/charters.tsx':
-    'd4e86e388ec837960a7d67fdad528ba8794e806ccce98062d286a9fcc501f8d4',
+    '9cc95174c1e636564e007284974bd19b27375d951405f855c1372d7bb73f6af7',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
   // opens for a member who holds organization:update, the permission the web's Admin pages check,
   // from what this account saved, never by role; anyone else sees the restricted screen, whose words
@@ -532,8 +552,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was bc346ea1...8093.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 10d37fd8...44b0.
   'app/(drawer)/admin/index.tsx':
-    '10d37fd89b8129d4434efbf554e3222c9bf89b786bbfad6b28ca59aa21f944b0',
+    'ca2fcf16768b6212bd75ddc297ce82b993de03bc25a172cd2bc412ea3d1781a0',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
@@ -547,8 +572,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was 2cb8683b...d8bf.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // c0efbac9...7b6f.
   'app/(drawer)/admin/uom-conversions.tsx':
-    'c0efbac9399f5f1cee46ab64ac59776ecc1217fd85f3819fee77939b1e2a7b6f',
+    'c024b426d3c7407bb93c7871002177e350cefa8169deeda88aba8fa2e5e49903',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -567,8 +597,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was 58f76b9d...131f.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00d2d00f...5698.
   'app/(drawer)/admin/users.tsx':
-    '00d2d00fa56c59ba487aafe0624eedc87991f949b6e828615866ae2e28445698',
+    'c33aa8c46fd6f44e8b8f261245fd55d046c181ad5f40b26edde72584659604c5',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
@@ -582,8 +617,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was 317205e1...3a48.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 5f70475d...97ea.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    '5f70475d2839762517b91cafae252edbd558b4e0bdea416a0128172dfe3c97ea',
+    'd605027ace4c70ec72270604af63a73d293af81dcdd354be70b96e527ceeacf7',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
@@ -597,8 +637,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // restricted screen keeps the screen's own title, under the heading No access. and words that name
   // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
   // 2026-12-03). Before this the pin was 91f2104f...78c9.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00128b43...2d21.
   'app/(drawer)/admin/warehouses.tsx':
-    '00128b43dfeafbcb9b33e408587af053a718f027e82c41949410d8fe73a62d21',
+    '08261f44fa47f7074711f145912135f14050c076c3accc3ae2fa0190cc664f24',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',

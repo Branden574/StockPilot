@@ -130,6 +130,7 @@ export default function BinsAdmin() {
         emptyIcon={MapPin}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/bins']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -150,6 +151,7 @@ export default function BinsAdmin() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}

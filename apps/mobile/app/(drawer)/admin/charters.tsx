@@ -108,6 +108,7 @@ export default function CharterAdmin() {
         emptyIcon={Building2}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/charters']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -128,6 +129,7 @@ export default function CharterAdmin() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}

@@ -99,6 +99,7 @@ export default function AdminOverview() {
         emptyIcon={Network}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -119,6 +120,7 @@ export default function AdminOverview() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}

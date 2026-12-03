@@ -131,6 +131,7 @@ export default function UoMConversionsAdmin() {
         emptyIcon={ArrowLeftRight}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/uom-conversions']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -151,6 +152,7 @@ export default function UoMConversionsAdmin() {
         emptyTitle=""
         emptyBody=""
         failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
         data={[]}
         loading={false}
         refreshing={gate.retrying}
