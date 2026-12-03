@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -28,6 +29,7 @@ import { useAuth } from '@/lib/auth-context';
 // words) is imported above as CORE_DELETE_CONFIRM_WORDS, so the two names
 // never meet in this file.
 import { DELETE_ACCOUNT_CONFIRM_COPY } from '@/lib/deleted-user-labels';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { FONT, RADIUS, SHADOW, space } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -182,6 +184,12 @@ function SheetContent({
     if (s.notice) AccessibilityInfo.announceForAccessibility(s.notice);
   }, [s.notice]);
 
+  // At the accessibility text sizes the footer's two buttons stack, each the
+  // sheet's full width: in half a row their words broke mid-word ("Canc/el")
+  // at the largest size. The shared rule (dynamic-type-layout.ts) keeps the
+  // row at every ordinary size.
+  const { fontScale } = useWindowDimensions();
+  const stacked = shouldStackRow(fontScale);
   const busy = s.busy !== null;
   const deleting = s.busy === 'delete';
   const cancelTone = buttonTone('outline', c);
@@ -341,7 +349,7 @@ function SheetContent({
           </ScrollView>
 
           {s.ended === null ? (
-            <View style={styles.actions}>
+            <View style={stacked ? styles.actionsStacked : styles.actions}>
               <Pressable
                 onPress={close}
                 disabled={deleting}
@@ -349,6 +357,7 @@ function SheetContent({
                 accessibilityState={{ disabled: deleting }}
                 style={({ pressed }) => [
                   styles.action,
+                  stacked && styles.actionStacked,
                   {
                     backgroundColor: cancelTone.bg,
                     borderColor: cancelTone.border,
@@ -365,6 +374,7 @@ function SheetContent({
                 accessibilityState={{ disabled: !s.ready, busy: deleting }}
                 style={({ pressed }) => [
                   styles.action,
+                  stacked && styles.actionStacked,
                   {
                     backgroundColor: deleteTone.bg,
                     borderColor: deleteTone.border,
@@ -443,6 +453,9 @@ const styles = StyleSheet.create({
   },
   notice: { fontFamily: FONT.displayRegular, fontSize: 13, marginTop: 14, lineHeight: 18 },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: 18 },
+  // At the accessibility text sizes: one button a row, Cancel above Delete
+  // account (the order VoiceOver reads them in), each as wide as the sheet.
+  actionsStacked: { flexDirection: 'column', gap: space.sm, marginTop: 18 },
   // The shared Button's md recipe (52pt, radius 14), drawn here so a long
   // label wraps inside its half of the row instead of being cut short.
   action: {
@@ -457,6 +470,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  // Stacked: sized by its words (at least the 52pt above), not by a share of
+  // the column, and stretched across it.
+  actionStacked: { flex: 0, alignSelf: 'stretch' },
   actionLabel: {
     fontFamily: FONT.display,
     fontWeight: '500',

@@ -1,4 +1,6 @@
 import type { CreateControlOffer } from './screen-access';
+import { liveOutboxScope } from './session-scope';
+import { setUpHoldIn } from './set-up-hold';
 import { supabase } from './supabase';
 
 /**
@@ -32,14 +34,22 @@ export interface MobileTourState {
   dismissed: Record<string, Entry | undefined>;
 }
 
+/**
+ * The saved tour state of the account the app is open for: the account the
+ * snapshot pull reads for (sync.ts pullSnapshot), read from the stored
+ * session. Nothing is read while that session still owes its authenticator
+ * code, or while the authenticator set-up hold is up (set-up-hold.ts): the
+ * app is not open then, and the tour that asked is not on screen. It reads
+ * again when it mounts once the app opens.
+ */
 export async function getTourState(): Promise<MobileTourState> {
   try {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) return { completed: {}, dismissed: {} };
+    const { userId, stepUpOwed } = await liveOutboxScope();
+    if (!userId || stepUpOwed || setUpHoldIn(userId)) return { completed: {}, dismissed: {} };
     const { data } = await supabase
       .from('user_onboarding')
       .select('completed_tours, dismissed_tours')
-      .eq('user_id', auth.user.id)
+      .eq('user_id', userId)
       .maybeSingle();
     return {
       completed: (data?.completed_tours as MobileTourState['completed']) ?? {},

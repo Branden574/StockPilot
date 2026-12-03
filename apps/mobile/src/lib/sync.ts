@@ -65,6 +65,7 @@ import {
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
+import { requestSyncBadgeRecount } from './sync-badge';
 import { unconfirmedStock } from './unconfirmed-stock';
 import { refreshCacheOwner } from './use-cache-owner';
 import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-scope';
@@ -1255,6 +1256,8 @@ export async function syncNow(force = false): Promise<void> {
       currentCacheGeneration() === inFlightGeneration &&
       accountEpoch() === inFlightEpoch
     ) {
+      // Joined: that sync asks for the badge's count when it ends, which
+      // covers this call too, so a join asks for nothing more.
       return inFlightSync;
     }
     forcedAfterInFlight ??= inFlightSync.then(() => {
@@ -1263,6 +1266,13 @@ export async function syncNow(force = false): Promise<void> {
     });
     return forcedAfterInFlight;
   }
+  // A sync starts: the header badge counts the outbox again now
+  // (sync-badge.ts). Syncs start when an account signs in, comes back to the
+  // foreground or has just queued a change, and the badge must not keep
+  // saying "All synced" from counts read before that. Again when this sync
+  // ends, below. (An account change also asks for it at once:
+  // cycle-count-sync.ts clears the counts then.)
+  requestSyncBadgeRecount();
   inFlightGeneration = currentCacheGeneration();
   inFlightEpoch = accountEpoch();
   inFlightSync = (async () => {
@@ -1273,6 +1283,8 @@ export async function syncNow(force = false): Promise<void> {
       console.warn('[sync] syncNow failed', e);
     } finally {
       inFlightSync = null;
+      // The drain sent, kept or parked rows: the badge counts them again.
+      requestSyncBadgeRecount();
     }
   })();
   return inFlightSync;

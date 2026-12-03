@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
 import {
@@ -9,6 +10,7 @@ import {
   recordMembershipInputs,
   resetSetUpInputsForTests,
 } from './set-up-inputs';
+import { requestSyncBadgeRecount, syncBadgeState } from './sync-badge';
 
 /**
  * The cycle-count drain (engine 2), EXECUTED — the twin of sync.drain.test.ts.
@@ -425,6 +427,157 @@ describe('the snapshot the header badge reads', () => {
     await cycleCountSync.refreshPendingCount();
 
     expect(cycleCountSync.snapshot()).toMatchObject({ rejectedCount: 3, unconfirmedCount: 1 });
+  });
+});
+
+/**
+ * The badge's counts follow a sign-in and the other drain (sync-badge.ts):
+ * sync.ts asks for a new count when a sync starts and ends, and the engine
+ * answers while it runs. Before, the counts were read only on the engine's
+ * own turns, so right after a sign-in the badge kept the signed-out count
+ * (nothing) and said "All synced" over the account's queued changes.
+ */
+describe('the badge counts again when the other drain asks', () => {
+  /** What the badge says from the engine's snapshot now. */
+  const label = () => syncBadgeState(cycleCountSync.snapshot()).label;
+  /** The live account's queued rows, as totalPendingCount counts them. */
+  const queuedFor: Record<string, number> = {};
+  /** Start the engine and let its first turn (and any turn still running) finish. */
+  const startSettled = async () => {
+    cycleCountSync.start();
+    await cycleCountSync.forceSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  beforeEach(() => {
+    cacheMock.rows = [];
+    for (const key of Object.keys(queuedFor)) delete queuedFor[key];
+    cacheMock.totalPendingCount.mockReset().mockImplementation(async () => {
+      return live.userId ? (queuedFor[live.userId] ?? 0) : 0;
+    });
+  });
+
+  afterEach(() => {
+    cycleCountSync.stop();
+    cacheMock.totalPendingCount.mockReset().mockImplementation(async () => 1);
+  });
+
+  it('after a sign-in with two changes queued for the account: "2 pending", not "All synced"', async () => {
+    live.userId = null;
+    queuedFor.u1 = 2;
+    await startSettled();
+    expect(label()).toBe('All synced');
+
+    // u1 signs in; the sync useSync starts asks for a count first.
+    live.userId = 'u1';
+    requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('2 pending'));
+  });
+
+  it('after the other drain sent the rows: "All synced" again', async () => {
+    queuedFor.u1 = 1;
+    await startSettled();
+    expect(label()).toBe('1 pending');
+
+    queuedFor.u1 = 0;
+    requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('All synced'));
+  });
+
+  it('a count that cannot be read keeps the last one and throws nothing out of the request', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    expect(label()).toBe('3 pending');
+
+    cacheMock.totalPendingCount.mockRejectedValueOnce(new Error('database is locked'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() => requestSyncBadgeRecount()).not.toThrow();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(label()).toBe('3 pending');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a burst of five requests costs at most two counts, and the label ends with the newest value', async () => {
+    queuedFor.u1 = 1;
+    await startSettled();
+    cacheMock.totalPendingCount.mockClear();
+
+    queuedFor.u1 = 2;
+    requestSyncBadgeRecount(); // the first count starts, and reads 2
+    queuedFor.u1 = 5; // a change queued while it runs
+    for (let i = 0; i < 4; i += 1) requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('5 pending'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(cacheMock.totalPendingCount).toHaveBeenCalledTimes(2);
+    expect(label()).toBe('5 pending');
+  });
+
+  it('when the signed-in account changes, the count of the account that left goes at once: Syncing… until the new one is read', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    expect(label()).toBe('3 pending');
+
+    live.userId = 'u2';
+    queuedFor.u2 = 2;
+    endAccountEpoch();
+    expect(cycleCountSync.snapshot()).toMatchObject({
+      status: 'syncing',
+      pendingCount: 0,
+      rejectedCount: 0,
+      unconfirmedCount: 0,
+      lastError: null,
+      lastSyncAt: null,
+    });
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('2 pending'));
+  });
+
+  it('after a sign-out the label never shows the account that left', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    live.userId = null;
+    endAccountEpoch();
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('All synced'));
+  });
+
+  it('a count read for the previous account that lands after the change is never shown', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    const seen: string[] = [];
+    const off = cycleCountSync.subscribe((snap) => seen.push(syncBadgeState(snap).label));
+    try {
+      let answerLate!: (n: number) => void;
+      cacheMock.totalPendingCount.mockImplementationOnce(
+        () =>
+          new Promise<number>((resolve) => {
+            answerLate = resolve;
+          }),
+      );
+      requestSyncBadgeRecount(); // reads u1's count; its answer is held
+      live.userId = 'u2';
+      queuedFor.u2 = 1;
+      endAccountEpoch();
+      answerLate(7); // u1's count, after u2 signed in
+      await vi.waitFor(() => expect(label()).toBe('1 pending'));
+      expect(seen).not.toContain('7 pending');
+    } finally {
+      off();
+    }
+  });
+
+  it('a stopped engine is not asked', async () => {
+    await startSettled();
+    cycleCountSync.stop();
+    cacheMock.totalPendingCount.mockClear();
+    requestSyncBadgeRecount();
+    endAccountEpoch();
+    await Promise.resolve();
+    expect(cacheMock.totalPendingCount).not.toHaveBeenCalled();
   });
 });
 

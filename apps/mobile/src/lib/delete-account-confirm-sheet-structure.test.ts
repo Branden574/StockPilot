@@ -198,6 +198,51 @@ describe('roles and the sheet', () => {
   });
 });
 
+describe('the footer at the accessibility text sizes (B170 599-R12)', () => {
+  /** The innermost View that holds a button with this word. */
+  const footerOf = (word: string) =>
+    named('View')
+      .filter((el) => el.getText(sf).includes(`>${word}</Text>`))
+      .pop();
+  const button = (word: string) =>
+    named('Pressable').find((p) => p.getText(sf).includes(`>${word}</Text>`));
+
+  it('reads the live text size and asks the shared stacking rule', () => {
+    const code = codeOnly(sheetSource);
+    expect(code).toContain("import { shouldStackRow } from '@/lib/dynamic-type-layout';");
+    expect(code).toContain('const { fontScale } = useWindowDimensions();');
+    expect(code).toContain('const stacked = shouldStackRow(fontScale);');
+  });
+
+  it('Cancel and Delete account stack, one full-width button a row, in the same order', () => {
+    const footer = footerOf('Delete account');
+    expect(footer).toBeDefined();
+    expect(footer!.getText(sf)).toContain('>Cancel</Text>');
+    expect(a(footer!, 'style')).toBe('stacked ? styles.actionsStacked : styles.actions');
+    expect(footer!.getText(sf).indexOf('>Cancel</Text>')).toBeLessThan(
+      footer!.getText(sf).indexOf('>Delete account</Text>'),
+    );
+    for (const word of ['Cancel', 'Delete account']) {
+      expect(a(button(word)!, 'style'), word).toContain('styles.action,');
+      expect(a(button(word)!, 'style'), word).toContain('stacked && styles.actionStacked,');
+    }
+    const code = codeOnly(sheetSource).replace(/\s+/g, ' ');
+    expect(code).toContain(
+      "actionsStacked: { flexDirection: 'column', gap: space.sm, marginTop: 18 },",
+    );
+    expect(code).toContain("actionStacked: { flex: 0, alignSelf: 'stretch' },");
+  });
+
+  it('only the accessibility sizes stack: the largest ordinary size keeps the row', async () => {
+    const { shouldStackRow } = await import('./dynamic-type-layout');
+    expect(shouldStackRow(1)).toBe(false);
+    expect(shouldStackRow(1.35)).toBe(false);
+    // AX1 and AX5 (iOS content size scales).
+    expect(shouldStackRow(1.643)).toBe(true);
+    expect(shouldStackRow(3.118)).toBe(true);
+  });
+});
+
 describe('nothing typed leaves the flow', () => {
   it('no console, storage, reporting or navigation in the sheet or its module', () => {
     for (const src of [sheetSource, moduleSource]) {
