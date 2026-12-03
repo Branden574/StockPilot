@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { endAccountEpoch } from './account-epoch';
 import { createSharedReads } from './shared-read';
@@ -35,7 +35,12 @@ vi.mock('./auth-context', () => ({ useAuth: () => ({ user: auth.user }) }));
 const store = vi.hoisted(() => new Map<string, string>());
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
-    getItem: async (k: string) => store.get(k) ?? null,
+    getItem: async (k: string) => {
+      // Each workspace load reads this key once, and nothing else reads it:
+      // the loads run (workspace-keys.ts readCacheRepairOwed).
+      if (k === 'sp_cache_repair_owed') lab.loadsRun += 1;
+      return store.get(k) ?? null;
+    },
     setItem: async (k: string, v: string) => {
       store.set(k, v);
     },
@@ -62,6 +67,12 @@ const lab = vi.hoisted(() => ({
   hold: {} as Record<string, Promise<void> | undefined>,
   /** The membership read answers as a dropped connection does (status 0). */
   failMemberships: false,
+  /** The membership read throws (the load's read rejects). */
+  throwMemberships: false,
+  /** The account each membership read was sent for. */
+  membershipUsers: [] as string[],
+  /** Workspace loads run (each reads the cache-repair record once). */
+  loadsRun: 0,
 }));
 
 vi.mock('./supabase', () => {
@@ -73,9 +84,16 @@ vi.mock('./supabase', () => {
   const members = {
     select: () => members,
     setHeader: () => members,
-    eq: () => members,
-    not: () =>
-      answer(
+    eq: (column: string, value: string) => {
+      if (column === 'user_id') lab.membershipUsers.push(value);
+      return members;
+    },
+    not: async () => {
+      if (lab.throwMemberships) {
+        lab.sent.organization_members += 1;
+        throw new Error('TypeError: Network request failed');
+      }
+      return answer(
         'organization_members',
         lab.failMemberships
           ? { data: null, error: { message: 'TypeError: Network request failed' }, status: 0 }
@@ -90,7 +108,8 @@ vi.mock('./supabase', () => {
               error: null,
               status: 200,
             },
-      ),
+      );
+    },
   };
   const profiles = {
     select: () => profiles,
@@ -157,8 +176,32 @@ beforeEach(async () => {
   lab.sent = { organization_members: 0, user_profiles: 0, warehouses: 0 };
   lab.hold = {};
   lab.failMemberships = false;
+  lab.throwMemberships = false;
+  lab.membershipUsers = [];
+  lab.loadsRun = 0;
+  auth.user = { id: 'u1' };
   published.length = 0;
 });
+
+/** A sign-out and a sign-in of u1: no workspace shown, a new account epoch. */
+const freshSignIn = () => {
+  auth.listener?.('SIGNED_OUT', null);
+  auth.listener?.('SIGNED_IN', { user: { id: 'u1' } });
+};
+
+/** Run the promise callbacks queued now (fake timers stay where they are). */
+const flush = async () => {
+  for (let i = 0; i < 100; i += 1) await Promise.resolve();
+};
+
+/** A gate a read can be held on, opened by calling it. */
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
 
 describe('the workspace loads share one read of each kind', () => {
   it('ten screens mounting at once send one membership, one default-workspace and one warehouse read', async () => {
@@ -222,6 +265,128 @@ describe('the workspace loads share one read of each kind', () => {
   });
 });
 
+// Review of 28bba891f: React Native's fetch has no timeout, so a read on a
+// stalled link may never answer. The loads stop waiting after 15 seconds;
+// the read they shared must be let go then, or every retry (reconnect,
+// foreground, the 60 s tick, a pull) joins it and waits for nothing.
+describe('a read that never answers is let go at the bound', () => {
+  const BOUND_MS = 15_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a read stuck past the bound: the next load sends a new read, which answers and loads the workspace', async () => {
+    freshSignIn();
+    lab.hold.organization_members = new Promise<void>(() => {}); // never answers
+    useWorkspace();
+    await flush();
+    expect(lab.sent.organization_members).toBe(1);
+    await vi.advanceTimersByTimeAsync(BOUND_MS);
+    await flush();
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: null });
+
+    lab.hold.organization_members = undefined;
+    workspace.retryWorkspace(); // the reconnect, foreground or 60 s retry
+    await flush();
+    expect(lab.sent.organization_members).toBe(2);
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: 'org-a' });
+  });
+
+  it('a warehouse read stuck past its bound is let go too: the next load sends a new one', async () => {
+    freshSignIn();
+    lab.hold.warehouses = new Promise<void>(() => {}); // never answers
+    useWorkspace();
+    await flush();
+    expect(lab.sent.warehouses).toBe(1);
+    await vi.advanceTimersByTimeAsync(BOUND_MS);
+    await flush();
+    lab.hold.warehouses = undefined;
+    useWorkspace();
+    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(lab.sent.warehouses).toBe(2);
+  });
+
+  it('the abandoned read answering late never frees or replaces the newer read', async () => {
+    freshSignIn();
+    const first = gate();
+    lab.hold.organization_members = first.wait;
+    useWorkspace();
+    await flush();
+    await vi.advanceTimersByTimeAsync(BOUND_MS);
+    await flush();
+
+    const second = gate();
+    lab.hold.organization_members = second.wait;
+    useWorkspace();
+    await flush();
+    expect(lab.sent.organization_members).toBe(2);
+
+    first.open(); // the abandoned read answers now
+    await flush();
+    useWorkspace(); // joins the second read, still out
+    await flush();
+    expect(lab.sent.organization_members).toBe(2);
+
+    second.open();
+    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(lab.sent.organization_members).toBe(2);
+  });
+
+  it('ten loads that shared a read answering after the bound: one load runs with the late answer, not ten', async () => {
+    freshSignIn();
+    const late = gate();
+    lab.hold.organization_members = late.wait;
+    mountTen();
+    await flush();
+    expect(lab.sent.organization_members).toBe(1);
+    await vi.advanceTimersByTimeAsync(BOUND_MS);
+    await flush();
+    const loadsBefore = lab.loadsRun;
+    late.open();
+    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(lab.loadsRun - loadsBefore).toBe(1);
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: 'org-a' });
+  });
+});
+
+describe('the shared read is always freed, and only ever shared by the same account', () => {
+  it('a read that rejects inside the workspace load frees the key: the next load reads again', async () => {
+    lab.throwMemberships = true;
+    useWorkspace();
+    await settled();
+    expect(lab.sent.organization_members).toBe(1);
+    lab.throwMemberships = false;
+    useWorkspace();
+    await settled();
+    expect(lab.sent.organization_members).toBe(2);
+  });
+
+  it("another account never joins this account's read", async () => {
+    const held = holdReads('organization_members', 'user_profiles');
+    useWorkspace();
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    auth.user = { id: 'u2' }; // the same account epoch, another account's load
+    useWorkspace();
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(2));
+    expect(lab.sent.user_profiles).toBe(2);
+    expect(lab.membershipUsers).toEqual(['u1', 'u2']);
+    auth.user = { id: 'u1' };
+    held();
+    await settled();
+  });
+});
+
 describe('workspaceLoadingNow', () => {
   it('counts a load as soon as a mount has started it, before any render shows it, and not once it ended', async () => {
     const release = holdReads('organization_members');
@@ -235,7 +400,7 @@ describe('workspaceLoadingNow', () => {
 
 describe('createSharedReads', () => {
   it('shares the read out under a key, the same answer to every caller', async () => {
-    const shared = createSharedReads();
+    const shared = createSharedReads().read;
     let reads = 0;
     let finish!: (v: string) => void;
     const read = () => {
@@ -253,7 +418,7 @@ describe('createSharedReads', () => {
   });
 
   it('keys apart read apart, and a settled key reads again', async () => {
-    const shared = createSharedReads();
+    const shared = createSharedReads().read;
     let reads = 0;
     const read = async () => {
       reads += 1;
@@ -265,7 +430,7 @@ describe('createSharedReads', () => {
   });
 
   it('a failure reaches every caller that shared it, and frees the key', async () => {
-    const shared = createSharedReads();
+    const shared = createSharedReads().read;
     let reads = 0;
     const failing = async () => {
       reads += 1;
@@ -275,5 +440,52 @@ describe('createSharedReads', () => {
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(reads).toBe(1);
     await expect(shared('k', async () => 'back')).resolves.toBe('back');
+  });
+
+  it('a start that throws before it returns a promise fails its callers and frees the key', async () => {
+    const shared = createSharedReads().read;
+    await expect(
+      shared('k', () => {
+        throw new Error('no session');
+      }),
+    ).rejects.toThrow('no session');
+    await expect(shared('k', async () => 'back')).resolves.toBe('back');
+  });
+
+  it('abandon frees the key: the next ask sends a new read', async () => {
+    const reads = createSharedReads();
+    let started = 0;
+    const never = () => {
+      started += 1;
+      return new Promise<string>(() => {});
+    };
+    const stuck = reads.read('k', never);
+    reads.abandon('k', stuck);
+    void reads.read('k', never);
+    expect(started).toBe(2);
+  });
+
+  it('an abandoned read that settles late, or is abandoned again, leaves the newer read in place', async () => {
+    const reads = createSharedReads();
+    let finishOld!: (v: string) => void;
+    const old = reads.read(
+      'k',
+      () =>
+        new Promise<string>((resolve) => {
+          finishOld = resolve;
+        }),
+    );
+    reads.abandon('k', old);
+    let started = 0;
+    const newer = reads.read('k', () => {
+      started += 1;
+      return new Promise<string>(() => {});
+    });
+    finishOld('late');
+    expect(await old).toBe('late');
+    reads.abandon('k', old);
+    const joined = reads.read('k', async () => 'should not run');
+    expect(joined).toBe(newer);
+    expect(started).toBe(1);
   });
 });

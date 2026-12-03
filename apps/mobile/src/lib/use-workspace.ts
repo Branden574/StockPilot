@@ -361,21 +361,26 @@ const WAREHOUSE_READ_TIMEOUT_MS = 15_000;
  * The workspace reads in flight, one per kind and key (shared-read.ts): the
  * loads that every screen runs as it mounts, and a switch, share one
  * membership read, one default-workspace read and one warehouse read per
- * workspace instead of sending one each. Keyed by the account epoch too.
+ * workspace instead of sending one each. Keyed by the account (or the
+ * workspace) and the account epoch. A caller whose bound ends its wait lets
+ * the read it joined go (sharedReads.abandon), so the next load sends a new
+ * one instead of joining a read that may never answer.
  */
-const sharedRead = createSharedReads();
+const sharedReads = createSharedReads();
 
 /** loadWarehouses, answered with null (as its error path does) when it fails
  *  or takes longer than WAREHOUSE_READ_TIMEOUT_MS. One read per workspace at
- *  a time (sharedRead). */
+ *  a time (sharedReads), let go when this wait ends unanswered. */
 function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null> {
-  const epoch = accountEpoch();
+  const key = `warehouses ${orgId} ${accountEpoch()}`;
   return new Promise((resolve) => {
+    const sent = sharedReads.read(key, () => loadWarehouses(orgId));
     const timer = setTimeout(() => {
       console.warn('[workspace] loadWarehouses timed out');
+      sharedReads.abandon(key, sent);
       resolve(null);
     }, WAREHOUSE_READ_TIMEOUT_MS);
-    sharedRead(`warehouses ${orgId} ${epoch}`, () => loadWarehouses(orgId)).then(
+    sent.then(
       (rows) => {
         clearTimeout(timer);
         resolve(rows);
@@ -394,22 +399,27 @@ function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null>
  *  workspace loads spun with it. */
 const WORKSPACE_READ_TIMEOUT_MS = 15_000;
 
-/** A workspace load's read, answered with null (as a failed read is) when it
- *  rejects or takes longer than WORKSPACE_READ_TIMEOUT_MS. An answer that
- *  comes after that is handed to `late`, when given. */
+/** A workspace load's read under `key`, shared with the loads asking at the
+ *  same time (sharedReads), answered with null (as a failed read is) when it
+ *  rejects or takes longer than WORKSPACE_READ_TIMEOUT_MS; the read is then
+ *  let go, so the next load sends a new one. An answer that comes after that
+ *  is handed to `late`, when given. */
 function boundedWorkspaceRead<T>(
   what: string,
+  key: string,
   read: () => Promise<T | null>,
   late?: (value: T | null) => void,
 ): Promise<T | null> {
   return new Promise((resolve) => {
     let timedOut = false;
+    const sent = sharedReads.read(key, read);
     const timer = setTimeout(() => {
       timedOut = true;
       console.warn(`[workspace] ${what} timed out`);
+      sharedReads.abandon(key, sent);
       resolve(null);
     }, WORKSPACE_READ_TIMEOUT_MS);
-    read().then(
+    sent.then(
       (value) => {
         clearTimeout(timer);
         if (timedOut) late?.(value);
@@ -529,6 +539,10 @@ async function recordRepairDone(record: number): Promise<void> {
 /** Membership answers a workspace load has taken (see loadWorkspace). */
 let membershipAnswers = 0;
 
+/** Late membership answers already handed to a load of their own (see
+ *  loadWorkspace): the loads that shared one read get the same answer. */
+const lateAnswersTaken = new WeakSet<object>();
+
 async function hydrate(userId: string, memberships?: OrgOption[]): Promise<void> {
   loadsRunning += 1;
   try {
@@ -555,21 +569,26 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
       ? Promise.resolve(given)
       : boundedWorkspaceRead(
           'membership read',
-          // One at a time for the loads of this account (sharedRead). Only
+          // One at a time for the loads of this account (sharedReads). Only
           // these loads share it: the holding screen's reads and the order
           // storefront call loadOrgs for a read of their own.
-          () => sharedRead(`membership ${userId} ${epochAtStart}`, () => loadOrgs(userId)),
+          `membership ${userId} ${epochAtStart}`,
+          () => loadOrgs(userId),
           (late) => {
             if (late === null) return;
             if (accountEpoch() !== epochAtStart || membershipAnswers !== answersAtStart) return;
+            // Every load that shared the read is handed the same answer in
+            // the same tick: one of them loads with it, not each.
+            if (lateAnswersTaken.has(late)) return;
+            lateAnswersTaken.add(late);
             void hydrate(userId, late);
           },
         ),
     readSavedWorkspace(AsyncStorage),
-    boundedWorkspaceRead('default organization read', () =>
-      sharedRead(`default organization ${userId} ${epochAtStart}`, () =>
-        loadProfileDefaultOrg(userId),
-      ),
+    boundedWorkspaceRead(
+      'default organization read',
+      `default organization ${userId} ${epochAtStart}`,
+      () => loadProfileDefaultOrg(userId),
     ),
     // A cache repair an earlier load or switch could not finish (below).
     readCacheRepairOwed(AsyncStorage),
