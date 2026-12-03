@@ -441,6 +441,50 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
       expect(told()).toEqual(['admin-1']);
     });
 
+    // The notice is about the organization's purchase orders, so a creator
+    // is told only while they can also still read them, like the owners and
+    // admins: purchase_orders:read as well as purchase_orders:manage.
+    it('a creator who can still edit templates but can no longer read purchase orders is not told', async () => {
+      overrides.user = {
+        data: [
+          {
+            organization_id: 'org-1',
+            user_id: 'manager-1',
+            permission: 'purchase_orders:read',
+            granted: false,
+          },
+          {
+            organization_id: 'org-1',
+            user_id: 'staff-1',
+            permission: 'purchase_orders:manage',
+            granted: true,
+          },
+        ],
+        error: null,
+      };
+      await runWith({
+        ...EMPTY,
+        failures: 2,
+        templatesSkipped: [
+          {
+            templateId: 'tpl-1',
+            name: 'Annex Paper',
+            reason: 'Its destination was deleted.',
+            createdBy: 'manager-1',
+          },
+          {
+            templateId: 'tpl-2',
+            name: 'Dock Tape',
+            reason: 'Its destination was deleted.',
+            createdBy: 'staff-1',
+          },
+        ],
+      });
+      // manager-1 still holds purchase_orders:manage but lost read; staff-1
+      // holds both (read by the role's defaults, manage granted).
+      expect(told()).toEqual(['admin-1', 'staff-1']);
+    });
+
     // A failed read used to fall back to the role's defaults, so a manager
     // whose purchase_orders:manage an override had taken away was still told,
     // and the notice names the organization's other skipped templates too.

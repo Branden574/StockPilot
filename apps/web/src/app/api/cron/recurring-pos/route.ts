@@ -207,13 +207,10 @@ export async function GET(req: Request) {
     return internalErrorResponse(e, 'cron.recurring-pos');
   }
 }
-/** The permission every recurring template action and the Recurring page check. */
-const EDITS_TEMPLATES = 'purchase_orders:manage';
-
 /**
  * Notify the org's owners/admins about a recurring-PO run, and the creators
  * of the templates the run skipped who are still accepted members of the
- * org and can still edit templates. Each person once, with the notice for
+ * org and can still edit templates and read purchase orders. Each person once, with the notice for
  * them (recurringRunNotice with `recipientId`: the templates they created
  * named first, every one). Best-effort.
  *
@@ -222,8 +219,8 @@ const EDITS_TEMPLATES = 'purchase_orders:manage';
  * organization's overrides applied (noticeAudience). A failed read of them or
  * of the overrides, or an answer that is not a list, is reported once and no
  * owner or admin is told this run (docket S27: it used to read as "no owners
- * or admins" with nothing said why). The creators who can still edit
- * templates are looked up on their own and told if that lookup answers.
+ * or admins" with nothing said why). The creators who hold the same two
+ * permissions are looked up on their own and told if that lookup answers.
  */
 async function notifyAdmins(
   admin: ReturnType<typeof createAdminClient>,
@@ -264,13 +261,16 @@ async function notifyAdmins(
 
 /**
  * Of `creatorIds`, the accepted members (not impersonation sessions) who can
- * still edit recurring templates: the effective purchase_orders:manage, as
- * the gate resolves it (role defaults, then the organization's role
+ * still edit recurring templates and read purchase orders: the effective
+ * purchase_orders:manage (every recurring template action and the Recurring
+ * page check it) and purchase_orders:read, the same two the owners and admins
+ * need, as the gate resolves them (role defaults, then the organization's role
  * overrides, then the member's own; the owner always; core
  * effectivePermissions). A creator later moved to staff or viewer, or whose
  * permission was taken away, cannot open the template the notice tells them
  * to edit, and the notice names the organization's other skipped templates
- * too, so they are not told (slice 8 review).
+ * too, so they are not told (slice 8 review). A creator who can no longer
+ * read purchase orders is not told either.
  *
  * FAILS CLOSED (noticeAudience). When the read of the creators' memberships
  * or either override read fails, or answers with no list (an empty body,
@@ -290,7 +290,7 @@ function creatorsWhoEditTemplates(
     organizationId: orgId,
     // The distinct creators of this run's skipped templates, at most the org's members.
     userIds: creatorIds,
-    permissions: [EDITS_TEMPLATES],
+    permissions: PURCHASE_ORDER_NOTICE_AUDIENCE.permissions,
     tag: 'cron.recurring-pos.creator_permissions',
   });
 }
