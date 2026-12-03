@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { endAccountEpoch } from './account-epoch';
 import * as profileHook from './use-profile';
 import { invalidateProfile, type Profile } from './use-profile';
 
@@ -108,5 +109,45 @@ describe('useProfile', () => {
     profileHook.useProfile();
     await flush();
     expect(shown.at(-1)?.fullName).toBe('Pat Changed');
+  });
+});
+
+describe('the profile read is bounded, and an answer after a sign-out is not kept', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('a read that hangs at sign-in is let go at 15 s: the next screen sends a new read and shows the profile', async () => {
+    lab.hold = new Promise<void>(() => {}); // never answers
+    profileHook.useProfile();
+    await flush();
+    profileHook.useProfile(); // joins it while it is within its bound
+    await flush();
+    expect(lab.sent).toBe(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    lab.hold = undefined;
+    profileHook.useProfile();
+    await flush();
+    expect(lab.sent).toBe(2);
+    expect(shown.at(-1)?.fullName).toBe('Pat Example');
+  });
+
+  it('an answer that lands after a sign-out is not cached: the next sign-in reads again', async () => {
+    const held = gate();
+    lab.hold = held.wait;
+    profileHook.useProfile();
+    await flush();
+    endAccountEpoch(); // signed out while the read was out
+    held.open();
+    await flush();
+    lab.hold = undefined;
+    profileHook.useProfile(); // the same account signs in again
+    await flush();
+    expect(lab.sent).toBe(2);
   });
 });
