@@ -68,6 +68,7 @@ import {
   forgetRowRefusal,
   keptRefusalNoted,
   noteKeptRefusal,
+  removalRecheckDue,
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
@@ -925,9 +926,15 @@ export async function drainQueue(): Promise<{
       // read again from time to time, which is what lets it go.
       if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
       // Its workspace no longer lists this account (docket B170 N7): never
-      // sent; parked with the sentence that is true for it, or left as it is
-      // until that can be told (removed-workspace-parking.ts).
+      // sent. Held, left as it is, until a second answer ten minutes on
+      // confirms the removal (a read is asked for once it is due); then
+      // parked with the sentence that is true for it, or left as it is until
+      // that can be told (removed-workspace-parking.ts).
       if (decision.reason === 'workspace-removed') {
+        if (!decision.park) {
+          if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+          continue;
+        }
         const parked = removedWorkspaceParkedMessage(action, decision.userId);
         if (parked !== null) {
           await markRejected(action.id, parked);

@@ -74,6 +74,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('./supabase', () => {
   const members = {
     select: () => members,
+    setHeader: () => members,
     eq: () => members,
     not: async () => ({
       data: answers.orgs.map((id) => ({
@@ -100,14 +101,28 @@ vi.mock('./supabase', () => {
       from: (t: string) =>
         t === 'organization_members' ? members : t === 'user_profiles' ? profiles : warehouses,
       auth: {
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: { access_token: 'token', expires_at: 4_102_444_800, user: { id: 'u1' } },
+          },
+          error: null,
+        }),
         getUser: async () => ({ data: { user: { id: 'u1', factors: [] } }, error: null }),
-        refreshSession: async () => ({ data: { session: null, user: null }, error: null }),
+        // The account check (set-up-inputs-source.ts): the server renews the
+        // session, so the account is live.
+        refreshSession: async () => ({
+          data: { session: { user: { id: 'u1' } }, user: { id: 'u1' } },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof auth.listener) => {
           auth.listener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };
         },
       },
     },
+    readDeviceAuthSession: async () => ({ present: true, userId: 'u1', stepUpOwed: false }),
   };
 });
 

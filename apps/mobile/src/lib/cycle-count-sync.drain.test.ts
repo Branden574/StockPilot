@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
+import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
 import {
   PARKED_NOT_A_MEMBER,
@@ -13,6 +14,7 @@ import {
   keptRefusalCountForTests,
   noteServerReadUser,
   recordMembershipInputs,
+  REMOVAL_CONFIRM_AFTER_MS,
   resetSetUpInputsForTests,
 } from './set-up-inputs';
 import { requestSyncBadgeRecount, syncBadgeState } from './sync-badge';
@@ -906,12 +908,23 @@ describe('another account’s superseded count is parked with the replaced sente
 
 /**
  * docket B170 (N7), the twin of sync.drain.test.ts: a count of a workspace a
- * membership read answered this run without is parked (outboxReject, so its
- * line is not left flagged unsynced), never sent; the words are true.
+ * membership answer no longer lists is never sent. It is held, its line left
+ * flagged unsynced, until a second answer ten minutes on confirms the
+ * removal; then it is parked (outboxReject) with true words. The line's flag
+ * end to end: cycle-count-sync.removed-hold.sqlite.test.ts.
  */
 describe('CycleCountSyncEngine drain — a count of a workspace the account is no longer in', () => {
-  beforeEach(() => resetSetUpInputsForTests());
-  afterEach(() => resetSetUpInputsForTests());
+  /** The monotonic clock (monotonic-clock.ts), in milliseconds. */
+  let clock = 0;
+  beforeEach(() => {
+    resetSetUpInputsForTests();
+    clock = 1_000_000;
+    setMonotonicClockForTests(() => clock);
+  });
+  afterEach(() => {
+    resetSetUpInputsForTests();
+    setMonotonicClockForTests(null);
+  });
   const answer = (orgIds: string[]) =>
     recordMembershipInputs(
       'u1',
@@ -925,7 +938,8 @@ describe('CycleCountSyncEngine drain — a count of a workspace the account is n
   const rejectedWith = (id: number) =>
     cacheMock.outboxReject.mock.calls.find((c) => c[0] === id)?.[1] as string | undefined;
 
-  it('removed, another workspace listed: parked at once with the true sentence, nothing sent', async () => {
+  it('removed, another workspace listed: held on one answer (nothing sent, nothing parked), parked with the true sentence on a second ten minutes on', async () => {
+    answer(['org-a', 'org-b']);
     answer(['org-b']);
     const own = { org: 'org-a', user: 'u1' };
     // Both sends answered with a refusal.
@@ -936,6 +950,13 @@ describe('CycleCountSyncEngine drain — a count of a workspace the account is n
     const notRecorded = { ...countRow(4, 'l4', own), attempts: 2 };
     cacheMock.rows = [countRow(1, 'l1', own), refused, unanswered, notRecorded];
 
+    await cycleCountSync.forceSync();
+    // Held: nothing sent, nothing parked, nothing marked (the lines stay unsaved).
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual([]);
+
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b']);
     await cycleCountSync.forceSync();
 
     expect(apiMock.api).not.toHaveBeenCalled();
@@ -951,14 +972,28 @@ describe('CycleCountSyncEngine drain — a count of a workspace the account is n
     expect(rejectedWith(4)).toBe(PARKED_SENT_NOT_CONFIRMED);
   });
 
-  it('an answer with no workspace at all: a count never sent is neither sent nor parked yet', async () => {
+  it('listed again before the second answer: the held count is sent as usual', async () => {
+    answer(['org-a', 'org-b']);
+    answer(['org-b']);
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(calls.log).toEqual([]);
+    clock += 5 * 60_000;
+    answer(['org-a', 'org-b']);
+    await cycleCountSync.forceSync();
+    expect(calls.log).toContain('outboxAck:1');
+    expect(cacheMock.outboxReject).not.toHaveBeenCalled();
+  });
+
+  it('an answer with no workspace at all is could-not-check: the count is sent as before', async () => {
     answer([]);
     cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
 
     await cycleCountSync.forceSync();
 
-    expect(apiMock.api).not.toHaveBeenCalled();
-    expect(calls.log).toEqual([]);
+    expect(apiMock.api).toHaveBeenCalledTimes(1);
+    expect(calls.log).toContain('outboxAck:1');
+    expect(cacheMock.outboxReject).not.toHaveBeenCalled();
   });
 });
 

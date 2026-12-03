@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { contextUnavailableBody } from '@stockpilot/core';
 
 import { adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
+import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError } from './outbox-scope';
 import {
   PARKED_NOT_A_MEMBER,
@@ -21,6 +22,7 @@ import {
   recordMembershipInputs,
   registerAccountCheck,
   registerSetUpInputsSource,
+  REMOVAL_CONFIRM_AFTER_MS,
   resetSetUpInputsForTests,
   setUpInputsReadInFlight,
 } from './set-up-inputs';
@@ -1829,14 +1831,16 @@ describe('every sync asks the header badge to count the outbox again', () => {
 });
 
 /**
- * docket B170 (N7). A row whose own workspace a membership read ANSWERED this
- * run without (the member was removed, or the account was disabled and reads
- * no workspace at all) is never sent. It is parked with a sentence that is
- * true: "not sent" only for a row never sent, and "not a member" only once
- * the account is known to be live (the answer listed another workspace, or a
- * session refresh that started after the answer found it live).
+ * docket B170 (N7) and its review. A row whose own workspace a membership
+ * answer that stands no longer lists is never sent. It is HELD until a second
+ * answer, read ten minutes on in the same sign-in, confirms the removal; an
+ * answer listing the workspace again sends it. Only a confirmed removal parks
+ * it, with a sentence that is true: "not sent" only for a row never sent, and
+ * "not a member" only once the account is known to be live. An answer that
+ * lists no workspace at all stands only once a session refresh that started
+ * after it found the account live; until then it is "could not check".
  */
-describe('drainQueue — a row of a workspace the account is no longer in is parked, never sent', () => {
+describe('drainQueue — a row of a workspace the account is no longer in is held, then parked, never sent', () => {
   const RECEIPT_A: Row = { ...RECEIPT, organizationId: 'org-a', userId: 'u1', attempts: 0 };
   const ADJUST_A_REFUSED: Row = {
     id: 29,
@@ -1850,6 +1854,9 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     sendsRefused: 1,
     payload: { itemId: 'item-1', quantityChange: 1, movementType: 'add', itemLabel: 'Delta' },
   };
+  /** The monotonic clock (monotonic-clock.ts), in milliseconds. */
+  let clock = 0;
+  /** A membership answer recorded now (one sign-in: the reader's answers are the same one). */
   const answer = (orgIds: string[]) =>
     recordMembershipInputs(
       'u1',
@@ -1860,21 +1867,40 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
       })),
       beginSetUpRead(),
     );
+  /** The second answer, ten minutes after the first, that confirms a removal. */
+  const tenMinutesOn = (orgIds: string[]) => {
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(orgIds);
+  };
   const checks = { count: 0 };
   beforeEach(() => {
     checks.count = 0;
+    clock = 1_000_000;
+    setMonotonicClockForTests(() => clock);
     registerAccountCheck(async () => {
       checks.count += 1;
     });
   });
+  afterEach(() => setMonotonicClockForTests(null));
   function lastErrorOf(id: number): string | undefined {
     const call = queueMock.markRejected.mock.calls.find((c) => c[0] === id);
     return call?.[1] as string | undefined;
   }
 
-  it('removed, another workspace listed: parked at once, nothing sent; a row whose send was refused says so', async () => {
+  it('removed, another workspace listed: HELD on one answer (nothing sent, nothing parked), parked on a second ten minutes on; a row whose send was refused says so', async () => {
     answer(['org-b']);
     pending([RECEIPT_A, ADJUST_A_REFUSED]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(queueMock.markSending).not.toHaveBeenCalled();
+    expect(queueMock.markFailed).not.toHaveBeenCalled();
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    // A second answer under ten minutes on: still held.
+    clock += REMOVAL_CONFIRM_AFTER_MS - 1;
+    answer(['org-b']);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    tenMinutesOn(['org-b']);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 2 });
     expect(apiMock.api).not.toHaveBeenCalled();
     expect(queueMock.markSending).not.toHaveBeenCalled();
@@ -1883,21 +1909,41 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     expect(checks.count).toBe(0);
   });
 
-  it('an answer with no workspace at all: a row refused before is parked as refused; a row never sent waits for the account check', async () => {
-    answer([]);
-    pending([RECEIPT_A, ADJUST_A_REFUSED]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(apiMock.api).not.toHaveBeenCalled();
-    expect(lastErrorOf(29)).toBe(`+1 to Delta: ${PARKED_SERVER_REFUSED}`);
-    // Not sent, not parked: it may be a disabled account, whose words differ.
-    expect(lastErrorOf(1)).toBeUndefined();
-    expect(calls.log).not.toContain('markFailed:1');
-    expect(checks.count).toBe(1);
-    // A second pass inside the interval asks for no second check.
-    queueMock.markRejected.mockClear();
+  it('listed again before the second answer: the held row is sent as usual', async () => {
+    answer(['org-b']);
     pending([RECEIPT_A]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
-    expect(checks.count).toBe(1);
+    clock += 5 * 60_000;
+    answer(['org-a', 'org-b']);
+    expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    // Ten minutes after the first answer, a later one without it starts over.
+    tenMinutesOn(['org-b']);
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+  });
+
+  it('a held row asks for the read that can confirm once ten minutes have passed, not before', async () => {
+    setUpReads.policies = { 'org-b': 'optional' };
+    answer(['org-b']);
+    pending([RECEIPT_A]);
+    await drainQueue();
+    await setUpInputsReadInFlight();
+    expect(setUpReads.count).toBe(0);
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    await drainQueue();
+    await setUpInputsReadInFlight();
+    // The read the drain asked for answered without org-a: confirmed.
+    expect(setUpReads.count).toBe(1);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(lastErrorOf(1)).toBe(PARKED_NOT_A_MEMBER);
+  });
+
+  it('an answer with no workspace at all is could-not-check: the row is sent as before, nothing held or parked', async () => {
+    answer([]);
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
   it('a row sent with no refusal answer, or one that does not record its answers, is parked as sent but not confirmed', async () => {
@@ -1920,8 +1966,8 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     // Queued before the answers were recorded: it cannot tell.
     const NOT_RECORDED: Row = { ...RECEIPT_A, id: 43, idempotencyKey: 'k43', attempts: 2 };
     const ADJUST_UNANSWERED: Row = { ...ADJUST_A_REFUSED, sendsOpen: 1, sendsRefused: 0 };
-    // No workspace listed at all: these words do not wait on the account.
-    answer([]);
+    answer(['org-b']);
+    tenMinutesOn(['org-b']);
     pending([UNANSWERED, REFUSED_THEN_LOST, NOT_RECORDED, ADJUST_UNANSWERED]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 4 });
     expect(apiMock.api).not.toHaveBeenCalled();
@@ -1932,17 +1978,20 @@ describe('drainQueue — a row of a workspace the account is no longer in is par
     expect(checks.count).toBe(0);
   });
 
-  it('once a check that started after the answer found the session live, the row never sent is parked as not a member', async () => {
+  it('no workspace at all stands once a check that started after the answer found the session live: held, then parked as not a member', async () => {
     const before = beginSetUpRead();
     answer([]);
-    // A check that started BEFORE the answer proves nothing about it.
+    // A check that started BEFORE the answer proves nothing about it: sent.
     noteAccountLive('u1', before);
     pending([RECEIPT_A]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
     noteAccountLive('u1', beginSetUpRead());
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    tenMinutesOn([]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
     expect(lastErrorOf(1)).toBe(PARKED_NOT_A_MEMBER);
-    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(checks.count).toBe(0);
   });
 
   it('a membership read that failed is never removed: the row is sent as before, nothing parked', async () => {

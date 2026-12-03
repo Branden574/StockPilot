@@ -19,11 +19,11 @@ const code = (rel: string) =>
     .replace(/\s+/g, ' ');
 
 describe('the inputs: policy and role from the membership read, factors from every server read of the user', () => {
-  it('set-up-inputs.ts is a leaf: core only, so the drains import nothing native through it', () => {
-    const imports = [
-      ...read('set-up-inputs.ts').matchAll(/^import [\s\S]*? from '([^']+)';/gm),
-    ].map((m) => m[1]);
-    expect(imports).toEqual(['@stockpilot/core']);
+  it('set-up-inputs.ts is a leaf: core and the monotonic clock only, so the drains import nothing native through it', () => {
+    const importsOf = (rel: string) =>
+      [...read(rel).matchAll(/^import [\s\S]*? from '([^']+)';/gm)].map((m) => m[1]);
+    expect(importsOf('set-up-inputs.ts')).toEqual(['@stockpilot/core', './monotonic-clock']);
+    expect(importsOf('monotonic-clock.ts')).toEqual([]);
   });
 
   it('the workspace load reads each workspace policy in the same select and hands the rows over', () => {
@@ -42,7 +42,28 @@ describe('the inputs: policy and role from the membership read, factors from eve
     expect(request).toBeGreaterThan(started);
     // Only after the error return: a failed read hands over nothing.
     expect(handed).toBeGreaterThan(fn.indexOf('return null;'));
-    expect(fn).toContain('organization: r.organizations, })), readSeq, );');
+    expect(fn).toContain(
+      'organization: r.organizations, })), readSeq, { signInId: sent.sessionId, startedAt }, );',
+    );
+    // Only under the user's own token (review of docket B170): a session of
+    // this user's with an unexpired token before the read, the read sent with
+    // it, and the same session still signed in after it; anything else
+    // records no answer.
+    const before = fn.indexOf(
+      'const sent = await readSessionForMembership(userId); if (!sent) { noteMembershipReadFailed(userId, readSeq, false); return null; }',
+    );
+    expect(before).toBeGreaterThan(started);
+    expect(request).toBeGreaterThan(before);
+    expect(fn).toContain(".setHeader('Authorization', `Bearer ${sent.accessToken}`)");
+    const after = fn.indexOf(
+      'if ((await signedInSessionId(userId)) !== sent.sessionId) { noteMembershipReadFailed(userId, readSeq, false); return null; }',
+    );
+    expect(after).toBeGreaterThan(request);
+    expect(handed).toBeGreaterThan(after);
+    // No workspace at all: could not check until the account check has run.
+    expect(
+      fn.indexOf('if (!membershipAnswerStands(userId)) { requestAccountCheck(); return null; }'),
+    ).toBeGreaterThan(handed);
   });
 
   it('every user read from the server reaches the store through the code gate reconcile', () => {
@@ -92,7 +113,7 @@ describe('both drains: the hold, the check after a kept 403, and the read that r
     // A row of a workspace the membership answer no longer lists (docket
     // B170 N7) is never sent: parked with its true sentence, or left as it is.
     expect(src).toContain(
-      `const decision = outboxSendDecision(${rowName}, await liveOutboxScope()); if (!decision.send) { if (decision.reason === 'set-up-owed') requestSetUpInputsRead(); if (decision.reason === 'workspace-removed') { const parked = removedWorkspaceParkedMessage(${rowName}, decision.userId); if (parked !== null) { ${park} } } continue; }`,
+      `const decision = outboxSendDecision(${rowName}, await liveOutboxScope()); if (!decision.send) { if (decision.reason === 'set-up-owed') requestSetUpInputsRead(); if (decision.reason === 'workspace-removed') { if (!decision.park) { if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead(); continue; } const parked = removedWorkspaceParkedMessage(${rowName}, decision.userId); if (parked !== null) { ${park} } } continue; }`,
     );
     expect(src).toContain(
       `classifyDrainFailure(e, { accountDisabled: getAccountDisabled(), setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, ${rowName}.idempotencyKey), });`,
@@ -145,7 +166,11 @@ describe('the sign-out and the eviction forget the inputs beside the wipe of the
     );
     expect(forget).toBeGreaterThan(-1);
     expect(wipe).toBeGreaterThan(forget);
-    expect(src.match(/forgetSetUpInputs\(\)/g)).toHaveLength(1);
+    // auth-context.tsx forgets them at an involuntary sign-out too (the
+    // SIGNED_OUT branch), as the deliberate one does.
+    const involuntary = src.match(/if \(involuntary\) void forgetSetUpInputs\(\);/g) ?? [];
+    expect(involuntary).toHaveLength(file === 'auth-context.tsx' ? 1 : 0);
+    expect(src.match(/forgetSetUpInputs\(\)/g)).toHaveLength(1 + involuntary.length);
   });
 
   it('every key the store writes is under the account-scoped prefix and names its account', () => {

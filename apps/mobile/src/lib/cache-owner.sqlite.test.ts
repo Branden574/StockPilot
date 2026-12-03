@@ -271,6 +271,7 @@ vi.mock('./supabase', () => {
     };
     const query = {
       select: () => query,
+      setHeader: () => query,
       eq: (column: string, value: unknown) => {
         filters[column] = value;
         return query;
@@ -286,7 +287,16 @@ vi.mock('./supabase', () => {
     supabase: {
       from: table,
       auth: {
-        getSession: async () => ({ data: { session: null }, error: null }),
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: device.userId
+              ? { access_token: 'token', expires_at: 4_102_444_800, user: { id: device.userId } }
+              : null,
+          },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof device.authListener) => {
           device.authListener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };

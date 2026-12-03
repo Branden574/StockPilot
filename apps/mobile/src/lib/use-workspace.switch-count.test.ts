@@ -80,6 +80,7 @@ vi.mock('./supabase', () => {
   let memberOf = '';
   const members = {
     select: () => members,
+    setHeader: () => members,
     eq: (_col: string, id: string) => {
       memberOf = id;
       return members;
@@ -117,6 +118,16 @@ vi.mock('./supabase', () => {
       from: (t: string) =>
         t === 'organization_members' ? members : t === 'user_profiles' ? profiles : warehouses,
       auth: {
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: auth.user
+              ? { access_token: 'token', expires_at: 4_102_444_800, user: auth.user }
+              : null,
+          },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof auth.listener) => {
           auth.listener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };
@@ -197,6 +208,12 @@ describe('the workspace switch count (B127)', () => {
   it('removed from every workspace: counted once as it is left, nothing more', async () => {
     await mountShows('org-a');
     accounts.orgs.u1 = [];
+    // An answer listing no workspace is "could not check" until the account
+    // check finds the account live after it: A stays, nothing counted.
+    await mountShows('org-a');
+    expect(ws().workspaceSwitchCount()).toBe(0);
+    const inputs = await import('./set-up-inputs');
+    inputs.noteAccountLive('u1', inputs.beginSetUpRead());
     await mountShows(null);
     expect(ws().workspaceSwitchCount()).toBe(1);
   });

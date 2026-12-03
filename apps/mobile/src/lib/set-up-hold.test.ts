@@ -5,6 +5,7 @@ import {
   askForSetUpReadOnRefusal,
   beginSetUpRead,
   forgetSetUpInputs,
+  noteAccountLive,
   noteMembershipReadFailed,
   noteServerReadUser,
   noteSetUpReadOutcome,
@@ -157,8 +158,12 @@ describe('the states table', () => {
       name: null,
       policy: null,
     });
-    // An empty answer (removed from every workspace, or a disabled account): the same.
+    // An answer that lists no workspace at all is not "removed" by itself
+    // (a read answered without the user's session lists none either): could
+    // not check, until the account check finds the account live after it.
     readMemberships([]);
+    expect(setUpHoldFor(sessionUser())).toBe('unknown');
+    noteAccountLive('u1', beginSetUpRead());
     expect(setUpHoldFor(sessionUser())).toBe('removed');
   });
 
@@ -280,6 +285,7 @@ describe('decideSetUpHold, the rule alone', () => {
   const base = {
     inputs: { policy: 'all_required' as const, role: 'staff', name: 'North Depot' },
     membershipsFrom: 'this-run' as const,
+    access: 'member' as const,
     hasVerified: false,
   };
   const hidden = { policy: 'hidden' as const, role: 'staff', name: null };
@@ -287,12 +293,18 @@ describe('decideSetUpHold, the rule alone', () => {
     expect(decideSetUpHold(base)).toBe('owed');
     expect(decideSetUpHold({ ...base, membershipsFrom: 'saved' })).toBe('owed');
     expect(decideSetUpHold({ ...base, hasVerified: true })).toBeNull();
-    // A read that answered this run without the workspace: removed (B170 R11).
-    expect(decideSetUpHold({ ...base, inputs: null })).toBe('removed');
-    expect(decideSetUpHold({ ...base, inputs: null, hasVerified: true })).toBe('removed');
+    // A read that answered this run without the workspace, an answer that
+    // stands: removed (B170 R11).
+    const removed = { ...base, inputs: null, access: 'removed' as const };
+    expect(decideSetUpHold(removed)).toBe('removed');
+    expect(decideSetUpHold({ ...removed, hasVerified: true })).toBe('removed');
+    // One that lists no workspace at all, before the account check: could not check.
+    const noneListed = { ...base, inputs: null, access: 'unknown' as const };
+    expect(decideSetUpHold(noneListed)).toBe('unknown');
+    expect(decideSetUpHold({ ...noneListed, hasVerified: true })).toBe('unknown');
     // Nothing kept for the workspace otherwise: the app.
-    expect(decideSetUpHold({ ...base, inputs: null, membershipsFrom: 'saved' })).toBeNull();
-    expect(decideSetUpHold({ ...base, inputs: null, membershipsFrom: null })).toBeNull();
+    expect(decideSetUpHold({ ...noneListed, membershipsFrom: 'saved' })).toBeNull();
+    expect(decideSetUpHold({ ...noneListed, membershipsFrom: null })).toBeNull();
     // A row that could not be judged: could-not-check only when read this run.
     expect(decideSetUpHold({ ...base, inputs: hidden })).toBe('unknown');
     expect(decideSetUpHold({ ...base, inputs: hidden, membershipsFrom: 'saved' })).toBeNull();
@@ -353,7 +365,11 @@ describe('the policy turned on and off, a switch, two accounts', () => {
       name: null,
       policy: null,
     });
+    // An answer listing no workspace: could not check until the account
+    // check finds the account live after it, then none is held.
     readMemberships([]);
+    expect(setUpHoldFor(sessionUser())).toBe('unknown');
+    noteAccountLive('u1', beginSetUpRead());
     expect(setUpHoldFor(sessionUser())).toBeNull();
   });
 

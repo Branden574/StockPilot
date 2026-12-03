@@ -6,9 +6,11 @@ import { handOverLiveUser } from './mfa-reconcile';
 import { noteSavedHoldWorkspace } from './set-up-hold';
 import {
   beginSetUpRead,
+  membershipAnswerStands,
   noteAccountLive,
   noteServerReadUser,
   noteSetUpReadOutcome,
+  readSetUpInputsForHold,
   registerAccountCheck,
   registerSetUpInputsSource,
 } from './set-up-inputs';
@@ -68,7 +70,8 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
  * (forced-refresh-budget.ts). One bounded refresh, numbered as it starts:
  *   - the server renews the session (account-eviction.ts
  *     classifyForcedRefresh 'live'): the account is live (noteAccountLive)
- *     and the answer stands as "removed";
+ *     and the answer stands as "removed"; the memberships are read once
+ *     more, so the workspace load acts on it;
  *   - the server says the user or the session is not valid ('gone'): auth-js
  *     ends the session itself (SIGNED_OUT, which auth-context.tsx takes as an
  *     involuntary sign-out: the sign-in screen, the queue kept, what was read
@@ -87,7 +90,13 @@ async function checkAccountNow(): Promise<void> {
     const answer = await withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null);
     const result = classifyForcedRefresh(answer);
     const user = result === 'live' ? answer?.data.session?.user : null;
-    if (user) noteAccountLive(user.id, checkSeq);
+    if (user) {
+      const waiting = !membershipAnswerStands(user.id);
+      noteAccountLive(user.id, checkSeq);
+      // An answer with no workspace that waited on this check stands now: one
+      // more read, so the workspace load leaves the workspace (loadOrgs).
+      if (waiting && membershipAnswerStands(user.id)) void readSetUpInputsForHold(user.id);
+    }
     signedOut =
       result === 'gone' ||
       !(await readDeviceAuthSession().then(

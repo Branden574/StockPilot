@@ -56,11 +56,17 @@ describe('an involuntary sign-out forgets the membership answer and the removed 
     // Signed back in, nothing read yet under the new session.
     expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
     const view = setUpInputsView('u1', 'org-a');
-    expect(view).toMatchObject({ inputs: null, membershipsFrom: null, lastRead: null });
+    expect(view).toMatchObject({
+      inputs: null,
+      membershipsFrom: null,
+      lastRead: null,
+      access: 'unknown',
+    });
     expect(
       decideSetUpHold({
         inputs: view.inputs,
         membershipsFrom: view.membershipsFrom,
+        access: view.access,
         hasVerified: false,
       }),
     ).toBeNull();

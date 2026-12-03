@@ -77,8 +77,22 @@ async function askForCheck(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** u1's membership answer listed no workspace at all. */
+/**
+ * u1's membership answer listed no workspace at all, after one that listed
+ * org-a: the first of a new run of empty answers.
+ */
 function emptyAnswer(): void {
+  recordMembershipInputs(
+    'u1',
+    [
+      {
+        organizationId: 'org-a',
+        role: 'staff',
+        organization: { name: 'A', mfa_policy: 'optional' },
+      },
+    ],
+    beginSetUpRead(),
+  );
   recordMembershipInputs('u1', [], beginSetUpRead());
 }
 

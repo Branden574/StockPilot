@@ -7,7 +7,15 @@ import { cycleCountSync } from './cycle-count-sync';
 import { deleteOrgData } from './db';
 import { refreshEnabledModules } from './enabled-modules';
 import { noteHoldWorkspace, setUpHoldIn } from './set-up-hold';
-import { beginSetUpRead, noteMembershipReadFailed, recordMembershipInputs } from './set-up-inputs';
+import { readSessionForMembership, signedInSessionId } from './membership-read-session';
+import { monotonicNow } from './monotonic-clock';
+import {
+  beginSetUpRead,
+  membershipAnswerStands,
+  noteMembershipReadFailed,
+  recordMembershipInputs,
+  requestAccountCheck,
+} from './set-up-inputs';
 import { refreshCacheOwner } from './use-cache-owner';
 import { syncAfterRunning, syncNow } from './sync';
 import { supabase } from './supabase';
@@ -148,24 +156,55 @@ function publish(next: Partial<WorkspaceState>) {
 
 /**
  * The user's accepted memberships, or null when the read FAILED (offline, a
- * dropped connection, a 5xx). A failed read is not "a member of nothing":
- * hydrate() keeps the workspace already on screen instead (see there).
+ * dropped connection, a 5xx) or COULD NOT CHECK. A failed read is not "a
+ * member of nothing": hydrate() keeps the workspace already on screen instead
+ * (see there).
  *
  * The same read carries each workspace's authenticator policy, handed to
  * set-up-inputs.ts with the role (the queued-work hold); a failed read hands
  * over nothing.
+ *
+ * ONLY UNDER THE USER'S OWN TOKEN (review of docket B170). Every caller (the
+ * workspace load at a screen's mount and its retries, the 60 s foreground
+ * retry, the holding screen's reads and Check again, the order storefront's
+ * held-order check) reads through here, and an answer is recorded only when
+ * the read was sent with the signed-in user's own unexpired access token and
+ * the same user is still signed in, in the same session, after it
+ * (membership-read-session.ts). Otherwise it is "could not check": nothing
+ * is recorded as an answer, and null is returned.
+ *
+ * An answer that lists NO workspace at all removes nothing by itself: it is
+ * what a disabled account reads too. It is recorded, the account check is
+ * asked for (set-up-inputs.ts requestAccountCheck), and null is returned
+ * ("could not check") until that check has found the account live after the
+ * first such answer (membershipAnswerStands); from then on such an answer is
+ * returned as it is.
  */
 export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
   const readSeq = beginSetUpRead();
+  const startedAt = monotonicNow();
+  const sent = await readSessionForMembership(userId);
+  if (!sent) {
+    // No session of this user's own to send it under: could not check.
+    noteMembershipReadFailed(userId, readSeq, false);
+    return null;
+  }
   const { data, error, status } = await supabase
     .from('organization_members')
     .select('role, organization_id, organizations:organization_id (name, mfa_policy)')
+    // This token and no other: never the public key in its place.
+    .setHeader('Authorization', `Bearer ${sent.accessToken}`)
     .eq('user_id', userId)
     .not('accepted_at', 'is', null);
   if (error) {
     console.warn('[workspace] loadOrgs failed:', error.message);
     // Answered with an error, or no answer at all (supabase-js status 0).
     noteMembershipReadFailed(userId, readSeq, (status ?? 0) > 0);
+    return null;
+  }
+  // Signed out, or into another session, while the read was out: could not check.
+  if ((await signedInSessionId(userId)) !== sent.sessionId) {
+    noteMembershipReadFailed(userId, readSeq, false);
     return null;
   }
   const rows = (data ?? []) as Array<Record<string, unknown>>;
@@ -177,7 +216,13 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
       organization: r.organizations,
     })),
     readSeq,
+    { signInId: sent.sessionId, startedAt },
   );
+  if (!membershipAnswerStands(userId)) {
+    // No workspace at all, and the account not yet known to be live.
+    requestAccountCheck();
+    return null;
+  }
   const orgs = rows
     .map((r) => {
       const orgField = r.organizations as { name?: string } | { name?: string }[] | null;

@@ -73,6 +73,7 @@ vi.mock('./cycle-count-sync', () => ({ cycleCountSync: { forceSync: vi.fn(async 
 vi.mock('./supabase', () => {
   const members = {
     select: () => members,
+    setHeader: () => members,
     eq: () => members,
     // Each organization embedded as the real read selects it (name,
     // mfa_policy). 'optional' asks nothing of staff, so the authenticator
@@ -110,6 +111,16 @@ vi.mock('./supabase', () => {
       from: (t: string) =>
         t === 'organization_members' ? members : t === 'user_profiles' ? profiles : warehouses,
       auth: {
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: auth.user
+              ? { access_token: 'token', expires_at: 4_102_444_800, user: auth.user }
+              : null,
+          },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof auth.listener) => {
           auth.listener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };

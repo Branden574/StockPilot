@@ -14,13 +14,18 @@ import {
   type OutboxRowOwner,
   type OutboxSendDecision,
 } from './outbox-scope';
+import { setMonotonicClockForTests } from './monotonic-clock';
 import {
   beginSetUpRead,
+  noteAccountLive,
   noteMembershipReadFailed,
   noteServerReadUser,
   recordMembershipInputs,
+  REMOVAL_CONFIRM_AFTER_MS,
+  removalRecheckDue,
   resetSetUpInputsForTests,
   workspaceAccessIn,
+  workspaceRemovalConfirmed,
 } from './set-up-inputs';
 
 /**
@@ -372,12 +377,26 @@ describe('a row of a workspace the membership answer no longer lists is never se
     organization: { name: organizationId, mfa_policy: 'optional' },
   });
 
+  /** The monotonic clock (monotonic-clock.ts), in milliseconds. */
+  let clock = 0;
+  /** A membership answer read under sign-in `signInId`, starting now. */
+  const answer = (orgIds: string[], signInId = 'sign-in-1') =>
+    recordMembershipInputs('u1', orgIds.map(membership), beginSetUpRead(), {
+      signInId,
+      startedAt: clock,
+    });
+
   beforeEach(() => {
     resetSetUpInputsForTests();
-    recordMembershipInputs('u1', [membership('org-a'), membership('org-b')], beginSetUpRead());
+    clock = 1_000_000;
+    setMonotonicClockForTests(() => clock);
+    answer(['org-a', 'org-b']);
     noteServerReadUser({ id: 'u1', factors: [] });
   });
-  afterEach(() => resetSetUpInputsForTests());
+  afterEach(() => {
+    resetSetUpInputsForTests();
+    setMonotonicClockForTests(null);
+  });
 
   it('the answer lists the workspace: sent, as before', () => {
     expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
@@ -386,24 +405,84 @@ describe('a row of a workspace the membership answer no longer lists is never se
     });
   });
 
-  it('removed from it: held for parking, never sent', () => {
-    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+  it('removed from it: HELD, never sent and not parked, on one answer', () => {
+    answer(['org-b']);
     expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toEqual({
       send: false,
       reason: 'workspace-removed',
       userId: 'u1',
       orgId: 'org-a',
+      park: false,
     });
     expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
     expect(workspaceAccessIn('u1', 'org-b')).toBe('member');
   });
 
-  it('an answer with no workspace at all (a disabled account reads none): the same', () => {
-    recordMembershipInputs('u1', [], beginSetUpRead());
-    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+  it('a second answer read ten minutes after the first, in the same sign-in, still without it: parked', () => {
+    answer(['org-b']);
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    // Under ten minutes: still held, and no read is due yet.
+    clock += REMOVAL_CONFIRM_AFTER_MS - 1;
+    expect(removalRecheckDue('u1', 'org-a')).toBe(false);
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    // Ten minutes after the first answer: the read that may confirm is due.
+    clock += 1;
+    expect(removalRecheckDue('u1', 'org-a')).toBe(true);
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({
       send: false,
       reason: 'workspace-removed',
+      park: true,
     });
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(true);
+    expect(removalRecheckDue('u1', 'org-a')).toBe(false);
+  });
+
+  it('listed again before the second answer: the state clears, and the row is sent as usual', () => {
+    answer(['org-b']);
+    clock += 5 * 60_000;
+    answer(['org-a', 'org-b']);
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('member');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: true, orgId: 'org-a' });
+    // Dropped again later: ten minutes from THAT answer, not the first.
+    clock += 60_000;
+    answer(['org-b']);
+    clock += REMOVAL_CONFIRM_AFTER_MS - 60_000;
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += 60_000;
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
+  });
+
+  it('an answer of another sign-in starts the ten minutes again', () => {
+    answer(['org-b']);
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b'], 'sign-in-2');
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b'], 'sign-in-2');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
+  });
+
+  it('an answer with no workspace at all is could-not-check, sent as before, until the account check finds the account live', () => {
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    answer([]);
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: true, orgId: 'org-a' });
+    // A check that started BEFORE the answer speaks for nothing.
+    noteAccountLive('u1', beginSetUpRead() - 1);
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
+    // One that started after it: the answer stands; held, then parked as above.
+    noteAccountLive('u1', beginSetUpRead());
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer([]);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
   });
 
   it('a read that failed or did not answer is never removed, and never stops a send', () => {
@@ -418,14 +497,14 @@ describe('a row of a workspace the membership answer no longer lists is never se
   });
 
   it('a row with no workspace of its own is not parked: it waits for the account to save another', () => {
-    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+    answer(['org-b']);
     expect(
       outboxSendDecision({ organizationId: null, userId: 'u1' }, { ...live, orgId: 'org-a' }),
     ).toEqual({ send: false, reason: 'workspace-loading' });
   });
 
   it('decided after whose row it is: another account and a code still owed come first', () => {
-    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+    answer(['org-b']);
     expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u2' }, live)).toEqual({
       send: false,
       reason: 'other-account',

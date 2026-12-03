@@ -32,12 +32,16 @@ export { readSetUpInputsForHold };
  *             the organization's row could not be read, or its policy is not
  *             one the app knows (and no verified factor);
  *   'removed' a membership read that ANSWERED this run does not list the
- *             workspace shown (docket B170 R11): the member was taken out
- *             of it, or the account was disabled. The app is not drawn over
- *             that workspace's name; the workspace load leaves it
+ *             workspace shown (docket B170 R11), and that answer stands
+ *             (set-up-inputs.ts workspaceAccessIn 'removed': it lists
+ *             another workspace, or none and the account check found the
+ *             account live): the member was taken out of it. The app is not
+ *             drawn over that workspace's name; the workspace load leaves it
  *             (use-workspace.ts leaveRemovedWorkspace) and the app opens in
  *             another workspace, or with none. A SAVED workspace (none shown
- *             yet) in that state is not held: the load chooses another;
+ *             yet) in that state is not held: the load chooses another.
+ *             An answer that lists NO workspace at all before that check is
+ *             'unknown' (could not check), never 'removed';
  *   null      the app: nothing is owed, nothing is kept for the workspace, or
  *             what is kept could not be judged and nothing answered this run.
  *             A read that failed, with an error answer or with none, counts
@@ -57,10 +61,12 @@ export { readSetUpInputsForHold };
  * the held workspace wait while it answers 'owed' and are sent once the
  * account has an authenticator; in 'unknown' they are tried, and a row the
  * server refuses for want of an authenticator stays queued. In 'removed'
- * they are never sent: the drains park them (outbox-scope.ts
- * 'workspace-removed'). Rows of another workspace are sent as usual. The
- * screen says how many of the held workspace's rows are waiting
- * (setUpHoldQueuedLine), except in 'removed', where none waits for it.
+ * they are never sent: they are held, and parked only once a second answer,
+ * ten minutes on in the same session, confirms the removal (outbox-scope.ts
+ * 'workspace-removed'); an answer that lists the workspace again sends them.
+ * Rows of another workspace are sent as usual. The screen says how many of
+ * the held workspace's rows are waiting (setUpHoldQueuedLine), except in
+ * 'removed', which the workspace load leaves at once.
  *
  * A LEAF beside set-up-inputs.ts: core and pure modules only.
  */
@@ -144,14 +150,22 @@ function listHasVerified(list: SessionUserForSetUp['factors']): boolean {
 export function decideSetUpHold(input: {
   inputs: SetUpInputsView['inputs'];
   membershipsFrom: SetUpInputsView['membershipsFrom'];
+  /** Whether the account is still in the workspace (set-up-inputs.ts workspaceAccessIn). */
+  access: SetUpInputsView['access'];
   hasVerified: boolean;
 }): SetUpHold {
-  const { inputs, membershipsFrom, hasVerified } = input;
-  // A read that answered this run does not hold the workspace: removed (the
-  // workspace load leaves it), whatever the factors. Nothing kept otherwise
-  // (nothing read, or only an earlier run's save): the app, however the last
-  // read ended.
-  if (!inputs) return membershipsFrom === 'this-run' ? 'removed' : null;
+  const { inputs, membershipsFrom, access, hasVerified } = input;
+  if (!inputs) {
+    // A read that answered this run does not hold the workspace and its
+    // answer stands: removed (the workspace load leaves it), whatever the
+    // factors.
+    if (access === 'removed') return 'removed';
+    // Answered this run with no workspace at all, before the account check:
+    // could not check (a disabled account reads the same answer). Nothing
+    // kept otherwise (nothing read, or only an earlier run's save): the app,
+    // however the last read ended.
+    return membershipsFrom === 'this-run' ? 'unknown' : null;
+  }
   if (inputs.policy === 'hidden') {
     if (hasVerified) return null;
     // Answered this run and could not be judged: could-not-check. Saved by an
@@ -189,6 +203,7 @@ function detailsIn(
   const hold = decideSetUpHold({
     inputs: view.inputs,
     membershipsFrom: view.membershipsFrom,
+    access: view.access,
     hasVerified: view.serverHasVerified ?? listHasVerified(sessionFactors),
   });
   const read = view.inputs?.policy;
@@ -326,8 +341,9 @@ export function createHoldPushUnbinder(unbind: () => unknown): {
 
 /** The holding screen's line about changes on this phone that have not been sent; null for none. */
 export function setUpHoldQueuedLine(hold: Exclude<SetUpHold, null>, count: number): string | null {
-  // Removed: that workspace's changes do not wait for anything; the drains
-  // park them (outbox-scope.ts 'workspace-removed').
+  // Removed: the workspace load leaves that workspace at once, so this
+  // screen is seldom drawn; its changes are held, and parked only once a
+  // second answer confirms the removal (outbox-scope.ts 'workspace-removed').
   if (hold === 'removed') return null;
   if (!Number.isFinite(count) || count <= 0) return null;
   const one = count === 1;
