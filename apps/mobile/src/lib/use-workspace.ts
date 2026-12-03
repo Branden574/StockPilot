@@ -16,6 +16,7 @@ import {
   recordMembershipInputs,
   requestAccountCheck,
 } from './set-up-inputs';
+import { createSharedReads } from './shared-read';
 import { refreshCacheOwner } from './use-cache-owner';
 import { syncAfterRunning, syncNow } from './sync';
 import { supabase } from './supabase';
@@ -356,15 +357,25 @@ async function loadWarehouses(orgId: string): Promise<WarehouseOption[] | null> 
  *  stalled request must not hold every later switch or a spinner. */
 const WAREHOUSE_READ_TIMEOUT_MS = 15_000;
 
+/**
+ * The workspace reads in flight, one per kind and key (shared-read.ts): the
+ * loads that every screen runs as it mounts, and a switch, share one
+ * membership read, one default-workspace read and one warehouse read per
+ * workspace instead of sending one each. Keyed by the account epoch too.
+ */
+const sharedRead = createSharedReads();
+
 /** loadWarehouses, answered with null (as its error path does) when it fails
- *  or takes longer than WAREHOUSE_READ_TIMEOUT_MS. */
+ *  or takes longer than WAREHOUSE_READ_TIMEOUT_MS. One read per workspace at
+ *  a time (sharedRead). */
 function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null> {
+  const epoch = accountEpoch();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       console.warn('[workspace] loadWarehouses timed out');
       resolve(null);
     }, WAREHOUSE_READ_TIMEOUT_MS);
-    loadWarehouses(orgId).then(
+    sharedRead(`warehouses ${orgId} ${epoch}`, () => loadWarehouses(orgId)).then(
       (rows) => {
         clearTimeout(timer);
         resolve(rows);
@@ -544,7 +555,10 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
       ? Promise.resolve(given)
       : boundedWorkspaceRead(
           'membership read',
-          () => loadOrgs(userId),
+          // One at a time for the loads of this account (sharedRead). Only
+          // these loads share it: the holding screen's reads and the order
+          // storefront call loadOrgs for a read of their own.
+          () => sharedRead(`membership ${userId} ${epochAtStart}`, () => loadOrgs(userId)),
           (late) => {
             if (late === null) return;
             if (accountEpoch() !== epochAtStart || membershipAnswers !== answersAtStart) return;
@@ -552,7 +566,11 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
           },
         ),
     readSavedWorkspace(AsyncStorage),
-    boundedWorkspaceRead('default organization read', () => loadProfileDefaultOrg(userId)),
+    boundedWorkspaceRead('default organization read', () =>
+      sharedRead(`default organization ${userId} ${epochAtStart}`, () =>
+        loadProfileDefaultOrg(userId),
+      ),
+    ),
     // A cache repair an earlier load or switch could not finish (below).
     readCacheRepairOwed(AsyncStorage),
   ]);
