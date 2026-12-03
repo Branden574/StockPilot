@@ -1286,7 +1286,6 @@ const REVIEWED: Record<string, Reviewed> = {
     writes: [
       'rpc:cleanup_expired_unconfirmed_order_requests',
       'rpc:insert_order_request_with_lines',
-      'rpc:publish_outbox',
     ],
   },
   'app/api/v1/public/returns/route.ts#POST': {

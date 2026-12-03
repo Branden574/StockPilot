@@ -15,7 +15,6 @@ import { hasArrayLongerThan } from '@/lib/oversized-array';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
-import { publishOutboxEventForResolvedOrganization } from '@/server/lib/outbox-events';
 import { isLinkOpen } from '@/server/services/public-catalog';
 
 import type { OrderRequestRow } from '@/server/services/order-requests';
@@ -710,27 +709,9 @@ export async function POST(req: NextRequest) {
   }
   const header = headerRow as OrderRequestRow;
 
-  // Zendesk shell: a new public order request opens a support ticket
-  // (best-effort; dormant until a zendesk connection is active). NOTE: fires at
-  // submit, before email confirmation — acceptable for v1; a follow-up could
-  // move this to the confirmation RPC to avoid unconfirmed/bot submissions.
-  // Recorded through the service client by the one export-event helper
-  // (server/lib/outbox-events.ts), in the link's organization resolved above;
-  // it never throws, so a failed write never fails the submission, and it
-  // reports one.
-  await publishOutboxEventForResolvedOrganization(
-    { organizationId, resolvedBy: 'public_request_link' },
-    {
-      topic: 'public_request.created',
-      aggregateId: header.id,
-      payload: {
-        orderRequestId: header.id,
-        requesterEmail,
-        requesterName: body.requesterName,
-        status: 'pending_confirmation',
-      },
-    },
-  );
+  // No support-ticket event here: the request's public_request.created event
+  // (a Zendesk ticket) is recorded when the request is confirmed, by the
+  // confirm route (app/r/confirm/submit/route.ts).
 
   // 7. Send the confirm-click email. The row is sitting at
   // `pending_confirmation`; until the recipient clicks the link the

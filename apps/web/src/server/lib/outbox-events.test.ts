@@ -147,7 +147,7 @@ describe('publishOutboxEvent: a signed-in member action', () => {
 describe('publishOutboxEventForResolvedOrganization: a requester return or a public request', () => {
   it.each([
     ['return.created', 'return', 'requester_return'],
-    ['public_request.created', 'order_request', 'public_request_link'],
+    ['public_request.created', 'order_request', 'public_request_confirmation'],
   ] as const)(
     'records %s on the service client in the resolved organization',
     async (topic, aggregateType, resolvedBy) => {
@@ -177,7 +177,7 @@ describe('publishOutboxEventForResolvedOrganization: a requester return or a pub
     'refuses %s, which only a member action records, and reports it',
     async (topic) => {
       await publishOutboxEventForResolvedOrganization(
-        { organizationId: 'org-resolved', resolvedBy: 'public_request_link' },
+        { organizationId: 'org-resolved', resolvedBy: 'public_request_confirmation' },
         { topic: topic as never, aggregateId: ID, payload: {} },
       );
       expect(holder.creates).toBe(0);
@@ -212,7 +212,10 @@ describe('the dedupe key names the document in lower case', () => {
   });
 
   it('a member-free event for an upper-case id has the same key as for the lower-case id', async () => {
-    const resolved = { organizationId: 'org-resolved', resolvedBy: 'public_request_link' } as const;
+    const resolved = {
+      organizationId: 'org-resolved',
+      resolvedBy: 'public_request_confirmation',
+    } as const;
     await publishOutboxEventForResolvedOrganization(resolved, {
       topic: 'public_request.created',
       aggregateId: UPPER,
@@ -268,7 +271,7 @@ describe('a failed write is reported and never thrown', () => {
     });
     await expect(
       publishOutboxEventForResolvedOrganization(
-        { organizationId: 'org-resolved', resolvedBy: 'public_request_link' },
+        { organizationId: 'org-resolved', resolvedBy: 'public_request_confirmation' },
         { topic: 'public_request.created', aggregateId: ID, payload: {} },
       ),
     ).resolves.toBeUndefined();
