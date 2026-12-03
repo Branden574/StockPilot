@@ -50,7 +50,10 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
         else toast.error(res.error.message);
         return;
       }
-      toast.success(label);
+      // A completion saved without its kit handed out (Bundles is off) says
+      // so under the success message.
+      if (res.data.notice) toast.success(label, { description: res.data.notice });
+      else toast.success(label);
       router.refresh();
     } finally {
       setBusy(null);

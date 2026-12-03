@@ -69,6 +69,18 @@ describe('ScheduleStatusActions', () => {
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('a completion whose kit was not handed out because Bundles is off says so under the success message', async () => {
+    const notice = "This event's kit was not handed out because Bundles is turned off.";
+    h.update.mockResolvedValue({ ok: true, data: { id: 'ev-1', notice } });
+    const user = userEvent.setup();
+    render(<ScheduleStatusActions eventId="ev-1" currentStatus="in_progress" />);
+    await user.click(screen.getByRole('button', { name: 'Mark complete' }));
+    await waitFor(() =>
+      expect(h.success).toHaveBeenCalledWith('Event marked complete.', { description: notice }),
+    );
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('a refused change says why and does not refresh', async () => {
     h.update.mockResolvedValue({ ok: false, error: { message: 'Not allowed.' } });
     const user = userEvent.setup();
