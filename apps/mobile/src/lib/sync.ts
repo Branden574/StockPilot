@@ -56,6 +56,7 @@ import {
 import { OutboxSessionChangedError, OWNED_BY_USER_SQL, outboxSendDecision } from './outbox-scope';
 import { clearPhotoCaches, wipeWithPhotoCaches } from './photo-cache-wipe';
 import { listPending, markFailed, markHeld, markOk, markRejected, markSending } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import { setUpHoldIn } from './set-up-hold';
 import {
@@ -918,6 +919,17 @@ export async function drainQueue(): Promise<{
       // Held while its workspace owes authenticator set-up: the inputs are
       // read again from time to time, which is what lets it go.
       if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+      // Its workspace no longer lists this account (docket B170 N7): never
+      // sent; parked with the sentence that is true for it, or left as it is
+      // until that can be told (removed-workspace-parking.ts).
+      if (decision.reason === 'workspace-removed') {
+        const parked = removedWorkspaceParkedMessage(action, decision.userId);
+        if (parked !== null) {
+          await markRejected(action.id, parked);
+          forgetRowRefusal(action.idempotencyKey);
+          rejected += 1;
+        }
+      }
       continue;
     }
 

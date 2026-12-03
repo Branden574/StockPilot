@@ -5,8 +5,10 @@ import { handOverLiveUser } from './mfa-reconcile';
 import { noteSavedHoldWorkspace } from './set-up-hold';
 import {
   beginSetUpRead,
+  noteAccountLive,
   noteServerReadUser,
   noteSetUpReadOutcome,
+  registerAccountCheck,
   registerSetUpInputsSource,
 } from './set-up-inputs';
 import { supabase } from './supabase';
@@ -15,9 +17,9 @@ import { readSavedWorkspace } from './workspace-keys';
 
 /**
  * Connects set-up-inputs.ts (a leaf) to the app: AsyncStorage for the saved
- * inputs, and the read the queued-work hold and the holding screen ask for;
- * and set-up-hold.ts to the saved workspace. Called once by use-sync.ts,
- * which the root layout loads at start.
+ * inputs, the read the queued-work hold and the holding screen ask for, and
+ * the account check the drains ask for; and set-up-hold.ts to the saved
+ * workspace. Called once by use-sync.ts, which the root layout loads at start.
  */
 
 /** How long the membership read waits, as a workspace load does (use-workspace.ts). */
@@ -54,6 +56,30 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   if (orgs === null) noteSetUpReadOutcome(user.id, readSeq, 'no-answer');
 }
 
+/**
+ * THE ACCOUNT CHECK (set-up-inputs.ts requestAccountCheck), asked for by the
+ * drains for a queued row whose workspace an answer with no workspace at all
+ * dropped (docket B170 N7): is this a live account removed from every
+ * workspace, or a disabled one? The user read cannot tell (the auth server
+ * answers it for a banned user while the access token lives); a session
+ * refresh can. One bounded refresh, numbered as it starts:
+ *   - the server renews the session: the account is live (noteAccountLive),
+ *     and the next pass parks the row as not a member;
+ *   - the server refuses it: auth-js ends the session itself (SIGNED_OUT,
+ *     which auth-context.tsx takes as an involuntary sign-out: the sign-in
+ *     screen, the queue kept), and the eviction at the next sign-in parks
+ *     the row as disabled;
+ *   - no answer, or one auth-js retries (a network failure, a 5xx): nothing
+ *     is recorded and nothing ends; the next pass asks again after the
+ *     interval.
+ */
+async function checkAccountNow(): Promise<void> {
+  const checkSeq = beginSetUpRead();
+  const answer = await withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null);
+  const user = answer && !answer.error ? answer.data.session?.user : null;
+  if (user) noteAccountLive(user.id, checkSeq);
+}
+
 /** A user read the server answered with an error (auth-js gives a network failure status 0). */
 function answeredWithError(answer: { error: unknown } | null): boolean {
   const status = (answer?.error as { status?: unknown } | null | undefined)?.status;
@@ -67,6 +93,7 @@ export function connectSetUpInputs(): void {
   if (connected) return;
   connected = true;
   void registerSetUpInputsSource({ storage: AsyncStorage, read: readSetUpInputsNow });
+  registerAccountCheck(checkAccountNow);
   // The workspace the holding screen checks before a workspace load shows one
   // (a cold start offline shows none).
   void readSavedWorkspace(AsyncStorage).then(noteSavedHoldWorkspace, () => undefined);

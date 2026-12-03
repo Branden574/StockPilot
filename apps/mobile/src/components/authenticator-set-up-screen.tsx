@@ -18,6 +18,7 @@ import { Body, Display } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
 import { pendingCountInWorkspace } from '@/lib/cycle-count-cache';
 import { cycleCountSync } from '@/lib/cycle-count-sync';
+import { REMOVED_HOLD_BODY, REMOVED_HOLD_TITLE } from '@/lib/parked-access-words';
 import {
   readSetUpInputsForHold,
   setUpCheckAnswered,
@@ -25,9 +26,10 @@ import {
   setUpHoldQueuedLine,
   setUpHoldWorkspaces,
   subscribeSetUpHold,
+  type SetUpHold,
 } from '@/lib/set-up-hold';
 import { useTheme } from '@/lib/use-theme';
-import { setActiveOrg } from '@/lib/use-workspace';
+import { leaveRemovedWorkspace, setActiveOrg } from '@/lib/use-workspace';
 import { webLink } from '@/lib/web-links';
 
 import {
@@ -50,8 +52,15 @@ import {
  *   'unknown' "Your access could not be checked": a check answered and could
  *             not be judged. Its body claims nothing about the member and
  *             never names the organization.
+ *   'removed' "This workspace is no longer available" (docket B170 R11): a
+ *             check answered without the workspace shown. Never names it.
+ *             The workspace load leaves it at that answer, so this is
+ *             seldom drawn: it covers a load that shows the workspace again
+ *             (one that started before the answer), and leaves it again.
  *
- * Every sentence is core's; the queued-work line is set-up-hold.ts's. The
+ * Every sentence is core's, but the removed state's two, which are
+ * parked-access-words.ts's (draft words, one place); the queued-work line is
+ * set-up-hold.ts's. The
  * actions: Set up on the website (owed only), Check again, Switch workspace
  * (when another organization is kept for the account), Sign out, Delete my
  * account (the delete sheet, delete-account-confirm-sheet.tsx: the account
@@ -82,7 +91,7 @@ import {
  * action is a named button of at least 44pt (the shared 52pt Button); the
  * content scrolls, so the largest text fits a 320pt phone.
  */
-export function AuthenticatorSetUpScreen({ state }: { state: 'owed' | 'unknown' }) {
+export function AuthenticatorSetUpScreen({ state }: { state: Exclude<SetUpHold, null> }) {
   const { session, signOut } = useAuth();
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
@@ -142,6 +151,13 @@ export function AuthenticatorSetUpScreen({ state }: { state: 'owed' | 'unknown' 
       appSub.remove();
     };
   }, [countWaiting]);
+
+  // Removed: the workspace load leaves the workspace (use-workspace.ts), and
+  // this screen lets go once it has. Asked here for a workspace shown again
+  // after the answer that removed it.
+  React.useEffect(() => {
+    if (state === 'removed' && userId) leaveRemovedWorkspace(userId);
+  }, [state, userId]);
 
   // The state's heading takes VoiceOver's focus when this screen replaces the
   // app, and again when the state changes.
@@ -306,15 +322,20 @@ export function AuthenticatorSetUpScreen({ state }: { state: 'owed' | 'unknown' 
   );
 }
 
-/** The state's own heading: set-up owed, or the check that could not be judged. */
-function holdTitle(state: 'owed' | 'unknown'): string {
+/** The state's own heading: set-up owed, the check that could not be judged, or removed. */
+function holdTitle(state: Exclude<SetUpHold, null>): string {
+  if (state === 'removed') return REMOVED_HOLD_TITLE;
   return state === 'unknown'
     ? AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.title
     : AUTHENTICATOR_SET_UP_TITLE;
 }
 
-/** The state's own body: core's organization sentence for a policy as read, else could-not-check. */
-function holdBody(state: 'owed' | 'unknown', details: ReturnType<typeof setUpHoldDetails>): string {
+/** The state's own body: core's organization sentence for a policy as read, else could-not-check, or removed. */
+function holdBody(
+  state: Exclude<SetUpHold, null>,
+  details: ReturnType<typeof setUpHoldDetails>,
+): string {
+  if (state === 'removed') return REMOVED_HOLD_BODY;
   if (state === 'unknown') return AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.body;
   return details.policy
     ? authenticatorSetUpHoldBody(details.name, details.policy)

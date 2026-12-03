@@ -16,9 +16,11 @@ import {
 } from './outbox-scope';
 import {
   beginSetUpRead,
+  noteMembershipReadFailed,
   noteServerReadUser,
   recordMembershipInputs,
   resetSetUpInputsForTests,
+  workspaceAccessIn,
 } from './set-up-inputs';
 
 /**
@@ -352,6 +354,85 @@ describe('a row whose own workspace owes authenticator set-up is held', () => {
     // set-up: another account's row takes the path it always took.
     expect(heldForSetUp({ organizationId: 'org-all', userId: 'u2' }, live)).toBe(false);
     expect(heldForSetUp({ organizationId: 'org-all', userId: null }, live)).toBe(true);
+  });
+});
+
+/**
+ * docket B170 (N7). A workspace a membership read ANSWERED this run without
+ * is "removed" for this account: the member was taken out of it, or the
+ * account was disabled (its read answers with no workspace at all). A row of
+ * that workspace is never sent; the drains park it. A read that failed, did
+ * not answer, or an earlier run's saved copy, is never "removed".
+ */
+describe('a row of a workspace the membership answer no longer lists is never sent', () => {
+  const live = { orgId: 'org-b', userId: 'u1', stepUpOwed: false };
+  const membership = (organizationId: string) => ({
+    organizationId,
+    role: 'staff',
+    organization: { name: organizationId, mfa_policy: 'optional' },
+  });
+
+  beforeEach(() => {
+    resetSetUpInputsForTests();
+    recordMembershipInputs('u1', [membership('org-a'), membership('org-b')], beginSetUpRead());
+    noteServerReadUser({ id: 'u1', factors: [] });
+  });
+  afterEach(() => resetSetUpInputsForTests());
+
+  it('the answer lists the workspace: sent, as before', () => {
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+      orgId: 'org-a',
+    });
+  });
+
+  it('removed from it: held for parking, never sent', () => {
+    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toEqual({
+      send: false,
+      reason: 'workspace-removed',
+      userId: 'u1',
+      orgId: 'org-a',
+    });
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
+    expect(workspaceAccessIn('u1', 'org-b')).toBe('member');
+  });
+
+  it('an answer with no workspace at all (a disabled account reads none): the same', () => {
+    recordMembershipInputs('u1', [], beginSetUpRead());
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+      send: false,
+      reason: 'workspace-removed',
+    });
+  });
+
+  it('a read that failed or did not answer is never removed, and never stops a send', () => {
+    noteMembershipReadFailed('u1', beginSetUpRead(), true);
+    noteMembershipReadFailed('u1', beginSetUpRead(), false);
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+    });
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('member');
+    // Nothing read this run for another account: unknown, never removed.
+    expect(workspaceAccessIn('u2', 'org-a')).toBe('unknown');
+  });
+
+  it('a row with no workspace of its own is not parked: it waits for the account to save another', () => {
+    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+    expect(
+      outboxSendDecision({ organizationId: null, userId: 'u1' }, { ...live, orgId: 'org-a' }),
+    ).toEqual({ send: false, reason: 'workspace-loading' });
+  });
+
+  it('decided after whose row it is: another account and a code still owed come first', () => {
+    recordMembershipInputs('u1', [membership('org-b')], beginSetUpRead());
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u2' }, live)).toEqual({
+      send: false,
+      reason: 'other-account',
+    });
+    expect(
+      outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, { ...live, stepUpOwed: true }),
+    ).toEqual({ send: false, reason: 'step-up-owed' });
   });
 });
 

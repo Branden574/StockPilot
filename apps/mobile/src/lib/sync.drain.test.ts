@@ -7,11 +7,15 @@ import { contextUnavailableBody } from '@stockpilot/core';
 
 import { adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
 import { OutboxSessionChangedError } from './outbox-scope';
+import { PARKED_NOT_A_MEMBER, PARKED_SERVER_REFUSED } from './parked-access-words';
 import {
   beginSetUpRead,
   keptRefusalCountForTests,
+  noteAccountLive,
+  noteMembershipReadFailed,
   noteServerReadUser,
   recordMembershipInputs,
+  registerAccountCheck,
   registerSetUpInputsSource,
   resetSetUpInputsForTests,
   setUpInputsReadInFlight,
@@ -188,7 +192,8 @@ beforeEach(() => {
         Object.entries(setUpReads.policies).map(([organizationId, mfa_policy]) => ({
           organizationId,
           role: 'staff',
-          organization: { name: organizationId, mfa_policy },
+          // 'hidden': the membership is returned, its organization row is not.
+          organization: mfa_policy === 'hidden' ? null : { name: organizationId, mfa_policy },
         })),
         at,
       );
@@ -198,7 +203,7 @@ beforeEach(() => {
 
 /** What the check a kept refusal asks for reads: each workspace's policy, and the account's factors. */
 const setUpReads: {
-  policies: Record<string, 'optional' | 'admins_required' | 'all_required'>;
+  policies: Record<string, 'optional' | 'admins_required' | 'all_required' | 'hidden'>;
   verified: boolean;
   count: number;
 } = { policies: {}, verified: false, count: 0 };
@@ -1322,11 +1327,13 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
-  it('403 with no details.reason, the row\'s workspace missing from the read: kept on every pass, never parked', async () => {
+  it("403 with no details.reason, the row's workspace read but not judged: kept on every pass, never parked", async () => {
     // The check reads this account's memberships, and the row's workspace is
-    // not among them (a partial read, or a membership the read did not
-    // return). That is not evidence that nothing is owed there.
-    delete setUpReads.policies['org-a'];
+    // among them with its organization row unreadable. That is not evidence
+    // that nothing is owed there. (A workspace missing from an answered read
+    // is no longer this case: the account is not in it, and its rows are
+    // parked, never sent; docket B170 N7, at the end of this file.)
+    setUpReads.policies['org-a'] = 'hidden';
     apiMock.api.mockImplementation(async (path: string) => {
       calls.log.push(`api:${path}`);
       throw setUpRefusal(false);
@@ -1808,5 +1815,96 @@ describe('every sync asks the header badge to count the outbox again', () => {
     } finally {
       setSyncBadgeRecount(null);
     }
+  });
+});
+
+/**
+ * docket B170 (N7). A row whose own workspace a membership read ANSWERED this
+ * run without (the member was removed, or the account was disabled and reads
+ * no workspace at all) is never sent. It is parked with a sentence that is
+ * true: "not sent" only for a row never sent, and "not a member" only once
+ * the account is known to be live (the answer listed another workspace, or a
+ * session refresh that started after the answer found it live).
+ */
+describe('drainQueue — a row of a workspace the account is no longer in is parked, never sent', () => {
+  const RECEIPT_A: Row = { ...RECEIPT, organizationId: 'org-a', userId: 'u1', attempts: 0 };
+  const ADJUST_A_SENT_ONCE: Row = {
+    id: 29,
+    kind: 'adjust_stock',
+    idempotencyKey: 'k29',
+    organizationId: 'org-a',
+    userId: 'u1',
+    attempts: 1,
+    payload: { itemId: 'item-1', quantityChange: 1, movementType: 'add', itemLabel: 'Delta' },
+  };
+  const answer = (orgIds: string[]) =>
+    recordMembershipInputs(
+      'u1',
+      orgIds.map((organizationId) => ({
+        organizationId,
+        role: 'staff',
+        organization: { name: organizationId, mfa_policy: 'optional' },
+      })),
+      beginSetUpRead(),
+    );
+  const checks = { count: 0 };
+  beforeEach(() => {
+    checks.count = 0;
+    registerAccountCheck(async () => {
+      checks.count += 1;
+    });
+  });
+  function lastErrorOf(id: number): string | undefined {
+    const call = queueMock.markRejected.mock.calls.find((c) => c[0] === id);
+    return call?.[1] as string | undefined;
+  }
+
+  it('removed, another workspace listed: parked at once, nothing sent; a row sent before says it was refused', async () => {
+    answer(['org-b']);
+    pending([RECEIPT_A, ADJUST_A_SENT_ONCE]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 2 });
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(queueMock.markSending).not.toHaveBeenCalled();
+    expect(lastErrorOf(1)).toBe(PARKED_NOT_A_MEMBER);
+    expect(lastErrorOf(29)).toBe(`+1 to Delta: ${PARKED_SERVER_REFUSED}`);
+    expect(checks.count).toBe(0);
+  });
+
+  it('an answer with no workspace at all: a row sent before is parked as refused; a row never sent waits for the account check', async () => {
+    answer([]);
+    pending([RECEIPT_A, ADJUST_A_SENT_ONCE]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(lastErrorOf(29)).toBe(`+1 to Delta: ${PARKED_SERVER_REFUSED}`);
+    // Not sent, not parked: it may be a disabled account, whose words differ.
+    expect(lastErrorOf(1)).toBeUndefined();
+    expect(calls.log).not.toContain('markFailed:1');
+    expect(checks.count).toBe(1);
+    // A second pass inside the interval asks for no second check.
+    queueMock.markRejected.mockClear();
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(checks.count).toBe(1);
+  });
+
+  it('once a check that started after the answer found the session live, the row never sent is parked as not a member', async () => {
+    const before = beginSetUpRead();
+    answer([]);
+    // A check that started BEFORE the answer proves nothing about it.
+    noteAccountLive('u1', before);
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    noteAccountLive('u1', beginSetUpRead());
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(lastErrorOf(1)).toBe(PARKED_NOT_A_MEMBER);
+    expect(apiMock.api).not.toHaveBeenCalled();
+  });
+
+  it('a membership read that failed is never removed: the row is sent as before, nothing parked', async () => {
+    answer(['org-a', 'org-b']);
+    noteMembershipReadFailed('u1', beginSetUpRead(), true);
+    pending([RECEIPT_A]);
+    expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 });

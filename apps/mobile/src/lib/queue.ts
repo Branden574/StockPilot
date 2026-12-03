@@ -8,6 +8,7 @@ import {
 } from './adjust-outbox';
 import { getDb, queuedWrite } from './db';
 import { HELD_FOR_OTHER_SQL, OWNED_BY_USER_SQL } from './outbox-scope';
+import { PARKED_SERVER_REFUSED } from './parked-access-words';
 import { shownLastError } from './parked-set-up-words';
 import { REJECTED_KEEP_MAX, rejectedPruneCutoff } from './rejected-work';
 import { liveOutboxScope, outboxWriteScope } from './session-scope';
@@ -271,12 +272,18 @@ export async function markRejectedWithin(
  * `cycle_count_lines.local_dirty`: the caller wipes that whole table
  * immediately afterwards, so there is no line left to strand.
  *
+ * THE WORDS ARE TRUE PER ROW (docket B170 N7). `error` says the change was
+ * not sent; it is stored only on a row with no attempt recorded. A row this
+ * phone already sent (one attempt or more: refused, or kept for a check)
+ * says the server refused it (parked-access-words.ts), never "not sent".
+ *
  * @returns how many rows were rejected (for logging / the hand-test).
  */
 export async function rejectAllPending(
   error: string,
   evictedUserId: string | null,
 ): Promise<number> {
+  const neverSent = error.slice(0, 1000);
   const result = await queuedWrite((db) =>
     evictedUserId
       ? // Legacy rows are stamped with the evicted account as they are parked:
@@ -285,20 +292,20 @@ export async function rejectAllPending(
         db.runAsync(
           `update pending_actions
             set status = 'rejected',
-                last_error = ?,
+                last_error = case when attempts > 0 then ? else ? end,
                 last_attempt_at = ?,
                 user_id = coalesce(user_id, ?)
           where status in ('pending','sending','failed')
             and ${OWNED_BY_USER_SQL}`,
-          [error.slice(0, 1000), Date.now(), evictedUserId, evictedUserId],
+          [PARKED_SERVER_REFUSED, neverSent, Date.now(), evictedUserId, evictedUserId],
         )
       : db.runAsync(
           `update pending_actions
             set status = 'rejected',
-                last_error = ?,
+                last_error = case when attempts > 0 then ? else ? end,
                 last_attempt_at = ?
           where status in ('pending','sending','failed')`,
-          [error.slice(0, 1000), Date.now()],
+          [PARKED_SERVER_REFUSED, neverSent, Date.now()],
         ),
   );
   return result.changes;

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
+import { PARKED_NOT_A_MEMBER, PARKED_SERVER_REFUSED } from './parked-access-words';
 import {
   beginSetUpRead,
   keptRefusalCountForTests,
@@ -893,5 +894,50 @@ describe('another account’s superseded count is parked with the replaced sente
     expect(cacheMock.outboxAck).not.toHaveBeenCalled();
     expect(apiMock.api).not.toHaveBeenCalled();
     expect(calls.log).toEqual(['outboxReject:2']);
+  });
+});
+
+/**
+ * docket B170 (N7), the twin of sync.drain.test.ts: a count of a workspace a
+ * membership read answered this run without is parked (outboxReject, so its
+ * line is not left flagged unsynced), never sent; the words are true.
+ */
+describe('CycleCountSyncEngine drain — a count of a workspace the account is no longer in', () => {
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+  const answer = (orgIds: string[]) =>
+    recordMembershipInputs(
+      'u1',
+      orgIds.map((organizationId) => ({
+        organizationId,
+        role: 'staff',
+        organization: { name: organizationId, mfa_policy: 'optional' },
+      })),
+      beginSetUpRead(),
+    );
+  const rejectedWith = (id: number) =>
+    cacheMock.outboxReject.mock.calls.find((c) => c[0] === id)?.[1] as string | undefined;
+
+  it('removed, another workspace listed: parked at once with the true sentence, nothing sent', async () => {
+    answer(['org-b']);
+    const sentBefore = { ...countRow(2, 'l2', { org: 'org-a', user: 'u1' }), attempts: 2 };
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' }), sentBefore];
+
+    await cycleCountSync.forceSync();
+
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual(['outboxReject:1', 'outboxReject:2']);
+    expect(rejectedWith(1)).toBe(PARKED_NOT_A_MEMBER);
+    expect(rejectedWith(2)).toBe(PARKED_SERVER_REFUSED);
+  });
+
+  it('an answer with no workspace at all: a count never sent is neither sent nor parked yet', async () => {
+    answer([]);
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+
+    await cycleCountSync.forceSync();
+
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual([]);
   });
 });

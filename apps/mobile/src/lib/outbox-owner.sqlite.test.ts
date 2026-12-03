@@ -416,6 +416,29 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
     expect(await queue.countRejected()).toBe(0);
   });
 
+  it('the parked words are true per row: a row sent before is "refused", never "not sent" (B170 N7)', async () => {
+    const { ACCOUNT_DISABLED_REJECTION } = await import('./drain-failure');
+    const { PARKED_ACCOUNT_DISABLED, PARKED_SERVER_REFUSED } =
+      await import('./parked-access-words');
+    // Row 2 was sent twice and refused (a 403, then a 401) before the eviction.
+    raw.prepare('update pending_actions set attempts = 2 where id = 2').run();
+    await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
+    const lastError = (id: number) =>
+      (
+        raw.prepare('select last_error from pending_actions where id = ?').get(id) as {
+          last_error: string;
+        }
+      ).last_error;
+    expect(lastError(1)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(2)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(3)).toBe(PARKED_ACCOUNT_DISABLED);
+    for (const id of [1, 2, 3]) expect(lastError(id)).not.toMatch(/never sent/i);
+    // Another account's rows are not touched.
+    expect(raw.prepare('select last_error from pending_actions where id = 4').get()).toEqual({
+      last_error: null,
+    });
+  });
+
   it('the fallback wipe (rejection failed) deletes the evicted account\'s unsent rows only', async () => {
     const { wipeForEviction } = await import('./db');
     await wipeForEviction('u1');

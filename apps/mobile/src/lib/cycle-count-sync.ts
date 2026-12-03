@@ -26,6 +26,7 @@ import {
   REPLACED_BY_LATER_COUNT,
 } from './outbox-scope';
 import { countRejected, countUnconfirmedAdjust, markHeld } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import {
   forgetRowRefusal,
@@ -430,6 +431,18 @@ class CycleCountSyncEngine {
           // Held while its workspace owes authenticator set-up: the inputs
           // are read again from time to time, which is what lets it go.
           if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+          // Its workspace no longer lists this account (docket B170 N7):
+          // never sent; parked with the sentence that is true for it (the
+          // line's dirty flag cleared with it), or left as it is until that
+          // can be told (removed-workspace-parking.ts).
+          if (decision.reason === 'workspace-removed') {
+            const parked = removedWorkspaceParkedMessage(row, decision.userId);
+            if (parked !== null) {
+              anyRejected = true;
+              await outboxReject(row.id, parked);
+              forgetRowRefusal(row.idempotencyKey);
+            }
+          }
           continue;
         }
         // A restart into an update is waiting (pauseForRestart): this row and

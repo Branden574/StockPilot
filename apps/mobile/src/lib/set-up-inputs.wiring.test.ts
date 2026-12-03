@@ -75,12 +75,24 @@ describe('the inputs: policy and role from the membership read, factors from eve
 
 describe('both drains: the hold, the check after a kept 403, and the read that releases a held row', () => {
   it.each([
-    ['sync.ts', 'action', 'markFailed(action.id, msg)'],
-    ['cycle-count-sync.ts', 'row', 'outboxBumpFailure(row.id, msg)'],
-  ])('%s', (file, rowName, keep) => {
+    [
+      'sync.ts',
+      'action',
+      'markFailed(action.id, msg)',
+      'await markRejected(action.id, parked); forgetRowRefusal(action.idempotencyKey); rejected += 1;',
+    ],
+    [
+      'cycle-count-sync.ts',
+      'row',
+      'outboxBumpFailure(row.id, msg)',
+      'anyRejected = true; await outboxReject(row.id, parked); forgetRowRefusal(row.idempotencyKey);',
+    ],
+  ])('%s', (file, rowName, keep, park) => {
     const src = code(file);
+    // A row of a workspace the membership answer no longer lists (docket
+    // B170 N7) is never sent: parked with its true sentence, or left as it is.
     expect(src).toContain(
-      `const decision = outboxSendDecision(${rowName}, await liveOutboxScope()); if (!decision.send) { if (decision.reason === 'set-up-owed') requestSetUpInputsRead(); continue; }`,
+      `const decision = outboxSendDecision(${rowName}, await liveOutboxScope()); if (!decision.send) { if (decision.reason === 'set-up-owed') requestSetUpInputsRead(); if (decision.reason === 'workspace-removed') { const parked = removedWorkspaceParkedMessage(${rowName}, decision.userId); if (parked !== null) { ${park} } } continue; }`,
     );
     expect(src).toContain(
       `classifyDrainFailure(e, { accountDisabled: getAccountDisabled(), setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, ${rowName}.idempotencyKey), });`,

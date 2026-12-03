@@ -135,7 +135,7 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
     })),
     readSeq,
   );
-  return rows
+  const orgs = rows
     .map((r) => {
       const orgField = r.organizations as { name?: string } | { name?: string }[] | null;
       const org = Array.isArray(orgField) ? orgField[0] : orgField;
@@ -146,6 +146,43 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
       };
     })
     .filter((o) => !!o.id);
+  // Whoever read it (a workspace load, or the holding screen's Check again):
+  // the workspace shown is left at once when this answer no longer lists it.
+  leaveRemovedWorkspace(userId, orgs);
+  return orgs;
+}
+
+/**
+ * THE WORKSPACE SHOWN IS NO LONGER THE ACCOUNT'S (docket B170 R11): a
+ * membership read answered without it (the member was removed, or the
+ * account was disabled and reads none). Its name, organizations and
+ * warehouses leave memory at once, and a load with this answer chooses
+ * another workspace, or none. Before, the holding screen let go at the
+ * answer while the workspace in memory was still the removed one, and the
+ * app drew its name (about half a second on the simulator) until a load
+ * chose another.
+ *
+ * The screens are told BEFORE the hold (publish tells the hold first, so a
+ * hold that comes up is up before a screen draws the workspace): here the
+ * hold comes down, and it must find every screen already off the removed
+ * workspace. Nothing for another account, nothing with no workspace shown,
+ * and nothing when the answer still lists it. `memberships` is the answer
+ * itself (OrgOption form), handed to the load in place of a read of its own;
+ * without it (the holding screen, set-up-hold.ts 'removed') the load reads
+ * again.
+ */
+export function leaveRemovedWorkspace(userId: string, memberships?: OrgOption[]): void {
+  const shown = cached.activeOrgId;
+  if (epochUserId !== userId || shown === null) return;
+  if (memberships ? memberships.some((o) => o.id === shown) : setUpHoldIn(userId) !== 'removed') {
+    return;
+  }
+  shownEpoch = null;
+  forgetWorkspacePicks();
+  cached = { ...noWorkspace(true), orgs: memberships ?? [] };
+  for (const fn of listeners) fn(cached);
+  noteHoldWorkspace(userId, null);
+  void retryWorkspace(memberships);
 }
 
 /**
@@ -672,15 +709,16 @@ let retrying: Promise<void> | null = null;
  * Nothing happens while a workspace is shown (a switch or a load chose it),
  * while a load is already running, or with nobody signed in. It is an
  * ordinary hydrate, so the account epoch and switch rules above apply to it
- * unchanged.
+ * unchanged. `memberships`, when given, is a membership answer just taken
+ * (leaveRemovedWorkspace): the load uses it in place of a read of its own.
  */
-export function retryWorkspace(): Promise<void> {
+export function retryWorkspace(memberships?: OrgOption[]): Promise<void> {
   if (retrying) return retrying;
   const userId = epochUserId;
   // A load already running (a screen that just mounted) answers the same way.
   if (!userId || cached.activeOrgId !== null || loadsRunning > 0) return Promise.resolve();
   publish({ loading: true });
-  const run = hydrate(userId)
+  const run = hydrate(userId, memberships)
     .catch((err: unknown) => {
       // A storage read that threw: the screen offers Try again again, never a
       // spinner that waits on a load that has ended.

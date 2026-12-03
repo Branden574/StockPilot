@@ -46,6 +46,24 @@ import {
  *     released by the same answer that lets the member in. They never set a
  *     refusal mark and never move the queue's minimum interval.
  *
+ * IS THE ACCOUNT STILL IN THE WORKSPACE (docket B170, R11 and N7)? A separate
+ * question from the answers above, asked by the send decision, the drains and
+ * the hold (workspaceAccessIn):
+ *   'member'  the kept memberships list the workspace;
+ *   'removed' a membership read ANSWERED this run without it: the member was
+ *             taken out of it, or the account was disabled (a disabled
+ *             account's read answers with no workspace at all);
+ *   'unknown' nothing was read this run (only an earlier run's save, or
+ *             nothing kept). A read that failed or did not answer never
+ *             changes what was kept, so it can never make a workspace
+ *             'removed': "could not check" is never "removed".
+ * Which of the two a 'removed' is, is told only by what the account can
+ * still do: an answer that lists another workspace, or a session refresh that
+ * STARTED after the answer and renewed the session (noteAccountLive), shows
+ * the account is live, so it was removed (accountLiveSinceAnswer). The
+ * refresh is asked for by the drains (requestAccountCheck); one the server
+ * refuses ends the session (auth-js signs out).
+ *
  * A LEAF: core only. AsyncStorage and the reads are handed in by
  * set-up-inputs-source.ts (registerSetUpInputsSource), so the drains and the
  * send decision import nothing native.
@@ -159,6 +177,13 @@ export type SetUpReadOutcome = 'answered' | 'failed' | 'no-answer';
 /** Each account's latest read outcome, by the number the read took at its start. */
 const readOutcomes = new Map<string, { outcome: SetUpReadOutcome; readSeq: number }>();
 
+/**
+ * Per account: the number taken at the START of the newest session check
+ * that found the session live (noteAccountLive). It speaks for a membership
+ * answer only when it is the later of the two.
+ */
+const accountLiveAt = new Map<string, number>();
+
 /** Told after every change of what is kept (the holding screen's decision). */
 const listeners = new Set<() => void>();
 
@@ -178,6 +203,10 @@ let followUp: Promise<void> | null = null;
 let followUpFor: string | null = null;
 let lastAskAt = -Infinity;
 let lastReadAskedAt = -Infinity;
+/** The session check registered by set-up-inputs-source.ts (registerAccountCheck). */
+let accountCheck: (() => Promise<void>) | null = null;
+let accountCheckInFlight = false;
+let lastAccountCheckAt = -Infinity;
 let saveChain: Promise<void> = Promise.resolve();
 /**
  * The number taken by the last forgetSetUpInputs: a read that started at or
@@ -352,6 +381,48 @@ export function setUpOwedIn(userId: string | null, orgId: string | null): SetUpA
   return answer(userId, orgId, null);
 }
 
+/** Whether the account is still in a workspace, from what was read (see the file header). */
+export type WorkspaceAccess = 'member' | 'removed' | 'unknown';
+
+export function workspaceAccessIn(userId: string | null, orgId: string | null): WorkspaceAccess {
+  if (!userId || !orgId) return 'unknown';
+  const account = memberships.get(userId);
+  if (!account) return 'unknown';
+  if (account.orgs[orgId]) return 'member';
+  // Only a read that ANSWERED this run says a workspace is gone. An earlier
+  // run's save is no answer about now, and a read that failed or did not
+  // answer never replaced what was kept.
+  return account.readSeq === null ? 'unknown' : 'removed';
+}
+
+/**
+ * A session check (set-up-inputs-source.ts) found this account's session
+ * live: the server renewed it. `checkSeq` is what beginSetUpRead gave the
+ * check as it STARTED, so it proves the account live only for a membership
+ * answer that began before it.
+ */
+export function noteAccountLive(userId: string | null | undefined, checkSeq: number): void {
+  if (typeof userId !== 'string' || !userId) return;
+  if (checkSeq <= forgottenAt) return;
+  const current = accountLiveAt.get(userId);
+  if (current !== undefined && current >= checkSeq) return;
+  accountLiveAt.set(userId, checkSeq);
+}
+
+/**
+ * Whether the account is known to be live since the membership answer this
+ * run kept for it: that answer listed some workspace (a disabled account's
+ * lists none), or a session check that started after the answer found the
+ * session live. False when no answer was kept this run.
+ */
+export function accountLiveSinceAnswer(userId: string | null): boolean {
+  const account = userId ? memberships.get(userId) : undefined;
+  if (!account || account.readSeq === null) return false;
+  if (Object.keys(account.orgs).length > 0) return true;
+  const liveAt = userId ? accountLiveAt.get(userId) : undefined;
+  return liveAt !== undefined && liveAt > account.readSeq;
+}
+
 /** What is kept for one account and workspace, for the holding screen (set-up-hold.ts). */
 export interface SetUpInputsView {
   /** The workspace's inputs, or null when the kept memberships do not hold it (or none are kept). */
@@ -510,6 +581,40 @@ export function requestSetUpInputsRead(now: number = Date.now()): void {
 /** The read asked for last, if one is running (tests and callers that wait for it). */
 export function setUpInputsReadInFlight(): Promise<void> | null {
   return readInFlight;
+}
+
+/** At most one session check asked for by the drains per this many milliseconds. */
+export const ACCOUNT_CHECK_MIN_INTERVAL_MS = SET_UP_READ_MIN_INTERVAL_MS;
+
+/**
+ * Ask for the session check (registerAccountCheck): a queued row of a
+ * workspace an answer with no workspace at all dropped waits on it, since
+ * that answer is what a disabled account reads too. One at a time, and at
+ * most one per ACCOUNT_CHECK_MIN_INTERVAL_MS however many rows ask. Never
+ * throws.
+ */
+export function requestAccountCheck(now: number = Date.now()): void {
+  if (!accountCheck || accountCheckInFlight) return;
+  if (now - lastAccountCheckAt < ACCOUNT_CHECK_MIN_INTERVAL_MS) return;
+  lastAccountCheckAt = now;
+  accountCheckInFlight = true;
+  let started: Promise<void>;
+  try {
+    started = accountCheck();
+  } catch {
+    accountCheckInFlight = false;
+    return;
+  }
+  void Promise.resolve(started)
+    .catch(() => undefined)
+    .finally(() => {
+      accountCheckInFlight = false;
+    });
+}
+
+/** Registered once (set-up-inputs-source.ts): the session check requestAccountCheck runs. */
+export function registerAccountCheck(check: (() => Promise<void>) | null): void {
+  accountCheck = check;
 }
 
 /**
@@ -682,6 +787,7 @@ export async function forgetSetUpInputs(): Promise<void> {
   factors.clear();
   refusals.clear();
   readOutcomes.clear();
+  accountLiveAt.clear();
   changed();
   await saveChain.catch(() => undefined);
 }
@@ -712,6 +818,7 @@ export function resetSetUpInputsForTests(): void {
   factors.clear();
   refusals.clear();
   readOutcomes.clear();
+  accountLiveAt.clear();
   listeners.clear();
   storage = null;
   reader = null;
@@ -720,6 +827,9 @@ export function resetSetUpInputsForTests(): void {
   followUpFor = null;
   lastAskAt = -Infinity;
   lastReadAskedAt = -Infinity;
+  accountCheck = null;
+  accountCheckInFlight = false;
+  lastAccountCheckAt = -Infinity;
   saveChain = Promise.resolve();
   forgottenAt = 0;
   forgetCount = 0;
