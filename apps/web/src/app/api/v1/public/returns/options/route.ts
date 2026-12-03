@@ -18,7 +18,7 @@ import {
   returnOptionsTokenBucketKey,
 } from '@/lib/returns/public-limits';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { exchangeOptionsForToken } from '@/server/services/returns-requester';
+import { exchangeOptionsForToken } from '@/server/services/returns-requester-cached-photos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

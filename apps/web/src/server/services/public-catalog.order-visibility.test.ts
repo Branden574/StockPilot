@@ -3,27 +3,31 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * Ordering visibility (0413, design 7.2 item 5) on a public request link's
  * page. public_link_eligible_items leaves out an item hidden from ordering, so
- * a fresh entry never holds one. The entry is cached for 60 s per (link,
- * warehouse), and an entry read before a hide can be served (or stored as
- * fresh) after it, so the page removes, uncached, every item of the warehouse
- * hidden since 30 s before the entry's read began. The page has no request
- * context and so no hide mark: the check always runs when the entry has rows.
+ * a fresh entry never holds one. The entry is kept 60 s per (link,
+ * organization, warehouse, display mode) in the server instance's memory, and
+ * an entry read before a hide can be served after it (on another instance,
+ * or by a read that began before the hide), so the page removes, uncached,
+ * every item of the warehouse hidden since 30 s before the entry's read
+ * began. The page has no request context and so no hide mark: the check
+ * always runs when the entry has rows.
  *
- * A Show or Hide expires every link's entry of the organization with
- * { expire: 0 } through expireOrgPublicCatalogs, never 'max'.
+ * A Show or Hide drops every link's kept entry of the organization on this
+ * instance through expireOrgPublicCatalogs, with no read.
  */
 
-const { adminRef, revalidateTag, unstableCache } = vi.hoisted(() => ({
+const { adminRef } = vi.hoisted(() => ({
   adminRef: { current: null as unknown },
-  revalidateTag: vi.fn(),
-  unstableCache: vi.fn((fn: unknown) => fn),
 }));
-vi.mock('next/cache', () => ({ unstable_cache: unstableCache, revalidateTag }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminRef.current }));
 
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
+import {
+  forgetAllPublicCatalogs,
+  keptPublicCatalog,
+  keptPublicCatalogCount,
+} from './lib/public-catalog-memory';
 import { expireOrgPublicCatalogs, getPublicCatalogForLink } from './public-catalog';
 
 const ORG = 'org-1';
@@ -43,12 +47,17 @@ const entryItem = (id: string) => ({
   lqip: null,
 });
 
-/** The next cached entry answers `ids`, read at `readStartedAt`. */
-function cachedEntry(ids: string[], readStartedAt: number) {
-  unstableCache.mockImplementationOnce((() => async () => ({
-    items: ids.map(entryItem),
-    readStartedAt,
-  })) as never);
+/** The kept entry for LINK at WH answers `ids`, read at `readStartedAt`. */
+async function cachedEntry(ids: string[], readStartedAt: number) {
+  await keptPublicCatalog(
+    {
+      linkId: LINK.id,
+      organizationId: LINK.organizationId,
+      warehouseId: WH,
+      availabilityDisplay: LINK.availabilityDisplay,
+    },
+    async () => ({ items: ids.map(entryItem), readStartedAt }),
+  );
 }
 
 /** The overlay's admin read, evaluated against `rows` with its filters. */
@@ -60,6 +69,7 @@ function overlayAdmin(rows: Array<Record<string, unknown>>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetAllPublicCatalogs();
 });
 
 describe('getPublicCatalogForLink and items hidden from ordering', () => {
@@ -73,7 +83,7 @@ describe('getPublicCatalogForLink and items hidden from ordering', () => {
         order_catalog_visibility_changed_at: iso(T0 + 2_000),
       },
     ]);
-    cachedEntry(['book-a', 'book-b'], T0);
+    await cachedEntry(['book-a', 'book-b'], T0);
 
     const out = await getPublicCatalogForLink(LINK, WH);
 
@@ -98,7 +108,7 @@ describe('getPublicCatalogForLink and items hidden from ordering', () => {
         order_catalog_visibility_changed_at: iso(T0 - 3_600_000),
       },
     ]);
-    cachedEntry(['book-a', 'book-c'], T0);
+    await cachedEntry(['book-a', 'book-c'], T0);
 
     const out = await getPublicCatalogForLink(LINK, WH);
 
@@ -109,20 +119,20 @@ describe('getPublicCatalogForLink and items hidden from ordering', () => {
     adminRef.current = makeSupabaseStub({
       'inventory_items.select': { data: null, error: { message: 'canceling statement' } },
     }).client;
-    cachedEntry(['book-a'], T0);
+    await cachedEntry(['book-a'], T0);
 
     await expect(getPublicCatalogForLink(LINK, WH)).rejects.toThrow(/recently hidden read failed/);
   });
 
   it('an empty entry makes no check', async () => {
     const stub = overlayAdmin([]);
-    cachedEntry([], T0);
+    await cachedEntry([], T0);
 
     expect(await getPublicCatalogForLink(LINK, WH)).toEqual([]);
     expect(stub.fromCalls).not.toContain('inventory_items');
   });
 
-  it('the entry is keyed v2, tagged per link, and carries its read time', async () => {
+  it('the kept entry carries its read time, taken before the read', async () => {
     adminRef.current = makeSupabaseStub({
       'rpc:public_link_eligible_items': { data: [], error: null },
     }).client;
@@ -130,45 +140,62 @@ describe('getPublicCatalogForLink and items hidden from ordering', () => {
 
     await getPublicCatalogForLink(LINK, WH);
 
-    const call = unstableCache.mock.calls.at(-1) as unknown as [
-      (...a: unknown[]) => Promise<{ items: unknown[]; readStartedAt: number }>,
-      string[],
-      { revalidate: number; tags: string[] },
-    ];
-    expect(call[1]).toEqual(['public-link-catalog-v2']);
-    expect(call[2]).toEqual({ revalidate: 60, tags: ['public-catalog-link-1'] });
-    const value = await call[0]('link-1', ORG, WH, 'exact');
-    expect(value.items).toEqual([]);
-    expect(value.readStartedAt).toBeGreaterThanOrEqual(before);
+    const kept = await keptPublicCatalog(
+      { linkId: LINK.id, organizationId: ORG, warehouseId: WH, availabilityDisplay: 'exact' },
+      async () => {
+        throw new Error('the entry should have been kept');
+      },
+    );
+    expect(kept).toMatchObject({ items: [] });
+    expect((kept as { readStartedAt: number }).readStartedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  it('the recently-hidden check still runs on a kept entry, on every render', async () => {
+    const stub = overlayAdmin([
+      {
+        id: 'book-b',
+        organization_id: ORG,
+        warehouse_id: WH,
+        order_catalog_visible: false,
+        order_catalog_visibility_changed_at: iso(T0 + 2_000),
+      },
+    ]);
+    await cachedEntry(['book-a', 'book-b'], T0);
+
+    expect((await getPublicCatalogForLink(LINK, WH)).map((i) => i.id)).toEqual(['book-a']);
+    expect((await getPublicCatalogForLink(LINK, WH)).map((i) => i.id)).toEqual(['book-a']);
+    expect(stub.fromCalls.filter((t) => t === 'inventory_items')).toHaveLength(2);
+  });
+
+  it('each request gets its own list: a change to one answer never reaches the kept list', async () => {
+    overlayAdmin([]);
+    await cachedEntry(['book-a', 'book-b'], T0);
+    const first = await getPublicCatalogForLink(LINK, WH);
+    first.push(entryItem('planted') as never);
+
+    expect((await getPublicCatalogForLink(LINK, WH)).map((i) => i.id)).toEqual([
+      'book-a',
+      'book-b',
+    ]);
   });
 });
 
 describe('expireOrgPublicCatalogs', () => {
-  it("expires every link's catalog of the organization with expire: 0, never 'max'", async () => {
-    const stub = makeSupabaseStub({
-      'public_request_links.select': servedLikePostgrest([
-        { id: 'link-1', organization_id: ORG },
-        { id: 'link-2', organization_id: ORG },
-        { id: 'link-x', organization_id: 'org-other' },
-      ]),
-    });
+  it("drops every kept catalog of the organization's links on this instance, with no read, and no other organization's", async () => {
+    const stub = makeSupabaseStub({});
     adminRef.current = stub.client;
+    const keep = (linkId: string, organizationId: string, warehouseId: string) =>
+      keptPublicCatalog(
+        { linkId, organizationId, warehouseId, availabilityDisplay: 'exact' },
+        async () => ({ items: [], readStartedAt: T0 }),
+      );
+    await keep('link-1', ORG, WH);
+    await keep('link-1', ORG, 'wh-2');
+    await keep('link-2', ORG, WH);
+    await keep('link-x', 'org-other', WH);
 
-    const n = await expireOrgPublicCatalogs(ORG);
-
-    expect(n).toBe(2);
-    expect(revalidateTag.mock.calls).toEqual([
-      ['public-catalog-link-1', { expire: 0 }],
-      ['public-catalog-link-2', { expire: 0 }],
-    ]);
-  });
-
-  it('throws on a failed read, expiring nothing (the caller logs it)', async () => {
-    adminRef.current = makeSupabaseStub({
-      'public_request_links.select': { data: null, error: { message: 'boom' } },
-    }).client;
-
-    await expect(expireOrgPublicCatalogs(ORG)).rejects.toThrow();
-    expect(revalidateTag).not.toHaveBeenCalled();
+    expect(await expireOrgPublicCatalogs(ORG)).toBe(3);
+    expect(keptPublicCatalogCount()).toBe(1);
+    expect(stub.fromCalls).toEqual([]);
   });
 });

@@ -16222,10 +16222,20 @@ describe('Close the rest (returns RX-4) is published', () => {
     expect(sql0397).toContain(
       "and public._return_exchange_line_budget('00000000-0000-0000-0000-000000000000'::uuid, l.id) > 0);  -- RX-4",
     );
+    // The three entry points live beside their photo signer and each reads
+    // through the one shared options read.
     const requesterReads = readFileSync(resolve(__dirname, '../../server/services/returns-requester.ts'), 'utf8');
     expect(requesterReads).toContain("await admin.rpc('return_exchange_options', { p_order_id: order.orderRequestId });");
+    const requesterEntries = readFileSync(
+      resolve(__dirname, '../../server/services/returns-requester-cached-photos.ts'),
+      'utf8',
+    );
     for (const fn of ['exchangeOptionsForToken', 'exchangeOptionsForPortal', 'exchangeOptionsForMember']) {
-      expect(requesterReads, fn).toContain(`export async function ${fn}(`);
+      const body = requesterEntries.slice(requesterEntries.indexOf(`export async function ${fn}(`));
+      expect(requesterEntries, fn).toContain(`export async function ${fn}(`);
+      expect(body.slice(0, body.indexOf('\n}\n')), fn).toContain(
+        'exchangeOptionsForOrder(admin, order,',
+      );
     }
     const create = sql0397.slice(
       sql0397.indexOf('create or replace function public._return_exchange_create('),

@@ -22,7 +22,9 @@ vi.mock('@/lib/email/order-requests', () => ({
   sendOrderRequestEmail: vi.fn(async () => undefined),
 }));
 vi.mock('@/server/services/returns', () => ({ createRequesterReturn: vi.fn() }));
-vi.mock('@/server/services/returns-requester', () => ({ exchangeOptionsForToken: vi.fn() }));
+vi.mock('@/server/services/returns-requester-cached-photos', () => ({
+  exchangeOptionsForToken: vi.fn(),
+}));
 vi.mock('server-only', () => ({}));
 
 import { POST as postOrderRequest } from './order-requests/route';

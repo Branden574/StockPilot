@@ -1222,18 +1222,23 @@ describe('ItemImagesService — no item_images read without the item embed', () 
     );
   });
 
-  it('SOURCE: every item_images read in item-images.ts is one chain whose literal select carries the embed', () => {
-    const { problems, embeddedReads } = itemImagesReadProblems(
-      readFileSync(join(__dirname, 'item-images.ts'), 'utf8'),
-    );
-    expect(problems).toEqual([]);
-    // Eleven reads today: list, primaryImagesForItems,
-    // primaryImagesWithThumbsForItems, resolvePrimaryImageUrls,
+  it('SOURCE: every item_images read in item-images.ts and lib/item-image-signing.ts is one chain whose literal select carries the embed', () => {
+    const service = itemImagesReadProblems(readFileSync(join(__dirname, 'item-images.ts'), 'utf8'));
+    expect(service.problems).toEqual([]);
+    // Ten reads today: list, primaryImagesForItems, resolvePrimaryImageUrls,
     // primaryMasterUrlsForItems, remove, and the phone finalize's five
     // (stage 6c-1a): finalizePhoneUpload's main-photo look, the two of
     // writeReplacingMainPhoto (the main photos before, and after its row is
     // written), stillMainPhoto and requireOnlyMainPhoto (a Replace sent again).
-    expect(embeddedReads).toBe(11);
+    expect(service.embeddedReads).toBe(10);
+    // The eleventh, primaryImagesWithThumbsForItems's read, is
+    // primaryImageRowsWithThumbs in the signing module (shared with the link
+    // pages' signer, which has no data cache).
+    const signing = itemImagesReadProblems(
+      readFileSync(join(__dirname, 'lib/item-image-signing.ts'), 'utf8'),
+    );
+    expect(signing.problems).toEqual([]);
+    expect(signing.embeddedReads).toBe(1);
   });
 
   it('SOURCE: the check refuses every other way of writing a read, and passes the embedded ones', () => {

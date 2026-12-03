@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { revalidateTag, unstable_cache } from 'next/cache';
+import { cache } from 'react';
 
 import { LINK_UNCHECKED_DIGEST } from '@/lib/known-error-states';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -8,10 +8,8 @@ import { sha256Hex } from '@/lib/token-hash';
 
 import { fetchAllRowsByIds, reportDegradedRead, settleAsDataError } from './lib/fetch-by-ids';
 import { withoutRecentlyHidden } from './lib/order-catalog-hidden';
-import { fetchAllRows } from './lib/paginate';
+import { forgetOrgPublicCatalogs, keptPublicCatalog } from './lib/public-catalog-memory';
 import type { PublicAvailability, PublicCatalogItem } from '@/components/orders/public-v2/types';
-
-import { publicCatalogTag } from './public-links';
 
 /**
  * Public, link-aware catalog loader for the `/r/[token]` order page
@@ -33,19 +31,26 @@ import { publicCatalogTag } from './public-links';
  * or charter data; leaking any of those is now a compile error, not a
  * remember-to-null-it convention.
  *
- * CACHE: per-(link, warehouse) unstable_cache, 60s revalidate, tag
- * `public-catalog-<linkId>`. Admin mutations (PublicLinksService) call
- * revalidateTag(tag, 'max') so config changes surface immediately; the 60s
- * window only covers organic stock drift. Submit always re-validates fresh,
- * so a stale render fails closed.
+ * NO SHARED DATA CACHE. Link pages do not use Next's data cache
+ * (unstable_cache, 'use cache'): it labels what it keeps with the page's
+ * address, which on a link page is the link itself
+ * (app/token-route-cache.guard.test.ts). The link is resolved once per
+ * request (resolvePublicRequestToken, React cache()), and the catalog is kept
+ * for 60 s in this server instance's memory, per (link, organization,
+ * warehouse, display mode) (lib/public-catalog-memory.ts). A link's own
+ * changes (PublicLinksService) and an organization's visibility changes drop
+ * that memory on the instance that made them; OTHER INSTANCES CAN SERVE THE
+ * OLD CATALOG FOR UP TO 60 SECONDS. Submit always re-validates fresh, so a
+ * stale render fails closed.
  *
  * ORDERING VISIBILITY (0413, design 7.2 item 5). The predicate leaves out an
- * item hidden from new ordering, and a Show or Hide expires every link of the
- * organization with { expire: 0 } (expireOrgPublicCatalogs). An entry read
- * before a hide can still be served after it, so the cached value carries
- * `readStartedAt` and every render removes, uncached, the items hidden since
- * (withoutRecentlyHidden). This page has no request context and so no hide
- * mark: the check runs on every render that has rows.
+ * item hidden from new ordering, and a Show or Hide drops the organization's
+ * kept catalogs (expireOrgPublicCatalogs). An entry read before a hide can
+ * still be served after it (on another instance, or by a read that began
+ * before the hide), so the kept value carries `readStartedAt` and every
+ * render removes, uncached, the items hidden since (withoutRecentlyHidden).
+ * This page has no request context and so no hide mark: the check runs on
+ * every render that has rows.
  */
 
 // ── Public schema ───────────────────────────────────────────────────────────
@@ -138,11 +143,8 @@ export class PublicLinkUnavailableError extends Error {
   }
 }
 
-/** How long a resolution is kept, in seconds. */
-const TOKEN_RESOLUTION_WINDOW_SECONDS = 60;
-
 /**
- * What the three reads said, as it is kept between requests.
+ * What the three reads said.
  *
  *   resolved  the token names a link (or, for an older organization token,
  *             an organization alone) whose module is on;
@@ -150,14 +152,9 @@ const TOKEN_RESOLUTION_WINDOW_SECONDS = 60;
  *             module is off;
  *   unread    a read did not answer. Not a decision, and never treated as
  *             one: see resolvePublicRequestToken.
- *
- * `readAt` is when the reads ran (epoch ms), so an entry that has outlived
- * its window can be told from a fresh one whatever the cache does with it.
  */
 type TokenResolution =
-  | { state: 'resolved'; context: PublicRequestContext; readAt: number }
-  | { state: 'none'; readAt: number }
-  | { state: 'unread' };
+  { state: 'resolved'; context: PublicRequestContext } | { state: 'none' } | { state: 'unread' };
 
 /**
  * Resolves a /r/<token> token: links-table-FIRST (the migrated "General
@@ -166,59 +163,27 @@ type TokenResolution =
  * token that predates/escaped the 0261 backfill. Null means "no such page":
  * the page answers its 404 without saying whether the organization exists.
  *
- * KEPT FOR 60 SECONDS, as before. With every read working, a second visit
- * inside the window reads nothing (unstable_cache, keyed by the token).
- * Submit validates fresh and fails closed either way.
+ * ONCE PER REQUEST, NEVER KEPT BETWEEN REQUESTS. React cache() shares one
+ * lookup between the page's metadata and the page itself within a request;
+ * the next request reads again. So a link change (switched off, new token,
+ * module off, new logo) shows on the very next request, with nothing to
+ * expire. Submit validates fresh and fails closed either way.
  *
  * ONLY AN ANSWER IS TRUSTED. supabase-js resolves a failed read as `{ data:
  * null, error }`, the shape of "no row", so every read's error is checked,
- * and a read that did not answer is `unread`, never "not found" and never
- * "open". Three rules follow, in this function:
- *
- *   1. `unread` from the cache is read again here, directly. If that read
- *      answers, the visitor gets its answer; if not,
- *      PublicLinkUnavailableError. The cached function RETURNS `unread`
- *      rather than throwing on purpose: unstable_cache keeps and serves its
- *      previous entry when the function throws, and the previous entry can
- *      be an open link.
- *   2. An entry older than the window is not served. unstable_cache answers
- *      a request with such an entry while it reads again in the background;
- *      this function looks at `readAt` and reads directly instead, so a link
- *      whose module was switched off is not shown from an old entry, whether
- *      or not the new read answers.
- *   3. A link change expires the entry at once (the link's own writes call
- *      revalidateTag with `{ expire: 0 }`, server/services/public-links.ts),
- *      so the next request is a cache miss that reads, not an old entry.
- *
- * What the cache may hold is therefore a decided answer no older than the
- * window, or `unread`. A value of any other shape is read again.
+ * and a read that did not answer is PublicLinkUnavailableError (the page's
+ * error state with Try again), never "not found" and never "open".
  */
-export async function resolvePublicRequestToken(
-  token: string,
-): Promise<PublicRequestContext | null> {
-  const kept = await resolvePublicRequestTokenCached(token);
-  if (isTrustedResolution(kept)) return kept.state === 'resolved' ? kept.context : null;
-  const read = await readPublicRequestToken(token);
-  if (read.state === 'unread') throw new PublicLinkUnavailableError();
-  return read.state === 'resolved' ? read.context : null;
-}
+export const resolvePublicRequestToken = cache(
+  async (token: string): Promise<PublicRequestContext | null> => {
+    const read = await readPublicRequestToken(token);
+    if (read.state === 'unread') throw new PublicLinkUnavailableError();
+    return read.state === 'resolved' ? read.context : null;
+  },
+);
 
-/** A decided answer, read inside the window. Anything else is read again. */
-function isTrustedResolution(
-  value: unknown,
-): value is Exclude<TokenResolution, { state: 'unread' }> {
-  if (!value || typeof value !== 'object') return false;
-  const v = value as { state?: unknown; readAt?: unknown; context?: unknown };
-  if (v.state !== 'resolved' && v.state !== 'none') return false;
-  if (v.state === 'resolved' && (!v.context || typeof v.context !== 'object')) return false;
-  if (typeof v.readAt !== 'number') return false;
-  const age = Date.now() - v.readAt;
-  return age >= 0 && age <= TOKEN_RESOLUTION_WINDOW_SECONDS * 1000;
-}
-
-/** The three reads, with no cache. `unread` when any of them did not answer. */
+/** The three reads. `unread` when any of them did not answer. */
 async function readPublicRequestToken(token: string): Promise<TokenResolution> {
-  const readAt = Date.now();
   const admin = createAdminClient();
   /** Logs the read that did not answer (its code only: a message can quote request details). */
   const unread = (what: string, error: { code?: string }): TokenResolution => {
@@ -291,13 +256,12 @@ async function readPublicRequestToken(token: string): Promise<TokenResolution> {
       .eq('id', l.organization_id)
       .maybeSingle();
     if (orgError) return unread('organization', orgError);
-    if (!orgRow) return { state: 'none', readAt };
+    if (!orgRow) return { state: 'none' };
     const mod = await moduleState(l.organization_id);
     if (typeof mod !== 'string') return mod;
-    if (mod === 'off') return { state: 'none', readAt };
+    if (mod === 'off') return { state: 'none' };
     return {
       state: 'resolved',
-      readAt,
       context: {
         org: orgRow as OrgRow,
         link: {
@@ -328,19 +292,12 @@ async function readPublicRequestToken(token: string): Promise<TokenResolution> {
     .maybeSingle();
   if (orgByTokenError) return unread('organization', orgByTokenError);
   const legacyOrg = orgByToken as OrgRow | null;
-  if (!legacyOrg) return { state: 'none', readAt };
+  if (!legacyOrg) return { state: 'none' };
   const mod = await moduleState(legacyOrg.id);
   if (typeof mod !== 'string') return mod;
-  if (mod === 'off') return { state: 'none', readAt };
-  return { state: 'resolved', readAt, context: { org: legacyOrg, link: null } };
+  if (mod === 'off') return { state: 'none' };
+  return { state: 'resolved', context: { org: legacyOrg, link: null } };
 }
-
-// v2: the kept value is a TokenResolution (v1 kept the context or null).
-const resolvePublicRequestTokenCached = unstable_cache(
-  readPublicRequestToken,
-  ['public-link-by-token-v2'],
-  { revalidate: TOKEN_RESOLUTION_WINDOW_SECONDS, tags: ['public-org-by-token'] },
-);
 
 /** true when the link is enabled AND inside its expiry/date window. */
 export function isLinkOpen(
@@ -357,7 +314,7 @@ export function isLinkOpen(
 
 // ── Link-aware catalog ──────────────────────────────────────────────────────
 
-interface CachedPublicCatalog {
+interface KeptPublicCatalog {
   items: PublicCatalogItem[];
   /** Epoch ms, taken before the entry's eligibility read. */
   readStartedAt: number;
@@ -367,30 +324,29 @@ export async function getPublicCatalogForLink(
   link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
   warehouseId: string,
 ): Promise<PublicCatalogItem[]> {
-  // The wrapper is created per call so the cache TAG can carry the linkId
-  // (unstable_cache tags are fixed at wrap time). The cache KEY is keyParts +
-  // the serialized args, so entries stay per-(link, warehouse).
-  // v2 (2026-10-26, ordering visibility 0413): the value is
-  // { items, readStartedAt } and the eligibility leaves out hidden items.
-  const cached = unstable_cache(
-    async (
-      linkId: string,
-      orgId: string,
-      whId: string,
-      availabilityDisplay: 'exact' | 'bucket' | 'none',
-    ): Promise<CachedPublicCatalog> => {
+  // Kept 60 s in this instance's memory per (link, organization, warehouse,
+  // display mode), never in the shared data cache (see the header and
+  // lib/public-catalog-memory.ts). A failed read throws and is not kept.
+  const entry = await keptPublicCatalog<KeptPublicCatalog>(
+    {
+      linkId: link.id,
+      organizationId: link.organizationId,
+      warehouseId,
+      availabilityDisplay: link.availabilityDisplay,
+    },
+    async () => {
       const readStartedAt = Date.now();
-      const items = await loadPublicCatalogUncached(linkId, orgId, whId, availabilityDisplay);
+      const items = await loadPublicCatalogUncached(
+        link.id,
+        link.organizationId,
+        warehouseId,
+        link.availabilityDisplay,
+      );
       return { items, readStartedAt };
     },
-    ['public-link-catalog-v2'],
-    {
-      revalidate: 60,
-      tags: [publicCatalogTag(link.id)],
-    },
   );
-  const entry = await cached(link.id, link.organizationId, warehouseId, link.availabilityDisplay);
-  return withoutRecentlyHidden(entry.items, {
+  // The kept list is shared between requests: hand each one its own copy.
+  return withoutRecentlyHidden(entry.items.slice(), {
     organizationId: link.organizationId,
     warehouseId,
     readStartedAt: entry.readStartedAt,
@@ -400,32 +356,15 @@ export async function getPublicCatalogForLink(
 }
 
 /**
- * Expires every public request link's catalog of `organizationId` NOW
- * (`{ expire: 0 }`): a Show or Hide changes what each link's eligibility
- * answers. The PublicLinksService helpers expire with 'max' (serve stale once,
- * recompute in the background), which is right for a link's own settings but
- * not for a hide; the overlay in getPublicCatalogForLink covers the stale
- * window either way. Admin client: the links table is read for its ids only.
- * Answers how many links were expired; THROWS on a failed read (the caller
- * logs it: the write already committed and the overlay still holds).
+ * Drops every public request link's kept catalog of `organizationId` on THIS
+ * server instance, at once: a Show or Hide changes what each link's
+ * eligibility answers. Other instances can serve their kept catalog for up to
+ * 60 seconds; the overlay in getPublicCatalogForLink removes a newly hidden
+ * item there on every render, and submit refuses it. Answers how many kept
+ * catalogs were dropped. Reads nothing and never throws.
  */
 export async function expireOrgPublicCatalogs(organizationId: string): Promise<number> {
-  const admin = createAdminClient();
-  const rows = await fetchAllRows<{ id: string }>(
-    (from, to) =>
-      admin
-        .from('public_request_links')
-        .select('id')
-        .eq('organization_id', organizationId)
-        .order('id', { ascending: true })
-        .range(from, to) as unknown as PromiseLike<{
-        data: Array<{ id: string }> | null;
-        error: { message: string } | null;
-      }>,
-    { cap: 10_000 },
-  );
-  for (const row of rows) revalidateTag(publicCatalogTag(row.id), { expire: 0 });
-  return rows.length;
+  return forgetOrgPublicCatalogs(organizationId);
 }
 
 async function loadPublicCatalogUncached(
@@ -469,9 +408,9 @@ async function loadPublicCatalogUncached(
   //
   // Batched (100 ids per request) and THROWS on a failed batch. The old
   // 200-id chunks ignored their errors, so a failed chunk silently dropped
-  // its items from the public catalog; this loader is wrapped in
-  // unstable_cache, and a throw is never cached, whereas a short list was
-  // served for 60 s.
+  // its items from the public catalog; this loader's answer is kept for
+  // 60 s, and a throw is never kept, whereas a short list was served for
+  // 60 s.
   const items = await fetchAllRowsByIds<ItemRow>(
     eligibleIds,
     (batch) => (from, to) =>

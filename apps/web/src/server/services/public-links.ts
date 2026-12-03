@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { revalidateTag } from 'next/cache';
 import { z } from 'zod';
 
 import { reportError } from '@/lib/error-reporter';
@@ -16,6 +15,7 @@ import {
 } from './context';
 import { audit } from './audit';
 import { fetchAllRowsByIds, writeInIdBatches } from './lib/fetch-by-ids';
+import { forgetPublicCatalog } from './lib/public-catalog-memory';
 
 /**
  * Public request links — admin-side CRUD for the per-link curated public
@@ -32,9 +32,12 @@ import { fetchAllRowsByIds, writeInIdBatches } from './lib/fetch-by-ids';
  * its General link on a new token or a removal (moveOrganizationToken).
  *
  * Every mutation that can change what a link exposes ends with
- * `revalidateTag('public-catalog-<linkId>', 'max')` so the cached public
- * catalog refreshes immediately (never updateTag — it throws at runtime in
- * this Next config).
+ * `forgetPublicCatalog(linkId)`, which drops the link's catalog kept in this
+ * server instance's memory (lib/public-catalog-memory.ts). Other instances
+ * can serve their kept copy for up to 60 seconds; submit re-checks every line
+ * and refuses what is no longer eligible. The link itself (open or closed,
+ * its token, its display mode) is read on every request, so those changes
+ * show at once everywhere.
  */
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
@@ -121,32 +124,6 @@ export interface EffectiveCatalogCount {
   total: number;
   byWarehouse: Array<{ warehouseId: string; count: number }>;
 }
-
-/** Cache tag for one link's public catalog (all warehouses share it). */
-export function publicCatalogTag(linkId: string): string {
-  return `public-catalog-${linkId}`;
-}
-
-/**
- * Cache tag for the token → link/org resolver (public-catalog.ts). One
- * global tag: link-config mutations are rare admin actions, and dropping
- * every cached resolution costs one indexed re-query per next visit. Without
- * this, a rotated/disabled link keeps RENDERING for up to 60s (submits
- * already fail closed — the POST route reads the links table fresh), and an
- * availability-display change keeps leaking the old mode for up to 60s.
- */
-export const PUBLIC_TOKEN_RESOLVE_TAG = 'public-org-by-token';
-
-/**
- * How a link change drops the kept resolutions: expired at once
- * (`{ expire: 0 }`), never the 'max' profile. With 'max' the next request is
- * answered with the entry from before the change while a new read runs
- * behind it, and that entry can be an open link that was just switched off.
- * Expired, the next request is a cache miss that reads the link as it now is
- * (resolvePublicRequestToken, rule 3). The organization logo action expires
- * the same tag the same way (server/actions/profile.ts).
- */
-const TOKEN_RESOLUTION_GONE = { expire: 0 } as const;
 
 /** A new link address or a removal that found the link already changed. */
 const LINK_CHANGED_COPY = 'Public link not found or already changed.';
@@ -350,7 +327,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(newId), 'max');
+    forgetPublicCatalog(newId);
     return { id: newId };
   }
 
@@ -400,8 +377,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, TOKEN_RESOLUTION_GONE);
+    forgetPublicCatalog(id);
   }
 
   async setActive(id: string, active: boolean): Promise<void> {
@@ -427,8 +403,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, TOKEN_RESOLUTION_GONE);
+    forgetPublicCatalog(id);
   }
 
   /**
@@ -481,8 +456,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, TOKEN_RESOLUTION_GONE);
+    forgetPublicCatalog(id);
     return { token };
   }
 
@@ -519,8 +493,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, TOKEN_RESOLUTION_GONE);
+    forgetPublicCatalog(id);
   }
 
   // ── Catalog entries ───────────────────────────────────────────────────────
@@ -622,7 +595,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(linkId), 'max');
+    forgetPublicCatalog(linkId);
     return { added: ids.length };
   }
 
@@ -672,7 +645,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(linkId), 'max');
+    forgetPublicCatalog(linkId);
     if (write.error !== null) {
       void reportError(new Error('Removing catalog entries stopped partway'), {
         tag: 'public_links.remove_entries.partial',
