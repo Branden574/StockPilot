@@ -1404,6 +1404,13 @@ PGTAP_TESTS=(
   # read that purchase order (its warehouse included). Both helper functions
   # answer service_role only.
   supabase/tests/0492_purchase_order_notices_follow_permission.test.sql
+  # PO import approval (0493): approve_po_import_commit asks Manage and View
+  # purchase orders and, below manager, write access to the destination's
+  # warehouse (the rule purchase_orders_insert applies; a place in no
+  # warehouse is open to every approver). Its signature, settings, owner,
+  # grants and comment are 0360's, and its body is 0360's text plus the two
+  # marked additions.
+  supabase/tests/0493_po_import_approval_follows_purchase_order_access.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
