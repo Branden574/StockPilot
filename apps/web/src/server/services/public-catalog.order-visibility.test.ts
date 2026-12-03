@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -409,5 +409,21 @@ describe('the model above is the predicate', () => {
     const source = readFileSync(resolve(__dirname, './public-catalog.ts'), 'utf8');
     expect(source).not.toContain("from './lib/order-catalog-hidden'");
     expect(source).not.toContain('withoutRecentlyHidden');
+  });
+
+  it('no migration after 0413 defines public_link_eligible_items again', () => {
+    const dir = resolve(__dirname, '../../../../../supabase/migrations');
+    const pinned = 413;
+    const redefiners = readdirSync(dir)
+      .filter((name) => name.endsWith('.sql') && Number.parseInt(name.slice(0, 4), 10) > pinned)
+      .filter((name) =>
+        /function\s+public\.public_link_eligible_items/i.test(
+          readFileSync(resolve(dir, name), 'utf8'),
+        ),
+      );
+    expect(
+      redefiners,
+      `the model must be re-pinned to the newer file(s): ${redefiners.join(', ')}`,
+    ).toEqual([]);
   });
 });
