@@ -991,12 +991,17 @@ type OrderEventWrite = {
 };
 
 /**
- * A public request setting (the message, a warehouse's Open or Closed) whose
- * update changed no row: the row policy refused it, or the row went away in
- * between. Nothing is audited.
+ * A public request setting whose update changed no row after the row was read:
+ * the row policy refused it. Only admins and owners may write organizations
+ * and warehouses, while `organization:update` can be granted lower through
+ * permission overrides, so such a member passes the app's check and is
+ * refused by the database. Nothing is saved or audited, and the message box's
+ * auto-save stops sending (public-requests-global-settings.tsx).
  */
-export const PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY =
-  'Nothing was saved. Reload the page and try again.';
+export const PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change the request page message.';
+export const PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change which warehouses take requests.';
 
 export class OrderRequestsService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -5322,7 +5327,8 @@ export class OrderRequestsService {
     // The message it had is read first, to tell whether it changed. The UPDATE asks
     // for its row back: an update the row policy refused changes no row and
     // raises no error, so only the returned row proves the message was saved,
-    // and a refused save writes no audit row.
+    // and a refused save writes no audit row. The organization was just read,
+    // so no row back is the row policy's admin-and-owner rule.
     const { data: current, error: readErr } = await this.ctx.supabase
       .from('organizations')
       .select('public_request_blurb')
@@ -5338,7 +5344,7 @@ export class OrderRequestsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('conflict', PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY);
+    if (!row) throw new ServiceError('forbidden', PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY);
     if (before === blurb) return;
     // The message is free text: the row records that it changed and whether
     // there is one now, never its words (as maintenance_request.resolved
@@ -5382,7 +5388,7 @@ export class OrderRequestsService {
     // row is not an error, so only the returned row proves a warehouse of
     // this organization changed, and only then is the change audited. The
     // warehouse was just read, so no row back is an update the row policy
-    // refused (or a warehouse removed in between): nothing was saved.
+    // refused (its admin-and-owner rule): nothing was saved.
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ is_public_orderable: on })
@@ -5391,7 +5397,9 @@ export class OrderRequestsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('conflict', PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY);
+    if (!row) {
+      throw new ServiceError('forbidden', PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY);
+    }
     if (before === on) return;
     await audit(
       {

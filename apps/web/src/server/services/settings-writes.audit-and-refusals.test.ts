@@ -21,7 +21,11 @@ vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
 
 import { audit } from './audit';
 import { BINS_MANAGERS_ONLY_COPY, BinsService } from './bins';
-import { OrderRequestsService, PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY } from './order-requests';
+import {
+  OrderRequestsService,
+  PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY,
+  PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY,
+} from './order-requests';
 import {
   MEMBER_CHARTERS_NOT_FOUND_COPY,
   MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY,
@@ -123,12 +127,15 @@ describe('public request settings are recorded in the audit log', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('a message update that changed no row says nothing was saved and records nothing', async () => {
+  it('a message update the row policy refused says only owners and admins can change it, and records nothing', async () => {
     const stub = orgStub(null, { data: null, error: null });
     await expect(new OrderRequestsService(ctx(stub)).setBlurb(MESSAGE)).rejects.toMatchObject({
-      code: 'conflict',
-      message: PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY,
+      code: 'forbidden',
+      message: PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY,
     });
+    expect(PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY).toBe(
+      'Only owners and admins can change the request page message.',
+    );
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -162,11 +169,17 @@ describe('public request settings are recorded in the audit log', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('a switch whose update changed no row says nothing was saved and records nothing', async () => {
+  it('a switch the row policy refused says only owners and admins can change it, and records nothing', async () => {
     const stub = warehouseStub(false, { data: null, error: null });
     await expect(
       new OrderRequestsService(ctx(stub)).setWarehousePublicOrderable(WAREHOUSE, true),
-    ).rejects.toMatchObject({ code: 'conflict', message: PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY });
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY,
+    });
+    expect(PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY).toBe(
+      'Only owners and admins can change which warehouses take requests.',
+    );
     expect(audit).not.toHaveBeenCalled();
   });
 
