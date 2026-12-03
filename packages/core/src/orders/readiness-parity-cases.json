@@ -138,30 +138,32 @@
     },
     {
       "id": "C6",
-      "title": "rack 6 + Staging 4, own hold 10: needs put-away 4, and the one-click pick raises insufficient_placed_stock",
+      "title": "rack 6 + Staging 4, own hold 10: needs put-away 4, and the one-click pick raises pick_short_in_warehouse (0496; insufficient_placed_stock before it)",
       "status": "pick_slip_generated",
       "items": { "a": { "holdings": [["rack", "home", 6], ["staging", "home", 4]], "holds": { "own": 10 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 10 }],
       "expect": {
         "lines": { "l1": { "state": "needs_put_away", "ready": 6, "putAway": 4, "hold": "held" } },
         "completeFails": true,
-        "completeError": "insufficient_placed_stock",
+        "completeError": "pick_short_in_warehouse",
         "completeNeedPutAway": { "a": 4 },
+        "completeInOtherWarehouses": { "a": 0 },
         "completeUnaccounted": { "a": 0 },
         "draftable": { "a": 0 }
       }
     },
     {
       "id": "C6c",
-      "title": "on record 10, a rack of 7 and nothing in Staging, own hold 10: can't confirm, and the one-click pick raises insufficient_placed_stock with nothing to put away (3 on record that no location holds)",
+      "title": "on record 10, a rack of 7 and nothing in Staging, own hold 10: can't confirm, and the one-click pick raises pick_short_in_warehouse with nothing to put away (3 on record that no location holds)",
       "status": "pick_slip_generated",
       "items": { "a": { "onHand": 10, "holdings": [["rack", "home", 7]], "holds": { "own": 10 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 10 }],
       "expect": {
         "lines": { "l1": { "state": "unknown", "ready": 7, "gap": 3, "hold": "held" } },
         "completeFails": true,
-        "completeError": "insufficient_placed_stock",
+        "completeError": "pick_short_in_warehouse",
         "completeNeedPutAway": { "a": 0 },
+        "completeInOtherWarehouses": { "a": 0 },
         "completeUnaccounted": { "a": 3 },
         "draftable": { "a": 0 }
       }
@@ -181,14 +183,18 @@
     },
     {
       "id": "C7",
-      "title": "holdings only in another warehouse: complete_picking draws them today (the gap is pinned) while readiness says held elsewhere",
+      "title": "holdings only in another warehouse: readiness says held elsewhere, and since 0496 complete_picking refuses them (pick_short_in_warehouse; before 0496 it drew them)",
       "status": "pick_slip_generated",
       "items": { "a": { "holdings": [["rack", "other", 5]], "holds": { "own": 5 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 5 }],
       "expect": {
         "lines": { "l1": { "state": "unknown", "gap": 5, "hold": "held" } },
         "projectedPicked": { "l1": 5 },
-        "completeFails": false,
+        "completeFails": true,
+        "completeError": "pick_short_in_warehouse",
+        "completeNeedPutAway": { "a": 0 },
+        "completeInOtherWarehouses": { "a": 5 },
+        "completeUnaccounted": { "a": 0 },
         "draftable": { "a": 0 }
       }
     },
@@ -294,6 +300,19 @@
         "approveError": "insufficient_stock",
         "approvePartialHolds": { "k": 2 },
         "draftable": { "k": 0 }
+      }
+    },
+    {
+      "id": "C14",
+      "title": "an organization-level Site and another warehouse's rack: since 0496 the one-click pick takes the organization-level Site (never foreign, 0343) and leaves the other warehouse alone",
+      "status": "pick_slip_generated",
+      "items": { "a": { "holdings": [["site", "org", 3], ["rack", "other", 4]], "holds": { "own": 3 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 3 }],
+      "expect": {
+        "lines": { "l1": { "state": "ready", "ready": 3, "noRack": 3, "hold": "held" } },
+        "projectedPicked": { "l1": 3 },
+        "completeFails": false,
+        "draftable": { "a": 0 }
       }
     }
   ],

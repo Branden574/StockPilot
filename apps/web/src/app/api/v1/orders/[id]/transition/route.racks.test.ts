@@ -115,4 +115,28 @@ describe('POST /api/v1/orders/[id]/transition — complete_picking with racks', 
     expect(body.error).toBe('conflict');
     expect(body.details).toMatchObject({ reason: 'pick_rack_short', lineId: LINE, locationId: RACK });
   });
+
+  it('a line this warehouse cannot cover (0496) is 409 with its sentence and numbers', async () => {
+    const ITEM = '55555555-5555-4555-8555-555555555555';
+    completePicking.mockRejectedValueOnce(
+      new ServiceError(
+        'conflict',
+        'Pen, black: This warehouse has only 2 to pick, and this pick needs 5. Transfer stock in from another warehouse, or pick fewer.',
+        { reason: 'pick_short_in_warehouse', itemId: ITEM, lineId: LINE, available: 2, picking: 5, staging: 0 },
+      ),
+    );
+    const res = await POST(req({ action: 'complete_picking' }), { params });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toBe('conflict');
+    expect(body.message).toMatch(/^Pen, black: This warehouse has only 2 to pick, and this pick needs 5\./);
+    expect(body.details).toEqual({
+      reason: 'pick_short_in_warehouse',
+      itemId: ITEM,
+      lineId: LINE,
+      available: 2,
+      picking: 5,
+      staging: 0,
+    });
+  });
 });

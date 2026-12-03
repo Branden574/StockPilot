@@ -701,6 +701,28 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     ]);
     const fine = assess('pick_slip_generated', [{ item: 'a', requested: 1 }], [item('a', { heldOwn: 1, here: { rack: 1, site: 0, unplaced: 0, staging: 0 } })]);
     expect(describeCompletionProjection(projectCompletePicking(fine), false)).toBeNull();
+    // 0496: a pick never takes another warehouse's stock. Staging here first,
+    // then what another warehouse holds, then what no location holds.
+    const away = assess('pick_slip_generated', [{ item: 'pen', requested: 8 }], [
+      item('pen', {
+        name: 'Review pens',
+        heldOwn: 8,
+        onHand: 9,
+        here: { rack: 2, site: 0, unplaced: 0, staging: 1 },
+        elsewhere: { pickable: 3, staging: 1 },
+      }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(away), false)).toEqual([
+      "Picking can't finish until 1 of Review pens in Staging is put away.",
+      "Picking can't finish: 4 of Review pens are in another warehouse. Transfer them here first, or pick fewer.",
+      "Picking can't finish: 1 of Review pens is on record, but no location holds it. A count will settle it.",
+    ]);
+    const oneAway = assess('pick_slip_generated', [{ item: 'pen', requested: 1 }], [
+      item('pen', { name: 'Review pens', heldOwn: 1, elsewhere: { pickable: 1, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(oneAway), false)).toEqual([
+      "Picking can't finish: 1 of Review pens is in another warehouse. Transfer it here first, or pick fewer.",
+    ]);
   });
 
   it('completion confirm (F2-2): the SO-000100 button', () => {

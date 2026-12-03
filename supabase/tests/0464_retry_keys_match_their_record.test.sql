@@ -288,8 +288,14 @@ select is(
   -- them out and gets the 0373 body (9c3301fe), and 0491's C10 shows ledger.*
   -- is 7e62f415|18 again with both originals. Computed on the local stack with
   -- 0491-0493 and 0495 applied.
-  '3c22fa51e8e2e502c9f6db1c5b45d47d|18 / cee53205c6b97e252c376b31a099e290|18',
-  'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 3c22fa51|18 after 0464, 0466, 0491 and 0495, and with the two bodies taken back to their pre-0464 text it is cee53205|18 (c07a2946|18 before 0495, cfc03152|18 before 0491; 0495''s P1 ties its move to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
+  -- Re-pinned by 0496 (was '3c22fa51e8e2e502c9f6db1c5b45d47d|18 /
+  -- cee53205c6b97e252c376b31a099e290|18'): 0496 restates
+  -- ledger.apply_level_delta_for with lines tagged -- pick-local (header, owner
+  -- and ACL unchanged), so both sides move by that one body. 0496's P1 takes
+  -- them out and gets 0495's body (6a942013). Computed on the local stack with
+  -- 0491-0493, 0495 and 0496 applied.
+  'feda89c5dc309b84ce3843d3d60667ac|18 / 95a6f0272503c8fd6be38fd5ab20b7d9|18',
+  'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is feda89c5|18 after 0464, 0466, 0491, 0495 and 0496, and with the two bodies taken back to their pre-0464 text it is 95a6f027|18 (cee53205|18 before 0496, c07a2946|18 before 0495, cfc03152|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ R. Receipts ═══════════════════════════════════════════════════════════
 insert into ids (k, id) values ('r1',  pg_temp.keep(:mgr, pg_temp.rcpt_sql(:po1, :whA, :l1, 2, 'rk-1', 'h-1'))::uuid);

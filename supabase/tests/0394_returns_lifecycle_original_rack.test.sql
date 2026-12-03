@@ -1714,7 +1714,9 @@ select is(
        ('ledger.apply_holding_delta(uuid,uuid,numeric)',              'f135bb5c02eb9c919cb8c0d8f8d62faa'),
        -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack only
        -- (0495 P1); a pick with chosen racks still records a placed draw, which J and K read.
-       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '6a9420130554a73e02d6578c2845d46b'),
+       -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged -- pick-local only
+       -- (0496 P1); a pick still records a placed draw, now from its own warehouse, which J and K read.
+       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '27981dcc62c1210035f08ff646289295'),
        ('public.location_in_org(uuid,uuid)',                          'b39dcfeb29d7083d049882e18d6b2a8f'),
        ('public.caller_can_write_location(uuid)',                     '188634bf8552a0064bfbf1ebfecf814f'),
        ('public.caller_can_read_item(uuid)',                          '80523d2cc0fafe7fc6b3599903d7f014'),
@@ -1733,7 +1735,9 @@ select is(
        ('public.tg_order_request_lines_guard()',                      'd899924c0f8fc1dfae4e8be7bd4c5cad'),
        ('public.create_order_request(jsonb,jsonb)',                   '4d65cef6c569a8c2c699fd9d5c8b77d5'),
        ('public.assign_order_request_number()',                       '03097df3cded3d0ea42676855abc6a25'),
-       ('public.complete_picking(uuid)',                              'b8f1ef1fb01efa5c04c916c178129541'),
+       -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
+       -- stockpilot.pick_local around each line's draw (0496 P2); the RMA picks here stay in one warehouse.
+       ('public.complete_picking(uuid)',                              'ea829f9d3a7cfc797087b24d89f4beb9'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.

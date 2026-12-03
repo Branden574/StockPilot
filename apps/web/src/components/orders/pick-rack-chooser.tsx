@@ -273,8 +273,8 @@ export function PickRackChooser({
 
       {!state && unlisted > 0 ? (
         <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]">
-          {qty(unlisted)} will come from places not listed here (another warehouse, or a place you
-          can&apos;t see), unless you choose racks.
+          {qty(unlisted)} will come from places not listed here (organization-level places, or places
+          you can&apos;t see), unless you choose racks.
         </p>
       ) : null}
       {!state && suggestion === null ? (

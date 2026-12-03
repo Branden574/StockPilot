@@ -822,7 +822,12 @@ select is(
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
   'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
-  'complete_picking(uuid)|b8f1ef1fb01efa5c04c916c178129541|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
+  -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
+  -- a pick takes only live places in the order's warehouse or at organization
+  -- level (0496 P2: removing them gives the 0365 body exactly); gates, batches,
+  -- stamps, hold release and status unchanged.
+  'complete_picking(uuid)|ea829f9d3a7cfc797087b24d89f4beb9|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -942,7 +947,13 @@ select is(
   -- 0491 C10 shows ledger.* is 7e62f415|18 with both originals swapped back;
   -- was 2d64b8267a3413f4f839cb8df6946a3d|18 after 0491). Computed on the local
   -- stack with 0491-0493 and 0495 applied.
-  'ledger.*|3c22fa51e8e2e502c9f6db1c5b45d47d|18\n'
+  -- Re-pinned again by 0496 (a pick draws only its order's warehouse; on top of
+  -- 0495): ledger.apply_level_delta_for gained its lines tagged -- pick-local
+  -- (header, owner and ACL unchanged; 0496 P1 takes them out and gets 0495's
+  -- body, and 0491 C10, which swaps the engine back to 9c3301fe, still gets
+  -- 7e62f415|18; was 3c22fa51e8e2e502c9f6db1c5b45d47d|18 after 0495). Computed
+  -- on the local stack with 0491-0493, 0495 and 0496 applied.
+  'ledger.*|feda89c5dc309b84ce3843d3d60667ac|18\n'
   -- Re-pinned by 0384 (was c388801c0cca0196bed7d51dc7df2096): the
   -- schedule_events insert and update WITH CHECK gained
   -- order_request_in_org(order_request_id, organization_id); every earlier

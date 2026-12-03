@@ -238,6 +238,25 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(screen.getByRole('group', { name: 'Take 60 of Notebook from' })).toHaveFocus();
   });
 
+  it("0496: a line this warehouse can't cover says so in the server's words and lands on the line's quantity", async () => {
+    complete.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: 'conflict',
+        message:
+          'Notebook: This warehouse has only 40 to pick, and this pick needs 60. Transfer stock in from another warehouse, or pick fewer.',
+        details: { reason: 'pick_short_in_warehouse', itemId: 'item-notebooks', lineId: 'notebooks', available: 40, picking: 60, staging: 0 },
+      },
+    });
+    const user = renderPick();
+    await clickComplete(user);
+    expect(complete).toHaveBeenCalledWith({ id: ORDER });
+    expect(toast.error).toHaveBeenCalledWith(
+      'Notebook: This warehouse has only 40 to pick, and this pick needs 60. Transfer stock in from another warehouse, or pick fewer.',
+    );
+    expect(document.getElementById('pick-line-notebooks')).toHaveFocus();
+  });
+
   it('with nothing entered yet, the line says where the item is, in the order the pick takes it', () => {
     renderPick(OPTIONS, [line('notebooks', 'Notebook', 60, null)]);
     expect(screen.queryByRole('group', { name: /Take/ })).toBeNull();
@@ -246,7 +265,11 @@ describe('DigitalPick — choosing the rack (0495)', () => {
 
   it('says when places not listed come first', () => {
     renderPick([opt(RA, 'RC-A', 80, 1, 10, { unlistedTake: 50 })]);
-    expect(screen.getByText(/50 will come from places not listed here/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "50 will come from places not listed here (organization-level places, or places you can't see), unless you choose racks.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it('a smaller pick walks the listed racks when the full pick takes nothing unlisted', () => {

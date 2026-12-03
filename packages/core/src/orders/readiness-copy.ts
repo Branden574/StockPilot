@@ -107,6 +107,9 @@ export const READINESS_EXPECTED_DATE_CAVEAT = '(an expected date, not a promise)
  * crates, Sites and Unplaced hold less than the batch: units in Staging, OR
  * stock on record that no location holds, with nothing in Staging at all. The
  * error cannot say which, so the sentence names both and claims neither.
+ * Since 0496 a pick raises pick_short_in_warehouse instead (its numbers and
+ * sentence: core pickShortInWarehouseSentence); this one stays for a server
+ * that has not applied 0496.
  */
 export const INSUFFICIENT_PLACED_STOCK_COPY =
   "Picking takes stock from racks, crates, Sites and Unplaced, never from Staging, and they hold less of this item than the pick needs. Put away any of it that is in Staging, or count the item if its locations don't match its stock on record, then try again.";
@@ -794,15 +797,22 @@ export function describeCompletionProjection(
   const shortSentence = describeShortPickLines(projection.shortLines);
   if (shortSentence) out.push(shortSentence);
   for (const f of projection.failingItems) {
-    if (f.reason !== 'insufficient_placed_stock') {
+    if (f.reason !== 'pick_short_in_warehouse') {
       out.push(`Picking can't finish: ${f.itemName} has less on record than this pick needs.`);
       continue;
     }
-    // Staging only for what IS in Staging; the rest is on record but in no
-    // location (a count settles it), never "in Staging".
+    // Staging only for what IS in Staging here; another warehouse only for
+    // what is there (0496: a pick never takes it); the rest is on record but
+    // in no location (a count settles it), never "in Staging".
     if (f.needPutAway > 0) {
       out.push(
         `Picking can't finish until ${fq(f.needPutAway)} of ${f.itemName} in Staging ${isOne(f.needPutAway) ? 'is' : 'are'} put away.`,
+      );
+    }
+    if (f.inOtherWarehouses > 0) {
+      const one = isOne(f.inOtherWarehouses);
+      out.push(
+        `Picking can't finish: ${fq(f.inOtherWarehouses)} of ${f.itemName} ${one ? 'is' : 'are'} in another warehouse. Transfer ${one ? 'it' : 'them'} here first, or pick fewer.`,
       );
     }
     if (f.unaccounted > 0) {

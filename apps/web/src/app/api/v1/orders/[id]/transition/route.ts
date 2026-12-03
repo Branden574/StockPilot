@@ -32,6 +32,10 @@ export const dynamic = 'force-dynamic';
  * (stock moved since the racks were read: pick_rack_short,
  * pick_rack_not_holding) with core's sentence and details { reason: the
  * database's code, lineId, locationId }. GET ./pick-racks lists the racks.
+ * Since 0496 a pick takes stock only from the order's warehouse: a line it
+ * cannot cover there is 409 with core's pickShortInWarehouseSentence and
+ * details { reason: 'pick_short_in_warehouse', itemId, lineId, available,
+ * picking, staging }; nothing is drawn.
  *
  * Every action answers { order }, except hold_stock (F2-2, "Hold available
  * stock"), which answers { hold: { held: [{itemId, added}], stillShort:

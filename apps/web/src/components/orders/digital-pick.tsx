@@ -11,6 +11,7 @@ import {
   lineOwedUnits,
   orderLineItemName,
   PICK_RACK_REFUSAL_CODES,
+  PICK_SHORT_IN_WAREHOUSE,
   pickRackRefusalSentence,
   pickRacksTotal,
   roundPickQuantity,
@@ -223,6 +224,17 @@ export function DigitalPick({
       if (line) {
         toast.error(`${orderLineItemName(line.item)}: ${res.error.message}`);
         focusRacks(line.id);
+        return;
+      }
+      // 0496: this warehouse cannot cover a line. The sentence already names
+      // the item; land on the line's quantity (pick fewer is one remedy).
+      if (reason === PICK_SHORT_IN_WAREHOUSE) {
+        toast.error(res.error.message);
+        const input = typeof lineId === 'string' ? document.getElementById(pickLineInputId(lineId)) : null;
+        if (input) {
+          input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+          input.focus({ preventScroll: true });
+        }
         return;
       }
       toast.error(res.error.message);

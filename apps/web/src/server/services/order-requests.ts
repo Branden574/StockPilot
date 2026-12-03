@@ -11,8 +11,11 @@ import {
   HOLD_NO_WAREHOUSE_ACCESS_COPY,
   HOLD_NOT_APPLICABLE_COPY,
   parsePickRackRefusalDetail,
+  parsePickShortInWarehouseDetail,
   PICK_RACK_REFUSAL_CODES,
+  PICK_SHORT_IN_WAREHOUSE,
   pickRackRefusalSentence,
+  pickShortInWarehouseSentence,
   HOLD_NOT_APPROVER_COPY,
   HOLD_ORDER_NOT_FOUND_COPY,
   holdAddedAny,
@@ -4062,7 +4065,11 @@ export class OrderRequestsService {
    * in the automatic order. No racks (or an empty list) is complete_picking
    * exactly. A refused choice answers its own sentence (core
    * PICK_RACK_REFUSAL_COPY) with details { reason: the code, lineId,
-   * locationId }, and nothing is drawn.
+   * locationId }, and nothing is drawn. Since 0496 a pick takes stock only
+   * from its order's warehouse (live places there or at organization level):
+   * a line it cannot cover there answers core pickShortInWarehouseSentence
+   * with details { reason: 'pick_short_in_warehouse', itemId, lineId,
+   * available, picking, staging }, and nothing is drawn.
    */
   async completePicking(id: string, racks?: readonly PickRackLineChoice[] | null): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
@@ -4095,6 +4102,41 @@ export class OrderRequestsService {
           pickRackRefusalSentence(rackCode, d),
           { reason: rackCode, lineId: d.lineId, locationId: d.locationId },
         );
+      }
+      if (msg === PICK_SHORT_IN_WAREHOUSE) {
+        const d = parsePickShortInWarehouseDetail(error.details);
+        // The line and its item's name, so the sentence names the item and
+        // the screen lands on the line (two lines of one item: the first).
+        let lineId: string | null = null;
+        let itemName: string | null = null;
+        if (d.itemId) {
+          try {
+            const { data: ln } = await this.ctx.supabase
+              .from('order_request_lines')
+              .select('id, item:inventory_items!item_id(name)')
+              .eq('order_request_id', id)
+              .eq('item_id', d.itemId)
+              .order('created_at', { ascending: true })
+              .limit(1);
+            const row = ((ln ?? []) as {
+              id: string;
+              item: { name: string } | { name: string }[] | null;
+            }[])[0];
+            const it = row ? (Array.isArray(row.item) ? row.item[0] : row.item) : null;
+            lineId = row?.id ?? null;
+            itemName = it?.name ?? null;
+          } catch {
+            /* the sentence still says what to do without the name */
+          }
+        }
+        throw new ServiceError('conflict', pickShortInWarehouseSentence(d, itemName), {
+          reason: PICK_SHORT_IN_WAREHOUSE,
+          itemId: d.itemId,
+          lineId,
+          available: d.available,
+          picking: d.picking,
+          staging: d.staging,
+        });
       }
       if (msg.includes('insufficient_placed_stock')) {
         // Name the order's items so the picker knows exactly what to put away.

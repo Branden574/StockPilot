@@ -1055,7 +1055,7 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     expect(p!.lines.map((l) => l.batch)).toEqual([4, 0]);
   });
 
-  it('fails when the batch needs Staging stock (insufficient_placed_stock), and says how much to put away', () => {
+  it('fails when the batch needs Staging stock (pick_short_in_warehouse), and says how much to put away', () => {
     const p = project(
       facts({
         status: 'pick_slip_generated',
@@ -1065,13 +1065,13 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     );
     expect(p).toMatchObject({
       willFail: true,
-      failingItems: [{ itemId: 'a', reason: 'insufficient_placed_stock', needPutAway: 4, unaccounted: 0 }],
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 4, inOtherWarehouses: 0, unaccounted: 0 }],
     });
   });
 
   it('fails the same way when on record is more than the locations hold, and never blames Staging it does not have', () => {
     // 10 on record, a rack of 7, nothing in Staging, the order holds 10: the
-    // one-click batch is 10 and the draw finds 7 (insufficient_placed_stock).
+    // one-click batch is 10 and the draw finds 7 (pick_short_in_warehouse).
     const disagree = project(
       facts({
         status: 'pick_slip_generated',
@@ -1081,7 +1081,7 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     );
     expect(disagree).toMatchObject({
       willFail: true,
-      failingItems: [{ itemId: 'a', reason: 'insufficient_placed_stock', needPutAway: 0, unaccounted: 3 }],
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 0, inOtherWarehouses: 0, unaccounted: 3 }],
     });
     // Both at once: 2 in Staging would help, 3 more are on record but nowhere.
     const both = project(
@@ -1092,8 +1092,39 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
       }),
     );
     expect(both!.failingItems).toEqual([
-      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_placed_stock', needPutAway: 2, unaccounted: 3 },
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 2, inOtherWarehouses: 0, unaccounted: 3 },
     ]);
+  });
+
+  it('0496: another warehouse is never drawn, and only Staging here helps', () => {
+    // Here: a rack of 2 and 1 in Staging. Another warehouse: 3 on its shelves
+    // and 2 in its Staging. 8 owed and held.
+    const p = project(
+      facts({
+        status: 'pick_slip_generated',
+        lines: [{ id: 'l1', item: 'a', requested: 8 }],
+        items: [
+          item('a', {
+            heldOwn: 8,
+            here: { rack: 2, site: 0, unplaced: 0, staging: 1 },
+            elsewhere: { pickable: 3, staging: 2 },
+          }),
+        ],
+      }),
+    );
+    expect(p!.lines.map((l) => l.batch)).toEqual([8]);
+    expect(p!.failingItems).toEqual([
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 1, inOtherWarehouses: 5, unaccounted: 0 },
+    ]);
+    // Organization-level places count as here (0343): a Site there covers it.
+    const covered = project(
+      facts({
+        status: 'pick_slip_generated',
+        lines: [{ id: 'l1', item: 'a', requested: 3 }],
+        items: [item('a', { heldOwn: 3, here: { rack: 1, site: 2, unplaced: 0, staging: 0 }, elsewhere: { pickable: 9, staging: 0 } })],
+      }),
+    );
+    expect(covered!.willFail).toBe(false);
   });
 
   it('an explicit pick above what is owed takes only what is owed', () => {
@@ -1108,13 +1139,16 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     expect(p!.shortLines).toEqual([]);
   });
 
-  it('draws other warehouses\' pickable stock like the RPC (no failure), while readiness says held elsewhere', () => {
+  it('0496: refuses other warehouses\' pickable stock like the RPC (pick_short_in_warehouse), while readiness says held elsewhere', () => {
     const f = facts({
       status: 'pick_slip_generated',
       lines: [{ id: 'l1', item: 'a', requested: 5 }],
       items: [item('a', { heldOwn: 5, elsewhere: { pickable: 5, staging: 0 } })],
     });
-    expect(project(f)).toMatchObject({ willFail: false });
+    expect(project(f)).toMatchObject({
+      willFail: true,
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 0, inOtherWarehouses: 5, unaccounted: 0 }],
+    });
     expect(toPick(f).lines[0]!.reasons).toEqual(['held_elsewhere']);
   });
 
@@ -1127,7 +1161,7 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
       }),
     );
     expect(p!.failingItems).toEqual([
-      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_stock', needPutAway: 0, unaccounted: 0 },
+      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_stock', needPutAway: 0, inOtherWarehouses: 0, unaccounted: 0 },
     ]);
   });
 

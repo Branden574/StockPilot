@@ -765,7 +765,12 @@ select is(
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
   'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
-  'complete_picking(uuid)|b8f1ef1fb01efa5c04c916c178129541|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
+  -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
+  -- a pick takes only live places in the order's warehouse or at organization
+  -- level (0496 P2: removing them gives the 0365 body exactly); gates, batches,
+  -- stamps, hold release and status unchanged.
+  'complete_picking(uuid)|ea829f9d3a7cfc797087b24d89f4beb9|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -775,7 +780,12 @@ select is(
   -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack
   -- draw the racks complete_picking_with_racks names through stockpilot.pick_from
   -- (0495 P1: removing them gives the 0373 body exactly); posture unchanged.
-  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|6a9420130554a73e02d6578c2845d46b|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged
+  -- -- pick-local draw a pick's need from live places in its order's warehouse
+  -- or at organization level only, else pick_short_in_warehouse (0496 P1:
+  -- removing them gives 0495's body exactly); without the flag every draw is
+  -- unchanged; posture unchanged.
+  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|27981dcc62c1210035f08ff646289295|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0464 (was f044c3a1ea7b125a094a42f736db77c8): lines tagged -- 0464 match a
   -- replay to its receipt and raise stockpilot.idempotency_write around the key insert
   -- (0464 P4: removing them gives the earlier body exactly); posture unchanged.

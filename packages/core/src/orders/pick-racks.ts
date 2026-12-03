@@ -12,9 +12,10 @@ import { withEntryBudget } from '../schemas/entry-budget';
  * Unplaced last, never Staging). The database works out the automatic split
  * for the line's owed quantity: what it takes from each listed place
  * (`suggestedTake`) and ONE number a line for every place it does not list
- * (`unlistedTake`: another warehouse, the organization level, a deleted rack,
- * a place the reader may not see). Nothing per location about a hidden place
- * reaches the client. `suggestedPickRacks` turns that into the split for the
+ * (`unlistedTake`: since 0496 a pick takes only from live places in the
+ * order's warehouse or at organization level, so this is the organization
+ * level and places in this warehouse the reader may not see). Nothing per
+ * location about a hidden place reaches the client. `suggestedPickRacks` turns that into the split for the
  * quantity being picked, or says it cannot be known here.
  *
  * A line the picker leaves alone sends nothing and is drawn exactly as today.
@@ -270,6 +271,77 @@ export function pickRackRefusalSentence(
   }
   if (code === 'pick_rack_short' && detail?.holds != null && detail?.chosen != null) {
     s = `A rack you chose holds ${detail.holds}, less than the ${detail.chosen} you chose from it. Reload the page to see what it holds now.`;
+  }
+  return itemName ? `${itemName}: ${s}` : s;
+}
+
+/**
+ * A pick takes stock only from its order's warehouse (migration 0496): live
+ * places there or at organization level, never another warehouse or an
+ * archived place. When they hold less than a line's draw, complete_picking
+ * (and complete_picking_with_racks for a line with no racks chosen) refuses
+ * with this code, detail { item_id, available, picking, staging }, and
+ * nothing moves.
+ */
+export const PICK_SHORT_IN_WAREHOUSE = 'pick_short_in_warehouse' as const;
+
+/** pick_short_in_warehouse's JSON detail, read leniently. */
+export interface PickShortInWarehouseDetail {
+  itemId: string | null;
+  /** What this warehouse's pickable places (and organization-level ones) hold. */
+  available: number | null;
+  /** What the line's draw needed. */
+  picking: number | null;
+  /** What this warehouse's Staging holds (a pick never takes it). */
+  staging: number | null;
+}
+
+export function parsePickShortInWarehouseDetail(
+  detail: string | null | undefined,
+): PickShortInWarehouseDetail {
+  const out: PickShortInWarehouseDetail = { itemId: null, available: null, picking: null, staging: null };
+  if (!detail) return out;
+  let j: unknown;
+  try {
+    j = JSON.parse(detail);
+  } catch {
+    return out;
+  }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return out;
+  const o = j as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  out.itemId = typeof o.item_id === 'string' ? o.item_id : null;
+  out.available = num(o.available);
+  out.picking = num(o.picking);
+  out.staging = num(o.staging);
+  return out;
+}
+
+function pickQty(n: number): string {
+  return String(roundPickQuantity(n));
+}
+
+/**
+ * The sentence for pick_short_in_warehouse (web toast, phone alert, API
+ * message): the item, what this warehouse has to pick against what the pick
+ * needs, and what to do. "Pen, black: This warehouse has only 2 to pick, and
+ * this pick needs 5. Transfer stock in from another warehouse, or pick fewer.
+ * 3 more are in Staging here; put them away first."
+ */
+export function pickShortInWarehouseSentence(
+  detail?: Partial<PickShortInWarehouseDetail> | null,
+  itemName?: string | null,
+): string {
+  const available = detail?.available ?? null;
+  const picking = detail?.picking ?? null;
+  const staging = detail?.staging ?? null;
+  let s =
+    available != null && picking != null
+      ? `${available > 0 ? `This warehouse has only ${pickQty(available)} to pick` : 'This warehouse has none to pick'}, and this pick needs ${pickQty(picking)}. Transfer stock in from another warehouse, or pick fewer.`
+      : "This warehouse doesn't hold enough of this item for the pick. Transfer stock in from another warehouse, or pick fewer.";
+  if (staging != null && staging > 0) {
+    const one = roundPickQuantity(staging) === 1;
+    s += ` ${pickQty(staging)} more ${one ? 'is' : 'are'} in Staging here; put ${one ? 'it' : 'them'} away first.`;
   }
   return itemName ? `${itemName}: ${s}` : s;
 }

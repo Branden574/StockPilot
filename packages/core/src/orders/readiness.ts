@@ -29,8 +29,11 @@
  *       per line, min(owed, max(0, on_hand - holds of OTHER orders and
  *       rentals)); otherwise min(picked, owed). Then a placed draw
  *       (ledger.apply_level_delta_for, 0373): racks, crates, Sites and
- *       Unplaced in ANY warehouse, never Staging, else
- *       insufficient_placed_stock and the whole completion rolls back.
+ *       Unplaced, never Staging. Since 0496 only in the order's warehouse or
+ *       at organization level ("here"), else pick_short_in_warehouse and the
+ *       whole completion rolls back. (The 0496 draw also skips archived
+ *       places, which the facts count "here": a known gap, so a pick from an
+ *       archived rack can still fail where this projects success.)
  *
  * ═══ HONEST WORDS ═══
  *
@@ -1454,13 +1457,16 @@ export interface CompletionProjection {
   failingItems: Array<{
     itemId: string;
     itemName: string;
-    reason: 'insufficient_placed_stock' | 'insufficient_stock';
-    /** Of the units the draw cannot find, those in Staging (here or in
-     *  another warehouse): put them away first. */
+    reason: 'pick_short_in_warehouse' | 'insufficient_stock';
+    /** Of the units the draw cannot find, those in Staging here: put them
+     *  away first. */
     needPutAway: number;
+    /** Then those in another warehouse (on its shelves or in its Staging):
+     *  a pick never takes them (0496); transfer them in, or pick fewer. */
+    inOtherWarehouses: number;
     /** The rest: on record, but in no location at all (on record and the
      *  locations disagree; a count settles it). The draw engine raises the
-     *  same insufficient_placed_stock for these, with nothing in Staging. */
+     *  same pick_short_in_warehouse for these, with nothing in Staging. */
     unaccounted: number;
   }>;
   /** Items whose numbers are unknown (not readable, or the order is capped):
@@ -1475,8 +1481,9 @@ export interface CompletionProjection {
  * rentals' holds, consumed in line order (the RPC re-reads per line, and there
  * are no duplicate-item lines in production: the parity fixture excludes them
  * from the exact claim). Otherwise min(picked, owed). The draw fails when an
- * item's batch exceeds its pickable holdings in ANY warehouse (Staging never
- * counts), or its on hand.
+ * item's batch exceeds its pickable holdings here, in the order's warehouse
+ * or at organization level (Staging never counts, and since 0496 another
+ * warehouse never does), or its on hand.
  */
 export function projectCompletePicking(
   assessment: OrderReadinessAssessment,
@@ -1534,26 +1541,35 @@ export function projectCompletePicking(
   for (const [itemId, total] of batchByItem) {
     const it = byItem.get(itemId);
     if (!it?.facts || !it.quantities) continue;
-    const drawable = q4(it.quantities.pickable + it.facts.elsewhere.pickable);
+    // 0496: a pick draws only here (the order's warehouse, or organization
+    // level), never another warehouse.
+    const drawable = it.quantities.pickable;
     if (total > it.facts.onHand + EPS) {
       failingItems.push({
         itemId,
         itemName: it.facts.name,
         reason: 'insufficient_stock',
         needPutAway: 0,
+        inOtherWarehouses: 0,
         unaccounted: 0,
       });
     } else if (total > drawable + EPS) {
-      // What the draw cannot find: Staging first (putting it away helps),
-      // then what no location holds at all (never "in Staging").
+      // What the draw cannot find: Staging here first (putting it away
+      // helps), then another warehouse (a transfer would), then what no
+      // location holds at all (never "in Staging").
       const missing = q4(total - drawable);
-      const needPutAway = min(missing, q4(it.facts.here.staging + it.facts.elsewhere.staging));
+      const needPutAway = min(missing, it.facts.here.staging);
+      const inOtherWarehouses = min(
+        q4(missing - needPutAway),
+        q4(it.facts.elsewhere.pickable + it.facts.elsewhere.staging),
+      );
       failingItems.push({
         itemId,
         itemName: it.facts.name,
-        reason: 'insufficient_placed_stock',
+        reason: 'pick_short_in_warehouse',
         needPutAway,
-        unaccounted: q4(missing - needPutAway),
+        inOtherWarehouses,
+        unaccounted: q4(missing - needPutAway - inOtherWarehouses),
       });
     }
   }

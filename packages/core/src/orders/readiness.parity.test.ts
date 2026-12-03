@@ -72,6 +72,7 @@ interface ParityCase {
     /** Core only (the RPC raises one error either way): what the projection
      *  says to put away, and what is on record that no location holds. */
     completeNeedPutAway?: Record<string, number>;
+    completeInOtherWarehouses?: Record<string, number>;
     completeUnaccounted?: Record<string, number>;
     draftable: Record<string, number>;
   };
@@ -234,10 +235,16 @@ describe.each(cases.map((c, i) => [c.id, c, i + 1] as const))('%s', (_id, c, n) 
     expect(p!.unknownItemIds, c.id).toEqual([]);
     expect(p!.willFail, `${c.id} willFail`).toBe(e.completeFails ?? false);
     if (e.completeFails) {
-      expect(p!.failingItems.map((f) => f.reason), c.id).toEqual([e.completeError ?? 'insufficient_placed_stock']);
+      expect(p!.failingItems.map((f) => f.reason), c.id).toEqual([e.completeError ?? 'pick_short_in_warehouse']);
     }
     for (const [key, want] of Object.entries(e.completeNeedPutAway ?? {})) {
       expect(p!.failingItems.find((f) => f.itemId === ids.items[key])?.needPutAway, `${c.id} ${key} needPutAway`).toBe(want);
+    }
+    for (const [key, want] of Object.entries(e.completeInOtherWarehouses ?? {})) {
+      expect(
+        p!.failingItems.find((f) => f.itemId === ids.items[key])?.inOtherWarehouses,
+        `${c.id} ${key} inOtherWarehouses`,
+      ).toBe(want);
     }
     for (const [key, want] of Object.entries(e.completeUnaccounted ?? {})) {
       expect(p!.failingItems.find((f) => f.itemId === ids.items[key])?.unaccounted, `${c.id} ${key} unaccounted`).toBe(want);

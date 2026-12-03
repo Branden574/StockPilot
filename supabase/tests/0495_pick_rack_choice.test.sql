@@ -45,6 +45,12 @@
 -- Q. Fractional quantities: 0.7 + 0.3 is accepted and drawn exactly;
 --    0.30000000000000004 is refused (more than four decimal places).
 --
+-- Since 0496 a pick with no rack chosen takes only live places in the order's
+-- warehouse or at organization level. P1 and P2 strip its '-- pick-local'
+-- lines as well; G1, G6 and H expect what the pick does after 0496 (another
+-- warehouse and a deleted rack are never taken, and count nowhere). 0496's
+-- own test proves the change and that nothing else moved.
+--
 -- Roles: fixtures as the test superuser; the functions run as
 -- `authenticated` with request.jwt.claim.sub. begin/rollback: nothing leaks.
 -- Namespace c0495000. Made-up data only.
@@ -294,16 +300,17 @@ end $$;
 
 -- ══ P. Text proofs ════════════════════════════════════════════════════════
 select is(
-  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- pick-rack[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
   '9c3301fedd607398dccc72c7b4cfe371',
-  'P1: the engine minus its pick-rack lines IS the 0373 body (md5 9c3301fe): with no flag every draw is unchanged');
+  'P1: the engine minus its pick-rack lines (and 0496''s pick-local lines) IS the 0373 body (md5 9c3301fe): with no flag every draw is unchanged');
 select is(
-  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- pick-rack[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)
-  || '|' || (select md5(p.prosrc) from pg_proc p where p.oid = 'public.complete_picking(uuid)'::regprocedure),
+  || '|' || (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- pick-local[^\n]*', '', 'g')) from pg_proc p
+              where p.oid = 'public.complete_picking(uuid)'::regprocedure),
   'b8f1ef1fb01efa5c04c916c178129541|b8f1ef1fb01efa5c04c916c178129541',
-  'P2: complete_picking_with_racks minus its pick-rack lines IS complete_picking(uuid)''s live body, and that body is still 0365''s');
+  'P2: complete_picking_with_racks minus its pick-rack lines IS complete_picking(uuid)''s live body, and that body is still 0365''s (both minus 0496''s pick-local lines)');
 select is(
   (select (select count(*) from regexp_matches(e.prosrc, '\n[^\n]*-- pick-rack', 'g'))::text || '|'
           || (select count(*) from regexp_matches(c.prosrc, '\n[^\n]*-- pick-rack', 'g'))::text || '|'
@@ -657,8 +664,8 @@ begin
 end $$;
 select is(
   pg_temp.opts(:stf, pg_temp.oid('g')),
-  'RC-A:rack:-:4:1:0,RC-B:rack:-:5:2:0,RC Blue 1:crate:RC-B:6:3:0,RC Site:site:-:7:4:0,Unplaced:unplaced:-:8:5:0|5|5',
-  'G1: the holdings in the order''s warehouse in the engine''s order (Unplaced last), numbered among themselves, a crate with the rack it sits on; Staging, a deleted rack, an empty rack, the other warehouse and the organization-level rack are not listed; the automatic pick of the 5 owed takes nothing listed, all 5 from places not listed (one number)');
+  'RC-A:rack:-:4:1:3,RC-B:rack:-:5:2:0,RC Blue 1:crate:RC-B:6:3:0,RC Site:site:-:7:4:0,Unplaced:unplaced:-:8:5:0|5|2',
+  'G1: the holdings in the order''s warehouse in the engine''s order (Unplaced last), numbered among themselves, a crate with the rack it sits on; Staging, a deleted rack, an empty rack, the other warehouse and the organization-level rack are not listed; the automatic pick of the 5 owed takes 2 from the organization-level rack (not listed, one number) and 3 from RC-A (since 0496 the other warehouse and the deleted rack count nowhere)');
 select is(
   pg_temp.opts(:mgr, pg_temp.oid('g')),
   pg_temp.opts(:stf, pg_temp.oid('g')),
@@ -679,29 +686,30 @@ select is(
   'P0001:module_disabled',
   'G5: the orders module off: P0001 module_disabled');
 update public.organization_modules set enabled = true where organization_id = :org and module_id = 'orders';
--- G6: what unlisted_take said is what the automatic pick does: the 5 come
--- from the older holdings outside the list.
+-- G6: what the suggestion said is what the automatic pick does: 2 from the
+-- organization-level rack, then 3 from RC-A (since 0496 never the older
+-- holdings in warehouse two or on the deleted rack).
 select pg_temp.call_as(:mgr, format('select public.complete_picking(%L)', pg_temp.oid('g')));
 select is(
   pg_temp.drawn(pg_temp.iid('g')),
-  'RC-2-R1:-1:placed:rack,RC-ORG-R1:-2:placed:rack,RC-DELETED:-2:placed:rack',
-  'G6: with no choice the pick draws the older holdings outside the list (the other warehouse, the organization level, a deleted rack), exactly the 5 unlisted_take said');
+  'RC-ORG-R1:-2:placed:rack,RC-A:-3:placed:rack',
+  'G6: with no choice the pick draws the 2 unlisted_take said from the organization-level rack, then the 3 suggested from RC-A; the other warehouse and the deleted rack are left alone (0496)');
 
 -- ══ H. Hidden stock stays hidden ══════════════════════════════════════════
 -- Item h: 3 on RC-2-R1 (warehouse two, older than every rack in warehouse
--- one), 2 on RC-A, 4 on RC-B, 5 Unplaced; the order owes 6. The automatic
--- pick takes 3 from RC-2-R1, 2 from RC-A and 1 from RC-B.
+-- one), 2 on RC-A, 4 on RC-B, 5 Unplaced; the order owes 6. Since 0496 the
+-- automatic pick takes 2 from RC-A and 4 from RC-B, never warehouse two.
 select is(
   pg_get_function_result('public.pick_rack_options(uuid)'::regprocedure),
   'TABLE(line_id uuid, item_id uuid, location_id uuid, location_name text, location_kind text, parent_name text, quantity numeric, list_order integer, suggested_for numeric, suggested_take numeric, unlisted_take numeric)',
   'H1: the answer has no rank or running total over every holding: list_order numbers the listed places only, and what is not listed is one number a line');
 select is(
   pg_temp.opts(:stf, pg_temp.oid('h')),
-  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
-  'H2: staff limited to warehouse one: its three places, what the pick takes from each (2, 1, 0), and 3 from places not listed');
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:4,Unplaced:unplaced:-:5:3:0|6|0',
+  'H2: staff limited to warehouse one: its three places and what the pick takes from each (2, 4, 0); warehouse two''s 3 are never taken (0496), so nothing comes from places not listed');
 select is(
   pg_temp.opts(:vwr, pg_temp.oid('h')) || ' ; ' || pg_temp.opts(:mgr, pg_temp.oid('h')),
-  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:4,Unplaced:unplaced:-:5:3:0|6|0 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:4,Unplaced:unplaced:-:5:3:0|6|0',
   'H3: a viewer of warehouse one and a manager (who sees warehouse two) get exactly the same rows');
 -- The same 3 hidden units, held differently: 1 on RC-2-R1 and 2 on RC-2-R0
 -- (both older than RC-A), and 50 more on RC-2-NEW, which the pick never
@@ -712,7 +720,7 @@ insert into public.item_stock_levels (organization_id, item_id, location_id, qua
 update public.inventory_items set quantity_on_hand = 64 where id = pg_temp.iid('h');
 select is(
   pg_temp.opts(:stf, pg_temp.oid('h')) || ' ; ' || pg_temp.opts(:vwr, pg_temp.oid('h')),
-  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:4,Unplaced:unplaced:-:5:3:0|6|0 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:4,Unplaced:unplaced:-:5:3:0|6|0',
   'H4: hidden stock split across two racks, and 50 more past the point the pick reaches, change nothing the limited staff member or the viewer gets');
 -- The location ids the limited staff member gets, comma-separated.
 create function pg_temp.opts_ids(p_sub uuid, p_order uuid) returns text language plpgsql as $$
@@ -736,8 +744,8 @@ select is(
 select pg_temp.call_as(:mgr, format('select public.complete_picking(%L)', pg_temp.oid('h')));
 select is(
   pg_temp.drawn(pg_temp.iid('h')),
-  'RC-2-R1:-1:placed:rack,RC-2-R0:-2:placed:rack,RC-A:-2:placed:rack,RC-B:-1:placed:rack',
-  'H6: the automatic pick takes what the suggestion said: 2 from RC-A, 1 from RC-B, and the 3 not listed');
+  'RC-A:-2:placed:rack,RC-B:-4:placed:rack',
+  'H6: the automatic pick takes what the suggestion said: 2 from RC-A and 4 from RC-B, nothing from warehouse two (0496)');
 
 -- ══ O. A one-click pick with racks ════════════════════════════════════════
 -- No line of k or k2 has a picked quantity, so complete_picking takes what

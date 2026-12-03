@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   parsePickRackRefusalDetail,
+  parsePickShortInWarehouseDetail,
   PICK_RACK_REFUSAL_CODES,
+  PICK_SHORT_IN_WAREHOUSE,
+  pickShortInWarehouseSentence,
   PICK_RACK_REFUSAL_COPY,
   pickRackHoldingsByItem,
   pickRackPlaceLabel,
@@ -206,5 +209,39 @@ describe('pickRackHoldingsByItem', () => {
     const other = { ...opt(A, 'RC-A', 4, 1, 0, L), lineId: '11111111-1111-4111-8111-111111111112' };
     const m = pickRackHoldingsByItem([opt(A, 'RC-A', 4, 1, 0, L), other]);
     expect(m.get(ITEM)).toHaveLength(1);
+  });
+});
+
+describe('pick_short_in_warehouse (0496)', () => {
+  it('is its own code, never one of the rack refusals', () => {
+    expect(PICK_SHORT_IN_WAREHOUSE).toBe('pick_short_in_warehouse');
+    expect(pickRackRefusalCode(PICK_SHORT_IN_WAREHOUSE)).toBeNull();
+  });
+
+  it('reads the JSON detail leniently', () => {
+    expect(parsePickShortInWarehouseDetail(JSON.stringify({ item_id: ITEM, available: 2, picking: 5, staging: 1.5 }))).toEqual({
+      itemId: ITEM,
+      available: 2,
+      picking: 5,
+      staging: 1.5,
+    });
+    for (const bad of [null, undefined, '', 'not json', '[1]', '"x"', JSON.stringify({ available: '2', picking: -1 })]) {
+      expect(parsePickShortInWarehouseDetail(bad)).toEqual({ itemId: null, available: null, picking: null, staging: null });
+    }
+  });
+
+  it('says what this warehouse has, what the pick needs, and what to do', () => {
+    expect(pickShortInWarehouseSentence({ available: 2, picking: 5, staging: 0 }, 'Pen, black')).toBe(
+      'Pen, black: This warehouse has only 2 to pick, and this pick needs 5. Transfer stock in from another warehouse, or pick fewer.',
+    );
+    expect(pickShortInWarehouseSentence({ available: 0, picking: 1, staging: 3 })).toBe(
+      'This warehouse has none to pick, and this pick needs 1. Transfer stock in from another warehouse, or pick fewer. 3 more are in Staging here; put them away first.',
+    );
+    expect(pickShortInWarehouseSentence({ available: 0.7, picking: 1 - 0.7 + 0.7, staging: 1 })).toBe(
+      'This warehouse has only 0.7 to pick, and this pick needs 1. Transfer stock in from another warehouse, or pick fewer. 1 more is in Staging here; put it away first.',
+    );
+    expect(pickShortInWarehouseSentence(null, 'Pen, black')).toBe(
+      "Pen, black: This warehouse doesn't hold enough of this item for the pick. Transfer stock in from another warehouse, or pick fewer.",
+    );
   });
 });

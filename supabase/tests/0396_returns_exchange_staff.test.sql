@@ -2284,7 +2284,9 @@ select is(
        -- check on the original order's warehouse, where the replacement is placed and the
        -- header guard keeps it.
        ('public.cancel_order_request(uuid,text)',                 'dfbd31ed1083df82ae6de3cbb13b6c27'),
-       ('public.complete_picking(uuid)',                          'b8f1ef1fb01efa5c04c916c178129541'),
+       -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
+       -- stockpilot.pick_local around each line's draw (0496 P2); the exchange picks stay in one warehouse.
+       ('public.complete_picking(uuid)',                          'ea829f9d3a7cfc797087b24d89f4beb9'),
        -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R3: removing that block gives this body exactly); for everyone else

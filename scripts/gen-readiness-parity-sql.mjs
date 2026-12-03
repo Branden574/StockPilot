@@ -209,7 +209,7 @@ function expectations(c, n) {
       : null;
   const resume = e.resumeError ? { error: e.resumeError } : e.resumeHolds ? { holds: holds(e.resumeHolds) } : null;
   let complete = null;
-  if (e.completeFails === true) complete = { error: e.completeError ?? 'insufficient_placed_stock' };
+  if (e.completeFails === true) complete = { error: e.completeError ?? 'pick_short_in_warehouse' };
   else if (e.projectedPicked) {
     complete = {
       picked: Object.fromEntries(c.lines.map((l) => [ids.lines[l.id], e.projectedPicked[l.id] ?? 0])),
