@@ -63,8 +63,9 @@ import { expireOrgPublicCatalogs } from './public-catalog';
  * never by message text. After a write that returned (a no-op included, which
  * repairs a failed refresh): the ordering catalog tag of each warehouse the
  * named records sit in (the organization's tag when the answer does not name
- * them) and every public link catalog of the organization are expired with
- * { expire: 0 }. The
+ * them) is expired with { expire: 0 }, and every public link's kept item
+ * details of the organization are dropped on this instance (a link page asks
+ * the eligibility predicate on every view either way). The
  * Items and Books list cache is NOT expired: the write keeps updated_at (a
  * derived write) and neither list renders the column
  * (inventory-list-invalidation guard ALLOWLIST).
@@ -515,7 +516,8 @@ export class OrderCatalogVisibilityService {
     try {
       await expireOrgPublicCatalogs(organizationId);
     } catch (e) {
-      // The write committed; a public link page still overlays every render.
+      // The write committed; a public link page still asks the eligibility
+      // predicate on every view.
       console.warn(
         '[order-catalog-visibility] public link catalogs could not be expired:',
         e instanceof ServiceError ? (e.internalDetail ?? e.message) : e,

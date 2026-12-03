@@ -58,7 +58,6 @@ import {
 import { orgLogoBucketUrlPrefix, removePreviousOrgLogo } from '@/server/lib/org-logo-object';
 import { audit } from '@/server/services/audit';
 import { ServiceError, mfaGateError, withContext } from '@/server/services/context';
-import { PUBLIC_TOKEN_RESOLVE_TAG } from '@/server/services/public-links';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 import { assertStepUpHeld, sessionChangedError } from '@/server/services/step-up-held';
 import { actionErrorResult } from '@/server/lib/action-error-result';
@@ -518,12 +517,10 @@ export async function setOrgLogoUrlAction(input: {
     // the new logo appears in the dashboard shell on next nav instead
     // of being stale for up to 60s. Static cross-org tag.
     revalidateTag('dashboard-org', 'max');
-    // The public catalog page caches organization data (with the logo link)
-    // under this tag for 60 s. Expire it at once ({ expire: 0 }), not 'max':
-    // 'max' serves the cached copy once more while it refreshes, and that copy
-    // names the previous object, which removePreviousOrgLogo removes. With
-    // { expire: 0 } the next load reads fresh and shows the new logo, or none.
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, { expire: 0 });
+    // The public request link page reads the organization (with the logo
+    // link) on every request and keeps nothing between requests
+    // (resolvePublicRequestToken), so its next load shows the new logo, or
+    // none, without an expiry here.
     revalidatePath('/dashboard', 'layout');
     return ok(undefined);
   } catch (e) {

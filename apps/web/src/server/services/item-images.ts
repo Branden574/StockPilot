@@ -11,7 +11,6 @@ import { SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS } from '@/lib/image-signature';
 import { makeItemPhotoLqip, makeItemPhotoThumbnail } from '@/lib/item-photo-thumbnail';
 import {
   isValidStoragePath,
-  itemImageAnyPathShape,
   itemImagePathShape,
   itemPhotoUploadPathShape,
 } from '@/lib/storage-path';
@@ -32,7 +31,18 @@ import {
   itemPhotoUploadRecords,
   objectsNamedByOtherImageRows,
 } from './lib/item-image-shared-objects';
-import { SIGN_PATHS_PER_CALL, withStorageSignSlot } from './lib/storage-sign-limiter';
+import {
+  batchSignPaths,
+  isSignableItemImagePath,
+  memoGet,
+  memoSet,
+  primaryImagePaths,
+  primaryImageRowsWithThumbs,
+  reportSignFailures,
+  SIGNED_URL_TTL_SEC,
+  signedPrimaryImages,
+} from './lib/item-image-signing';
+import { withStorageSignSlot } from './lib/storage-sign-limiter';
 
 /** An item photo that could not be read at its finalize (never uploaded, or gone). */
 const ITEM_PHOTO_UNREADABLE_MESSAGE = 'This photo could not be read. Try uploading it again.';
@@ -210,8 +220,11 @@ export const ITEM_PHOTO_RECORD_LIMIT = 240;
  * the caller's RLS-scoped query, joined to the ITEM it belongs to (see
  * ITEM-LEVEL AUTHORIZATION on the class below). The admin client just
  * performs the signing op without needing a per-request supabase instance.
+ *
+ * The URL's own validity (SIGNED_URL_TTL_SEC, 30 days), the memo, the path
+ * gate and the batched signer live in lib/item-image-signing.ts, which holds
+ * no cache of its own (a link page signs through it alone).
  */
-const SIGNED_URL_TTL_SEC = 30 * 24 * 60 * 60;
 const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
 
 /* ---- batch-sign plumbing (cold-start plan rank 3, 2026-07-06) ----------
@@ -251,95 +264,6 @@ const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
  * two concurrent single-sign misses have always had.
  */
 const pendingBatchSigns = new Map<string, Promise<Map<string, string>>>();
-
-/** In-process memo of per-path SUCCESSES (never nulls — pattern #6). */
-const signedUrlMemo = new Map<string, { url: string; expiresAtMs: number }>();
-const MEMO_TTL_MS = 60 * 60 * 1000; // 1h — tiny vs the 25-day cache window
-const MEMO_MAX_ENTRIES = 20_000;
-
-function memoGet(path: string): { url: string } | null {
-  const hit = signedUrlMemo.get(path);
-  if (!hit) return null;
-  if (hit.expiresAtMs < Date.now()) {
-    signedUrlMemo.delete(path);
-    return null;
-  }
-  return hit;
-}
-
-function memoSet(path: string, url: string): void {
-  if (signedUrlMemo.size >= MEMO_MAX_ENTRIES) {
-    // Crude but sufficient eviction at this scale: drop the oldest
-    // insertion-order entries (Map preserves insertion order).
-    let toDrop = Math.ceil(MEMO_MAX_ENTRIES / 10);
-    for (const key of signedUrlMemo.keys()) {
-      signedUrlMemo.delete(key);
-      if (--toDrop <= 0) break;
-    }
-  }
-  signedUrlMemo.set(path, { url, expiresAtMs: Date.now() + MEMO_TTL_MS });
-}
-
-/**
- * HI-8 read-side gate. Every function below signs a DB-sourced path with the
- * SERVICE-ROLE client, which bypasses RLS by construction — so a path that
- * reached the column before the write-side shapes existed (or through the
- * mobile PostgREST insert path, which never passes through a service) must
- * not be handed to storage unchecked. `itemImageAnyPathShape` is structural
- * rather than id-pinned because these callers legitimately do not know the
- * owning org: `public-items.ts` renders an UNAUTHENTICATED public page.
- *
- * Verified safe against production before enabling: all 465 `storage_path`
- * and all 461 `thumb_path` rows match this shape exactly, so no existing
- * image blanks. Fail-closed is deliberate — an unrecognised path yields no
- * URL rather than a service-role-signed one, and callers already treat a
- * missing URL as "no image" (never negatively cached, see the note on
- * `signItemImageMaster`).
- */
-function isSignableItemImagePath(storagePath: string): boolean {
-  return isValidStoragePath(storagePath, itemImageAnyPathShape());
-}
-
-/** createSignedUrls covering `paths`, in calls of at most
- *  SIGN_PATHS_PER_CALL (storage-api answers 400 for the whole call past 1000
- *  paths, L17), run together inside one sign slot. Never throws — per-path
- *  failures (and a failed call) just leave paths out of the map, and the
- *  per-path signer falls back to its single-sign path. */
-async function batchSignPaths(paths: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  // Drop malformed paths before the batch rather than after: createSignedUrls
-  // is one call for the whole array, so a single traversal path would
-  // otherwise be signed alongside the legitimate ones.
-  const safePaths = paths.filter(isSignableItemImagePath);
-  if (safePaths.length === 0) return out;
-  const chunks: string[][] = [];
-  for (let i = 0; i < safePaths.length; i += SIGN_PATHS_PER_CALL) {
-    chunks.push(safePaths.slice(i, i + SIGN_PATHS_PER_CALL));
-  }
-  try {
-    const admin = createAdminClient();
-    const bucket = admin.storage.from('item-images');
-    const answers = await withStorageSignSlot(() =>
-      Promise.all(
-        chunks.map((chunk) =>
-          bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).catch(() => null),
-        ),
-      ),
-    );
-    for (const answer of answers) {
-      // A failed call leaves its own paths to the single signer.
-      if (!answer || answer.error || !answer.data) continue;
-      for (const entry of answer.data) {
-        if (entry.signedUrl && !entry.error && entry.path) {
-          out.set(entry.path, entry.signedUrl);
-        }
-      }
-    }
-  } catch {
-    // fall through — misses single-sign individually
-  }
-  return out;
-}
 
 // THROWS on failure (no try/catch here) so `unstable_cache` does NOT persist a
 // null for the 25-day TTL — a transient signing/quota error self-heals on the
@@ -445,31 +369,6 @@ async function getCachedItemImageTransformedSignedUrl(
     onFailure?.(err);
     return null;
   }
-}
-
-/**
- * Report the images a call could not sign, once per call, with counts only.
- * A failed sign still degrades to "no photo" for that item (the page or
- * export goes on), but it used to do so with nothing but a console line per
- * path, so a cold run that dropped 112 of 356 thumbnails looked like success.
- */
-function reportSignFailures(
-  method: string,
-  requested: number,
-  failed: number,
-  firstError: unknown,
-): void {
-  if (failed === 0) return;
-  void reportError(new Error('Item image signing failed; those images are missing'), {
-    tag: 'item_images.sign_failed',
-    level: 'warning',
-    extra: {
-      method,
-      requested,
-      failed,
-      detail: firstError instanceof Error ? firstError.message : String(firstError),
-    },
-  });
 }
 
 // NOTE (2026-07-01, media audit): a "width-only on-demand transform of the
@@ -701,6 +600,10 @@ export class ItemImagesService {
    * Same two-round-trip cost as primaryImagesForItems — one query for
    * the rows, one batched signed-URLs call covering master + thumb
    * paths together.
+   *
+   * A page under a link's own address signs with
+   * primaryImagesWithThumbsWithoutDataCache (lib/item-image-signing.ts)
+   * instead: the same read and answer, without the shared data cache.
    */
   async primaryImagesWithThumbsForItems(
     itemIds: string[],
@@ -708,57 +611,14 @@ export class ItemImagesService {
     Map<string, { url: string; thumbUrl: string | null; lqip: string | null }>
   > {
     if (itemIds.length === 0) return new Map();
-
-    type Row = {
-      item_id: string;
-      storage_path: string;
-      thumb_path: string | null;
-      lqip: string | null;
-    };
-    const ctx = this.ctx;
-    const data = await fetchAllRowsByIds<Row>(
-      itemIds,
-      (batch) => (from, to) =>
-        ctx.supabase
-          .from('item_images')
-          // Item-level authorization: see the class comment.
-          .select(
-            'item_id, storage_path, thumb_path, lqip, is_primary, sort_order, item:inventory_items!item_id!inner(id)',
-          )
-          .eq('organization_id', ctx.organizationId)
-          .in('item_id', batch)
-          .order('is_primary', { ascending: false })
-          .order('sort_order', { ascending: true })
-          .order('id')
-          .range(from, to),
-    );
-
-    const pickByItem = new Map<string, Row>();
-    for (const row of data) {
-      if (!pickByItem.has(row.item_id)) pickByItem.set(row.item_id, row);
-    }
-
+    // The read (item embed included) is lib/item-image-signing.ts's
+    // primaryImageRowsWithThumbs, shared with the link pages' signer.
+    const pickByItem = await primaryImageRowsWithThumbs(this.ctx, itemIds);
     // Batch every distinct path (master + thumb) into one signed-URL
     // resolution. The unstable_cache layer keys per path so multiple
     // items sharing a thumb path are a single cache hit either way.
-    const paths = new Set<string>();
-    for (const row of pickByItem.values()) {
-      paths.add(row.storage_path);
-      if (row.thumb_path) paths.add(row.thumb_path);
-    }
-    const urlByPath = await this.signedUrls([...paths]);
-
-    const result = new Map<
-      string,
-      { url: string; thumbUrl: string | null; lqip: string | null }
-    >();
-    for (const [itemId, row] of pickByItem) {
-      const url = urlByPath.get(row.storage_path);
-      if (!url) continue;
-      const thumbUrl = row.thumb_path ? urlByPath.get(row.thumb_path) ?? null : null;
-      result.set(itemId, { url, thumbUrl, lqip: row.lqip });
-    }
-    return result;
+    const urlByPath = await this.signedUrls(primaryImagePaths(pickByItem));
+    return signedPrimaryImages(pickByItem, urlByPath);
   }
 
   /**

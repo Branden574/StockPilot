@@ -58,9 +58,11 @@ vi.mock('@/server/services/returns', () => ({
   createPortalReturn: spies.createPortalReturn,
   pendingReturnQuantitiesByLine: vi.fn(async () => new Map<string, number>()),
 }));
-vi.mock('@/server/services/returns-requester', () => ({
+vi.mock('@/server/services/returns-requester-cached-photos', () => ({
   loadPortalReturnSheet: spies.loadPortalReturnSheet,
   exchangeOptionsForPortal: spies.exchangeOptionsForPortal,
+}));
+vi.mock('@/server/services/returns-requester', () => ({
   trackingRowsForOrders: vi.fn(async () => new Map()),
 }));
 
