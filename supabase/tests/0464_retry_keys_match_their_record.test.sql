@@ -277,8 +277,12 @@ end $$;
 -- value): 0466 added tagged lines to the same two bodies (0466 P2).
 select is(
   pg_temp.ledger_fp() || ' / ' || pg_temp.ledger_fp_pre0464(),
-  '7e62f415c0fee59d829acffae47f602c|18 / cfc031524c8052a69fceab91be550768|18',
-  'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 7e62f415|18 after 0464 and 0466, and with the two bodies taken back to their pre-0464 text it is the pre-0464 pin (cfc03152|18) exactly: nothing else in ledger moved');
+  -- Re-pinned by 0491 (was '7e62f415c0fee59d829acffae47f602c|18 /
+  -- cfc031524c8052a69fceab91be550768|18'): 0491 restates ledger.reverse_receipt,
+  -- so both sides move by that one body (0491's C9 and C10). Computed on the
+  -- local stack.
+  '2d64b8267a3413f4f839cb8df6946a3d|18 / c07a2946cf1d3ba2f04635fbe8bef69c|18',
+  'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 2d64b826|18 after 0464, 0466 and 0491, and with the two bodies taken back to their pre-0464 text it is c07a2946|18 (cfc03152|18 before 0491; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ R. Receipts ═══════════════════════════════════════════════════════════
 insert into ids (k, id) values ('r1',  pg_temp.keep(:mgr, pg_temp.rcpt_sql(:po1, :whA, :l1, 2, 'rk-1', 'h-1'))::uuid);

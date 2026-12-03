@@ -568,8 +568,14 @@ end $$;
 select is(
   pg_temp.ledger_fp() || ' / ' || pg_temp.ledger_fp_after(pg_temp.pre(array['fn_assemble', 'fn_distribute']) || E';\n'
     || regexp_replace(pg_get_functiondef('ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)'::regprocedure), E'\n[^\n]*-- (0464|0466)[^\n]*', '', 'g')),
-  '7e62f415c0fee59d829acffae47f602c|18 / 1c283e932202295a91e5c118f0873689|18',
-  'R3: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 7e62f415|18 after 0415, 0464 and 0466, and with the two bodies 0415 restated taken back to their pre-0415 text (and the receipt body to its pre-0464 text) it is their old pin (1c283e93|18) exactly: nothing else in ledger moved');
+  -- Re-pinned by 0491 (was '7e62f415c0fee59d829acffae47f602c|18 /
+  -- 1c283e932202295a91e5c118f0873689|18'): 0491 restates ledger.reverse_receipt
+  -- (three marked additions; header, owner and ACL unchanged), so both sides
+  -- move by that one body. 0491's pgTAP C9 takes the additions out and gets
+  -- the old md5, and its C10 shows ledger.* is 7e62f415|18 again with that
+  -- body. Both values computed on the local stack.
+  '2d64b8267a3413f4f839cb8df6946a3d|18 / cbaed8c9b2e108ead2f22a70a555fc05|18',
+  'R3: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 2d64b826|18 after 0415, 0464, 0466 and 0491, and with the two bodies 0415 restated taken back to their pre-0415 text (and the receipt body to its pre-0464 text) it is cbaed8c9|18 (1c283e93|18 before 0491; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
 select is(

@@ -435,13 +435,14 @@ PGTAP_TESTS=(
   # writes and the needed-by revision keep working.
   supabase/tests/0384_schedule_event_order_link.test.sql
   # Draft a PO for an order's shortfall (F2-5, 0385): draft_order_shortfall_pos
-  # is SECURITY INVOKER, so purchase_orders_write, purchase_order_items_write,
-  # idempotency_keys_write and the 0359/0360/0364 PO guards decide exactly as
-  # for a hand-made draft, with the floors also in its body: signed in
-  # (42501); not a member, a disabled manager, a missing or foreign order: the
-  # SAME P0002; the orders and purchase_orders modules (P0001
-  # module_disabled); a manager (staff WITH a purchase_orders:manage override
-  # and viewers: 42501 manager_required, since idempotency keys are
+  # is SECURITY INVOKER, so the purchase order write policies
+  # (purchase_orders_insert and _update, purchase_order_items_insert, _update
+  # and _delete since 0491), idempotency_keys_write and the 0359/0360/0364 PO
+  # guards decide exactly as for a hand-made draft, with the floors also in
+  # its body: signed in (42501); not a member, a disabled manager, a missing
+  # or foreign order: the SAME P0002; the orders and purchase_orders modules
+  # (P0001 module_disabled); a manager (staff WITH a purchase_orders:manage
+  # override and viewers: 42501 manager_required, since idempotency keys are
   # manager-only), holding purchase_orders:manage (42501), with write access
   # to the order's warehouse. EXECUTE to authenticated only; the three
   # helpers are IMMUTABLE and never anon. No function of 0385 names the
@@ -1375,10 +1376,28 @@ PGTAP_TESTS=(
   supabase/tests/0471_request_context_reads_by_index.test.sql
   # Who may post a receipt on a purchase order, and reverse a posted one, for
   # every role and the overrides that could change it: manager or above with
-  # stock:adjust; staff granted purchase_orders:manage are refused. Its case
-  # table is the one the app's rule is checked against
-  # (receipt-post-rule.parity.test.ts).
+  # stock:adjust and purchase_orders:read; staff granted
+  # purchase_orders:manage are refused. Its case table is the one the app's
+  # rule is checked against (receipt-post-rule.parity.test.ts).
   supabase/tests/receipt_post_rule.test.sql
+  # Purchase order access by warehouse (0491): purchase_orders_write (FOR
+  # ALL) is split into INSERT and UPDATE policies that need the writer floor,
+  # purchase_orders:read and, below manager, write access to the
+  # destination's warehouse (plus the organization checks), so no policy
+  # widens the read and a viewer changes nothing in a warehouse they only
+  # view; the line write policy is split into INSERT, UPDATE and DELETE
+  # policies that need the parent purchase order readable and, below manager,
+  # writable; recurring template writes take the same rule; lines and
+  # templates stay readable by every member; a purchase order file (row and
+  # stored object) is read, added and removed only on a purchase order the
+  # caller may read; next_po_number is SECURITY DEFINER with a manager or
+  # purchase_orders:manage gate (with no user: the service role or no
+  # claims), so numbers still count every purchase order; a receipt reversal
+  # locks its purchase order as the caller first; and a place cannot be moved
+  # to another warehouse below manager (tg_location_warehouse_move_guard).
+  # The lock footprint is
+  # scripts/db-concurrency/0491_migration_lock_footprint.sh.
+  supabase/tests/0491_purchase_order_access_by_warehouse.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
