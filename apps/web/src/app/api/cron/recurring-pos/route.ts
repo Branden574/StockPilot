@@ -6,25 +6,18 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { noticeAudience, PURCHASE_ORDER_NOTICE_AUDIENCE } from '@/server/lib/notice-audience';
 import { createNotification } from '@/server/services/notifications';
 import { DAILY_CLAIM_HOLD_MS, sweepOrganizations } from '@/server/services/lib/cron-sweep';
-import { ListReadError, listRows } from '@/server/services/lib/list-rows';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import { systemContextLoader } from '@/server/services/lib/system-context';
-import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 import {
   RecurringPoTemplatesService,
   recurringRunNotice,
   type RecurringRunSummary,
 } from '@/server/services/recurring-pos';
 
-import {
-  effectivePermissions,
-  planAllowsRecurringPos,
-  type OrgBillingState,
-  type PermissionOverride,
-  type Role,
-} from '@stockpilot/core';
+import { planAllowsRecurringPos, type OrgBillingState } from '@stockpilot/core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -224,10 +217,13 @@ const EDITS_TEMPLATES = 'purchase_orders:manage';
  * them (recurringRunNotice with `recipientId`: the templates they created
  * named first, every one). Best-effort.
  *
- * A failed read of the owners and admins, or an answer that is not a list,
- * is reported (docket S27): it used to read as "no owners or admins", so they
- * were not told and nothing said why. The creators who can still edit
- * templates are told all the same.
+ * The owners and admins are the accepted ones (never an Act-as seat) who
+ * still hold purchase_orders:manage and purchase_orders:read with the
+ * organization's overrides applied (noticeAudience). A failed read of them or
+ * of the overrides, or an answer that is not a list, is reported once and no
+ * owner or admin is told this run (docket S27: it used to read as "no owners
+ * or admins" with nothing said why). The creators who can still edit
+ * templates are looked up on their own and told if that lookup answers.
  */
 async function notifyAdmins(
   admin: ReturnType<typeof createAdminClient>,
@@ -235,35 +231,13 @@ async function notifyAdmins(
   summary: RecurringRunSummary,
 ): Promise<void> {
   const creators = summary.templatesSkipped.map((s) => s.createdBy);
-  const adminsRes = await admin
-    .from('organization_members')
-    .select('user_id')
-    .eq('organization_id', orgId)
-    .in('role', ['owner', 'admin'])
-    .not('accepted_at', 'is', null)
-    .is('impersonation_expires_at', null);
-  const recipients = new Set<string>();
-  if (adminsRes.error) {
-    // postgrestErrorText: a gateway's 502 with an empty body has an empty message.
-    void reportError(new Error(postgrestErrorText(adminsRes.error, adminsRes)), {
+  const recipients = new Set(
+    await noticeAudience(admin, {
+      organizationId: orgId,
+      ...PURCHASE_ORDER_NOTICE_AUDIENCE,
       tag: 'cron.recurring-pos.admins',
-      level: 'warning',
-      extra: { orgId },
-    });
-  } else {
-    try {
-      for (const m of listRows<{ user_id: string }>('organization_members', adminsRes)) {
-        recipients.add(m.user_id);
-      }
-    } catch (err) {
-      if (!(err instanceof ListReadError)) throw err;
-      void reportError(err, {
-        tag: 'cron.recurring-pos.admins',
-        level: 'warning',
-        extra: { orgId, table: err.table, status: err.status },
-      });
-    }
-  }
+    }),
+  );
 
   const creatorIds = [...new Set(creators.filter((id): id is string => Boolean(id)))].filter(
     (id) => !recipients.has(id),
@@ -298,80 +272,25 @@ async function notifyAdmins(
  * to edit, and the notice names the organization's other skipped templates
  * too, so they are not told (slice 8 review).
  *
- * FAILS CLOSED. When the read of the creators' memberships or either override
- * read fails, or answers with no list (an empty body, docket S27), the
- * failure is reported once and no creator is told this run (an empty list).
- * A creator's notice is optional, and without the overrides the answer is
- * unknown: the role's defaults would tell a manager whose permission an
- * override took away. The owners and admins are told as always; notifyAdmins
- * reads them by role before this. The request gate (loadEffectivePermissions)
- * refuses on the same failure (docket S19); here the notice is optional, so
- * it is skipped rather than failing the run.
+ * FAILS CLOSED (noticeAudience). When the read of the creators' memberships
+ * or either override read fails, or answers with no list (an empty body,
+ * docket S27), the failure is reported once and no creator is told this run
+ * (an empty list). A creator's notice is optional, and without the overrides
+ * the answer is unknown: the role's defaults would tell a manager whose
+ * permission an override took away. The request gate
+ * (loadEffectivePermissions) refuses on the same failure (docket S19); here
+ * the notice is optional, so it is skipped rather than failing the run.
  */
-async function creatorsWhoEditTemplates(
+function creatorsWhoEditTemplates(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
   creatorIds: string[],
 ): Promise<string[]> {
-  const [membersRes, roleOvRes, userOvRes] = await Promise.all([
-    admin
-      .from('organization_members')
-      .select('user_id, role')
-      .eq('organization_id', orgId)
-      // in-list-bound: the distinct creators of this run's skipped templates, at most the org's members
-      .in('user_id', creatorIds)
-      .not('accepted_at', 'is', null)
-      .is('impersonation_expires_at', null),
-    admin
-      .from('role_permission_overrides')
-      .select('role, permission, granted')
-      .eq('organization_id', orgId)
-      .eq('permission', EDITS_TEMPLATES),
-    admin
-      .from('user_permission_overrides')
-      .select('user_id, permission, granted')
-      .eq('organization_id', orgId)
-      .eq('permission', EDITS_TEMPLATES)
-      // in-list-bound: the same creators
-      .in('user_id', creatorIds),
-  ]);
-  const failedRead = [membersRes, roleOvRes, userOvRes].find((res) => res.error);
-  if (failedRead?.error) {
-    // postgrestErrorText: a gateway's 502 with an empty body has an empty message.
-    void reportError(new Error(postgrestErrorText(failedRead.error, failedRead)), {
-      tag: 'cron.recurring-pos.creator_permissions',
-      level: 'warning',
-      extra: { orgId },
-    });
-    return [];
-  }
-  let members: Array<{ user_id: string; role: Role }>;
-  let roleOv: Array<PermissionOverride & { role: Role }>;
-  let userOv: Array<PermissionOverride & { user_id: string }>;
-  try {
-    members = listRows('organization_members', membersRes);
-    roleOv = listRows('role_permission_overrides', roleOvRes);
-    userOv = listRows('user_permission_overrides', userOvRes);
-  } catch (err) {
-    if (!(err instanceof ListReadError)) throw err;
-    void reportError(err, {
-      tag: 'cron.recurring-pos.creator_permissions',
-      level: 'warning',
-      extra: { orgId, table: err.table, status: err.status },
-    });
-    return [];
-  }
-  return members
-    .filter((m) =>
-      effectivePermissions(
-        m.role,
-        roleOv
-          .filter((o) => o.role === m.role)
-          .map(({ permission, granted }) => ({ permission, granted })),
-        userOv
-          .filter((o) => o.user_id === m.user_id)
-          .map(({ permission, granted }) => ({ permission, granted })),
-      ).has(EDITS_TEMPLATES),
-    )
-    .map((m) => m.user_id);
+  return noticeAudience(admin, {
+    organizationId: orgId,
+    // The distinct creators of this run's skipped templates, at most the org's members.
+    userIds: creatorIds,
+    permissions: [EDITS_TEMPLATES],
+    tag: 'cron.recurring-pos.creator_permissions',
+  });
 }

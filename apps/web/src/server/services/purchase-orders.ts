@@ -8,6 +8,7 @@ import { OVERDUE_PO_STATUSES } from '@/lib/purchase-orders/tabs';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mapWithConcurrency } from '@/lib/supabase/in-filter';
 import { RowFailures } from '@/server/lib/action-error-result';
+import { noticeAudience, PURCHASE_ORDER_NOTICE_AUDIENCE } from '@/server/lib/notice-audience';
 import { publishOutboxEvent } from '@/server/lib/outbox-events';
 import { createNotification } from './notifications';
 
@@ -1359,32 +1360,33 @@ export class PurchaseOrdersService {
       lineCount: resolvedLines.length,
     });
 
-    // Notify org owners/admins (best-effort, except the editor themselves).
+    // Notify org owners/admins (best-effort, except the editor themselves):
+    // the accepted ones, never an Act-as seat, who still hold
+    // purchase_orders:manage and purchase_orders:read with the organization's
+    // overrides applied. When those cannot be read, nobody is told and it is
+    // reported once (noticeAudience).
     // Started now and kept alive past the response (lib/defer.ts keepAlive):
     // a bare `void (async () => ...)()` held nothing once update() returned,
     // so a suspended instance never sent the notifications.
     keepAlive(
       (async () => {
         try {
-          const admin = createAdminClient();
-          const { data: members } = await admin
-            .from('organization_members')
-            .select('user_id')
-            .eq('organization_id', this.ctx.organizationId)
-            .in('role', ['owner', 'admin'])
-            .not('accepted_at', 'is', null)
-            .is('impersonation_expires_at', null);
+          const audience = await noticeAudience(createAdminClient(), {
+            organizationId: this.ctx.organizationId,
+            ...PURCHASE_ORDER_NOTICE_AUDIENCE,
+            tag: 'purchase_orders.update.notify',
+          });
           // Fan out notifications concurrently — createNotification catches its
           // own errors, so a serial await-loop only adds latency (N round-trips) —
           // but at most PO_NOTIFY_CONCURRENCY at once: each one is a profile read
           // and an INSERT, and this list is every owner and admin of the org.
-          const recipients = ((members ?? []) as Array<{ user_id: string }>).filter(
-            (m) => m.user_id !== this.ctx.userId, // don't notify the editor
+          const recipients = audience.filter(
+            (userId) => userId !== this.ctx.userId, // don't notify the editor
           );
-          await mapWithConcurrency(recipients, PO_NOTIFY_CONCURRENCY, (m) =>
+          await mapWithConcurrency(recipients, PO_NOTIFY_CONCURRENCY, (userId) =>
             createNotification({
               organizationId: this.ctx.organizationId,
-              userId: m.user_id,
+              userId,
               type: 'purchase_order.updated',
               title: 'Purchase order updated',
               body: `PO ${poNumber} was edited (${resolvedLines.length} item(s)).`,

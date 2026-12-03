@@ -87,6 +87,9 @@ function client(table: ReturnType<typeof cronAttemptsTable>) {
         : noOwner.has(eqValue(call, 'organization_id') ?? '')
           ? { data: [], error: null }
           : { data: [{ user_id: 'admin-1', role: 'owner' }], error: null },
+    // No organization has permission overrides.
+    'role_permission_overrides.select': { data: [], error: null },
+    'user_permission_overrides.select': { data: [], error: null },
   }).client;
 }
 
