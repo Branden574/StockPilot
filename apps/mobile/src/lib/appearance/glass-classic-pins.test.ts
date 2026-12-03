@@ -165,8 +165,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/po/[id].tsx': '0213c026ac203d5f8ddadc0bac956c91c09a80b9c7f66c81d56cc43991c93b43',
   'src/components/biometric-optin-sheet.tsx':
     '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
+  // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
+  // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
+  // wraps at a large text size is centred like the glyph and words under it; with it off both
+  // headings are drawn as before; the owner said yes on 2026-12-03). Before this the pin was
+  // 63de1a32...2058.
   'src/components/data-list-screen.tsx':
-    '63de1a324372f8bb67d3d9e8bf097c5cafa83e976fcb5bd51337b13f7d892058',
+    '1520810c2d1d037e2a563b1998ad1902935945678410ae7850c72ee63ff76ff7',
   'src/components/digital-pick.tsx':
     'dddd6f275d2176dcd34675cd1aa2b3caac84d241718575451e5af72502eab656',
   'src/components/filter-sheet.tsx':
@@ -482,24 +487,98 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 983e3696...b18f, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member the side menu offers Audit log to (Activity logs), from what this account
+  // saved, never by role and never before it is known; anyone else sees the restricted screen, whose
+  // words name no role; not synced yet or unreadable access is said under the screen's title, with a
+  // pull to try again; the owner said yes on 2026-12-03). Before this the pin was be422783...fbdd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, and asks someone who manages roles to grant
+  // audit log access; the owner said yes on 2026-12-03). Before this the pin was 00935a0d...fe97.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 23976dcf...f0df.
   'app/(drawer)/admin/audit.tsx':
-    'be4227833d807f59b887a6a74463a01a3a4c2a451b0b36c8d1919dbf78c8fbdd',
+    'f9ab55422f0c9126719dc6f5270c52881ae88c4e02b32ee3e5aeed92f54e34d3',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
-  'app/(drawer)/admin/bins.tsx': '666cfd3be922e69ea4b285d549e115b9537f3b7e51a78bf32c9593f31613a09d',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 666cfd3b...a09d.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was e8c7c404...b421.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 7fa9a3cf...de4f.
+  'app/(drawer)/admin/bins.tsx': '85f65459cd6fcaaa2e47d7ac9942d0f7825634ec6481dafb678ac760d3cc395e',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 16b606d1...2fb3.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was cde44d18...5ef3.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // d4e86e38...f8d4.
   'app/(drawer)/admin/charters.tsx':
-    '16b606d15b55ccd875efc376a4af6b30ddee840c32eddf5338f657a879752fb3',
+    '9cc95174c1e636564e007284974bd19b27375d951405f855c1372d7bb73f6af7',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; it lists only the links the side menu
+  // would open for the member, so Audit log and Count history follow their own permission and
+  // module; the owner said yes on 2026-12-03). Before this the pin was 812d807e...31cd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was bc346ea1...8093.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 10d37fd8...44b0.
   'app/(drawer)/admin/index.tsx':
-    '812d807e0efd520dcb2e150a1f4b086d2b20d4524cce49da22e7bd0a70bb31cd',
+    'ca2fcf16768b6212bd75ddc297ce82b993de03bc25a172cd2bc412ea3d1781a0',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was bf5a6089...3efd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 2cb8683b...d8bf.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // c0efbac9...7b6f.
   'app/(drawer)/admin/uom-conversions.tsx':
-    'bf5a608917756e0103becad7791ff29dd83577f5d12c761809bdb2f5ec6a3efd',
+    'c024b426d3c7407bb93c7871002177e350cefa8169deeda88aba8fa2e5e49903',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -507,33 +586,93 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // sheet are kept with the account as well as the workspace, drawn only for both, and read again
   // when the account changes; a role change answered after either changed says nothing). Before
   // this the pin was 9040e208...3854.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the role editor still follows
+  // canChangeMemberRoles; the owner said yes on 2026-12-03). Before this the pin was
+  // fa0aca05...d57d.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 58f76b9d...131f.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00d2d00f...5698.
   'app/(drawer)/admin/users.tsx':
-    'fa0aca051c6f204f182f86010a5154d6402de06d94c1c6b7185914e890f8d57d',
+    'c33aa8c46fd6f44e8b8f261245fd55d046c181ad5f40b26edde72584659604c5',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 1d1d075b...175a.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 317205e1...3a48.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 5f70475d...97ea.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    '1d1d075bb9084bf0db632db37236e7b1e4c4dd713ffc0c072fa96b9d1f4f175a',
+    'd605027ace4c70ec72270604af63a73d293af81dcdd354be70b96e527ceeacf7',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was f126190b...999e.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 91f2104f...78c9.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00128b43...2d21.
   'app/(drawer)/admin/warehouses.tsx':
-    'f126190b426a2866986bf82c0464a211d044fdf20c6865b0a6302875ac82999e',
+    '08261f44fa47f7074711f145912135f14050c076c3accc3ae2fa0190cc664f24',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.
-  'app/(drawer)/settings.tsx': '2416d17c02eabe42cc565bdc9f1127514e33b04866e7b6ee7bf3aa73b3c80d97',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the
+  // Integrations row shows with the module on and integrations:manage held, the permission the web's
+  // Integrations page checks, from what this account saved, never by role; the owner said yes on
+  // 2026-12-03). Before this the pin was 2416d17c...0d97.
+  'app/(drawer)/settings.tsx': 'fdb50fc4c3280194b141a12fee6823220fc6ad64482e21177c1d41fbd6cafed7',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
     '0b582f2e6ae8bbe851b4292b7ac68b8b94cf4b44eac3025fd4d3cc464dd0bcc0',
   'app/(drawer)/settings/customize-tabs.tsx':
     'a9c807b6b4c6ac952e4acbc4bb669e7bb5f0dfd915f1a658974af35a303295e3',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens with the module on and integrations:manage held, from what this account saved, never by
+  // role; access not known yet shows the spinner, not synced yet or unreadable access is said with
+  // Refresh to try again, and the not-available and server-refusal words name no role; the owner
+  // said yes on 2026-12-03). Before this the pin was 4e9cfedc...d96f.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: not
+  // synced yet and unreadable access are said before the module is looked at, so a phone that has
+  // not synced is never told the module is off; then the module, then the permission, under No
+  // access. with words that name no role; the owner said yes on 2026-12-03). Before this the pin was
+  // bc783ca9...b41f.
   'app/(drawer)/settings/integrations.tsx':
-    '4e9cfedca6a436d95860e616e57a285d90cbe9d94529a2c1a0065a0f0525d96f',
+    '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
   'app/(drawer)/settings/rejected-work.tsx':
     '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',

@@ -71,7 +71,7 @@ function memberScreen(file: string, opts: { fail?: (org: string) => boolean } = 
       orgId,
       // One account throughout; another account is gated-lists-keyed.test.ts.
       userId: 'u1',
-      isAdmin: true,
+      allowed: true,
       supabase: {},
       loadOrgMembers: members(opts.fail ?? (() => false), gates),
       joinMemberProfiles,

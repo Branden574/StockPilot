@@ -75,6 +75,7 @@ import { settingsRolePill } from '@/lib/role-pill';
 import { refreshEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
 import { useRole } from '@/lib/use-role';
+import { usePermissionAccess } from '@/lib/use-screen-access';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 import { refreshWarehouseScope } from '@/lib/warehouse-scope';
@@ -125,10 +126,14 @@ export default function Settings() {
   const lg = useGlass();
   const appearance = useAppearance();
   const router = useRouter();
-  const { isAdmin, role } = useRole();
+  const { role } = useRole();
   const rolePill = settingsRolePill(role);
   const enabledModules = useEnabledModules();
-  const showIntegrations = enabledModules.has('integrations') && isAdmin;
+  // The Integrations row shows with the module on and integrations:manage
+  // held (the permission the web's Integrations page checks), from what this
+  // account saved, never by role (use-screen-access.ts).
+  const canManageIntegrations = usePermissionAccess('integrations:manage') === 'allowed';
+  const showIntegrations = enabledModules.has('integrations') && canManageIntegrations;
   const navigation = useNavigation();
   const { fontScale } = useWindowDimensions();
   // The identity Card is a fixed three-up row — Avatar, name/email column,

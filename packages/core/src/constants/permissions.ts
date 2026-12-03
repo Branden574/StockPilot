@@ -586,7 +586,7 @@ export const PERMISSION_META: Record<Permission, PermissionMeta> = {
   'organization:update': {
     group: 'Organization',
     label: 'Edit organization details',
-    description: 'Rename the workspace, change terminology labels.',
+    description: 'Rename the workspace, change terminology labels. Also opens the Admin section.',
   },
   'billing:read': {
     group: 'Organization',
