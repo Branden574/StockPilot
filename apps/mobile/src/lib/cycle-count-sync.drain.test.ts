@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
 import {
@@ -499,11 +500,82 @@ describe('the badge counts again when the other drain asks', () => {
     }
   });
 
+  it('a burst of five requests costs at most two counts, and the label ends with the newest value', async () => {
+    queuedFor.u1 = 1;
+    await startSettled();
+    cacheMock.totalPendingCount.mockClear();
+
+    queuedFor.u1 = 2;
+    requestSyncBadgeRecount(); // the first count starts, and reads 2
+    queuedFor.u1 = 5; // a change queued while it runs
+    for (let i = 0; i < 4; i += 1) requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('5 pending'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(cacheMock.totalPendingCount).toHaveBeenCalledTimes(2);
+    expect(label()).toBe('5 pending');
+  });
+
+  it('when the signed-in account changes, the count of the account that left goes at once: Syncing… until the new one is read', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    expect(label()).toBe('3 pending');
+
+    live.userId = 'u2';
+    queuedFor.u2 = 2;
+    endAccountEpoch();
+    expect(cycleCountSync.snapshot()).toMatchObject({
+      status: 'syncing',
+      pendingCount: 0,
+      rejectedCount: 0,
+      unconfirmedCount: 0,
+      lastError: null,
+      lastSyncAt: null,
+    });
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('2 pending'));
+  });
+
+  it('after a sign-out the label never shows the account that left', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    live.userId = null;
+    endAccountEpoch();
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('All synced'));
+  });
+
+  it('a count read for the previous account that lands after the change is never shown', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    const seen: string[] = [];
+    const off = cycleCountSync.subscribe((snap) => seen.push(syncBadgeState(snap).label));
+    try {
+      let answerLate!: (n: number) => void;
+      cacheMock.totalPendingCount.mockImplementationOnce(
+        () =>
+          new Promise<number>((resolve) => {
+            answerLate = resolve;
+          }),
+      );
+      requestSyncBadgeRecount(); // reads u1's count; its answer is held
+      live.userId = 'u2';
+      queuedFor.u2 = 1;
+      endAccountEpoch();
+      answerLate(7); // u1's count, after u2 signed in
+      await vi.waitFor(() => expect(label()).toBe('1 pending'));
+      expect(seen).not.toContain('7 pending');
+    } finally {
+      off();
+    }
+  });
+
   it('a stopped engine is not asked', async () => {
     await startSettled();
     cycleCountSync.stop();
     cacheMock.totalPendingCount.mockClear();
     requestSyncBadgeRecount();
+    endAccountEpoch();
     await Promise.resolve();
     expect(cacheMock.totalPendingCount).not.toHaveBeenCalled();
   });

@@ -3,13 +3,43 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { accountEpoch, endAccountEpoch } from './account-epoch';
+import { accountEpoch, endAccountEpoch, onAccountEpochEnd } from './account-epoch';
 
 describe('account epoch', () => {
   it('only ever moves forward', () => {
     const before = accountEpoch();
     endAccountEpoch();
     expect(accountEpoch()).toBe(before + 1);
+  });
+
+  it('tells each listener after the epoch has moved, until it unsubscribes', () => {
+    const seen: number[] = [];
+    const off = onAccountEpochEnd(() => seen.push(accountEpoch()));
+    const before = accountEpoch();
+    endAccountEpoch();
+    expect(seen).toEqual([before + 1]);
+    off();
+    endAccountEpoch();
+    expect(seen).toEqual([before + 1]);
+  });
+
+  it('a listener that throws neither stops the epoch nor the next listener', () => {
+    const offThrow = onAccountEpochEnd(() => {
+      throw new Error('listener failed');
+    });
+    let told = 0;
+    const offCount = onAccountEpochEnd(() => {
+      told += 1;
+    });
+    try {
+      const before = accountEpoch();
+      expect(() => endAccountEpoch()).not.toThrow();
+      expect(accountEpoch()).toBe(before + 1);
+      expect(told).toBe(1);
+    } finally {
+      offThrow();
+      offCount();
+    }
   });
 
   it('the account eviction ends it before it clears the stored keys', () => {

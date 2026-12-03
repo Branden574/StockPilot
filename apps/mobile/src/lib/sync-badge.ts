@@ -39,8 +39,11 @@ export type SyncBadgeTone = 'primary' | 'muted' | 'destructive' | 'success' | 'w
  * sync.ts asks for a new count through this at the start of every sync (the
  * one useSync runs when an account signs in, comes back to the foreground or
  * queues a change) and again when that sync ends (rows sent, kept for another
- * try or parked). The engine answers while it runs (start registers it, stop
- * removes it). A seam with no imports, so neither drain imports the other.
+ * try or parked); a call that joins a sync already running asks for nothing.
+ * The engine answers while it runs (start registers it, stop removes it), one
+ * count at a time with at most one more after it, and clears its counts the
+ * moment the signed-in account changes. A seam with no imports, so neither
+ * drain imports the other.
  */
 let recountForBadge: (() => void) | null = null;
 

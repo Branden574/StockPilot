@@ -1769,6 +1769,35 @@ describe('every sync asks the header badge to count the outbox again', () => {
     }
   });
 
+  it('a call that joins the sync already running asks for nothing more', async () => {
+    setSyncBadgeRecount(() => calls.log.push('recount'));
+    let releasePull!: () => void;
+    const pullAnswer = new Promise<void>((resolve) => {
+      releasePull = resolve;
+    });
+    pending([]);
+    apiMock.api.mockImplementation(async (path: string) => {
+      calls.log.push(`api:${path}`);
+      if (path.startsWith('/api/v1/mobile/snapshot')) {
+        await pullAnswer;
+        throw httpError(500, 'internal_error');
+      }
+    });
+    const running = syncNow();
+    try {
+      await vi.waitFor(() => expect(calls.log).toContain('api:/api/v1/mobile/snapshot'));
+      // Four more callers while it runs (a sign-in has several): each joins it.
+      const joined = [syncNow(), syncNow(), syncNow(), syncNow()];
+      releasePull();
+      await Promise.all([running, ...joined]);
+      expect(calls.log).toEqual(['recount', 'api:/api/v1/mobile/snapshot', 'recount']);
+    } finally {
+      releasePull();
+      await running;
+      setSyncBadgeRecount(null);
+    }
+  });
+
   it('also when the sync sends nothing (the session still owes its code)', async () => {
     setSyncBadgeRecount(() => calls.log.push('recount'));
     try {
