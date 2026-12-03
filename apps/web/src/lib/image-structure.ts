@@ -6,8 +6,10 @@
  * Two readers share this module:
  *   - the upload check (lib/document-threat-scan.ts), which compares the end
  *     found here with the end of the file and the size with IMAGE_MAX_PIXELS;
- *   - the capped decoder (lib/image-decode.ts), whose ISO box reader and AVIF
- *     size reader moved here unchanged, so both read a box the same way.
+ *   - the capped decoder (lib/image-decode.ts and lib/image-decode-limits.ts),
+ *     whose ISO box reader moved here unchanged, so both read a box the same
+ *     way. The decoder reads an AVIF more strictly than avifCodedSize below
+ *     (avifStillPictureSize), with the same box and field readers.
  *
  * Each walk goes FORWARD from the first byte along the structure the format
  * defines (PNG chunks, JPEG segments and scans, WebP chunks, ISO boxes),
@@ -149,7 +151,7 @@ function larger(a: Size | null, b: Size): Size {
 
 /** The ispe property's size (a full box: version and flags, width,
  *  height), or null when it is too short or a side is 0. */
-function ispeSize(bytes: Uint8Array, ispe: IsoBox): Size | null {
+export function ispeSize(bytes: Uint8Array, ispe: IsoBox): Size | null {
   if (ispe.end - ispe.body < 12) return null;
   const view = viewOf(bytes);
   const width = view.getUint32(ispe.body + 4);
@@ -159,7 +161,7 @@ function ispeSize(bytes: Uint8Array, ispe: IsoBox): Size | null {
 
 /** A reader of big-endian fields from `at` up to `end`; each read gives
  *  null past `end`. A field of 8 bytes must fit in 32 bits. */
-function fieldReader(bytes: Uint8Array, at: number, end: number) {
+export function fieldReader(bytes: Uint8Array, at: number, end: number) {
   const view = viewOf(bytes);
   return {
     get at() {
@@ -325,13 +327,13 @@ function avifItemIspes(
 
 /** The one box of `type` among `boxes`, or null when there is none or more
  *  than one. */
-function onlyBox(boxes: IsoBox[], type: string): IsoBox | null {
+export function onlyBox(boxes: IsoBox[], type: string): IsoBox | null {
   const found = boxes.filter((b) => b.type === type);
   return found.length === 1 ? found[0]! : null;
 }
 
 /** Whether `boxes` hold at most one box of each of `types`. */
-function atMostOneOf(boxes: IsoBox[], types: readonly string[]): boolean {
+export function atMostOneOf(boxes: IsoBox[], types: readonly string[]): boolean {
   return types.every((type) => boxes.filter((b) => b.type === type).length <= 1);
 }
 

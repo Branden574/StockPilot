@@ -11,13 +11,15 @@ import {
 
 import { reportError } from '@/lib/error-reporter';
 import { sanitizeFilenameSegment } from '@/lib/exports/filename';
+import { DecodeBusy } from '@/lib/image-decode';
 import { reencodeWithoutMetadata } from '@/lib/image-reencode';
 import { MIME_FOR_KIND, SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS, sniffImage } from '@/lib/image-signature';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { checkRateLimit, releaseRateLimitClaim } from '@/lib/rate-limit';
 import { fetchObjectPrefix } from '@/lib/storage-object-prefix';
 import { withOwnSignal } from '@/lib/storage-steps';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadKindsForMimes } from '@/lib/upload-inspect';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { checkUploadBytes, checkUploadPrefix, removeAndAudit } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
@@ -67,10 +69,14 @@ function uploadNames(path: string): string[] {
 /** How long a finalize's claim on its upload's name holds (B29: one finalize
  *  per upload at a time; see `finalize`). Longer than a finalize can run (a
  *  function stops at 800 s at most), so the claim outlives the finalize that
- *  took it. The limiter has no release, and none is needed: the apps never
- *  finalize one upload twice (each Retry starts from a new mint, so a new
- *  name), and a finalize sent again after the photo is recorded is answered by
- *  step 0, before the claim. */
+ *  took it. The claim is given back (releaseRateLimitClaim) in one case: the
+ *  decoder was too busy to take the photo (DecodeBusy), before anything was
+ *  written or removed, so the same finalize of the same upload can be sent
+ *  again at once (the answer is ServerBusyError, "try again"; the phone app
+ *  sends the same upload again, it does not mint a new one). Every other
+ *  finalize keeps its claim to the end of the window: a finalize sent again
+ *  after the photo is recorded is answered by step 0, before the claim, and
+ *  one sent while the first may still be writing gets BEING_SAVED. */
 const FINALIZE_UPLOAD_CLAIM_MS = 15 * 60 * 1000;
 
 /** The answer when another finalize of this upload is (or may be) writing it. */
@@ -527,6 +533,8 @@ export class MaintenanceAttachmentsService {
       FINALIZE_UPLOAD_CLAIM_MS,
       'closed',
     );
+    // The same key, for giving the claim back (a busy decoder, below).
+    const claimKey = `maintenance:finalize-upload:${uploadStem(args.path)}`;
     if (!claim.allowed) throw new ServiceError('conflict', BEING_SAVED, { reason: BEING_SAVED_REASON });
 
     /**
@@ -658,7 +666,8 @@ export class MaintenanceAttachmentsService {
     // PRIVACY (see the doc comment): re-encode WITHOUT metadata and write the
     // clean photo and its server-made thumbnail back. Any failure here is a
     // refusal like the byte checks above: the upload and the thumbnail name
-    // are deleted, the uploader is told, and nothing is recorded.
+    // are deleted, the uploader is told, and nothing is recorded. Except a
+    // busy decoder (below), which refuses nothing.
     const reject = (): Promise<never> =>
       refuse(new ServiceError('validation_error', 'invalid_image'), true);
     // The whole object: the range read already holds it when it fits in the
@@ -691,14 +700,30 @@ export class MaintenanceAttachmentsService {
       return reject();
     }
     const photoKind = sniffed.kind;
-    let clean = await reencodeWithoutMetadata(whole, photoKind, { maxInputPixels: MAX_INPUT_PIXELS });
+    // A decoder too busy to take the photo (DecodeBusy) says nothing about
+    // it. Nothing has been written or removed yet, so the upload is kept,
+    // the uploader is not told it was refused, nothing is recorded as
+    // refused, and this finalize's claim is given back so the same finalize
+    // can be sent again at once; the answer is "try again" (ServerBusyError).
+    const reencode = async (quality?: number) => {
+      try {
+        return await reencodeWithoutMetadata(whole, photoKind, {
+          maxInputPixels: MAX_INPUT_PIXELS,
+          ...(quality !== undefined ? { quality } : {}),
+        });
+      } catch (e) {
+        if (e instanceof DecodeBusy) {
+          await releaseRateLimitClaim(claimKey);
+          throw new ServerBusyError();
+        }
+        throw e;
+      }
+    };
+    let clean = await reencode();
     if (clean && clean.master.byteLength > MAINTENANCE_MAX_PHOTO_BYTES && photoKind !== 'png') {
       // Grown past the cap (a photo saved at a lower quality than 90): once
       // more at OVER_CAP_RETRY_QUALITY before refusing it.
-      clean = await reencodeWithoutMetadata(whole, photoKind, {
-        maxInputPixels: MAX_INPUT_PIXELS,
-        quality: OVER_CAP_RETRY_QUALITY,
-      });
+      clean = await reencode(OVER_CAP_RETRY_QUALITY);
     }
     if (
       !clean ||

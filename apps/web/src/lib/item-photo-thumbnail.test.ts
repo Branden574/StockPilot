@@ -108,7 +108,13 @@ describe('makeItemPhotoThumbnail', () => {
     sharpCalls.length = 0;
     await makeItemPhotoThumbnail(await photo(40, 30));
     const call = sharpCalls.find((args) => args[1] !== undefined);
-    expect(call?.[1]).toEqual({ limitInputPixels: 50_000_000, autoOrient: true });
+    expect(call?.[1]).toEqual({
+      limitInputPixels: 50_000_000,
+      autoOrient: true,
+      pages: 1,
+      failOn: 'warning',
+      ignoreIcc: false,
+    });
   });
 
   // S45: the thumbnail is made by the capped decoder (lib/image-decode.ts),
@@ -187,11 +193,15 @@ describe('makeItemPhotoLqip', () => {
       .resize({ width: 16, height: 16, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 50 })
       .toBuffer();
-    expect(await makeItemPhotoLqip(input)).toBe(`data:image/webp;base64,${atConfig.toString('base64')}`);
+    expect(await makeItemPhotoLqip(input)).toBe(
+      `data:image/webp;base64,${atConfig.toString('base64')}`,
+    );
   });
 
   it('answers null for bytes that are not an image, and for an empty file', async () => {
-    expect(await makeItemPhotoLqip(new TextEncoder().encode('<html>not a photo</html>'))).toBeNull();
+    expect(
+      await makeItemPhotoLqip(new TextEncoder().encode('<html>not a photo</html>')),
+    ).toBeNull();
     expect(await makeItemPhotoLqip(new Uint8Array())).toBeNull();
   });
 
@@ -200,5 +210,25 @@ describe('makeItemPhotoLqip', () => {
     sharpCalls.length = 0;
     expect(await makeItemPhotoLqip(new Uint8Array(lookalike))).toBeNull();
     expect(sharpCalls).toEqual([]);
+  });
+});
+
+describe('a busy picture decoder', () => {
+  it('is passed on (the caller answers "try again"); bytes that cannot be decoded still answer null', async () => {
+    const { DecodeBusy } = await import('./image-decode');
+    const { whileHeavySlotFull } = await import('@/test/heavy-slot');
+    const heavy = new Uint8Array(
+      await sharp({ create: { width: 64, height: 48, channels: 3, background: '#368' } })
+        .jpeg({ progressive: true })
+        .toBuffer(),
+    );
+    await whileHeavySlotFull(async () => {
+      await expect(makeItemPhotoThumbnail(heavy)).rejects.toBeInstanceOf(DecodeBusy);
+      await expect(makeItemPhotoLqip(heavy)).rejects.toBeInstanceOf(DecodeBusy);
+    });
+    await expect(makeItemPhotoThumbnail(heavy)).resolves.not.toBeNull();
+    const junk = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    await expect(makeItemPhotoThumbnail(junk)).resolves.toBeNull();
+    await expect(makeItemPhotoLqip(junk)).resolves.toBeNull();
   });
 });

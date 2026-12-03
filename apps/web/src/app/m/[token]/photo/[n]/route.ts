@@ -119,7 +119,16 @@ export async function GET(
   // metadata (#279) may still say where it was taken, and nothing stored
   // tells it from a cleaned one. Every photo is re-encoded here without
   // metadata, whatever its age; a photo that cannot be is not served.
-  const clean = await stripMetadataForServing(new Uint8Array(await blob.arrayBuffer()), kind);
+  //
+  // Not cached: each request decodes. The decode is bounded by the capped
+  // decoder's queue (a full queue answers the same 404), the request's own
+  // signal (a viewer who left is dropped from the queue) and the per-token
+  // and per-IP limits above. A cache here would have to be keyed without the
+  // token: Next's unstable_cache labels its entries with the request path,
+  // which holds the token (app/token-route-cache.guard.test.ts).
+  const clean = await stripMetadataForServing(new Uint8Array(await blob.arrayBuffer()), kind, {
+    signal: req.signal,
+  });
   if (!clean) return notFound();
 
   return new NextResponse(clean.bytes as unknown as ArrayBuffer, {

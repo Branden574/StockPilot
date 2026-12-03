@@ -13,6 +13,11 @@ import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { reportError, type ErrorContext } from '@/lib/error-reporter';
 import { asReportableError } from '@/lib/error-text';
+import {
+  SERVER_BUSY_CODE,
+  SERVER_BUSY_RETRY_AFTER_SECONDS,
+  ServerBusyError,
+} from '@/server/lib/server-busy';
 
 /**
  * The sentence an API route answers for a failure it did not expect: the one
@@ -90,6 +95,7 @@ export function internalErrorResponse(
   opts: InternalErrorResponseOptions = {},
 ): NextResponse {
   rethrowControlFlow(e);
+  if (e instanceof ServerBusyError) return serverBusyResponse(e, tag, opts);
   if (
     e instanceof PermissionsUnavailableError ||
     e instanceof AccountStatusUnavailableError ||
@@ -111,6 +117,27 @@ export function internalErrorResponse(
       message: opts.message ?? UNEXPECTED_ERROR_MESSAGE,
     },
     { status: opts.status ?? 500, ...(opts.headers ? { headers: opts.headers } : {}) },
+  );
+}
+
+/**
+ * The answer to a request the server could not take on now, with nothing
+ * written (ServerBusyError, server/lib/server-busy.ts): 503 `server_busy`
+ * with Retry-After and the try-again sentence, reported as a warning. The
+ * phone sends a 503 again (its outbox and photo uploads read 5xx as "not
+ * done, try again"); the request may be sent again as it was.
+ */
+export function serverBusyResponse(
+  e: ServerBusyError,
+  tag: string,
+  opts: InternalErrorResponseOptions = {},
+): NextResponse {
+  void reportError(e, reportContext(tag, { ...opts, level: 'warning' }));
+  const headers = new Headers(opts.headers);
+  headers.set('Retry-After', String(SERVER_BUSY_RETRY_AFTER_SECONDS));
+  return NextResponse.json(
+    { ...opts.body, error: SERVER_BUSY_CODE, message: UNEXPECTED_ERROR_MESSAGE },
+    { status: 503, headers },
   );
 }
 

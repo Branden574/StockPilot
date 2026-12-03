@@ -140,6 +140,7 @@ export async function GET(req: NextRequest) {
         lookupFailed = lookup.unresolved.length;
         coverByItem = await prefetchImagesAsDataUris(Object.entries(lookup.urls), {
           maxEdgePx: PDF_COVER_EDGE_PX,
+          signal: req.signal,
         });
       }
       const withinCap = Math.min(ids.length, BOOK_REPORT_PDF_COVER_CAP);
@@ -155,7 +156,9 @@ export async function GET(req: NextRequest) {
         cover: coverByItem.get(row.itemId) ?? null,
       }));
       const logo = org.logoUrl
-        ? ((await prefetchImagesAsDataUris([['logo', org.logoUrl] as const])).get('logo') ?? null)
+        ? ((
+            await prefetchImagesAsDataUris([['logo', org.logoUrl] as const], { signal: req.signal })
+          ).get('logo') ?? null)
         : null;
       await auditExport(ctx, 'pdf', photos, input, query.category, query.q, coverCounts);
       const stream = await renderToStream(

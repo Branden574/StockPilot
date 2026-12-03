@@ -6,6 +6,7 @@ import { itemPhotoPath, itemPhotoThumbPath } from '@stockpilot/core';
 
 import type { AppVersionHeaders } from '@/lib/app-version-headers';
 import { reportError } from '@/lib/error-reporter';
+import { DecodeBusy } from '@/lib/image-decode';
 import { SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS } from '@/lib/image-signature';
 import { makeItemPhotoLqip, makeItemPhotoThumbnail } from '@/lib/item-photo-thumbnail';
 import {
@@ -16,9 +17,10 @@ import {
 } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadKindsForMimes } from '@/lib/upload-inspect';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { checkRateLimit, releaseRateLimitClaim } from '@/lib/rate-limit';
 import { settleInTime, STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
 import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { checkStoredUpload, removeUnlessNamed, storageErrorCode } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
@@ -1444,7 +1446,9 @@ export class ItemImagesService {
    *      the thumbnail written at the derived name with the service role,
    *      replacing whatever was there. A thumbnail that cannot be made or
    *      written never costs the photo: the row is then written without one,
-   *      as the web writes a photo whose thumbnail never arrived.
+   *      as the web writes a photo whose thumbnail never arrived. A decoder
+   *      too busy to make them is not that: nothing is written, the claim is
+   *      given back, and the answer is the 503 the phone sends again.
    *   5. The row, exactly as record() writes it (insertPhotoRow), and the same
    *      audit event, with the app's version headers added for counting. A
    *      row that cannot be written leaves no file behind (removed unless a
@@ -1539,16 +1543,32 @@ export class ItemImagesService {
       PHONE_FINALIZE_CLAIM_MS,
       'closed',
     );
+    // The same key, for giving the claim back (a busy decoder, below).
+    const claimKey = `item-images:finalize-upload:${stem}`;
     if (!claim.allowed) throw beingSaved();
 
     // 3. The web finalize's own check of the stored photo.
     const master = await this.checkStoredPhoto(path, [path, thumbPath]);
 
-    // 4. The thumbnail and the placeholder, made here.
-    const [thumb, lqip] = await Promise.all([
-      makeItemPhotoThumbnail(master.bytes),
-      makeItemPhotoLqip(master.bytes),
-    ]);
+    // 4. The thumbnail and the placeholder, made here. A decoder too busy to
+    //    take the photo (DecodeBusy) says nothing about it: nothing has been
+    //    written or removed, so the claim is given back and the answer is
+    //    "try again" (ServerBusyError, a 503 the phone sends again with the
+    //    same path), never a photo saved without its thumbnail.
+    let thumb: Uint8Array | null;
+    let lqip: string | null;
+    try {
+      [thumb, lqip] = await Promise.all([
+        makeItemPhotoThumbnail(master.bytes),
+        makeItemPhotoLqip(master.bytes),
+      ]);
+    } catch (e) {
+      if (e instanceof DecodeBusy) {
+        await releaseRateLimitClaim(claimKey);
+        throw new ServerBusyError();
+      }
+      throw e;
+    }
     let storedThumb: string | null = null;
     if (thumb) {
       const admin = createAdminClient();

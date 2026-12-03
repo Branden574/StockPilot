@@ -50,6 +50,7 @@ export const maxDuration = 60;
 async function collectExportImageBytes(
   rows: readonly InventoryExportSourceRow[],
   imageSize: keyof typeof EXPORT_IMAGE_TARGET_WIDTH_PX,
+  signal: AbortSignal,
 ): Promise<FetchExportImageBytesResult & { requested: number }> {
   const urls = new Map<string, string>();
   for (const row of rows) {
@@ -57,6 +58,7 @@ async function collectExportImageBytes(
   }
   const fetched = await fetchExportImageBytes(urls, {
     targetWidth: EXPORT_IMAGE_TARGET_WIDTH_PX[imageSize],
+    signal,
   });
   return { ...fetched, requested: urls.size };
 }
@@ -205,7 +207,7 @@ export async function POST(request: NextRequest) {
     if (format === 'xlsx') {
       let fetched: Awaited<ReturnType<typeof collectExportImageBytes>> | undefined;
       if (imagesRequested && (options.imageMode === 'embedded' || options.imageMode === 'both')) {
-        fetched = await collectExportImageBytes(result.rows, options.imageSize);
+        fetched = await collectExportImageBytes(result.rows, options.imageSize, request.signal);
       }
       const imageTruncated = fetched?.truncated ?? false;
       const buf = await toInventoryXlsx({
@@ -267,7 +269,7 @@ export async function POST(request: NextRequest) {
     // Bytes, not URLs: the same fetch pipeline as Excel. react-pdf is never
     // asked to fetch a signed URL itself.
     const pdfImages = showImages
-      ? (await collectExportImageBytes(result.rows, options.imageSize)).images
+      ? (await collectExportImageBytes(result.rows, options.imageSize, request.signal)).images
       : undefined;
     const pdfRows = buildExportPdfRows(result.rows, layout, fields, {
       showImages,

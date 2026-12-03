@@ -1289,6 +1289,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Test helper for the rate limit buckets; no organization's row.",
   ],
+  'lib/rate-limit.ts#releaseRateLimitClaim::rate_limit_buckets.delete': [
+    'not_org_data',
+    "Gives back one finalize claim (a rate limit bucket keyed by the upload's name); no organization's row.",
+  ],
   'server/actions/appearance.ts#setMyAppearanceAction::user_appearance.upsert': [
     'own_row',
     "The caller's own appearance row.",
@@ -3523,11 +3527,13 @@ describe('every table write in apps/web/src stays in the active organization and
     // cron's stored copy of the network exit list, 0489). Since the key
     // pause moved to migration 0486's functions, the console's pause writes
     // no table and its release writes a key's expiry only for a pause made
-    // the earlier way (releaseEarlierPause): 64.
+    // the earlier way (releaseEarlierPause): 64. The 65th: a finalize giving
+    // back its own claim on one upload when the picture decoder was too busy
+    // to take it (releaseRateLimitClaim, a rate limit bucket).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(64);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(65);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

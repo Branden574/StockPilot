@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import type { ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { ServiceError } from '@/server/services/context';
 import { MaintenanceAttachmentsService } from '@/server/services/maintenance-attachments';
 
@@ -131,6 +132,18 @@ describe('POST /api/v1/maintenance-requests/[id]/attachments/finalize', () => {
     finalize.mockRejectedValueOnce(new ServiceError('validation_error', 'invalid_image'));
     const res = await POST(postReq(REQUEST_ID, validBody()), { params: params(REQUEST_ID) });
     expect(res.status).toBe(400);
+  });
+
+  it('a busy server (nothing written) answers 503 server_busy with Retry-After, which the phone and the panel send again', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
+    finalize.mockRejectedValueOnce(new ServerBusyError());
+    const res = await POST(postReq(REQUEST_ID, validBody()), { params: params(REQUEST_ID) });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'server_busy',
+      message: 'Something went wrong. Please try again.',
+    });
   });
 
   it('returns the finalize response body on success', async () => {

@@ -21,6 +21,7 @@ import {
 } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
+import { DecodeBusy } from '@/lib/image-decode';
 import { reencodeWithoutMetadata } from '@/lib/image-reencode';
 import { MIME_FOR_KIND, SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS, sniffImage } from '@/lib/image-signature';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -33,6 +34,7 @@ import {
 import { withOwnSignal } from '@/lib/storage-steps';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadKindsForMimes } from '@/lib/upload-inspect';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { checkUploadBytes, removeAndAudit } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
@@ -353,8 +355,18 @@ export class ExceptionEvidenceService {
     const kind = checked.kind as 'jpeg' | 'png' | 'webp';
 
     // 2. Re-encoded without its metadata (EXIF, GPS), with a thumbnail made
-    //    from the same pixels (lib/image-reencode.ts).
-    const clean = await reencodeWithoutMetadata(whole, kind);
+    //    from the same pixels (lib/image-reencode.ts). A decoder too busy to
+    //    take it (DecodeBusy) says nothing about the photo: nothing has been
+    //    written, so the upload is kept, nothing is refused or recorded, and
+    //    the answer is "try again" (ServerBusyError). The same finalize can be
+    //    sent again; step 0 and the database keep it to one photo.
+    let clean: Awaited<ReturnType<typeof reencodeWithoutMetadata>>;
+    try {
+      clean = await reencodeWithoutMetadata(whole, kind);
+    } catch (e) {
+      if (e instanceof DecodeBusy) throw new ServerBusyError();
+      throw e;
+    }
     if (
       !clean ||
       clean.master.byteLength === 0 ||

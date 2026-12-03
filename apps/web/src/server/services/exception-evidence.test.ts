@@ -68,11 +68,26 @@ vi.mock('@/lib/auth/warehouse', () => {
   };
 });
 
+// The picture decoder's one-at-a-time slot, full when `on` (DecodeBusy).
+const decoderBusy = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/image-decode', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/image-decode')>();
+  return {
+    ...real,
+    withCappedImage: (...args: Parameters<typeof real.withCappedImage>) =>
+      decoderBusy.on
+        ? Promise.reject(new real.DecodeBusy('made-up full slot'))
+        : real.withCappedImage(...args),
+  };
+});
+
 const adminHolder = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => adminHolder.client) }));
 
 import { recordSecurityEvent } from '@/server/security/events';
 import { expectOneRefusal, HTML_PAGE, withArchiveAfter } from '@/test/upload-fixtures';
+
+import { ServerBusyError } from '@/server/lib/server-busy';
 
 import { audit } from './audit';
 import { ExceptionEvidenceService, normalizeCapturedAt } from './exception-evidence';
@@ -1098,6 +1113,50 @@ describe('finalize: the upload check (part 6)', () => {
     const { svc, admin, storage } = setup({ object: HTML_PAGE });
     await expect(svc.finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' })).rejects.toMatchObject({
       code: 'validation_error',
+    });
+    expect(storage.remove).toHaveBeenCalledWith([PATH]);
+    expect(recordArgs(admin)).toBeUndefined();
+  });
+});
+
+describe('finalize when the picture decoder is busy', () => {
+  beforeEach(() => {
+    decoderBusy.on = false;
+  });
+
+  it('answers "try again": nothing removed, written, recorded or refused; the same finalize then records it', async () => {
+    const { svc, admin, storage } = setup();
+    decoderBusy.on = true;
+    vi.mocked(recordSecurityEvent).mockClear();
+    vi.mocked(audit).mockClear();
+    await expect(
+      svc.finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' }),
+    ).rejects.toBeInstanceOf(ServerBusyError);
+    expect(storage.remove).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(recordArgs(admin)).toBeUndefined();
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+    expect(vi.mocked(audit)).not.toHaveBeenCalled();
+
+    decoderBusy.on = false;
+    await expect(
+      svc.finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' }),
+    ).resolves.toMatchObject({
+      contentType: 'image/jpeg',
+    });
+    expect(recordArgs(admin)).toBeDefined();
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('a picture the decoder refuses is still refused and removed as before', async () => {
+    const { svc, admin, storage } = setup({
+      object: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]),
+    });
+    await expect(
+      svc.finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' }),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      details: { reason: 'invalid_image' },
     });
     expect(storage.remove).toHaveBeenCalledWith([PATH]);
     expect(recordArgs(admin)).toBeUndefined();

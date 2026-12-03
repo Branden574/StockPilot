@@ -502,6 +502,24 @@ describe('uploadMaintenancePhoto: connection failures and a lost finalize answer
     }
   });
 
+  it("the server's busy answer (503 server_busy: nothing written, the upload kept) keeps the upload to resume, never refused", async () => {
+    clearMaintenanceUploadResumes();
+    maintenanceApiMock.mintPhotoUpload.mockClear();
+    maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(
+      new apiMock.ApiError('Something went wrong. Please try again.', 503, 'server_busy'),
+    );
+    const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);
+    expect((err as UploadError).kind).toBe('unconfirmed');
+    expect((err as UploadError).message).toBe('Something went wrong. Please try again.');
+    // Retry finalizes the same upload: no second mint, no second photo.
+    await uploadMaintenancePhoto('req-1', asset, vi.fn());
+    expect(maintenanceApiMock.mintPhotoUpload).toHaveBeenCalledTimes(1);
+    const paths = maintenanceApiMock.finalizePhoto.mock.calls
+      .slice(-2)
+      .map((c) => (c[1] as { path: string }).path);
+    expect(paths[0]).toBe(paths[1]);
+  });
+
   it('a server refusal says refused and the Retry starts a fresh upload (nothing is resumed)', async () => {
     maintenanceApiMock.finalizePhoto.mockRejectedValueOnce(new apiMock.ApiError('invalid_image', 400, 'validation_error'));
     const err = await uploadMaintenancePhoto('req-1', asset, vi.fn()).catch((e) => e);

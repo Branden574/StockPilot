@@ -57,6 +57,7 @@ const refs = vi.hoisted(() => ({
 const limiter = vi.hoisted(() => ({
   counts: new Map<string, number>(),
   calls: [] as unknown[][],
+  released: [] as string[],
   /** Set by the Replace photo interleaving tests: a count waits here for its turn. */
   gate: null as null | ((key: string) => Promise<void> | undefined),
 }));
@@ -103,7 +104,24 @@ vi.mock('@/lib/rate-limit', () => ({
     limiter.counts.set(key, used + 1);
     return { allowed: true, count: used + 1, resetAt: Date.now() + windowMs };
   }),
+  releaseRateLimitClaim: vi.fn(async (key: string) => {
+    limiter.released.push(key);
+    limiter.counts.delete(key);
+    return true;
+  }),
 }));
+// The picture decoder's one-at-a-time slot, full when `on` (DecodeBusy).
+const decoderBusy = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/image-decode', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/image-decode')>();
+  return {
+    ...real,
+    withCappedImage: (...args: Parameters<typeof real.withCappedImage>) =>
+      decoderBusy.on
+        ? Promise.reject(new real.DecodeBusy('made-up full slot'))
+        : real.withCappedImage(...args),
+  };
+});
 
 import { reportError } from '@/lib/error-reporter';
 import { STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
@@ -490,6 +508,7 @@ beforeEach(() => {
   resetHeldMemoryForTests();
   limiter.counts = new Map();
   limiter.calls = [];
+  limiter.released = [];
   limiter.gate = null;
   turns = null;
   createdSeq = 0;
@@ -1010,6 +1029,40 @@ describe('POST /api/v1/items/[id]/images (the finalize)', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).thumbPath).toBeNull();
     expect(db.item_images[0]).toMatchObject({ storage_path: path, thumb_path: null, lqip: null });
+  });
+
+  it('a busy picture decoder: 503 server_busy with Retry-After, nothing saved, removed or recorded as refused, the claim given back; the same finalize then saves it', async () => {
+    const minted = await (await mint()).json();
+    images.put(minted.path, new Uint8Array(photo));
+    const stem = String(minted.path).replace(/\.[a-z]+$/, '');
+    decoderBusy.on = true;
+    let res: Response;
+    try {
+      res = await finalize({ path: minted.path, primary: true });
+    } finally {
+      decoderBusy.on = false;
+    }
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'server_busy',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(db.item_images).toEqual([]);
+    expect(images.objects.has(minted.path)).toBe(true);
+    expect(images.objects.has(`${stem}-thumb.webp`)).toBe(false);
+    expect(recordSecurityEvent).not.toHaveBeenCalled();
+    expect(photoAddedAudits()).toEqual([]);
+    expect(limiter.released).toEqual([`item-images:finalize-upload:${stem}`]);
+
+    // The phone sends the same finalize again: saved once, with its thumbnail.
+    const again = await finalize({ path: minted.path, primary: true });
+    expect(again.status).toBe(200);
+    expect(db.item_images).toHaveLength(1);
+    expect(db.item_images[0]).toMatchObject({
+      storage_path: minted.path,
+      thumb_path: `${stem}-thumb.webp`,
+    });
   });
 
   it('a thumbnail that cannot be stored never costs the photo: saved without one, reported', async () => {

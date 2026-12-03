@@ -368,13 +368,13 @@ describe('photos through the capped decoder (S45)', () => {
   }
 
   it.each(Object.entries(CHECKED))(
-    'from storage, %s: no image, and the cached function stores nothing',
+    'from storage, %s: no image, and the cached function stores only the unreadable mark',
     async (_label, bytes) => {
       const uri = await prefetchOne(bytes);
       expect(uri).toBeNull();
       const cached = cachedFns.get('pdf-image-data-uri-v8');
       expect(cached).toBeDefined();
-      await expect(cached!(SIGNED)).rejects.toThrow();
+      await expect(cached!(SIGNED)).resolves.toMatch(/^undecodable:\d+$/);
     },
   );
 
@@ -542,7 +542,13 @@ describe('photos through the capped decoder (S45)', () => {
       const calls = callsWith(bytes);
       expect(calls.length).toBeGreaterThan(0);
       for (const call of calls)
-        expect(call[1]).toEqual({ limitInputPixels: cap, autoOrient: true });
+        expect(call[1]).toEqual({
+          limitInputPixels: cap,
+          autoOrient: true,
+          pages: 1,
+          failOn: 'warning',
+          ignoreIcc: false,
+        });
     }
   });
 
@@ -665,7 +671,7 @@ describe('prefetchPdfLogo', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledWith(LOGO, expect.objectContaining({ redirect: 'manual' }));
     expect(safeFetch).not.toHaveBeenCalled();
-    await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toThrow();
+    await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toThrow();
   });
 
   // S45 (it carries B48's logo conversion): react-pdf cannot read WebP or
@@ -715,7 +721,7 @@ describe('prefetchPdfLogo', () => {
   it('a failed fetch is no logo, and the cached function throws so the failure is never stored', async () => {
     fetchSpy.mockResolvedValue(new Response('unavailable', { status: 503 }));
     expect(await prefetchPdfLogo(LOGO)).toBeNull();
-    const cached = cachedFns.get('pdf-logo-data-uri-v2');
+    const cached = cachedFns.get('pdf-logo-data-uri-v3');
     expect(cached).toBeDefined();
     await expect(cached!(LOGO)).rejects.toThrow();
   });
@@ -752,7 +758,7 @@ describe('prefetchPdfLogo', () => {
       expect(signals[0]!.aborted).toBe(true);
 
       // The cached function rejects on the timeout as well, so it stores nothing.
-      const stored = expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toMatchObject({
+      const stored = expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toMatchObject({
         name: 'AbortError',
       });
       await vi.advanceTimersByTimeAsync(PDF_IMAGE_TIMEOUT_MS);
@@ -766,9 +772,10 @@ describe('prefetchPdfLogo', () => {
     fetchSpy.mockImplementation(async () => response(bytes, { 'content-type': contentType }));
   }
 
-  it('the logo key is v2: entries stored before the structure checks are never served', () => {
-    expect(cacheKeys).toContainEqual(['pdf-logo-data-uri-v2']);
+  it('the logo key is v3: entries stored before the structure checks and the transparency budget are never served', () => {
+    expect(cacheKeys).toContainEqual(['pdf-logo-data-uri-v3']);
     expect(cacheKeys).not.toContainEqual(['pdf-logo-data-uri-v1']);
+    expect(cacheKeys).not.toContainEqual(['pdf-logo-data-uri-v2']);
   });
 
   it.each(Object.entries({ ...MALFORMED_PNGS, ...EXIF_JPEGS, ...SLOW_TO_PARSE_JPEGS }))(
@@ -776,7 +783,7 @@ describe('prefetchPdfLogo', () => {
     async (_label, bytes) => {
       serveLogo(bytes);
       expect(await prefetchPdfLogo(LOGO)).toBeNull();
-      await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toThrow();
+      await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toThrow();
     },
   );
 
@@ -796,17 +803,30 @@ describe('prefetchPdfLogo', () => {
       sharpCalls.length = 0;
       serveLogo(bytes, 'image/avif');
       expect(await prefetchPdfLogo(LOGO)).toBeNull();
-      await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toThrow(
+      await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toThrow(
         /not a PNG, JPEG, WebP, GIF or AVIF image/,
       );
       expect(callsWith(bytes)).toEqual([]);
     },
   );
 
-  it('a PNG logo of 1024 px passes unchanged; a larger one prints from a 512 px copy', async () => {
-    const at = await seeThroughPng(1024);
+  it('an opaque PNG logo of 1024 px passes unchanged; a see-through one of 1024 px, or a larger one, prints from a 512 px copy', async () => {
+    const at = await sharp({
+      create: { width: 1024, height: 1024, channels: 3, background: '#123456' },
+    })
+      .png()
+      .toBuffer();
     serveLogo(at);
     expect(await prefetchPdfLogo(LOGO)).toBe(`data:image/png;base64,${at.toString('base64')}`);
+
+    // pdfkit unfilters a see-through PNG's rows in JavaScript: past the rows
+    // of a 400 px RGBA 16-bit photo, it is re-made.
+    serveLogo(await seeThroughPng(1024));
+    expect(await described(bytesOf(await prefetchPdfLogo(LOGO)))).toMatchObject({
+      format: 'png',
+      width: 512,
+      height: 512,
+    });
 
     serveLogo(await seeThroughPng(4096));
     expect(await described(bytesOf(await prefetchPdfLogo(LOGO)))).toMatchObject({
@@ -885,15 +905,15 @@ describe('prefetchPdfLogo', () => {
     serveLogo(await avif(4097), 'image/avif');
     expect(await prefetchPdfLogo(LOGO)).toBeNull();
     expect(warn.mock.calls.flat().join(' ')).toContain('avif 4096x4097 is over 16777216 pixels');
-    await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toThrow(
+    await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toThrow(
       /^avif 4096x4097 is over 16777216 pixels$/,
     );
     // Coded over the cap and cropped under it: refused before sharp.
     sharpCalls.length = 0;
     serveLogo(AVIF_8192_CROPPED_TO_64, 'image/avif');
     expect(await prefetchPdfLogo(LOGO)).toBeNull();
-    await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).rejects.toThrow(
-      /^avif 8192x8192 is over 16777216 pixels$/,
+    await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).rejects.toThrow(
+      /not a PNG, JPEG, WebP, GIF or AVIF image/,
     );
     expect(callsWith(AVIF_8192_CROPPED_TO_64)).toEqual([]);
   }, 30_000);
@@ -901,7 +921,7 @@ describe('prefetchPdfLogo', () => {
   it('the cached function stores the PNG made from a WebP logo', async () => {
     const image = await seeThroughImage('webp-lossy');
     serveLogo(image.bytes, image.contentType);
-    await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO)).resolves.toMatch(
+    await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO)).resolves.toMatch(
       /^data:image\/png;base64,/,
     );
   });
@@ -914,13 +934,13 @@ describe('prefetchPdfLogo', () => {
       expect(await prefetchPdfLogo(LOGO), label).toBeNull();
       expect(fetchSpy, label).toHaveBeenCalledTimes(1);
       expect(callsWith(bytes), label).toEqual([]);
-      await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO), label).rejects.toThrow(
+      await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO), label).rejects.toThrow(
         /not a PNG, JPEG, WebP, GIF or AVIF image/,
       );
     }
     serveLogo(SVG_UNDER_A_WEBP_HEADER, 'image/webp');
     expect(await prefetchPdfLogo(LOGO)).toBeNull();
-    const stored = cachedFns.get('pdf-logo-data-uri-v2')!(LOGO);
+    const stored = cachedFns.get('pdf-logo-data-uri-v3')!(LOGO);
     await expect(stored).rejects.toThrow();
     await expect(stored).rejects.not.toThrow(/svg|xml/i);
   });
@@ -941,7 +961,7 @@ describe('prefetchPdfLogo', () => {
       serveLogo(bytes);
       expect(await prefetchPdfLogo(LOGO), label).toBeNull();
       expect(fetchSpy, label).toHaveBeenCalledTimes(1);
-      await expect(cachedFns.get('pdf-logo-data-uri-v2')!(LOGO), label).rejects.toThrow();
+      await expect(cachedFns.get('pdf-logo-data-uri-v3')!(LOGO), label).rejects.toThrow();
     }
   });
 });

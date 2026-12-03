@@ -364,3 +364,27 @@ describe('unreadableRequestResponse', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 });
+
+describe('a busy server (ServerBusyError)', () => {
+  it('answers 503 server_busy with Retry-After and the try-again sentence, keeping the route headers, reported as a warning', async () => {
+    const { ServerBusyError } = await import('@/server/lib/server-busy');
+    const e = new ServerBusyError();
+    const res = forbiddenOrInternalResponse(e, 'api.test.busy', {
+      organizationId: 'org-1',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      error: 'server_busy',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(
+      e,
+      expect.objectContaining({ tag: 'api.test.busy', level: 'warning', organizationId: 'org-1' }),
+    );
+    const direct = internalErrorResponse(new ServerBusyError(), 'api.test.busy');
+    expect(direct.status).toBe(503);
+  });
+});

@@ -80,7 +80,8 @@ export interface PhotoPanelEndpoints {
  * it for the SAME path, instead of uploading the photo a second time. A
  * backend throws it for a refusal that did not look at the upload (a rate
  * limit), and throws PhotoAnswerLostError when the answer was lost.
- * Maintenance never throws either (its Retry starts again from the mint).
+ * Maintenance throws it only for a 503 (the server was busy and kept the
+ * upload); any other failed finalize starts again from the mint on Retry.
  */
 export class PhotoFinalizePendingError extends Error {}
 
@@ -219,6 +220,14 @@ export function maintenancePhotoEndpoints(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path, originalFilename, declaredMime, kind }),
       });
+      if (finRes.status === 503) {
+        // The server was too busy to finish it and wrote nothing (it keeps
+        // the upload and gave back its claim): Retry resends this finalize
+        // for the same upload instead of uploading the photo again.
+        throw new PhotoFinalizePendingError(
+          await humanizeUploadError(finRes, 'Something went wrong. Please try again.'),
+        );
+      }
       if (!finRes.ok) {
         throw new Error(await humanizeUploadError(finRes, 'That file is not a supported photo.'));
       }
