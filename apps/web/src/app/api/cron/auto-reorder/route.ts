@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { noticeAudience, PURCHASE_ORDER_NOTICE_AUDIENCE } from '@/server/lib/notice-audience';
 import {
   parseAutoReorderSettings,
   type AutoReorderSettings,
@@ -220,19 +221,23 @@ function autoReorderBucket(row: { settings?: unknown } | null | undefined): unkn
     ? (settings as Record<string, unknown>).autoReorder
     : undefined;
 }
-/** Notify the org's owners/admins that auto-reorder ran. Best-effort. */
+/**
+ * Notify the org's owners/admins that auto-reorder ran. Best-effort. Only the
+ * accepted owners and admins who still hold purchase_orders:manage and
+ * purchase_orders:read with the organization's overrides applied (never an
+ * Act-as seat); when their permissions cannot be read, nobody is told and the
+ * failure is reported once (noticeAudience).
+ */
 async function notifyAdmins(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
   summary: { created: number; sent: number; heldForReview: number },
 ): Promise<void> {
-  const { data: admins } = await admin
-    .from('organization_members')
-    .select('user_id')
-    .eq('organization_id', orgId)
-    .in('role', ['owner', 'admin'])
-    .not('accepted_at', 'is', null)
-    .is('impersonation_expires_at', null);
+  const recipients = await noticeAudience(admin, {
+    organizationId: orgId,
+    ...PURCHASE_ORDER_NOTICE_AUDIENCE,
+    tag: 'cron.auto-reorder.admins',
+  });
 
   // What the run did to them: marked as ordered (runAutoReorder's
   // updateStatus 'ordered', the change the draft page's Mark as ordered
@@ -244,10 +249,10 @@ async function notifyAdmins(
     summary.created === 1 ? '' : 's'
   }${sentPart}${heldPart}.`;
 
-  for (const m of (admins ?? []) as Array<{ user_id: string }>) {
+  for (const userId of recipients) {
     await createNotification({
       organizationId: orgId,
-      userId: m.user_id,
+      userId,
       type: 'purchase_order.auto_reorder',
       title: 'Automatic reorder ran',
       body,
