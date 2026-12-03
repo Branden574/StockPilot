@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { endAccountEpoch } from './account-epoch';
+import { setMonotonicClockForTests } from './monotonic-clock';
+import {
+  forgetSetUpInputs,
+  REMOVAL_CONFIRM_AFTER_MS,
+  workspaceAccessIn,
+  workspaceRemovalConfirmed,
+} from './set-up-inputs';
 import { createSharedReads } from './shared-read';
 import * as workspace from './use-workspace';
 import { loadOrgs, useWorkspace, workspaceLoadingNow } from './use-workspace';
@@ -333,6 +340,78 @@ describe('at sign-in, the set-up check read answering before the loads shared re
     expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: null });
     expect(lab.sent.warehouses).toBe(0);
   });
+
+  it('a read started before a sign-out is never handed an answer from after it', async () => {
+    const before = gate();
+    lab.hold.organization_members = before.wait;
+    const read = loadOrgs('u1');
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    await forgetSetUpInputs(); // the sign-out
+    freshSignIn(); // and the same account signs in again
+    lab.hold.organization_members = undefined;
+    expect((await loadOrgs('u1'))?.map((o) => o.id)).toEqual(['org-a']); // kept and handed back
+    before.open();
+    expect(await read).toBeNull();
+  });
+});
+
+// The two-read removal rule (set-up-inputs.ts workspaceRemovalConfirmed):
+// only a second RECORDED answer, read at least 10 minutes after the first
+// answer without the workspace, confirms it. An answer handed over to a read
+// the recorder ignored is the first answer again, recorded once.
+describe('the handed-over answer is not a second answer for the removal rule', () => {
+  let clock = 0;
+  const ids = (orgs: { id: string }[] | null) => orgs?.map((o) => o.id) ?? null;
+
+  /** An older read (listing A and B) sent, then a later one answering without A. */
+  async function olderReadThenRemoval(): Promise<{
+    open: () => void;
+    read: ReturnType<typeof loadOrgs>;
+  }> {
+    await forgetSetUpInputs();
+    freshSignIn();
+    const older = gate();
+    lab.hold.organization_members = older.wait;
+    lab.listed = ['org-a', 'org-b'];
+    const read = loadOrgs('u1');
+    await vi.waitFor(() => expect(lab.sent.organization_members).toBe(1));
+    lab.hold.organization_members = undefined;
+    lab.listed = ['org-b'];
+    expect(ids(await loadOrgs('u1'))).toEqual(['org-b']); // the first answer without A
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
+    return { open: older.open, read };
+  }
+
+  beforeEach(() => {
+    clock = 50_000_000;
+    setMonotonicClockForTests(() => clock);
+  });
+  afterEach(() => {
+    setMonotonicClockForTests(null);
+  });
+
+  it('handed over 11 minutes on, it confirms nothing; a read of its own then does', async () => {
+    const older = await olderReadThenRemoval();
+    clock += REMOVAL_CONFIRM_AFTER_MS + 60_000;
+    older.open();
+    expect(ids(await older.read)).toEqual(['org-b']);
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(false);
+    expect(ids(await loadOrgs('u1'))).toEqual(['org-b']);
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(true);
+  });
+
+  it('handed over a minute on, it does not shorten the 10 minutes', async () => {
+    const older = await olderReadThenRemoval();
+    clock += 60_000;
+    older.open();
+    await older.read;
+    clock += 4 * 60_000;
+    await loadOrgs('u1'); // a second read of its own, 5 minutes on
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(false);
+    clock += REMOVAL_CONFIRM_AFTER_MS - 5 * 60_000;
+    await loadOrgs('u1'); // 10 minutes on
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(true);
+  });
 });
 
 // Review of 28bba891f: React Native's fetch has no timeout, so a read on a
@@ -422,6 +501,43 @@ describe('a read that never answers is let go at the bound', () => {
     await flush();
     const loadsBefore = lab.loadsRun;
     late.open();
+    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    await flush();
+    expect(lab.loadsRun - loadsBefore).toBe(1);
+    expect(published.at(-1)).toMatchObject({ loading: false, activeOrgId: 'org-a' });
+  });
+});
+
+describe('reads that outlived their bound and were handed the same later answer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('start one load between them, not one each', async () => {
+    freshSignIn();
+    const first = gate();
+    lab.hold.organization_members = first.wait;
+    useWorkspace();
+    await flush();
+    await vi.advanceTimersByTimeAsync(15_000); // let go; the load ends with none
+    await flush();
+    const second = gate();
+    lab.hold.organization_members = second.wait;
+    useWorkspace(); // a read of its own, numbered after the first
+    await flush();
+    expect(lab.sent.organization_members).toBe(2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await flush();
+    // A later read (the set-up check's) answers and is kept.
+    lab.hold.organization_members = undefined;
+    expect((await loadOrgs('u1'))?.map((o) => o.id)).toEqual(['org-a']);
+    const loadsBefore = lab.loadsRun;
+    first.open(); // both land late, in the same tick, each handed that answer
+    second.open();
     await flush();
     await vi.advanceTimersByTimeAsync(0);
     await flush();

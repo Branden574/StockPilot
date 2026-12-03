@@ -241,11 +241,14 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
     // shared read came back "could not check", every load that shared it
     // chose no workspace, and nothing loaded until the 60 s retry. Not when
     // the later answer was not handed back (an empty list before the account
-    // check): could not check, as for that read itself.
+    // check): could not check, as for that read itself. The same object to
+    // every read handed it: a load's late-answer guard (lateAnswersTaken in
+    // loadWorkspace) then starts one load for it however many reads bring it.
+    // Nothing of it is recorded again: it is not a second answer.
     const later = laterMembershipAnswerKept(userId, readSeq);
     const handed = lastAnswerHanded;
     if (later !== null && handed?.userId === userId && handed.readSeq === later) {
-      return handed.orgs.map((o) => ({ ...o }));
+      return handed.orgs;
     }
     return null;
   }

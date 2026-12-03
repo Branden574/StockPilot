@@ -7,6 +7,7 @@ import {
   forgetRowRefusal,
   keptRefusalCountForTests,
   keptRefusalNoted,
+  laterMembershipAnswerKept,
   noteKeptRefusal,
   noteServerReadUser,
   parseSavedSetUpInputs,
@@ -598,5 +599,45 @@ describe('saved inputs', () => {
       }),
     );
     expect(parsed).toEqual({ good: { policy: 'admins_required', role: 'admin', name: 'G' } });
+  });
+});
+
+// use-workspace.ts loadOrgs hands the caller of a read the recorder ignored
+// the later answer this names (simulator walk N2, 2026-12-03).
+describe('laterMembershipAnswerKept', () => {
+  const rowsA = [row('org-a', { name: 'A', mfa_policy: 'optional' })];
+
+  it("names the kept answer when its read started after the asking read's", () => {
+    const older = beginSetUpRead();
+    const later = beginSetUpRead();
+    recordMembershipInputs('u1', rowsA, later);
+    expect(laterMembershipAnswerKept('u1', older)).toBe(later);
+  });
+
+  it('nothing when the kept answer started before the read or is its own, or another account asks', () => {
+    const first = beginSetUpRead();
+    recordMembershipInputs('u1', rowsA, first);
+    expect(laterMembershipAnswerKept('u1', first)).toBeNull();
+    expect(laterMembershipAnswerKept('u1', beginSetUpRead())).toBeNull();
+    expect(laterMembershipAnswerKept('u2', 0)).toBeNull();
+  });
+
+  it('nothing for a read that started before a sign-out, even with a later answer kept', async () => {
+    const before = beginSetUpRead();
+    await forgetSetUpInputs();
+    const after = beginSetUpRead();
+    recordMembershipInputs('u1', rowsA, after);
+    expect(laterMembershipAnswerKept('u1', before)).toBeNull();
+  });
+
+  it('nothing for what an earlier run saved: no read answered this run', async () => {
+    const storage = memoryStorage({
+      [setUpInputsStorageKey('u1')]: JSON.stringify({
+        v: 1,
+        orgs: { 'org-a': { policy: 'optional', role: 'staff', name: 'A' } },
+      }),
+    });
+    await registerSetUpInputsSource({ storage, read: async () => {} });
+    expect(laterMembershipAnswerKept('u1', 0)).toBeNull();
   });
 });
