@@ -23,13 +23,22 @@ import { readInActiveOrg } from './lib/in-active-org';
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
+/**
+ * What creating or editing a customer account sets: its name, notes and price
+ * list. Its status is not here: archive and restore go through setStatus only,
+ * which writes their own audit row. A status sent with an edit is dropped by
+ * the parse and never written.
+ */
 export const customerSchema = z.object({
   name: z.string().trim().min(1).max(200),
   notes: z.string().max(2000).nullable().optional(),
   priceListId: z.string().uuid().nullable().optional(),
-  status: z.enum(['active', 'archived']).optional(),
 });
 export type CustomerInput = z.infer<typeof customerSchema>;
+
+/** Customer columns whose text an audit row never holds: only that they
+ *  changed. */
+const CUSTOMER_FREE_TEXT_FIELDS: ReadonlySet<string> = new Set(['notes']);
 
 export interface CustomerUserRow {
   user_id: string;
@@ -207,24 +216,85 @@ export class CustomersService {
     return { id: data.id as string };
   }
 
+  /**
+   * Edit one customer account's name, notes and price list (never its
+   * status: see setStatus).
+   *
+   * The account is read in the caller's organization first: not_found when it
+   * is not there, and the values it had, for the audit row. The update is
+   * keyed by the organization and the id and asks its row back, so a save
+   * that changed no row answers not_found and records nothing.
+   *
+   * One audit row per save that changed something, in the shape the customer
+   * rows already have (`organization.updated`, entity customer,
+   * `extra.action`): `extra.changed_keys` names the fields that changed, and
+   * before and after hold the name and price list among them. The notes are
+   * free text and never stored in the row: a notes change is in changed_keys,
+   * with `extra.has_note` (whether the account has notes now). A save that
+   * changed nothing records nothing.
+   */
   async update(id: string, input: CustomerInput): Promise<void> {
     this.gate();
     const parsed = customerSchema.parse(input);
     await this.assertPriceListInOrg(parsed.priceListId ?? null);
+
+    const { data: current, error: readError } = await this.ctx.supabase
+      .from('customers')
+      .select('id, name, notes, price_list_id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
+    if (!current) throw new ServiceError('not_found', 'Customer not found');
+    const before = current as {
+      name: string;
+      notes: string | null;
+      price_list_id: string | null;
+    };
+
+    const next = {
+      name: parsed.name,
+      notes: parsed.notes ?? null,
+      price_list_id: parsed.priceListId ?? null,
+    };
     const { data, error } = await this.ctx.supabase
       .from('customers')
-      .update({
-        name: parsed.name,
-        notes: parsed.notes ?? null,
-        price_list_id: parsed.priceListId ?? null,
-        ...(parsed.status ? { status: parsed.status } : {}),
-      })
+      .update(next)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Customer not found');
+
+    const changedKeys = (Object.keys(next) as Array<keyof typeof next>).filter(
+      (key) => (before[key] ?? null) !== next[key],
+    );
+    if (changedKeys.length === 0) return;
+    // The notes are free text: the row records only that they changed (in
+    // changed_keys) and whether the account has notes now, never their text,
+    // as cycle_count.note_added and maintenance_request.resolved do.
+    const recordedKeys = changedKeys.filter((key) => !CUSTOMER_FREE_TEXT_FIELDS.has(key));
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'customer',
+        entityId: id,
+        ...(recordedKeys.length > 0
+          ? {
+              before: Object.fromEntries(recordedKeys.map((key) => [key, before[key] ?? null])),
+              after: Object.fromEntries(recordedKeys.map((key) => [key, next[key]])),
+            }
+          : {}),
+        extra: {
+          action: 'customer_updated',
+          name: next.name,
+          changed_keys: changedKeys,
+          ...(changedKeys.includes('notes') ? { has_note: Boolean(next.notes) } : {}),
+        },
+      },
+      this.ctx,
+    );
   }
 
   /**
