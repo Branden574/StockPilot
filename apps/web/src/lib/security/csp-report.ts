@@ -21,8 +21,12 @@ import { toRouteTemplate } from '@/lib/perf/route-template';
 /** The log tag of every kept report: `vercel logs --query csp-report` finds them. */
 export const CSP_REPORT_TAG = 'csp-report';
 
-/** The largest report body read, in bytes. A post over it is dropped whole. */
-export const CSP_REPORT_BODY_LIMIT = 16 * 1024;
+/**
+ * The largest report body read, in bytes. A post over it is dropped whole.
+ * Every report carries the policy text (about 1.2 KB), so a browser's batch
+ * of 20 is some 30 KB: 64 KB holds one with room to spare.
+ */
+export const CSP_REPORT_BODY_LIMIT = 64 * 1024;
 
 /** The most reports read from one post; the rest of a longer batch is ignored. */
 export const CSP_REPORTS_PER_POST = 20;
@@ -102,10 +106,17 @@ export function blockedOf(raw: unknown): string {
   return SCHEME_RE.test(scheme) ? scheme : 'unknown';
 }
 
+/** The most segments, and characters, of a logged route pattern. */
+export const ROUTE_SEGMENTS = 8;
+export const ROUTE_LENGTH = 200;
+const MORE = '/[more]';
+
 /**
  * The route pattern of the page a report came from: lib/perf/route-template.ts's
  * template (query, fragment and host dropped, every segment that is not a
- * route folder's shape an `[id]`, a link's token a `[token]`). A page made
+ * route folder's shape an `[id]`, a link's token a `[token]`), cut to its
+ * first ROUTE_SEGMENTS segments and ROUTE_LENGTH characters, with `/[more]`
+ * in place of what was cut (a posted address can be any length). A page made
  * from a blob: or about: address (a print window a signed-in page opened)
  * answers its scheme.
  */
@@ -116,7 +127,17 @@ export function routeOf(raw: unknown): string {
   if (lower.startsWith('blob:')) return 'blob:';
   if (lower.startsWith('about:')) return 'about:';
   if (!/^https?:\/\//.test(lower)) return '/[unknown]';
-  return toRouteTemplate(value);
+  const segments = toRouteTemplate(value).split('/').filter(Boolean);
+  let route = '';
+  let kept = 0;
+  for (const segment of segments) {
+    const tooLong = route.length + 1 + segment.length > ROUTE_LENGTH - MORE.length;
+    if (kept === ROUTE_SEGMENTS || tooLong) break;
+    route += `/${segment}`;
+    kept += 1;
+  }
+  if (kept < segments.length) route += MORE;
+  return route === '' ? '/' : route;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -162,93 +183,180 @@ export interface CspReportCount extends CspReportLine {
   count: number;
 }
 
-/**
- * THE TALLY: how this instance keeps the log small. Reports of one
- * directive, blocked host and route are counted in memory; a line goes to
- * the log the first time this instance sees them and then at most once per
- * LOG_EVERY_MS, carrying every report counted since its last line. At most
- * MAX_TRACKED kinds are held (the tally starts over when it is full) and at
- * most LINES_PER_MINUTE lines leave one instance a minute, however many
- * addresses send reports. A count still held when the instance stops is lost:
- * these are samples, not a ledger.
- */
-const LOG_EVERY_MS = 15 * 60 * 1000;
-const MAX_TRACKED = 500;
-const LINES_PER_MINUTE = 60;
-
-interface Held {
-  line: CspReportLine;
-  count: number;
-  /** When its last line went to the log (or was refused); -Infinity for never. */
-  loggedAt: number;
+/** The rate limiter's answer, as recordCspReports reads it (lib/rate-limit.ts). */
+export interface CspLimiterAnswer {
+  allowed: boolean;
+  resetAt: number;
+  /** The limiter could not count (closed mode then answers allowed false). */
+  failed?: true;
 }
 
-const held = new Map<string, Held>();
-let minuteStart = 0;
-let linesThisMinute = 0;
+/**
+ * THE TALLY: how one instance keeps the log, and its database calls, small.
+ *
+ *   KINDS. Reports of one directive, blocked host and route are one kind,
+ *   counted in memory. A kind is DUE when this instance has not logged it in
+ *   the last LOG_EVERY_MS; its line carries every report counted since its
+ *   last line. At most MAX_KINDS kinds are held: a new kind past that pushes
+ *   out the one seen least recently, never the rest, so a flood of new kinds
+ *   cannot wipe the counts of kinds that keep coming.
+ *
+ *   PER POST. At most LINES_PER_POST due kinds are taken from one post; the
+ *   rest stay due for a later post. A post with nothing due is only counted:
+ *   no limiter call, no line.
+ *
+ *   THE LIMITER. A post with something due asks the rate limiter once (the
+ *   caller's `askLimiter`: per address, fail closed). Before it does, the
+ *   kinds it took are marked, so a second post of the same kind that arrives
+ *   while the first waits only counts (no second call, no line of count 0).
+ *   Only an allowed answer logs a line and starts the kind's
+ *   LOG_EVERY_MS: a refused, failed or skipped call leaves the kind due and
+ *   its count growing, so one refused sender cannot hide a kind others send.
+ *
+ *   BOUNDS ON THE CALLS, per instance, with no database call when they say
+ *   no (the post is dropped, its reports still counted):
+ *     - at most LIMITER_CALLS_PER_MINUTE calls a minute, every call counted
+ *       whatever it answered;
+ *     - after a FAILED answer (the limiter could not count: a database
+ *       incident), no call for FAILED_COOL_OFF_MS;
+ *     - an address the limiter REFUSED is not asked about again until the
+ *       limiter's window for it ends (held for at most MAX_REFUSED_ADDRESSES
+ *       addresses, the oldest let go first).
+ *   So one instance writes at most LIMITER_CALLS_PER_MINUTE x LINES_PER_POST
+ *   lines a minute, and one address at most its limit x LINES_PER_POST per
+ *   window (route.ts). A count still held when the instance stops is lost:
+ *   these are samples, not a ledger.
+ */
+const LOG_EVERY_MS = 15 * 60 * 1000;
+const MAX_KINDS = 500;
+export const LINES_PER_POST = 2;
+export const LIMITER_CALLS_PER_MINUTE = 60;
+export const FAILED_COOL_OFF_MS = 60 * 1000;
+const MAX_REFUSED_ADDRESSES = 1000;
+
+interface Kind {
+  line: CspReportLine;
+  /** Reports counted since its last line. */
+  count: number;
+  /** When its last line was logged; -Infinity for never. */
+  loggedAt: number;
+  /** A post has taken it and is waiting on the limiter. */
+  claimed: boolean;
+}
+
+/** The kinds, least recently seen first (Map order: a kind seen again is moved to the end). */
+const kinds = new Map<string, Kind>();
+/** Address -> when the limiter's refusal of it ends. Oldest first. */
+const refusedUntil = new Map<string, number>();
+let minuteStart = Number.NEGATIVE_INFINITY;
+let callsThisMinute = 0;
+let coolOffUntil = Number.NEGATIVE_INFINITY;
 
 function keyOf(line: CspReportLine): string {
   return `${line.directive}\u0000${line.blocked}\u0000${line.route}`;
 }
 
-/**
- * Counts `lines` and answers the ones now due for the log, each with the
- * count since its last line. The caller passes what it decided to `settle`.
- */
-export function tallyCspReports(lines: readonly CspReportLine[], now: number): CspReportCount[] {
-  const due = new Map<string, CspReportCount>();
-  for (const line of lines) {
-    const key = keyOf(line);
-    let entry = held.get(key);
-    if (entry === undefined) {
-      if (held.size >= MAX_TRACKED) held.clear();
-      entry = { line, count: 0, loggedAt: Number.NEGATIVE_INFINITY };
-      held.set(key, entry);
-    }
-    entry.count += 1;
-    if (now - entry.loggedAt >= LOG_EVERY_MS) due.set(key, { ...entry.line, count: entry.count });
+/** The kind of `line`, counted once more and moved to the most recently seen end. */
+function countKind(line: CspReportLine): Kind {
+  const key = keyOf(line);
+  let kind = kinds.get(key);
+  if (kind === undefined) {
+    kind = { line, count: 0, loggedAt: Number.NEGATIVE_INFINITY, claimed: false };
+  } else {
+    kinds.delete(key);
   }
-  return [...due.values()];
+  kinds.set(key, kind);
+  while (kinds.size > MAX_KINDS) kinds.delete(kinds.keys().next().value!);
+  kind.count += 1;
+  return kind;
 }
 
-/**
- * Answers which of `due` may be logged now (within this instance's lines per
- * minute) and records the outcome: a logged line's count starts again from
- * zero; a line the rate limit refused (`allowed` false) keeps its count for
- * the next line but waits LOG_EVERY_MS like a logged one, so a refused
- * address does not ask the limiter again on every report.
- */
-export function settleCspReports(
-  due: readonly CspReportCount[],
-  allowed: boolean,
-  now: number,
-): CspReportCount[] {
+/** Whether a limiter call may be made now, with no database call to find out. */
+function mayAskLimiter(address: string, now: number): boolean {
   if (now - minuteStart >= 60_000) {
     minuteStart = now;
-    linesThisMinute = 0;
+    callsThisMinute = 0;
   }
-  const logged: CspReportCount[] = [];
-  for (const line of due) {
-    const entry = held.get(keyOf(line));
-    if (entry === undefined) continue;
-    if (allowed && linesThisMinute < LINES_PER_MINUTE) {
-      linesThisMinute += 1;
-      logged.push({ ...entry.line, count: entry.count });
-      entry.count = 0;
+  if (now < coolOffUntil) return false;
+  if (callsThisMinute >= LIMITER_CALLS_PER_MINUTE) return false;
+  const until = refusedUntil.get(address);
+  if (until !== undefined) {
+    if (now < until) return false;
+    refusedUntil.delete(address);
+  }
+  return true;
+}
+
+function rememberRefused(address: string, until: number): void {
+  refusedUntil.delete(address);
+  refusedUntil.set(address, until);
+  while (refusedUntil.size > MAX_REFUSED_ADDRESSES) {
+    refusedUntil.delete(refusedUntil.keys().next().value!);
+  }
+}
+
+/**
+ * Counts one post's reports from `address` and logs what is due and allowed
+ * (see THE TALLY). `askLimiter` is called at most once; `log` once per line,
+ * at most LINES_PER_POST times. Never throws.
+ */
+export async function recordCspReports(
+  lines: readonly CspReportLine[],
+  address: string,
+  now: number,
+  askLimiter: () => Promise<CspLimiterAnswer>,
+  log: (line: CspReportCount) => void,
+): Promise<void> {
+  const due: Kind[] = [];
+  for (const line of lines) {
+    const kind = countKind(line);
+    if (
+      due.length < LINES_PER_POST &&
+      !kind.claimed &&
+      !due.includes(kind) &&
+      now - kind.loggedAt >= LOG_EVERY_MS
+    ) {
+      due.push(kind);
     }
-    entry.loggedAt = now;
   }
-  return logged;
+  if (due.length === 0 || !mayAskLimiter(address, now)) return;
+
+  // Taken before the wait, so a post of the same kind meanwhile only counts.
+  callsThisMinute += 1;
+  for (const kind of due) kind.claimed = true;
+  let answer: CspLimiterAnswer;
+  try {
+    answer = await askLimiter();
+  } catch {
+    answer = { allowed: false, resetAt: 0, failed: true };
+  }
+  for (const kind of due) kind.claimed = false;
+
+  if (answer.failed) {
+    coolOffUntil = now + FAILED_COOL_OFF_MS;
+    return;
+  }
+  if (!answer.allowed) {
+    const until = Number.isFinite(answer.resetAt) && answer.resetAt > now ? answer.resetAt : now + 60_000;
+    rememberRefused(address, until);
+    return;
+  }
+  for (const kind of due) {
+    try {
+      log({ ...kind.line, count: kind.count });
+    } catch {
+      // A line that could not be written is not retried: the count starts again.
+    }
+    kind.count = 0;
+    kind.loggedAt = now;
+  }
 }
 
-/** Whether a line may still go out this minute: when none may, the limiter is not asked. */
-export function cspReportLinesLeft(now: number): boolean {
-  return now - minuteStart >= 60_000 || linesThisMinute < LINES_PER_MINUTE;
-}
-
-/** Test-only: forget every count. */
+/** Test-only: forget every count, refusal and budget. */
 export function __resetCspReportTallyForTests(): void {
-  held.clear();
-  minuteStart = 0;
-  linesThisMinute = 0;
+  kinds.clear();
+  refusedUntil.clear();
+  minuteStart = Number.NEGATIVE_INFINITY;
+  callsThisMinute = 0;
+  coolOffUntil = Number.NEGATIVE_INFINITY;
 }

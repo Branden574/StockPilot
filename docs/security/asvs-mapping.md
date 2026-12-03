@@ -370,13 +370,17 @@ governs navigation, and `connect-src`, `img-src`, `media-src`, `frame-src` and
 `strict-dynamic` to that static header on its own makes browsers ignore
 `'unsafe-inline'`, which blocked the framework's inline scripts and broke the
 dashboard. The stricter policy exists only as a report-only candidate (docket
-B17, step 1), which enforces nothing: on the signed-in routes (`/dashboard`,
-`/platform`, `/onboarding`, all rendered per request) the proxy sends it as
-`Content-Security-Policy-Report-Only`, with a per-request nonce and
-`'strict-dynamic'` in `script-src` and no `'unsafe-inline'` or `'unsafe-eval'`,
-and browsers report what it would have blocked to the first-party
-`/api/csp-report`. Public, prerendered and cached pages get no new header.
-Enforcing it on the signed-in routes is the next step.
+B17, step 1), which enforces nothing: on page loads of the signed-in routes
+(`/dashboard`, `/platform`, `/onboarding`, whose pages are all rendered per
+request) the proxy sends it as `Content-Security-Policy-Report-Only`, with a
+per-request nonce and `'strict-dynamic'` in `script-src` and no
+`'unsafe-inline'` or `'unsafe-eval'`, and browsers report what it would have
+blocked to the first-party `/api/csp-report`. An address under those routes
+that matches no page is answered with the prebuilt not-found page: it still gets
+the header, its scripts carry no nonce, and so it reports them. Anyone can post
+to the endpoint, so its reports are a guide, not proof. Public, prerendered and
+cached pages get no new header. Enforcing it on the signed-in routes is the next
+step.
 
 ## 2. Summary
 

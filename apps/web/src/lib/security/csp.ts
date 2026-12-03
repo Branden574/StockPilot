@@ -104,9 +104,12 @@ export const CSP_REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"
 
 /**
  * The routes that get the report-only candidate: the ones the proxy refuses
- * without a verified session (PROTECTED_PREFIXES in lib/supabase/middleware.ts)
- * and that `next build` lists as rendered per request (ƒ) on every page under
- * them. Public, prerendered and cached pages are not here and get nothing new.
+ * without a verified session (PROTECTED_PREFIXES in lib/supabase/middleware.ts),
+ * every page of which `next build` lists as rendered per request (ƒ). An
+ * address under them that matches no page is answered with the prebuilt
+ * not-found page: it gets the header too, its scripts carry no nonce, and so
+ * it reports them. Public, prerendered and cached pages are not here and get
+ * nothing new.
  */
 export const REPORT_ONLY_CSP_PREFIXES = ['/dashboard', '/platform', '/onboarding'] as const;
 

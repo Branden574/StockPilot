@@ -4,28 +4,37 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import {
   CSP_REPORT_BODY_LIMIT,
   CSP_REPORT_TAG,
-  cspReportLinesLeft,
   cspReportsOf,
   isCspReportContentType,
-  settleCspReports,
-  tallyCspReports,
+  recordCspReports,
 } from '@/lib/security/csp-report';
 
 export const runtime = 'nodejs';
 
-/** Log lines one address may write: per 10 minutes, fail closed. */
-const LINES_PER_ADDRESS = 30;
+/**
+ * Limiter-checked posts one address may make per window, fail closed. Each
+ * logs at most LINES_PER_POST (2) lines, so one address writes at most 60
+ * lines per 10 minutes.
+ */
+const POSTS_PER_ADDRESS = 30;
 const ADDRESS_WINDOW_MS = 10 * 60 * 1000;
 
 /**
  * Where browsers send what the report-only Content Security Policy would
  * have blocked (docket B17, step 1; the policy is lib/security/csp.ts, sent
- * by the proxy on signed-in routes only). First-party: no outside service.
+ * by the proxy on signed-in page documents only). First-party: no outside
+ * service.
  *
  * No session is needed (a browser sends reports without asking the page) and
  * none is read; nothing of any organization is read or written. Every post
  * gets the same empty 204, whatever it held, so nothing is echoed and nothing
  * can be learned from the answer.
+ *
+ * THE REPORTS ARE A GUIDE, NOT PROOF. Anyone can post here, from anywhere, in
+ * a browser's format: a line says what some poster reported, not that a page
+ * of ours blocked it. Read them for what to fix before enforcing; never act
+ * on one line alone, and never treat a quiet log as proof nothing would
+ * break.
  *
  * What is kept: one log line per directive, blocked host and route pattern,
  * with a count (lib/security/csp-report.ts reduces each report and holds the
@@ -36,15 +45,18 @@ const ADDRESS_WINDOW_MS = 10 * 60 * 1000;
  *
  * Limits, cheapest first:
  *   1. a Content-Type a report comes with, else dropped unread;
- *   2. the body, CSP_REPORT_BODY_LIMIT (16 KB), refused on its declared
+ *   2. the body, CSP_REPORT_BODY_LIMIT (64 KB), refused on its declared
  *      length or as soon as it passes the limit; then parsed, and dropped
- *      when it is not one of the two report formats;
- *   3. the tally: a kind already logged by this instance in the last 15
- *      minutes is only counted, with no database call and no line;
- *   4. this instance's lines per minute;
- *   5. the rate limiter (lib/rate-limit.ts), asked only when a line is due:
- *      30 lines per address per 10 minutes, failing closed (a lost sample
- *      costs nothing, an open limiter would let the log fill).
+ *      when it is not one of the two report formats; at most 20 reports read;
+ *   3. the tally (THE TALLY in csp-report.ts): a kind this instance logged in
+ *      the last 15 minutes is only counted; at most 2 lines from one post;
+ *   4. per instance, before any database call: at most 60 limiter calls a
+ *      minute (refused and failed ones count), none for a minute after the
+ *      limiter failed, none for an address it refused until its window ends;
+ *   5. the rate limiter (lib/rate-limit.ts), asked once for a post with a
+ *      line due: POSTS_PER_ADDRESS per address per 10 minutes, failing
+ *      closed (a lost sample costs nothing, an open limiter would let the
+ *      log fill).
  */
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -54,23 +66,14 @@ export async function POST(request: Request): Promise<Response> {
     const lines = cspReportsOf(read.value);
     if (lines.length === 0) return answer();
 
-    const now = Date.now();
-    const due = tallyCspReports(lines, now);
-    if (due.length === 0) return answer();
-
-    let allowed = false;
-    if (cspReportLinesLeft(now)) {
-      const rl = await checkRateLimit(
-        `csp-report:ip:${clientIpFromRequest(request)}`,
-        LINES_PER_ADDRESS,
-        ADDRESS_WINDOW_MS,
-        'closed',
-      );
-      allowed = rl.allowed;
-    }
-    for (const line of settleCspReports(due, allowed, now)) {
-      console.info(`[${CSP_REPORT_TAG}]`, JSON.stringify(line));
-    }
+    const address = clientIpFromRequest(request);
+    await recordCspReports(
+      lines,
+      address,
+      Date.now(),
+      () => checkRateLimit(`csp-report:ip:${address}`, POSTS_PER_ADDRESS, ADDRESS_WINDOW_MS, 'closed'),
+      (line) => console.info(`[${CSP_REPORT_TAG}]`, JSON.stringify(line)),
+    );
   } catch {
     // A report is never the browser's problem, nor this server's.
   }

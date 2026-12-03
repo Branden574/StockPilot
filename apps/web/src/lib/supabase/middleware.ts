@@ -282,8 +282,10 @@ export async function updateSession(request: NextRequest) {
   // still allows 'unsafe-inline' and 'unsafe-eval'.
   //
   // On the signed-in routes (isReportOnlyCspPath: /dashboard, /platform,
-  // /onboarding, which every one `next build` lists as rendered per request,
-  // and which reach this line only with a verified session), the stricter
+  // /onboarding, every page of which `next build` lists as rendered per
+  // request, and which reach this line only with a verified session; an
+  // address there that matches no page gets the prebuilt not-found page,
+  // whose scripts carry no nonce and so report), the stricter
   // candidate goes out as Content-Security-Policy-Report-Only: a browser
   // runs the page as before and reports to /api/csp-report what the
   // candidate would have blocked. The same policy, with the same nonce, goes

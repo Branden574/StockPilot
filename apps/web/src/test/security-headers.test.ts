@@ -349,6 +349,11 @@ describe('SECURITY.md and the ASVS mapping say what this CSP does not stop (B17)
       expect(text, name).toMatch(/Public, prerendered and cached pages get no new header/);
       expect(text, name).toContain('`/api/csp-report`');
       expect(text, name).not.toMatch(/nonce policy is planned/);
+      // Not every response under those routes is rendered per request: an
+      // address that matches no page gets the prebuilt not-found page.
+      expect(text, name).not.toMatch(/every page of which is rendered per request|`\/onboarding`, all rendered per request/);
+      expect(text, name).toMatch(/prebuilt not-found page/);
+      expect(text, name).toMatch(/reports are a guide, not proof/);
       expect(text, name).not.toMatch(/strict CSP is (?:now )?enforced|enforces a nonce/i);
     }
   });

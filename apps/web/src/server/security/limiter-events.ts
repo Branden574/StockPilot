@@ -186,12 +186,13 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'passkey-format-report:': ALERT_PACING,
   'passkeys-records-missing-report:': ALERT_PACING,
   'passkeys-records-missing-report:function:': ALERT_PACING,
-  // The report-only Content Security Policy's report lines (app/api/csp-report,
-  // docket B17): a browser's own reports from a signed-in page, sent with no
-  // session. The limiter is asked only when a line is due for the log, and a
-  // refusal drops a sample line, nothing else.
+  // The report-only Content Security Policy's report endpoint
+  // (app/api/csp-report, docket B17): reports a browser sends with no
+  // session, which anyone can also post. The limiter is asked at most once a
+  // post, only when the post has a line due for the log (2 lines at most),
+  // and a refusal drops those sample lines; the post still gets its 204.
   'csp-report:ip:':
-    "Paces the log lines one address's violation reports may write; a refused line is a dropped sample, not a refused request.",
+    "Paces the posts from one address that may write report lines to the log (30 per 10 minutes, at most 2 lines each); a refusal drops sample lines, not a request anyone needs answered.",
   // The platform console.
   'org-delete:': PLATFORM_ADMIN,
   'org-passphrase-rotate:': PLATFORM_ADMIN,
