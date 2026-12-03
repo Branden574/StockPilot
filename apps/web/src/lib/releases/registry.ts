@@ -203,7 +203,9 @@ export const RELEASES: Release[] = [
     // following permissions release below is dated 2026-12-03T06:53:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-audit-and-refusals (2026-12-03; was: '2026-12-03T06:53:00Z'): the clearer refusals
     // and audit details release below is dated 2026-12-03T09:25:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-03T09:25:00Z',
+    // Moved again by docs/whats-new-phone-sync-label (2026-12-03; was: '2026-12-03T09:25:00Z'): the phone sync label
+    // release below is dated 2026-12-03T10:35:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-03T10:35:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -288,6 +290,50 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-sync-label-2026-12',
+    revision: 1,
+    // The sync label at the top of Home after sign-in or an account switch, and the delete account sheet at the largest
+    // text sizes (PR #743). Phone only; it arrives by an over-the-air update.
+    // publishedAt is the whole minute as given.
+    // Audience: none. Home and the sheet are for every member who uses the iPhone app. Left out on purpose: how the count
+    // is read, and the Home tour (nothing changes on screen). No links.
+    status: 'published',
+    title: 'The sync label on Home is accurate after you sign in',
+    summary:
+      'In the iPhone app, if you sign in with changes still waiting to be sent, the label at the top of Home now shows how many are pending straight away, then Syncing, then All synced once they are sent. The Cancel and Delete account buttons on the delete account sheet also stack at the largest text sizes so their words are no longer split.',
+    publishedAt: '2026-12-03T10:35:00Z',
+    entries: [
+      {
+        id: 'phone-sync-label-after-sign-in',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'The sync label on Home counts waiting changes after you sign in',
+        whatChanged:
+          'If you sign in with changes still waiting to be sent, the label at the top of Home now shows how many are pending straight away, then "Syncing…", then "All synced" once they are sent. After you switch accounts, it shows "Syncing…" until that account\'s own count has been read.',
+        whyItMatters:
+          'Before, the label could say "All synced" while changes were still waiting to be sent.',
+        howItAffectsYou:
+          'When you sign in on the iPhone app, the label at the top of Home tells you the truth about what is waiting.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-delete-account-sheet-large-text',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'The delete account sheet buttons stack at the largest text sizes',
+        whatChanged:
+          'On the delete account sheet shown from the "Set up an authenticator" screen, the Cancel and Delete account buttons now stack at the largest accessibility text sizes, so their words are no longer split.',
+        whyItMatters:
+          'At the largest text sizes the words on these two buttons could be broken apart.',
+        howItAffectsYou:
+          'If you use the largest accessibility text sizes on your iPhone, you can read both buttons in full.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
       },
     ],
   },
