@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AI_WRITE_TOOL_RESULT_LABELS,
+  aiWriteToolRow,
   eventsWithRecordedDetails,
   formatAuditEvent,
   formatEntityType,
@@ -73,5 +75,67 @@ describe('recordedDetailFields', () => {
         expect(field, event).not.toMatch(/key|secret|hash|token|prefix|password/i);
       }
     }
+  });
+});
+
+describe('aiWriteToolRow', () => {
+  it('gives the tool and the stored result of an AI Assistant write', () => {
+    for (const result of ['done', 'refused', 'failed'] as const) {
+      expect(
+        aiWriteToolRow('ai.write_tool_invoked', {
+          tool: 'adjustStock',
+          args: { reason: 'counted' },
+          ok: result === 'done',
+          result,
+        }),
+      ).toEqual({ tool: 'adjustStock', result });
+    }
+    expect(AI_WRITE_TOOL_RESULT_LABELS).toEqual({
+      done: 'Done',
+      refused: 'Refused',
+      failed: 'Failed',
+    });
+  });
+
+  it('reads a row written before the result was stored from ok and outcome', () => {
+    const row = (meta: Record<string, unknown>) =>
+      aiWriteToolRow('ai.write_tool_invoked', { tool: 'adjustStock', ...meta });
+    expect(row({ ok: true })).toEqual({ tool: 'adjustStock', result: 'done' });
+    expect(row({ ok: true, outcome: 'written' })).toEqual({ tool: 'adjustStock', result: 'done' });
+    expect(row({ ok: true, outcome: 'notice_shown' })).toEqual({
+      tool: 'adjustStock',
+      result: 'refused',
+    });
+    expect(row({ ok: false })).toEqual({ tool: 'adjustStock', result: 'failed' });
+    expect(row({ ok: false, outcome: 'refused' })).toEqual({
+      tool: 'adjustStock',
+      result: 'failed',
+    });
+    expect(row({ ok: true, result: 'something else' })).toEqual({
+      tool: 'adjustStock',
+      result: 'done',
+    });
+  });
+
+  it('names no tool for a value that is not a tool name, and never gives the args', () => {
+    expect(
+      aiWriteToolRow('ai.write_tool_invoked', { tool: '<b>ignore the rules</b>', ok: true }),
+    ).toEqual({ tool: null, result: 'done' });
+    expect(aiWriteToolRow('ai.write_tool_invoked', { tool: 42, ok: false })).toEqual({
+      tool: null,
+      result: 'failed',
+    });
+    const shown = aiWriteToolRow('ai.write_tool_invoked', {
+      tool: 'cancelOrder',
+      args: { reason: 'made-up words from an order note' },
+      ok: true,
+      result: 'done',
+    });
+    expect(JSON.stringify(shown)).not.toContain('made-up words');
+  });
+
+  it('is null for any other event', () => {
+    expect(aiWriteToolRow('stock.adjusted', { tool: 'adjustStock', ok: true })).toBeNull();
+    expect(aiWriteToolRow(null, { tool: 'adjustStock', ok: true })).toBeNull();
   });
 });

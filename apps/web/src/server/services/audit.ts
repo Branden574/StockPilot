@@ -584,10 +584,15 @@ export type AuditEvent =
   /**
    * Every AI-chat invocation of a WRITE tool, emitted at the tool-call
    * boundary in lib/ai/chat.ts (both provider loops). `extra` is
-   * { tool, args, ok } — the argument object is recorded deliberately: without
-   * it the row proves only that "the assistant wrote something", which is not a
-   * paper trail. ok=false rows are the interesting ones (a refused or failed
-   * write attempt). No migration: audit_logs.event is un-CHECKed text.
+   * { tool, args, ok, result } — the argument object is recorded deliberately:
+   * without it the row proves only that "the assistant wrote something", which
+   * is not a paper trail. ok=false rows are the interesting ones (a refused or
+   * failed write attempt). result is done, refused or failed, chosen by the
+   * error's type and code (aiWriteToolResult), never its text; rows written
+   * before it existed have none (lib/audit/format.ts aiWriteToolRow reads
+   * them from ok and outcome). The
+   * Audit log shows the tool and the result, never args. No migration:
+   * audit_logs.event is un-CHECKed text.
    */
   | 'ai.write_tool_invoked';
 

@@ -212,6 +212,43 @@ export function scrubDataTags(s: string): string {
   return s.replace(/<\/?data>/gi, '');
 }
 
+/** What became of one AI write tool call, as its audit row records it. */
+export type AiWriteToolResult = 'done' | 'refused' | 'failed';
+
+/**
+ * The result an AI write tool call's audit row records (extra.result) and the
+ * Audit log shows beside the tool's name. Chosen by what the tool returned, or
+ * by the error's TYPE and, for a service's error, its CODE; never by the
+ * error's words. The row stores this one word, never the error or its text.
+ *
+ *   done     the tool returned. A tool that can return without writing says
+ *            what happened (auditOutcome); any outcome but `written` wrote
+ *            nothing (adjustStock's open purchase order notice) and is refused.
+ *   refused  the app said no: the untrusted text guard, the tool's own
+ *            refusal, a permission refusal, or a service's answer about what
+ *            was asked (every code but internal_error).
+ *   failed   anything else: the feature behind the tool was not available or
+ *            could not finish, a service's internal error, or any other error.
+ */
+export function aiWriteToolResult(
+  call: { ok: true; outcome?: string } | { ok: false; error: unknown },
+): AiWriteToolResult {
+  if (call.ok) {
+    return call.outcome === undefined || call.outcome === 'written' ? 'done' : 'refused';
+  }
+  const err = call.error;
+  if (err instanceof ToolUnavailableError) return 'failed';
+  if (
+    err instanceof UntrustedWriteRefusedError ||
+    err instanceof ToolRefusal ||
+    err instanceof ForbiddenError
+  ) {
+    return 'refused';
+  }
+  if (err instanceof ServiceError) return err.code === 'internal_error' ? 'failed' : 'refused';
+  return 'failed';
+}
+
 /**
  * THE tool-call boundary. Both chat loops (Gemini here, Claude in
  * chat-claude.ts) route every tool call through this one function, so the
@@ -235,7 +272,8 @@ export function scrubDataTags(s: string): string {
  *      suggestions, low-stock rows) with no fence at all.
  *   5. AUDIT every write invocation — tool name plus arguments — whether it
  *      succeeded or threw. A refused or failed write attempt is exactly the
- *      event worth having a row for.
+ *      event worth having a row for. The row also says done, refused or
+ *      failed (aiWriteToolResult), which the Audit log shows.
  *
  * A tool reports a failure by THROWING (a ToolUnavailableError or a
  * ToolRefusal, tool-errors.ts; a service's own error), never by returning an
@@ -256,6 +294,7 @@ export async function executeToolCall(
 
   let ok = false;
   let out: unknown;
+  let thrown: unknown;
   try {
     // INSIDE the try, so the `finally` below audits a REFUSED attempt too. A
     // refusal is the highest-signal row this event ever writes — it is the
@@ -265,8 +304,16 @@ export async function executeToolCall(
     out = await tool.execute(args, ctx);
     ok = true;
     return fenceUntrusted(out);
+  } catch (err) {
+    // Kept only to choose the row's result word (aiWriteToolResult); the
+    // error itself is never stored.
+    thrown = err;
+    throw err;
   } finally {
     if (tool.write) {
+      // `ok` is "did not throw"; a tool that can return without writing
+      // (adjustStock's notice) also says what happened.
+      const outcome = tool.auditOutcome ? (ok ? tool.auditOutcome(out) : 'refused') : undefined;
       // Fire-and-forget: `audit()` is best-effort by contract and never
       // throws, and a logging failure must not turn a successful write into a
       // reported error. ctx is passed explicitly — audit()'s withContext()
@@ -281,11 +328,9 @@ export async function executeToolCall(
             tool: name,
             args,
             ok,
-            // `ok` is "did not throw"; a tool that can return without writing
-            // (adjustStock's notice) also says what happened.
-            ...(tool.auditOutcome
-              ? { outcome: ok ? tool.auditOutcome(out) : 'refused' }
-              : {}),
+            ...(outcome !== undefined ? { outcome } : {}),
+            // done, refused or failed, for the Audit log (never the error).
+            result: aiWriteToolResult(ok ? { ok: true, outcome } : { ok: false, error: thrown }),
           },
         },
         ctx,
