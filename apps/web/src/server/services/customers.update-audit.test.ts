@@ -118,14 +118,38 @@ describe('CustomersService.update: audit row for an edit', () => {
     });
   });
 
-  it('records nothing when the save changed nothing', async () => {
+  it('writes and records nothing when the save changed nothing', async () => {
     const svc = service();
     await svc.update(CUSTOMER, {
       name: 'Example Academy',
       notes: 'Delivers Tuesdays',
       priceListId: LIST_A,
     });
+    expect(stub.chainsAll.get('customers.update')).toBeUndefined();
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('writes only the fields that differ from the row it read, so an unchanged name it carries cannot undo a rename', async () => {
+    // The save carries the name and notes it was given with the account, the
+    // same as the row just read; only the price list differs. Someone else can
+    // rename the account between this read and this write: the write does not
+    // carry the name, so their rename stands.
+    const svc = service();
+    await svc.update(CUSTOMER, {
+      name: 'Example Academy',
+      notes: 'Delivers Tuesdays',
+      priceListId: LIST_B,
+    });
+
+    const written = stub.chainArgs.get('customers.update')![0]![0] as Record<string, unknown>;
+    expect(written).toEqual({ price_list_id: LIST_B });
+    expect(stub.chainArgs.get('customers.update')).toContainEqual(['organization_id', 'org-edit']);
+    expect(stub.chainArgs.get('customers.update')).toContainEqual(['id', CUSTOMER]);
+    // The audit row describes the same write.
+    const row = vi.mocked(audit).mock.calls[0]![0];
+    expect(row.before).toEqual({ price_list_id: LIST_A });
+    expect(row.after).toEqual({ price_list_id: LIST_B });
+    expect((row.extra as { changed_keys: string[] }).changed_keys).toEqual(['price_list_id']);
   });
 
   it('reads the account in the caller organization first, and a missing one is not found with no write', async () => {
@@ -149,7 +173,7 @@ describe('CustomersService.update: audit row for an edit', () => {
   it('never writes the status, even when a caller sends one', async () => {
     const svc = service();
     await svc.update(CUSTOMER, {
-      name: 'Example Academy',
+      name: 'Example Academy West',
       notes: 'Delivers Tuesdays',
       priceListId: LIST_A,
       status: 'archived',
@@ -157,12 +181,8 @@ describe('CustomersService.update: audit row for an edit', () => {
 
     const written = stub.chainArgs.get('customers.update')![0]![0] as Record<string, unknown>;
     expect(written).not.toHaveProperty('status');
-    expect(written).toEqual({
-      name: 'Example Academy',
-      notes: 'Delivers Tuesdays',
-      price_list_id: LIST_A,
-    });
-    expect(audit).not.toHaveBeenCalled();
+    expect(written).toEqual({ name: 'Example Academy West' });
+    expect(JSON.stringify(vi.mocked(audit).mock.calls[0]![0])).not.toContain('archived');
   });
 
   it('the edit schema has no status field', () => {

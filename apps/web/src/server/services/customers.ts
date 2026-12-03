@@ -221,9 +221,12 @@ export class CustomersService {
    * status: see setStatus).
    *
    * The account is read in the caller's organization first: not_found when it
-   * is not there, and the values it had, for the audit row. The update is
-   * keyed by the organization and the id and asks its row back, so a save
-   * that changed no row answers not_found and records nothing.
+   * is not there, and the values it had. Only the fields that differ from that
+   * read are written, so a save that carries a stale but unchanged name (or
+   * notes, or price list) cannot undo someone else's change to it, and a save
+   * that changes nothing writes nothing. The update is keyed by the
+   * organization and the id and asks its row back, so a save that changed no
+   * row answers not_found and records nothing.
    *
    * One audit row per save that changed something, in the shape the customer
    * rows already have (`organization.updated`, entity customer,
@@ -257,9 +260,16 @@ export class CustomersService {
       notes: parsed.notes ?? null,
       price_list_id: parsed.priceListId ?? null,
     };
+    const changedKeys = (Object.keys(next) as Array<keyof typeof next>).filter(
+      (key) => (before[key] ?? null) !== next[key],
+    );
+    if (changedKeys.length === 0) return;
+    // Only what differs from the row just read is written, so the audit row
+    // below describes exactly the write.
+    const patch = Object.fromEntries(changedKeys.map((key) => [key, next[key]]));
     const { data, error } = await this.ctx.supabase
       .from('customers')
-      .update(next)
+      .update(patch)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('id')
@@ -267,10 +277,6 @@ export class CustomersService {
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Customer not found');
 
-    const changedKeys = (Object.keys(next) as Array<keyof typeof next>).filter(
-      (key) => (before[key] ?? null) !== next[key],
-    );
-    if (changedKeys.length === 0) return;
     // The notes are free text: the row records only that they changed (in
     // changed_keys) and whether the account has notes now, never their text,
     // as cycle_count.note_added and maintenance_request.resolved do.
