@@ -482,24 +482,54 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 983e3696...b18f, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member the side menu offers Audit log to (Activity logs), from what this account
+  // saved, never by role and never before it is known; anyone else sees the restricted screen, whose
+  // words name no role; not synced yet or unreadable access is said under the screen's title, with a
+  // pull to try again; the owner said yes on 2026-12-03). Before this the pin was be422783...fbdd.
   'app/(drawer)/admin/audit.tsx':
-    'be4227833d807f59b887a6a74463a01a3a4c2a451b0b36c8d1919dbf78c8fbdd',
+    '00935a0d36fc00e4e9c7338269b13ca504f48564db5a0c3d4a04a31dee8cfe97',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
-  'app/(drawer)/admin/bins.tsx': '666cfd3be922e69ea4b285d549e115b9537f3b7e51a78bf32c9593f31613a09d',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 666cfd3b...a09d.
+  'app/(drawer)/admin/bins.tsx': 'e8c7c404900764f11ff26c3a953b6afe33af6ff91a61b17500e93ba0c84bb421',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 16b606d1...2fb3.
   'app/(drawer)/admin/charters.tsx':
-    '16b606d15b55ccd875efc376a4af6b30ddee840c32eddf5338f657a879752fb3',
+    'cde44d18184ffdf8b261b6c0dfcc6b8db9ccc7228e1ab99b939b840396115ef3',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; it lists only the links the side menu
+  // would open for the member, so Audit log and Count history follow their own permission and
+  // module; the owner said yes on 2026-12-03). Before this the pin was 812d807e...31cd.
   'app/(drawer)/admin/index.tsx':
-    '812d807e0efd520dcb2e150a1f4b086d2b20d4524cce49da22e7bd0a70bb31cd',
+    'bc346ea1155dba620b1930ffff1ce57a0ebf9d1009117a6c130cd932ad4b8093',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was bf5a6089...3efd.
   'app/(drawer)/admin/uom-conversions.tsx':
-    'bf5a608917756e0103becad7791ff29dd83577f5d12c761809bdb2f5ec6a3efd',
+    '2cb8683b2397a5a48477586b9750a0a44750111eedebd3d5eb78376b5279d8bf',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -507,33 +537,61 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // sheet are kept with the account as well as the workspace, drawn only for both, and read again
   // when the account changes; a role change answered after either changed says nothing). Before
   // this the pin was 9040e208...3854.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the role editor still follows
+  // canChangeMemberRoles; the owner said yes on 2026-12-03). Before this the pin was
+  // fa0aca05...d57d.
   'app/(drawer)/admin/users.tsx':
-    'fa0aca051c6f204f182f86010a5154d6402de06d94c1c6b7185914e890f8d57d',
+    '58f76b9d99e13916d4b4fd57795275b820fb1346f826aef69ae77d702cbb131f',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 1d1d075b...175a.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    '1d1d075bb9084bf0db632db37236e7b1e4c4dd713ffc0c072fa96b9d1f4f175a',
+    '317205e10846119016918de708af3d0b1c0544ce308e0b78ecde006294e53a48',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was f126190b...999e.
   'app/(drawer)/admin/warehouses.tsx':
-    'f126190b426a2866986bf82c0464a211d044fdf20c6865b0a6302875ac82999e',
+    '91f2104f511b8ebff0e3808daf96265422e8bfbab87c667f388b05fabd4178c9',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.
-  'app/(drawer)/settings.tsx': '2416d17c02eabe42cc565bdc9f1127514e33b04866e7b6ee7bf3aa73b3c80d97',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the
+  // Integrations row shows with the module on and integrations:manage held, the permission the web's
+  // Integrations page checks, from what this account saved, never by role; the owner said yes on
+  // 2026-12-03). Before this the pin was 2416d17c...0d97.
+  'app/(drawer)/settings.tsx': 'fdb50fc4c3280194b141a12fee6823220fc6ad64482e21177c1d41fbd6cafed7',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
     '0b582f2e6ae8bbe851b4292b7ac68b8b94cf4b44eac3025fd4d3cc464dd0bcc0',
   'app/(drawer)/settings/customize-tabs.tsx':
     'a9c807b6b4c6ac952e4acbc4bb669e7bb5f0dfd915f1a658974af35a303295e3',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens with the module on and integrations:manage held, from what this account saved, never by
+  // role; access not known yet shows the spinner, not synced yet or unreadable access is said with
+  // Refresh to try again, and the not-available and server-refusal words name no role; the owner
+  // said yes on 2026-12-03). Before this the pin was 4e9cfedc...d96f.
   'app/(drawer)/settings/integrations.tsx':
-    '4e9cfedca6a436d95860e616e57a285d90cbe9d94529a2c1a0065a0f0525d96f',
+    'bc783ca9a2c3443a0dea728430a17e9523b7f6c8ad067aab316be7a46f72b41f',
   'app/(drawer)/settings/rejected-work.tsx':
     '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',

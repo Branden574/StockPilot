@@ -15,16 +15,14 @@ import {
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
 
-import type { ModuleId } from '@stockpilot/core';
-
 import { Card } from '@/components/ui/card';
 import { GlassTile } from '@/components/ui/glass/parts';
 import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/admin';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { DataListScreen } from '@/components/data-list-screen';
 import { Body } from '@/components/ui/text';
-import { useEnabledModules } from '@/lib/enabled-modules';
-import { useRole } from '@/lib/use-role';
+import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
+import { useAdminGate, useDrawerEntriesAccess } from '@/lib/use-screen-access';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -33,8 +31,6 @@ interface AdminLink {
   label: string;
   description: string;
   icon: LucideIcon;
-  /** Shown only when this module is on for the org (the drawer's own rule). */
-  module?: ModuleId;
 }
 
 const LINKS: AdminLink[] = [
@@ -47,16 +43,20 @@ const LINKS: AdminLink[] = [
   // Posted counts and their variances live in Cycle counts (filter Completed).
   // The old Reconciliation screen queried a status and a column that do not
   // exist and always showed "No posted counts yet", so it was removed (S5-C).
-  { href: '/cycle-counts', label: 'Count history', icon: BarChart3, description: 'Posted cycle counts and their variances: open Cycle counts, filter Completed.', module: 'cycle_counts' },
+  { href: '/cycle-counts', label: 'Count history', icon: BarChart3, description: 'Posted cycle counts and their variances: open Cycle counts, filter Completed.' },
   { href: '/admin/audit', label: 'Audit log', icon: FileLock, description: 'Every privileged action with actor and time.' },
 ];
+
+const LINK_HREFS = LINKS.map((l) => l.href);
 
 /**
  * Admin overview: one card per admin destination, each a named button (the
  * bare Pressable had no role), its description in the muted ink, a sentence
- * in the body face (it was the faint ink, about 3.3:1). Owners and admins
- * only ("Restricted access." otherwise); Count history only with the cycle
- * counts module, as the drawer.
+ * in the body face (it was the faint ink, about 3.3:1). Opens for the member
+ * the side menu offers it to (organization:update, the permission the web's
+ * Admin pages check; "Restricted access." otherwise), and lists only the
+ * links the side menu would open for them: Audit log with activity_logs:read,
+ * Count history with the cycle counts module and its permission.
  */
 export default function AdminOverview() {
   const router = useRouter();
@@ -64,16 +64,18 @@ export default function AdminOverview() {
   // grouped surface of iOS rows, each with its icon on the accent tile and a
   // chevron (decoration: the row is still the one button).
   const lg = useGlass();
-  const { isAdmin, loading } = useRole();
-  const enabledModules = useEnabledModules();
-  // A link to a module the org has turned off would open a screen that answers
-  // "module disabled", so it is left out, exactly as the drawer leaves it out.
-  const links = React.useMemo(
-    () => LINKS.filter((l) => !l.module || enabledModules.has(l.module)),
-    [enabledModules],
-  );
+  const gate = useAdminGate('/admin');
+  // A link the side menu would not open for this member (its module off, or
+  // its permission not held) would open a screen that turns them away, so it
+  // is left out, exactly as the menu leaves it out.
+  const linkAccess = useDrawerEntriesAccess(LINK_HREFS);
+  const offered = linkAccess.join(',');
+  const links = React.useMemo(() => {
+    const access = offered.split(',');
+    return LINKS.filter((_, i) => access[i] === 'allowed');
+  }, [offered]);
 
-  if (loading) {
+  if (gate.view.kind === 'wait') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin' : 'ADMIN'}
@@ -88,17 +90,39 @@ export default function AdminOverview() {
     );
   }
 
-  if (!isAdmin) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin' : 'ADMIN'}
         title="Restricted"
         italic="access."
         emptyIcon={Network}
-        emptyTitle="Admin only."
-        emptyBody="The admin surfaces are gated to owners and admins. Ask your org owner to upgrade your role if you need access."
+        emptyTitle={ADMIN_RESTRICTED_TITLE}
+        emptyBody={ADMIN_NOT_AVAILABLE['/admin']}
         data={[]}
         loading={false}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin' : 'ADMIN'}
+        title="System"
+        italic="settings."
+        emptyIcon={Network}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />

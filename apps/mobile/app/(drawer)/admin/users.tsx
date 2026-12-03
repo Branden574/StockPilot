@@ -37,8 +37,10 @@ import { canChangeMemberRoles, interpretMemberRoleWrite } from '@/lib/member-rol
 import { joinMemberProfiles, loadOrgMembers } from '@/lib/org-members';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
+import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useRole } from '@/lib/use-role';
+import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
 import { FONT, SHADOW } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -108,7 +110,13 @@ export default function UsersAdmin() {
   // one grouped surface, and the role picker as the iOS sheet.
   const lg = useGlass();
   const { orgId } = useOrg();
-  const { role, isAdmin, loading: roleLoading } = useRole();
+  const { role } = useRole();
+  // Opens for the member the side menu offers it to (organization:update,
+  // the permission the web's Admin pages check), never by role
+  // (use-screen-access.ts useAdminGate).
+  const gate = useAdminGate('/admin/users');
+  const allowed = gate.view.kind === 'open';
+  const waiting = gate.view.kind === 'wait';
   // Effective (override-aware) permission set — the same source the drawer
   // gates its nav on. See canChangeMemberRoles for why the role is the
   // fallback while it loads.
@@ -160,7 +168,7 @@ export default function UsersAdmin() {
 
   const load = React.useCallback(async () => {
     const token = guard.current.next();
-    if (!orgId || !isAdmin) {
+    if (!orgId || !allowed) {
       setLoading(false);
       return;
     }
@@ -215,12 +223,12 @@ export default function UsersAdmin() {
       setLoadFailed(true);
     }
     setLoading(false);
-  }, [orgId, userId, isAdmin]);
+  }, [orgId, userId, allowed]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await except the pre-await guard that resolves loading for the unauthorized; the effect synchronizes with the server
-    if (!roleLoading) void load();
-  }, [load, roleLoading]);
+    if (!waiting) void load();
+  }, [load, waiting]);
 
   async function refresh() {
     setRefreshing(true);
@@ -228,17 +236,39 @@ export default function UsersAdmin() {
     setRefreshing(false);
   }
 
-  if (!roleLoading && !isAdmin) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Users' : 'ADMIN · USERS'}
         title="Restricted"
         italic="access."
         emptyIcon={Users}
-        emptyTitle="Admin only."
-        emptyBody=""
+        emptyTitle={ADMIN_RESTRICTED_TITLE}
+        emptyBody={ADMIN_NOT_AVAILABLE['/admin/users']}
         data={[]}
         loading={false}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin · Users' : 'ADMIN · USERS'}
+        title="Users"
+        italic="."
+        emptyIcon={Users}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />
@@ -344,7 +374,7 @@ export default function UsersAdmin() {
             : null
         }
         data={rows}
-        loading={loading || roleLoading}
+        loading={loading || waiting}
         refreshing={refreshing}
         onRefresh={refresh}
         keyExtractor={(u, i) => u.user_id || `pending-${i}`}
@@ -402,7 +432,7 @@ function UserCard({
   const { c } = useTheme();
   const lg = useGlass();
   const pending = !user.accepted_at;
-  // Screen-level `isAdmin` gate (see UsersAdmin above) already decides who
+  // Screen-level access gate (see UsersAdmin above) already decides who
   // reaches this card at all — same predicate the row's edit affordance
   // (canEdit below) relies on. No further per-row gate needed for a status
   // pill that isn't itself an admin action.
