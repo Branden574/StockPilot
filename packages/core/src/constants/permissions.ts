@@ -301,10 +301,10 @@ export function roleCanHandOutKits(role: Role): boolean {
 /**
  * Whether a member's ROLE lets them post a receipt on a purchase order,
  * whatever their permissions. post_receipt_v2 locks the purchase order with
- * SELECT ... FOR UPDATE, which purchase_orders_write's USING filters (manager,
- * or purchase_orders:manage), and then asks has_org_role(org, 'manager')
- * itself, so below manager the database refuses every receipt, a grant of
- * purchase_orders:manage included. A role that is not one of the five answers
+ * SELECT ... FOR UPDATE, which purchase_orders_select and purchase_orders_update
+ * filter (purchase_orders:read, and manager or purchase_orders:manage), and
+ * then asks has_org_role(org, 'manager') itself, so below manager the
+ * database refuses every receipt, a grant of purchase_orders:manage included. A role that is not one of the five answers
  * false.
  */
 export function roleCanReceivePurchaseOrders(role: Role): boolean {
@@ -318,14 +318,15 @@ export function roleCanReceivePurchaseOrders(role: Role): boolean {
  *   - manager or above (roleCanReceivePurchaseOrders: post_receipt_v2's own
  *     check, and the order's row lock);
  *   - stock:adjust (the post_receipt_v2 wrapper asks has_permission; an
- *     override applies through the effective set).
- * Nothing else a member holds changes it: purchase_orders_write is FOR ALL,
- * so a manager reads and locks the order without purchase_orders:read, and
- * a grant of purchase_orders:manage below manager stops at the role check.
+ *     override applies through the effective set);
+ *   - purchase_orders:read (the order's row lock reads it under
+ *     purchase_orders_select, so a member without it gets po_not_found).
+ * A grant of purchase_orders:manage below manager stops at the role check.
  * Reversing a receipt asks the same rule: reverse_receipt's wrapper asks
- * has_permission(stock:adjust) and its body asks has_org_role(org,
- * 'manager'), so ReceivingService.reverseReceipt and the web's Reverse ask
- * this function too (the phone does not reverse receipts).
+ * has_permission(stock:adjust), its body asks has_org_role(org, 'manager')
+ * and locks the receipt's purchase order as the caller, so
+ * ReceivingService.reverseReceipt and the web's Reverse ask this function
+ * too (the phone does not reverse receipts).
  * supabase/tests/receipt_post_rule.test.sql pins the database's side for
  * every role and override, for a post and for a reversal, and
  * receipt-post-rule.parity.test.ts in apps/web checks this function against
@@ -335,7 +336,11 @@ export function canPostReceipt(ctx: {
   readonly role: Role;
   readonly permissions?: ReadonlySet<Permission>;
 }): boolean {
-  return roleCanReceivePurchaseOrders(ctx.role) && can(ctx, 'stock:adjust');
+  return (
+    roleCanReceivePurchaseOrders(ctx.role) &&
+    can(ctx, 'stock:adjust') &&
+    can(ctx, 'purchase_orders:read')
+  );
 }
 
 /** Said where Receive would be, and as the refusal of a receipt post, to a
@@ -481,6 +486,8 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   'locations:read',
   'categories:read',
   'suppliers:read',
+  // RLS enforces it (purchase_orders_select), and binds managers and admins
+  // too: no purchase order policy widens the read.
   'purchase_orders:read',
   'reports:read',
   'activity_logs:read',

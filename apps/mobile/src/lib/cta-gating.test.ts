@@ -117,9 +117,12 @@ describe('showReceiveCta: Post receipt matches the database (manager or above)',
     }
   });
 
-  it('a manager without stock:adjust is not offered it; without purchase_orders:read, still offered', () => {
+  it('a manager without stock:adjust or without purchase_orders:read is not offered it', () => {
     expect(showReceiveCta('manager', new Set<Permission>(['purchase_orders:read']))).toBe(false);
-    expect(showReceiveCta('manager', new Set<Permission>(['stock:adjust']))).toBe(true);
+    expect(showReceiveCta('manager', new Set<Permission>(['stock:adjust']))).toBe(false);
+    expect(
+      showReceiveCta('manager', new Set<Permission>(['stock:adjust', 'purchase_orders:read'])),
+    ).toBe(true);
   });
 
   it('is not offered while the role is unknown', () => {

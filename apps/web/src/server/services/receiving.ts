@@ -250,10 +250,14 @@ export class ReceivingService {
   async postReceipt(input: PostReceiptInput): Promise<ReceiptRow> {
     assertModuleEnabled(this.ctx, 'receiving');
     // The rule post_receipt_v2 applies (core canPostReceipt: manager or above
-    // with stock:adjust), before anything is read. The receive-line route asks
-    // the same three checks (assertCanPostReceipt).
+    // with stock:adjust and purchase_orders:read), before anything is read.
+    // The receive-line route asks the same checks (assertCanPostReceipt). A
+    // purchase order is received only by someone who may read it: the
+    // database answers anyone else po_not_found, so the refusal names the
+    // permission here.
     assertPermission(this.ctx, 'stock:adjust');
     assertRoleCanPostReceipt(this.ctx);
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     const requestHash = hashReceiptRequest(input);
 
@@ -663,6 +667,9 @@ export class ReceivingService {
     // (core canPostReceipt: manager or above with stock:adjust), before
     // anything is read, so a real and a made-up receipt id get the same
     // answer. One helper, so the parity test checks what runs here.
+    // The helper asks View purchase orders last: the database refuses the
+    // whole reversal (po_not_found) for anyone who may not read the purchase
+    // order, so the refusal names the permission first.
     assertCanReverseReceipt(this.ctx);
 
     // S39: the receipt is read in THIS organization first, and a miss refuses
@@ -687,6 +694,12 @@ export class ReceivingService {
       }
       if (error.message.includes('receipt_not_found')) {
         throw new ServiceError('not_found', 'Receipt not found.');
+      }
+      // The reversal locks the purchase order as the caller first, so a
+      // purchase order (or line) the caller cannot read refuses the whole
+      // reversal (P0002), and nothing is changed. Same words as a post.
+      if (error.message.includes('po_not_found') || error.message.includes('po_line_not_found')) {
+        throw new ServiceError('not_found', 'PO or line not found.');
       }
       // adjust_stock raises this when the reversal would push on-hand below 0 —
       // i.e. some of the received stock was already shipped/used. The most

@@ -84,6 +84,28 @@ describe('setPoDestinationWarehouseAction — authorization gate', () => {
     expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
   });
 
+  it('403s without purchase_orders:read, before any location is looked up or created', async () => {
+    // The PO update needs View purchase orders. Checked first, so the
+    // refusal comes before any site location is created for the warehouse.
+    mockList.mockResolvedValue([]);
+    const { ctx, stub } = ctxWith({
+      role: 'manager',
+      permissions: new Set<Permission>(['purchase_orders:manage']),
+    });
+    mockWithContext.mockResolvedValueOnce(ctx);
+
+    const res = await setPoDestinationWarehouseAction({ poId: PO_ID, warehouseId: WH_ID });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('forbidden');
+      expect(res.error.message).toBe('Missing permission: purchase_orders:read');
+    }
+    expect(mockList).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
+  });
+
   it('403s when the purchase_orders module is disabled', async () => {
     const { ctx, stub } = ctxWith({
       role: 'admin',
