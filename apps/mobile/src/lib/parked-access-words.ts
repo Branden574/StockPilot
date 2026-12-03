@@ -79,13 +79,21 @@ export type SendHistory = 'never-sent' | 'refused' | 'not-confirmed';
  * may have been applied, whatever came after it. A row that does not record
  * its sends (queued before the counters, or by an older build) is "not
  * confirmed" once anything shows a send (an attempt, or a send time).
+ *
+ * AFTER A ROLLBACK. Counters at 0 and 0 with an attempt above zero: an older
+ * build (one that keeps no counters) sent the row after this build queued
+ * it, and that send may have been applied, so it is "not confirmed" too.
+ * This build never leaves that shape for a row it did not send: a send held
+ * back before it left the device takes its attempt off again (queue.ts
+ * markHeld), and the count engine counts an attempt only with an answer.
  * queue.ts PARKED_SENTENCE_SQL is the same rule in SQL.
  */
 export function sendHistory(row: SendRecord): SendHistory {
   const { sendsOpen, sendsRefused } = row;
   if (typeof sendsOpen === 'number' && typeof sendsRefused === 'number') {
     if (sendsOpen !== 0) return 'not-confirmed';
-    return sendsRefused > 0 ? 'refused' : 'never-sent';
+    if (sendsRefused > 0) return 'refused';
+    return (row.attempts ?? 0) > 0 ? 'not-confirmed' : 'never-sent';
   }
   return (row.attempts ?? 0) > 0 || row.lastAttemptAt != null ? 'not-confirmed' : 'never-sent';
 }

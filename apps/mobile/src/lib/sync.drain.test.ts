@@ -501,6 +501,8 @@ describe('drainQueue — every row is sent under its own org, and only as its ow
     pending([OWN_ROW_ORG_A]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
     expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markHeld:1']);
+    // The attempt markSending counted goes with it: the row is not read as sent.
+    expect(queueMock.markHeld).toHaveBeenCalledWith(1, true);
   });
 });
 

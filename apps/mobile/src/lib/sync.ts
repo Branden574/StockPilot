@@ -997,7 +997,7 @@ export async function drainQueue(): Promise<{
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id);
+        await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);

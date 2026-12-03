@@ -524,12 +524,20 @@ describe('the parked words follow what each send was answered', () => {
     await send(inFlight);
     const heldOnly = await engine1(); // the account changed before it left the device
     await send(heldOnly);
-    await queue.markHeld(heldOnly);
+    await queue.markHeld(heldOnly, true); // as the queue's drain does (sync.ts)
     const heldThenRefused = await engine1();
     await send(heldThenRefused);
-    await queue.markHeld(heldThenRefused);
+    await queue.markHeld(heldThenRefused, true);
     await send(heldThenRefused);
     await queue.markFailed(heldThenRefused, 'forbidden', true);
+    // Queued by this build, then sent by an older one after a rollback: that
+    // build bumps the attempt and keeps no counters.
+    const rolledBack = await engine1();
+    raw
+      .prepare(
+        'update pending_actions set attempts = attempts + 1, last_attempt_at = 9 where id = ?',
+      )
+      .run(rolledBack);
 
     expect(sends().map((r) => [r.id, r.sends_open, r.sends_refused])).toEqual([
       [neverSent, 0, 0],
@@ -541,6 +549,17 @@ describe('the parked words follow what each send was answered', () => {
       [inFlight, 1, 0],
       [heldOnly, 0, 0],
       [heldThenRefused, 0, 1],
+      [rolledBack, 0, 0],
+    ]);
+    // The attempt the held send counted is taken off with it.
+    const attempts = (id: number) =>
+      (
+        raw.prepare('select attempts from pending_actions where id = ?').get(id) as {
+          attempts: number;
+        }
+      ).attempts;
+    expect([attempts(heldOnly), attempts(heldThenRefused), attempts(rolledBack)]).toEqual([
+      0, 1, 1,
     ]);
 
     await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
@@ -553,6 +572,19 @@ describe('the parked words follow what each send was answered', () => {
     expect(lastError(inFlight)).toBe(PARKED_SENT_NOT_CONFIRMED);
     expect(lastError(heldOnly)).toBe(PARKED_ACCOUNT_DISABLED);
     expect(lastError(heldThenRefused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(rolledBack)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it("the count engine's held send counted no attempt, and none is taken off", async () => {
+    cacheLine('l9');
+    const id = (await cache.updateLocalLine('l9', 3))?.outboxId ?? -1;
+    await cache.outboxMarkSending(id, { orgId: 'org-a', userId: 'u1' });
+    await cache.outboxBumpFailure(id, 'Network request failed');
+    await cache.outboxMarkSending(id, { orgId: 'org-a', userId: 'u1' });
+    await queue.markHeld(id); // as cycle-count-sync.ts does
+    expect(
+      raw.prepare('select attempts, sends_open from pending_actions where id = ?').get(id),
+    ).toEqual({ attempts: 1, sends_open: 1 });
   });
 
   it('engine 2: a count refused is recorded so; one with no answer, or cut off, is left open', async () => {

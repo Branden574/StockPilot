@@ -18,9 +18,19 @@ describe('sendHistory: what a row records about its sends', () => {
   it.each([
     ['recorded, never sent', { attempts: 0, sendsOpen: 0, sendsRefused: 0 }, 'never-sent'],
     [
-      'recorded, sent and held back before it left the device',
-      { attempts: 1, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0 },
+      'recorded, sent and held back before it left the device (its attempt taken off)',
+      { attempts: 0, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0 },
       'never-sent',
+    ],
+    [
+      'recorded at 0 and 0, then sent by an older build after a rollback (attempts only)',
+      { attempts: 1, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0 },
+      'not-confirmed',
+    ],
+    [
+      'recorded at 0 and 0 with an attempt and no send time',
+      { attempts: 2, lastAttemptAt: null, sendsOpen: 0, sendsRefused: 0 },
+      'not-confirmed',
     ],
     [
       'recorded, every send refused (a 4xx answer)',
@@ -71,7 +81,8 @@ describe('removedWorkspaceSentence: the true sentence per row', () => {
   });
 
   it('a send with no refusal answer, or a row that cannot tell, is sent but not confirmed', () => {
-    for (const row of [UNANSWERED, LEGACY_SENT]) {
+    const ROLLED_BACK = { attempts: 1, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0 };
+    for (const row of [UNANSWERED, LEGACY_SENT, ROLLED_BACK]) {
       expect(removedWorkspaceSentence(row, true)).toBe(PARKED_SENT_NOT_CONFIRMED);
       expect(removedWorkspaceSentence(row, false)).toBe(PARKED_SENT_NOT_CONFIRMED);
     }

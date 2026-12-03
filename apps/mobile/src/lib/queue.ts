@@ -271,13 +271,15 @@ export async function markRejectedWithin(
  * parked-access-words.ts sendHistory in SQL, choosing a parked row's
  * sentence per row in one statement (rejectAllPending). A row that records
  * its sends (sends_open and sends_refused both set): any send still open is
- * not confirmed; else one refused send or more is refused; else never sent.
- * A row that does not: any attempt or send time is not confirmed, else never
- * sent. Parameters from parkedSentenceParams, in this order.
+ * not confirmed; else one refused send or more is refused; else an attempt
+ * above zero (an older build sent it after a rollback) is not confirmed;
+ * else never sent. A row that does not: any attempt or send time is not
+ * confirmed, else never sent. Parameters from parkedSentenceParams, in this
+ * order.
  */
 export const PARKED_SENTENCE_SQL = `case
   when sends_open is not null and sends_refused is not null then
-    case when sends_open <> 0 then ? when sends_refused > 0 then ? else ? end
+    case when sends_open <> 0 then ? when sends_refused > 0 then ? when attempts > 0 then ? else ? end
   when attempts > 0 or last_attempt_at is not null then ?
   else ?
 end`;
@@ -287,6 +289,7 @@ export function parkedSentenceParams(neverSent: string): string[] {
   return [
     PARKED_SENT_NOT_CONFIRMED,
     PARKED_SERVER_REFUSED,
+    PARKED_SENT_NOT_CONFIRMED,
     neverSent,
     PARKED_SENT_NOT_CONFIRMED,
     neverSent,
@@ -524,15 +527,23 @@ export async function countUnconfirmedAdjust(): Promise<number> {
  * api() found the account changed at the moment of sending
  * (OutboxSessionChangedError). Nothing was sent, so it is not a failure, and
  * the send counted open as it started is taken off again.
+ *
+ * `attemptCounted`: the drain counted an attempt as it marked the row
+ * sending (markSending, the queue's drain; the count engine's
+ * outboxMarkSending counts none), and it is taken off too, so a row held
+ * back is never read as sent (parked-access-words.ts sendHistory reads
+ * counters at 0 and 0 with an attempt as a send by an older build).
  */
-export async function markHeld(id: number): Promise<void> {
+export async function markHeld(id: number, attemptCounted = false): Promise<void> {
+  const counted = attemptCounted ? 1 : 0;
   await queuedWrite((db) =>
     db.runAsync(
       `update pending_actions
           set status = 'pending',
-              sends_open = sends_open - 1
+              sends_open = sends_open - 1,
+              attempts = max(attempts - ?, 0)
         where id = ? and status = 'sending'`,
-      [id],
+      [counted, id],
     ),
   );
 }
