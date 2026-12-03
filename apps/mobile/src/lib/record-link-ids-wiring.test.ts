@@ -193,8 +193,9 @@ describe('item screen: a malformed link id is "Not found", and OK always leads s
     expect(code).toMatch(
       /function leaveItemScreen\(router: \w+\): void \{ if \(router\.canGoBack\(\)\) router\.back\(\); else router\.replace\('\/'\); \}/,
     );
-    // The malformed-id alert, both load alerts, and the header Back.
-    expect(code.match(/leaveItemScreen\(router\)/g)).toHaveLength(4);
+    // The malformed-id alert, both load alerts, the not-in-this-workspace
+    // alert (docket B127), and the header Back.
+    expect(code.match(/leaveItemScreen\(router\)/g)).toHaveLength(5);
     expect(code).toContain(
       '<IconChip icon={ChevronLeft} onPress={() => leaveItemScreen(router)} accessibilityLabel="Back" minTap />',
     );

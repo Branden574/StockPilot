@@ -542,6 +542,13 @@ async function resolveReceiptPoNumbers(
  */
 const ITEM_NOT_FOUND_COPY = 'This item is not available to you, or it no longer exists.';
 
+/**
+ * Why a record of ANOTHER workspace is not shown (docket B127): one this
+ * member can read, opened from a row or a notification of that workspace while
+ * this one is shown. ITEM_NOT_FOUND_COPY is not true of it.
+ */
+const ITEM_NOT_IN_WORKSPACE_COPY = 'This item is not in this workspace.';
+
 type Router = ReturnType<typeof useRouter>;
 
 /**
@@ -745,6 +752,9 @@ export default function ItemDetail() {
   // whenever `role` changes, and nothing awaits before the alert, so without
   // this a second alert would stack on the first.
   const notFoundAlertedFor = React.useRef<string | null>(null);
+  // The workspace and item whose "not in this workspace" alert is up: `load`
+  // runs again when the role or the workspace changes, after the alert.
+  const notInWorkspaceAlertedFor = React.useRef<string | null>(null);
 
   const load = React.useCallback(async () => {
     if (!id) return;
@@ -808,6 +818,24 @@ export default function ItemDetail() {
       return;
     }
     const r = data as Record<string, unknown>;
+    // ONLY A RECORD OF THE WORKSPACE SHOWN (docket B127). The read is by id,
+    // and a member of two workspaces reads both, so a row or a notification of
+    // the other one opened this screen over this one: the record was drawn
+    // here, and every write from it went to the other workspace. Nothing of it
+    // is drawn, so nothing can be written from it. With no workspace known yet
+    // (a cold start from a notification) nothing is drawn until one is: this
+    // load runs again then, as it does whenever the workspace changes.
+    if (orgId === null) return;
+    if (r.organization_id !== orgId) {
+      paintedItemId.current = null;
+      const alertKey = `${orgId} ${id}`;
+      if (notInWorkspaceAlertedFor.current === alertKey) return;
+      notInWorkspaceAlertedFor.current = alertKey;
+      Alert.alert('Not found', ITEM_NOT_IN_WORKSPACE_COPY, [
+        { text: 'OK', onPress: () => leaveItemScreen(router) },
+      ]);
+      return;
+    }
     const cat = r.category as { name?: string } | { name?: string }[] | null;
     const sup = r.supplier as { name?: string } | { name?: string }[] | null;
     const loc = r.primary_location as { name?: string } | { name?: string }[] | null;
@@ -963,7 +991,7 @@ export default function ItemDetail() {
     });
     setSkuSiblings(skuSiblingCount);
     setDisplayGroup(itemGroup);
-  }, [id, router, role]);
+  }, [id, router, role, orgId]);
 
   // ═══ MAKE THIS ITS OWN ITEM (Ungroup, 0399) ═══
   // One record, ONLINE ONLY (never queued: the answer is the point). One key
@@ -1801,7 +1829,9 @@ export default function ItemDetail() {
     }
   }
 
-  if (!item) {
+  // Nothing of a record of another workspace, or of one shown before the
+  // workspace changed and not yet read again for it (load, docket B127).
+  if (!item || item.organization_id !== orgId) {
     return (
       <View
         style={[

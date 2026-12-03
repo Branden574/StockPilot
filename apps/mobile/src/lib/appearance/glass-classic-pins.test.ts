@@ -153,7 +153,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // +5 buttons open the Adjust stock sheet instead of saving, the sheet asks for a reason, shows
   // a notice when the item is on an open purchase order, and scrolls at large text sizes).
   // Before this the pin was 14c76ee8...d371.
-  'app/item/[id].tsx': '005fc8bffab55524358050115359cd46f0a7a011b3d28945bfcf6ceb8ace82ce',
+  // Re-pinned for B127 (Classic is meant to change: an item whose organization is not the
+  // workspace shown is not drawn, so nothing is written from it; the screen says "This item is not
+  // in this workspace." under its Not found title and leaves, draws nothing while no workspace is
+  // known, and reads the item again when the workspace changes; the owner said yes to changing
+  // this file for this change). Before this the pin was 005fc8bf...82ce.
+  'app/item/[id].tsx': '864998debb471d1be90b9fa315c9ccdc34c0be8eb561fe266ac64cdca5889922',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
