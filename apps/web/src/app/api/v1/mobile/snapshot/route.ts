@@ -13,6 +13,7 @@ import { fetchAllRowsByIds, settleAsDataError } from '@/server/services/lib/fetc
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -225,7 +226,7 @@ async function snapshotGET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A context without an effective permission set is refused before anything
   // else, as /api/v1/me/permissions refuses it and as withApiContext refuses

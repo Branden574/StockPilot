@@ -15,6 +15,7 @@ import {
   changeRateLimitedResponse,
   changeValidationResponse,
 } from '../../../change-error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,7 +64,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
   if (!isUuid(id)) return changeValidationResponse(CUSTOMER_ID_INVALID_MESSAGE);

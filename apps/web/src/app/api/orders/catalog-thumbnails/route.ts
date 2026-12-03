@@ -10,6 +10,7 @@ import { CATALOG_ROW_CEILING } from '@/server/loaders/orders-new-catalog';
 import { isModuleEnabled, ServiceError, type ServiceContext } from '@/server/services/context';
 import { ItemImagesService } from '@/server/services/item-images';
 import { fetchAllRows } from '@/server/services/lib/paginate';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,7 +78,7 @@ export async function GET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // New rental's own gates, first (see WHO above).
   let rentalsOn: boolean;

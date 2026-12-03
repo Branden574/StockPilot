@@ -8,6 +8,7 @@ import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { PolicyMemberService } from '@/server/services/policies';
 
 import { NO_STORE, POLICY_ID_INVALID, policiesErrorResponse, policiesRateLimitedResponse } from '../../http';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,7 @@ const bodySchema = z
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
   // The same test withApiContext made to choose its path (see above).
   const viaPhone = bearerTokenFrom(req) !== null;
 

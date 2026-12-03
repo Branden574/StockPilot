@@ -10,6 +10,7 @@ import {
 } from '@/server/services/movements';
 
 import { isManagerOrAbove } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     if (!isManagerOrAbove(ctx.role)) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });

@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return storefrontUnauthenticated();
+  if (!ctx) return storefrontUnauthenticated(req);
 
   const rl = await checkRateLimit(`order-photos:${ctx.userId}`, 30, 60_000);
   if (!rl.allowed) return storefrontRateLimited(rl.resetAt, ctx.organizationId);

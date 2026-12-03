@@ -6,6 +6,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export async function GET(
     const read = await apiReadContext(req);
     if ('response' in read) return read.response;
     const ctx = read.ctx;
-    if (!ctx) return new NextResponse('unauthenticated', { status: 401 });
+    if (!ctx) return signedOutAnswer(req, 'unauthenticated');
     // A malformed id is a 400 before anything is read with it (B63).
     if (!isUuid(id)) return new NextResponse('That item id is not valid.', { status: 400 });
     const svc = new InventoryService(ctx);

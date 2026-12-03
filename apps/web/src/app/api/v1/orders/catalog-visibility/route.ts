@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return manageUnauthenticated();
+  if (!ctx) return manageUnauthenticated(req);
 
   const rl = await checkRateLimit(`order-catalog-manage:${ctx.userId}`, 120, 60_000);
   if (!rl.allowed) return manageRateLimited(rl.resetAt, ctx.organizationId);
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return manageUnauthenticated();
+  if (!ctx) return manageUnauthenticated(req);
 
   let body: unknown;
   try {

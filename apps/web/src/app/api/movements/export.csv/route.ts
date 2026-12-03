@@ -14,6 +14,7 @@ import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { MovementsService } from '@/server/services/movements';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     // Same gate as the Movements page (requireOrgContext + can(...) there) —
     // a viewer/staff member who can't see the org-wide ledger on screen must

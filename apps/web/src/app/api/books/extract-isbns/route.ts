@@ -16,6 +16,7 @@ import {
   UPLOAD_NOT_CHECKED_MESSAGE,
 } from '@/server/security/upload-checks';
 import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ const MAX_BYTES = 10 * 1024 * 1024; // 10 MB — generous for textbook order she
  */
 export async function POST(req: Request) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // A per-person limit before the body is read or parsed, closed like the
   // AI route beside it.

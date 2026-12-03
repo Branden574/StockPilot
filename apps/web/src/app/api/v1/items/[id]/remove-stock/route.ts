@@ -7,6 +7,7 @@ import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { assertPermission, ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the service's stock:adjust
   // gate. 60/min is far above a human tapping through a rack clear-out.

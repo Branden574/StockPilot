@@ -39,7 +39,7 @@ const KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ key: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return submissionUnauthenticated();
+  if (!ctx) return submissionUnauthenticated(req);
 
   const rl = await checkRateLimit(`order-submission:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) return submissionRateLimited(rl.resetAt, ctx.organizationId);

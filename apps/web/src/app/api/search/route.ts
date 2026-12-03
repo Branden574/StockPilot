@@ -4,6 +4,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ItemImagesService } from '@/server/services/item-images';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // The read wrapper above answers a member who must set up an authenticator
   // first (server/lib/api-read-context.ts); the palette on the pages open

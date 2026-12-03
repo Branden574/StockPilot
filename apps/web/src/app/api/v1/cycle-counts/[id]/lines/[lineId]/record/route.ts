@@ -10,6 +10,7 @@ import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -54,7 +55,7 @@ export async function POST(
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id, lineId } = await params;
   if (!isUuid(id) || !isUuid(lineId)) {

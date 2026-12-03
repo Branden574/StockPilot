@@ -5,6 +5,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { isBoundarySafeStoragePath } from '@/lib/storage-path';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { OrderAttachmentsService } from '@/server/services/order-attachments';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,7 +54,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

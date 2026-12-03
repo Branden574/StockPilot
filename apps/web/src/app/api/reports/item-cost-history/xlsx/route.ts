@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     const read = await apiReadContext(request);
     if ('response' in read) return read.response;
     ctx = read.ctx;
-    if (!ctx) return reportExportUnauthenticated();
+    if (!ctx) return reportExportUnauthenticated(request);
     assertPermission(ctx, 'reports:export');
     const svc = new ReportsService(ctx);
     svc.gate('item-cost-history');

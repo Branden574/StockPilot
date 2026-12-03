@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { apiContextGate } from '@/server/lib/api-context-gate';
 import { emailChangeErrorResponse } from '@/server/lib/email-change-api';
 import { getEmailChangeStatus, reconcileProfileEmail } from '@/server/services/email-change';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   try {
     await reconcileProfileEmail(ctx.userId);
     return NextResponse.json(await getEmailChangeStatus(ctx.userId));

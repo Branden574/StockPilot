@@ -42,7 +42,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return submissionUnauthenticated();
+  if (!ctx) return submissionUnauthenticated(req);
 
   const rl = await checkRateLimit(`order-submission:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) return submissionRateLimited(rl.resetAt, ctx.organizationId);

@@ -7,6 +7,7 @@ import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService } from '@/server/services/po-imports';
 import { createItemsFromPoLinesSchema } from '@/server/services/po-imports-lines';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ const bodySchema = createItemsFromPoLinesSchema.omit({ poImportId: true });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`po-imports:write:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {

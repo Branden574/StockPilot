@@ -12,6 +12,7 @@ import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { SuppliersService } from '@/server/services/suppliers';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     // Same read gate the service enforces on the detail path. Org-scope +
     // warehouse-scope are additionally enforced inside the service.

@@ -4,6 +4,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ShippingService } from '@/server/services/shipping';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // A malformed id is a 400 before anything is read with it (B63).

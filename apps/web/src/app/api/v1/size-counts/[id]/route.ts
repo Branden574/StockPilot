@@ -5,6 +5,7 @@ import { isUuid } from '@stockpilot/core';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { sizeCountError } from '../route';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ export async function GET(
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   const { id } = await params;
   if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });

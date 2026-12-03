@@ -4,6 +4,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { BundlesService } from '@/server/services/bundles';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // Per-user rate limit matches the cycle-count-record pattern: 120/min
   // covers normal-paced refresh + reasonable burst, hard-limits a

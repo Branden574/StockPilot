@@ -24,6 +24,7 @@ import {
   getSession,
   listMessages,
 } from '@/lib/ai/sessions';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -159,7 +160,7 @@ export async function POST(req: Request) {
   const read = await apiReadContext(req, 'read');
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // Module gate — the AI Assistant is an optional module. Enforce it here
   // since there's no AI service class to host the gate; the org's

@@ -20,6 +20,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { internalErrorResponse, unreadableRequestResponse } from '@/server/lib/api-error-response';
 import { emitAuthAudit } from '@/server/services/auth-audit';
 import { defer } from '@/server/services/lib/defer';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -143,7 +144,7 @@ const unauthenticated = () => NextResponse.json({ error: 'unauthenticated' }, { 
 export async function POST(req: Request) {
   try {
     const ctx = await withApiContext(req, { allowStepUpPending: true });
-    if (!ctx) return unauthenticated();
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
     const claims = await verifiedBearerClaims(req, ctx);
     if (!claims) return unauthenticated();
     const sessionId = claims.sessionId;

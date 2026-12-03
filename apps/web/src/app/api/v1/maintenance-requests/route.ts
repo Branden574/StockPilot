@@ -6,6 +6,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceRequestsService } from '@/server/services/maintenance-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The marker a phone build sends once its New request screen asks for the
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const url = new URL(req.url);
   const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'mine';
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   let body: unknown;
   try {

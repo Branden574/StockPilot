@@ -11,6 +11,7 @@ import {
   SUPPORT_SCREENSHOT_UNREADABLE_MESSAGE,
 } from '@/server/services/support-tickets';
 import { verifyStoredDocumentOrDelete } from '@/server/services/upload-verification';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   let body: unknown;
   try {

@@ -6,6 +6,7 @@ import { contextUnavailableBody, type ModuleId } from '@stockpilot/core';
 
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { withApiContext } from '@/lib/auth/api-context';
+import { apiRefusalOf } from '@/lib/auth/api-refusal';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { mfaPolicyWasUnread } from '@/lib/auth/mfa-policy';
@@ -43,6 +44,16 @@ import type { ServiceContext } from '@/server/services/context';
  * the body). The marker follows this step, not the error classes: the same
  * classes thrown later, by a service, may follow a write and stay that route's
  * 500.
+ *
+ * THE AUTH SERVER COULD NOT BE ASKED. When withApiContext returns null because
+ * the auth server gave no verdict on a token that may be good (it marks the
+ * request `auth_unavailable`: lib/auth/api-refusal.ts), the gate answers the
+ * same marker instead of the route's 401. That refusal also comes before any
+ * work: the identity check is withApiContext's first read. A phone keeps its
+ * queued change and sends it again, where a 401 would tell it the session is
+ * no longer accepted. Routes outside the gate answer the same case through
+ * signedOutAnswer (server/lib/api-signed-out.ts) with the read gate's
+ * could-not-check 503, which carries no marker.
  *
  * Anything else withApiContext throws is thrown again unchanged: an unknown
  * throw is a bug that must stay loud, and Next.js control flow stays Next's
@@ -97,6 +108,9 @@ export async function apiContextGate(
       return refusedBeforeAnyWork(e.name);
     }
     throw e;
+  }
+  if (!ctx && apiRefusalOf(req) === 'auth_unavailable') {
+    return refusedBeforeAnyWork('AuthCheckUnavailable');
   }
   if (ctx && opts?.modules?.some((id) => moduleStateUnreadable(ctx.enabledModules, id))) {
     return refusedBeforeAnyWork('ModulesUnavailableError');
