@@ -32,9 +32,18 @@ export interface ActiveImpersonation {
 /**
  * Sweep expired impersonation grants. For each expired active session it
  * restores the admin's previous active org (so they don't land on /onboarding
- * with an orphaned default), deletes the temporary membership, and ends the
- * session. Idempotent; safe to call often. Scope to one admin when
- * `adminUserId` is given (the start path), else global (cron).
+ * with an orphaned default) unless an unexpired seat for the same organization
+ * exists, deletes the temporary membership if it is past its expiry, and ends
+ * the session. Then it deletes every temporary membership past its own expiry,
+ * session or not: a seat whose session was ended while its delete failed is
+ * no longer found through the sessions. Idempotent; safe to call often. Scope
+ * to one admin when `adminUserId` is given (the start path), else global
+ * (cron).
+ *
+ * A write that fails is reported (lib/error-reporter) and the rest is still
+ * swept. A session stays open until its grant is deleted and the admin's
+ * organization restored, so the next sweep tries the rest again; the session
+ * read failing throws, after the expired seats are deleted.
  */
 export async function sweepExpiredImpersonations(
   now: number = Date.now(),
@@ -50,32 +59,60 @@ export async function sweepExpiredImpersonations(
     .lt('expires_at', nowIso);
   if (adminUserId) q = q.eq('admin_user_id', adminUserId);
   const { data, error } = await q;
-  // Fail closed: a DB blip must not leave expired grants un-swept (a stale
-  // owner membership outliving its TTL is a privilege-escalation risk).
-  if (error) throw new Error(error.message);
 
-  for (const row of (data ?? []) as Array<{
+  for (const row of (error ? [] : (data ?? [])) as Array<{
     id: string;
     admin_user_id: string;
     target_organization_id: string;
     previous_organization_id: string | null;
   }>) {
+    // A later Act-as for the same organization can still be running while
+    // this session is open (an earlier end write failed): its seat is
+    // unexpired. The admin then stays on the organization, and the delete
+    // below, limited to seats past their expiry, leaves that seat alone.
+    const { data: liveSeat, error: liveSeatErr } = await admin
+      .from('organization_members')
+      .select('id')
+      .eq('organization_id', row.target_organization_id)
+      .eq('user_id', row.admin_user_id)
+      .gte('impersonation_expires_at', nowIso)
+      .maybeSingle();
+    if (liveSeatErr) {
+      await reportError(liveSeatErr, {
+        tag: 'platform.impersonation.sweep-seat-read',
+        extra: { sessionId: row.id },
+      });
+    }
     // Restore active org ONLY if it still points at the impersonated org (don't
-    // clobber a deliberate later switch).
-    await admin
-      .from('user_profiles')
-      .update({ default_organization_id: row.previous_organization_id })
-      .eq('id', row.admin_user_id)
-      .eq('default_organization_id', row.target_organization_id);
-    // Delete only the impersonation grant (never a real membership). A delete
-    // that fails is reported and its session stays open, so the next sweep
-    // tries it again; the other sessions are still swept.
+    // clobber a deliberate later switch) and no unexpired seat holds it. A
+    // restore that fails, or a seat read that fails, is reported; the grant is
+    // still deleted, and the session stays open so the next sweep restores it.
+    let keepOpen = Boolean(liveSeatErr);
+    if (!liveSeatErr && !liveSeat) {
+      const { error: profileErr } = await admin
+        .from('user_profiles')
+        .update({ default_organization_id: row.previous_organization_id })
+        .eq('id', row.admin_user_id)
+        .eq('default_organization_id', row.target_organization_id);
+      if (profileErr) {
+        await reportError(profileErr, {
+          tag: 'platform.impersonation.sweep-profile-restore',
+          extra: { sessionId: row.id },
+        });
+        keepOpen = true;
+      }
+    }
+    // Delete only this session's expired impersonation grant (never a real
+    // membership, never an unexpired seat). A delete that fails is reported
+    // and its session stays open, so the next sweep tries it again; the other
+    // sessions are still swept.
     const { error: grantErr } = await admin
       .from('organization_members')
       .delete()
       .eq('organization_id', row.target_organization_id)
       .eq('user_id', row.admin_user_id)
-      .not('impersonation_expires_at', 'is', null);
+      .not('impersonation_expires_at', 'is', null)
+      .lt('impersonation_expires_at', nowIso);
     if (grantErr) {
       await reportError(new Error(grantErr.message), {
         tag: 'platform.impersonation.sweep-grant-delete',
@@ -83,11 +120,37 @@ export async function sweepExpiredImpersonations(
       });
       continue;
     }
-    await admin
+    if (keepOpen) continue;
+    const { error: endErr } = await admin
       .from('platform_impersonation_sessions')
       .update({ ended_at: nowIso })
       .eq('id', row.id);
+    if (endErr) {
+      await reportError(endErr, {
+        tag: 'platform.impersonation.sweep-session-end',
+        extra: { sessionId: row.id },
+      });
+    }
   }
+
+  // Every temporary seat past its expiry, whether or not a session still
+  // names it. A real membership has no expiry, so the "not null" filter can
+  // never match one.
+  let seats = admin
+    .from('organization_members')
+    .delete()
+    .not('impersonation_expires_at', 'is', null)
+    .lt('impersonation_expires_at', nowIso);
+  if (adminUserId) seats = seats.eq('user_id', adminUserId);
+  const { error: seatsErr } = await seats;
+  if (seatsErr) {
+    await reportError(seatsErr, { tag: 'platform.impersonation.sweep-expired-seats' });
+  }
+
+  // Fail closed: a DB blip must not leave expired grants un-swept (a stale
+  // owner membership outliving its TTL is a privilege-escalation risk). The
+  // caller (the cron, or start before it grants anything) sees the failure.
+  if (error) throw new Error(error.message);
 }
 
 /** The admin's current active (not ended, not expired) impersonation, if any. */
@@ -268,17 +331,36 @@ export async function stopActingAs(input: StopActingAsInput): Promise<{ stopped:
     .not('impersonation_expires_at', 'is', null);
   if (grantErr) throw new Error(`impersonation grant delete: ${grantErr.message}`);
 
+  // The grant is gone, so the stop has happened: a restore or a session end
+  // that fails from here on is reported and the stop still completes. A
+  // session left open is ended by the sweep once it expires. The sweep deletes
+  // only seats past their expiry, so a later Act-as for the same organization
+  // keeps its seat; and it restores the organization only if the admin is
+  // still on the impersonated one and no unexpired seat for it exists.
+
   // Restore the admin's previous active org.
-  await admin
+  const { error: profileErr } = await admin
     .from('user_profiles')
     .update({ default_organization_id: s.previous_organization_id })
     .eq('id', input.adminUserId);
+  if (profileErr) {
+    await reportError(profileErr, {
+      tag: 'platform.impersonation.stop-profile-restore',
+      extra: { sessionId: s.id },
+    });
+  }
 
   // Mark the session ended.
-  await admin
+  const { error: endErr } = await admin
     .from('platform_impersonation_sessions')
     .update({ ended_at: new Date(now).toISOString() })
     .eq('id', s.id);
+  if (endErr) {
+    await reportError(endErr, {
+      tag: 'platform.impersonation.stop-session-end',
+      extra: { sessionId: s.id },
+    });
+  }
 
   if (!input.silent) {
     await recordPlatformAudit({

@@ -202,9 +202,19 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
+  const now = new Date();
+  // Safety net: revoke any expired platform-admin "act as" grants globally,
+  // so an impersonation that was never explicitly exited still auto-expires.
+  // FIRST, in its own try: a drain stage that throws can never skip it, and a
+  // sweep that throws is reported and never stops the drain.
+  try {
+    await sweepExpiredImpersonations(now.getTime());
+  } catch (e) {
+    void reportError(e, { tag: 'cron.impersonation-sweep' });
+  }
+
   try {
     const admin = createAdminClient();
-    const now = new Date();
     // One deadline for this run (docket B81): no stage starts anything it
     // could not finish before it, inside maxDuration. The webhook drain's
     // share ends earlier.
@@ -220,13 +230,6 @@ export async function GET(req: Request) {
     // Monthly valuation runs AFTER the drain and must never fail the response —
     // runMonthlyValuation swallows + reports its own errors.
     const valuationSkipped = await runMonthlyValuation(admin, now, deadlineAt);
-    // Safety net: revoke any expired platform-admin "act as" grants globally,
-    // so an impersonation that was never explicitly exited still auto-expires.
-    // Fail-open — never blocks the drain response. Before the webhook drain's
-    // second pass, so it never waits on deliveries.
-    await sweepExpiredImpersonations(now.getTime()).catch((e) =>
-      reportError(e, { tag: 'cron.impersonation-sweep' }),
-    );
     // The webhook drain takes back the time the exports and the valuation left
     // (docket B81 review). Its share starts deliveries for its first 7 s only:
     // ten to a host that hangs to the 8 s timeout fill it, so drained only
