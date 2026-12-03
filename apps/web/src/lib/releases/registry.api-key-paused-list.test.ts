@@ -10,23 +10,24 @@ import { RELEASES } from './registry';
  * the key list now shows and what to do about a key that shows as paused.
  */
 const ID = 'api-key-paused-by-stockpilot-2026-12';
+const PICTURE_ID = 'picture-upload-limits-2026-12';
 const PHONELISTS_ID = 'phone-lists-text-size-2026-12';
 const AT = '2026-12-02T22:15:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the paused API key list release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone lists release', () => {
+  it('is published once, at revision 1, directly below the photo uploads release (published later) and above the phone lists release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(PHONELISTS_ID);
+    expect(RELEASES[1]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
-  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+  it('is dated on its own whole minute, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONELISTS_ID)!.publishedAt),

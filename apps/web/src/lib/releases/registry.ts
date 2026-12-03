@@ -197,7 +197,9 @@ export const RELEASES: Release[] = [
     // size release below is dated 2026-12-02T21:35:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-paused-key-list (2026-12-02; was: '2026-12-02T21:35:00Z'): the paused key list
     // release below is dated 2026-12-02T22:15:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-02T22:15:00Z',
+    // Moved again by docs/whats-new-picture-limits (2026-12-03; was: '2026-12-02T22:15:00Z'): the photo uploads
+    // when the server is busy release below is dated 2026-12-03T02:40:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-03T02:40:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -282,6 +284,36 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picture-upload-limits-2026-12',
+    revision: 1,
+    // Photo uploads when the server is busy (PR #734). Web and phone, through the server, so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who uploads a photo is told, and a link would need an audience
+    // that hides the entry from some of them (as in 'upload-messages-2026-11').
+    // Left out on purpose: sizes, counts and any limit, and how pictures are checked.
+    status: 'published',
+    title: 'Photo uploads stay reliable when the server is busy',
+    summary:
+      'When many large photos arrive at once, StockPilot now handles them in turn. If it is too busy, the app says so and you can send the photo again; nothing is saved for that attempt. PDF and spreadsheet exports with many photos now take their turn too, so they are much less likely to hold up photo uploads for everyone else. Animated WebP and progressive AVIF pictures are no longer accepted: save the picture as JPEG, PNG or a still WebP and upload it again.',
+    publishedAt: '2026-12-03T02:40:00Z',
+    entries: [
+      {
+        id: 'picture-upload-limits',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Photo uploads stay reliable when the server is busy',
+        whatChanged:
+          'When many large photos arrive at once, StockPilot now handles them in turn. If it is too busy, the app says so and you can send the photo again; nothing is saved for that attempt. PDF and spreadsheet exports with many photos now take their turn too, so they are much less likely to hold up photo uploads for everyone else. Animated WebP and progressive AVIF pictures are no longer accepted.',
+        whyItMatters:
+          'Photo uploads keep working when many people send photos at the same time, and an export is much less likely to hold them up.',
+        howItAffectsYou:
+          'You only notice this when the server is busy: the app says so, and the photo you sent is not saved for that attempt. Animated WebP and progressive AVIF pictures are refused.',
+        whatToDo:
+          'If the app says it is too busy, send the photo again. For an animated WebP or a progressive AVIF picture, save the picture as JPEG, PNG or a still WebP and upload it again.',
       },
     ],
   },
