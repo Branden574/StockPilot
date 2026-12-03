@@ -13,7 +13,7 @@ import { audit } from '@/server/services/audit';
 import { ServiceError, type ServiceContext } from '@/server/services/context';
 
 import { ToolRefusal, ToolUnavailableError, toolFailureSentence } from './tool-errors';
-import { TOOL_CATALOG, toolDeclarations, type ToolExecutor } from './tools';
+import { type AiWriteToolResult, TOOL_CATALOG, toolDeclarations, type ToolExecutor } from './tools';
 import {
   assertWriteArgsUntainted,
   createUntrustedOriginRegistry,
@@ -212,40 +212,45 @@ export function scrubDataTags(s: string): string {
   return s.replace(/<\/?data>/gi, '');
 }
 
-/** What became of one AI write tool call, as its audit row records it. */
-export type AiWriteToolResult = 'done' | 'refused' | 'failed';
+export type { AiWriteToolResult };
 
 /**
  * The result an AI write tool call's audit row records (extra.result) and the
- * Audit log shows beside the tool's name. Chosen by what the tool returned, or
- * by the error's TYPE and, for a service's error, its CODE; never by the
- * error's words. The row stores this one word, never the error or its text.
+ * Audit log shows beside the tool's name: done, refused (shown as "Not done")
+ * or failed. It says what was WRITTEN, not only whether the tool returned. The
+ * row stores this one word, never the error or its text.
  *
- *   done     the tool returned. A tool that can return without writing says
- *            what happened (auditOutcome); any outcome but `written` wrote
- *            nothing (adjustStock's open purchase order notice) and is refused.
+ * A call that returned: the tool's own auditResult reads its result (tools.ts:
+ * adjustStock's notice, a book import or draft that created nothing, a search
+ * data fill that wrote nothing); a tool without one writes or throws, so it
+ * is done.
+ *
+ * A call that threw, by the error's TYPE and, for a service's error, its CODE
+ * and details; never by its words:
  *   refused  the app said no: the untrusted text guard, the tool's own
  *            refusal, a permission refusal, or a service's answer about what
  *            was asked (every code but internal_error).
- *   failed   anything else: the feature behind the tool was not available or
- *            could not finish, a service's internal error, or any other error.
+ *   failed   the feature behind the tool was not available or could not
+ *            finish; an access check that could not be read (a ForbiddenError
+ *            with accessUnreadable, or a service's retryable answer such as
+ *            the order service's unreadable warehouse access); a service that
+ *            was busy or had an internal error; any other error.
  */
 export function aiWriteToolResult(
-  call: { ok: true; outcome?: string } | { ok: false; error: unknown },
+  tool: Pick<ToolExecutor, 'auditResult'>,
+  call: { ok: true; out: unknown } | { ok: false; error: unknown },
 ): AiWriteToolResult {
-  if (call.ok) {
-    return call.outcome === undefined || call.outcome === 'written' ? 'done' : 'refused';
-  }
+  if (call.ok) return tool.auditResult ? tool.auditResult(call.out) : 'done';
   const err = call.error;
   if (err instanceof ToolUnavailableError) return 'failed';
-  if (
-    err instanceof UntrustedWriteRefusedError ||
-    err instanceof ToolRefusal ||
-    err instanceof ForbiddenError
-  ) {
+  if (err instanceof ForbiddenError) return err.accessUnreadable ? 'failed' : 'refused';
+  if (err instanceof UntrustedWriteRefusedError || err instanceof ToolRefusal) return 'refused';
+  if (err instanceof ServiceError) {
+    // A service's "try again" answer (details.retryable): a read it needed
+    // failed, such as the caller's warehouse access, or it was busy.
+    if (err.code === 'internal_error' || err.details?.retryable === true) return 'failed';
     return 'refused';
   }
-  if (err instanceof ServiceError) return err.code === 'internal_error' ? 'failed' : 'refused';
   return 'failed';
 }
 
@@ -311,9 +316,12 @@ export async function executeToolCall(
     throw err;
   } finally {
     if (tool.write) {
+      // done, refused or failed, for the Audit log (never the error).
+      const result = aiWriteToolResult(tool, ok ? { ok: true, out } : { ok: false, error: thrown });
       // `ok` is "did not throw"; a tool that can return without writing
-      // (adjustStock's notice) also says what happened.
-      const outcome = tool.auditOutcome ? (ok ? tool.auditOutcome(out) : 'refused') : undefined;
+      // (adjustStock's notice) also says what happened. A call that threw
+      // records its result word, so outcome and result never disagree.
+      const outcome = tool.auditOutcome ? (ok ? tool.auditOutcome(out) : result) : undefined;
       // Fire-and-forget: `audit()` is best-effort by contract and never
       // throws, and a logging failure must not turn a successful write into a
       // reported error. ctx is passed explicitly — audit()'s withContext()
@@ -329,8 +337,7 @@ export async function executeToolCall(
             args,
             ok,
             ...(outcome !== undefined ? { outcome } : {}),
-            // done, refused or failed, for the Audit log (never the error).
-            result: aiWriteToolResult(ok ? { ok: true, outcome } : { ok: false, error: thrown }),
+            result,
           },
         },
         ctx,

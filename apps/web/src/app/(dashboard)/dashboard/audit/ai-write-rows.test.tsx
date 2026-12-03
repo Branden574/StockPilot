@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * AI Assistant write rows on the Audit log (ai.write_tool_invoked). Each row
- * names its tool and whether the write was done, refused or failed, so a
+ * names its tool and whether the write was Done, Not done or Failed, so a
  * failed or refused attempt no longer reads the same as one that went
  * through. The arguments the row stores are never shown. Made-up people and
  * values only.
@@ -78,7 +78,7 @@ beforeEach(() => {
 describe('AI Assistant write rows on the Audit log', () => {
   it.each([
     ['done', 'Done'],
-    ['refused', 'Refused'],
+    ['refused', 'Not done'],
     ['failed', 'Failed'],
   ] as const)('a %s write names its tool and says %s', async (result, words) => {
     auditList.mockResolvedValue({
@@ -133,6 +133,6 @@ describe('AI Assistant write rows on the Audit log', () => {
     });
     const row = await eventCell('s1');
     expect(within(row).queryByText(/^Tool:/)).toBeNull();
-    expect(within(row).queryByText(/^(Done|Refused|Failed)$/)).toBeNull();
+    expect(within(row).queryByText(/^(Done|Not done|Failed)$/)).toBeNull();
   });
 });

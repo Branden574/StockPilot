@@ -118,10 +118,14 @@ export function recordedDetailFields(
 /** What became of an AI Assistant write, as the Audit log names it. */
 export type AiWriteToolRowResult = 'done' | 'refused' | 'failed';
 
-/** The words the Audit log shows for each result. */
+/**
+ * The words the Audit log shows for each result. `refused` (the stored value)
+ * reads "Not done": the app said no, or the tool returned having written
+ * nothing (lib/ai/chat.ts aiWriteToolResult).
+ */
 export const AI_WRITE_TOOL_RESULT_LABELS: Readonly<Record<AiWriteToolRowResult, string>> = {
   done: 'Done',
-  refused: 'Refused',
+  refused: 'Not done',
   failed: 'Failed',
 };
 
@@ -139,11 +143,12 @@ function isAiWriteToolRowResult(value: unknown): value is AiWriteToolRowResult {
  * read here: args are never shown (they can quote text from anywhere), and the
  * row holds no error text to show.
  *
- * result is done, refused or failed. A row written before result existed is
- * read from `ok` (did the tool return) and `outcome` (adjustStock's): a row
- * that returned is done, or refused when its outcome says nothing was written
- * (notice_shown); a row that threw is failed, since the old row cannot tell a
- * refusal from a failure. A tool value that is not a tool's name reads as null.
+ * result is done, refused (shown as Not done) or failed. A row written before
+ * result existed is read from `ok` (did the tool return) and `outcome`
+ * (adjustStock's): a row that returned is done, or refused when its outcome
+ * says nothing was written (notice_shown); a row that threw is failed, since
+ * the old row cannot tell a refusal from a failure. A tool value that is not a
+ * tool's name reads as null.
  */
 export function aiWriteToolRow(
   event: string | null | undefined,

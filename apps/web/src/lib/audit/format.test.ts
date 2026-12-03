@@ -92,7 +92,7 @@ describe('aiWriteToolRow', () => {
     }
     expect(AI_WRITE_TOOL_RESULT_LABELS).toEqual({
       done: 'Done',
-      refused: 'Refused',
+      refused: 'Not done',
       failed: 'Failed',
     });
   });
