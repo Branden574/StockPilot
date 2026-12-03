@@ -990,6 +990,14 @@ type OrderEventWrite = {
   eventStatus: string | null;
 };
 
+/**
+ * A public request setting (the message, a warehouse's Open or Closed) whose
+ * update changed no row: the row policy refused it, or the row went away in
+ * between. Nothing is audited.
+ */
+export const PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY =
+  'Nothing was saved. Reload the page and try again.';
+
 export class OrderRequestsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -5311,11 +5319,43 @@ export class OrderRequestsService {
     assertModuleEnabled(this.ctx, 'public_requests');
     // C1: writes `organizations.public_request_blurb`; RLS requires admin+.
     assertPermission(this.ctx, 'organization:update');
-    const { error } = await this.ctx.supabase
+    // The message it had is read first, to tell whether it changed. The UPDATE asks
+    // for its row back: an update the row policy refused changes no row and
+    // raises no error, so only the returned row proves the message was saved,
+    // and a refused save writes no audit row.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('organizations')
+      .select('public_request_blurb')
+      .eq('id', this.ctx.organizationId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    const before =
+      (current as { public_request_blurb: string | null } | null)?.public_request_blurb ?? null;
+    const { data: row, error } = await this.ctx.supabase
       .from('organizations')
       .update({ public_request_blurb: blurb })
-      .eq('id', this.ctx.organizationId);
+      .eq('id', this.ctx.organizationId)
+      .select('id')
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    if (!row) throw new ServiceError('conflict', PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY);
+    if (before === blurb) return;
+    // The message is free text: the row records that it changed and whether
+    // there is one now, never its words (as maintenance_request.resolved
+    // records has_note).
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'organization',
+        entityId: this.ctx.organizationId,
+        extra: {
+          changed_keys: ['public_request_blurb'],
+          had_blurb: before !== null && before !== '',
+          has_blurb: blurb !== null && blurb !== '',
+        },
+      },
+      this.ctx,
+    );
   }
 
   async setWarehousePublicOrderable(warehouseId: string, on: boolean): Promise<void> {
@@ -5325,9 +5365,24 @@ export class OrderRequestsService {
     // let a manager-scoped session through the service gate and then trip
     // an RLS denial — confusing for the user.
     assertPermission(this.ctx, 'organization:update');
+    // The setting the warehouse had is read first, for the audit row; a
+    // warehouse not in this organization is not found and nothing is written.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('warehouses')
+      .select('is_public_orderable')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', warehouseId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    if (!current) throw new ServiceError('not_found', 'Warehouse not found.');
+    const before = Boolean(
+      (current as { is_public_orderable: boolean | null }).is_public_orderable,
+    );
     // The changed row is asked back (S41): a filtered update that matches no
     // row is not an error, so only the returned row proves a warehouse of
-    // this organization changed.
+    // this organization changed, and only then is the change audited. The
+    // warehouse was just read, so no row back is an update the row policy
+    // refused (or a warehouse removed in between): nothing was saved.
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ is_public_orderable: on })
@@ -5336,7 +5391,19 @@ export class OrderRequestsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
+    if (!row) throw new ServiceError('conflict', PUBLIC_REQUEST_SETTING_NOT_SAVED_COPY);
+    if (before === on) return;
+    await audit(
+      {
+        event: 'warehouse.updated',
+        entityType: 'warehouse',
+        entityId: warehouseId,
+        warehouseId,
+        before: { is_public_orderable: before },
+        after: { is_public_orderable: on },
+      },
+      this.ctx,
+    );
   }
 
   async getPublicSettings(): Promise<{

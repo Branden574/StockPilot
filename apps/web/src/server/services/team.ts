@@ -27,6 +27,16 @@ import {
   type ServiceContext,
 } from './context';
 
+/** setMemberCharterAssignments for a caller below admin: the database lets
+ *  only owners and admins write a member's charter rows. */
+export const MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's charters.";
+
+/** setMemberCharterAssignments when its delete removed none of the rows it
+ *  was asked to remove: they were already gone. Nothing is audited. */
+export const MEMBER_CHARTERS_NOT_FOUND_COPY =
+  'Those charters were already removed from this member. Reload the page and try again.';
+
 /** "Wed, Jun 3" — the invite-email expiry date format (registry sample world). */
 function formatInviteExpiry(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', {
@@ -794,10 +804,18 @@ export class TeamService {
    *   - leave exactly one remaining row flagged `is_primary`.
    *
    * Gated on `members:invite` — the same permission `invite()` requires to
-   * create these rows. `members:invite` is admin+ (owner/admin), which also
-   * matches the `uwa_admin_write` RLS write floor on
-   * `user_warehouse_assignments`, so the user-scoped (ctx) client can both
-   * read and write here with RLS enforced as defense-in-depth.
+   * create these rows — and on the owner or admin role. `members:invite` can
+   * be granted below admin, while the `uwa_admin_write` RLS policy on
+   * `user_warehouse_assignments` lets only owners and admins write (and a
+   * member below admin read only their own rows), so for such a grantee the
+   * delete below removed nothing and the save was still audited. The role is
+   * now checked first, in the database's own terms; who may write is
+   * unchanged. The user-scoped (ctx) client still writes with RLS enforced as
+   * defense-in-depth.
+   *
+   * The delete asks for its rows back. A delete that removed none of the rows
+   * it was asked to remove answers not_found and writes no audit row; the
+   * audit row records the charters the rows that were actually removed had.
    */
   async setMemberCharterAssignments(params: {
     userId: string;
@@ -805,6 +823,9 @@ export class TeamService {
     charterIds: string[]; // empty = "all charters" (a single null-charter row)
   }): Promise<void> {
     assertPermission(this.ctx, 'members:invite');
+    if (this.ctx.role !== 'owner' && this.ctx.role !== 'admin') {
+      throw new ServiceError('forbidden', MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY);
+    }
 
     if (!params.warehouseId) {
       throw new ServiceError('validation_error', 'A warehouse is required.');
@@ -854,8 +875,6 @@ export class TeamService {
       charter_id: string | null;
       is_primary: boolean | null;
     }>;
-    const before = existing.map((r) => r.charter_id);
-
     const targetKey = (c: string | null) => c ?? '__null__';
     const targetSet = new Set(target.map(targetKey));
     const existingSet = new Set(existing.map((r) => targetKey(r.charter_id)));
@@ -867,8 +886,12 @@ export class TeamService {
     if (toDelete.some((r) => r.charter_id !== null)) {
       await this.assertMemberChartersListsComplete(params.warehouseId);
     }
+    // Rows this save was asked to remove that were already gone when it ran
+    // (a save made at the same time removed them): left out of the audit
+    // row's `before`, so the row records only what this save removed.
+    const alreadyGone = new Set<string>();
     if (toDelete.length > 0) {
-      const { error: delErr } = await this.ctx.supabase
+      const { data: deletedRows, error: delErr } = await this.ctx.supabase
         .from('user_warehouse_assignments')
         .delete()
         .eq('organization_id', this.ctx.organizationId)
@@ -878,8 +901,14 @@ export class TeamService {
         .in(
           'id',
           toDelete.map((r) => r.id),
-        );
+        )
+        .select('id');
       if (delErr) throw new ServiceError('internal_error', delErr.message);
+      const deletedIds = new Set(((deletedRows ?? []) as Array<{ id: string }>).map((r) => r.id));
+      if (deletedIds.size === 0) {
+        throw new ServiceError('not_found', MEMBER_CHARTERS_NOT_FOUND_COPY);
+      }
+      for (const r of toDelete) if (!deletedIds.has(r.id)) alreadyGone.add(r.id);
     }
 
     // INSERT rows for target charters that don't already exist.
@@ -932,7 +961,9 @@ export class TeamService {
         entityType: 'user',
         entityId: params.userId,
         warehouseId: params.warehouseId,
-        before: { charterIds: before },
+        before: {
+          charterIds: existing.filter((r) => !alreadyGone.has(r.id)).map((r) => r.charter_id),
+        },
         after: { charterIds: target },
       },
       this.ctx,
