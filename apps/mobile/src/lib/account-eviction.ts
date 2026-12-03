@@ -3,7 +3,8 @@ import {
   shouldProbeAfterFailure,
   type AuthProbeResult,
 } from './account-disabled-probe';
-import { authenticatedAnswerCount, unauthorizedRefreshBudget } from './forced-refresh-budget';
+
+import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
 
@@ -353,197 +354,6 @@ export async function probeAndSettle(
 }
 
 /**
- * What a forced session refresh found (docket #598 A25, and its review):
- *   'live'    the server renewed the session;
- *   'gone'    the auth server refused it for good: a code in
- *             SESSION_INVALID_CODES (a banned user, a deleted user, a session
- *             or refresh token it no longer knows, or one already used, an
- *             invalid grant), auth-js's AuthSessionMissingError (the server's
- *             session_not_found, which auth-js rethrows without a code, or no
- *             session left to refresh), or any other refusal auth-js does not
- *             retry that carries a 4xx status other than 429;
- *   'unknown' everything else: no answer in time, a thrown call, a failure
- *             auth-js retries (AuthRetryableFetchError: no connection, a
- *             502/503/504), any 5xx, a 429, an answer with no status (an HTML
- *             page). Nothing is decided on it here. auth-js itself removes
- *             the session on some of these (every refusal it does not retry,
- *             a 500 and a 429 among them), so every caller looks afterwards
- *             whether a session is still stored, and signs the phone out
- *             locally when none is (answerUnauthorized, checkAccountNow).
- *
- * Decided by the refresh's own answer, never by the user read: the auth
- * server answers the user read for a banned user while the access token
- * lives (the lab walk of 2026-11-21), which is why the probe alone said
- * 'active' to a disabled account. Codes and statuses only, never the
- * message: the auth server's sentences are not ours.
- */
-export type ForcedRefreshResult = 'live' | 'gone' | 'unknown';
-
-/** The auth server's codes for "this user or this session is no longer valid". */
-export const SESSION_INVALID_CODES: ReadonlySet<string> = new Set([
-  'user_banned',
-  'user_not_found',
-  'session_not_found',
-  'session_expired',
-  'refresh_token_not_found',
-  'refresh_token_already_used',
-  'invalid_grant',
-]);
-
-export function classifyForcedRefresh(
-  res:
-    | {
-        // refreshSession's answer; only `session` and the error are read.
-        data?: { session?: unknown; user?: unknown } | null;
-        error?: { name?: unknown; status?: unknown; code?: unknown; message?: unknown } | null;
-      }
-    | null
-    | undefined,
-): ForcedRefreshResult {
-  if (!res) return 'unknown';
-  const error = res.error;
-  if (!error) return res.data?.session ? 'live' : 'unknown';
-  // auth-js retries these itself: no connection, a 502/503/504.
-  if (error.name === 'AuthRetryableFetchError') return 'unknown';
-  if (error.name === 'AuthSessionMissingError') return 'gone';
-  if (typeof error.code === 'string' && SESSION_INVALID_CODES.has(error.code)) return 'gone';
-  const status = error.status;
-  // Any other refusal: a 4xx but a 429 is for good; a 5xx, a 429 or no
-  // status says nothing about this session.
-  return typeof status === 'number' && status >= 400 && status < 500 && status !== 429
-    ? 'gone'
-    : 'unknown';
-}
-
-/** What the device holds now, read without a refresh (supabase.ts readDeviceAuthSession). */
-export interface StoredSessionRead {
-  present: boolean;
-  userId: string | null;
-}
-
-export interface UnauthorizedAnswerDeps {
-  /** The gate's own user read; it applies its own verdict. */
-  probe: () => Promise<AuthProbeResult>;
-  current: () => AccountGateState;
-  refresh: () => Promise<unknown>;
-  signOutLocal: () => Promise<void>;
-  /** The session stored on the device, read without a refresh. */
-  storedSession: () => Promise<StoredSessionRead>;
-  /** Applies a gate this answer settles on (the scheduled retry has no caller to return to). */
-  applyGate: (gate: AccountGateState) => void;
-}
-
-/** The one retry a 401 refused by the budget waits for (null: none). */
-let unauthorizedRetry: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * THE 401 BUS'S ANSWER (docket #598 A25, and its review). A 401 from our API
- * is the prompt; the user read (`probe`, the gate's own, applied as before)
- * comes first. When it says the account is 'active', ONE session refresh is
- * forced, whatever the 401's body says: the web API answers every 401 with
- * the same body (`{ error: 'unauthenticated' }` or `{ error: 'unauthorized'
- * }`, lib/auth/api-context.ts withApiContext returning null), whether the
- * session is not valid, the account is disabled, the workspace named in
- * X-Organization-Id is not one of the account's, or the session still owes
- * its authenticator code; nothing in it tells them apart, so nothing is
- * narrowed on it. What bounds it is its own budget (forced-refresh-budget.ts
- * unauthorizedRefreshBudget: 30 s, then 5 min, then 30 min across repeats
- * with no success under the session in between), never the account check's.
- * A 401 the budget refuses is not dropped: ONE retry is scheduled for when
- * the window opens. It runs only while the same account is still signed in
- * and no request has been answered with success under the session since.
- *
- * The refresh's answer decides (classifyForcedRefresh), and the stored
- * session is read after it in every case:
- *   - 'gone', or no session stored any more (auth-js removed it, as it does
- *     on a 500 or a 429): the phone is signed out at once through the local
- *     sign-out, marked as a session that ended (the sign-in screen, where a
- *     password grant learns the truth). The queue is kept, as on every
- *     involuntary sign-out; the eviction at the next sign-in parks a
- *     disabled account's;
- *   - otherwise nothing is decided here.
- * One call per 401 burst: notifyUnauthorized forwards at most one per
- * PROBE_MIN_INTERVAL_MS, and a 403 (a permission answer) or a network
- * failure is never forwarded.
- *
- * The session-ended latch goes up BEFORE the refresh, for the reason
- * probeAndSettle gives: auth-js removes a refused session from INSIDE the
- * call, and the redirect must find the destination decided by then. It comes
- * down again only while a session is still stored.
- */
-export async function answerUnauthorized(deps: UnauthorizedAnswerDeps): Promise<{
-  probe: AuthProbeResult;
-  refresh: ForcedRefreshResult | null;
-  gate: AccountGateState | null;
-}> {
-  const probe = await deps.probe();
-  if (probe !== 'active') return { probe, refresh: null, gate: null };
-  const budget = unauthorizedRefreshBudget;
-  if (!budget.take()) {
-    const wait = budget.waitMs();
-    // Refused by the wait (not by a refresh already under way, which answers
-    // this one too): one retry when the window opens.
-    if (wait > 0) await scheduleUnauthorizedRetry(deps, wait);
-    return { probe, refresh: null, gate: null };
-  }
-  let signedOut = false;
-  try {
-    markSessionEnded();
-    let raw: unknown = null;
-    try {
-      raw = await deps.refresh();
-    } catch {
-      // A rejected refresh is inconclusive, never evidence of anything.
-      raw = null;
-    }
-    const refresh = classifyForcedRefresh(raw as Parameters<typeof classifyForcedRefresh>[0]);
-    // Unreadable storage counts as a session still stored: nothing is decided on it.
-    const present =
-      refresh !== 'gone' &&
-      (await deps.storedSession().then(
-        (s) => s.present,
-        () => true,
-      ));
-    if (!present) {
-      signedOut = true;
-      const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);
-      if (gate) deps.applyGate(gate);
-      return { probe, refresh, gate };
-    }
-    clearSessionEnded();
-    return { probe, refresh, gate: null };
-  } finally {
-    budget.ended(signedOut);
-  }
-}
-
-/** Schedules the one retry (answerUnauthorized), unless one is already waiting. */
-async function scheduleUnauthorizedRetry(deps: UnauthorizedAnswerDeps, waitMs: number) {
-  if (unauthorizedRetry) return;
-  const forUser = await deps.storedSession().then(
-    (s) => (s.present ? s.userId : null),
-    () => null,
-  );
-  if (!forUser || unauthorizedRetry) return;
-  const answeredBefore = authenticatedAnswerCount();
-  unauthorizedRetry = setTimeout(() => {
-    unauthorizedRetry = null;
-    void (async () => {
-      // A request answered with success since: the session works, nothing to retry.
-      if (authenticatedAnswerCount() !== answeredBefore) return;
-      const now = await deps.storedSession().catch(() => null);
-      // Signed out, or another account signed in, meanwhile: not this one's.
-      if (!now?.present || now.userId !== forUser) return;
-      try {
-        await answerUnauthorized(deps);
-      } catch (e) {
-        console.warn('[account-eviction] scheduled 401 answer failed', e);
-      }
-    })();
-  }, waitMs);
-}
-
-/**
  * The verdict for a TARGETED revocation broadcast, and the only place the
  * broadcast's reason is allowed to matter.
  *
@@ -628,43 +438,119 @@ export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promi
   });
 }
 
-let unauthorizedHandler: (() => void) | null = null;
+/**
+ * What one 401 tells the bus's handler.
+ *
+ * `accountDisabled`: the 401's body carried `reason: 'account_disabled'`
+ * (core SESSION_REVOKED_REASON_DISABLED). The web API adds it only when the
+ * auth server verified the request's own bearer token and that account is
+ * disabled (web lib/auth/api-context.ts, server/lib/api-signed-out.ts), so it
+ * speaks for the account whose token the request carried, and nobody without
+ * that token can make the server say it. Only ever true with a `userId`.
+ *
+ * `userId`: the account whose bearer the refused request carried (api.ts
+ * authHeader), or null when it carried none.
+ */
+export interface UnauthorizedSignal {
+  accountDisabled: boolean;
+  userId: string | null;
+}
+
+let unauthorizedHandler: ((signal: UnauthorizedSignal) => void) | null = null;
 let lastNotifiedAt: number | null = null;
+let lastDisabledNotifiedAt: number | null = null;
 
 /**
  * Registered once by RootGate. api.ts calls `notifyUnauthorized` from a plain
  * module, so this indirection is what lets a 401 anywhere in the app reach the
  * React-side probe without api.ts importing supabase, the router or the DB.
  */
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+export function setUnauthorizedHandler(
+  handler: ((signal: UnauthorizedSignal) => void) | null,
+): void {
   unauthorizedHandler = handler;
 }
 
+/** The 401 says, for the token it verified, that the account is disabled (UnauthorizedSignal). */
+export function saysAccountDisabled(err: unknown): boolean {
+  const e = err as { status?: unknown; reason?: unknown } | null;
+  return e?.status === 401 && e.reason === SESSION_REVOKED_REASON_DISABLED;
+}
+
 /**
- * Called on every failed response. Filters to 401 (a 403 is a permission
- * answer, not an identity one), throttles, and never lets a handler failure
- * escape into the request path it was called from.
+ * Called on every failed response, with the status, the body's top-level
+ * `reason` and the account whose bearer the request carried. Filters to 401
+ * (a 403 is a permission answer, not an identity one), throttles, and never
+ * lets a handler failure escape into the request path it was called from.
+ *
+ * A 401 naming a disabled account for the request's own user has a window of
+ * its own (PROBE_MIN_INTERVAL_MS), so a plain 401 that came first, and the
+ * probe it started, never hold it back; every other 401 shares the probe's.
+ * Nothing here ever asks for a session refresh.
  */
 export function notifyUnauthorized(err: unknown, now: number = Date.now()): void {
   if (!shouldProbeAfterFailure(err)) return;
   // No handler mounted yet — do NOT burn the window, or the first 401 after
   // launch would silence the first real probe.
   if (!unauthorizedHandler) return;
-  if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
-  lastNotifiedAt = now;
+  const rawUserId = (err as { userId?: unknown }).userId;
+  const userId = typeof rawUserId === 'string' && rawUserId ? rawUserId : null;
+  const accountDisabled = userId !== null && saysAccountDisabled(err);
+  if (accountDisabled) {
+    if (!shouldRunProbeNow(now, lastDisabledNotifiedAt)) return;
+    lastDisabledNotifiedAt = now;
+  } else {
+    if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
+    lastNotifiedAt = now;
+  }
   try {
-    unauthorizedHandler();
+    unauthorizedHandler({ accountDisabled, userId });
   } catch (e) {
     console.warn('[account-eviction] unauthorized handler failed', e);
   }
+}
+
+/**
+ * THE SERVER SAID THIS ACCOUNT IS DISABLED: a 401 whose body names it for the
+ * request's own verified token (UnauthorizedSignal), or the account's own
+ * profile row, read with its own token, carrying `disabled_at`
+ * (set-up-inputs-source.ts checkAccountNow). The phone is signed out at once
+ * through the same path as a session the server ended (settleProbeResult
+ * 'signed-out'): marked as a session that ended, signed out locally, onto the
+ * sign-in screen. The queue is KEPT, as on every involuntary sign-out; the
+ * eviction parks a disabled account's rows once the sign-in screen's password
+ * grant is answered `user_banned`. No session refresh, and no gate change of
+ * its own: 'signed-out' leaves the gate where it is ('unverified' releases
+ * to 'ok'), as nextGateForProbe says.
+ *
+ * Only while the session stored on the device is still `forUserId`'s: an
+ * answer about an account that has since signed out, or been replaced by
+ * another on a shared phone, signs nobody out. Storage that cannot be read
+ * decides nothing (the next answer asks again).
+ */
+export async function signOutForDisabledAnswer(deps: {
+  forUserId: string;
+  /** The account whose session is stored now, read without a refresh; null for none. */
+  storedUserId: () => Promise<string | null>;
+  current: () => AccountGateState;
+  signOutLocal: () => Promise<void>;
+}): Promise<{ signedOut: boolean; gate: AccountGateState | null }> {
+  let stored: string | null;
+  try {
+    stored = await deps.storedUserId();
+  } catch {
+    return { signedOut: false, gate: null };
+  }
+  if (!stored || stored !== deps.forUserId) return { signedOut: false, gate: null };
+  const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);
+  return { signedOut: true, gate };
 }
 
 /** Test-only. */
 export function __resetUnauthorizedBusForTests(): void {
   unauthorizedHandler = null;
   lastNotifiedAt = null;
-  if (unauthorizedRetry) clearTimeout(unauthorizedRetry);
-  unauthorizedRetry = null;
+  lastDisabledNotifiedAt = null;
 }
 
 /** Test-only. */

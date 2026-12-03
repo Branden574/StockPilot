@@ -1,15 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setAccountGateState } from './account-disabled-state';
 import {
   __resetSessionEndedForTests,
   AUTH_SIGN_IN_ROUTE,
+  AUTH_WELCOME_ROUTE,
   signedOutRoute,
 } from './account-eviction';
-import {
-  noteAuthenticatedAnswer,
-  resetForcedRefreshBudgetsForTests,
-  unauthorizedRefreshBudget,
-} from './forced-refresh-budget';
 import { setMonotonicClockForTests } from './monotonic-clock';
 import {
   ACCOUNT_CHECK_MIN_INTERVAL_MS,
@@ -18,22 +15,34 @@ import {
   recordMembershipInputs,
   requestAccountCheck,
 } from './set-up-inputs';
-import { connectSetUpInputs } from './set-up-inputs-source';
+import { classifyOwnProfileRead, connectSetUpInputs } from './set-up-inputs-source';
 
 /**
- * THE ACCOUNT CHECK (set-up-inputs-source.ts checkAccountNow) is a forced
- * session refresh (review of docket #598 A25 and B170): it is classified as
- * the 401's refresh is (account-eviction.ts classifyForcedRefresh), so a 500
- * or a 429 never proves the account live; it runs on a budget of its own
- * (forced-refresh-budget.ts accountCheckRefreshBudget), never the 401's; and
- * the stored session is read after it in every case, so a session refused
- * for good or removed by auth-js signs the phone out locally to sign-in.
+ * THE ACCOUNT CHECK (set-up-inputs-source.ts checkAccountNow), after the
+ * second review of docket #598 A25: ONE read of the account's own profile row
+ * with its own access token, never a session refresh. 'live' (disabled_at
+ * null) lets an answer with no workspace stand; 'disabled' (disabled_at set)
+ * signs the phone out at once through the involuntary path, to sign-in;
+ * anything else (an error, a 5xx, no answer, no row, the session changed
+ * meanwhile) decides nothing. At most one per ACCOUNT_CHECK_MIN_INTERVAL_MS.
  */
 
+type ProfileAnswer = { data: unknown; error: unknown } | null;
+
 const device = vi.hoisted(() => ({
-  refresh: null as null | (() => Promise<unknown>),
+  /** What the profile read answers; a function so a test can hold it open. */
+  answer: (() => Promise.resolve(null)) as () => Promise<unknown>,
+  reads: [] as { table: string; select: string; auth: string | null; id: string | null }[],
   refreshes: 0,
-  stored: true,
+  /** The session stored on the device (null: none). */
+  storedUser: 'u1' as string | null,
+  /** What readSessionForMembership hands back (null: no session to send under). */
+  sendUnder: { accessToken: 'tok-u1', sessionId: 's1' } as {
+    accessToken: string;
+    sessionId: string | null;
+  } | null,
+  /** The session id signed in after the read (undefined: nobody). */
+  afterRead: 's1' as string | null | undefined,
   signOuts: [] as string[],
 }));
 
@@ -46,22 +55,51 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 vi.mock('./supabase', () => ({
   supabase: {
+    from: (table: string) => {
+      const read = { table, select: '', auth: null as string | null, id: null as string | null };
+      const builder = {
+        select(cols: string) {
+          read.select = cols;
+          return builder;
+        },
+        setHeader(name: string, value: string) {
+          if (name === 'Authorization') read.auth = value;
+          return builder;
+        },
+        eq(col: string, value: string) {
+          if (col === 'id') read.id = value;
+          return builder;
+        },
+        maybeSingle() {
+          device.reads.push(read);
+          return device.answer();
+        },
+      };
+      return builder;
+    },
     auth: {
       refreshSession: () => {
         device.refreshes += 1;
-        return device.refresh ? device.refresh() : Promise.resolve(null);
+        return Promise.resolve(null);
       },
       getUser: async () => ({ data: { user: null }, error: null }),
       signOut: async (opts: { scope?: string }) => {
         device.signOuts.push(opts.scope ?? 'global');
+        device.storedUser = null;
       },
     },
   },
   readDeviceAuthSession: async () => ({
-    present: device.stored,
-    userId: device.stored ? 'u1' : null,
+    present: device.storedUser !== null,
+    userId: device.storedUser,
     stepUpOwed: false,
   }),
+}));
+vi.mock('./membership-read-session', () => ({
+  readSessionForMembership: async (userId: string) =>
+    device.storedUser === userId ? device.sendUnder : null,
+  signedInSessionId: async (userId: string) =>
+    device.storedUser === userId ? device.afterRead : undefined,
 }));
 vi.mock('./use-workspace', () => ({ loadOrgs: async () => null }));
 vi.mock('./mfa-reconcile', () => ({ handOverLiveUser: (answer: unknown) => answer }));
@@ -70,21 +108,22 @@ vi.mock('./workspace-keys', () => ({
   readSavedWorkspace: async () => ({ orgId: null, ownerId: null }),
 }));
 
-const LIVE = { data: { session: { user: { id: 'u1' } }, user: { id: 'u1' } }, error: null };
-const refusedWith = (error: Record<string, unknown>) => async () => ({
-  data: { session: null, user: null },
-  error,
-});
+const LIVE_ROW: ProfileAnswer = { data: { id: 'u1', disabled_at: null }, error: null };
+const DISABLED_ROW: ProfileAnswer = {
+  data: { id: 'u1', disabled_at: '2026-12-03T10:00:00+00:00' },
+  error: null,
+};
 
 let clock = 0;
 /** The time handed to requestAccountCheck: always past its own interval. */
 let wall = 0;
-async function askForCheck(): Promise<void> {
-  wall += ACCOUNT_CHECK_MIN_INTERVAL_MS;
-  requestAccountCheck(wall);
+async function settle(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+async function askForCheck(at: number = (wall += ACCOUNT_CHECK_MIN_INTERVAL_MS)): Promise<void> {
+  requestAccountCheck(at);
   // The check runs in the background: let it end.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await settle();
 }
 
 /**
@@ -108,128 +147,153 @@ function emptyAnswer(): void {
 
 connectSetUpInputs();
 
-describe('the account check is a forced refresh on a budget of its own', () => {
+describe('the account check reads the account own profile row, once, with its own token', () => {
   beforeEach(() => {
-    resetForcedRefreshBudgetsForTests();
     __resetSessionEndedForTests();
+    setAccountGateState('ok');
     clock += 24 * 60 * 60_000;
     setMonotonicClockForTests(() => clock);
-    device.refresh = null;
+    device.answer = () => Promise.resolve(null);
+    device.reads = [];
     device.refreshes = 0;
-    device.stored = true;
+    device.storedUser = 'u1';
+    device.sendUnder = { accessToken: 'tok-u1', sessionId: 's1' };
+    device.afterRead = 's1';
     device.signOuts = [];
   });
   afterAll(() => setMonotonicClockForTests(null));
 
-  it('a renewed session proves the account live after the answer', async () => {
+  it('live: one read of id and disabled_at, under the member own token; the answer stands', async () => {
     emptyAnswer();
-    device.refresh = async () => LIVE;
+    expect(accountLiveSinceAnswer('u1')).toBe(false);
+    device.answer = async () => LIVE_ROW;
     await askForCheck();
-    expect(device.refreshes).toBe(1);
+    expect(device.reads).toEqual([
+      { table: 'user_profiles', select: 'id, disabled_at', auth: 'Bearer tok-u1', id: 'u1' },
+    ]);
     expect(accountLiveSinceAnswer('u1')).toBe(true);
     expect(device.signOuts).toEqual([]);
+    expect(device.refreshes).toBe(0);
   });
 
-  it('a 500 or a 429 never proves it live, and counts against its budget', async () => {
-    for (const error of [
-      { name: 'AuthApiError', status: 500, code: 'unexpected_failure' },
-      { name: 'AuthApiError', status: 429, code: 'over_request_rate_limit' },
-    ]) {
-      resetForcedRefreshBudgetsForTests();
-      device.refreshes = 0;
-      emptyAnswer();
-      device.refresh = refusedWith(error);
-      await askForCheck();
-      expect(device.refreshes).toBe(1);
-      expect(accountLiveSinceAnswer('u1')).toBe(false);
-      // Still stored: nothing signed out.
-      expect(device.signOuts).toEqual([]);
-      // The next ask, at once: refused by its budget (30 s after a refresh that did not sign out).
-      device.refresh = async () => LIVE;
-      await askForCheck();
-      expect(device.refreshes).toBe(1);
-      clock += 30_000;
-      await askForCheck();
-      expect(device.refreshes).toBe(2);
-      expect(accountLiveSinceAnswer('u1')).toBe(true);
-    }
-  });
-
-  it("never waits on the 401's budget: a 401 refresh under way or backing off holds nothing back", async () => {
+  it('disabled: signed out at once, locally, onto sign-in; never counted live', async () => {
     emptyAnswer();
-    device.refresh = async () => LIVE;
-    // The 401's answer has refreshed three times and waits 30 minutes; one more is under way.
-    for (let i = 0; i < 3; i += 1) {
-      clock += unauthorizedRefreshBudget.waitMs(clock);
-      expect(unauthorizedRefreshBudget.take(clock)).toBe(true);
-      unauthorizedRefreshBudget.ended(false, clock);
-    }
-    clock += 30 * 60_000;
-    expect(unauthorizedRefreshBudget.take(clock)).toBe(true);
+    device.answer = async () => DISABLED_ROW;
     await askForCheck();
-    expect(device.refreshes).toBe(1);
-    expect(accountLiveSinceAnswer('u1')).toBe(true);
-    unauthorizedRefreshBudget.ended(false, clock);
-  });
-
-  it('a renewed session takes its budget back to the first step; a success under the session is the 401 budget\u2019s', async () => {
-    device.refresh = refusedWith({ name: 'AuthApiError', status: 503 });
-    emptyAnswer();
-    await askForCheck();
-    clock += 30_000;
-    await askForCheck();
-    expect(device.refreshes).toBe(2);
-    // Two that said nothing: 5 minutes now, whatever the 401's budget does.
-    noteAuthenticatedAnswer();
-    clock += 30_000;
-    await askForCheck();
-    expect(device.refreshes).toBe(2);
-    clock += 5 * 60_000;
-    device.refresh = async () => LIVE;
-    await askForCheck();
-    expect(device.refreshes).toBe(3);
-    // Renewed: the next check may run 30 s after it.
-    emptyAnswer();
-    clock += 30_000;
-    await askForCheck();
-    expect(device.refreshes).toBe(4);
-  });
-
-  it('a session the server refused for good signs the phone out locally, to sign-in, and starts the budget again', async () => {
-    for (const error of [
-      { name: 'AuthApiError', status: 400, code: 'user_banned' },
-      // Any other refusal with a 4xx status but 429.
-      { name: 'AuthApiError', status: 403 },
-    ]) {
-      clock += 60 * 60_000;
-      __resetSessionEndedForTests();
-      device.signOuts = [];
-      emptyAnswer();
-      device.refresh = refusedWith(error);
-      device.refreshes = 0;
-      await askForCheck();
-      expect(device.refreshes).toBe(1);
-      expect(accountLiveSinceAnswer('u1')).toBe(false);
-      expect(device.signOuts).toEqual(['local']);
-      expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
-      // Signed out: the next session's first check is not held back.
-      device.refresh = async () => LIVE;
-      await askForCheck();
-      expect(device.refreshes).toBe(2);
-    }
-  });
-
-  it('a 500 after which auth-js removed the session: signed out locally to sign-in, never left as it is', async () => {
-    emptyAnswer();
-    device.refresh = async () => {
-      // auth-js removes the session on a refusal it does not retry.
-      device.stored = false;
-      return refusedWith({ name: 'AuthApiError', status: 500, code: 'unexpected_failure' })();
-    };
-    await askForCheck();
-    expect(device.refreshes).toBe(1);
+    expect(device.reads).toHaveLength(1);
     expect(device.signOuts).toEqual(['local']);
     expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
     expect(accountLiveSinceAnswer('u1')).toBe(false);
+    expect(device.refreshes).toBe(0);
+  });
+
+  it.each([
+    ['a refused or expired token (PostgREST 401)', { data: null, error: { code: 'PGRST301' } }],
+    ['a server failure', { data: null, error: { code: '503', message: 'unavailable' } }],
+    ['no row (a read that did not go out as this account)', { data: null, error: null }],
+    ['another account row', { data: { id: 'u2', disabled_at: null }, error: null }],
+    ['a disabled_at of another type', { data: { id: 'u1', disabled_at: 5 }, error: null }],
+    ['no answer at all', null],
+  ] as [string, ProfileAnswer][])(
+    '%s: could not check, nothing decided, nobody signed out',
+    async (_label, answer) => {
+      emptyAnswer();
+      device.answer = async () => answer;
+      await askForCheck();
+      expect(device.reads).toHaveLength(1);
+      expect(accountLiveSinceAnswer('u1')).toBe(false);
+      expect(device.signOuts).toEqual([]);
+      expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
+      expect(device.refreshes).toBe(0);
+    },
+  );
+
+  it('a read that rejects (no connection) decides nothing', async () => {
+    emptyAnswer();
+    device.answer = () => Promise.reject(new Error('Network request failed'));
+    await askForCheck();
+    expect(device.reads).toHaveLength(1);
+    expect(accountLiveSinceAnswer('u1')).toBe(false);
+    expect(device.signOuts).toEqual([]);
+  });
+
+  it('the session changed while the read was out: a live or a disabled row decides nothing', async () => {
+    for (const row of [LIVE_ROW, DISABLED_ROW]) {
+      emptyAnswer();
+      device.answer = async () => row;
+      device.afterRead = 's2';
+      await askForCheck();
+      expect(accountLiveSinceAnswer('u1')).toBe(false);
+      expect(device.signOuts).toEqual([]);
+    }
+  });
+
+  it('no session of the member own to send it under: no read at all', async () => {
+    emptyAnswer();
+    device.sendUnder = null;
+    device.answer = async () => LIVE_ROW;
+    await askForCheck();
+    expect(device.reads).toEqual([]);
+    expect(accountLiveSinceAnswer('u1')).toBe(false);
+  });
+
+  it('another account signed in by the time it signs out: nobody is signed out', async () => {
+    emptyAnswer();
+    device.answer = async () => {
+      // u1's read is out; u2 signs in on this phone meanwhile.
+      device.storedUser = 'u2';
+      return DISABLED_ROW;
+    };
+    await askForCheck();
+    expect(device.signOuts).toEqual([]);
+  });
+
+  it('at most one per 30 s, and one at a time', async () => {
+    emptyAnswer();
+    let open: (value: unknown) => void = () => {};
+    device.answer = () => new Promise((resolve) => (open = resolve));
+    const at = (wall += ACCOUNT_CHECK_MIN_INTERVAL_MS);
+    requestAccountCheck(at);
+    await settle();
+    // Still out: a second ask, even past the interval, starts nothing.
+    requestAccountCheck(at + ACCOUNT_CHECK_MIN_INTERVAL_MS);
+    await settle();
+    expect(device.reads).toHaveLength(1);
+    open({ data: null, error: { code: '503' } });
+    await settle();
+    // Within 30 s of the one that ran: nothing.
+    expect(ACCOUNT_CHECK_MIN_INTERVAL_MS).toBe(30_000);
+    await askForCheck(at + 29_999);
+    expect(device.reads).toHaveLength(1);
+    device.answer = async () => LIVE_ROW;
+    wall = at + ACCOUNT_CHECK_MIN_INTERVAL_MS;
+    await askForCheck(wall);
+    expect(device.reads).toHaveLength(2);
+    expect(accountLiveSinceAnswer('u1')).toBe(true);
+  });
+});
+
+describe('classifyOwnProfileRead', () => {
+  it('live only for the account own row with disabled_at null', () => {
+    expect(classifyOwnProfileRead(LIVE_ROW, 'u1')).toBe('live');
+    expect(classifyOwnProfileRead(LIVE_ROW, 'u2')).toBe('unknown');
+  });
+
+  it('disabled only for the account own row with a time in disabled_at', () => {
+    expect(classifyOwnProfileRead(DISABLED_ROW, 'u1')).toBe('disabled');
+    expect(classifyOwnProfileRead({ data: { id: 'u1', disabled_at: '' }, error: null }, 'u1')).toBe(
+      'unknown',
+    );
+  });
+
+  it('anything else is unknown', () => {
+    expect(classifyOwnProfileRead(null, 'u1')).toBe('unknown');
+    expect(classifyOwnProfileRead(undefined, 'u1')).toBe('unknown');
+    expect(classifyOwnProfileRead({ data: null, error: null }, 'u1')).toBe('unknown');
+    expect(classifyOwnProfileRead({ data: { id: 'u1' }, error: null }, 'u1')).toBe('unknown');
+    expect(
+      classifyOwnProfileRead({ data: { id: 'u1', disabled_at: null }, error: { code: 'x' } }, 'u1'),
+    ).toBe('unknown');
+    expect(classifyOwnProfileRead({ data: 'u1', error: null }, 'u1')).toBe('unknown');
   });
 });

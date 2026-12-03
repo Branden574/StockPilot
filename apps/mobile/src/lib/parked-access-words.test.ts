@@ -52,6 +52,26 @@ describe('sendHistory: what a row records about its sends', () => {
       { attempts: 0, lastAttemptAt: 5, sendsOpen: 1, sendsRefused: 0 },
       'not-confirmed',
     ],
+    [
+      'recorded at 0 and 0, no attempt, marked in flight by an older build after a rollback',
+      { attempts: 0, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0, status: 'sending' },
+      'not-confirmed',
+    ],
+    [
+      'recorded, refused once, then marked in flight by an older build',
+      { attempts: 1, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 1, status: 'sending' },
+      'not-confirmed',
+    ],
+    [
+      'recorded at 0 and 0, no attempt, back in the queue (not in flight)',
+      { attempts: 0, lastAttemptAt: 5, sendsOpen: 0, sendsRefused: 0, status: 'pending' },
+      'never-sent',
+    ],
+    [
+      'not recorded, marked in flight with nothing else',
+      { attempts: 0, lastAttemptAt: null, status: 'sending' },
+      'not-confirmed',
+    ],
     ['not recorded, nothing shows a send', { attempts: 0, lastAttemptAt: null }, 'never-sent'],
     ['not recorded, attempts', { attempts: 2, lastAttemptAt: 5 }, 'not-confirmed'],
     [

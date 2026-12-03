@@ -1,8 +1,8 @@
 /**
  * A clock that only goes forward, in milliseconds, for waits that a change of
- * the phone's clock must not shorten or reopen: the forced-refresh budget
- * (forced-refresh-budget.ts) and the ten minutes between two membership
- * answers that may park queued work (set-up-inputs.ts).
+ * the phone's clock must not shorten or reopen: the account check's interval
+ * and the ten minutes between two membership answers that may park queued
+ * work (set-up-inputs.ts).
  *
  * `performance.now()` (Hermes and Node both have it) counts from an origin
  * of its own and is not moved by a change of the wall clock. Where it is

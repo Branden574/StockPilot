@@ -747,7 +747,10 @@ describe('7. the authenticator set-up hold', () => {
 
   it('an authenticator answer from any route asks for a read and never raises the hold itself', () => {
     const api = code('src/lib/api.ts');
-    const probe = api.indexOf('notifyUnauthorized({ status: res.status });');
+    const probe = api.indexOf(
+      'notifyUnauthorized({ status: res.status, reason, userId: auth.userId });',
+    );
+    expect(probe).toBeGreaterThan(-1);
     const ask = api.indexOf('askForSetUpReadOnRefusal(res.status, details);');
     expect(ask).toBeGreaterThan(probe);
     expect(api.indexOf('throw new ApiError(message, res.status, code, details);')).toBeGreaterThan(

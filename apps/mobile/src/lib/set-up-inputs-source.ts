@@ -1,13 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { getAccountGateState, setAccountGateState } from './account-disabled-state';
-import {
-  classifyForcedRefresh,
-  PROBE_TIMEOUT_MS,
-  settleProbeResult,
-  withTimeout,
-} from './account-eviction';
-import { accountCheckRefreshBudget } from './forced-refresh-budget';
+import { signOutDisabledAccount } from './account-disabled-sign-out';
+import { PROBE_TIMEOUT_MS, withTimeout } from './account-eviction';
+import { readSessionForMembership, signedInSessionId } from './membership-read-session';
 import { handOverLiveUser } from './mfa-reconcile';
 import { noteSavedHoldWorkspace } from './set-up-hold';
 import {
@@ -65,62 +60,91 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   if (orgs === null) noteSetUpReadOutcome(user.id, readSeq, 'no-answer');
 }
 
+/** What the account check found (classifyOwnProfileRead). */
+export type AccountCheckFinding = 'live' | 'disabled' | 'unknown';
+
+/**
+ * The account's own profile row as the check read it: `{ data, error }` from
+ * `.maybeSingle()`, or null when no answer came in time.
+ *   'live'     the row is this account's and `disabled_at` is null;
+ *   'disabled' the row is this account's and `disabled_at` holds a time;
+ *   'unknown'  anything else: no answer, an error (a refused or expired
+ *              token, a 5xx), no row (a read that did not go out as this
+ *              account reads none), another account's row, or a value of
+ *              another type. Nothing is decided on it.
+ */
+export function classifyOwnProfileRead(
+  res: { data?: unknown; error?: unknown } | null | undefined,
+  userId: string,
+): AccountCheckFinding {
+  if (!res || res.error) return 'unknown';
+  const row = res.data as { id?: unknown; disabled_at?: unknown } | null | undefined;
+  if (!row || typeof row !== 'object' || row.id !== userId) return 'unknown';
+  if (row.disabled_at === null) return 'live';
+  return typeof row.disabled_at === 'string' && row.disabled_at ? 'disabled' : 'unknown';
+}
+
 /**
  * THE ACCOUNT CHECK (set-up-inputs.ts requestAccountCheck), asked for when a
  * membership answer listed no workspace at all (docket B170 N7): is this a
- * live account removed from every workspace, or a disabled one? Until it
- * has run, that answer removes nothing ("could not check"). The user read
- * cannot tell (the auth server answers it for a banned user while the access
- * token lives); a session refresh can. It is a forced refresh on a budget of
- * its own (forced-refresh-budget.ts accountCheckRefreshBudget), so it never
- * holds back the 401's answer, nor waits on it. One bounded refresh,
- * numbered as it starts (account-eviction.ts classifyForcedRefresh):
- *   - 'live', the server renewed the session: the account is live
- *     (noteAccountLive) and the answer stands as "removed"; the memberships
- *     are read once more, so the workspace load acts on it;
- *   - 'gone', the server refused it for good: the phone is signed out
- *     locally, marked as a session that ended (the sign-in screen, the queue
- *     kept, what was read forgotten); the eviction at the next sign-in parks
- *     a disabled account's rows;
- *   - 'unknown' (no answer, a 5xx, a 429): nothing is recorded and nothing
- *     is decided on it. The next ask runs once the budget allows.
- * The stored session is read after the refresh in every case: when auth-js
- * removed it (as it does on a 500 or a 429), the same local sign-out follows.
+ * live account removed from every workspace, or a disabled one? Until it has
+ * found the account live, that answer removes nothing ("could not check").
+ *
+ * ONE authenticated read, never a session refresh: the account's own profile
+ * row (`user_profiles`, `id, disabled_at`), sent with the signed-in user's
+ * own unexpired access token and no other (membership-read-session.ts, as the
+ * membership read is), the same user still signed in, in the same session,
+ * after it. Every account may read its own row, disabled or not
+ * (user_profiles_select_self, 0003; `disabled_at` is in the column grant to
+ * signed-in users, 0311 and 0402), and the database answers it without
+ * asking the auth server. Not an /api/v1 read: the API refuses every account
+ * that belongs to no workspace with a plain 401 (web
+ * lib/auth/api-context.ts), live or disabled, so no endpoint can say "live"
+ * for exactly the account this check is for.
+ *   - 'live' (disabled_at null): the account is live (noteAccountLive) and
+ *     the answer stands as "removed"; the memberships are read once more, so
+ *     the workspace load acts on it;
+ *   - 'disabled' (disabled_at set): the phone is signed out at once through
+ *     the involuntary path, the queue kept (account-disabled-sign-out.ts);
+ *   - 'unknown' (no answer, an error, no row): nothing is recorded and
+ *     nothing is decided on it.
+ * At most one at a time and one per ACCOUNT_CHECK_MIN_INTERVAL_MS
+ * (requestAccountCheck).
  */
 async function checkAccountNow(): Promise<void> {
-  const budget = accountCheckRefreshBudget;
-  if (!budget.take()) return;
-  let signedOut = false;
-  let renewed = false;
-  try {
-    const checkSeq = beginSetUpRead();
-    const answer = await withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null);
-    const result = classifyForcedRefresh(answer);
-    const user = result === 'live' ? answer?.data.session?.user : null;
-    if (user) {
-      renewed = true;
-      const waiting = !membershipAnswerStands(user.id);
-      noteAccountLive(user.id, checkSeq);
-      // An answer with no workspace that waited on this check stands now: one
-      // more read, so the workspace load leaves the workspace (loadOrgs).
-      if (waiting && membershipAnswerStands(user.id)) void readSetUpInputsForHold(user.id);
-    }
-    // Unreadable storage counts as a session still stored: nothing is decided on it.
-    signedOut =
-      result === 'gone' ||
-      !(await readDeviceAuthSession().then(
-        (stored) => stored.present,
-        () => true,
-      ));
-    if (signedOut) {
-      const gate = await settleProbeResult(getAccountGateState(), 'signed-out', async () => {
-        await supabase.auth.signOut({ scope: 'local' });
-      });
-      if (gate) setAccountGateState(gate);
-    }
-  } finally {
-    budget.ended(signedOut);
-    if (renewed) budget.backToFirstStep();
+  const userId = await readDeviceAuthSession().then(
+    (stored) => (stored.present ? stored.userId : null),
+    () => null,
+  );
+  if (!userId) return;
+  const sent = await readSessionForMembership(userId);
+  if (!sent) return;
+  // Numbered as it starts: it speaks only for membership answers before it.
+  const checkSeq = beginSetUpRead();
+  const answer = await withTimeout(
+    Promise.resolve(
+      supabase
+        .from('user_profiles')
+        .select('id, disabled_at')
+        // This token and no other: never the public key in its place.
+        .setHeader('Authorization', `Bearer ${sent.accessToken}`)
+        .eq('id', userId)
+        .maybeSingle(),
+    ),
+    PROBE_TIMEOUT_MS,
+    null,
+  );
+  // Signed out, or into another session, while the read was out: could not check.
+  if ((await signedInSessionId(userId)) !== sent.sessionId) return;
+  const finding = classifyOwnProfileRead(answer, userId);
+  if (finding === 'live') {
+    const waiting = !membershipAnswerStands(userId);
+    noteAccountLive(userId, checkSeq);
+    // An answer with no workspace that waited on this check stands now: one
+    // more read, so the workspace load leaves the workspace (loadOrgs).
+    if (waiting && membershipAnswerStands(userId)) void readSetUpInputsForHold(userId);
+  } else if (finding === 'disabled') {
+    await signOutDisabledAccount(userId);
   }
 }
 

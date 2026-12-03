@@ -424,13 +424,8 @@ describe('the paths that can raise the gate', () => {
 
   it('every failed request rings the bus, which filters to 401 itself', () => {
     expect(apiSrc).toContain("import { notifyUnauthorized } from './account-eviction'");
-    expect(apiSrc).toContain('notifyUnauthorized({ status: res.status });');
-  });
-
-  it("a success under the session takes the 401's forced-refresh budget back to its first step", () => {
-    expect(apiSrc).toContain("import { noteAuthenticatedAnswer } from './forced-refresh-budget';");
-    expect(apiSrc).toMatch(
-      /throw new ApiError\(message, res\.status, code, details\);\s*\}[\s\S]{0,300}if \(auth\.userId !== null\) noteAuthenticatedAnswer\(\);\s*return \(await res\.json\(\)\) as T;/,
+    expect(apiSrc).toContain(
+      'notifyUnauthorized({ status: res.status, reason, userId: auth.userId });',
     );
   });
 
@@ -574,35 +569,44 @@ describe('the init failure log names the subsystem that actually failed', () => 
 });
 
 /**
- * docket #598 A25: the 401 bus probes, and when the user read says the
- * account is active (the auth server answers it for a banned user while the
- * access token lives), forces one bounded session refresh. A refusal signs
- * the phone out through the local sign-out; the queue is left to the
- * involuntary path, never rejected here.
+ * The 401 bus (review of docket #598 A25): every 401 does what it did before,
+ * the user probe, throttled; a 401 whose body says the request's own account
+ * is disabled signs the phone out at once through the involuntary path. No
+ * session refresh is ever forced: the web API cannot tell an auth server that
+ * did not answer from a refused token, and auth-js removes the session on a
+ * 500 or a 429, so a forced refresh during an auth server problem would have
+ * signed healthy accounts out.
  */
-describe('a 401 the user read cannot explain forces one bounded refresh', () => {
-  it('the bus runs answerUnauthorized with the gate probe and a bounded refreshSession', () => {
+describe('a 401 probes; a 401 naming a disabled account signs out; nothing forces a refresh', () => {
+  it('the handler: a disabled signal for a named account signs out, anything else probes', () => {
     const src = flat(gate);
-    expect(src).toContain('setUnauthorizedHandler(() => { void onUnauthorized(); });');
     expect(src).toContain(
-      "probe: runProbe, current: getAccountGateState, refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null), signOutLocal: async () => { await supabase.auth.signOut({ scope: 'local' }); },",
+      'setUnauthorizedHandler((signal) => { if (signal.accountDisabled && signal.userId) { void signOutDisabledAccount(signal.userId); return; } void probeNow(); });',
     );
-    // Forced for every 401 the probe says active, whatever the body says
-    // (the web API's 401 bodies do not tell the reasons apart), and the
-    // session stored after it read in every case (review of #598 A25). The
-    // gate a settled answer reaches is applied by answerUnauthorized itself,
-    // as its scheduled retry has no caller to hand it to.
-    expect(src).toContain(
-      'storedSession: readDeviceAuthSession, applyGate: setAccountGateState, });',
-    );
-    expect(src).not.toMatch(/forceRefresh|unauthorizedNamesInvalidSession/);
-    const handler = src.slice(src.indexOf('const onUnauthorized = React.useCallback('));
-    expect(handler.slice(0, handler.indexOf('}, [runProbe]);'))).not.toMatch(
-      /rejectAllPending|wipeFor/,
+    expect(src).toContain("import { signOutDisabledAccount } from './account-disabled-sign-out';");
+  });
+
+  it('the disabled sign-out is the involuntary one: local scope, the queue kept, nothing wiped', () => {
+    const src = flat(read('./account-disabled-sign-out.ts'));
+    expect(src).toContain('signOutForDisabledAnswer({');
+    expect(src).toContain("await supabase.auth.signOut({ scope: 'local' });");
+    expect(src).toContain('if (gate) setAccountGateState(gate);');
+    expect(src).not.toMatch(/rejectAllPending|wipeFor|setAccountGateState\('disabled'\)/);
+    // It settles as a session the server ended (account-eviction.ts).
+    expect(flat(evictionSrc)).toContain(
+      "const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);",
     );
   });
 
-  it('the refresh is not asked for anywhere else in the gate', () => {
-    expect(flat(gate).match(/refreshSession\(/g)).toHaveLength(1);
+  it('no session refresh is asked for on the 401 path, the gate, the bus or the account check', () => {
+    for (const [name, src] of [
+      ['use-account-gate.ts', gate],
+      ['account-eviction.ts', evictionSrc],
+      ['api.ts', apiSrc],
+      ['account-disabled-sign-out.ts', read('./account-disabled-sign-out.ts')],
+      ['set-up-inputs-source.ts', read('./set-up-inputs-source.ts')],
+    ] as const) {
+      expect(code(src), name).not.toMatch(/refreshSession|forced-refresh-budget|classifyForcedRefresh/);
+    }
   });
 });

@@ -86,10 +86,17 @@ vi.mock('./supabase', () => {
       status: 200,
     }),
   };
+  // The account's own row: its default workspace (use-workspace.ts) and,
+  // for the account check (set-up-inputs-source.ts), not disabled, so the
+  // account is live.
   const profiles = {
     select: () => profiles,
+    setHeader: () => profiles,
     eq: () => profiles,
-    maybeSingle: async () => ({ data: { default_organization_id: 'org-a' }, error: null }),
+    maybeSingle: async () => ({
+      data: { id: 'u1', default_organization_id: 'org-a', disabled_at: null },
+      error: null,
+    }),
   };
   const warehouses = {
     select: () => warehouses,
@@ -110,12 +117,6 @@ vi.mock('./supabase', () => {
           error: null,
         }),
         getUser: async () => ({ data: { user: { id: 'u1', factors: [] } }, error: null }),
-        // The account check (set-up-inputs-source.ts): the server renews the
-        // session, so the account is live.
-        refreshSession: async () => ({
-          data: { session: { user: { id: 'u1' } }, user: { id: 'u1' } },
-          error: null,
-        }),
         onAuthStateChange: (cb: typeof auth.listener) => {
           auth.listener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };

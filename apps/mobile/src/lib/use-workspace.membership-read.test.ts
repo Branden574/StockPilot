@@ -185,7 +185,7 @@ describe('a membership answer is recorded only for a read sent under the user’
     expect(await loadOrgs('u1')).toBeNull();
     expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
     expect(checks.count).toBe(1);
-    // The check renewed the session after that answer: it stands.
+    // The check found the account live after that answer: it stands.
     noteAccountLive('u1', beginSetUpRead());
     expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
     expect(await loadOrgs('u1')).toEqual([]);

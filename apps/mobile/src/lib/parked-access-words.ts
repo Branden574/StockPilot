@@ -18,8 +18,8 @@
  *     off, or a row that does not record enough to tell) was sent but not
  *     confirmed, and says so: it may have been applied;
  *   - "no longer a member" only once the account is known to be live (the
- *     membership answer still listed another workspace, or a session refresh
- *     that started after that answer renewed the session): a disabled
+ *     membership answer still listed another workspace, or an account check
+ *     that started after that answer found the account live): a disabled
  *     account reads no workspace at all, and its changes are parked with the
  *     disabled sentence by the account eviction instead.
  */
@@ -69,6 +69,13 @@ export interface SendRecord {
   sendsOpen?: number | null;
   /** Sends answered with a refusal; NULL: not recorded. */
   sendsRefused?: number | null;
+  /**
+   * The row's status. 'sending' is the in-flight mark: this build counts its
+   * own send open in the same statement that sets it (queue.ts markSending,
+   * cycle-count-cache.ts outboxMarkSending), so a row marked in flight with
+   * no send open was marked by an older build, which keeps no counters.
+   */
+  status?: string | null;
 }
 
 export type SendHistory = 'never-sent' | 'refused' | 'not-confirmed';
@@ -86,16 +93,24 @@ export type SendHistory = 'never-sent' | 'refused' | 'not-confirmed';
  * This build never leaves that shape for a row it did not send: a send held
  * back before it left the device takes its attempt off again (queue.ts
  * markHeld), and the count engine counts an attempt only with an answer.
- * queue.ts PARKED_SENTENCE_SQL is the same rule in SQL.
+ * The count engine's send cut off before any answer leaves no attempt at
+ * all, so an older build's count still on its way, or cut off, shows only as
+ * the in-flight mark ('sending') with no send open: "not confirmed" as well
+ * (the startup reclaim, db.ts initDb, keeps that mark as an open send when
+ * it puts the row back in the queue). queue.ts PARKED_SENTENCE_SQL is the
+ * same rule in SQL.
  */
 export function sendHistory(row: SendRecord): SendHistory {
   const { sendsOpen, sendsRefused } = row;
+  const inFlight = row.status === 'sending';
   if (typeof sendsOpen === 'number' && typeof sendsRefused === 'number') {
-    if (sendsOpen !== 0) return 'not-confirmed';
+    if (sendsOpen !== 0 || inFlight) return 'not-confirmed';
     if (sendsRefused > 0) return 'refused';
     return (row.attempts ?? 0) > 0 ? 'not-confirmed' : 'never-sent';
   }
-  return (row.attempts ?? 0) > 0 || row.lastAttemptAt != null ? 'not-confirmed' : 'never-sent';
+  return (row.attempts ?? 0) > 0 || row.lastAttemptAt != null || inFlight
+    ? 'not-confirmed'
+    : 'never-sent';
 }
 
 /**

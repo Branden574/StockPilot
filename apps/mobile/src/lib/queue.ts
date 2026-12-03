@@ -270,17 +270,18 @@ export async function markRejectedWithin(
 /**
  * parked-access-words.ts sendHistory in SQL, choosing a parked row's
  * sentence per row in one statement (rejectAllPending). A row that records
- * its sends (sends_open and sends_refused both set): any send still open is
- * not confirmed; else one refused send or more is refused; else an attempt
- * above zero (an older build sent it after a rollback) is not confirmed;
- * else never sent. A row that does not: any attempt or send time is not
- * confirmed, else never sent. Parameters from parkedSentenceParams, in this
+ * its sends (sends_open and sends_refused both set): any send still open, or
+ * the in-flight mark ('sending') with none open (an older build's send, after
+ * a rollback), is not confirmed; else one refused send or more is refused;
+ * else an attempt above zero (an older build sent it after a rollback) is not
+ * confirmed; else never sent. A row that does not: any attempt, send time or
+ * in-flight mark is not confirmed, else never sent. Parameters from parkedSentenceParams, in this
  * order.
  */
 export const PARKED_SENTENCE_SQL = `case
   when sends_open is not null and sends_refused is not null then
-    case when sends_open <> 0 then ? when sends_refused > 0 then ? when attempts > 0 then ? else ? end
-  when attempts > 0 or last_attempt_at is not null then ?
+    case when sends_open <> 0 or status = 'sending' then ? when sends_refused > 0 then ? when attempts > 0 then ? else ? end
+  when attempts > 0 or last_attempt_at is not null or status = 'sending' then ?
   else ?
 end`;
 

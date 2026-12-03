@@ -53,22 +53,24 @@ import { monotonicNow } from './monotonic-clock';
  * decision, the drains and the hold (workspaceAccessIn):
  *   'member'  the kept memberships list the workspace;
  *   'removed' a membership read ANSWERED this run without it, and that
- *             answer lists another workspace, or lists none at all and a
- *             session refresh that STARTED after the first of those answers
- *             in a row renewed the session (noteAccountLive: the account is
- *             live, so it was removed from every workspace; a disabled
- *             account's read answers with no workspace either, and its
- *             refresh is refused);
+ *             answer lists another workspace, or lists none at all and an
+ *             account check that STARTED after the first of those answers
+ *             in a row found the account live (noteAccountLive: its own
+ *             profile row, read with its own token, says it is not
+ *             disabled, so it was removed from every workspace; a disabled
+ *             account's read answers with no workspace either, and its row
+ *             says disabled);
  *   'unknown' anything else: nothing read this run (only an earlier run's
  *             save, or nothing kept), or an answer that lists no workspace
- *             at all before that refresh. A read that failed or did not
+ *             at all before that check. A read that failed or did not
  *             answer never changes what was kept, and only a read sent
  *             with the signed-in user's own access token, the same user
  *             still signed in after it, is recorded at all (use-workspace.ts
  *             loadOrgs): "could not check" is never "removed".
- * The refresh (the account check) is asked for when such an answer arrives
- * and by the drains (requestAccountCheck), within its own forced-refresh
- * budget; one the server refuses for good signs the phone out locally.
+ * The account check (set-up-inputs-source.ts checkAccountNow: one read of
+ * the account's own profile row, never a session refresh) is asked for when
+ * such an answer arrives and by the drains (requestAccountCheck); a row that
+ * says the account is disabled signs the phone out locally, the queue kept.
  *
  * 'removed' HOLDS a queued row; it does not park it. A row is parked only
  * once the removal is CONFIRMED (workspaceRemovalConfirmed): a second
@@ -191,8 +193,8 @@ export type SetUpReadOutcome = 'answered' | 'failed' | 'no-answer';
 const readOutcomes = new Map<string, { outcome: SetUpReadOutcome; readSeq: number }>();
 
 /**
- * Per account: the number taken at the START of the newest session check
- * that found the session live (noteAccountLive). It speaks for a membership
+ * Per account: the number taken at the START of the newest account check
+ * that found the account live (noteAccountLive). It speaks for a membership
  * answer only when it is the later of the two.
  */
 const accountLiveAt = new Map<string, number>();
@@ -259,7 +261,7 @@ let followUp: Promise<void> | null = null;
 let followUpFor: string | null = null;
 let lastAskAt = -Infinity;
 let lastReadAskedAt = -Infinity;
-/** The session check registered by set-up-inputs-source.ts (registerAccountCheck). */
+/** The account check registered by set-up-inputs-source.ts (registerAccountCheck). */
 let accountCheck: (() => Promise<void>) | null = null;
 let accountCheckInFlight = false;
 let lastAccountCheckAt = -Infinity;
@@ -306,18 +308,23 @@ function inputsFromRow(row: MembershipRowForSetUp): WorkspaceSetUpInputs {
  * still signed in after it (use-workspace.ts loadOrgs); `proof` says which
  * session and when it started (a test that leaves it out reads as one
  * session, started as it is recorded).
+ *
+ * True when the answer was recorded. False when it was ignored: it started
+ * before a sign-out, or before the answer already kept (a slower, older read
+ * that landed late says less). The caller acts only on an answer recorded
+ * here (use-workspace.ts loadOrgs), never on one ignored.
  */
 export function recordMembershipInputs(
   userId: string,
   rows: readonly MembershipRowForSetUp[],
   readSeq: number,
   proof?: MembershipReadProof,
-): void {
+): boolean {
   // Started before a sign-out: that account's inputs are gone with it.
-  if (readSeq <= forgottenAt) return;
+  if (readSeq <= forgottenAt) return false;
   const current = memberships.get(userId);
   // A slower read that started before the one already kept says less.
-  if (current && current.readSeq !== null && current.readSeq > readSeq) return;
+  if (current && current.readSeq !== null && current.readSeq > readSeq) return false;
   const orgs: Record<string, WorkspaceSetUpInputs> = {};
   for (const row of rows) {
     if (typeof row.organizationId !== 'string' || !row.organizationId) continue;
@@ -329,6 +336,7 @@ export function recordMembershipInputs(
   save(userId, orgs);
   keepOutcome(userId, readSeq, 'answered');
   changed();
+  return true;
 }
 
 /** Keeps what this answer says for the two-step removal (SignInAnswers). */
@@ -496,8 +504,8 @@ export function workspaceAccessIn(userId: string | null, orgId: string | null): 
 
 /**
  * Whether this run's membership answer for the account says what it lists
- * (see the file header): it lists some workspace, or it lists none and a
- * session check that started after the first of those answers in a row
+ * (see the file header): it lists some workspace, or it lists none and an
+ * account check that started after the first of those answers in a row
  * found the account live. False with no answer this run.
  */
 export function membershipAnswerStands(userId: string | null): boolean {
@@ -550,10 +558,10 @@ export function removalRecheckDue(
 }
 
 /**
- * A session check (set-up-inputs-source.ts) found this account's session
- * live: the server renewed it. `checkSeq` is what beginSetUpRead gave the
- * check as it STARTED, so it proves the account live only for a membership
- * answer that began before it.
+ * The account check (set-up-inputs-source.ts) found this account live: its
+ * own profile row says it is not disabled. `checkSeq` is what beginSetUpRead
+ * gave the check as it STARTED, so it proves the account live only for a
+ * membership answer that began before it.
  */
 export function noteAccountLive(userId: string | null | undefined, checkSeq: number): void {
   if (typeof userId !== 'string' || !userId) return;
@@ -570,7 +578,7 @@ export function noteAccountLive(userId: string | null | undefined, checkSeq: num
  * Whether the account is known to be live since the membership answers this
  * run kept for it, for a parked row's sentence (removed-workspace-parking.ts):
  * the same test as membershipAnswerStands. The newest answer listed some
- * workspace (a disabled account's lists none), or a session check that
+ * workspace (a disabled account's lists none), or an account check that
  * started after the first of the answers in a row that listed none found the
  * session live. False when no answer was kept this run.
  */
@@ -747,16 +755,16 @@ export function setUpInputsReadInFlight(): Promise<void> | null {
   return readInFlight;
 }
 
-/** At most one session check asked for by the drains per this many milliseconds. */
+/** At most one account check asked for by the drains per this many milliseconds. */
 export const ACCOUNT_CHECK_MIN_INTERVAL_MS = SET_UP_READ_MIN_INTERVAL_MS;
 
 /**
- * Ask for the session check (registerAccountCheck): an answer with no
+ * Ask for the account check (registerAccountCheck): an answer with no
  * workspace at all stands only after it (membershipAnswerStands), since that
  * answer is what a disabled account reads too, and a queued row never sent
  * waits on it for its sentence. One at a time, and at most one per
  * ACCOUNT_CHECK_MIN_INTERVAL_MS (monotonic) however many ask; the check
- * itself also waits for its own forced-refresh budget. Never throws.
+ * itself is one read and never a session refresh. Never throws.
  */
 export function requestAccountCheck(now: number = monotonicNow()): void {
   if (!accountCheck || accountCheckInFlight) return;
@@ -777,7 +785,7 @@ export function requestAccountCheck(now: number = monotonicNow()): void {
     });
 }
 
-/** Registered once (set-up-inputs-source.ts): the session check requestAccountCheck runs. */
+/** Registered once (set-up-inputs-source.ts): the account check requestAccountCheck runs. */
 export function registerAccountCheck(check: (() => Promise<void>) | null): void {
   accountCheck = check;
 }

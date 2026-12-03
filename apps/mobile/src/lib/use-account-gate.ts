@@ -10,7 +10,6 @@ import {
 } from './account-disabled-state';
 import {
   accountScopedStorageKeys,
-  answerUnauthorized,
   evictedAccountId,
   gateForRevocation,
   probeAndSettle,
@@ -21,6 +20,7 @@ import {
   unverifiedRetryDelayMs,
   withTimeout,
 } from './account-eviction';
+import { signOutDisabledAccount } from './account-disabled-sign-out';
 import { endAccountEpoch } from './account-epoch';
 import { holdDeviceOrderSends } from './order-storefront/services';
 import { wipeForEviction } from './db';
@@ -176,39 +176,24 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
     [runProbe],
   );
 
-  /**
-   * A 401's answer (account-eviction.ts answerUnauthorized, docket #598 A25):
-   * the probe, then, when the user read says the account is active, ONE
-   * bounded session refresh, within the 401's own budget
-   * (forced-refresh-budget.ts); a 401 the budget refuses gets one retry when
-   * it allows. The auth server answers the user read for a banned user while
-   * the access token lives, so a disabled account's refused writes left the
-   * phone signed in until its next token refresh. A refresh the server
-   * refuses for good, or one after which no session is stored, signs this
-   * phone out at once (local scope) onto the sign-in screen; the queue is
-   * kept, as on every involuntary sign-out.
-   */
-  const onUnauthorized = React.useCallback(async (): Promise<void> => {
-    await answerUnauthorized({
-      probe: runProbe,
-      current: getAccountGateState,
-      refresh: () => withTimeout(supabase.auth.refreshSession(), PROBE_TIMEOUT_MS, null),
-      signOutLocal: async () => {
-        await supabase.auth.signOut({ scope: 'local' });
-      },
-      storedSession: readDeviceAuthSession,
-      applyGate: setAccountGateState,
-    });
-  }, [runProbe]);
-
-  // Any 401, anywhere in the app, gets ONE throttled answer. Registered here so
+  // Any 401, anywhere in the app, gets ONE throttled probe. Registered here so
   // api.ts stays a plain module with no supabase / router / SQLite imports.
+  // A 401 whose body says the request's own account is disabled (the web API
+  // adds `reason: 'account_disabled'` only for a token the auth server
+  // verified, account-eviction.ts UnauthorizedSignal) signs the phone out at
+  // once instead, through the path a session the server ended takes: the
+  // sign-in screen, the queue kept (account-disabled-sign-out.ts). Nothing
+  // here ever forces a session refresh.
   React.useEffect(() => {
-    setUnauthorizedHandler(() => {
-      void onUnauthorized();
+    setUnauthorizedHandler((signal) => {
+      if (signal.accountDisabled && signal.userId) {
+        void signOutDisabledAccount(signal.userId);
+        return;
+      }
+      void probeNow();
     });
     return () => setUnauthorizedHandler(null);
-  }, [onUnauthorized]);
+  }, [probeNow]);
 
   // Re-probe in the BACKGROUND while the status is unreadable, instead of
   // blocking the app behind a retry screen. A GoTrue 5xx says nothing about

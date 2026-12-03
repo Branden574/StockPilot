@@ -143,9 +143,20 @@ export async function initDb(): Promise<void> {
   // replay, and a row left 'sending' may have reached the server before the
   // app died. It is parked as "Not confirmed" instead, naming the item and the
   // change, and never re-sent. Same transaction, before the general reset.
+  //
+  // The in-flight mark is the only record of an OLDER build's send (after a
+  // rollback): that build keeps no send counters, and its count engine counts
+  // no attempt until an answer. This build counts its own send open in the
+  // statement that marks it, so a row left 'sending' with no send open was
+  // sent by an older build and may have been applied. Before the mark goes,
+  // that send is counted open, so the row's words, should it be parked, say
+  // "sent but not confirmed" (parked-access-words.ts sendHistory).
   try {
     await queuedWrite(async (db) => {
       await parkOrphanedAdjustments(db);
+      await db.runAsync(
+        "update pending_actions set sends_open = 1 where status = 'sending' and sends_open = 0",
+      );
       await db.runAsync("update pending_actions set status = 'pending' where status = 'sending'");
     });
   } catch {

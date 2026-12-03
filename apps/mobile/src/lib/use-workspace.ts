@@ -24,6 +24,7 @@ import { refreshEffectivePermissions } from './use-effective-permissions';
 import { refreshWarehouseScope } from './warehouse-scope';
 import { chooseActiveOrg } from './workspace-choice';
 import {
+  forgetSavedWorkspace,
   readCacheRepairOwed,
   readOlderBuildWorkspaceSince,
   readSavedWorkspace,
@@ -171,7 +172,10 @@ function publish(next: Partial<WorkspaceState>) {
  * the read was sent with the signed-in user's own unexpired access token and
  * the same user is still signed in, in the same session, after it
  * (membership-read-session.ts). Otherwise it is "could not check": nothing
- * is recorded as an answer, and null is returned.
+ * is recorded as an answer, and null is returned. So is an answer the
+ * recorder ignores (set-up-inputs.ts recordMembershipInputs answers false):
+ * a read that started before the answer already kept and landed after it
+ * never leaves the workspace shown, nor hands its older list to a load.
  *
  * An answer that lists NO workspace at all removes nothing by itself: it is
  * what a disabled account reads too. It is recorded, the account check is
@@ -208,7 +212,7 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
     return null;
   }
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  recordMembershipInputs(
+  const recorded = recordMembershipInputs(
     userId,
     rows.map((r) => ({
       organizationId: r.organization_id as string,
@@ -218,6 +222,10 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
     readSeq,
     { signInId: sent.sessionId, startedAt },
   );
+  // Ignored by the recorder (it started before the answer already kept, or
+  // before a sign-out): an older answer that landed late says less, so it
+  // leaves nothing and chooses nothing. Could not check.
+  if (!recorded) return null;
   if (!membershipAnswerStands(userId)) {
     // No workspace at all, and the account not yet known to be live.
     requestAccountCheck();
@@ -273,7 +281,53 @@ export function leaveRemovedWorkspace(userId: string, memberships?: OrgOption[])
   workspaceSwitches += 1;
   for (const fn of listeners) fn(cached);
   noteHoldWorkspace(userId, null);
+  // Its saved record goes too, so requests stop naming it (forgetLeftWorkspace).
+  void forgetLeftWorkspace(userId, shown);
   void retryWorkspace(memberships);
+}
+
+/**
+ * Saves of a chosen workspace asked for by this app (the workspace load and
+ * the switch), counted just before each is asked for, with no await between:
+ * forgetLeftWorkspace removes the saved record only when none was asked for
+ * since it started.
+ */
+let workspaceSaves = 0;
+
+/**
+ * THE SAVED RECORD OF A WORKSPACE THE ACCOUNT WAS REMOVED FROM (review of
+ * docket B170). leaveRemovedWorkspace takes it off the screen, but its saved
+ * record stayed: every request went on naming it (api.ts orgHeader), and
+ * queued work with no workspace of its own went on being stamped with it,
+ * until a load saved another. With no other workspace to choose, none ever
+ * was. Now the record is forgotten (workspace-keys.ts forgetSavedWorkspace)
+ * when it still names the workspace left, as this account's or an older
+ * build's with no owner. Another account's record names nothing for this
+ * one and is left alone.
+ *
+ * The record is also the signal that the cache holds that workspace's rows
+ * (workspace-choice.ts resetCache), so the cache repair is recorded as owed
+ * BEFORE it is removed, and nothing is removed when that cannot be recorded:
+ * the next load still clears the cache. Not when a workspace was saved since
+ * this started (a load or a switch chose one: its save stands), nor when the
+ * account changed. Never throws.
+ */
+async function forgetLeftWorkspace(userId: string, orgId: string): Promise<void> {
+  const epochAtStart = accountEpoch();
+  const savesAtStart = workspaceSaves;
+  try {
+    const saved = await readSavedWorkspace(AsyncStorage);
+    if (saved.orgId !== orgId || (saved.ownerId !== null && saved.ownerId !== userId)) return;
+    if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;
+    await recordRepairOwed();
+    // Checked and asked for in one step, with no await between: a save asked
+    // for after this lands after the removal (AsyncStorage applies them in
+    // the order they were asked for).
+    if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;
+    await forgetSavedWorkspace(AsyncStorage);
+  } catch (err) {
+    console.warn('[workspace] forgetting the saved workspace that was left failed', err);
+  }
 }
 
 /**
@@ -637,6 +691,7 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
     (repairRecord !== null || !resetCache)
   ) {
     try {
+      workspaceSaves += 1;
       await saveWorkspace(AsyncStorage, activeOrgId, userId);
       savedNow = true;
     } catch (err) {
@@ -857,6 +912,7 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
   // switch is counted, so the count and the save below stay one step.
   const repairRecord = await recordRepairOwed();
   if (epoch !== accountEpoch()) return; // signed out meanwhile: save nothing
+  workspaceSaves += 1;
   switchesStarted += 1;
   // ONE write, the workspace with its owner. A failed save is a failed switch:
   // it throws here, before anything is wiped or shown, so the previous

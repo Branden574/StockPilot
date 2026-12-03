@@ -14,19 +14,19 @@ import { accountLiveSinceAnswer, requestAccountCheck } from './set-up-inputs';
  *   - any other send recorded, or a row that does not record enough to tell
  *     (parked-access-words.ts sendHistory): sent but not confirmed;
  *   - never sent, and the account is known to be live (the membership answer
- *     listed another workspace, or a session check that started after the
- *     answer renewed the session): it was not sent, as the account is no
+ *     listed another workspace, or an account check that started after the
+ *     answer found the account live): it was not sent, as the account is no
  *     longer a member;
  *   - never sent, the answer listed no workspace at all, and nothing since
  *     shows the account live: that answer is also what a disabled account
  *     reads. Such an answer removes nothing until the account check has
  *     found the account live (set-up-inputs.ts membershipAnswerStands), so
  *     this is a guard only. The row is left exactly as it is (null) and the
- *     session check is asked for (set-up-inputs.ts requestAccountCheck, at
- *     most one per interval). A check that renews the session lets the next
- *     pass park it as above; one the server refuses ends the session (the
- *     phone signs out, the queue kept), and the eviction at the next sign-in
- *     parks it with the disabled sentence.
+ *     account check is asked for (set-up-inputs.ts requestAccountCheck, at
+ *     most one per interval). A check that finds the account live lets the
+ *     next pass park it as above; one that finds it disabled signs the phone
+ *     out (the queue kept), and the eviction at the next sign-in parks it
+ *     with the disabled sentence.
  *
  * A stock adjustment names the item and the change first, as every parked
  * adjustment does (adjust-outbox.ts).

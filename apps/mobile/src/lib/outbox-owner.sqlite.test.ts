@@ -626,6 +626,73 @@ describe('the parked words follow what each send was answered', () => {
     expect(lastError(60)).toBe(PARKED_SENT_NOT_CONFIRMED);
   });
 
+  /**
+   * After a rollback (point 6 of the second review): a count this build
+   * queued (counters 0 and 0) that an older build then marked in flight. That
+   * build keeps no counters, and its count engine counts no attempt until an
+   * answer, so the in-flight mark is all that shows the send, which may have
+   * been applied.
+   */
+  const olderBuildMarksInFlight = (id: number) =>
+    raw
+      .prepare("update pending_actions set status = 'sending', last_attempt_at = 9 where id = ?")
+      .run(id);
+
+  it('a count at 0 and 0 with no attempt, marked in flight by an older build: sent but not confirmed', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, sendHistory } = await import('./parked-access-words');
+    cacheLine('l7');
+    const id = (await cache.updateLocalLine('l7', 2))?.outboxId ?? -1;
+    olderBuildMarksInFlight(id);
+    const row = raw
+      .prepare('select attempts, sends_open, sends_refused, status from pending_actions where id = ?')
+      .get(id) as { attempts: number; sends_open: number; sends_refused: number; status: string };
+    expect(row).toEqual({ attempts: 0, sends_open: 0, sends_refused: 0, status: 'sending' });
+    expect(
+      sendHistory({
+        attempts: row.attempts,
+        sendsOpen: row.sends_open,
+        sendsRefused: row.sends_refused,
+        status: row.status,
+      }),
+    ).toBe('not-confirmed');
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(id)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it('the startup reclaim keeps that mark as an open send; this build own sends and older rows are left as counted', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, removedWorkspaceSentence } =
+      await import('./parked-access-words');
+    const owner = { orgId: 'org-a', userId: 'u1' };
+    cacheLine('l8');
+    const older = (await cache.updateLocalLine('l8', 2))?.outboxId ?? -1;
+    olderBuildMarksInFlight(older);
+    cacheLine('l9');
+    const own = (await cache.updateLocalLine('l9', 5))?.outboxId ?? -1;
+    await cache.outboxMarkSending(own, owner); // this build, cut off mid-send
+    seed({ id: 70, user: 'u1', status: 'sending' }); // queued before the counters
+    const neverSent = await engine1();
+
+    await (await import('./db')).initDb();
+
+    expect(
+      raw
+        .prepare('select id, status, sends_open, sends_refused from pending_actions order by id')
+        .all(),
+    ).toEqual([
+      { id: older, status: 'pending', sends_open: 1, sends_refused: 0 },
+      { id: own, status: 'pending', sends_open: 1, sends_refused: 0 },
+      { id: 70, status: 'pending', sends_open: null, sends_refused: null },
+      { id: neverSent, status: 'pending', sends_open: 0, sends_refused: 0 },
+    ]);
+    // The drains' words for it, as for the eviction's.
+    const queued = await cache.outboxQueued();
+    const olderRow = queued.find((r) => r.id === older)!;
+    expect(removedWorkspaceSentence(olderRow, true)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(older)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(neverSent)).toBe('not sent');
+  });
+
   it("the eviction's SQL and the drains' rule choose the same sentence for every row", async () => {
     const { PARKED_NOT_A_MEMBER, removedWorkspaceSentence } = await import('./parked-access-words');
     const cases: [number | null, number | null, number, number | null][] = [];
