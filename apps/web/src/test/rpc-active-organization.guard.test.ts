@@ -1797,7 +1797,10 @@ const S41_ROW_PROOFS: ReadonlyArray<{ file: string; member: string; write: strin
  * OrderRequestsService.setWarehousePublicOrderable (which reads the setting
  * it had, for its audit row) are not here: a read of the row precedes each,
  * which this scan accepts as the row's proof without seeing that a miss
- * refuses. row-writes.other-organization.test.ts covers all three.
+ * refuses. row-writes.other-organization.test.ts covers all three for a row
+ * of another organization, and settings-writes.audit-and-refusals.test.ts
+ * (also in scripts/security-test.sh) proves that setWarehousePublicOrderable
+ * refuses a write that changed no row after its read.
  */
 const S41_SITES: ReadonlyArray<{
   file: string;

@@ -1,3 +1,6 @@
+// Security invariant (S41, listed in scripts/security-test.sh): a write that
+// read its row first and then changed no row is refused, with no audit row.
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MODULE_REGISTRY, type ModuleId } from '@stockpilot/core';
