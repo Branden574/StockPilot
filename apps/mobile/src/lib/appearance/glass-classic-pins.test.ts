@@ -162,7 +162,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // spinner shows the screen's Back control, and when the account has no workspace, or none is
   // known within 20 seconds, the screen says "Could not load this item" and OK leaves it, Home at
   // a cold start; approved for this file). Before this the pin was 864998de...9922.
-  'app/item/[id].tsx': '1ff820aeb18fbc384e97f3bc3d94576506a9403653e30a3ead298dbdd144a657',
+  // Re-pinned for walk N (Classic is meant to change: "Could not load this item" is raised once at
+  // most, whether a failed first read or a workspace that never came raised it, and the wait for a
+  // workspace does not give up while the stored session is still being read at a cold start from a
+  // link; no new wording; the item screen is one of the two files this change may re-pin). Before
+  // this the pin was 1ff820ae...a657.
+  'app/item/[id].tsx': '0502769d5eb843e197ebaacc303e8f7c34eca2c5bad6d8801140b42b3ab5fbc8',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that

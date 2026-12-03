@@ -118,6 +118,7 @@ import { isOfflineState } from '@/lib/exceptions-api';
 import { canOpenCountScreen } from '@/lib/verification-api';
 import { useOrg } from '@/lib/use-org';
 import { waitForWorkspace } from '@/lib/item-workspace-wait';
+import { workspaceLoadingNow } from '@/lib/use-workspace';
 import { signItemImage } from '@/lib/image-cache';
 import { uploadItemPhoto, type ItemPhotoPlacement } from '@/lib/item-photo-upload';
 import { ADJUST_STOCK_KIND, describeQueuedChanges } from '@/lib/adjust-outbox';
@@ -756,25 +757,34 @@ export default function ItemDetail() {
   // The workspace and item whose "not in this workspace" alert is up: `load`
   // runs again when the role or the workspace changes, after the alert.
   const notInWorkspaceAlertedFor = React.useRef<string | null>(null);
-  // Whether the "Could not load this item" alert for no workspace is up.
-  const noWorkspaceAlerted = React.useRef(false);
+  // Whether a "Could not load this item" alert is up. Two things raise it, a
+  // first item read that failed and a workspace that never came, and at a
+  // cold start offline both happen, seconds apart: it is raised once, and OK
+  // leaves the screen.
+  const couldNotLoadAlerted = React.useRef(false);
 
   // NO ENDLESS SPINNER (review of docket B170). Nothing of the item is drawn
   // until the workspace is known (load), and the spinner shows the screen's
   // back control meanwhile. When the account turns out to have no workspace,
   // or none is known within 20 seconds (item-workspace-wait.ts), the screen
   // says it could not load the item, and OK leaves it: back, or Home at a
-  // cold start from a notification, where nothing is behind it.
+  // cold start from a notification, where nothing is behind it. Nobody signed
+  // in yet (a cold start from a link, the session still being read) and a
+  // load just started in this commit (workspaceLoadingNow) are still waiting.
+  const signedIn = user !== null;
   React.useEffect(
     () =>
-      waitForWorkspace({ orgId, loading: workspaceLoading }, () => {
-        if (noWorkspaceAlerted.current) return;
-        noWorkspaceAlerted.current = true;
-        Alert.alert('Could not load this item', 'Check your connection and try again.', [
-          { text: 'OK', onPress: () => leaveItemScreen(router) },
-        ]);
-      }),
-    [orgId, workspaceLoading, router],
+      waitForWorkspace(
+        { orgId, loading: workspaceLoading || workspaceLoadingNow(), signedIn },
+        () => {
+          if (couldNotLoadAlerted.current) return;
+          couldNotLoadAlerted.current = true;
+          Alert.alert('Could not load this item', 'Check your connection and try again.', [
+            { text: 'OK', onPress: () => leaveItemScreen(router) },
+          ]);
+        },
+      ),
+    [orgId, workspaceLoading, signedIn, router],
   );
 
   const load = React.useCallback(async () => {
@@ -827,6 +837,8 @@ export default function ItemDetail() {
       // exact moment the adjust path re-reads after an unconfirmed write —
       // told the operator the item no longer existed and navigated away.
       if (paintedItemId.current === id) return;
+      if (couldNotLoadAlerted.current) return;
+      couldNotLoadAlerted.current = true;
       Alert.alert('Could not load this item', 'Check your connection and try again.', [
         { text: 'OK', onPress: () => leaveItemScreen(router) },
       ]);

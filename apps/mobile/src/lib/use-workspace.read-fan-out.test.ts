@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { endAccountEpoch } from './account-epoch';
 import { createSharedReads } from './shared-read';
 import * as workspace from './use-workspace';
-import { loadOrgs, useWorkspace } from './use-workspace';
+import { loadOrgs, useWorkspace, workspaceLoadingNow } from './use-workspace';
 
 /**
  * ONE WORKSPACE READ OF EACH KIND AT A TIME (simulator walk N, 2026-12-03).
@@ -219,6 +219,17 @@ describe('the workspace loads share one read of each kind', () => {
     release();
     await own;
     await settled();
+  });
+});
+
+describe('workspaceLoadingNow', () => {
+  it('counts a load as soon as a mount has started it, before any render shows it, and not once it ended', async () => {
+    const release = holdReads('organization_members');
+    useWorkspace();
+    expect(workspaceLoadingNow()).toBe(true);
+    release();
+    await settled();
+    expect(workspaceLoadingNow()).toBe(false);
   });
 });
 

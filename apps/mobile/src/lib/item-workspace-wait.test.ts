@@ -17,31 +17,53 @@ describe('waitForWorkspace', () => {
 
   it('a workspace known: never gives up', () => {
     const giveUp = vi.fn();
-    expect(waitForWorkspace({ orgId: 'org-a', loading: false }, giveUp)).toBeUndefined();
-    expect(waitForWorkspace({ orgId: 'org-a', loading: true }, giveUp)).toBeUndefined();
+    expect(
+      waitForWorkspace({ orgId: 'org-a', loading: false, signedIn: true }, giveUp),
+    ).toBeUndefined();
+    expect(
+      waitForWorkspace({ orgId: 'org-a', loading: true, signedIn: true }, giveUp),
+    ).toBeUndefined();
     vi.advanceTimersByTime(10 * ITEM_WORKSPACE_WAIT_MS);
     expect(giveUp).not.toHaveBeenCalled();
   });
 
   it('the load ended with no workspace for the account: gives up at once', () => {
     const giveUp = vi.fn();
-    waitForWorkspace({ orgId: null, loading: false }, giveUp);
+    waitForWorkspace({ orgId: null, loading: false, signedIn: true }, giveUp);
     expect(giveUp).toHaveBeenCalledTimes(1);
   });
 
   it('still loading: gives up after 20 seconds, not before', () => {
     expect(ITEM_WORKSPACE_WAIT_MS).toBe(20_000);
     const giveUp = vi.fn();
-    waitForWorkspace({ orgId: null, loading: true }, giveUp);
+    waitForWorkspace({ orgId: null, loading: true, signedIn: true }, giveUp);
     vi.advanceTimersByTime(19_999);
     expect(giveUp).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(giveUp).toHaveBeenCalledTimes(1);
   });
 
+  it('nobody signed in yet (the stored session still being read at a cold start from a link): waits, never gives up at once', () => {
+    const giveUp = vi.fn();
+    const cleanup = waitForWorkspace({ orgId: null, loading: false, signedIn: false }, giveUp);
+    expect(giveUp).not.toHaveBeenCalled();
+    // The session is read and the account's own load starts: the wait is redone.
+    cleanup?.();
+    waitForWorkspace({ orgId: null, loading: true, signedIn: true }, giveUp);
+    vi.advanceTimersByTime(ITEM_WORKSPACE_WAIT_MS - 1);
+    expect(giveUp).not.toHaveBeenCalled();
+  });
+
+  it('nobody signed in for 20 seconds: gives up then', () => {
+    const giveUp = vi.fn();
+    waitForWorkspace({ orgId: null, loading: false, signedIn: false }, giveUp);
+    vi.advanceTimersByTime(ITEM_WORKSPACE_WAIT_MS);
+    expect(giveUp).toHaveBeenCalledTimes(1);
+  });
+
   it('a workspace that arrives in time (the cleanup) drops the wait', () => {
     const giveUp = vi.fn();
-    const cleanup = waitForWorkspace({ orgId: null, loading: true }, giveUp);
+    const cleanup = waitForWorkspace({ orgId: null, loading: true, signedIn: true }, giveUp);
     vi.advanceTimersByTime(15_000);
     cleanup?.();
     vi.advanceTimersByTime(ITEM_WORKSPACE_WAIT_MS);
@@ -57,8 +79,21 @@ describe('the item screen uses it, with its normal way back', () => {
 
   it('gives up with the existing "Could not load this item" alert, once, whose OK leaves the screen', () => {
     expect(code).toContain(
-      "React.useEffect( () => waitForWorkspace({ orgId, loading: workspaceLoading }, () => { if (noWorkspaceAlerted.current) return; noWorkspaceAlerted.current = true; Alert.alert('Could not load this item', 'Check your connection and try again.', [ { text: 'OK', onPress: () => leaveItemScreen(router) }, ]); }), [orgId, workspaceLoading, router], );",
+      "const signedIn = user !== null; React.useEffect( () => waitForWorkspace( { orgId, loading: workspaceLoading || workspaceLoadingNow(), signedIn }, () => { if (couldNotLoadAlerted.current) return; couldNotLoadAlerted.current = true; Alert.alert('Could not load this item', 'Check your connection and try again.', [ { text: 'OK', onPress: () => leaveItemScreen(router) }, ]); }, ), [orgId, workspaceLoading, signedIn, router], );",
     );
+    expect(code).toContain('const couldNotLoadAlerted = React.useRef(false);');
+  });
+
+  // Walk N (2026-12-03): at a cold start offline the failed first item read
+  // and the workspace that never came each raised "Could not load this item",
+  // about seven seconds apart, so OK had to be pressed twice.
+  it('a failed first item read raises the same alert under the same guard: one alert at most', () => {
+    const raised = code.match(/Alert\.alert\('Could not load this item'/g) ?? [];
+    expect(raised).toHaveLength(2);
+    expect(code).toContain(
+      "if (paintedItemId.current === id) return; if (couldNotLoadAlerted.current) return; couldNotLoadAlerted.current = true; Alert.alert('Could not load this item', 'Check your connection and try again.', [ { text: 'OK', onPress: () => leaveItemScreen(router) }, ]); return;",
+    );
+    expect(code).not.toContain('noWorkspaceAlerted');
   });
 
   it('the spinner shows the Back control, which leaves the screen', () => {

@@ -859,6 +859,17 @@ export const NO_WORKSPACE_LINE =
 let retrying: Promise<void> | null = null;
 
 /**
+ * Whether a workspace load is under way, as last published. Read in an effect,
+ * it already counts a load that useWorkspace's own effect started earlier in
+ * the same commit (the first render after a sign-in), which that render's
+ * value does not: the item screen's wait (item-workspace-wait.ts) reads it so
+ * as not to take the render before that load for one that has ended.
+ */
+export function workspaceLoadingNow(): boolean {
+  return cached.loading;
+}
+
+/**
  * Load the workspace again when none is shown for the account signed in.
  *
  * A launch offline, or a failed first membership read after signing in,
