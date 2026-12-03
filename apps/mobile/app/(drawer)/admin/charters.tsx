@@ -103,8 +103,8 @@ export default function CharterAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Charters' : 'ADMIN · CHARTERS'}
-        title="Restricted"
-        italic="access."
+        title="Charters"
+        italic="."
         emptyIcon={Building2}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/charters']}

@@ -1,4 +1,4 @@
-import type { Permission } from '@stockpilot/core';
+import type { ModuleId, Permission } from '@stockpilot/core';
 import * as React from 'react';
 
 import { adminGateView, type AdminGateView } from './admin-gate-view';
@@ -8,6 +8,7 @@ import {
   createControlOffer,
   type CreateControlOffer,
   drawerEntryAccess,
+  modulePermissionAccess,
   permissionAccess,
   type ScreenAccess,
   type ScreenAccessInputs,
@@ -69,6 +70,15 @@ export function usePermissionAccess(permission: Permission): ScreenAccess {
 }
 
 /**
+ * Whether a screen that needs this module on and this permission held opens,
+ * decided only from what this account saved (screen-access.ts
+ * modulePermissionAccess).
+ */
+export function useModulePermissionAccess(module: ModuleId, permission: Permission): ScreenAccess {
+  return modulePermissionAccess(module, permission, useScreenAccessInputs());
+}
+
+/**
  * Whether a control that only leads to a write the server checks with this
  * permission is offered (screen-access.ts createControlOffer): one rule for
  * every create control.
@@ -96,15 +106,20 @@ export function retrySavedAccess(): Promise<void> {
  * (admin-gate-view.ts), with the retry its message offers: a sync when the
  * phone has not synced for this member yet, a fresh read of the saved access
  * when it could not be read. Not synced yet asks for one sync by itself
- * (use-not-synced-pull.ts), with the spinner while it is out.
+ * (use-not-synced-pull.ts), with the spinner while it is out. `retryBy` names
+ * how the screen offers the retry in its words: a pull (the Admin lists), or
+ * its Refresh button (Integrations).
  */
-export function useAccessGate(access: ScreenAccess): {
+export function useAccessGate(
+  access: ScreenAccess,
+  retryBy: 'pull' | 'refresh' = 'pull',
+): {
   view: AdminGateView;
   retrying: boolean;
   retry: () => void;
 } {
   const pullOut = useNotSyncedPull(access);
-  const view = adminGateView(access, pullOut);
+  const view = adminGateView(access, pullOut, retryBy);
   const retryKind = view.kind === 'message' ? view.retry : null;
   const [retrying, setRetrying] = React.useState(false);
   const retry = React.useCallback(() => {

@@ -43,7 +43,7 @@ import {
   type SyncHealthStatus,
 } from '@/lib/integrations-api';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
-import { useAccessGate, usePermissionAccess } from '@/lib/use-screen-access';
+import { useAccessGate, useModulePermissionAccess } from '@/lib/use-screen-access';
 import { FONT, TYPE_CEILING, capTo, type Palette } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -74,12 +74,15 @@ export default function IntegrationsScreen() {
   const lg = useGlass();
   const router = useRouter();
   const enabled = useEnabledModules();
-  // integrations:manage is the permission the web's Integrations page checks
-  // (use-screen-access.ts, admin-gate-view.ts).
-  const gate = useAccessGate(usePermissionAccess('integrations:manage'));
+  // integrations:manage is the permission the web's Integrations page checks.
+  // Not synced yet and unreadable access come first, then the module, then
+  // the permission (use-screen-access.ts, admin-gate-view.ts): a phone that has
+  // not synced holds no modules, and is never told the module is off.
+  const access = useModulePermissionAccess('integrations', 'integrations:manage');
+  const gate = useAccessGate(access, 'refresh');
   const waiting = gate.view.kind === 'wait';
 
-  const allowed = enabled.has('integrations') && gate.view.kind === 'open';
+  const allowed = gate.view.kind === 'open';
 
   const [loading, setLoading] = React.useState(true);
   const [, setRefreshing] = React.useState(false);
@@ -220,7 +223,7 @@ export default function IntegrationsScreen() {
             accessibilityLabel="Back"
             minTap
           />
-          {allowed || (enabled.has('integrations') && gate.view.kind === 'message') ? (
+          {allowed || gate.view.kind === 'message' ? (
             <IconChip
               icon={RefreshCcw}
               onPress={allowed ? refresh : gate.retry}
@@ -243,25 +246,25 @@ export default function IntegrationsScreen() {
       </SafeAreaView>
 
       {!allowed ? (
-        enabled.has('integrations') && waiting ? (
+        waiting ? (
           <View style={styles.center}>
             <ActivityIndicator color={c.ink} />
           </View>
         ) : (
           <EmptyState
             title={
-              !enabled.has('integrations')
-                ? 'Integrations isn’t enabled.'
-                : gate.view.kind === 'message'
-                  ? gate.view.title
-                  : 'Not available.'
+              gate.view.kind === 'message'
+                ? gate.view.title
+                : !enabled.has('integrations')
+                  ? 'Integrations is not enabled.'
+                  : 'No access.'
             }
             body={
-              !enabled.has('integrations')
-                ? 'The Integrations module is off for this workspace. An owner can enable it from the web app.'
-                : gate.view.kind === 'message'
-                  ? gate.view.body
-                  : 'You do not have permission to manage integrations in this workspace.'
+              gate.view.kind === 'message'
+                ? gate.view.body
+                : !enabled.has('integrations')
+                  ? 'The Integrations module is off for this workspace. An owner can enable it from the web app.'
+                  : 'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.'
             }
           />
         )

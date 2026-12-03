@@ -126,8 +126,8 @@ export default function UoMConversionsAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · UoM' : 'ADMIN · UOM'}
-        title="Restricted"
-        italic="access."
+        title="UoM"
+        italic="conversions."
         emptyIcon={ArrowLeftRight}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/uom-conversions']}

@@ -99,6 +99,26 @@ export function drawerEntryAccess(href: string, input: ScreenAccessInputs): Scre
 }
 
 /**
+ * Whether a screen that needs a module on and one permission held opens
+ * (Settings > Integrations: the integrations module and integrations:manage),
+ * decided as drawerEntryAccess is, with the saved module set too: a phone that
+ * has not synced this workspace is not synced yet, never "the module is off".
+ * 'denied' when the module is off or the permission is not held; the screen
+ * tells the two apart from the saved module set.
+ */
+export function modulePermissionAccess(
+  module: ModuleId,
+  permission: Permission,
+  input: ScreenAccessInputs,
+): ScreenAccess {
+  const early = beforeDeciding(input);
+  if (early !== null) return early;
+  return input.modules.modules.has(module) && input.saved.permissions!.has(permission)
+    ? 'allowed'
+    : 'denied';
+}
+
+/**
  * Whether the member holds one permission, decided as drawerEntryAccess is,
  * without the modules: for a control the server checks with that permission
  * alone (New item: items:create).

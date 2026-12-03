@@ -178,8 +178,8 @@ export default function WarehousesAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Warehouses' : 'ADMIN · WAREHOUSES'}
-        title="Restricted"
-        italic="access."
+        title="Warehouses"
+        italic="."
         emptyIcon={Warehouse}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/warehouses']}

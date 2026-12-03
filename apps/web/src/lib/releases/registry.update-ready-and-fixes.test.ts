@@ -827,12 +827,16 @@ describe('the update-ready-and-fixes release', () => {
     // Re-pinned by fix/admin-screens-follow-permissions (2026-12-03; was: the
     // screen read `enabled.has('integrations') && isAdmin`): the screen now
     // opens on Manage integrations where the module is on, as the web page
-    // does, with the owner's yes for the phone file.
+    // does, with the owner's yes for the phone file. Not synced yet is said
+    // before the module is looked at.
     expect(phone('app/(drawer)/settings/integrations.tsx')).toContain(
-      "const allowed = enabled.has('integrations') && gate.view.kind === 'open';",
+      "const access = useModulePermissionAccess('integrations', 'integrations:manage');",
     );
     expect(phone('app/(drawer)/settings/integrations.tsx')).toContain(
-      "const gate = useAccessGate(usePermissionAccess('integrations:manage'));",
+      "const gate = useAccessGate(access, 'refresh');",
+    );
+    expect(phone('app/(drawer)/settings/integrations.tsx')).toContain(
+      "const allowed = gate.view.kind === 'open';",
     );
     expect(shown({ role: 'admin', permissions: [], enabledModules: ['integrations'] })).toContain(
       'app-integrations-access-denied',

@@ -240,8 +240,8 @@ export default function UsersAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Users' : 'ADMIN · USERS'}
-        title="Restricted"
-        italic="access."
+        title="Users"
+        italic="."
         emptyIcon={Users}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/users']}

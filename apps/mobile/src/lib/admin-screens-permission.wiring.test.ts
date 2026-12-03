@@ -9,13 +9,14 @@ import {
   ADMIN_NOT_AVAILABLE,
   ADMIN_RESTRICTED_TITLE,
   adminGateView,
+  ACCESS_NOT_SYNCED_BODY,
   ACCESS_NOT_SYNCED_TITLE,
   ACCESS_UNREADABLE_TITLE,
 } from './admin-gate-view';
 import { createSequenceGuard } from './debounced-list-load';
 import {
   drawerEntryAccess,
-  NOT_SYNCED_YET,
+  modulePermissionAccess,
   permissionAccess,
   SAVED_ACCESS_UNREADABLE,
   type ScreenAccessInputs,
@@ -61,19 +62,31 @@ const INTEGRATIONS = 'app/(drawer)/settings/integrations.tsx';
 const ALL_MODULES = new Set<ModuleId>(DEFAULT_MODULE_IDS);
 const ME = 'u-me';
 
-function inputs(over: { permissions?: Permission[]; role?: Role | null }): ScreenAccessInputs {
+function inputs(over: {
+  permissions?: Permission[];
+  permissionsAnswered?: boolean | 'failed';
+  role?: Role | null;
+  modules?: ModuleId[];
+  modulesAnswered?: false | 'saved' | 'nothing-saved' | 'failed';
+}): ScreenAccessInputs {
   return {
     saved: {
       permissions: over.permissions ? new Set(over.permissions) : undefined,
-      answered: true,
+      answered: over.permissionsAnswered ?? true,
     },
-    modules: { modules: ALL_MODULES, answered: 'saved' },
+    modules: {
+      modules: over.modules ? new Set(over.modules) : ALL_MODULES,
+      answered: over.modulesAnswered ?? 'saved',
+    },
     owner: { ownerId: ME, answered: true },
     liveUserId: ME,
     role: over.role === undefined ? 'admin' : over.role,
     roleLoading: false,
   };
 }
+
+const ask = (name: string) =>
+  `You do not have access to ${name} in this workspace. Ask someone who manages roles to change your access.`;
 
 describe('no Admin screen gates on the role', () => {
   it.each(Object.entries(ADMIN_SCREENS))('%s asks the side menu for %s', (file, href) => {
@@ -104,10 +117,16 @@ describe('no Admin screen gates on the role', () => {
       expect(src, file).not.toContain('Ask an admin');
       expect(src, file).not.toContain('your role changed');
     }
-    expect(ADMIN_RESTRICTED_TITLE).toBe('Restricted access');
-    for (const words of Object.values(ADMIN_NOT_AVAILABLE)) {
-      expect(words).toMatch(/ (is|are) not available to you in this workspace\.$/);
-    }
+    expect(ADMIN_RESTRICTED_TITLE).toBe('No access.');
+    expect(ADMIN_NOT_AVAILABLE).toEqual({
+      '/admin': ask('the Admin section'),
+      '/admin/charters': ask('Charters'),
+      '/admin/warehouses': ask('Warehouse setup'),
+      '/admin/bins': ask('Bins'),
+      '/admin/users': ask('Users'),
+      '/admin/vendor-mappings': ask('Vendor mappings'),
+      '/admin/uom-conversions': ask('UoM conversions'),
+    });
     // Each of the seven organization:update screens uses its own entry.
     for (const [file, href] of Object.entries(ADMIN_SCREENS)) {
       if (file === AUDIT) continue;
@@ -134,8 +153,16 @@ describe('who an Admin screen opens for', () => {
     expect(adminGateView('not-synced', false)).toEqual({
       kind: 'message',
       title: ACCESS_NOT_SYNCED_TITLE,
-      body: NOT_SYNCED_YET,
+      body: ACCESS_NOT_SYNCED_BODY.pull,
       retry: 'sync',
+    });
+    expect(ACCESS_NOT_SYNCED_TITLE).toBe('Not synced yet.');
+    expect(ACCESS_NOT_SYNCED_BODY.pull).toBe(
+      'This phone has not finished syncing this workspace. Check your connection, then pull down to try again.',
+    );
+    // Integrations has no pull: its words name its Refresh button.
+    expect(adminGateView('not-synced', false, 'refresh')).toMatchObject({
+      body: 'This phone has not finished syncing this workspace. Check your connection, then tap Refresh to try again.',
     });
     expect(adminGateView('unreadable', false)).toEqual({
       kind: 'message',
@@ -157,7 +184,7 @@ describe('Audit log with saved permissions that lack activity_logs:read', () => 
     // The screen's own answer to that view is the restricted screen…
     const restricted = src.slice(src.indexOf("if (gate.view.kind === 'restricted') {"));
     expect(restricted).toMatch(
-      /title="Restricted"\s+italic="access\."\s+emptyIcon=\{FileLock\}\s+emptyTitle="Requires audit log access\."\s+emptyBody="Ask someone who manages roles in this workspace to grant the Activity logs permission\."/,
+      /title="Audit"\s+italic="log\."\s+emptyIcon=\{FileLock\}\s+emptyTitle="Requires audit log access\."\s+emptyBody="Ask someone who manages roles in this workspace to grant audit log access\."/,
     );
     // …with no pass-through while permissions load and no role shortcut.
     expect(src).toContain("const canView = gate.view.kind === 'open';");
@@ -253,10 +280,75 @@ describe('Settings shows the Integrations row by integrations:manage and the mod
   it('the Integrations screen opens on the same two', () => {
     const screen = code(INTEGRATIONS);
     expect(screen).toContain(
-      "const gate = useAccessGate(usePermissionAccess('integrations:manage'));",
+      "const access = useModulePermissionAccess('integrations', 'integrations:manage');",
     );
-    expect(screen).toContain(
-      "const allowed = enabled.has('integrations') && gate.view.kind === 'open';",
+    expect(screen).toContain("const gate = useAccessGate(access, 'refresh');");
+    expect(screen).toContain("const allowed = gate.view.kind === 'open';");
+  });
+});
+
+describe('Integrations: not synced and unreadable come first, then the module, then the permission', () => {
+  const src = code(INTEGRATIONS);
+  // The screen's own words for each state (the EmptyState it draws when it
+  // does not open), run with the gate's view and the saved module set.
+  const empty = /<EmptyState\s+title=\{([\s\S]*?)\}\s+body=\{([\s\S]*?)\}\s+\/>/.exec(src)!;
+  const said = (over: Parameters<typeof inputs>[0]) => {
+    const input = inputs(over);
+    const view = adminGateView(
+      modulePermissionAccess('integrations', 'integrations:manage', input),
+      false,
+      'refresh',
+    );
+    const run = (expr: string) =>
+      new Function('gate', 'enabled', `return (${expr});`)({ view }, input.modules.modules);
+    return { kind: view.kind, title: run(empty[1]!), body: run(empty[2]!) };
+  };
+
+  it('a phone that has not synced (no modules saved) says so, never that the module is off', () => {
+    const s = said({ permissions: undefined, modules: [], modulesAnswered: 'nothing-saved' });
+    expect(s).toEqual({
+      kind: 'message',
+      title: 'Not synced yet.',
+      body: 'This phone has not finished syncing this workspace. Check your connection, then tap Refresh to try again.',
+    });
+    // Saved permissions but no saved modules: still not synced.
+    expect(
+      said({ permissions: ['integrations:manage'], modules: [], modulesAnswered: 'nothing-saved' })
+        .title,
+    ).toBe('Not synced yet.');
+  });
+
+  it('access that could not be read says so, before the module', () => {
+    const s = said({
+      permissions: ['integrations:manage'],
+      modules: [],
+      modulesAnswered: 'failed',
+    });
+    expect(s.title).toBe('Could not check your access.');
+    expect(s.body).toBe(SAVED_ACCESS_UNREADABLE);
+  });
+
+  it('synced, the module off: the module-off words', () => {
+    expect(said({ permissions: ['integrations:manage'], modules: [] })).toEqual({
+      kind: 'restricted',
+      title: 'Integrations is not enabled.',
+      body: 'The Integrations module is off for this workspace. An owner can enable it from the web app.',
+    });
+  });
+
+  it('synced, the module on, the permission not held: No access.', () => {
+    expect(said({ permissions: ['items:read'], role: 'admin', modules: ['integrations'] })).toEqual(
+      {
+        kind: 'restricted',
+        title: 'No access.',
+        body: 'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.',
+      },
+    );
+  });
+
+  it('synced, the module on and the permission held: it opens', () => {
+    expect(said({ permissions: ['integrations:manage'], modules: ['integrations'] }).kind).toBe(
+      'open',
     );
   });
 });

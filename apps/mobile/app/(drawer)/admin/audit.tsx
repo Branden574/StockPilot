@@ -127,11 +127,11 @@ export default function AuditLogAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Audit log' : 'ADMIN · AUDIT LOG'}
-        title="Restricted"
-        italic="access."
+        title="Audit"
+        italic="log."
         emptyIcon={FileLock}
         emptyTitle="Requires audit log access."
-        emptyBody="Ask someone who manages roles in this workspace to grant the Activity logs permission."
+        emptyBody="Ask someone who manages roles in this workspace to grant audit log access."
         data={[]}
         loading={false}
         keyExtractor={() => ''}

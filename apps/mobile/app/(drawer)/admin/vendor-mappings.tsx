@@ -136,8 +136,8 @@ export default function VendorMappingsAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Vendor mappings' : 'ADMIN · VENDOR MAPPINGS'}
-        title="Restricted"
-        italic="access."
+        title="Vendor"
+        italic="mappings."
         emptyIcon={Layers}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/vendor-mappings']}

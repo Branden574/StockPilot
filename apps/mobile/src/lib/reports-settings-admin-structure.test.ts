@@ -1072,11 +1072,12 @@ describe('Settings: Integrations', () => {
 
   it('keeps the gates, the states, the mapping and the destructive confirm', () => {
     for (const words of [
-      "const gate = useAccessGate(usePermissionAccess('integrations:manage'));",
-      "const allowed = enabled.has('integrations') && gate.view.kind === 'open';",
-      "'Integrations isn’t enabled.'",
-      "'Not available.'",
-      "'You do not have permission to manage integrations in this workspace.'",
+      "const access = useModulePermissionAccess('integrations', 'integrations:manage');",
+      "const gate = useAccessGate(access, 'refresh');",
+      "const allowed = gate.view.kind === 'open';",
+      "'Integrations is not enabled.'",
+      "'No access.'",
+      "'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.'",
       'title="Access denied."',
       'NOT CONNECTED',
       'QuickBooks Online',
@@ -1198,7 +1199,7 @@ const ADMIN_USERS = 'app/(drawer)/admin/users.tsx';
 
 /**
  * The six read-only admin lists: each one's failed-read words, the eyebrow it
- * shows without a count, and its Restricted title (the five organization:update
+ * shows without a count, and its restricted heading (the five organization:update
  * lists share ADMIN_RESTRICTED_TITLE, admin-gate-view.ts; the audit log keeps
  * its own).
  */
@@ -1217,7 +1218,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · BINS',
     title: 'Could not load bins.',
     empty: 'No bins yet.',
-    restricted: 'Restricted access',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/charters.tsx',
@@ -1225,7 +1226,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · CHARTERS',
     title: 'Could not load charters.',
     empty: 'No charters yet.',
-    restricted: 'Restricted access',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/uom-conversions.tsx',
@@ -1233,7 +1234,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · UOM',
     title: 'Could not load conversions.',
     empty: 'No conversions yet.',
-    restricted: 'Restricted access',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/vendor-mappings.tsx',
@@ -1241,7 +1242,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · VENDOR MAPPINGS',
     title: 'Could not load mappings.',
     empty: 'No mappings yet.',
-    restricted: 'Restricted access',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/warehouses.tsx',
@@ -1249,7 +1250,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · WAREHOUSES',
     title: 'Could not load warehouses.',
     empty: 'No warehouses yet.',
-    restricted: 'Restricted access',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
 ];
 
@@ -1365,18 +1366,26 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
     );
   });
 
-  it.each(ADMIN_LISTS)('$file keeps its Restricted state, its title and its read', (list) => {
-    const src = flatCode(list.file);
-    expect(src).toContain('title="Restricted" italic="access."');
-    if (list.file.endsWith('audit.tsx')) {
-      expect(src).toContain(`emptyTitle="${list.restricted}"`);
-    } else {
-      // admin-gate-view.ts ADMIN_RESTRICTED_TITLE ('Restricted access'; its
-      // words are pinned in admin-screens-permission.wiring.test.ts).
-      expect(src).toContain('emptyTitle={ADMIN_RESTRICTED_TITLE}');
-    }
-    expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
-  });
+  it.each(ADMIN_LISTS)(
+    '$file keeps its restricted state under its own title, and its read',
+    (list) => {
+      const { sf, el } = listScreen(list.file);
+      // The restricted screen keeps the page title of the list itself; its
+      // heading is ADMIN_RESTRICTED_TITLE (admin-gate-view.ts, words pinned in
+      // admin-screens-permission.wiring.test.ts), or the audit log's own.
+      const restricted = elementsIn(sf).filter(
+        (n) =>
+          tagOf(n.el, sf) === 'DataListScreen' &&
+          attrText(n.el, 'emptyTitle', sf) === list.restricted,
+      );
+      expect(restricted, list.file).toHaveLength(1);
+      expect(attrText(restricted[0]!.el, 'title', sf)).toBe(attrText(el, 'title', sf));
+      expect(attrText(restricted[0]!.el, 'italic', sf)).toBe(attrText(el, 'italic', sf));
+      const src = flatCode(list.file);
+      expect(src).not.toContain('title="Restricted"');
+      expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
+    },
+  );
 
   it('the audit log opens on Activity logs as the side menu does, never by role or while access is unknown', () => {
     const audit = flatCode('app/(drawer)/admin/audit.tsx');
@@ -1460,8 +1469,11 @@ describe('Admin overview', () => {
     // Activity logs.
     expect(index).toContain('const linkAccess = useDrawerEntriesAccess(LINK_HREFS);');
     expect(index).toContain("return LINKS.filter((_, i) => access[i] === 'allowed');");
-    expect(index).toContain('title="Restricted" italic="access."');
-    expect(index).toContain('emptyTitle={ADMIN_RESTRICTED_TITLE}');
+    // Restricted keeps the overview's own title, with the shared heading.
+    expect(index).not.toContain('title="Restricted"');
+    expect(index).toContain(
+      'title="System" italic="settings." emptyIcon={Network} emptyTitle={ADMIN_RESTRICTED_TITLE}',
+    );
     expect(classicCode(ADMIN_INDEX)).toContain(
       flatNorm('eyebrow="ADMIN OVERVIEW" title="System" italic="settings."'),
     );

@@ -54,7 +54,7 @@ const LINK_HREFS = LINKS.map((l) => l.href);
  * bare Pressable had no role), its description in the muted ink, a sentence
  * in the body face (it was the faint ink, about 3.3:1). Opens for the member
  * the side menu offers it to (organization:update, the permission the web's
- * Admin pages check; "Restricted access." otherwise), and lists only the
+ * Admin pages check; "No access." otherwise), and lists only the
  * links the side menu would open for them: Audit log with activity_logs:read,
  * Count history with the cycle counts module and its permission.
  */
@@ -94,8 +94,8 @@ export default function AdminOverview() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin' : 'ADMIN'}
-        title="Restricted"
-        italic="access."
+        title="System"
+        italic="settings."
         emptyIcon={Network}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin']}

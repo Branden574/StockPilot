@@ -487,8 +487,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // saved, never by role and never before it is known; anyone else sees the restricted screen, whose
   // words name no role; not synced yet or unreadable access is said under the screen's title, with a
   // pull to try again; the owner said yes on 2026-12-03). Before this the pin was be422783...fbdd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, and asks someone who manages roles to grant
+  // audit log access; the owner said yes on 2026-12-03). Before this the pin was 00935a0d...fe97.
   'app/(drawer)/admin/audit.tsx':
-    '00935a0d36fc00e4e9c7338269b13ca504f48564db5a0c3d4a04a31dee8cfe97',
+    '23976dcfce64a7f6c677b2c0c49fe8da113242225b5f790ca3007edcf0aaf0df',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
@@ -498,7 +501,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
   // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
   // Before this the pin was 666cfd3b...a09d.
-  'app/(drawer)/admin/bins.tsx': 'e8c7c404900764f11ff26c3a953b6afe33af6ff91a61b17500e93ba0c84bb421',
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was e8c7c404...b421.
+  'app/(drawer)/admin/bins.tsx': '7fa9a3cf962bf3247aeb94858be93b7294307dd0c02b4333bd71b307bebade4f',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
@@ -508,8 +515,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
   // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
   // Before this the pin was 16b606d1...2fb3.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was cde44d18...5ef3.
   'app/(drawer)/admin/charters.tsx':
-    'cde44d18184ffdf8b261b6c0dfcc6b8db9ccc7228e1ab99b939b840396115ef3',
+    'd4e86e388ec837960a7d67fdad528ba8794e806ccce98062d286a9fcc501f8d4',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
   // opens for a member who holds organization:update, the permission the web's Admin pages check,
   // from what this account saved, never by role; anyone else sees the restricted screen, whose words
@@ -517,8 +528,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // said under the screen's title, with a pull to try again; it lists only the links the side menu
   // would open for the member, so Audit log and Count history follow their own permission and
   // module; the owner said yes on 2026-12-03). Before this the pin was 812d807e...31cd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was bc346ea1...8093.
   'app/(drawer)/admin/index.tsx':
-    'bc346ea1155dba620b1930ffff1ce57a0ebf9d1009117a6c130cd932ad4b8093',
+    '10d37fd89b8129d4434efbf554e3222c9bf89b786bbfad6b28ca59aa21f944b0',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
@@ -528,8 +543,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
   // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
   // Before this the pin was bf5a6089...3efd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 2cb8683b...d8bf.
   'app/(drawer)/admin/uom-conversions.tsx':
-    '2cb8683b2397a5a48477586b9750a0a44750111eedebd3d5eb78376b5279d8bf',
+    'c0efbac9399f5f1cee46ab64ac59776ecc1217fd85f3819fee77939b1e2a7b6f',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -544,8 +563,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // said under the screen's title, with a pull to try again; the role editor still follows
   // canChangeMemberRoles; the owner said yes on 2026-12-03). Before this the pin was
   // fa0aca05...d57d.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 58f76b9d...131f.
   'app/(drawer)/admin/users.tsx':
-    '58f76b9d99e13916d4b4fd57795275b820fb1346f826aef69ae77d702cbb131f',
+    '00d2d00fa56c59ba487aafe0624eedc87991f949b6e828615866ae2e28445698',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
@@ -555,8 +578,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
   // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
   // Before this the pin was 1d1d075b...175a.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 317205e1...3a48.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    '317205e10846119016918de708af3d0b1c0544ce308e0b78ecde006294e53a48',
+    '5f70475d2839762517b91cafae252edbd558b4e0bdea416a0128172dfe3c97ea',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
@@ -566,8 +593,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
   // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
   // Before this the pin was f126190b...999e.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 91f2104f...78c9.
   'app/(drawer)/admin/warehouses.tsx':
-    '91f2104f511b8ebff0e3808daf96265422e8bfbab87c667f388b05fabd4178c9',
+    '00128b43dfeafbcb9b33e408587af053a718f027e82c41949410d8fe73a62d21',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',
@@ -590,8 +621,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // role; access not known yet shows the spinner, not synced yet or unreadable access is said with
   // Refresh to try again, and the not-available and server-refusal words name no role; the owner
   // said yes on 2026-12-03). Before this the pin was 4e9cfedc...d96f.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: not
+  // synced yet and unreadable access are said before the module is looked at, so a phone that has
+  // not synced is never told the module is off; then the module, then the permission, under No
+  // access. with words that name no role; the owner said yes on 2026-12-03). Before this the pin was
+  // bc783ca9...b41f.
   'app/(drawer)/settings/integrations.tsx':
-    'bc783ca9a2c3443a0dea728430a17e9523b7f6c8ad067aab316be7a46f72b41f',
+    '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
   'app/(drawer)/settings/rejected-work.tsx':
     '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',

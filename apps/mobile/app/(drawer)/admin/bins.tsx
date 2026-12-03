@@ -125,8 +125,8 @@ export default function BinsAdmin() {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Bins' : 'ADMIN · BINS'}
-        title="Restricted"
-        italic="access."
+        title="Bins"
+        italic="& putaway."
         emptyIcon={MapPin}
         emptyTitle={ADMIN_RESTRICTED_TITLE}
         emptyBody={ADMIN_NOT_AVAILABLE['/admin/bins']}
