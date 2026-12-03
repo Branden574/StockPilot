@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OrderReadinessResult, PickRackOption } from '@stockpilot/core';
+import { pickRackTakeSchema, type OrderReadinessResult, type PickRackOption } from '@stockpilot/core';
 
 import { completePickingAction, recordPickedLineAction } from '@/server/actions/order-requests';
 import type { OrderRequestLineWithItem } from '@/server/services/order-requests';
@@ -62,12 +62,18 @@ function line(id: string, name: string, requested: number, picked: number | null
   } as unknown as OrderRequestLineWithItem;
 }
 
+/**
+ * One row of pick_rack_options. The database works the automatic split out
+ * for the line's owed quantity (suggestedFor, 60 here unless given) and says
+ * what it takes from each listed place and, once a line, from places not
+ * listed (unlistedTake).
+ */
 function opt(
   locationId: string,
   locationName: string,
   quantity: number,
-  drawRank: number,
-  aheadQuantity: number,
+  listOrder: number,
+  suggestedTake: number,
   extra: Partial<PickRackOption> = {},
 ): PickRackOption {
   return {
@@ -78,17 +84,19 @@ function opt(
     locationKind: 'rack',
     parentName: null,
     quantity,
-    drawRank,
-    aheadQuantity,
+    listOrder,
+    suggestedFor: 60,
+    suggestedTake,
+    unlistedTake: 0,
     ...extra,
   };
 }
 
 /** Notebook: 80 on RC-A (taken first), 70 in crate Blue 1 on RC-B, 30 on RC-D. */
 const OPTIONS: PickRackOption[] = [
-  opt(RD, 'RC-D', 30, 3, 150),
-  opt(RA, 'RC-A', 80, 1, 0),
-  opt(CB, 'Blue 1', 70, 2, 80, { locationKind: 'crate', parentName: 'RC-B' }),
+  opt(RD, 'RC-D', 30, 3, 0),
+  opt(RA, 'RC-A', 80, 1, 60),
+  opt(CB, 'Blue 1', 70, 2, 0, { locationKind: 'crate', parentName: 'RC-B' }),
 ];
 
 const READY: OrderReadinessResult = readinessOk(
@@ -110,6 +118,13 @@ function renderPick(rackOptions: PickRackOption[] | null | undefined = OPTIONS, 
     />,
   );
   return user;
+}
+
+/** Complete picking, going ahead through the short-pick confirm when it asks. */
+async function clickComplete(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /Complete picking/ }));
+  const dialog = screen.queryByTestId('completion-confirm');
+  if (dialog) await user.click(within(dialog).getByRole('button', { name: /Complete/ }));
 }
 
 beforeEach(() => {
@@ -230,15 +245,78 @@ describe('DigitalPick — choosing the rack (0495)', () => {
   });
 
   it('says when places not listed come first', () => {
-    renderPick([opt(RA, 'RC-A', 80, 3, 50)]);
+    renderPick([opt(RA, 'RC-A', 80, 1, 10, { unlistedTake: 50 })]);
     expect(screen.getByText(/50 will come from places not listed here/)).toBeInTheDocument();
+  });
+
+  it('a smaller pick walks the listed racks when the full pick takes nothing unlisted', () => {
+    renderPick(OPTIONS, [line('notebooks', 'Notebook', 60, 30)]);
+    expect(screen.getByRole('radio', { name: 'RC-A Suggested' })).toBeChecked();
+  });
+
+  it('a smaller pick with places not listed involved: nothing preselected, nothing sent unless chosen', async () => {
+    const hidden = [
+      opt(RA, 'RC-A', 80, 1, 50, { unlistedTake: 10 }),
+      opt(RD, 'RC-D', 30, 2, 0, { unlistedTake: 10 }),
+    ];
+    const user = renderPick(hidden, [line('notebooks', 'Notebook', 60, 40)]);
+    const group = screen.getByRole('group', { name: 'Take 40 of Notebook from' });
+    for (const r of within(group).getAllByRole('radio')) expect(r).not.toBeChecked();
+    expect(within(group).queryByText('Suggested')).toBeNull();
+    expect(screen.getByTestId('pick-rack-usual')).toHaveTextContent(
+      'Left alone, this line is taken in the usual order, which can include places not listed here.',
+    );
+    await clickComplete(user);
+    expect(complete).toHaveBeenLastCalledWith({ id: ORDER });
+
+    await user.click(within(group).getByRole('radio', { name: 'RC-A' }));
+    await clickComplete(user);
+    expect(complete).toHaveBeenLastCalledWith({
+      id: ORDER,
+      racks: [{ lineId: 'notebooks', racks: [{ locationId: RA, quantity: 40 }] }],
+    });
+  });
+
+  it('fractional quantities are sent at four decimal places (1 - 0.7 is 0.3, not 0.30000000000000004)', async () => {
+    const frac = [
+      opt(RA, 'RC-A', 0.7, 1, 0.7, { suggestedFor: 1 }),
+      opt(RD, 'RC-D', 2, 2, 0.3, { suggestedFor: 1 }),
+    ];
+    const user = renderPick(frac, [line('notebooks', 'Notebook', 1, 1)]);
+    // The suggestion is a split: 0.7 from RC-A, 0.3 from RC-D.
+    expect(screen.getByLabelText('Quantity from RC-A')).toHaveValue(0.7);
+    expect(screen.getByLabelText('Quantity from RC-D')).toHaveValue(0.3);
+    // Taking RC-D out and back fills in what is left: 1 - 0.7, rounded.
+    await user.click(screen.getByRole('checkbox', { name: /RC-D/ }));
+    await user.click(screen.getByRole('checkbox', { name: /RC-D/ }));
+    expect(screen.getByLabelText('Quantity from RC-D')).toHaveValue(0.3);
+    expect(screen.getByTestId('pick-rack-total')).toHaveTextContent('1 of 1 chosen');
+    await clickComplete(user);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(complete).toHaveBeenCalledWith({
+      id: ORDER,
+      racks: [
+        {
+          lineId: 'notebooks',
+          racks: [
+            { locationId: RA, quantity: 0.7 },
+            { locationId: RD, quantity: 0.3 },
+          ],
+        },
+      ],
+    });
+    // Each rack sent passes the request schema, which is exact at four places
+    // (0.30000000000000004 would not).
+    const sent = complete.mock.calls[0]![0] as { racks: { racks: unknown[] }[] };
+    for (const r of sent.racks[0]!.racks) expect(pickRackTakeSchema.safeParse(r).success).toBe(true);
+    expect(pickRackTakeSchema.safeParse({ locationId: RD, quantity: 1 - 0.7 }).success).toBe(false);
   });
 
   it('racks that could not be read: a note, and the pick still completes as before', async () => {
     const user = renderPick(null);
     expect(screen.getByTestId('pick-racks-unavailable')).toHaveTextContent("The racks for this order couldn't be loaded.");
     expect(screen.queryByRole('group', { name: /Take/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Complete picking/ }));
+    await clickComplete(user);
     expect(complete).toHaveBeenCalledWith({ id: ORDER });
   });
 

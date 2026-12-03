@@ -45,16 +45,22 @@
 --      pgTAP 0495 P1 proves the engine minus its tagged lines is the 0373
 --      body (md5 9c3301fe); with no flag every existing draw is unchanged.
 --   4. public.pick_rack_options(p_order_id): the pick screen's read. Per order
---      line, the holdings the engine would draw from (quantity > 0, not
---      Staging) at live locations in the order's warehouse, in the engine's
---      order (Unplaced last, then location age; location id breaks ties for a
---      stable list), with ahead_quantity: what the automatic draw takes before
---      reaching that holding, counted over every holding the engine would use
---      (any warehouse), so a client works out the exact automatic split for any
---      quantity. Rows only for items the caller may read (caller_can_read_item)
---      and holdings the caller may see (location_holdings_visible, the
---      item_stock_levels_select rule). STABLE, SECURITY DEFINER (INV-33: no
---      API-executable INVOKER function may read item_stock_levels).
+--      line, the places the caller may choose: holdings of the item
+--      (quantity > 0, not Staging) at live locations in the order's
+--      warehouse that the caller may see (location_holdings_visible, the
+--      item_stock_levels_select rule), for items the caller may read
+--      (caller_can_read_item), in the engine's order (Unplaced last, then
+--      location age; location id breaks ties), numbered among themselves
+--      (list_order). The automatic split is worked out HERE, for the line's
+--      owed quantity (suggested_for): each listed place's suggested_take, and
+--      ONE number a line, unlisted_take, for what the automatic draw would
+--      take from every place not listed (another warehouse, the organization
+--      level, a deleted rack, a holding the caller may not see). No rank or
+--      running total over holdings the caller may not see leaves the
+--      function: per location, the caller learns only about places it may
+--      see (0371/0377: totals only, never per location). STABLE, SECURITY
+--      DEFINER (INV-33: no API-executable INVOKER function may read
+--      item_stock_levels).
 --
 -- THE RULES FOR A CHOSEN RACK (each refusal its own code; see ERRORS)
 --   - p_racks: a JSON array of {line_id, racks: [{location_id, quantity}]};
@@ -66,7 +72,8 @@
 --   - the location exists, is not deleted and belongs to the order's
 --     organization (otherwise not found, the same answer for another
 --     organization's location as for no location), and sits in the order's
---     warehouse (an organization-level location does not);
+--     warehouse (an organization-level location does not: a known gap, kept
+--     for now, see 3) and 5));
 --   - it is a place the engine draws from today: anything but Staging (racks,
 --     crates, areas, Sites with kind NULL, and Unplaced, which the automatic
 --     order takes last and a picker may name);
@@ -106,8 +113,10 @@
 -- the functions only. The preflight refuses (55000) if the engine or
 -- complete_picking is not the body this file was built from.
 --
--- ORDER: after 0490 (0491-0494 are another branch's purchase-order policies;
--- nothing here reads or changes a purchase order). The web that calls
+-- ORDER: after the purchase-order branch's 0491-0493 (0494 is reserved for
+-- it too); nothing here reads or changes a purchase order. Both restate a
+-- ledger body (0491 reverse_receipt, this file the draw engine), so the
+-- ledger.* fingerprints other suites pin are computed with both applied. The web that calls
 -- complete_picking_with_racks and pick_rack_options ships after this file.
 -- REVERT: rollout-0495/revert/ (outside the repo) restores the 0373 engine
 -- body and drops the four new functions.
@@ -475,6 +484,11 @@ begin
       raise exception 'pick_rack_not_found' using errcode = 'P0002',
         detail = jsonb_build_object('line_id', p_line_id, 'location_id', r.location_id)::text;
     end if;
+    -- Known gap, kept for now: an organization-level rack or Site (no
+    -- warehouse) is refused here and never listed by pick_rack_options,
+    -- though the automatic draw takes from it (its share counts in
+    -- pick_rack_options.unlisted_take). Choosing one needs its own rule for
+    -- who may draw stock that belongs to no warehouse.
     if v_loc.warehouse_id is distinct from p_wh then
       raise exception 'pick_rack_wrong_warehouse' using errcode = 'P0001',
         detail = jsonb_build_object('line_id', p_line_id, 'location_id', r.location_id)::text;
@@ -725,8 +739,8 @@ comment on function public.complete_picking_with_racks(uuid, jsonb) is
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- 5) public.pick_rack_options: the racks holding each line's item, in the
---    engine's draw order.
+-- 5) public.pick_rack_options: the places the caller may choose for each line,
+--    in the engine's draw order, with the automatic split worked out here.
 -- ═══════════════════════════════════════════════════════════════════════════
 create or replace function public.pick_rack_options(p_order_id uuid)
 returns table (
@@ -737,8 +751,10 @@ returns table (
   location_kind   text,
   parent_name     text,
   quantity        numeric,
-  draw_rank       integer,
-  ahead_quantity  numeric
+  list_order      integer,
+  suggested_for   numeric,
+  suggested_take  numeric,
+  unlisted_take   numeric
 )
 language plpgsql
 stable
@@ -763,34 +779,58 @@ begin
     raise exception 'module_disabled' using errcode = 'P0001', hint = 'module_disabled';
   end if;
 
+  -- Holdings the caller may not see reach the answer only through two
+  -- numbers: a listed place's suggested_take (what the automatic draw of the
+  -- owed quantity takes from it) and the line's one unlisted_take. No row,
+  -- rank or running total of such a holding is returned (0371/0377: totals
+  -- only, never per location); list_order numbers the listed places among
+  -- themselves, by their own kind, age and id.
+  -- Known gap, kept for now: organization-level racks and Sites (no
+  -- warehouse) are never listed (and _pick_racks_flag refuses them), though
+  -- the automatic draw takes from them; their share is in unlisted_take.
   return query
   with lines as (
-    select ol.id as line_id, ol.item_id
+    select ol.id as l_id, ol.item_id as l_item,
+           greatest(coalesce(ol.quantity_requested, 0) - coalesce(ol.quantity_fulfilled, 0), 0) as l_owed
       from public.order_request_lines ol
      where ol.order_request_id = p_order_id
        and public.caller_can_read_item(ol.item_id)
   ),
   -- Every holding the engine's placed draw would use for the item, in its
-  -- order (ledger.apply_level_delta_for: no warehouse or deleted filter).
+  -- order (ledger.apply_level_delta_for: no warehouse or deleted filter), and
+  -- what the automatic draw of the line's owed quantity takes from it.
   drawable as (
-    select ln.line_id, ln.item_id, s.location_id, s.quantity,
-           l.name, l.kind, l.parent_id, l.warehouse_id, l.deleted_at,
-           row_number() over w as draw_rank,
-           coalesce(sum(s.quantity) over (w rows between unbounded preceding and 1 preceding), 0) as ahead_quantity
+    select ln.l_id, ln.l_item, ln.l_owed,
+           s.location_id as d_loc, s.quantity as d_qty,
+           l.name as d_name, l.kind as d_kind, l.parent_id as d_parent, l.created_at as d_created,
+           -- coalesce: an organization-level place (warehouse_id NULL) is
+           -- not listed, and its share must count in unlisted_take.
+           coalesce(l.warehouse_id = v_wh and l.deleted_at is null
+                    and public.location_holdings_visible(l.id), false) as d_listed,
+           least(s.quantity,
+                 greatest(0, ln.l_owed - coalesce(sum(s.quantity) over (
+                   partition by ln.l_id
+                   order by (case when l.kind = 'unplaced' then 1 else 0 end), l.created_at, l.id
+                   rows between unbounded preceding and 1 preceding), 0))) as d_take
       from lines ln
-      join public.item_stock_levels s on s.item_id = ln.item_id and s.quantity > 0
+      join public.item_stock_levels s on s.item_id = ln.l_item and s.quantity > 0
       join public.locations l on l.id = s.location_id and l.kind is distinct from 'staging'
-    window w as (partition by ln.line_id
-                 order by (case when l.kind = 'unplaced' then 1 else 0 end), l.created_at, l.id)
+  ),
+  unlisted as (
+    select d.l_id as u_line, coalesce(sum(d.d_take) filter (where not d.d_listed), 0) as u_take
+      from drawable d
+     group by d.l_id
   )
-  select d.line_id, d.item_id, d.location_id, d.name, d.kind,
-         (select p.name from public.locations p where p.id = d.parent_id and p.deleted_at is null),
-         d.quantity, d.draw_rank::integer, d.ahead_quantity
+  select d.l_id, d.l_item, d.d_loc, d.d_name, d.d_kind,
+         (select p.name from public.locations p where p.id = d.d_parent and p.deleted_at is null),
+         d.d_qty,
+         (row_number() over (partition by d.l_id
+                             order by (case when d.d_kind = 'unplaced' then 1 else 0 end), d.d_created, d.d_loc))::integer,
+         d.l_owed, d.d_take, u.u_take
     from drawable d
-   where d.warehouse_id = v_wh
-     and d.deleted_at is null
-     and public.location_holdings_visible(d.location_id)
-   order by d.line_id, d.draw_rank;
+    join unlisted u on u.u_line = d.l_id
+   where d.d_listed
+   order by 1, 8;
 end;
 $function$;
 
@@ -798,7 +838,7 @@ revoke all on function public.pick_rack_options(uuid) from public, anon;
 grant execute on function public.pick_rack_options(uuid) to authenticated, service_role;
 
 comment on function public.pick_rack_options(uuid) is
-  '0495: the pick screen''s racks. Per order line, the holdings the draw engine would take the item from (quantity > 0, not Staging) at live locations in the order''s warehouse, in the engine''s placed order (Unplaced last, then location age; id breaks ties), with draw_rank and ahead_quantity (what the automatic draw takes before this holding, over every holding the engine would use), so the automatic split for any quantity is known. Only items the caller may read (caller_can_read_item) and holdings the caller may see (location_holdings_visible). 42501 unauthenticated; P0002 order_request_not_found (also another organization''s order); P0001 module_disabled.';
+  '0495: the pick screen''s racks. Per order line, the places the caller may choose: holdings of the item (quantity > 0, not Staging) at live locations in the order''s warehouse the caller may see (location_holdings_visible), for items the caller may read (caller_can_read_item), in the engine''s placed order (Unplaced last, then location age; id breaks ties), numbered among themselves (list_order). The automatic split is worked out here for the line''s owed quantity (suggested_for): suggested_take per listed place and one unlisted_take a line for every place not listed. No rank or running total over holdings the caller may not see is returned. Organization-level racks and Sites are not listed (a known gap). 42501 unauthenticated; P0002 order_request_not_found (also another organization''s order); P0001 module_disabled.';
 
 
 -- ═══════════════════════════════════════════════════════════════════════════

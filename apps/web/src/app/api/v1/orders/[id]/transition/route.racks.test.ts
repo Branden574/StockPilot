@@ -65,9 +65,20 @@ describe('POST /api/v1/orders/[id]/transition — complete_picking with racks', 
     expect(completePicking).toHaveBeenCalledWith(ORDER, racks);
   });
 
+  it('hands fractional quantities on exactly, at four decimal places', async () => {
+    completePicking.mockResolvedValueOnce({ id: ORDER, status: 'picking_complete' });
+    const RACK2 = '44444444-4444-4444-8444-444444444445';
+    const racks = [{ lineId: LINE, racks: [{ locationId: RACK, quantity: 0.7 }, { locationId: RACK2, quantity: 0.3 }] }];
+    const res = await POST(req({ action: 'complete_picking', racks }), { params });
+    expect(res.status).toBe(200);
+    expect(completePicking).toHaveBeenCalledWith(ORDER, racks);
+  });
+
   it('400 for a malformed choice, before the service', async () => {
     for (const racks of [
       [{ lineId: LINE, racks: [{ locationId: RACK, quantity: 0 }] }],
+      // 1 - 0.7 is 0.30000000000000004: more than four decimal places.
+      [{ lineId: LINE, racks: [{ locationId: RACK, quantity: 1 - 0.7 }] }],
       [{ lineId: LINE, racks: [] }],
       [{ lineId: 'line', racks: [{ locationId: RACK, quantity: 1 }] }],
       'RC-A',

@@ -4010,9 +4010,10 @@ export class OrderRequestsService {
 
   /**
    * The pick screen's racks (0495 pick_rack_options): per order line, the
-   * places in the order's warehouse holding its item, in the order the draw
-   * engine takes them, with what the automatic draw takes ahead of each, for
-   * the items and holdings the caller may see. Read-only.
+   * places in the order's warehouse holding its item that the caller may see,
+   * in the order the draw engine takes them, with the automatic split of the
+   * line's owed quantity worked out by the database (what it takes from each
+   * listed place, and one number a line for places not listed). Read-only.
    */
   async pickRackOptions(orderId: string): Promise<PickRackOption[]> {
     assertModuleEnabled(this.ctx, 'orders');
@@ -4035,8 +4036,10 @@ export class OrderRequestsService {
       location_kind: string | null;
       parent_name: string | null;
       quantity: number | string;
-      draw_rank: number;
-      ahead_quantity: number | string;
+      list_order: number;
+      suggested_for: number | string;
+      suggested_take: number | string;
+      unlisted_take: number | string;
     };
     return ((data ?? []) as Row[]).map((r) => ({
       lineId: r.line_id,
@@ -4046,8 +4049,10 @@ export class OrderRequestsService {
       locationKind: r.location_kind,
       parentName: r.parent_name,
       quantity: Number(r.quantity),
-      drawRank: Number(r.draw_rank),
-      aheadQuantity: Number(r.ahead_quantity),
+      listOrder: Number(r.list_order),
+      suggestedFor: Number(r.suggested_for),
+      suggestedTake: Number(r.suggested_take),
+      unlistedTake: Number(r.unlisted_take),
     }));
   }
 

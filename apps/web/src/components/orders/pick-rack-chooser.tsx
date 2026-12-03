@@ -5,7 +5,7 @@ import * as React from 'react';
 import {
   pickRackPlaceLabel,
   pickRacksTotal,
-  pickRacksUnlisted,
+  roundPickQuantity,
   suggestedPickRacks,
   type PickRackOption,
   type PickRackTake,
@@ -26,14 +26,19 @@ export type PickRackLineState =
   | { mode: 'single'; locationId: string }
   | { mode: 'split'; takes: Record<string, number> };
 
-/** The racks a line's choice takes for `picking` units, as the server reads them. */
+/**
+ * The racks a line's choice takes for `picking` units, as the server reads
+ * them: at four decimal places, as the database compares them (1 - 0.7 is
+ * 0.30000000000000004 in floating point, which it would refuse).
+ */
 export function pickRackTakes(state: PickRackLineState, picking: number): PickRackTake[] {
   if (state.mode === 'single') {
-    return picking > 0 ? [{ locationId: state.locationId, quantity: picking }] : [];
+    const q = roundPickQuantity(picking);
+    return q > 0 ? [{ locationId: state.locationId, quantity: q }] : [];
   }
   return Object.entries(state.takes)
-    .filter(([, q]) => q > 0)
-    .map(([locationId, quantity]) => ({ locationId, quantity }));
+    .map(([locationId, quantity]) => ({ locationId, quantity: roundPickQuantity(quantity) }))
+    .filter((t) => t.quantity > 0);
 }
 
 /** The DOM id of a line's rack group (a refused choice lands on it). */
@@ -44,7 +49,7 @@ export function pickRackGroupId(lineId: string): string {
 interface PickRackChooserProps {
   lineId: string;
   itemName: string;
-  /** This line's places (pick_rack_options), any order: drawn by drawRank. */
+  /** This line's places (pick_rack_options), any order: shown by listOrder. */
   options: readonly PickRackOption[];
   /** What the line will take at completion: min(entered, owed). */
   picking: number;
@@ -63,7 +68,10 @@ function qty(n: number): string {
  * preselected. One rack: a radio per rack (one that holds too little alone is
  * offered but disabled). "Split across racks": a box and a quantity per rack,
  * with the running total. "Use suggested" goes back to the automatic order.
- * Nothing is sent for a line the picker leaves alone.
+ * Nothing is sent for a line the picker leaves alone. When the automatic
+ * split cannot be known here (a partial pick while places not listed are
+ * involved; the database works it out for the full quantity only), nothing
+ * is preselected and the line, left alone, is drawn in the usual order.
  *
  * Tap only: no rack or location barcode exists to scan (the item scan reads
  * item barcodes and SKUs).
@@ -79,7 +87,7 @@ export function PickRackChooser({
 }: PickRackChooserProps) {
   const headingId = React.useId();
   const ordered = React.useMemo(
-    () => [...options].sort((a, b) => a.drawRank - b.drawRank),
+    () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
   );
   if (ordered.length === 0) return null;
@@ -96,15 +104,18 @@ export function PickRackChooser({
     );
   }
 
+  // null: the automatic split for this quantity is not known here.
   const suggestion = suggestedPickRacks(ordered, picking);
-  const suggestedIds = new Set(suggestion.map((t) => t.locationId));
-  const unlisted = pickRacksUnlisted(ordered, picking);
-  const effective: PickRackLineState =
+  const suggestedIds = new Set((suggestion?.takes ?? []).map((t) => t.locationId));
+  const unlisted = suggestion?.unlisted ?? 0;
+  const effective: PickRackLineState | undefined =
     state ??
-    (suggestion.length === 1 && unlisted === 0
-      ? { mode: 'single', locationId: suggestion[0]!.locationId }
-      : { mode: 'split', takes: Object.fromEntries(suggestion.map((t) => [t.locationId, t.quantity])) });
-  const takes = pickRackTakes(effective, picking);
+    (suggestion === null
+      ? undefined
+      : suggestion.takes.length === 1 && unlisted === 0
+        ? { mode: 'single', locationId: suggestion.takes[0]!.locationId }
+        : { mode: 'split', takes: Object.fromEntries(suggestion.takes.map((t) => [t.locationId, t.quantity])) });
+  const takes = effective ? pickRackTakes(effective, picking) : [];
   const total = pickRacksTotal(takes);
 
   function label(o: PickRackOption): React.ReactNode {
@@ -142,7 +153,7 @@ export function PickRackChooser({
           Take {qty(picking)} of {itemName} from
         </span>
         <div className="flex items-center gap-1">
-          {effective.mode === 'single' ? (
+          {effective?.mode !== 'split' ? (
             <Button
               type="button"
               variant="ghost"
@@ -169,10 +180,10 @@ export function PickRackChooser({
         </div>
       </div>
 
-      {effective.mode === 'single' ? (
+      {effective?.mode !== 'split' ? (
         <RadioGroup
           aria-labelledby={headingId}
-          value={effective.locationId}
+          value={effective?.locationId ?? ''}
           onValueChange={(v) => onChange({ mode: 'single', locationId: v })}
           disabled={disabled}
           className="mt-1.5"
@@ -187,7 +198,7 @@ export function PickRackChooser({
                   ? `Holds ${qty(o.quantity)}, not enough on its own`
                   : `Holds ${qty(o.quantity)}`
               }
-              disabled={o.quantity < picking && effective.locationId !== o.locationId}
+              disabled={o.quantity < picking && effective?.locationId !== o.locationId}
               data-testid="pick-rack-option"
             />
           ))}
@@ -214,7 +225,7 @@ export function PickRackChooser({
                         const others = pickRacksTotal(
                           Object.entries(next).map(([locationId, quantity]) => ({ locationId, quantity })),
                         );
-                        next[o.locationId] = Math.min(o.quantity, Math.max(0, picking - others));
+                        next[o.locationId] = roundPickQuantity(Math.min(o.quantity, Math.max(0, picking - others)));
                       } else {
                         delete next[o.locationId];
                       }
@@ -264,6 +275,12 @@ export function PickRackChooser({
         <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]">
           {qty(unlisted)} will come from places not listed here (another warehouse, or a place you
           can&apos;t see), unless you choose racks.
+        </p>
+      ) : null}
+      {!state && suggestion === null ? (
+        <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]" data-testid="pick-rack-usual">
+          Left alone, this line is taken in the usual order, which can include places not listed
+          here. Choose a rack to take it from one you know.
         </p>
       ) : null}
     </div>

@@ -7,13 +7,15 @@ import { withEntryBudget } from '../schemas/entry-budget';
  * The picker confirms or changes the rack at pick time (migration 0495).
  *
  * The pick screen reads `pick_rack_options(order)`: per order line, the places
- * in the order's warehouse holding the line's item, in the order the draw
- * engine takes them (racks, crates and Sites by age, Unplaced last, never
- * Staging), each with `ahead_quantity`, what the automatic draw takes from
- * every place before it (places the screen does not list included: another
- * warehouse, the organization level, a deleted rack). So the automatic split
- * for any quantity is known without asking the database again
- * (`suggestedPickRacks`), and the suggested rack comes first.
+ * in the order's warehouse holding the line's item that the reader may see,
+ * in the order the draw engine takes them (racks, crates and Sites by age,
+ * Unplaced last, never Staging). The database works out the automatic split
+ * for the line's owed quantity: what it takes from each listed place
+ * (`suggestedTake`) and ONE number a line for every place it does not list
+ * (`unlistedTake`: another warehouse, the organization level, a deleted rack,
+ * a place the reader may not see). Nothing per location about a hidden place
+ * reaches the client. `suggestedPickRacks` turns that into the split for the
+ * quantity being picked, or says it cannot be known here.
  *
  * A line the picker leaves alone sends nothing and is drawn exactly as today.
  * A line where the picker chose racks sends `{ lineId, racks: [{ locationId,
@@ -35,10 +37,14 @@ export interface PickRackOption {
   /** The rack a crate sits on, else null. */
   parentName: string | null;
   quantity: number;
-  /** 1 = the first place the automatic draw takes the item from. */
-  drawRank: number;
-  /** What the automatic draw takes before this place (every place counted). */
-  aheadQuantity: number;
+  /** 1 = the first listed place the automatic draw reaches (listed places only). */
+  listOrder: number;
+  /** The quantity the split below was worked out for: the line's owed quantity. */
+  suggestedFor: number;
+  /** What the automatic draw of `suggestedFor` takes from this place. */
+  suggestedTake: number;
+  /** What it takes from places not listed: one number a line, on each of its rows. */
+  unlistedTake: number;
 }
 
 /** One rack and the quantity the picker took from it. */
@@ -57,9 +63,21 @@ export interface PickRackLineChoice {
 export const PICK_RACKS_MAX_LINES = 500;
 export const PICK_RACKS_MAX_PER_LINE = 50;
 
-/** At most four decimal places, as item_stock_levels.quantity holds. */
+/**
+ * A quantity at four decimal places, as the database holds and compares them
+ * (1 - 0.7 is 0.30000000000000004 in floating point; this gives 0.3).
+ */
+export function roundPickQuantity(n: number): number {
+  const r = Math.round(n * 10_000) / 10_000;
+  return r === 0 ? 0 : r;
+}
+
+/**
+ * Exactly a number with at most four decimal places: the value is its own
+ * four-place rounding (0.3 passes, 0.30000000000000004 does not).
+ */
 function hasAtMostFourDecimals(n: number): boolean {
-  return Math.abs(Math.round(n * 10_000) - n * 10_000) < 1e-6;
+  return roundPickQuantity(n) === n;
 }
 
 export const pickRackTakeSchema = z.object({
@@ -87,39 +105,63 @@ export const pickRacksChoiceSchema = withEntryBudget(
     .max(PICK_RACKS_MAX_LINES),
 );
 
-function round4(n: number): number {
-  return Math.round(n * 10_000) / 10_000;
+/** The automatic split of one line: the listed places it takes from, and the rest. */
+export interface PickRackSuggestion {
+  /** Listed places in draw order, each with what the automatic draw takes. */
+  takes: PickRackTake[];
+  /** What it takes from places not listed. */
+  unlisted: number;
 }
 
 /**
- * The automatic split for `picking` units over one line's options: what the
- * draw engine takes from each listed place, in its order. Places it would not
- * reach are left out. When places the screen does not list come first, the
- * listed ones give less than `picking` (see `pickRacksUnlisted`).
+ * The automatic split for `picking` units of one line, from the line's
+ * options (one line's rows of pick_rack_options), or null when it cannot be
+ * known here:
+ *   - picking is the quantity the database worked the split out for (the
+ *     owed quantity, a full pick): its split, as given;
+ *   - less than that, and the automatic draw of the full quantity takes
+ *     nothing from unlisted places: every place it reaches is listed, so a
+ *     smaller pick is the same walk stopped sooner, exactly;
+ *   - otherwise (a smaller pick when unlisted places are involved, or a
+ *     screen older than the order) the database alone knows: null. The line
+ *     left alone is still drawn in the automatic order.
  */
 export function suggestedPickRacks(
   options: readonly PickRackOption[],
   picking: number,
-): PickRackTake[] {
-  if (!(picking > 0)) return [];
-  return [...options]
-    .sort((a, b) => a.drawRank - b.drawRank)
-    .map((o) => ({
-      locationId: o.locationId,
-      quantity: round4(Math.min(o.quantity, Math.max(0, picking - o.aheadQuantity))),
-    }))
-    .filter((t) => t.quantity > 0);
-}
-
-/** What the automatic draw would take from places the screen does not list. */
-export function pickRacksUnlisted(options: readonly PickRackOption[], picking: number): number {
-  const listed = suggestedPickRacks(options, picking).reduce((s, t) => s + t.quantity, 0);
-  return Math.max(0, round4(picking - listed));
+): PickRackSuggestion | null {
+  const want = roundPickQuantity(picking);
+  if (!(want > 0)) return { takes: [], unlisted: 0 };
+  const ordered = [...options].sort((a, b) => a.listOrder - b.listOrder);
+  const first = ordered[0];
+  if (!first) return null;
+  const full = roundPickQuantity(first.suggestedFor);
+  const unlisted = roundPickQuantity(first.unlistedTake);
+  if (want === full) {
+    return {
+      takes: ordered
+        .map((o) => ({ locationId: o.locationId, quantity: roundPickQuantity(o.suggestedTake) }))
+        .filter((t) => t.quantity > 0),
+      unlisted,
+    };
+  }
+  if (want < full && unlisted === 0) {
+    const takes: PickRackTake[] = [];
+    let left = want;
+    for (const o of ordered) {
+      if (!(left > 0)) break;
+      const q = roundPickQuantity(Math.min(o.quantity, left));
+      if (q > 0) takes.push({ locationId: o.locationId, quantity: q });
+      left = roundPickQuantity(left - q);
+    }
+    return { takes, unlisted: 0 };
+  }
+  return null;
 }
 
 /** The sum of a line's chosen racks (four decimals, as the database adds). */
 export function pickRacksTotal(racks: readonly PickRackTake[]): number {
-  return round4(racks.reduce((s, t) => s + t.quantity, 0));
+  return roundPickQuantity(racks.reduce((s, t) => s + t.quantity, 0));
 }
 
 /** How a place reads on the pick screen: "Blue 1 (on Rack 2-C)" for a crate. */
@@ -234,22 +276,22 @@ export function pickRackRefusalSentence(
 
 /**
  * The pick slip's racks (0495): per item, its rack and crate holdings in the
- * order the pick takes them (each carries `drawOrder`, so formatRackHoldings
- * lists them that way). Sites and Unplaced are left out, as the slip always
- * has. Two lines of one item share the first line's list.
+ * order the pick takes them (each carries `drawOrder`, its listOrder, so
+ * formatRackHoldings lists them that way). Sites and Unplaced are left out,
+ * as the slip always has. Two lines of one item share the first line's list.
  */
 export function pickRackHoldingsByItem(
   options: readonly PickRackOption[],
 ): Map<string, RackHoldingLike[]> {
   const firstLine = new Map<string, string>();
   const out = new Map<string, RackHoldingLike[]>();
-  for (const o of [...options].sort((a, b) => a.drawRank - b.drawRank)) {
+  for (const o of [...options].sort((a, b) => a.listOrder - b.listOrder)) {
     const line = firstLine.get(o.itemId) ?? o.lineId;
     firstLine.set(o.itemId, line);
     if (line !== o.lineId) continue;
     if (o.locationKind !== 'rack' && o.locationKind !== 'crate') continue;
     const list = out.get(o.itemId) ?? [];
-    list.push({ name: o.locationName, quantity: o.quantity, kind: o.locationKind, drawOrder: o.drawRank });
+    list.push({ name: o.locationName, quantity: o.quantity, kind: o.locationKind, drawOrder: o.listOrder });
     out.set(o.itemId, list);
   }
   return out;

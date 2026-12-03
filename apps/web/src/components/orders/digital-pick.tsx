@@ -13,6 +13,7 @@ import {
   PICK_RACK_REFUSAL_CODES,
   pickRackRefusalSentence,
   pickRacksTotal,
+  roundPickQuantity,
   type OrderReadinessResult,
   type PickRackLineChoice,
   type PickRackOption,
@@ -118,13 +119,16 @@ export function DigitalPick({
     return true;
   }
 
-  /** What a line takes at completion: complete_picking's min(entered, owed). */
+  /**
+   * What a line takes at completion: complete_picking's min(entered, owed),
+   * at four decimal places as the database compares it.
+   */
   function linePicking(line: OrderRequestLineWithItem): number {
     const owed = lineOwedUnits({
       quantityRequested: line.quantity_requested,
       quantityFulfilled: line.quantity_fulfilled,
     });
-    return Math.max(0, Math.min(picked[line.id] ?? 0, owed));
+    return roundPickQuantity(Math.max(0, Math.min(picked[line.id] ?? 0, owed)));
   }
 
   function focusRacks(lineId: string | null | undefined) {

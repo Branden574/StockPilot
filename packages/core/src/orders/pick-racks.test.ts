@@ -10,7 +10,7 @@ import {
   pickRackRefusalSentence,
   pickRacksChoiceSchema,
   pickRacksTotal,
-  pickRacksUnlisted,
+  roundPickQuantity,
   suggestedPickRacks,
   type PickRackOption,
 } from './pick-racks';
@@ -21,7 +21,14 @@ const A = '33333333-3333-4333-8333-333333333331';
 const B = '33333333-3333-4333-8333-333333333332';
 const C = '33333333-3333-4333-8333-333333333333';
 
-function opt(locationId: string, name: string, quantity: number, drawRank: number, aheadQuantity: number): PickRackOption {
+function opt(
+  locationId: string,
+  name: string,
+  quantity: number,
+  listOrder: number,
+  suggestedTake: number,
+  line: { suggestedFor: number; unlistedTake: number },
+): PickRackOption {
   return {
     lineId: LINE,
     itemId: ITEM,
@@ -30,39 +37,77 @@ function opt(locationId: string, name: string, quantity: number, drawRank: numbe
     locationKind: 'rack',
     parentName: null,
     quantity,
-    drawRank,
-    aheadQuantity,
+    listOrder,
+    suggestedFor: line.suggestedFor,
+    suggestedTake,
+    unlistedTake: line.unlistedTake,
   };
 }
 
-// The 0495 pgTAP G1 shape: 6 units sit ahead in places the screen does not list.
-const options = [opt(B, 'RC-B', 5, 5, 10), opt(A, 'RC-A', 4, 4, 6), opt(C, 'Unplaced', 8, 8, 28)];
+// The 0495 pgTAP H shape: owed 6; 3 sit in another warehouse ahead of RC-A.
+const H = { suggestedFor: 6, unlistedTake: 3 };
+const hidden = [opt(B, 'RC-B', 4, 2, 1, H), opt(A, 'RC-A', 2, 1, 2, H), opt(C, 'Unplaced', 5, 3, 0, H)];
+// Every place the full pick reaches is listed.
+const L = { suggestedFor: 6, unlistedTake: 0 };
+const listed = [opt(B, 'RC-B', 4, 2, 2, L), opt(A, 'RC-A', 4, 1, 4, L), opt(C, 'Unplaced', 5, 3, 0, L)];
 
 describe('suggestedPickRacks', () => {
-  it('takes in the draw order, each place up to what it holds, from what is ahead of it', () => {
-    expect(suggestedPickRacks(options, 12)).toEqual([
-      { locationId: A, quantity: 4 },
-      { locationId: B, quantity: 2 },
-    ]);
+  it('is the database\'s split for the quantity it was worked out for (the full pick)', () => {
+    expect(suggestedPickRacks(hidden, 6)).toEqual({
+      takes: [
+        { locationId: A, quantity: 2 },
+        { locationId: B, quantity: 1 },
+      ],
+      unlisted: 3,
+    });
   });
 
-  it('gives nothing from the list when the places ahead of it cover the pick (the 0495 G6 case)', () => {
-    expect(suggestedPickRacks(options, 5)).toEqual([]);
-    expect(pickRacksUnlisted(options, 5)).toBe(5);
+  it('walks the listed places for a smaller pick when the full pick takes nothing unlisted', () => {
+    expect(suggestedPickRacks(listed, 5)).toEqual({
+      takes: [
+        { locationId: A, quantity: 4 },
+        { locationId: B, quantity: 1 },
+      ],
+      unlisted: 0,
+    });
+    expect(suggestedPickRacks(listed, 3)).toEqual({ takes: [{ locationId: A, quantity: 3 }], unlisted: 0 });
   });
 
-  it('counts what places not listed give', () => {
-    expect(pickRacksUnlisted(options, 12)).toBe(6);
-    expect(pickRacksUnlisted([opt(A, 'RC-A', 4, 1, 0)], 3)).toBe(0);
+  it('cannot know a smaller pick when unlisted places are involved, nor a quantity above the full one', () => {
+    expect(suggestedPickRacks(hidden, 4)).toBeNull();
+    expect(suggestedPickRacks(listed, 7)).toBeNull();
+    expect(suggestedPickRacks([], 2)).toBeNull();
   });
 
   it('is empty for nothing picked', () => {
-    expect(suggestedPickRacks(options, 0)).toEqual([]);
+    expect(suggestedPickRacks(hidden, 0)).toEqual({ takes: [], unlisted: 0 });
   });
 
-  it('keeps four decimals', () => {
-    expect(suggestedPickRacks([opt(A, 'RC-A', 1.5, 1, 0)], 0.12345)).toEqual([{ locationId: A, quantity: 0.1235 }]);
+  it('works at four decimal places', () => {
+    const F = { suggestedFor: 1, unlistedTake: 0 };
+    const frac = [opt(A, 'RC-A', 0.7, 1, 0.7, F), opt(B, 'RC-B', 2, 2, 0.3, F)];
+    // 1 - 0.7 is 0.30000000000000004 in floating point.
+    expect(suggestedPickRacks(frac, 1)).toEqual({
+      takes: [
+        { locationId: A, quantity: 0.7 },
+        { locationId: B, quantity: 0.3 },
+      ],
+      unlisted: 0,
+    });
+    expect(suggestedPickRacks(frac, 0.9)!.takes).toEqual([
+      { locationId: A, quantity: 0.7 },
+      { locationId: B, quantity: 0.2 },
+    ]);
+    expect(suggestedPickRacks(frac, 1.00000000001)!.takes[1]).toEqual({ locationId: B, quantity: 0.3 });
     expect(pickRacksTotal([{ locationId: A, quantity: 0.1 }, { locationId: B, quantity: 0.2 }])).toBe(0.3);
+  });
+});
+
+describe('roundPickQuantity', () => {
+  it('rounds to four decimal places and never gives -0', () => {
+    expect(roundPickQuantity(1 - 0.7)).toBe(0.3);
+    expect(roundPickQuantity(0.12345)).toBe(0.1235);
+    expect(Object.is(roundPickQuantity(-0.00001), 0)).toBe(true);
   });
 });
 
@@ -84,10 +129,18 @@ describe('pickRacksChoiceSchema', () => {
     expect(r.success).toBe(true);
   });
 
-  it('refuses a zero, a fifth decimal, an empty rack list and a bad id', () => {
+  it('accepts four decimal places exactly', () => {
+    for (const q of [0.3, 0.7, 1.2345, 0.0001]) {
+      expect(pickRacksChoiceSchema.safeParse([{ lineId: LINE, racks: [{ locationId: A, quantity: q }] }]).success).toBe(true);
+    }
+  });
+
+  it('refuses a zero, a fifth decimal, floating-point noise, an empty rack list and a bad id', () => {
     for (const bad of [
       [{ lineId: LINE, racks: [{ locationId: A, quantity: 0 }] }],
       [{ lineId: LINE, racks: [{ locationId: A, quantity: 1.00001 }] }],
+      // 1 - 0.7: the database refuses it (more than four decimals), so the schema does too.
+      [{ lineId: LINE, racks: [{ locationId: A, quantity: 1 - 0.7 }] }],
       [{ lineId: LINE, racks: [] }],
       [{ lineId: 'line-1', racks: [{ locationId: A, quantity: 1 }] }],
     ]) {
@@ -139,19 +192,19 @@ describe('refusals', () => {
 
 describe('pickRackHoldingsByItem', () => {
   it('keeps racks and crates in the draw order for the pick slip', () => {
-    const crate: PickRackOption = { ...opt(C, 'Blue 1', 6, 6, 15), locationKind: 'crate', parentName: 'RC-B' };
-    const site: PickRackOption = { ...opt('33333333-3333-4333-8333-333333333334', 'Gym', 7, 7, 21), locationKind: null };
-    const m = pickRackHoldingsByItem([crate, opt(B, 'RC-B', 5, 5, 10), site, opt(A, 'RC-A', 4, 4, 6)]);
+    const crate: PickRackOption = { ...opt(C, 'Blue 1', 6, 3, 0, H), locationKind: 'crate', parentName: 'RC-B' };
+    const site: PickRackOption = { ...opt('33333333-3333-4333-8333-333333333334', 'Gym', 7, 4, 0, H), locationKind: null };
+    const m = pickRackHoldingsByItem([crate, opt(B, 'RC-B', 5, 2, 1, H), site, opt(A, 'RC-A', 4, 1, 2, H)]);
     expect(m.get(ITEM)).toEqual([
-      { name: 'RC-A', quantity: 4, kind: 'rack', drawOrder: 4 },
-      { name: 'RC-B', quantity: 5, kind: 'rack', drawOrder: 5 },
-      { name: 'Blue 1', quantity: 6, kind: 'crate', drawOrder: 6 },
+      { name: 'RC-A', quantity: 4, kind: 'rack', drawOrder: 1 },
+      { name: 'RC-B', quantity: 5, kind: 'rack', drawOrder: 2 },
+      { name: 'Blue 1', quantity: 6, kind: 'crate', drawOrder: 3 },
     ]);
   });
 
   it('lists an item once when two lines carry it', () => {
-    const other = { ...opt(A, 'RC-A', 4, 1, 0), lineId: '11111111-1111-4111-8111-111111111112' };
-    const m = pickRackHoldingsByItem([opt(A, 'RC-A', 4, 1, 0), other]);
+    const other = { ...opt(A, 'RC-A', 4, 1, 0, L), lineId: '11111111-1111-4111-8111-111111111112' };
+    const m = pickRackHoldingsByItem([opt(A, 'RC-A', 4, 1, 0, L), other]);
     expect(m.get(ITEM)).toHaveLength(1);
   });
 });

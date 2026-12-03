@@ -40,7 +40,7 @@ describe('GET /api/v1/orders/[id]/pick-racks', () => {
 
   it('answers the racks in the order the service gives them', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce({ userId: 'u1', organizationId: 'o1' } as never);
-    const racks = [{ lineId: 'l1', locationId: 'r1', drawRank: 1 }];
+    const racks = [{ lineId: 'l1', locationId: 'r1', listOrder: 1 }];
     pickRackOptions.mockResolvedValueOnce(racks);
     const res = await GET(req(), { params: Promise.resolve({ id: ORDER }) });
     expect(res.status).toBe(200);

@@ -183,7 +183,7 @@ describe('orders/[id]/pick: an order id that is not a uuid', () => {
 // pick only for a viewer who picks; a failed read is null (the pick still
 // works, and says the racks could not be loaded).
 describe('orders/[id]/pick: the racks for the rack choice (0495)', () => {
-  const RACKS = [{ lineId: 'l1', locationId: 'r1', drawRank: 1 }];
+  const RACKS = [{ lineId: 'l1', locationId: 'r1', listOrder: 1 }];
 
   it("reads THIS order's racks and hands them to a picker", async () => {
     pickRackOptions.mockResolvedValue(RACKS);

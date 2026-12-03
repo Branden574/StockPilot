@@ -24,11 +24,26 @@
 --    status), and anon cannot execute.
 -- F. The engine flag: honoured only for this transaction, this item, a
 --    recorded placed decrement; refused when it cannot cover the draw.
--- G. pick_rack_options: draw order (Unplaced last, Staging, deleted, zero,
---    other-warehouse and organization-level holdings left out but counted in
---    ahead_quantity), crate parent, visibility (staff of another warehouse
---    sees nothing), the same P0002 for another organization and a random id,
---    signed out 42501, module off P0001.
+-- G. pick_rack_options: draw order (Unplaced last; Staging, deleted, zero,
+--    other-warehouse and organization-level holdings not listed), crate
+--    parent, the automatic split worked out for the owed quantity
+--    (suggested_take, one unlisted_take a line), visibility (staff of
+--    another warehouse sees nothing), the same P0002 for another
+--    organization and a random id, signed out 42501, module off P0001.
+-- H. Hidden stock stays hidden: the result columns carry no rank or running
+--    total; a warehouse-limited staff member, a viewer and a manager get the
+--    same rows, and moving stock between hidden places (split across two
+--    racks, more stock past the point the pick reaches) changes nothing they
+--    get; the automatic pick takes exactly what the suggestion said.
+-- O. A one-click pick (no line has a picked quantity) with racks: they must
+--    add up to what the line takes (owed, or what is available).
+-- J. Two picks on one rack: the second, after the first drained it below
+--    what it asks, is refused pick_rack_short. (The suite has no two-session
+--    pattern, dblink or other, so the two picks run one after the other in
+--    this transaction; between two sessions the item row lock, taken first by
+--    both, puts the second after the first in the same way.)
+-- Q. Fractional quantities: 0.7 + 0.3 is accepted and drawn exactly;
+--    0.30000000000000004 is refused (more than four decimal places).
 --
 -- Roles: fixtures as the test superuser; the functions run as
 -- `authenticated` with request.jwt.claim.sub. begin/rollback: nothing leaks.
@@ -36,7 +51,7 @@
 
 begin;
 
-select plan(51);
+select plan(64);
 
 \set org   '\'c0495000-0000-0000-0000-000000000001\''
 \set mgr   '\'c0495000-0000-0000-0000-000000000002\''
@@ -45,6 +60,7 @@ select plan(51);
 \set stfB  '\'c0495000-0000-0000-0000-000000000005\''
 \set forg  '\'c0495000-0000-0000-0000-000000000006\''
 \set fusr  '\'c0495000-0000-0000-0000-000000000007\''
+\set vwr   '\'c0495000-0000-0000-0000-000000000008\''
 \set wh1   '\'c0495000-0000-0000-0000-000000000010\''
 \set wh2   '\'c0495000-0000-0000-0000-000000000011\''
 \set fwh   '\'c0495000-0000-0000-0000-000000000012\''
@@ -57,13 +73,16 @@ select plan(51);
 \set r2    '\'c0495000-0000-0000-0000-000000000028\''
 \set rO    '\'c0495000-0000-0000-0000-000000000029\''
 \set fR    '\'c0495000-0000-0000-0000-00000000002a\''
+\set rH    '\'c0495000-0000-0000-0000-00000000002b\''
+\set rN    '\'c0495000-0000-0000-0000-00000000002c\''
 
 insert into auth.users (id, email, raw_user_meta_data) values
   (:mgr,  'mgr-0495@test.local',  '{}'::jsonb),
   (:stf,  'stf-0495@test.local',  '{}'::jsonb),
   (:stf2, 'stf2-0495@test.local', '{}'::jsonb),
   (:stfB, 'stfb-0495@test.local', '{}'::jsonb),
-  (:fusr, 'fusr-0495@test.local', '{}'::jsonb) on conflict (id) do nothing;
+  (:fusr, 'fusr-0495@test.local', '{}'::jsonb),
+  (:vwr,  'vwr-0495@test.local',  '{}'::jsonb) on conflict (id) do nothing;
 insert into public.organizations (id, name, slug) values
   (:org,  'Rack Choice Org 0495',   'rack-choice-0495'),
   (:forg, 'Rack Choice Other 0495', 'rack-choice-other-0495') on conflict (id) do nothing;
@@ -73,6 +92,7 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   (:org,  :stf,  'staff',   now()),
   (:org,  :stf2, 'staff',   now()),
   (:org,  :stfB, 'staff',   now()),
+  (:org,  :vwr,  'viewer',  now()),
   (:forg, :fusr, 'manager', now()) on conflict do nothing;
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:wh1, :org,  'RC One',   'WH-RC-0495-1', 'active'),
@@ -81,11 +101,14 @@ insert into public.warehouses (id, organization_id, name, code, status) values
 insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id) values
   (:org, :stf,  :wh1),
   (:org, :stf2, :wh1),
-  (:org, :stfB, :wh2) on conflict do nothing;
+  (:org, :stfB, :wh2),
+  (:org, :vwr,  :wh1) on conflict do nothing;
 
 -- Location age decides the automatic order, so it is pinned.
 insert into public.locations (id, organization_id, warehouse_id, parent_id, name, type, kind, created_at, deleted_at) values
   (:r2,  :org,  :wh2, null, 'RC-2-R1',     'shelf', 'rack',     '2019-01-01', null),
+  (:rH,  :org,  :wh2, null, 'RC-2-R0',     'shelf', 'rack',     '2019-03-01', null),
+  (:rN,  :org,  :wh2, null, 'RC-2-NEW',    'shelf', 'rack',     '2021-01-01', null),
   (:rO,  :org,  null, null, 'RC-ORG-R1',   'shelf', 'rack',     '2019-06-01', null),
   (:rD,  :org,  :wh1, null, 'RC-DELETED',  'shelf', 'rack',     '2019-12-01', '2020-02-01'),
   (:rA,  :org,  :wh1, null, 'RC-A',        'shelf', 'rack',     '2020-01-01', null),
@@ -112,7 +135,10 @@ insert into fx_item (k, id, on_hand) values
   ('c5', 'c0495000-0000-0000-0000-0000000001b7', 10), ('c6', 'c0495000-0000-0000-0000-0000000001b8', 10),
   ('d', 'c0495000-0000-0000-0000-0000000001c1', 15), ('e', 'c0495000-0000-0000-0000-0000000001c2', 10),
   ('f1', 'c0495000-0000-0000-0000-0000000001d1', 10), ('f2', 'c0495000-0000-0000-0000-0000000001d2', 10),
-  ('g', 'c0495000-0000-0000-0000-0000000001e1', 45);
+  ('g', 'c0495000-0000-0000-0000-0000000001e1', 45),
+  ('h', 'c0495000-0000-0000-0000-0000000001f1', 14), ('k', 'c0495000-0000-0000-0000-0000000001f2', 10),
+  ('k2', 'c0495000-0000-0000-0000-0000000001f3', 10), ('j', 'c0495000-0000-0000-0000-0000000001f4', 9),
+  ('q', 'c0495000-0000-0000-0000-0000000001f6', 2.7);
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type)
 select f.id, :org, :wh1, 'RC-' || upper(f.k), 'Rack choice ' || f.k, f.on_hand, 'active', 'none' from fx_item f
 on conflict (id) do nothing;
@@ -132,7 +158,11 @@ select :org, f.id, h.loc::uuid, h.q
     ('e', :rA, 5), ('e', :rB, 5),
     ('f1', :rA, 5), ('f1', :rB, 5), ('f2', :rA, 5), ('f2', :rB, 5),
     ('g', :r2, 1), ('g', :rO, 2), ('g', :rD, 3), ('g', :rA, 4), ('g', :rB, 5), ('g', :cC, 6),
-    ('g', :sS, 7), ('g', :'uU', 8), ('g', :'stg', 9), ('g', :rE, 0)
+    ('g', :sS, 7), ('g', :'uU', 8), ('g', :'stg', 9), ('g', :rE, 0),
+    ('h', :r2, 3), ('h', :rA, 2), ('h', :rB, 4), ('h', :'uU', 5),
+    ('k', :rA, 5), ('k', :rB, 5), ('k2', :rA, 5), ('k2', :rB, 5),
+    ('j', :rA, 5), ('j', :rB, 4),
+    ('q', :rA, 0.7), ('q', :rB, 2)
   ) h(k, loc, q)
   join fx_item f on f.k = h.k;
 
@@ -152,7 +182,13 @@ insert into fx_order (k, id, status, picker, num) values
   ('x', 'c0495000-0000-0000-0000-0000000002c2', 'picking_in_progress', null, 9522),
   ('e', 'c0495000-0000-0000-0000-0000000002c3', 'picking_in_progress', :mgr, 9523),
   ('ea', 'c0495000-0000-0000-0000-0000000002c4', 'approved', null, 9524),
-  ('g', 'c0495000-0000-0000-0000-0000000002e1', 'picking_in_progress', null, 9531);
+  ('g', 'c0495000-0000-0000-0000-0000000002e1', 'picking_in_progress', null, 9531),
+  ('h', 'c0495000-0000-0000-0000-0000000002f1', 'picking_in_progress', null, 9541),
+  ('k', 'c0495000-0000-0000-0000-0000000002f2', 'picking_in_progress', null, 9542),
+  ('k2', 'c0495000-0000-0000-0000-0000000002f3', 'picking_in_progress', null, 9543),
+  ('j1', 'c0495000-0000-0000-0000-0000000002f4', 'picking_in_progress', null, 9544),
+  ('j2', 'c0495000-0000-0000-0000-0000000002f5', 'picking_in_progress', null, 9545),
+  ('q', 'c0495000-0000-0000-0000-0000000002f6', 'picking_in_progress', null, 9546);
 insert into public.order_requests (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type, order_number, assigned_picker_id)
 select o.id, :org, :wh1, o.status, :mgr, 'internal', 'pickup', o.num, o.picker from fx_order o
 on conflict (id) do nothing;
@@ -176,14 +212,23 @@ insert into fx_line (k, id, ord, item, requested, picked) values
   ('x', 'c0495000-0000-0000-0000-0000000003c2', 'x', 'd', 1, 1),
   ('e', 'c0495000-0000-0000-0000-0000000003c3', 'e', 'e', 2, 2),
   ('ea', 'c0495000-0000-0000-0000-0000000003c4', 'ea', 'e', 2, 2),
-  ('g', 'c0495000-0000-0000-0000-0000000003e1', 'g', 'g', 5, null);
+  ('g', 'c0495000-0000-0000-0000-0000000003e1', 'g', 'g', 5, null),
+  ('h', 'c0495000-0000-0000-0000-0000000003f1', 'h', 'h', 6, 6),
+  ('k', 'c0495000-0000-0000-0000-0000000003f2', 'k', 'k', 4, null),
+  ('k2', 'c0495000-0000-0000-0000-0000000003f3', 'k2', 'k2', 4, null),
+  ('j1', 'c0495000-0000-0000-0000-0000000003f4', 'j1', 'j', 3, 3),
+  ('j2', 'c0495000-0000-0000-0000-0000000003f5', 'j2', 'j', 2, 2),
+  ('q', 'c0495000-0000-0000-0000-0000000003f6', 'q', 'q', 1, 1);
 insert into public.order_request_lines (id, order_request_id, item_id, quantity_requested, quantity_fulfilled, quantity_picked)
 select l.id, o.id, i.id, l.requested, 0, l.picked
   from fx_line l join fx_order o on o.k = l.ord join fx_item i on i.k = l.item
 on conflict (id) do nothing;
--- c1 holds its own 4 (released at completion).
+-- c1 holds its own 4 (released at completion); another order holds 7 of k2,
+-- so a one-click pick of k2 has 3 available.
 insert into public.stock_reservations (organization_id, item_id, warehouse_id, order_request_id, quantity)
 select :org, i.id, :wh1, o.id, 4 from fx_item i, fx_order o where i.k = 'c1' and o.k = 'c1';
+insert into public.stock_reservations (organization_id, item_id, warehouse_id, order_request_id, quantity)
+select :org, i.id, :wh1, o.id, 7 from fx_item i, fx_order o where i.k = 'k2' and o.k = 'x';
 
 -- ── Helpers ──────────────────────────────────────────────────────────────
 create function pg_temp.oid(p_k text) returns uuid language sql stable as $$ select id from fx_order where k = p_k $$;
@@ -510,15 +555,15 @@ insert into fx_gate
 select w.who, f.fn,
        pg_temp.err_as(w.sub, format(f.sql, pg_temp.oid(w.ord), pg_temp.one(pg_temp.lid(w.ord), :rA, 2)))
   from (values ('signed out', null::uuid, 'e'), ('not the picker', :stf::uuid, 'e'), ('other warehouse', :stfB::uuid, 'e'),
-               ('other org', :fusr::uuid, 'e'), ('approved order', :mgr::uuid, 'ea')) w(who, sub, ord),
+               ('other org', :fusr::uuid, 'e'), ('approved order', :mgr::uuid, 'ea'), ('viewer', :vwr::uuid, 'e')) w(who, sub, ord),
        (values ('complete_picking', 'select public.complete_picking(%L)'),
                ('with_racks', 'select public.complete_picking_with_racks(%L, %L::jsonb)')) f(fn, sql);
 select is(
   (select string_agg(a.who || '=' || a.answer, ' ; ' order by a.who)
      from fx_gate a where a.fn = 'with_racks'),
   'approved order=P0001:invalid_status_transition:approved ; not the picker=42501:not_assigned_picker ; '
-  'other org=42501:forbidden ; other warehouse=42501:forbidden ; signed out=42501:unauthenticated',
-  'E1: signed out, not the assigned picker, another warehouse, another organization, an order not being picked: refused');
+  'other org=42501:forbidden ; other warehouse=42501:forbidden ; signed out=42501:unauthenticated ; viewer=42501:forbidden',
+  'E1: signed out, not the assigned picker, another warehouse, another organization, an order not being picked, a viewer of the order''s warehouse: refused');
 select is(
   (select count(*)::int from fx_gate a join fx_gate b on b.who = a.who and b.fn = 'complete_picking'
     where a.fn = 'with_racks' and a.answer is distinct from b.answer),
@@ -591,7 +636,8 @@ select is(
   'F9: a signed-in direct call is still refused (ledger_only)');
 
 -- ══ G. pick_rack_options ══════════════════════════════════════════════════
--- The rows as 'name:kind:parent:quantity:draw_rank:ahead', as p_sub.
+-- The rows as 'name:kind:parent:quantity:list_order:suggested_take', then
+-- '|suggested_for|unlisted_take' (one each a line), as p_sub.
 create function pg_temp.opts(p_sub uuid, p_order uuid) returns text language plpgsql as $$
 declare v_out text;
 begin
@@ -599,7 +645,9 @@ begin
   perform set_config('request.jwt.claim.role', 'authenticated', true);
   perform set_config('role', 'authenticated', true);
   select string_agg(o.location_name || ':' || coalesce(o.location_kind, 'site') || ':' || coalesce(o.parent_name, '-') || ':'
-                    || trim_scale(o.quantity) || ':' || o.draw_rank || ':' || trim_scale(o.ahead_quantity), ',' order by o.draw_rank)
+                    || trim_scale(o.quantity) || ':' || o.list_order || ':' || trim_scale(o.suggested_take), ',' order by o.list_order)
+         || '|' || trim_scale(min(o.suggested_for)) || '|' || trim_scale(min(o.unlisted_take))
+         || case when count(distinct o.suggested_for) > 1 or count(distinct o.unlisted_take) > 1 then '|NOT ONE A LINE' else '' end
     into v_out
     from public.pick_rack_options(p_order) o;
   perform set_config('role', 'none', true);
@@ -609,8 +657,8 @@ begin
 end $$;
 select is(
   pg_temp.opts(:stf, pg_temp.oid('g')),
-  'RC-A:rack:-:4:4:6,RC-B:rack:-:5:5:10,RC Blue 1:crate:RC-B:6:6:15,RC Site:site:-:7:7:21,Unplaced:unplaced:-:8:8:28',
-  'G1: the holdings in the order''s warehouse in the engine''s order (Unplaced last), a crate with the rack it sits on; Staging, a deleted rack, an empty rack, the other warehouse and the organization-level rack are not listed, but what the engine would take from them first counts in ahead_quantity');
+  'RC-A:rack:-:4:1:0,RC-B:rack:-:5:2:0,RC Blue 1:crate:RC-B:6:3:0,RC Site:site:-:7:4:0,Unplaced:unplaced:-:8:5:0|5|5',
+  'G1: the holdings in the order''s warehouse in the engine''s order (Unplaced last), numbered among themselves, a crate with the rack it sits on; Staging, a deleted rack, an empty rack, the other warehouse and the organization-level rack are not listed; the automatic pick of the 5 owed takes nothing listed, all 5 from places not listed (one number)');
 select is(
   pg_temp.opts(:mgr, pg_temp.oid('g')),
   pg_temp.opts(:stf, pg_temp.oid('g')),
@@ -631,13 +679,120 @@ select is(
   'P0001:module_disabled',
   'G5: the orders module off: P0001 module_disabled');
 update public.organization_modules set enabled = true where organization_id = :org and module_id = 'orders';
--- G6: what ahead_quantity predicts is what the automatic pick does: RC-A has 6
--- ahead of it, more than the 5 to pick, so no listed holding gives anything.
+-- G6: what unlisted_take said is what the automatic pick does: the 5 come
+-- from the older holdings outside the list.
 select pg_temp.call_as(:mgr, format('select public.complete_picking(%L)', pg_temp.oid('g')));
 select is(
   pg_temp.drawn(pg_temp.iid('g')),
   'RC-2-R1:-1:placed:rack,RC-ORG-R1:-2:placed:rack,RC-DELETED:-2:placed:rack',
-  'G6: with no choice the pick draws the older holdings outside the list (the other warehouse, the organization level, a deleted rack), exactly as ahead_quantity said');
+  'G6: with no choice the pick draws the older holdings outside the list (the other warehouse, the organization level, a deleted rack), exactly the 5 unlisted_take said');
+
+-- ══ H. Hidden stock stays hidden ══════════════════════════════════════════
+-- Item h: 3 on RC-2-R1 (warehouse two, older than every rack in warehouse
+-- one), 2 on RC-A, 4 on RC-B, 5 Unplaced; the order owes 6. The automatic
+-- pick takes 3 from RC-2-R1, 2 from RC-A and 1 from RC-B.
+select is(
+  pg_get_function_result('public.pick_rack_options(uuid)'::regprocedure),
+  'TABLE(line_id uuid, item_id uuid, location_id uuid, location_name text, location_kind text, parent_name text, quantity numeric, list_order integer, suggested_for numeric, suggested_take numeric, unlisted_take numeric)',
+  'H1: the answer has no rank or running total over every holding: list_order numbers the listed places only, and what is not listed is one number a line');
+select is(
+  pg_temp.opts(:stf, pg_temp.oid('h')),
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
+  'H2: staff limited to warehouse one: its three places, what the pick takes from each (2, 1, 0), and 3 from places not listed');
+select is(
+  pg_temp.opts(:vwr, pg_temp.oid('h')) || ' ; ' || pg_temp.opts(:mgr, pg_temp.oid('h')),
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
+  'H3: a viewer of warehouse one and a manager (who sees warehouse two) get exactly the same rows');
+-- The same 3 hidden units, held differently: 1 on RC-2-R1 and 2 on RC-2-R0
+-- (both older than RC-A), and 50 more on RC-2-NEW, which the pick never
+-- reaches.
+update public.item_stock_levels set quantity = 1 where item_id = pg_temp.iid('h') and location_id = :r2;
+insert into public.item_stock_levels (organization_id, item_id, location_id, quantity) values
+  (:org, pg_temp.iid('h'), :rH, 2), (:org, pg_temp.iid('h'), :rN, 50);
+update public.inventory_items set quantity_on_hand = 64 where id = pg_temp.iid('h');
+select is(
+  pg_temp.opts(:stf, pg_temp.oid('h')) || ' ; ' || pg_temp.opts(:vwr, pg_temp.oid('h')),
+  'RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3 ; RC-A:rack:-:2:1:2,RC-B:rack:-:4:2:1,Unplaced:unplaced:-:5:3:0|6|3',
+  'H4: hidden stock split across two racks, and 50 more past the point the pick reaches, change nothing the limited staff member or the viewer gets');
+-- The location ids the limited staff member gets, comma-separated.
+create function pg_temp.opts_ids(p_sub uuid, p_order uuid) returns text language plpgsql as $$
+declare v_out text;
+begin
+  perform set_config('request.jwt.claim.sub', p_sub::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  perform set_config('role', 'authenticated', true);
+  select string_agg(o.location_id::text, ',') into v_out from public.pick_rack_options(p_order) o;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  return coalesce(v_out, '');
+end $$;
+select pg_temp.opts_ids(:stf, pg_temp.oid('h')) as "h_ids" \gset
+select is(
+  (select count(*) filter (where x in (:r2, :rH, :rN))::text || '|' || count(*)::text
+     from unnest(string_to_array(:'h_ids', ',')::uuid[]) x),
+  '0|3',
+  'H5: no hidden place''s id is among the three rows the limited staff member gets');
+select pg_temp.call_as(:mgr, format('select public.complete_picking(%L)', pg_temp.oid('h')));
+select is(
+  pg_temp.drawn(pg_temp.iid('h')),
+  'RC-2-R1:-1:placed:rack,RC-2-R0:-2:placed:rack,RC-A:-2:placed:rack,RC-B:-1:placed:rack',
+  'H6: the automatic pick takes what the suggestion said: 2 from RC-A, 1 from RC-B, and the 3 not listed');
+
+-- ══ O. A one-click pick with racks ════════════════════════════════════════
+-- No line of k or k2 has a picked quantity, so complete_picking takes what
+-- each line owes, at most what is available net of other orders' holds.
+select pg_temp.call_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('k'),
+  pg_temp.one(pg_temp.lid('k'), :rB, 4)));
+select is(
+  pg_temp.levels(pg_temp.iid('k')) || '|' || pg_temp.drawn(pg_temp.iid('k')) || '|'
+  || (select status from public.order_requests where id = pg_temp.oid('k')),
+  'RC-A=5,RC-B=1|RC-B:-4:placed:rack|picking_complete',
+  'O1: a one-click pick with racks draws the 4 owed from the rack chosen, not the older RC-A');
+-- Each call its own statement: a statement reads the levels as they were
+-- when it began.
+select pg_temp.err_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('k2'),
+  pg_temp.one(pg_temp.lid('k2'), :rB, 4))) as "o2a" \gset
+select pg_temp.err_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('k2'),
+  pg_temp.one(pg_temp.lid('k2'), :rB, 3))) as "o2b" \gset
+select is(
+  :'o2a' || ' ; ' || :'o2b' || ' ; ' || pg_temp.levels(pg_temp.iid('k2')) || '|' || pg_temp.drawn(pg_temp.iid('k2')),
+  format('P0001:pick_racks_sum_mismatch:{"chosen": 4, "line_id": "%s", "picking": 3}', pg_temp.lid('k2'))
+  || ' ; no error ; RC-A=5,RC-B=2|RC-B:-3:placed:rack',
+  'O2: with 7 of 10 held by another order, the one-click pick takes 3: racks for the 4 owed are refused with both numbers, racks for the 3 are drawn');
+
+-- ══ J. Two picks on one rack ══════════════════════════════════════════════
+select pg_temp.call_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('j1'),
+  pg_temp.one(pg_temp.lid('j1'), :rB, 3)));
+select is(
+  pg_temp.err_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('j2'),
+    pg_temp.one(pg_temp.lid('j2'), :rB, 2))),
+  format('P0001:pick_rack_short:{"holds": 1, "chosen": 2, "line_id": "%s", "location_id": "%s"}', pg_temp.lid('j2'), :rB),
+  'J1: the second pick on RC-B, after the first took 3 of its 4, is refused pick_rack_short with the 1 it holds now');
+select is(
+  pg_temp.levels(pg_temp.iid('j')) || '|' || (select string_agg(o.k || '=' || r.status, ',' order by o.k)
+                                                from fx_order o join public.order_requests r on r.id = o.id where o.k in ('j1', 'j2')),
+  'RC-A=5,RC-B=1|j1=picking_complete,j2=picking_in_progress',
+  'J2: only the first pick drew; the second order is still being picked');
+
+-- ══ Q. Fractional quantities ══════════════════════════════════════════════
+select is(
+  pg_temp.opts(:stf, pg_temp.oid('q')),
+  'RC-A:rack:-:0.7:1:0.7,RC-B:rack:-:2:2:0.3|1|0',
+  'Q1: the suggestion for 1 owed is 0.7 from RC-A and 0.3 from RC-B, exactly');
+select is(
+  pg_temp.err_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('q'),
+    format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 0.7}, {"location_id": "%s", "quantity": 0.30000000000000004}]}]',
+           pg_temp.lid('q'), :rA, :rB))),
+  format('22023:pick_rack_quantity_invalid:{"line_id": "%s", "location_id": "%s"}', pg_temp.lid('q'), :rB),
+  'Q2: 0.30000000000000004 (1 - 0.7 in floating point) is refused: more than four decimal places');
+select pg_temp.call_as(:mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('q'),
+  format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 0.7}, {"location_id": "%s", "quantity": 0.3}]}]',
+         pg_temp.lid('q'), :rA, :rB)));
+select is(
+  pg_temp.levels(pg_temp.iid('q')) || '|' || pg_temp.drawn(pg_temp.iid('q')),
+  'RC-A=0,RC-B=1.7|RC-A:-0.7:placed:rack,RC-B:-0.3:placed:rack',
+  'Q3: 0.7 + 0.3 is accepted for the line picking 1 and drawn exactly');
 
 select * from finish();
 rollback;
