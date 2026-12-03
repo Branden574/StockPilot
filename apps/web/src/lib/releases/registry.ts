@@ -201,7 +201,9 @@ export const RELEASES: Release[] = [
     // when the server is busy release below is dated 2026-12-03T02:40:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-admin-permissions (2026-12-03; was: '2026-12-03T02:40:00Z'): the Admin screens
     // following permissions release below is dated 2026-12-03T06:53:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-03T06:53:00Z',
+    // Moved again by docs/whats-new-audit-and-refusals (2026-12-03; was: '2026-12-03T06:53:00Z'): the clearer refusals
+    // and audit details release below is dated 2026-12-03T09:25:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-03T09:25:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -286,6 +288,73 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'clearer-refusals-and-audit-details-2026-12',
+    revision: 1,
+    // Clearer refusals in Settings, more audit log detail, and the Schedule kit note. Web only; the server does the work,
+    // so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: refusals are seen by whoever is refused, and the audit log and Schedule notes are told to
+    // every member the same way.
+    // Left out on purpose: how the checks are made and what could go wrong without them.
+    status: 'published',
+    title: 'Clearer refusals, fuller audit log, and a note on kits in the Schedule',
+    summary:
+      'When Settings refuses a change because of your role, it now says who can make it. The audit log now records edits to a customer account, the request page message and the warehouse request switch, and shows which tool the AI Assistant used and whether it was Done, Not done or Failed. In the Schedule, completing an event that carries a kit while Bundles is turned off saves the completion and does not hand the kit out, and the event page says so beforehand.',
+    publishedAt: '2026-12-03T09:25:00Z',
+    entries: [
+      {
+        id: 'settings-refusals-say-who-can',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Settings says who can make a change you are refused',
+        whatChanged:
+          'When a change is refused because of your role, the message now says who can make it, instead of "internal error" or "not found". This covers adding or archiving bins, deleting unit conversions and vendor item mappings, changing a member\'s charters, the request page message, and which warehouses take requests.',
+        whyItMatters:
+          'You know straight away that the change was refused because of your role, and who to ask.',
+        howItAffectsYou:
+          'Nothing changes for people who can already make these changes. If you cannot, you now see who can instead of a message that sounds like something broke.',
+        whatToDo: 'If you need one of these changes, ask the person the message names.',
+      },
+      {
+        id: 'audit-log-more-edits-recorded',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'The audit log records more edits',
+        whatChanged:
+          'Editing a customer account, the request page message and the warehouse request switch are now recorded in the audit log. Notes and message text are never stored in the log, only that they changed.',
+        whyItMatters:
+          'You can see who changed these and when, without the text of a note or message being copied into the log.',
+        howItAffectsYou: 'These edits now appear as rows in the audit log.',
+        whatToDo: 'Nothing. Open the audit log to see the new rows.',
+      },
+      {
+        id: 'audit-log-ai-assistant-tool-and-result',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'The audit log shows what the AI Assistant did',
+        whatChanged:
+          'Changes made through the AI Assistant now show which tool was used and whether it was Done, Not done or Failed.',
+        whyItMatters:
+          'When the AI Assistant makes a change for someone, you can tell which tool it used and how it turned out.',
+        howItAffectsYou: 'AI Assistant changes in the audit log now show the tool and the result.',
+        whatToDo: 'Nothing. Open the audit log to see the tool and result.',
+      },
+      {
+        id: 'schedule-kit-while-bundles-off',
+        category: 'improved',
+        area: 'Schedule',
+        title: 'Completing an event with a kit while Bundles is off',
+        whatChanged:
+          'Completing a Schedule event that carries a kit while Bundles is turned off now saves the completion and does not hand the kit out. The event page says so beforehand.',
+        whyItMatters:
+          'The event is completed as you expect, and you are told before you complete it that the kit will not be handed out.',
+        howItAffectsYou:
+          'You only see this on an event that carries a kit when Bundles is turned off.',
+        whatToDo: 'Nothing. Read the note on the event page before you complete it.',
       },
     ],
   },
