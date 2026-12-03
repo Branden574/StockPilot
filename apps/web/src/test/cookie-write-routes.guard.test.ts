@@ -131,6 +131,13 @@ const EXEMPT: Record<string, Exemption> = {
     reason:
       'The public API unsubscribes a webhook for an sk_live_ key, within its own organization.',
   },
+  'api/csp-report/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'none',
+    reason:
+      "Where browsers send the report-only Content Security Policy's reports (docket B17). It reads no session and writes nothing a member owns: a cross-site post can only add a sampled log line, limited per address, which a direct request can do as well.",
+  },
   'api/security/probe/[kind]/route.ts': {
     methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
     auth: 'none',

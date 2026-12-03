@@ -86,6 +86,11 @@ const ENTRY = 'lib/auth/api-context.ts';
  *   lib/auth/membership-unavailable.ts  the refusal of a membership read that
  *     did not answer (docket S90): an error class, in memory only. It imports
  *     nothing.
+ *   lib/security/csp.ts  the Content Security Policies as strings, and a
+ *     nonce from crypto.getRandomValues (docket B17), loaded by
+ *     lib/supabase/middleware.ts (already listed) for the proxy's report-only
+ *     header. Strings in, strings out, in memory only; it imports nothing. The proxy's one Headers
+ *     delete it adds is listed below.
  */
 const REVIEWED_CLOSURE = [
   'lib/auth/account-status.ts',
@@ -105,6 +110,7 @@ const REVIEWED_CLOSURE = [
   'lib/modules/effective-modules.ts',
   'lib/modules/module-state.ts',
   'lib/redact-urls.ts',
+  'lib/security/csp.ts',
   'lib/share-paths.ts',
   'lib/supabase/forwarded-user-agent.ts',
   'lib/supabase/middleware.ts',
@@ -115,11 +121,16 @@ const REVIEWED_CLOSURE = [
   'server/services/lib/defer.ts',
 ];
 
-/** The three reviewed `.delete(` calls, none on a database: a Set and two Headers. */
+/**
+ * The four reviewed `.delete(` calls, none on a database: a Set and three
+ * Headers (the third, docket B17, drops a client's CSP request header on a
+ * signed-in route in the proxy).
+ */
 const ALLOWED_DELETES = new Set([
   "hosts.delete('')",
   'requestHeaders.delete(SESSION_HEADER_USER_ID)',
   'requestHeaders.delete(SESSION_HEADER_USER_EMAIL)',
+  "requestHeaders.delete('content-security-policy')",
 ]);
 
 /**
@@ -415,7 +426,7 @@ describe('withApiContext writes nothing: what it loads (static)', () => {
             needle.test(line) && !/^\s*(\*|\/\/)/.test(line) ? [`${file}:${i + 1}`] : [],
           ),
       );
-    expect(all(/\.delete\(/)).toHaveLength(3);
+    expect(all(/\.delete\(/)).toHaveLength(4);
     expect(all(/\.rpc\('get_request_context', undefined, \{ get: true \}\)/)).toHaveLength(2);
     // Every read on the auth list is one these modules really make.
     for (const read of AUTH_READS) {

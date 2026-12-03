@@ -358,16 +358,29 @@ end-of-life 20.x), and the Supabase backup tier. `SECURITY.md` and
 [`framework-patch-verification.md`](framework-patch-verification.md) both flag
 these as owner-verify items, and they remain owner-verify.
 
-_Gap_: the CSP's `script-src` still allows `'unsafe-inline'` and `'unsafe-eval'`
-(`apps/web/next.config.ts`), because Next.js's inline bootstrap script carries no
-nonce, so the policy does not stop an injected inline script from running. Nor
-does it stop such a script from sending data away, for example by navigating the
-page or opening a window to an address carrying the data: no directive in the
-policy governs navigation, and `connect-src`, `img-src`, `media-src`, `frame-src`
-and `form-action` limit requests, images, media, frames and form posts only. It is
-not a `strict-dynamic` policy: adding that directive on its own makes browsers
-ignore `'unsafe-inline'`, which blocked the bootstrap script and broke the
-dashboard. A per-request nonce policy is planned.
+_Gap_: the enforced CSP's `script-src` still allows `'unsafe-inline'` and
+`'unsafe-eval'` (`apps/web/next.config.ts`, built in
+`apps/web/src/lib/security/csp.ts`). It is one static header for every page, so
+it cannot name the per-request nonce Next.js puts on its own inline scripts, and
+the policy does not stop an injected inline script from running. Nor does it
+stop such a script from sending data away, for example by navigating the page or
+opening a window to an address carrying the data: no directive in the policy
+governs navigation, and `connect-src`, `img-src`, `media-src`, `frame-src` and
+`form-action` limit requests, images, media, frames and form posts only. Adding
+`strict-dynamic` to that static header on its own makes browsers ignore
+`'unsafe-inline'`, which blocked the framework's inline scripts and broke the
+dashboard. The stricter policy exists only as a report-only candidate (docket
+B17, step 1), which enforces nothing: on page loads of the signed-in routes
+(`/dashboard`, `/platform`, `/onboarding`, whose pages are all rendered per
+request) the proxy sends it as `Content-Security-Policy-Report-Only`, with a
+per-request nonce and `'strict-dynamic'` in `script-src` and no
+`'unsafe-inline'` or `'unsafe-eval'`, and browsers report what it would have
+blocked to the first-party `/api/csp-report`. An address under those routes
+that matches no page is answered with the prebuilt not-found page: it still gets
+the header, its scripts carry no nonce, and so it reports them. Anyone can post
+to the endpoint, so its reports are a guide, not proof. Public, prerendered and
+cached pages get no new header. Enforcing it on the signed-in routes is the next
+step.
 
 ## 2. Summary
 

@@ -596,6 +596,10 @@ const SUPABASE_BASE_URL_FILES = [
   'lib/env.ts',
   'lib/item-image-fetch.ts',
   'lib/realtime/broadcast.ts',
+  // The Content Security Policies (docket B17): name this project's Supabase
+  // origin in the policy text, the one next.config.ts and the proxy send.
+  // Builds no request and reaches no server.
+  'lib/security/csp.ts',
   'lib/supabase/access-token-client.ts',
   'lib/supabase/admin.ts',
   'lib/supabase/client.ts',
