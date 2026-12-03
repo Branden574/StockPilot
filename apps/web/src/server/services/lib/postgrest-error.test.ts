@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { reportedMessage } from '@/lib/error-text';
 import { ServiceError } from '@/server/services/context';
 
-import { isDefiniteRefusal, isPermanentRefusal, postgrestErrorText } from './postgrest-error';
+import {
+  isDefiniteRefusal,
+  isPermanentRefusal,
+  postgrestErrorText,
+  postgrestMessageText,
+} from './postgrest-error';
 
 describe('postgrestErrorText', () => {
   it('returns a non-empty message unchanged', () => {
@@ -134,6 +139,38 @@ describe('postgrestErrorText', () => {
     expect(postgrestErrorText({ message: '' })).toBe(
       'PostgREST error with an empty message and no status',
     );
+  });
+});
+
+describe('postgrestMessageText (B85 review: text stored where an organization reads it)', () => {
+  it('is the message alone: never the code, hint, details or network cause', () => {
+    expect(
+      postgrestMessageText({
+        message: 'permission denied for table example_table',
+        code: '42501',
+        hint: 'Grant SELECT on example_table to the role.',
+        details: 'Role example_role has no SELECT privilege.',
+      }),
+    ).toBe('permission denied for table example_table');
+  });
+
+  it('an empty message is a fixed sentence, even where postgrestErrorText would name the cause', () => {
+    const noAnswer = {
+      message: '',
+      code: '',
+      hint: '',
+      details: 'TypeError: fetch failed\nCaused by: Error: connect ECONNREFUSED 192.0.2.10:443',
+    };
+    expect(postgrestErrorText(noAnswer)).toContain('ECONNREFUSED');
+    expect(postgrestMessageText(noAnswer)).toBe('PostgREST error with an empty message');
+    expect(postgrestMessageText({ message: null, code: '57014', hint: 'Example hint.' })).toBe(
+      'PostgREST error with an empty message',
+    );
+  });
+
+  it('is redacted and cut as postgrestErrorText is', () => {
+    const long = 'x'.repeat(2_000);
+    expect(postgrestMessageText({ message: long })).toBe(postgrestErrorText({ message: long }));
   });
 });
 

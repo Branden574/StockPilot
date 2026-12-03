@@ -6,6 +6,7 @@ import type { ConnectionRef } from '@stockpilot/core';
 
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
+import { nonErrorText } from '@/lib/error-text';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { CONNECTORS } from '@/server/connectors';
 import {
@@ -82,7 +83,7 @@ async function runMonthlyValuation(
     .eq('status', 'active')
     .eq('provider_id', 'quickbooks');
   if (error) {
-    void reportError(new Error(`valuation org_connections select: ${error.message}`), {
+    void reportError(new Error(`valuation org_connections select: ${nonErrorText(error)}`), {
       tag: 'cron.drain-outbox.valuation',
     });
     return false;

@@ -165,6 +165,10 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: "sendEmail's result for its caller: the API routes and the helpers they import count it or report it, never answer it",
   },
+  'lib/error-text.ts': {
+    lines: 1,
+    why: 'reportedMessage is the text an error report carries (docket C21): read only by lib/error-reporter-core.ts, never answered. Read in this scope (it was in the services list) since the drain-outbox cron imports nonErrorText for a report line (B85)',
+  },
   'server/connectors/drainer.ts': {
     lines: 1,
     why: "a connector call's failure, stored in the sync log's last_error for the organization's integration status; the drain cron answers counts only",
@@ -260,10 +264,6 @@ const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: 'mapRecountError matches our RAISE codes and hints and answers app sentences, else internal_error',
   },
-  'lib/error-text.ts': {
-    lines: 1,
-    why: 'reportedMessage is the text an error report carries (docket C21): read only by lib/error-reporter-core.ts, never answered',
-  },
   'lib/ssrf-guard.ts': {
     lines: 1,
     why: "a failed host lookup's text in SsrfLookupFailedError, for the server: the webhook test and the ISBN lookup answer their own sentences",
@@ -273,8 +273,8 @@ const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
     why: "rawErrorText's body (2) is for server logs: every caller passes it to reportError, new Error or an internal_error ServiceError; writeInIdBatches' result.error (2) and settleAsDataError's error.message (1) are read by callers as a database error field, which this census counts wherever it is answered: a returned or thrown object, a JSON body, err(), and a non-internal ServiceError's or a ForbiddenError's words (S31 review); every caller today passes it only to an internal_error ServiceError, reportError, new Error or console",
   },
   'server/services/lib/postgrest-error.ts': {
-    lines: 1,
-    why: 'postgrestErrorText feeds internal_error ServiceErrors, reports and console lines only',
+    lines: 2,
+    why: "postgrestErrorText feeds internal_error ServiceErrors, reports and console lines only; postgrestMessageText is the message alone, which the connectors throw for the drain to store as an attempt's last_error, as it always stored the message (B85 review)",
   },
   'server/services/notification-preferences.ts': {
     lines: 2,
@@ -539,6 +539,8 @@ const BUILTIN_ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError
  *   nonErrorText        lib/error-text.ts: a non-Error's message, code and hint
  *   postgrestErrorText  server/services/lib/postgrest-error.ts: a PostgREST
  *                       error's message, else its status, code, details, hint
+ *   postgrestMessageText server/services/lib/postgrest-error.ts: a PostgREST
+ *                       error's message alone
  *   reportedMessage     lib/error-text.ts: an internal error's internalDetail
  *   errorText           lib/ai/embeddings.ts (module-local): a PostgREST
  *                       error's message, else String(value)
@@ -552,6 +554,7 @@ const ERROR_TEXT_HELPERS = new Set([
   'rawErrorText',
   'nonErrorText',
   'postgrestErrorText',
+  'postgrestMessageText',
   'reportedMessage',
   'errorText',
 ]);

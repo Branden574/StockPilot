@@ -58,8 +58,8 @@ function makeFakeAdmin(opts: {
   syncLog?: Record<string, any>;
   /** keyed by `${table}:${op}` -> error message */
   errors?: Record<string, string>;
-  /** error message to inject on the candidate-selection RPC */
-  candidatesRpcError?: string;
+  /** error message (or the whole error) to inject on the candidate-selection RPC */
+  candidatesRpcError?: string | { message: string; code?: string; details?: string };
   /**
    * Org ids whose 'integrations' module is enabled (organization_modules gate,
    * migration 0144). Defaults to ALL conns' org ids (module on) so the existing
@@ -158,7 +158,8 @@ function makeFakeAdmin(opts: {
       if (fn === 'connector_drain_candidates') {
         candidateCalls.push({ fn, args });
         if (opts.candidatesRpcError) {
-          return { data: null, error: { message: opts.candidatesRpcError } };
+          const e = opts.candidatesRpcError;
+          return { data: null, error: typeof e === 'string' ? { message: e } : e };
         }
         return { data: opts.events ?? [], error: null };
       }
@@ -201,6 +202,33 @@ describe('runDrain error handling (fail-closed)', () => {
     await expect(
       runDrain(admin as any, { quickbooks: okConnector() } as any, new Date()),
     ).rejects.toThrow(/events boom/);
+  });
+
+  it('a failed call with no message keeps its network cause in the text (B85)', async () => {
+    // postgrest-js's own error for a request that got no answer: an empty
+    // code, and the fetch failure in details. `${error.message}` lost it.
+    const admin = makeFakeAdmin({
+      conns: [
+        {
+          id: 'conn-1',
+          organization_id: 'org-1',
+          provider_id: 'quickbooks',
+          status: 'active',
+          secret_id: 'sec-1',
+          settings: {},
+        },
+      ],
+      candidatesRpcError: {
+        message: '',
+        code: '',
+        details: 'TypeError: fetch failed\nCaused by: Error: connect ECONNREFUSED 192.0.2.10:443',
+      },
+    });
+    await expect(
+      runDrain(admin as any, { quickbooks: okConnector() } as any, new Date()),
+    ).rejects.toThrow(
+      'connector_drain_candidates: (empty error message) (cause: Error: connect ECONNREFUSED 192.0.2.10:443)',
+    );
   });
 
   it('does NOT fire the connector when the pending-row upsert fails', async () => {
@@ -795,6 +823,7 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
     [
       'an error answer',
       () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500),
+      // The message alone: last_error is shown to the organization (B85 review).
       'connection_mappings select: canceling statement due to statement timeout',
       false,
     ],
@@ -817,11 +846,17 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
 
   /** One drain of `x` whose supplier mapping read answers `supplierMapping`;
    *  every other read answers as PostgREST would. */
-  async function drain(x: (typeof EXPORTS)[number], supplierMapping: () => Response) {
+  async function drain(
+    x: (typeof EXPORTS)[number],
+    supplierMapping: () => Response,
+    /** Answers a read of this table in place of its rows. */
+    failedRead?: { table: string; answer: () => Response },
+  ) {
     const requests: ClientRequest[] = [];
     const admin = realSupabaseClient((req) => {
       requests.push(req);
       const path = req.url.pathname.replace(/^\/rest\/v1\//, '');
+      if (req.method === 'GET' && failedRead && path === failedRead.table) return failedRead.answer();
       if (req.method === 'GET' && path === 'org_connections') return json([x.conn]);
       if (req.method === 'GET' && path === 'organization_modules')
         return json([{ organization_id: 'org-1' }]);
@@ -853,6 +888,52 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
       expect(run.result).toEqual({ processed: 1, succeeded: 1, failed: 0, deadlettered: 0 });
       expect(providerFetch).toHaveBeenCalledTimes(1);
       expect(run.outcome[0]).toMatchObject({ status: 'success' });
+    });
+
+    // The attempt's last_error is shown to the organization on its integrations
+    // page: a failed read stores its message alone, as it always did, never
+    // the code, hint, details or network cause a report carries (B85 review).
+    it("a failed read's stored last_error carries no code, hint, details or cause", async () => {
+      const refused = () =>
+        json(
+          {
+            code: '42501',
+            message: 'permission denied for table example_table',
+            hint: 'Grant SELECT on example_table to the role.',
+            details: 'Role example_role has no SELECT privilege.',
+          },
+          403,
+        );
+      const NOT_STORED = /42501|Grant SELECT|example_role|ECONNREFUSED|Caused by|hint|code/;
+
+      // The supplier mapping read (the drainer's getMapping).
+      const mapping = await drain(x, refused);
+      expect(mapping.outcome[0]?.last_error).toBe(
+        'connection_mappings select: permission denied for table example_table',
+      );
+
+      // The export's own read of the purchase order (QuickBooks, Sage Intacct).
+      const po = await drain(x, () => json([{ external_id: 'VENDOR-7', external_meta: {} }]), {
+        table: 'purchase_orders',
+        answer: refused,
+      });
+      expect(po.outcome[0]?.last_error).toBe(
+        'purchase_orders select: permission denied for table example_table',
+      );
+
+      // A read that got no answer: postgrest-js puts the network cause in details.
+      const noAnswer = await drain(x, () => {
+        throw new TypeError('fetch failed', {
+          cause: new Error('connect ECONNREFUSED 192.0.2.10:443'),
+        });
+      });
+      const stored = String(noAnswer.outcome[0]?.last_error);
+      expect(stored).toMatch(/^connection_mappings select: \S/);
+      for (const run of [mapping, po, noAnswer]) {
+        expect(run.outcome[0]).toMatchObject({ status: 'error' });
+        expect(String(run.outcome[0]?.last_error)).not.toMatch(NOT_STORED);
+      }
+      expect(providerFetch).not.toHaveBeenCalled();
     });
 
     it.each(FAILED_READS)(

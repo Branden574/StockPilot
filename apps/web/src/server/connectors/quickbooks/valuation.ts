@@ -3,6 +3,7 @@ import 'server-only';
 import type { ConnectionRef } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
+import { nonErrorText } from '@/lib/error-text';
 
 import type { QboClient } from './client';
 
@@ -154,7 +155,7 @@ async function currentInventoryValue(admin: AdminClient, organizationId: string)
       .eq('is_rental', false)
       .order('id', { ascending: true })
       .range(offset, offset + VALUATION_PAGE_SIZE - 1);
-    if (error) throw new Error(`inventory_items valuation select: ${error.message}`);
+    if (error) throw new Error(`inventory_items valuation select: ${nonErrorText(error)}`);
 
     const rows = (data ?? []) as Array<{ quantity_on_hand: unknown; unit_cost: unknown }>;
     for (const r of rows) {
@@ -266,9 +267,12 @@ export async function maybePostMonthlyValuation(
     // The JE may already have posted; report so the unstamped month is visible
     // (next tick re-posts only if the delta changed — the same-period requestid
     // guards a duplicate). Never throw: this must not fail the drain.
-    void reportError(new Error(`org_connections valuation settings update: ${updErr.message}`), {
-      tag: 'cron.drain-outbox.valuation',
-      extra: { connectionId: conn.id },
-    });
+    void reportError(
+      new Error(`org_connections valuation settings update: ${nonErrorText(updErr)}`),
+      {
+        tag: 'cron.drain-outbox.valuation',
+        extra: { connectionId: conn.id },
+      },
+    );
   }
 }

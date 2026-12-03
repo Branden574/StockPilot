@@ -6,9 +6,14 @@ import { callArgs, makeSupabaseStub, type MockCall } from '@/test/supabase-mock'
 
 const createTicket = vi.fn();
 vi.mock('./client', () => ({
+  ZENDESK_IDEMPOTENCY_MISMATCH: 'IdempotentRequestError',
   ZendeskApiError: class ZendeskApiError extends Error {
-    constructor(public status: number) {
-      super(`z${status}`);
+    constructor(
+      public status: number,
+      message?: string,
+      public zendeskError?: string,
+    ) {
+      super(message ?? `z${status}`);
       this.name = 'ZendeskApiError';
     }
   },
@@ -137,6 +142,37 @@ describe('zendeskConnector', () => {
     );
     expect(r.ok).toBe(false);
     expect(r.retryable).toBe(true);
+  });
+
+  it('treats a create stopped by its timeout as retryable (B85)', async () => {
+    createTicket.mockRejectedValueOnce(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    const r = await zendeskConnector.handleOutboxEvent(
+      evt('order.problem', { reason: 'x' }),
+      conn,
+      secrets,
+      deps,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.retryable).toBe(true);
+  });
+
+  it("sends the outbox event's id as the create's idempotency key", async () => {
+    createTicket.mockResolvedValueOnce(7);
+    const r = await zendeskConnector.handleOutboxEvent(evt('order.problem', { reason: 'x' }), conn, secrets, deps);
+    expect(r).toEqual({ ok: true, externalId: '7' });
+    expect(createTicket).toHaveBeenCalledWith(expect.objectContaining({ tags: ['stockpilot', 'order-problem'] }), 'e1');
+  });
+
+  it('a create Zendesk refuses because the key was used with a different body is not retried', async () => {
+    createTicket.mockRejectedValueOnce(new ZendeskApiError(400, undefined, 'IdempotentRequestError'));
+    const r = await zendeskConnector.handleOutboxEvent(evt('order.problem', { reason: 'x' }), conn, secrets, deps);
+    expect(r).toEqual({
+      ok: false,
+      retryable: false,
+      error: 'Zendesk 400: this ticket was already requested with different details, so it is not sent again',
+    });
   });
 
   it('returns non-retryable for an unsupported topic', async () => {

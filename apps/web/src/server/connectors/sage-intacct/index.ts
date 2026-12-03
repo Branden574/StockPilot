@@ -9,6 +9,9 @@ import type {
   PushResult,
 } from '@stockpilot/core';
 
+
+import { postgrestMessageText } from '@/server/services/lib/postgrest-error';
+
 import { MappingReadError } from '../mapping-read-error';
 import {
   INTACCT_REQUEST_TIMEOUT_MS,
@@ -185,7 +188,7 @@ async function handlePurchaseOrderOrdered(
     .eq('id', event.aggregateId)
     .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
     .maybeSingle();
-  if (poErr) throw new Error(`purchase_orders select: ${poErr.message}`);
+  if (poErr) throw new Error(`purchase_orders select: ${postgrestMessageText(poErr)}`);
   if (!po) return { ok: true };
 
   const { data: supplier, error: supplierErr } = po.supplier_id
@@ -196,7 +199,7 @@ async function handlePurchaseOrderOrdered(
         .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
         .maybeSingle()
     : { data: null, error: null };
-  if (supplierErr) throw new Error(`suppliers select: ${supplierErr.message}`);
+  if (supplierErr) throw new Error(`suppliers select: ${postgrestMessageText(supplierErr)}`);
 
   // Book the GOODS amount (subtotal), not po.total. Since migration 0235 an
   // imported PO's total also includes financial-only charges (tax/freight/
@@ -291,7 +294,7 @@ async function handleReturnClosed(
     .eq('id', event.aggregateId)
     .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
     .maybeSingle();
-  if (retErr) throw new Error(`returns select: ${retErr.message}`);
+  if (retErr) throw new Error(`returns select: ${postgrestMessageText(retErr)}`);
   if (!ret) return { ok: true };
 
   const { data: lines, error: linesErr } = await admin
@@ -300,7 +303,7 @@ async function handleReturnClosed(
       'quantity, order_request_line:order_request_lines!order_request_line_id (unit_cost_at_request)',
     )
     .eq('return_id', ret.id);
-  if (linesErr) throw new Error(`return_lines select: ${linesErr.message}`);
+  if (linesErr) throw new Error(`return_lines select: ${postgrestMessageText(linesErr)}`);
 
   const creditLines: ReturnCreditLine[] = (
     (lines ?? []) as Array<{
