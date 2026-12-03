@@ -470,9 +470,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // The session was taken away, so the deliberate sign-out's storage
         // cleanup never ran: the order catalog and the photo map (signed
         // URLs) are removed here; the workspace, prefs and carts stay (L137).
+        // The membership answers, the removed state and the authenticator
+        // inputs held this run are forgotten as a deliberate sign-out forgets
+        // them (set-up-inputs.ts forgetSetUpInputs), so the account that
+        // signs in next, the same one included, starts from "could not
+        // check": no answer read under the ended session decides anything
+        // about the next one.
         const involuntary = isInvoluntarySessionEnd(event, Boolean(s?.user));
         if (involuntary) markSessionEnded();
         if (involuntary) void removeOrderCachesAtRest(AsyncStorage);
+        if (involuntary) void forgetSetUpInputs();
         // Deliberately does NOT clear the account gate. The eviction's own
         // local sign-out fires SIGNED_OUT, so clearing it here would unmount
         // the disabled screen the instant it appeared and hand the user back
