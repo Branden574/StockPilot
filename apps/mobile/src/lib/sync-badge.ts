@@ -26,6 +26,38 @@
 
 export type SyncBadgeTone = 'primary' | 'muted' | 'destructive' | 'success' | 'warning';
 
+/**
+ * WHEN THE COUNTS ARE READ AGAIN. The badge's counts are the cycle-count
+ * engine's (cycle-count-sync.ts), read from the outbox both drains work
+ * through, for the account signed in at the moment they are read. The engine
+ * read them only on its own turns (start, foreground, the connection coming
+ * back, its 60 s timer, a tap on the badge, a screen that queued a change),
+ * so between those turns the badge showed the last account's counts, or the
+ * counts from before the other drain (sync.ts) changed the outbox: "All
+ * synced" right after a sign-in with changes still queued for the account.
+ *
+ * sync.ts asks for a new count through this at the start of every sync (the
+ * one useSync runs when an account signs in, comes back to the foreground or
+ * queues a change) and again when that sync ends (rows sent, kept for another
+ * try or parked). The engine answers while it runs (start registers it, stop
+ * removes it). A seam with no imports, so neither drain imports the other.
+ */
+let recountForBadge: (() => void) | null = null;
+
+/** cycle-count-sync.ts: who counts again when asked (null: nobody). */
+export function setSyncBadgeRecount(fn: (() => void) | null): void {
+  recountForBadge = fn;
+}
+
+/** Ask for the badge's counts to be read again now. Never throws: the badge is display only. */
+export function requestSyncBadgeRecount(): void {
+  try {
+    recountForBadge?.();
+  } catch {
+    // The count is display only; the next turn reads it again.
+  }
+}
+
 export interface SyncBadgeInput {
   status: 'idle' | 'syncing' | 'offline' | 'failing';
   pendingCount: number;

@@ -32,6 +32,7 @@ import {
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
+import { setSyncBadgeRecount } from './sync-badge';
 
 /**
  * Cycle-count sync engine.
@@ -119,6 +120,11 @@ class CycleCountSyncEngine {
     this.heartbeat = setInterval(() => {
       void this.refreshNetworkAndDrain();
     }, 60_000);
+    // The other drain (sync.ts) asks for a new count when a sync starts and
+    // ends (sync-badge.ts), so the badge follows a sign-in and that drain.
+    setSyncBadgeRecount(() => {
+      void this.recountForBadge();
+    });
 
     // Kick off an initial drain once mounted.
     void this.refreshNetworkAndDrain();
@@ -130,6 +136,7 @@ class CycleCountSyncEngine {
     this.appStateSub?.remove();
     this.networkSub?.remove();
     if (this.heartbeat) clearInterval(this.heartbeat);
+    setSyncBadgeRecount(null);
     this.appStateSub = null;
     this.networkSub = null;
     this.heartbeat = null;
@@ -164,6 +171,19 @@ class CycleCountSyncEngine {
     this.rejectedCount = await this.safeRejectedCount();
     this.unconfirmedCount = await this.safeUnconfirmedCount();
     this.emit();
+  }
+
+  /**
+   * refreshPendingCount for a request from the other drain (sync-badge.ts):
+   * display only, so a count that cannot be read keeps the last one and is
+   * never thrown out of that drain's sync.
+   */
+  private async recountForBadge(): Promise<void> {
+    try {
+      await this.refreshPendingCount();
+    } catch (e) {
+      console.warn('[cycle-count-sync] pending count failed', e);
+    }
   }
 
   /**

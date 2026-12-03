@@ -24,6 +24,7 @@ import {
   whenSyncSettled,
 } from './sync';
 import { noteHoldWorkspace, resetSetUpHoldForTests, setUpHoldIn } from './set-up-hold';
+import { setSyncBadgeRecount } from './sync-badge';
 import { UNCONFIRMED_SETTLE_MS, unconfirmedStock } from './unconfirmed-stock';
 
 // vi.mock / vi.hoisted are hoisted above these imports by vitest's transform,
@@ -1734,5 +1735,49 @@ describe('syncNow while the authenticator set-up hold is up', () => {
       'markOk:1',
     ]);
     resetSetUpHoldForTests();
+  });
+});
+
+/**
+ * The header badge's counts follow this drain (sync-badge.ts): every sync
+ * asks for a new count when it starts (a sign-in, a return to the
+ * foreground, a change just queued) and again when it ends (rows sent, kept
+ * or parked). Before, the badge kept counts read before either.
+ */
+describe('every sync asks the header badge to count the outbox again', () => {
+  const OWN_RECEIPT: Row = { ...RECEIPT, organizationId: 'org-a', userId: 'u1' };
+
+  it('once as it starts, before the pull, and once after its drain', async () => {
+    setSyncBadgeRecount(() => calls.log.push('recount'));
+    try {
+      pending([OWN_RECEIPT]);
+      apiMock.api.mockImplementation(async (path: string) => {
+        calls.log.push(`api:${path}`);
+        if (path.startsWith('/api/v1/mobile/snapshot')) throw httpError(500, 'internal_error');
+      });
+      await syncNow();
+      expect(calls.log).toEqual([
+        'recount',
+        'api:/api/v1/mobile/snapshot',
+        'markSending:1',
+        'api:/api/v1/po/po1/receive-line',
+        'markOk:1',
+        'recount',
+      ]);
+    } finally {
+      setSyncBadgeRecount(null);
+    }
+  });
+
+  it('also when the sync sends nothing (the session still owes its code)', async () => {
+    setSyncBadgeRecount(() => calls.log.push('recount'));
+    try {
+      live.stepUpOwed = true;
+      pending([OWN_RECEIPT]);
+      await syncNow();
+      expect(calls.log).toEqual(['recount', 'recount']);
+    } finally {
+      setSyncBadgeRecount(null);
+    }
   });
 });

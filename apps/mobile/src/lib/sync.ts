@@ -65,6 +65,7 @@ import {
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
+import { requestSyncBadgeRecount } from './sync-badge';
 import { unconfirmedStock } from './unconfirmed-stock';
 import { refreshCacheOwner } from './use-cache-owner';
 import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-scope';
@@ -1233,6 +1234,11 @@ export async function whenSyncSettled(): Promise<void> {
 export async function syncNow(force = false): Promise<void> {
   // A restart into an update is waiting: the next start of the app syncs.
   if (restartPaused) return;
+  // The header badge counts the outbox again now (sync-badge.ts): this runs
+  // when an account signs in, comes back to the foreground or has just queued
+  // a change, and the badge must not keep saying "All synced" from counts
+  // read before that. Again when this sync ends, below.
+  requestSyncBadgeRecount();
   if (inFlightSync) {
     // Join a running sync only when it started against the current cache and
     // for the account signed in now. A forced pull (a workspace switch or
@@ -1273,6 +1279,8 @@ export async function syncNow(force = false): Promise<void> {
       console.warn('[sync] syncNow failed', e);
     } finally {
       inFlightSync = null;
+      // The drain sent, kept or parked rows: the badge counts them again.
+      requestSyncBadgeRecount();
     }
   })();
   return inFlightSync;
