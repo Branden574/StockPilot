@@ -23,10 +23,11 @@ import type { ServiceContext } from '@/server/services/context';
  *     the calling service has already asserted before the action ran. A
  *     context without it records nothing and the refusal is reported.
  *   - publishOutboxEventForResolvedOrganization(...) is for the two paths
- *     with no signed-in member (a requester's return, a public order
- *     request). The organization is the one the server resolved from the
- *     return token, the portal or member order, or the public request link.
- *     Only those two topics are accepted, and
+ *     with no signed-in member (a requester's return, a confirmed public
+ *     order request). The organization is the one the server resolved from
+ *     the return token, the portal or member order, or the confirm step's
+ *     answer for the request it confirmed. Only those two topics are
+ *     accepted, and
  *     src/test/outbox-publish-sites.guard.test.ts pins its callers.
  *
  * Best effort, as each caller always was: neither function throws, so a
@@ -63,7 +64,7 @@ export type MemberOutboxTopic = {
   [T in OutboxTopic]: (typeof EVENT_TOPICS)[T]['permission'] extends null ? never : T;
 }[OutboxTopic];
 
-/** Topics recorded with no signed-in member: a requester's return and a public order request. */
+/** Topics recorded with no signed-in member: a requester's return and a confirmed public order request. */
 export type ResolvedOutboxTopic = 'return.created' | 'public_request.created';
 
 const RESOLVED_TOPICS: ReadonlySet<string> = new Set<ResolvedOutboxTopic>([
@@ -75,9 +76,10 @@ const RESOLVED_TOPICS: ReadonlySet<string> = new Set<ResolvedOutboxTopic>([
 export type ResolvedOrganization = {
   organizationId: string;
   /** requester_return: the order behind a return token, a portal order or a
-   *  member's own order (returns.ts createRequesterRpc); public_request_link:
-   *  the organization of an open public request link (the public order route). */
-  resolvedBy: 'requester_return' | 'public_request_link';
+   *  member's own order (returns.ts createRequesterRpc);
+   *  public_request_confirmation: the organization the confirm step answered
+   *  for the public order request it confirmed (the public confirm route). */
+  resolvedBy: 'requester_return' | 'public_request_confirmation';
 };
 
 export interface OutboxEventInput<T extends OutboxTopic> {
@@ -117,8 +119,8 @@ export async function publishOutboxEvent<T extends MemberOutboxTopic>(
 
 /**
  * Records one export event with no signed-in member (a requester's return,
- * a public order request), through the service client, in the organization
- * the server resolved. Never throws.
+ * a confirmed public order request), through the service client, in the
+ * organization the server resolved. Never throws.
  */
 export async function publishOutboxEventForResolvedOrganization<T extends ResolvedOutboxTopic>(
   resolved: ResolvedOrganization,

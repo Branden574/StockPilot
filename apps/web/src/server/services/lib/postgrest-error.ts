@@ -67,6 +67,19 @@ export function postgrestErrorText(
 }
 
 /**
+ * A PostgREST error's message alone, redacted and cut as postgrestErrorText
+ * does: never its code, details, hint, or the cause of a request that got no
+ * answer. For text stored where an organization's members read it (a
+ * connector attempt's last_error in connection_sync_log, which the
+ * integrations page shows), which must say no more than the message it always
+ * carried. An empty message reads as a fixed sentence.
+ */
+export function postgrestMessageText(error: PostgrestLikeError): string {
+  const message = (error.message ?? '').trim();
+  return message ? clip(message, MESSAGE_MAX) : 'PostgREST error with an empty message';
+}
+
+/**
  * Whether a failed PostgREST call is a DEFINITE answer: the database raised
  * (a SQLSTATE such as P0001, 42501 or 55P03) or PostgREST refused (a PGRST
  * code). Either way the call's transaction did not commit. An error with

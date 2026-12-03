@@ -7,7 +7,10 @@ import {
   putConnectionSecret,
 } from './secret-store';
 
-type RpcResult = { data: unknown; error: { message: string } | null };
+type RpcResult = {
+  data: unknown;
+  error: { message: string; code?: string; details?: string; hint?: string } | null;
+};
 
 function makeAdmin(result: RpcResult) {
   const rpc = vi.fn(async (_fn: string, _args: Record<string, unknown>) => result);
@@ -34,6 +37,47 @@ describe('connector secret store', () => {
     const { admin } = makeAdmin({ data: null, error: { message: 'boom' } });
     await expect(getConnectionSecret(admin, 'sec-id')).rejects.toThrow(
       /connector_secret_get: boom/,
+    );
+  });
+
+  it('a failed get or put says its message alone, as the drain stores it in last_error (B85)', async () => {
+    const failed = {
+      data: null,
+      error: {
+        message: 'canceling statement due to statement timeout',
+        code: '57014',
+        hint: 'Example hint.',
+        details: 'TypeError: fetch failed\nCaused by: Error: connect ECONNREFUSED 192.0.2.10:443',
+      },
+    };
+    const { admin } = makeAdmin(failed);
+    for (const call of [
+      () => getConnectionSecret(admin, 'sec-id'),
+      () =>
+        putConnectionSecret(admin, 'connector:c1', {
+          accessToken: 'a',
+          refreshToken: 'r',
+          expiresAt: '',
+        }),
+    ]) {
+      const err = (await call().catch((e) => e)) as Error;
+      expect(err.message).toMatch(
+        /^connector_secret_(get|put): canceling statement due to statement timeout$/,
+      );
+    }
+  });
+
+  it('a failed delete, which only reports, keeps its network cause when it has no message (B85)', async () => {
+    const { admin: noAnswer } = makeAdmin({
+      data: null,
+      error: {
+        message: '',
+        code: '',
+        details: 'TypeError: fetch failed\nCaused by: Error: getaddrinfo ENOTFOUND db.example.test',
+      },
+    });
+    await expect(deleteConnectionSecret(noAnswer, 'sec-id')).rejects.toThrow(
+      'connector_secret_delete: (empty error message) (cause: Error: getaddrinfo ENOTFOUND db.example.test)',
     );
   });
 
