@@ -119,7 +119,9 @@ export async function GET(req: NextRequest) {
         orderedItemIds,
         200,
       );
-      const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries());
+      const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries(), {
+        signal: req.signal,
+      });
       // Mutate rows in place — attaches imageDataUri where one
       // resolved. Rows without an entry stay with imageDataUri
       // undefined, which renders the placeholder.

@@ -117,7 +117,9 @@ export async function GET(
       itemIds,
       200,
     );
-    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries());
+    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries(), {
+      signal: req.signal,
+    });
     const imageUrlByItemId = new Map<string, string>();
     for (const [itemId, dataUri] of dataUriByItem) {
       if (dataUri) imageUrlByItemId.set(itemId, dataUri);

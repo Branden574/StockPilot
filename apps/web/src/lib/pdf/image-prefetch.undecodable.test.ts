@@ -1,6 +1,7 @@
 // A picture fetched fine that the decoder cannot read is remembered as such
 // for a short while, so the same file is not fetched and decoded again on
-// every PDF; a failed fetch and a busy decoder are never remembered.
+// every PDF; a failed fetch, a busy decoder, a decode that ran out of time or
+// memory are never remembered.
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +9,7 @@ const { cacheStore, busy } = vi.hoisted(() => ({
   // The data cache within one process: an answer stored by key parts and
   // arguments; a throw stores nothing.
   cacheStore: new Map<string, unknown>(),
-  busy: { on: false },
+  busy: { on: false, error: null as Error | null },
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({
@@ -28,6 +29,7 @@ vi.mock('@/lib/image-decode', async (importOriginal) => {
     ...real,
     withCappedImage: (...args: Parameters<typeof real.withCappedImage>) => {
       if (busy.on) return Promise.reject(new real.DecodeBusy('made-up busy slot'));
+      if (busy.error) return Promise.reject(busy.error);
       return real.withCappedImage(...args);
     },
   };
@@ -57,6 +59,7 @@ async function one(maxEdgePx?: number): Promise<string | null | undefined> {
 beforeEach(() => {
   cacheStore.clear();
   busy.on = false;
+  busy.error = null;
   fetchSpy.mockReset();
   vi.stubGlobal('fetch', fetchSpy);
   process.env.NEXT_PUBLIC_SUPABASE_URL = STORAGE;
@@ -132,5 +135,41 @@ describe('an unreadable picture is remembered for a short while', () => {
     busy.on = false;
     expect(await one()).toMatch(/^data:image\/jpeg;base64,/);
     expect(await one(40)).toMatch(/^data:image\/jpeg;base64,/);
+  });
+
+  // The messages sharp 0.35.5 (libvips 8.18.7) gives: a decode past its
+  // timeout() (seen from the installed sharp), and libvips' memory failure
+  // (its message text, from the installed libvips).
+  it.each([
+    ['ran out of time', 'timeout: 57% complete\nVipsImage: killed for image "temp-1"'],
+    ['ran out of memory', 'vips_tracked: out of memory -- size == 512MB'],
+    ['failed in a way not recognised', 'something else went wrong'],
+  ])('a decode that %s is not remembered', async (_what, message) => {
+    const good = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: '#336699' },
+    })
+      .webp()
+      .toBuffer();
+    fetchSpy.mockImplementation(answer(good));
+    busy.error = new Error(message);
+    expect(await one()).toBeNull();
+    expect(await one(40)).toBeNull();
+    expect(cacheStore.size).toBe(0);
+    busy.error = null;
+    expect(await one()).toMatch(/^data:image\/jpeg;base64,/);
+    expect(await one(40)).toMatch(/^data:image\/jpeg;base64,/);
+  });
+
+  it('a picture sharp finds damaged is remembered', async () => {
+    const whole = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: '#336699' },
+    })
+      .webp()
+      .toBuffer();
+    // The same picture with its last bytes missing.
+    fetchSpy.mockImplementation(answer(whole.subarray(0, Math.floor(whole.length * 0.6))));
+    expect(await one()).toBeNull();
+    expect(await one()).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

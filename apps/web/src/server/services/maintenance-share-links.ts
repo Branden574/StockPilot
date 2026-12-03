@@ -210,17 +210,9 @@ export interface ResolvedMaintenanceSharePhoto {
   storagePath: string;
   mimeType: MaintenanceAttachmentMime;
   filename: string;
-  /** The attachment row's id and creation time. The object at
-   *  `storagePath` is written once, at finalize, before its row exists, and
-   *  never changed after (the bucket has no UPDATE policy), so these name
-   *  one version of the stored bytes. */
-  attachmentId: string;
-  createdAt: string;
 }
 
 interface AttachmentRow {
-  id: string;
-  created_at: string;
   storage_path: string;
   mime_type: string;
   safe_filename: string;
@@ -311,7 +303,7 @@ async function fetchValidAttachments(
 ): Promise<AttachmentRow[] | null> {
   const { data, error } = await admin
     .from('maintenance_request_attachments')
-    .select('id, created_at, storage_path, mime_type, safe_filename, kind')
+    .select('storage_path, mime_type, safe_filename, kind')
     .eq('maintenance_request_id', maintenanceRequestId)
     .eq('organization_id', organizationId)
     .order('sort_order', { ascending: true })
@@ -935,8 +927,6 @@ export async function resolveMaintenanceSharePhoto(
     storagePath: row.storage_path,
     mimeType: row.mime_type as MaintenanceAttachmentMime,
     filename: row.safe_filename,
-    attachmentId: row.id,
-    createdAt: row.created_at,
   };
 }
 

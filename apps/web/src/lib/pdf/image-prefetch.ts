@@ -3,12 +3,13 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 
 import {
-  DecodeBusy,
+  failedOnThePicture,
   hasPngSignature,
   jpegPassesUnchanged,
   pngFitInside,
   pngPassesUnchanged,
   withCappedImage,
+  withHeavyShare,
   type ImageKind,
 } from '@/lib/image-decode';
 import { fetchItemImage, itemImageFetchRoute } from '@/lib/item-image-fetch';
@@ -109,11 +110,14 @@ async function ensurePdfCompatibleBytes(
     });
     return { bytes: jpegBytes, contentType: 'image/jpeg' };
   } catch (err) {
-    // A decoder too busy to take the picture now says nothing about the
-    // picture: it is passed on, so the failure is not remembered.
-    if (err instanceof DecodeBusy) throw err;
-    // A refusal or a sharp failure: log why, so a blank image in a PDF is
-    // diagnosable instead of silent. Caller treats null as "no image".
+    // Only a failure the same bytes would meet again (a refusal by the
+    // decoder's checks, or sharp's error about the file) is answered null and
+    // remembered as unreadable. A busy decoder, a timeout, memory or anything
+    // not recognised says nothing about the picture: it is passed on, so the
+    // failure is not remembered (failedOnThePicture).
+    if (!failedOnThePicture(err)) throw err;
+    // Log why, so a blank image in a PDF is diagnosable instead of silent.
+    // Caller treats null as "no image".
     console.warn(
       `[pdf-image] transcode failed (declaredContentType=${declaredContentType}): ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -137,7 +141,7 @@ async function downscaleForPdf(rawBytes: Buffer, maxEdgePx: number): Promise<Buf
       maxEdgePx,
     });
   } catch (err) {
-    if (err instanceof DecodeBusy) throw err;
+    if (!failedOnThePicture(err)) throw err;
     console.warn(
       `[pdf-image] downscale failed: ${err instanceof Error ? err.message : String(err)}`,
     );
@@ -227,7 +231,8 @@ const UNDECODABLE_PREFIX = 'undecodable:';
 
 /** fetchImageAsDataUri, with an unreadable picture answered by a marker
  *  (which the caches store) instead of a throw. Every other failure (fetch,
- *  timeout, byte cap, a busy decoder) still throws and is never stored. */
+ *  fetch timeout, byte cap, a busy decoder, a decode timeout or out of
+ *  memory) still throws and is never stored. */
 async function dataUriOrUndecodable(url: string, maxEdgePx: number | null): Promise<string> {
   try {
     return await fetchImageAsDataUri(url, maxEdgePx);
@@ -384,6 +389,11 @@ async function dataUriFromCaches(url: string, maxEdgePx: number | null): Promise
  * `opts.maxEdgePx` downscales every image (see downscaleForPdf); callers
  * that pass nothing get each image at its own size up to
  * PDF_PHOTO_MAX_EDGE_PX (ensurePdfCompatibleBytes).
+ *
+ * The 24 workers decode light pictures side by side; of the heavy ones the
+ * capped decoder runs one at a time, and this prefetch has at most
+ * DOCUMENT_HEAVY_AT_ONCE of them at its slot (withHeavyShare). `opts.signal`
+ * (the request's) drops a heavy decode still waiting when it aborts.
  */
 // Bound concurrent image fetches. A long report (now up to 1000 photos) must
 // not fire 1000 simultaneous storage requests on a cold render — that floods
@@ -394,7 +404,7 @@ const PREFETCH_CONCURRENCY = 24;
 
 export async function prefetchImagesAsDataUris<K>(
   entries: Iterable<readonly [K, string]>,
-  opts: { maxEdgePx?: number } = {},
+  opts: { maxEdgePx?: number; signal?: AbortSignal } = {},
 ): Promise<Map<K, string | null>> {
   const out = new Map<K, string | null>();
   const list = Array.from(entries);
@@ -427,8 +437,12 @@ export async function prefetchImagesAsDataUris<K>(
     }
   }
 
-  await Promise.all(
-    Array.from({ length: Math.min(PREFETCH_CONCURRENCY, list.length) }, () => worker()),
+  await withHeavyShare(
+    () =>
+      Promise.all(
+        Array.from({ length: Math.min(PREFETCH_CONCURRENCY, list.length) }, () => worker()),
+      ),
+    opts.signal,
   );
   return out;
 }

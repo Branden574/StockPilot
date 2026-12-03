@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promisify } from 'node:util';
 import { inflate } from 'node:zlib';
 
@@ -314,12 +315,18 @@ async function loadSharp() {
   return sharp;
 }
 
-/** The most heavy decodes one process lets wait for the slot at once. One
- *  PDF prefetch has at most 24 decodes in flight (PREFETCH_CONCURRENCY), an
- *  export 6 and a photo upload or share-link view one or two, so two full
- *  PDF prefetches and an export on one instance still fit. Past it, a decode
+/** The most heavy decodes one process lets wait for the slot at once. A PDF
+ *  prefetch or an export brings at most DOCUMENT_HEAVY_AT_ONCE (inside
+ *  withHeavyShare), and a photo upload or share-link view one or two, so
+ *  many documents and uploads on one instance still fit. Past it, a decode
  *  is refused at once (DecodeBusy) rather than queued. */
 export const HEAVY_MAX_WAITING = 56;
+
+/** The most heavy decodes one document (a PDF prefetch, a spreadsheet or PDF
+ *  export) has at the slot at once, running or waiting; its other heavy
+ *  decodes wait inside the document (withHeavyShare). Light decodes are not
+ *  held back. */
+export const DOCUMENT_HEAVY_AT_ONCE = 2;
 
 /** The longest one heavy decode waits for the slot before it is refused
  *  (DecodeBusy). A heavy decode of an ordinary photo takes well under a
@@ -339,6 +346,34 @@ export class DecodeBusy extends DecodeRefused {
     super(message);
     this.name = 'DecodeBusy';
   }
+}
+
+/** The first line of a sharp 0.35 (libvips 8.18) error about the file
+ *  itself: sharp's own header errors (src/common.cc), a warning refused under
+ *  failOn, and the loaders' messages (each starts with its libvips domain). */
+const SHARP_FILE_ERROR =
+  /^(Input buffer has corrupt header|Input buffer contains unsupported image format|Input image exceeds pixel limit|Warning treated as error due to failOn setting|VipsJpeg:|vipspng:|jpegload|pngload|webp|gifload|heif|VipsForeignLoad)/;
+
+/** Words in a sharp error that is about the server, not the file: the
+ *  decode's own timeout ("timeout: N% complete", then "killed") and memory
+ *  ("vips_tracked: out of memory -- size == N MB", libheif's "Memory
+ *  allocation error"). */
+const SHARP_RESOURCE_ERROR = /timeout|killed|out of memory|memory allocation|cannot allocate/i;
+
+/**
+ * Whether a decode failed because of the picture, so that the same bytes
+ * will fail again: a refusal by the decoder's own checks (DecodeRefused, but
+ * never DecodeBusy, which says nothing about the picture), or a sharp error
+ * about the file. sharp gives its errors no code; the message is the only
+ * sign, and an error that also names a timeout or memory, or that this does
+ * not recognise, is not the picture's.
+ */
+export function failedOnThePicture(err: unknown): boolean {
+  if (err instanceof DecodeBusy) return false;
+  if (err instanceof DecodeRefused) return true;
+  if (!(err instanceof Error)) return false;
+  if (SHARP_RESOURCE_ERROR.test(err.message)) return false;
+  return SHARP_FILE_ERROR.test(err.message);
 }
 
 interface HeavyWaiter {
@@ -362,9 +397,15 @@ function nextHeavy(): void {
  * HEAVY_MAX_WAITING decodes already wait; after HEAVY_MAX_WAIT_MS of
  * waiting; and when `signal` aborts while it waits (its request is gone),
  * so it never takes the slot. A decode that has started runs to its end.
+ * `waitMs` is what is left of HEAVY_MAX_WAIT_MS when the decode already
+ * waited inside its document (withHeavyShare).
  * Exported for its tests; every decode reaches it through withCappedImage.
  */
-export function inHeavySlot<T>(decode: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export function inHeavySlot<T>(
+  decode: () => Promise<T>,
+  signal?: AbortSignal,
+  waitMs: number = HEAVY_MAX_WAIT_MS,
+): Promise<T> {
   if (signal?.aborted) return Promise.reject(new DecodeBusy('the request ended before the decode'));
   const run = (): Promise<T> => {
     const result = Promise.resolve().then(decode);
@@ -400,11 +441,89 @@ export function inHeavySlot<T>(decode: () => Promise<T>, signal?: AbortSignal): 
       waiter.cancel(new DecodeBusy('the request ended while the decode waited'));
     timer = setTimeout(
       () => waiter.cancel(new DecodeBusy('waited too long for a decode')),
-      HEAVY_MAX_WAIT_MS,
+      Math.max(0, waitMs),
     );
     timer.unref?.();
     signal?.addEventListener('abort', onAbort, { once: true });
     heavyWaiting.push(waiter);
+  });
+}
+
+/** How many heavy decodes wait for the slot now (for tests). */
+export function heavyDecodesWaiting(): number {
+  return heavyWaiting.length;
+}
+
+/** One document's share of the heavy slot (withHeavyShare). */
+interface HeavyShare {
+  /** The document's heavy decodes now at the slot, running or waiting. */
+  atSlot: number;
+  /** Its heavy decodes waiting for one of those places, in order. */
+  queue: Array<() => void>;
+  signal?: AbortSignal;
+}
+
+const heavyShares = new AsyncLocalStorage<HeavyShare>();
+
+/**
+ * Runs `work` (one document's image work: a PDF prefetch or an export) with
+ * its heavy decodes held to DOCUMENT_HEAVY_AT_ONCE at the slot, so one
+ * document with many large pictures cannot fill the slot's queue for every
+ * other request on the instance. The rest wait inside the document, in
+ * order; the wait there counts toward the same HEAVY_MAX_WAIT_MS, and
+ * `signal` (the document's request) drops a waiting decode as inHeavySlot's
+ * does, both with DecodeBusy. Light decodes run as before.
+ *
+ * Carried by AsyncLocalStorage, not an argument: the decodes run inside
+ * unstable_cache functions whose arguments are their cache keys.
+ */
+export function withHeavyShare<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return heavyShares.run({ atSlot: 0, queue: [], signal }, work);
+}
+
+/** `decode` through the heavy slot, within `share` when there is one. */
+function heavyDecode<T>(
+  decode: () => Promise<T>,
+  share: HeavyShare | undefined,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!share) return inHeavySlot(decode, signal);
+  const askedAt = Date.now();
+  const atSlot = (): Promise<T> => {
+    share.atSlot++;
+    const result = inHeavySlot(decode, signal, HEAVY_MAX_WAIT_MS - (Date.now() - askedAt));
+    const done = () => {
+      share.atSlot--;
+      share.queue.shift()?.();
+    };
+    void result.then(done, done);
+    return result;
+  };
+  if (signal?.aborted) return Promise.reject(new DecodeBusy('the request ended before the decode'));
+  if (share.atSlot < DOCUMENT_HEAVY_AT_ONCE) return atSlot();
+  return new Promise<T>((resolve, reject) => {
+    const leave = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      const at = share.queue.indexOf(go);
+      if (at !== -1) share.queue.splice(at, 1);
+    };
+    const go = () => {
+      leave();
+      atSlot().then(resolve, reject);
+    };
+    const refuse = (reason: DecodeBusy) => {
+      leave();
+      reject(reason);
+    };
+    const onAbort = () => refuse(new DecodeBusy('the request ended while the decode waited'));
+    const timer = setTimeout(
+      () => refuse(new DecodeBusy('waited too long for a decode')),
+      HEAVY_MAX_WAIT_MS,
+    );
+    timer.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    share.queue.push(go);
   });
 }
 
@@ -508,7 +627,8 @@ export interface DecodeLimits {
  * unconverted. Throws DecodeRefused, without calling sharp, as
  * boundedDecodeInput does; sharp's own errors (a damaged file) reject as they
  * are. Heavy decodes run one at a time in each process (inHeavySlot, which
- * refuses with DecodeBusy past its queue and wait limits). A decode still
+ * refuses with DecodeBusy past its queue and wait limits), at most
+ * DOCUMENT_HEAVY_AT_ONCE of a document's at the slot (withHeavyShare). A decode still
  * running after SLOW_DECODE_WARN_MS, the header read included, is logged
  * while it runs (slowDecodeWatch).
  */
@@ -536,7 +656,9 @@ export async function withCappedImage<T>(
       (limits.fullSize === true &&
         turnsWholePicture(orientation) &&
         header.width * header.height > LIGHT_MAX_PIXELS);
-    return await (heavy ? inHeavySlot(decode, limits.signal) : decode());
+    if (!heavy) return await decode();
+    const share = heavyShares.getStore();
+    return await heavyDecode(decode, share, limits.signal ?? share?.signal);
   } finally {
     watch.end();
   }

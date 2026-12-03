@@ -597,9 +597,9 @@ const REGISTRY: Readonly<Record<string, Entry>> = {
     noFile: 'reads an item photo already stored and writes and records a thumbnail the server made from it; no file comes in',
   },
   [`${W}app/m/[token]/photo/[n]/route.ts`]: {
-    sites: { reads_base64: 1, reads_raw_bytes: 1 },
+    sites: { reads_raw_bytes: 1 },
     what: 'a shared maintenance photo',
-    noFile: 'serves a stored maintenance photo, kept only after its finalize checked and re-made it; the base64 it reads is its own cleaned copy from the data cache',
+    noFile: 'serves a stored maintenance photo, kept only after its finalize checked and re-made it',
   },
   [`${W}server/services/integration-events.ts`]: {
     sites: { fetches_remote: 1 },

@@ -69,10 +69,14 @@ function uploadNames(path: string): string[] {
 /** How long a finalize's claim on its upload's name holds (B29: one finalize
  *  per upload at a time; see `finalize`). Longer than a finalize can run (a
  *  function stops at 800 s at most), so the claim outlives the finalize that
- *  took it. The limiter has no release, and none is needed: the apps never
- *  finalize one upload twice (each Retry starts from a new mint, so a new
- *  name), and a finalize sent again after the photo is recorded is answered by
- *  step 0, before the claim. */
+ *  took it. The claim is given back (releaseRateLimitClaim) in one case: the
+ *  decoder was too busy to take the photo (DecodeBusy), before anything was
+ *  written or removed, so the same finalize of the same upload can be sent
+ *  again at once (the answer is ServerBusyError, "try again"; the phone app
+ *  sends the same upload again, it does not mint a new one). Every other
+ *  finalize keeps its claim to the end of the window: a finalize sent again
+ *  after the photo is recorded is answered by step 0, before the claim, and
+ *  one sent while the first may still be writing gets BEING_SAVED. */
 const FINALIZE_UPLOAD_CLAIM_MS = 15 * 60 * 1000;
 
 /** The answer when another finalize of this upload is (or may be) writing it. */

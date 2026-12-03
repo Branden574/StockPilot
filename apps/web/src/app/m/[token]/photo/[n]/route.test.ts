@@ -36,23 +36,6 @@ vi.mock('@/server/services/maintenance-share-links', () => ({
   hashShareToken: (token: string) => hashShareTokenMock(token),
 }));
 
-// The data cache, as Next keeps it within one process: an answer stored by
-// key parts and arguments; a throw stores nothing.
-const cacheStore = vi.hoisted(() => new Map<string, unknown>());
-const cacheKeyParts = vi.hoisted(() => [] as string[][]);
-vi.mock('next/cache', () => ({
-  unstable_cache:
-    (fn: (...args: unknown[]) => Promise<unknown>, keyParts: string[]) =>
-    async (...args: unknown[]) => {
-      cacheKeyParts.push(keyParts);
-      const key = JSON.stringify([keyParts, args]);
-      if (cacheStore.has(key)) return cacheStore.get(key);
-      const value = await fn(...args);
-      cacheStore.set(key, value);
-      return value;
-    },
-}));
-
 const downloadMock = vi.fn();
 const storageFromMock = vi.fn(() => ({ download: downloadMock }));
 vi.mock('@/lib/supabase/admin', () => ({
@@ -102,8 +85,6 @@ function callRoute(token: string, n: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  cacheStore.clear();
-  cacheKeyParts.length = 0;
   clientIpFromRequestMock.mockReturnValue('unknown');
   checkRateLimitMock.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 1000 });
   hashShareTokenMock.mockImplementation((token: string) => `sha256:${token}`);
@@ -340,101 +321,5 @@ describe('finding 5 — only the public link re-encodes on the way out; the sign
     };
     walk(src);
     expect(users.sort()).toEqual(['app/m/[token]/photo/[n]/route.ts', 'lib/image-reencode.ts']);
-  });
-});
-
-describe('a cleaned photo is kept in the data cache, behind the token check', () => {
-  const PHOTO = {
-    storagePath: 'org/req/att-9.jpg',
-    mimeType: 'image/jpeg',
-    filename: 'boiler.jpg',
-    attachmentId: 'att-9',
-    createdAt: '2026-08-01T10:00:00Z',
-  };
-
-  it('cleans a stored photo once: the next request for it is served from the cache without a download', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(PHOTO);
-    downloadMock.mockResolvedValue({ data: blobFor(await photoWithGps('jpeg')), error: null });
-    const first = await callRoute(TOKEN, '0');
-    expect(first.status).toBe(200);
-    const firstBody = Buffer.from(await first.arrayBuffer());
-    const second = await callRoute(TOKEN, '0');
-    expect(second.status).toBe(200);
-    const secondBody = Buffer.from(await second.arrayBuffer());
-    expect(secondBody.equals(firstBody)).toBe(true);
-    expect(hasGpsIfd(secondBody)).toBe(false);
-    expect(second.headers.get('content-type')).toBe('image/jpeg');
-    expect(second.headers.get('cache-control')).toBe('private, no-store');
-    expect(downloadMock).toHaveBeenCalledTimes(1);
-    expect(cacheKeyParts).toContainEqual(['maintenance-share-photo-v1']);
-    // Keyed by the stored version, never by the token.
-    expect([...cacheStore.keys()].join()).not.toContain(TOKEN);
-    expect([...cacheStore.keys()][0]).toContain('att-9');
-  });
-
-  it('a link that no longer resolves stops at once: 404, the cache is not consulted', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(PHOTO);
-    downloadMock.mockResolvedValue({ data: blobFor(await cleanPhoto()), error: null });
-    expect((await callRoute(TOKEN, '0')).status).toBe(200);
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(null);
-    const cachedBefore = cacheKeyParts.length;
-    const res = await callRoute(TOKEN, '0');
-    expect(res.status).toBe(404);
-    expect(cacheKeyParts.length).toBe(cachedBefore);
-  });
-
-  it('another version of the attachment is cleaned afresh', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(PHOTO);
-    downloadMock.mockResolvedValue({ data: blobFor(await cleanPhoto()), error: null });
-    await callRoute(TOKEN, '0');
-    resolveMaintenanceSharePhotoMock.mockResolvedValue({ ...PHOTO, attachmentId: 'att-10' });
-    await callRoute(TOKEN, '0');
-    expect(downloadMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('a failure is not kept: a failed download 404s and the next request tries again', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(PHOTO);
-    downloadMock.mockResolvedValueOnce({ data: null, error: { message: 'made up' } });
-    const failed = await callRoute(TOKEN, '0');
-    expect(failed.status).toBe(404);
-    expect(await failed.text()).toBe('Not found');
-    downloadMock.mockResolvedValue({ data: blobFor(await cleanPhoto()), error: null });
-    expect((await callRoute(TOKEN, '0')).status).toBe(200);
-    expect(downloadMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('bytes that cannot be cleaned answer the same 404 as every other miss, and are not kept', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue(PHOTO);
-    downloadMock.mockResolvedValue({ data: blobFor(new Uint8Array([1, 2, 3, 4])), error: null });
-    const res = await callRoute(TOKEN, '0');
-    expect(res.status).toBe(404);
-    expect(await res.text()).toBe('Not found');
-    expect(res.headers.get('content-type')).toBe(
-      (await callRoute('short', '0')).headers.get('content-type'),
-    );
-    expect(cacheStore.size).toBe(0);
-  });
-
-  it('a photo too large for the cache is served, and cleaned again next time', async () => {
-    resolveMaintenanceSharePhotoMock.mockResolvedValue({ ...PHOTO, mimeType: 'image/png' });
-    const data = Buffer.alloc(800 * 600 * 3);
-    let x = 3;
-    for (let i = 0; i < data.length; i += 1) {
-      x = (Math.imul(x, 1_103_515_245) + 12_345) >>> 0;
-      data[i] = x >>> 24;
-    }
-    const big = new Uint8Array(
-      await sharp(data, { raw: { width: 800, height: 600, channels: 3 } })
-        .png()
-        .toBuffer(),
-    );
-    downloadMock.mockResolvedValue({ data: blobFor(big), error: null });
-    const first = await callRoute(TOKEN, '0');
-    expect(first.status).toBe(200);
-    expect((await first.arrayBuffer()).byteLength).toBeGreaterThan(1_400_000);
-    const second = await callRoute(TOKEN, '0');
-    expect(second.status).toBe(200);
-    expect([...cacheStore.values()]).toEqual(['']);
-    expect(downloadMock).toHaveBeenCalledTimes(2);
   });
 });

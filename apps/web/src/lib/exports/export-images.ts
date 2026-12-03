@@ -1,7 +1,12 @@
 import 'server-only';
 
 import { reportError } from '@/lib/error-reporter';
-import { DecodeBusy, jpegPassesUnchanged, pngPassesUnchanged } from '@/lib/image-decode';
+import {
+  DecodeBusy,
+  jpegPassesUnchanged,
+  pngPassesUnchanged,
+  withHeavyShare,
+} from '@/lib/image-decode';
 import { fetchItemImage, ItemImageUrlRefusedError } from '@/lib/item-image-fetch';
 import { isSsrfRefusal } from '@/lib/ssrf-guard';
 import { ItemImagesService } from '@/server/services/item-images';
@@ -126,6 +131,9 @@ export interface FetchExportImageBytesOptions {
   random?: () => number;
   /** Test seam only; production always uses IMAGE_FETCH_TOTAL_DEADLINE_MS. */
   totalDeadlineMs?: number;
+  /** The request's signal: a heavy decode still waiting when it aborts is
+   *  dropped (withHeavyShare). */
+  signal?: AbortSignal;
 }
 
 /**
@@ -616,8 +624,15 @@ export async function fetchExportImageBytes(
     }
   };
 
-  await Promise.all(
-    Array.from({ length: Math.min(IMAGE_FETCH_CONCURRENCY, entries.length) }, () => worker()),
+  // Light decodes run side by side in the workers; at most
+  // DOCUMENT_HEAVY_AT_ONCE heavy ones of this export are at the decoder's
+  // slot at once (withHeavyShare), so one export cannot fill its queue.
+  await withHeavyShare(
+    () =>
+      Promise.all(
+        Array.from({ length: Math.min(IMAGE_FETCH_CONCURRENCY, entries.length) }, () => worker()),
+      ),
+    opts.signal,
   );
 
   return {
