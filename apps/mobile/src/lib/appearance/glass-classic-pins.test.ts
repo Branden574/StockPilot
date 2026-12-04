@@ -186,8 +186,26 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 63de1a32...2058.
   'src/components/data-list-screen.tsx':
     '1520810c2d1d037e2a563b1998ad1902935945678410ae7850c72ee63ff76ff7',
+  // Re-pinned for the picker choosing the rack on the phone (Classic is meant to change: each
+  // line shows the racks holding its item, the suggested one first, and once a quantity is entered
+  // the picker may choose another rack or split the line across racks; Complete picking then always
+  // asks first, listing where the stock will come from, with Change racks; a refused rack or a
+  // warehouse that cannot cover a line is said in core's words and lands on the line; racks that
+  // cannot be read say so and the pick works as before; approved for this one file). Before this
+  // the pin was dddd6f27...b656.
+  // Re-pinned for the review fixes to the rack choice: one reducer holds the racks and the
+  // choices, so a failed re-read keeps them and a later read drops only a choice whose rack is
+  // gone; a quantity cleared drops that line's choice; Complete cannot run twice; a split refusal
+  // lands on its first ticked rack; a saved fraction reads as itself. Before this the pin was
+  // 8d6af691...336f.
+  // Re-pinned for the first simulator walk: a split refused for a rack that gives more than it
+  // holds lands on that rack's quantity (a total that does not add up still lands on the first
+  // ticked one). Before this the pin was b05f4a7e...74b8.
+  // Re-pinned for the same-item rule (core sameItemLineIds, the web's #754): a line whose item is
+  // on another line of the order shows the plain rack list, with no choice and nothing sent; the
+  // screen reads each line's item_id as the web does. Before this the pin was 91ac383a...1f79.
   'src/components/digital-pick.tsx':
-    'dddd6f275d2176dcd34675cd1aa2b3caac84d241718575451e5af72502eab656',
+    '79dbd06e9ad0276ec5c7efb390c4f5d720a7fb0df75972b8f197b55dc36120cc',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':
