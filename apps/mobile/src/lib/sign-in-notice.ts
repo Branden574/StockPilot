@@ -14,13 +14,20 @@
  * never this.
  *
  * The sign-in screen shows it until the person signs in again (Sign in or
- * Face ID clears it) or leaves the screen. Memory only: a relaunch starts
- * without it, as a relaunch of a disabled account meets the disabled screen.
+ * Face ID clears it, and so does any new session), taps Forgot password, or
+ * leaves the screen (beginSignInVisit: the screen losing focus or unmounting
+ * ends its visit). Memory only: a relaunch starts without it, as a relaunch
+ * of a disabled account meets the disabled screen.
  *
- * Dependency-free on purpose: tests import it under every mock.
+ * Dependency-free on purpose: tests import it under every mock. Its one
+ * import, monotonic-clock.ts, is a leaf.
  */
 
+import { monotonicNow } from './monotonic-clock';
+
 let notice: string | null = null;
+/** When `notice` was kept (monotonicNow), so a visit counts only once it was there to see. */
+let noticeAt = -Infinity;
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -37,6 +44,7 @@ function changed(): void {
 export function noteSignInNotice(text: string): void {
   if (notice === text) return;
   notice = text;
+  noticeAt = monotonicNow();
   changed();
 }
 
@@ -57,5 +65,34 @@ export function subscribeSignInNotice(fn: () => void): () => void {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
+  };
+}
+
+/**
+ * How long the sign-in screen must have been showing the notice before
+ * leaving it ends the notice: long enough that the person was there to read
+ * it. A visit shorter than this is the navigation itself, not the person: the
+ * sign-out's own way to the sign-in screen can mount it and replace it at
+ * once (the root gate's redirect in app/_layout.tsx runs again before the
+ * route settles), and the screen that stays keeps the notice. A person who
+ * leaves sooner than this meets it again on the next visit.
+ */
+export const SIGN_IN_NOTICE_SEEN_MS = 1_000;
+
+/**
+ * The sign-in screen came into focus: its visit starts now. The function
+ * returned ends it (the screen lost focus or unmounted; useFocusEffect's
+ * cleanup) and ends the notice with it, once the notice had been on this
+ * visit's screen for SIGN_IN_NOTICE_SEEN_MS. Ending a visit twice does
+ * nothing more.
+ */
+export function beginSignInVisit(): () => void {
+  const from = monotonicNow();
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    if (notice === null) return;
+    if (monotonicNow() - Math.max(from, noticeAt) >= SIGN_IN_NOTICE_SEEN_MS) clearSignInNotice();
   };
 }

@@ -378,7 +378,7 @@ export function DigitalPick({
       return;
     }
     const picks = pickLines();
-    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine, racksSession.read === 'ok');
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
     if (!chosen.ok) {
       gate.done();
       Alert.alert('Could not complete picking', chosen.message, [
@@ -438,7 +438,7 @@ export function DigitalPick({
     const gate = completeGate();
     if (!gate.ask()) return;
     const picks = pickLines();
-    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine, racksSession.read === 'ok');
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
     if (!chosen.ok) {
       gate.close();
       Alert.alert('Could not complete picking', chosen.message, [

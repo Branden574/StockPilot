@@ -85,10 +85,11 @@ describe('each line shows its racks, and the choice goes with Complete', () => {
   it('Complete checks the choice and sends it in the route body', () => {
     expect(pick).toContain('await transitionOrder(orderId, pickCompleteBody(chosen.racks));');
     expect(pick).not.toContain("transitionOrder(orderId, { action: 'complete_picking' })");
-    // "Up to date" only when the newest read of the racks succeeded.
-    expect(
-      pick.match(/const chosen = chosenPickRacks\(picks, rackChoice, optionsByLine, racksSession\.read === 'ok'\);/g),
-    ).toHaveLength(2);
+    // The check before sending (in the confirmation and again at Complete)
+    // reads nothing, so it never says the racks shown are up to date: it takes
+    // no say in that (chosenPickRacks has no such argument).
+    expect(pick.match(/const chosen = chosenPickRacks\(picks, rackChoice, optionsByLine\);/g)).toHaveLength(2);
+    expect(pick.match(/chosenPickRacks\(/g)).toHaveLength(2);
   });
 
   // Mutation caught: a refused completion shown as a code, or not landing; or

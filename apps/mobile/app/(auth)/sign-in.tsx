@@ -1,3 +1,4 @@
+import { useFocusEffect } from 'expo-router';
 import { ArrowRight, Eye, EyeOff, Mail, ScanFace } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -28,7 +29,12 @@ import {
   promptBiometric,
 } from '@/lib/biometric';
 import { API_BASE } from '@/lib/api';
-import { clearSignInNotice, signInNotice, subscribeSignInNotice } from '@/lib/sign-in-notice';
+import {
+  beginSignInVisit,
+  clearSignInNotice,
+  signInNotice,
+  subscribeSignInNotice,
+} from '@/lib/sign-in-notice';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
 
@@ -52,10 +58,14 @@ export default function SignIn() {
 
   // Why the phone was signed out, when the server said this account is
   // disabled (sign-in-notice.ts): said here until the person tries to sign
-  // in again (Sign in, Face ID) or a session starts. An error of this
-  // screen's own comes first.
+  // in again (Sign in, Face ID), a session starts, they tap Forgot password,
+  // or they leave this screen. An error of this screen's own comes first.
   const notice = React.useSyncExternalStore(subscribeSignInNotice, signInNotice);
   const shownError = error ?? notice;
+  // Leaving the screen (it loses focus or unmounts) ends the notice, once it
+  // was here long enough to be read: the sign-out's own way here can mount
+  // this screen and replace it at once, and the one that stays still says it.
+  useFocusEffect(React.useCallback(() => beginSignInVisit(), []));
 
   // iOS ignores accessibilityLiveRegion, so a new error is said aloud: before,
   // VoiceOver stayed silent when a sign-in or a reset request failed.
@@ -144,6 +154,9 @@ export default function SignIn() {
   // fragment no server can read, stranding the user on /signin. The
   // emailed link completes in the phone's browser.
   async function forgotPassword() {
+    // Asked for something else: the notice ends here, so clearing this
+    // screen's own error below never brings it back.
+    clearSignInNotice();
     const target = email.trim();
     if (!target) {
       setError('Enter your email above first, then tap “Forgot?”.');

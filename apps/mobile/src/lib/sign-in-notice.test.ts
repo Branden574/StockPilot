@@ -3,16 +3,20 @@ import * as path from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { setMonotonicClockForTests } from './monotonic-clock';
 import {
+  beginSignInVisit,
   clearSignInNotice,
   noteSignInNotice,
+  SIGN_IN_NOTICE_SEEN_MS,
   signInNotice,
   subscribeSignInNotice,
 } from './sign-in-notice';
 
 /**
  * Why the phone was signed out, said on the sign-in screen (walk N Unexpected
- * 6). When it is kept is account-disabled-sign-out.test.ts; here, the store,
+ * 6). When it is kept is account-disabled-sign-out.test.ts; how long it lasts
+ * on the screen, run, is sign-in-notice.lifetime.test.ts; here, the store,
  * and the screen and the session wired to it.
  */
 
@@ -51,6 +55,43 @@ describe('the sign-in notice store', () => {
   });
 });
 
+describe('a visit of the sign-in screen', () => {
+  // Mutation caught: a visit timed from its own start alone, so a notice
+  // kept while the screen was already open ends before it could be read.
+  it('counts from when the notice was there to see, and ends once', () => {
+    let now = 50_000;
+    setMonotonicClockForTests(() => now);
+    try {
+      clearSignInNotice();
+      const end = beginSignInVisit();
+      now += 10_000;
+      noteSignInNotice('Made-up reason.');
+      now += SIGN_IN_NOTICE_SEEN_MS - 1;
+      end();
+      expect(signInNotice()).toBe('Made-up reason.');
+      // Ended already: a second end (blur, then unmount) changes nothing.
+      now += 60_000;
+      end();
+      expect(signInNotice()).toBe('Made-up reason.');
+      const next = beginSignInVisit();
+      now += SIGN_IN_NOTICE_SEEN_MS;
+      next();
+      expect(signInNotice()).toBeNull();
+      // No notice: a visit ending tells nobody anything.
+      const heard = vi.fn();
+      const stop = subscribeSignInNotice(heard);
+      const empty = beginSignInVisit();
+      now += 60_000;
+      empty();
+      expect(heard).not.toHaveBeenCalled();
+      stop();
+    } finally {
+      setMonotonicClockForTests(null);
+      clearSignInNotice();
+    }
+  });
+});
+
 const MOBILE_ROOT = path.resolve(__dirname, '../..');
 /** Source with comments stripped and whitespace collapsed. */
 const code = (file: string) =>
@@ -79,6 +120,14 @@ describe('the sign-in screen says it, and stops when the person signs in again',
     expect(signIn).toContain('async function signInWithBiometric() { setError(null); clearSignInNotice();');
     const auth = code('src/lib/auth-context.tsx');
     expect(auth).toContain("if (event === 'SIGNED_IN') { clearSignInNotice();");
+  });
+
+  // Mutation caught: the sentence outliving the person's visit (review
+  // ruling 1), or Forgot password's own setError(null) bringing it back.
+  // Run in sign-in-notice.lifetime.test.ts.
+  it('ended by leaving the screen and by Forgot password', () => {
+    expect(signIn).toContain('useFocusEffect(React.useCallback(() => beginSignInVisit(), []));');
+    expect(signIn).toContain('async function forgotPassword() { clearSignInNotice(); const target = email.trim();');
   });
 
   // Mutation caught: the sentence set on a path that cannot know the account

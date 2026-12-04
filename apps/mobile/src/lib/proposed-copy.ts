@@ -26,8 +26,9 @@ export const NOT_IN_WORKSPACE_COPY =
 /**
  * The phone's second half for a refused rack, in place of the web's "Reload
  * the page ...": the phone reads the racks again itself, so there is no page
- * to reload. Used only once the racks on screen are known to be fresh (the
- * re-read after a refusal answered, or the newest read succeeded).
+ * to reload. Used only after a server refusal whose re-read of the racks
+ * answered and was still the newest; never in the phone's own check before
+ * sending (no read happens there).
  */
 const RACKS_SHOWN_FRESH = 'The racks shown are up to date; choose again.';
 

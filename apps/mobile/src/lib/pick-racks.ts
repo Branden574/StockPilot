@@ -615,18 +615,20 @@ export function totalAnnouncement(previous: string | null, next: string | null):
 /**
  * The racks to send, per line the picker changed (and that picks something),
  * checked as the server checks them: they add up to what the line picks, and
- * no rack gives more than it holds. A refusal is the server's sentence in the
- * phone's words (phoneRackRefusalSentence) with the item's name, and the line
- * to land on. The web's chosenRacks. `lines` are all the order's lines: a
- * line whose item is on another line sends nothing (sameItemLines).
- * `racksFresh`: the newest read of the racks on screen succeeded, so the
- * sentence may say they are up to date.
+ * no rack gives more than it holds. A refusal is the server's sentence with
+ * the item's name, and the line to land on. The web's chosenRacks. `lines`
+ * are all the order's lines: a line whose item is on another line sends
+ * nothing (sameItemLines).
+ *
+ * A rack that gives more than it holds is said in its first sentence alone,
+ * never with "The racks shown are up to date; choose again." (review ruling):
+ * no read of the racks happened for this check. That ending is only for a
+ * server refusal after a re-read that answered (pickCompleteRefusal).
  */
 export function chosenPickRacks(
   lines: readonly PickRackLine[],
   choices: PickRackChoices,
   optionsByLine: ReadonlyMap<string, readonly PickRackOption[]>,
-  racksFresh: boolean = true,
 ):
   | { ok: true; racks: PickRackLineChoice[] }
   | { ok: false; lineId: string; locationId: string | null; message: string } {
@@ -659,7 +661,7 @@ export function chosenPickRacks(
           // The rack that gives more than it holds: the refusal lands on it.
           locationId: t.locationId,
           message: withItemName(
-            phoneShortSentence({ holds, chosen: t.quantity }, racksFresh),
+            phoneShortSentence({ holds, chosen: t.quantity }, false),
             line.itemName,
           ),
         };

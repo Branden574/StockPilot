@@ -224,30 +224,18 @@ describe('the check before sending (the server rules, in its sentences)', () => 
     });
   });
 
-  it("a rack given more than it holds is refused in the phone's words, naming that rack", () => {
+  // No read of the racks happens in this check, so its refusal is the first
+  // sentence alone: never "The racks shown are up to date; choose again.".
+  it("a rack given more than it holds is refused in the phone's words, naming that rack, in its first sentence alone", () => {
     const r = chosenPickRacks([line()], { [LINE_A]: { mode: 'split', takes: { [RC_A]: 5 } } }, byLine);
-    expect(r).toEqual({
-      ok: false,
-      lineId: LINE_A,
-      locationId: RC_A,
-      message:
-        'Notebook: A rack you chose holds 3, less than the 5 you chose from it. The racks shown are up to date; choose again.',
-    });
-  });
-
-  it('with the newest read of the racks failed, it never says the racks shown are up to date', () => {
-    const r = chosenPickRacks(
-      [line()],
-      { [LINE_A]: { mode: 'split', takes: { [RC_A]: 5 } } },
-      byLine,
-      false,
-    );
     expect(r).toEqual({
       ok: false,
       lineId: LINE_A,
       locationId: RC_A,
       message: 'Notebook: A rack you chose holds 3, less than the 5 you chose from it.',
     });
+    if (r.ok) throw new Error('expected a refusal');
+    expect(r.message).not.toMatch(/up to date/);
   });
 
   it('a valid choice is sent per changed line; lines left alone, or picking nothing, send nothing', () => {

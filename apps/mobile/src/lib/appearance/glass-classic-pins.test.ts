@@ -218,8 +218,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // are up to date only once the re-read answered; a failed re-read over a kept choice says the
   // choice is kept; a line whose choice a new read dropped says so; no answer from the server at
   // Complete gives the app's connection sentence). Before this the pin was 79dbd06e...20cc.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the phone's own check
+  // before sending reads no racks, so its refusal is the first sentence alone, never "The racks
+  // shown are up to date; choose again."). Before this the pin was 3d3686b0...6f9d.
   'src/components/digital-pick.tsx':
-    '3d3686b00e546db8e06da6e14791e0b3e857a8fa17b24a933a0652342b746f9d',
+    '15036c3d34d052167743e836f400c64c342cc057001cfb5cc0811dc0ba02a962',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':
@@ -272,9 +275,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // phone is signed out because the server said the account is disabled, the sign-in screen says
   // so in core's ACCOUNT_DISABLED_MESSAGE, where its errors are, until Sign in or Face ID is tried
   // or a session starts). Before this the pin was 3adad35f...608b.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the sentence also ends
+  // when the person taps Forgot password or leaves the screen, once it was there long enough to be
+  // read). Before this the pin was 8e8ed0f8...42a6.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '8e8ed0f82d46b6093aeb4d08966dc15edb665ad7671e2e7f75457a80bf9d42a6',
+    '2e69fb5f8ac0229f3057b86c0893a499f8a2a508630eda44d89240b0cb541d20',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',

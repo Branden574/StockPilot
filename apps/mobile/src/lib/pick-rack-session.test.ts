@@ -109,7 +109,7 @@ function run(...events: PickRacksEvent[]): PickRacksSession {
 
 /** What Complete sends from this screen: the check, then the request body. */
 function sends(s: PickRacksSession, lines: readonly PickRackLine[] = LINES) {
-  const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)), s.read === 'ok');
+  const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)));
   if (!chosen.ok) throw new Error(chosen.message);
   return pickCompleteBody(chosen.racks);
 }
@@ -265,8 +265,9 @@ describe('a re-read that succeeds', () => {
     const less = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
     const s = pickRacksReducer(before, { type: 'read_ok', options: less });
     expect(s.choices[LINE_A]).toEqual({ mode: 'single', locationId: RC_B });
+    // No read happens in this check: the first sentence alone.
     expect(() => sends(s)).toThrow(
-      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. The racks shown are up to date; choose again.',
+      /^Notebook: A rack you chose holds 1, less than the 5 you chose from it\.$/,
     );
   });
 
@@ -457,16 +458,14 @@ describe('a refused split lands on the rack to fix', () => {
       { type: 'read_ok', options: AE },
       { type: 'choose', lineId: LINE_A, state: { mode: 'split', takes } },
     );
-    const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)), s.read === 'ok');
+    const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)));
     if (chosen.ok) throw new Error('expected a refusal');
     return { s, chosen };
   }
 
   it('A 3 + E 3 (E holds 2): refused before sending, landing on E, not on A', () => {
     const { s, chosen } = refusedBeforeSending({ [RC_A]: 3, [RC_E]: 3 });
-    expect(chosen.message).toBe(
-      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. The racks shown are up to date; choose again.',
-    );
+    expect(chosen.message).toBe('Notebook: A rack you chose holds 2, less than the 3 you chose from it.');
     expect(chosen.locationId).toBe(RC_E);
     expect(rackToLandOn(s.choices[LINE_A], AE, chosen.locationId)).toBe(RC_E);
   });
@@ -533,9 +532,10 @@ describe('after the server refuses a rack and the racks are read again', () => {
     const view = chooserView(racksByLine(racksOnScreen(s)).get(LINE_A)!, 5, s.choices[LINE_A]);
     expect(view.effective).toEqual({ mode: 'single', locationId: RC_B });
     expect(racksByLine(racksOnScreen(s)).get(LINE_A)!.find((o) => o.locationId === RC_B)!.quantity).toBe(1);
-    // The retry: refused here, in the same sentence, before anything is sent.
-    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)), s.read === 'ok');
-    expect(retry).toEqual({ ok: false, lineId: LINE_A, locationId: RC_B, message: r.message });
+    // The retry: refused here, before anything is sent, in the first sentence
+    // alone (no read of the racks happens in this check).
+    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
+    expect(retry).toEqual({ ok: false, lineId: LINE_A, locationId: RC_B, message: r.unrefreshedMessage });
   });
 
   it('a split: the refused rack stays ticked; the retry is refused before sending and lands on it', () => {
@@ -546,11 +546,9 @@ describe('after the server refuses a rack and the racks are read again', () => {
     const now = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 2 } : o));
     s = pickRacksReducer(s, { type: 'read_ok', options: now });
     expect(s.choices[LINE_A]).toEqual({ mode: 'split', takes: { [RC_A]: 2, [RC_B]: 3 } });
-    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)), s.read === 'ok');
+    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
     if (retry.ok) throw new Error('expected a refusal');
-    expect(retry.message).toBe(
-      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. The racks shown are up to date; choose again.',
-    );
+    expect(retry.message).toBe('Notebook: A rack you chose holds 2, less than the 3 you chose from it.');
     expect(rackToLandOn(s.choices[LINE_A], now, retry.locationId)).toBe(RC_B);
   });
 
@@ -563,7 +561,7 @@ describe('after the server refuses a rack and the racks are read again', () => {
     expect(s.choices[LINE_A]).toBeUndefined();
   });
 
-  it('a failed re-read after the refusal: the retry never says the racks shown are up to date', () => {
+  it('a failed re-read after the refusal: the retry says the first sentence alone, as every check before sending does', () => {
     let s = run(
       { type: 'read_ok', options: RACKS },
       { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
