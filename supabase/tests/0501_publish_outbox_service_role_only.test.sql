@@ -45,7 +45,7 @@
 
 begin;
 
-select plan(31);
+select plan(33);
 
 \set orgA '\'567b0000-0000-0000-0000-00000000000a\''
 \set orgB '\'567b0000-0000-0000-0000-00000000000b\''
@@ -191,6 +191,51 @@ select ok(
   obj_description('public.publish_outbox(uuid,text,text,uuid,jsonb,text)'::regprocedure, 'pg_proc')
     like '%Service role only%signed-in subject, the anon key or a session without the service_role claim, is refused%',
   'F4: the function''s comment says only the service role records events and every other caller is refused');
+
+-- == P. The request as PostgREST sends it ==================================
+-- PostgREST 12 and later put the token's claims in request.jwt.claims only
+-- (no request.jwt.claim.* settings) and switch to the role the token
+-- names. auth.role() then reads the role from request.jwt.claims. A service
+-- key carries role service_role and no sub; a signed-in token carries sub
+-- and role authenticated. Undone.
+create function pg_temp.as_postgrest(p_claims jsonb, p_role text, p_sql text, p_grant boolean default false)
+returns text language plpgsql as $$
+declare v text; v_state text; v_text text; v_out text;
+begin
+  begin
+    if p_grant then
+      grant execute on function public.publish_outbox(uuid, text, text, uuid, jsonb, text) to authenticated;
+    end if;
+    perform set_config('request.jwt.claim.sub', '', true);
+    perform set_config('request.jwt.claim.role', '', true);
+    perform set_config('request.jwt.claims', p_claims::text, true);
+    perform set_config('role', p_role, true);
+    begin
+      execute 'select auth.role() || ''|'' || coalesce(auth.uid()::text, ''-'') || ''|'' || coalesce((' || p_sql || ')::text, ''null'')' into v;
+      v_out := regexp_replace(v, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'id');
+    exception when others then
+      get stacked diagnostics v_state = returned_sqlstate, v_text = message_text;
+      v_out := 'ERR:' || v_state || ':' || v_text;
+    end;
+    perform set_config('role', 'none', true);
+    perform set_config('request.jwt.claims', '', true);
+    raise exception using errcode = 'XX567', message = 'undo';
+  exception when sqlstate 'XX567' then
+    null;
+  end;
+  return v_out;
+end $$;
+
+select is(
+  pg_temp.as_postgrest('{"iss": "supabase-demo", "role": "service_role", "exp": 1983812996}', 'service_role', pg_temp.sc()),
+  'service_role|-|id',
+  'P1: a service-key request as PostgREST sends it (claims JSON only, no sub): auth.role() is service_role and the event is recorded');
+select is(
+  pg_temp.as_postgrest(json_build_object('sub', :p04, 'role', 'authenticated', 'aal', 'aal1')::jsonb, 'authenticated', pg_temp.sc())
+  || ' / ' ||
+  pg_temp.as_postgrest(json_build_object('sub', :p04, 'role', 'authenticated', 'aal', 'aal1')::jsonb, 'authenticated', pg_temp.sc(), true),
+  'ERR:42501:permission denied for function publish_outbox / ERR:42501:forbidden',
+  'P2: a signed-in request as PostgREST sends it is refused by the privileges, and by the body if EXECUTE were granted back');
 
 -- == R. Signed-in callers are refused =======================================
 select is(pg_temp.call('authenticated', :p04, pg_temp.sc()), 'ERR:42501',
