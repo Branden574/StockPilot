@@ -109,6 +109,7 @@ import {
   type OrderStockCheck,
   type OrgEmailRoutingReadState,
   type PartialPreview,
+  type PickRackOption,
   type RequesterTrackingReturn,
   type Role,
   type ShortLineActions,
@@ -391,6 +392,13 @@ export default async function OrderDetailPage({
   // manager+ → pick/complete/reassign/release).
   const isPickingStatus =
     request.status === 'pick_slip_generated' || request.status === 'picking_in_progress';
+  // The digital pick's own gate, less the warehouse write (read with the
+  // batch, below): a manager or above, or the claimant. The racks for the
+  // completion confirm are read only for them.
+  const pickRacksGate =
+    isPickingStatus &&
+    (isManagerOrAbove(ctx.role) ||
+      (request.assigned_picker_id !== null && request.assigned_picker_id === ctx.userId));
   // Slice E: an approver outside the order's warehouse is offered none of the
   // panel's steps (every approval step and the notes ask write access; the
   // hand-over follows the same rule), so the panel is not shown to them for
@@ -552,6 +560,7 @@ export default async function OrderDetailPage({
     orderReturns,
     zoneFacts,
     neededByWarehouseAccess,
+    pickRacks,
   ] = await Promise.all([
     // Picking claim/lock — whether THIS viewer can actually pick THIS order.
     // Only the picking phase reads it, so the extra warehouse-access query is
@@ -801,9 +810,35 @@ export default async function OrderDetailPage({
     neededByChangeGate && approverWarehouseAccess
       ? approverWarehouseAccess.catch(() => null)
       : Promise.resolve(null),
+
+    // THE RACKS (0495) for the confirm before "Mark picking complete": where
+    // each line will be taken from, and "Change racks". Read only for someone
+    // the digital pick lets pick (a manager or above, or the claimant; the
+    // warehouse write it also asks is checked below, and a dropped answer
+    // names only places the reader may see). A refusal or a fault is
+    // 'failed': the confirm says the racks couldn't be loaded and completion
+    // works as before; only a fault is reported, as on the pick page.
+    pickRacksGate
+      ? OrderRequestsService.forCurrentUser()
+          .then((racksSvc) => racksSvc.pickRackOptions(id))
+          .catch((e: unknown): 'failed' => {
+            if (isNextControlFlowError(e)) throw e;
+            if (!(e instanceof ServiceError) || e.code === 'internal_error') {
+              void reportError(e, {
+                tag: 'orders.pick_racks_failed',
+                level: 'warning',
+                organizationId: ctx.organizationId,
+              });
+            }
+            return 'failed';
+          })
+      : Promise.resolve<PickRackOption[] | 'failed' | null>(null),
   ]);
 
   let viewerCanPick = true;
+  // The digital pick's gate exactly (orders/[id]/pick canPick): who is shown
+  // the racks and "Change racks" in the completion confirm.
+  let viewerOpensPick = false;
   if (isPickingStatus) {
     // Fail CLOSED if the batched access read is ever absent for a picking
     // order: a pick-authorization hint must not default to permissive just
@@ -814,6 +849,7 @@ export default async function OrderDetailPage({
       ? warehouseAccess.hasAllAccess || warehouseAccess.writableIds.includes(request.warehouse_id)
       : false;
     viewerCanPick = (isManagerOrAbove(ctx.role) || can(ctx, 'items:update')) && hasWhWrite;
+    viewerOpensPick = pickRacksGate && hasWhWrite;
   }
   // Fold the routing read into the delivery-request gate: the button needs a
   // routable pair, and `deliveryRecipientsForRouting` is the whole fallback
@@ -1053,14 +1089,20 @@ export default async function OrderDetailPage({
   // describeCompletionConfirm. Only for a viewer who can pick (the button is
   // theirs alone; its numbers are stock numbers). A failed or missing read is
   // a confirm too ("Stock couldn't be checked"): never skipped for want of
-  // facts.
+  // facts. For a viewer the digital pick lets pick, it also lists where each
+  // line will be taken from (the racks read above; 'failed' says they
+  // couldn't be loaded) and offers "Change racks".
   const completionProjection =
     isPickingStatus && readinessNow?.state === 'ok'
       ? projectCompletePicking(readinessNow.assessment)
       : null;
   const completionConfirm =
     isPickingStatus && viewerCanPick
-      ? describeCompletionConfirm(completionProjection, completionProjection === null)
+      ? describeCompletionConfirm(
+          completionProjection,
+          completionProjection === null,
+          viewerOpensPick ? pickRacks : null,
+        )
       : null;
 
   // The lines as the departure confirm reads them (core describeDepartureRisk

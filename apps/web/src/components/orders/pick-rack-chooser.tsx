@@ -5,6 +5,7 @@ import * as React from 'react';
 import {
   pickRackPlaceLabel,
   pickRacksTotal,
+  pickRacksUnlistedSentence,
   roundPickQuantity,
   suggestedPickRacks,
   type PickRackOption,
@@ -303,8 +304,7 @@ export function PickRackChooser({
 
       {!state && unlisted > 0 ? (
         <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]">
-          {qty(unlisted)} will come from places not listed here (organization-level places, or places
-          you can&apos;t see), unless you choose racks.
+          {pickRacksUnlistedSentence(qty(unlisted))}
         </p>
       ) : null}
       {!state && suggestion === null ? (

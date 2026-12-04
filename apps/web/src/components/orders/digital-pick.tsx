@@ -11,6 +11,7 @@ import {
   lineOwedUnits,
   orderLineItemName,
   PICK_RACK_REFUSAL_CODES,
+  PICK_RACKS_UNAVAILABLE_COPY,
   PICK_SHORT_IN_WAREHOUSE,
   pickRackRefusalSentence,
   pickRacksTotal,
@@ -331,8 +332,7 @@ export function DigitalPick({
           className="border-border text-muted-foreground border-b px-[18px] py-2.5 text-[12.5px] leading-[18px]"
           data-testid="pick-racks-unavailable"
         >
-          The racks for this order couldn&apos;t be loaded. Each line will be taken from its racks in the
-          usual order.
+          {PICK_RACKS_UNAVAILABLE_COPY}
         </p>
       ) : null}
       <ul className="divide-border divide-y">

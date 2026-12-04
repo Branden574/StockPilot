@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { RackHoldingLike } from '../inventory/rack-holdings';
 import { withEntryBudget } from '../schemas/entry-budget';
 
+import type { CompletionProjection } from './readiness';
+
 /**
  * The picker confirms or changes the rack at pick time (migration 0495).
  *
@@ -406,6 +408,145 @@ export function pickRackHoldingsByItem(
     const list = out.get(o.itemId) ?? [];
     list.push({ name: o.locationName, quantity: o.quantity, kind: o.locationKind, drawOrder: o.listOrder });
     out.set(o.itemId, list);
+  }
+  return out;
+}
+
+// ── "Mark picking complete": where each line will be taken from ─────────────
+
+/** The pick screen's sentence when the racks could not be read. */
+export const PICK_RACKS_UNAVAILABLE_COPY =
+  "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.";
+
+/**
+ * What a line takes from places not listed, in the pick screen's words:
+ * "5 will come from places not listed here (organization-level places, or
+ * places you can't see), unless you choose racks." `quantity` comes formatted.
+ */
+export function pickRacksUnlistedSentence(quantity: string): string {
+  return `${quantity} will come from places not listed here (organization-level places, or places you can't see), unless you choose racks.`;
+}
+
+/** Where "Mark picking complete" takes one line from. */
+export interface CompletionLineRacks {
+  lineId: string;
+  itemName: string | null;
+  /** What the pick takes for the line (the projection's batch). */
+  quantity: number;
+  /**
+   * The automatic split of `quantity`: the listed places in the order the
+   * pick takes them, with what it takes from each (`place` is how the pick
+   * screen names it), and what it takes from places not listed. Null when it
+   * cannot be known here; the line is then taken in the usual order.
+   */
+  split: {
+    takes: Array<{ locationId: string; place: string; quantity: number }>;
+    unlisted: number;
+  } | null;
+  /** The line has no listed place at all (no rack to choose on the pick screen). */
+  noneListed: boolean;
+}
+
+function splitTotal(s: PickRackSuggestion): number {
+  return roundPickQuantity(pickRacksTotal(s.takes) + s.unlisted);
+}
+
+/**
+ * The automatic split of `batch` units of one line, from its rows of
+ * pick_rack_options, or null when it cannot be known here. Exact in three
+ * cases, and only when the split adds up to `batch` (else the two reads
+ * disagree, and nothing is claimed):
+ *   - suggestedPickRacks knows it (the owed quantity, or less when the draw
+ *     of the owed quantity takes nothing from places not listed);
+ *   - the draw of the owed quantity ran out of places before it was covered
+ *     (its takes add up to less than the owed quantity), and `batch` is what
+ *     it took: the backorder of a one-click pick, which takes everything the
+ *     places here hold. That draw is the same, place for place.
+ */
+function automaticSplit(rows: readonly PickRackOption[], batch: number): PickRackSuggestion | null {
+  const known = suggestedPickRacks(rows, batch);
+  if (known && splitTotal(known) === batch) return known;
+  const first = rows[0];
+  if (!first) return null;
+  const owed = roundPickQuantity(first.suggestedFor);
+  const full = suggestedPickRacks(rows, owed);
+  if (full && splitTotal(full) < owed && splitTotal(full) === batch) return full;
+  return null;
+}
+
+/**
+ * Where "Mark picking complete" will take each line from, in the order of the
+ * projection's lines: what complete_picking takes for the line (the
+ * projection's batch, 0496's one-click cap: min(owed, available, here)),
+ * split the way the pick draws it (live places in the order's warehouse or at
+ * organization level, never Staging, in the engine's placed order), as
+ * pick_rack_options worked it out. Lines that take nothing are left out (the
+ * short-line sentence names them).
+ *
+ * Nothing is listed when the pick would be refused (it takes nothing at all:
+ * stock waiting in Staging, say), when the order is past the line cap, or
+ * when there is no projection. A line's split is null (the usual order) when
+ * it cannot be known here: an item whose stock could not be checked, an item
+ * on more than one line (the database draws one after the other, and works
+ * each line's split out alone), or a smaller pick while places not listed are
+ * involved. A line with no listed place takes it all from places not listed:
+ * the pick would otherwise be refused, which the projection rules out.
+ *
+ * `options` are the order's rows of pick_rack_options, so only places the
+ * reader may see are named; everything else is one number a line.
+ */
+export function completionRackTakes(
+  projection: CompletionProjection | null,
+  options: readonly PickRackOption[],
+): CompletionLineRacks[] {
+  if (!projection || projection.capped || projection.willFail) return [];
+  const rowsByLine = new Map<string, PickRackOption[]>();
+  for (const o of options) {
+    const key = o.lineId.toLowerCase();
+    const rows = rowsByLine.get(key) ?? [];
+    rows.push(o);
+    rowsByLine.set(key, rows);
+  }
+  const linesOfItem = new Map<string, number>();
+  for (const l of projection.lines) {
+    const key = l.itemId.toLowerCase();
+    linesOfItem.set(key, (linesOfItem.get(key) ?? 0) + 1);
+  }
+  const unknown = new Set(projection.unknownItemIds.map((x) => x.toLowerCase()));
+
+  const out: CompletionLineRacks[] = [];
+  for (const l of projection.lines) {
+    const batch = l.batch === null ? 0 : roundPickQuantity(l.batch);
+    if (!(batch > 0)) continue;
+    const item = l.itemId.toLowerCase();
+    const rows = [...(rowsByLine.get(l.lineId.toLowerCase()) ?? [])].sort(
+      (a, b) => a.listOrder - b.listOrder,
+    );
+    const knowable = !unknown.has(item) && (linesOfItem.get(item) ?? 0) === 1;
+    let split: CompletionLineRacks['split'] = null;
+    if (knowable && rows.length === 0) {
+      split = { takes: [], unlisted: batch };
+    } else if (knowable) {
+      const s = automaticSplit(rows, batch);
+      if (s) {
+        const byId = new Map(rows.map((r) => [r.locationId, r]));
+        split = {
+          takes: s.takes.map((t) => ({
+            locationId: t.locationId,
+            place: pickRackPlaceLabel(byId.get(t.locationId)!),
+            quantity: t.quantity,
+          })),
+          unlisted: s.unlisted,
+        };
+      }
+    }
+    out.push({
+      lineId: l.lineId,
+      itemName: l.itemName,
+      quantity: batch,
+      split,
+      noneListed: rows.length === 0,
+    });
   }
   return out;
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SHORT_LINE_FINAL_NOTE, type OrderReadinessResult } from '@stockpilot/core';
+import { SHORT_LINE_FINAL_NOTE, type OrderReadinessResult, type PickRackOption } from '@stockpilot/core';
 
 import {
   hiddenItemFacts,
@@ -285,8 +285,13 @@ vi.mock('@/server/services/order-attachments', () => ({
   ],
   OrderAttachmentsService: { forCurrentUser: vi.fn(async () => ({ list: attachmentsList })) },
 }));
+// 0495: the racks for the completion confirm (pick_rack_options). None
+// listed unless a test says so.
+const pickRackOptions = vi.fn(async (_orderId: string): Promise<PickRackOption[]> => []);
 vi.mock('@/server/services/order-requests', () => ({
-  OrderRequestsService: { forCurrentUser: vi.fn(async () => ({ get: orderGet })) },
+  OrderRequestsService: {
+    forCurrentUser: vi.fn(async () => ({ get: orderGet, pickRackOptions: (id: string) => pickRackOptions(id) })),
+  },
 }));
 // Order readiness (F2-1): the service's settled result. The default is a
 // failed read, so a test that does not care about readiness never sees a
@@ -435,6 +440,7 @@ beforeEach(() => {
   setPermissions(true);
   checkModuleAccessMock.mockResolvedValue({ enabled: true, canManage: false });
   readinessResult.mockImplementation(async () => READINESS_FAILED);
+  pickRackOptions.mockImplementation(async () => []);
   canStartCountMock.mockReturnValue(false);
 });
 
@@ -2196,13 +2202,30 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
   });
 
   describe('the confirm before Mark picking complete (SO-000100)', () => {
+    /** A row of pick_rack_options: the notebooks on RC-A, all 60 taken from it. */
+    const NOTEBOOKS_ON_RC_A: PickRackOption = {
+      lineId: 'LN',
+      itemId: 'iN',
+      locationId: 'loc-a',
+      locationName: 'RC-A',
+      locationKind: 'rack',
+      parentName: null,
+      quantity: 60,
+      listOrder: 1,
+      suggestedFor: 60,
+      suggestedTake: 60,
+      unlistedTake: 0,
+    };
+
     it('names the short line from the projection of complete_picking, and points at it', async () => {
       asManager();
       orderAt('picking_in_progress', SO100_LINES);
       readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+      pickRackOptions.mockResolvedValue([NOTEBOOKS_ON_RC_A]);
 
       await renderPage();
 
+      expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
       expect(lastPanelProps().completionConfirm).toEqual({
         title: 'Before you complete picking',
         paragraphs: [
@@ -2211,7 +2234,82 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
         reviewLabel: 'Review short lines',
         confirmLabel: 'Complete picking',
         focusLineId: 'LP',
+        // 0495/0496: where the pick will take each line from, and Change racks.
+        racks: {
+          heading: 'Where the stock will come from:',
+          lines: ['Item iN: 60 from RC-A'],
+          unavailable: null,
+          changeLabel: 'Change racks',
+        },
       });
+    });
+
+    it("racks that couldn't be read: the confirm says so, and offers no Change racks", async () => {
+      asManager();
+      orderAt('picking_in_progress', SO100_LINES);
+      readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+      pickRackOptions.mockRejectedValue(new Error('read failed'));
+
+      await renderPage();
+
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [
+          `Not everything will be picked. ${PENS}: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.`,
+        ],
+        racks: {
+          heading: null,
+          lines: [],
+          unavailable:
+            "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+          changeLabel: null,
+        },
+      });
+    });
+
+    it('the racks are read and shown only to someone the digital pick lets pick', async () => {
+      const covered = () =>
+        readinessResult.mockResolvedValue(
+          readinessOk(
+            orderReadinessFacts(
+              ORDER_ID,
+              'pick_slip_generated',
+              [{ lineId: 'LN', itemId: 'iN', requested: 60 }],
+              [visibleItemFacts('iN', { here: { rack: 60 }, heldOwn: 60 })],
+            ),
+          ),
+        );
+      // Staff who may pick (items:update) but have not claimed it: the
+      // confirm as before, and no racks read for them.
+      as('staff', ['items:update']);
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)], { assigned_picker_id: 'someone-else' });
+      covered();
+      pickRackOptions.mockResolvedValue([NOTEBOOKS_ON_RC_A]);
+      const bystander = await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
+      expect(lastPanelProps().completionConfirm).toBeNull();
+      bystander.unmount();
+
+      // The claimant, with write access to the order's warehouse: the racks.
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)], { assigned_picker_id: 'u1' });
+      const claimant = await renderPage();
+      expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [],
+        racks: { lines: ['Item iN: 60 from RC-A'], changeLabel: 'Change racks' },
+      });
+      claimant.unmount();
+
+      // A manager without write access to the order's warehouse may not pick
+      // here: no confirm at all, as before.
+      asManager();
+      getWarehouseAccessMock.mockResolvedValue({
+        hasAllAccess: false,
+        readableIds: ['wh-1'],
+        writableIds: ['wh-other'],
+      });
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)]);
+      await renderPage();
+      expect(lastPanelProps().completionConfirm).toBeNull();
     });
 
     it('is never skipped when readiness failed: the confirm says stock could not be checked', async () => {
@@ -2227,7 +2325,7 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
       });
     });
 
-    it('with everything covered there is nothing to confirm', async () => {
+    it('with everything covered, the confirm is shown for where the stock will come from alone', async () => {
       asManager();
       orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)]);
       readinessResult.mockResolvedValue(
@@ -2243,7 +2341,18 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
 
       await renderPage();
 
-      expect(lastPanelProps().completionConfirm).toBeNull();
+      // Nothing short and nothing failing: the confirm is shown for the
+      // racks alone, so the picker sees where the stock will come from.
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [],
+        racks: {
+          heading: 'Where the stock will come from:',
+          lines: [
+            "Item iN: 60 will come from places not listed here (organization-level places, or places you can't see).",
+          ],
+          changeLabel: 'Change racks',
+        },
+      });
     });
 
     it('carries no stock numbers to a viewer who cannot pick, and none outside picking', async () => {
