@@ -189,6 +189,9 @@ export function fetchOwnProfile(
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/json',
     },
+    // The token goes to this address and no other: a redirect is refused
+    // (expo/fetch passes it to the native request, which fails it).
+    redirect: 'error',
     signal,
   });
 }

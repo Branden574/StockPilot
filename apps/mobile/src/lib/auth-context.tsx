@@ -10,7 +10,11 @@ import {
   setAccountDisabled,
   setAccountGateState,
 } from './account-disabled-state';
-import { checkDisabledAtSessionRefusal } from './account-disabled-sign-out';
+import {
+  beginDeliberateSignOut,
+  checkDisabledAtSessionRefusal,
+  settleRefusalNotice,
+} from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
   clearSessionEnded,
@@ -326,7 +330,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // account's sessions) is signed out by auth-js itself, the moment it is
   // answered. Before that, one bounded check says why when the account is
   // disabled (account-disabled-sign-out.ts checkDisabledAtSessionRefusal,
-  // session-refusal.ts). Registered before the hydrate below starts its probe.
+  // session-refusal.ts), held pending until the SIGNED_OUT that follows
+  // (settleRefusalNotice in the listener below). Registered before the
+  // hydrate below starts its probe.
   React.useEffect(() => {
     setSessionRefusalCheck(checkDisabledAtSessionRefusal);
     return () => setSessionRefusalCheck(null);
@@ -454,6 +460,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       setSession(s);
+      // A sentence held pending for a refused session is kept on the
+      // SIGNED_OUT that follows it, or dropped (account-disabled-sign-out.ts).
+      settleRefusalNotice(event, Boolean(s?.user));
       // When the user signs out (event = SIGNED_OUT), drop locked +
       // the biometricEnabled UI flag so the sign-in screen renders
       // immediately. The actual SecureStore opt-in flag for that
@@ -720,6 +729,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unbindTimeoutMs: SIGN_OUT_UNBIND_TIMEOUT_MS,
       note: sendSignedOutNote,
     });
+    // A deliberate exit: the sign-in screen's sentence goes, and no refused
+    // session held meanwhile keeps one (account-disabled-sign-out.ts).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       // Refresh this device's remembered identity BEFORE the session goes —
       // this is a deliberate exit, but the record must stay current for
@@ -791,6 +803,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // The backstop: a hold the flow did not release (a throw) never keeps
       // this phone from registering again.
       deviceSteps.release();
+      endDeliberate();
       signingOut.current = false;
     }
   };
@@ -820,6 +833,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       unbindTimeoutMs: FALLBACK_UNBIND_TIMEOUT_MS,
     });
+    // Deliberate too (the disabled screen's and the biometric lock's Sign out).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       await deviceSteps.beforeSessionEnds();
       // Local-only sign-out: clears the on-device session so the
@@ -856,6 +871,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     } finally {
       deviceSteps.release();
+      endDeliberate();
     }
   };
 

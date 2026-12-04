@@ -3,8 +3,13 @@ import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
 import { signOutForDisabledAnswer } from './account-eviction';
 import { ownProfileAnswer } from './own-profile-read';
-import { createDisabledAtRefusalCheck, type SessionRefusalCheck } from './session-refusal';
-import { noteSignInNotice } from './sign-in-notice';
+import {
+  createDisabledAtRefusalCheck,
+  createRefusalNotice,
+  REFUSAL_NOTICE_PENDING_MS,
+  type SessionRefusalCheck,
+} from './session-refusal';
+import { clearSignInNotice, noteSignInNotice } from './sign-in-notice';
 import {
   fetchOwnProfile,
   readDeviceAuthSession,
@@ -60,18 +65,50 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
 
 /**
  * When the auth server refuses the phone's session (its identity check on a
- * return to the app, a user read, a token refresh), auth-js signs the phone
- * out itself, with no word from this module. This check runs first, while
- * the session is still stored (session-refusal.ts): one read of the
- * account's own profile row with that session's own access token, and the
- * same sentence as signOutDisabledAccount only when the row says the account
- * is disabled and the same session is still the one stored. It never signs
- * out: auth-js does, once, as before. Registered by the AuthProvider
- * (supabase.ts setSessionRefusalCheck).
+ * return to the app, a user read, a token refresh) in a way auth-js signs
+ * the phone out on, auth-js does so itself, with no word from this module.
+ * This check runs first, while the session is still stored
+ * (session-refusal.ts): one read of the account's own profile row with that
+ * session's own access token. When the row says the account is disabled and
+ * the same session is still the one stored, the same sentence as
+ * signOutDisabledAccount is held PENDING, and kept only on the SIGNED_OUT
+ * that follows, with the session gone from the phone (settleRefusalNotice).
+ * It never signs out: auth-js does, once, as before. Registered by the
+ * AuthProvider (supabase.ts setSessionRefusalCheck).
  */
+const refusalNotice = createRefusalNotice({
+  storedSession: () => readDeviceSessionTokens(),
+  note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),
+  pendingMs: REFUSAL_NOTICE_PENDING_MS,
+});
+
 export const checkDisabledAtSessionRefusal: SessionRefusalCheck = createDisabledAtRefusalCheck({
   storedSession: () => readDeviceSessionTokens(),
   readOwnProfile: (userId, accessToken, signal) =>
     fetchOwnProfile(userId, accessToken, signal).then(ownProfileAnswer),
-  note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),
+  notice: refusalNotice,
 });
+
+/**
+ * Every auth event, from the AuthProvider's listener (auth-context.tsx): a
+ * pending sentence is kept on its SIGNED_OUT, or dropped.
+ */
+export function settleRefusalNotice(event: string, hasSession: boolean): void {
+  refusalNotice.onAuthEvent(event, hasSession);
+}
+
+/**
+ * A deliberate sign-out (Sign out, which signs the account out everywhere;
+ * the disabled screen's and the biometric lock's Sign out): the sentence
+ * goes, a pending one with it, and no held answer keeps one until the
+ * returned end is called, which clears it once more. The sign-in screen
+ * still clears it when it is left (sign-in-notice.ts beginSignInVisit).
+ */
+export function beginDeliberateSignOut(): () => void {
+  clearSignInNotice();
+  const resume = refusalNotice.suppress();
+  return () => {
+    clearSignInNotice();
+    resume();
+  };
+}
