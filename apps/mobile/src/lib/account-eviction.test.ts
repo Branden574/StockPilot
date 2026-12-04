@@ -313,6 +313,24 @@ describe('probeAndSettle', () => {
     expect(signOutLocal).toHaveBeenCalledTimes(1);
   });
 
+  it('a deleted account (user_not_found): one local sign-out, to the sign-in screen, no gate (B159)', async () => {
+    const signOutLocal = vi.fn(async () => {});
+
+    const res = await probeAndSettle(
+      'ok',
+      async () => ({
+        data: { user: null },
+        error: { name: 'AuthApiError', status: 403, code: 'user_not_found' },
+      }),
+      signOutLocal,
+    );
+
+    expect(res.result).toBe('signed-out');
+    expect(res.gate).toBeNull();
+    expect(signOutLocal).toHaveBeenCalledTimes(1);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+  });
+
   it('classifies a probe that threw as inconclusive rather than exploding', async () => {
     const res = await probeAndSettle(
       'ok',
