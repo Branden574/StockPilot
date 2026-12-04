@@ -293,8 +293,21 @@ function NoteCard({ note, onOpenVersion }: { note: PolicyNote; onOpenVersion: (v
  * The same call account-delete.ts makes on aal2_required.
  */
 function rereadFactors(): void {
-  void Promise.all([import('@/lib/supabase'), import('@/lib/mfa-reconcile')])
-    .then(([{ supabase }, { handOverLiveUser }]) => supabase.auth.getUser().then(handOverLiveUser))
+  void Promise.all([
+    import('@/lib/supabase'),
+    import('@/lib/mfa-reconcile'),
+    import('@/lib/account-disabled-sign-out'),
+  ])
+    .then(([{ supabase }, { handOverLiveUser }, { readUserReadSubject, settleRefusedUserRead }]) =>
+      // A session the Auth server says is gone signs out (docket B159), only
+      // the session the read was made for.
+      readUserReadSubject().then((subject) =>
+        supabase.auth
+          .getUser()
+          .then(handOverLiveUser)
+          .then((answer) => settleRefusedUserRead(answer, subject)),
+      ),
+    )
     .catch(() => undefined);
 }
 

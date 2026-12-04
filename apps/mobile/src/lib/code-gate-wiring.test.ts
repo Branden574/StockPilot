@@ -118,10 +118,11 @@ describe('1. the gate is worked out from the session, in render', () => {
       auth.indexOf('const { data: sub } = supabase.auth.onAuthStateChange('),
     );
     // The session is set before anything else is awaited. After it the
-    // hydrate itself waits only for the biometric flag (the other await is
+    // hydrate itself waits only for the biometric flag (the other awaits are
     // inside the detached probe's sign-out callback).
     expect(hydrate.indexOf('setSession(s);')).toBeGreaterThan(-1);
     expect(hydrate.slice(hydrate.indexOf('setSession(s);')).match(/\bawait [\w.]+/g)).toEqual([
+      'await stillTheSessionProbed',
       'await supabase.auth.signOut',
       'await isBiometricEnabledForUser',
     ]);
@@ -469,7 +470,7 @@ describe('5. the whole set: every place the phone reads the level, the factors o
     'src/lib/mfa-level.ts': 'the rule, read from a session (mfa-level.test.ts)',
     'src/lib/mfa-reconcile.ts': "the gate against the server's list (mfa-reconcile.test.ts)",
     'src/lib/onboarding.ts':
-      'getTourState: the tour reads its saved state only for the account the snapshot pull reads for, nothing while the code is owed or the set-up hold is up (onboarding-tour-state.test.ts)',
+      'getTourState and recordTourOutcome: the tour reads and saves its state only for the account the snapshot pull reads for, nothing while the code is owed or the set-up hold is up (onboarding-tour-state.test.ts)',
     'src/lib/outbox-scope.ts':
       'the send decision holds every row while the code is owed (section 3)',
     'src/lib/session-scope.ts':
@@ -532,6 +533,17 @@ describe('5. the whole set: every place the phone reads the level, the factors o
     expect(tour).toContain(".eq('user_id', userId)");
     // No user read of its own: the account is the stored session's.
     expect(tour).not.toContain('getUser');
+  });
+
+  it("the tour's outcome is read and saved only after the same questions", () => {
+    const save = functionText('src/lib/onboarding.ts', 'recordTourOutcome');
+    const scope = save.indexOf('const { userId, stepUpOwed } = await liveOutboxScope();');
+    const hold = save.indexOf('if (!userId || stepUpOwed || setUpHoldIn(userId)) return;');
+    expect(scope).toBeGreaterThan(-1);
+    expect(hold).toBeGreaterThan(scope);
+    expect(save.indexOf(".from('user_onboarding')")).toBeGreaterThan(hold);
+    expect(save).toContain(".eq('user_id', userId)");
+    expect(save).not.toContain('getUser');
   });
 
   it('the first-paint appearance read is not made for a session that owes its code', () => {

@@ -1043,9 +1043,10 @@ describe('the phone update release (B42, B23, B65, B75 and S5a)', () => {
 
   it('S5a: rests on the unbind before the global logout, the cleared notifications and the notes', () => {
     const unbind = phone('src/lib/push-unbind.ts');
-    expect(unbind).toContain(
-      'export async function unbindThisDevice(opts: { timeoutMs: number }): Promise<UnbindResult> {',
-    );
+    // The unbind still takes its time budget; since the push-token fix it may
+    // also take the access token of the session it removes.
+    expect(unbind).toContain('export async function unbindThisDevice(opts: {');
+    expect(unbind).toMatch(/unbindThisDevice\(opts: \{\s+timeoutMs: number;/);
     expect(unbind).toContain('await Notifications.dismissAllNotificationsAsync();');
     const flow = phone('src/lib/sign-out-flow.ts');
     expect(flow.indexOf("await deviceStep('before'")).toBeGreaterThan(-1);

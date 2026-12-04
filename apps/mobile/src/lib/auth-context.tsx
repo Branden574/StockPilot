@@ -13,7 +13,13 @@ import {
 import {
   beginDeliberateSignOut,
   checkDisabledAtSessionRefusal,
+  forgetRefusedUserReadSignOut,
+  forTheSessionProbed,
+  readUserReadSubject,
   settleRefusalNotice,
+  settleRefusedUserRead,
+  stillTheSessionProbed,
+  subjectOfSession,
 } from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
@@ -182,7 +188,13 @@ const MFA_NO_AUTHENTICATOR_COPY =
  */
 function readLiveUser(): Promise<User | null> {
   return withTimeout(
-    supabase.auth.getUser().then(({ data, error }) => (error ? null : (data.user ?? null))),
+    readUserReadSubject().then((subject) =>
+      supabase.auth.getUser().then(({ data, error }) => {
+        // A session the Auth server says is gone signs out (docket B159).
+        if (error) void settleRefusedUserRead({ data, error }, subject);
+        return error ? null : (data.user ?? null);
+      }),
+    ),
     PROBE_TIMEOUT_MS,
     null,
   );
@@ -412,16 +424,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           //
           // The user it reads is handed to the code gate's reconcile on the
           // way through (handOverLiveUser, mfa-reconcile.ts).
+          //
+          // Only for this session (`probed`): an answer that lands after it was
+          // replaced by another neither signs that one out nor raises the
+          // disabled gate for it (account-disabled-sign-out.ts
+          // stillTheSessionProbed).
+          const probed = subjectOfSession(s);
           void probeAndSettle(
             getAccountGateState(),
             () => supabase.auth.getUser().then(handOverLiveUser),
             async () => {
+              if (!(await stillTheSessionProbed(probed))) return;
               await supabase.auth.signOut({ scope: 'local' });
             },
-          ).then(({ gate }) => {
-            if (cancelled || !gate) return;
-            setAccountGateState(gate);
-          });
+          )
+            .then((settled) => forTheSessionProbed(probed, settled))
+            .then(({ gate }) => {
+              if (cancelled || !gate) return;
+              setAccountGateState(gate);
+            });
 
           // Refresh this device's memory of who holds a session on it — the
           // sign-in path's user_banned rejection compares a later typed
@@ -463,6 +484,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A sentence held pending for a refused session is kept on the
       // SIGNED_OUT that follows it, or dropped (account-disabled-sign-out.ts).
       settleRefusalNotice(event, Boolean(s?.user));
+      // A new session: no late answer about the one signed out before it
+      // raises anything (account-disabled-sign-out.ts).
+      forgetRefusedUserReadSignOut(event);
       // When the user signs out (event = SIGNED_OUT), drop locked +
       // the biometricEnabled UI flag so the sign-in screen renders
       // immediately. The actual SecureStore opt-in flag for that
@@ -565,20 +589,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(({ data: sess }) => {
           if (!sess.session) return null;
           const current = sess.session.user?.email;
-          return supabase.auth.getUser().then(async ({ data, error }) => {
-            const liveUser = data.user;
-            if (error || !liveUser) return null;
-            const live = liveUser.email;
-            if (current && live && live.toLowerCase() !== current.toLowerCase()) {
-              // The profile cache is keyed by id AND email (use-profile.ts), so
-              // the refreshed session user misses it and refetches on its own.
-              await supabase.auth.refreshSession();
-            }
-            // After the address refresh, which brings the factors too: the
-            // reconcile then finds nothing left to do, or tries again if that
-            // refresh failed.
-            return reconcileCodeGate(liveUser);
-          });
+          return readUserReadSubject().then((subject) =>
+            supabase.auth.getUser().then(async ({ data, error }) => {
+              const liveUser = data.user;
+              // A session the Auth server says is gone signs out (docket B159).
+              if (error) void settleRefusedUserRead({ data, error }, subject);
+              if (error || !liveUser) return null;
+              const live = liveUser.email;
+              if (current && live && live.toLowerCase() !== current.toLowerCase()) {
+                // The profile cache is keyed by id AND email (use-profile.ts), so
+                // the refreshed session user misses it and refetches on its own.
+                await supabase.auth.refreshSession();
+              }
+              // After the address refresh, which brings the factors too: the
+              // reconcile then finds nothing left to do, or tries again if that
+              // refresh failed.
+              return reconcileCodeGate(liveUser);
+            }),
+          );
         })
         .catch(() => {
           // best-effort — an offline device keeps its last known identity

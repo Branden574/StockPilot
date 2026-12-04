@@ -60,7 +60,19 @@ export type UnbindResult =
  * never voided (a supabase-js builder sends nothing until it is awaited,
  * pattern #22), and aborted when the budget runs out.
  */
-export async function unbindThisDevice(opts: { timeoutMs: number }): Promise<UnbindResult> {
+export async function unbindThisDevice(opts: {
+  timeoutMs: number;
+  /**
+   * The access token of the session whose registration this removes, sent as
+   * the delete's bearer in place of the session the client holds then
+   * (use-session-revocation.ts: the session the message was about). The row is
+   * keyed by the device's token and a new sign-in rebinds it to the new
+   * account, so under the client's session the delete could remove the new
+   * person's registration; under this token RLS (push_tokens_self) lets it
+   * remove only this session's own account's row.
+   */
+  bearer?: string;
+}): Promise<UnbindResult> {
   const deadline = Date.now() + opts.timeoutMs;
   let remembered: string | null;
   try {
@@ -88,9 +100,9 @@ export async function unbindThisDevice(opts: { timeoutMs: number }): Promise<Unb
   // dropped rather than left rejected.
   const removed = (async (): Promise<UnbindResult> => {
     try {
-      const { data, error } = await supabase
-        .from('push_tokens')
-        .delete()
+      const query = supabase.from('push_tokens').delete();
+      if (opts.bearer) query.setHeader('Authorization', `Bearer ${opts.bearer}`);
+      const { data, error } = await query
         .eq('token', token)
         .select('id')
         .abortSignal(ctrl.signal);
@@ -136,6 +148,8 @@ export function deviceSignOutSteps(opts: {
   unbindTimeoutMs: number;
   /** The sign-out note to the server (auth-notes.ts), sent beside the unbind. */
   note?: () => Promise<void>;
+  /** The unbind's bearer (unbindThisDevice `bearer`). */
+  bearer?: string;
 }): DeviceSignOutSteps {
   let held: symbol | null = null;
   const release = () => {
@@ -147,7 +161,10 @@ export function deviceSignOutSteps(opts: {
       if (!held) held = holdRegistration();
       const note = opts.note;
       await Promise.all([
-        unbindThisDevice({ timeoutMs: opts.unbindTimeoutMs }),
+        unbindThisDevice({
+          timeoutMs: opts.unbindTimeoutMs,
+          ...(opts.bearer ? { bearer: opts.bearer } : {}),
+        }),
         note
           ? Promise.resolve()
               .then(note)
