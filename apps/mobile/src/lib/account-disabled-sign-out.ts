@@ -1,7 +1,8 @@
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 
+import { classifyAuthProbe } from './account-disabled-probe';
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
-import { signOutForDisabledAnswer } from './account-eviction';
+import { probeAndSettle, signOutForDisabledAnswer } from './account-eviction';
 import { ownProfileAnswer } from './own-profile-read';
 import {
   createDisabledAtRefusalCheck,
@@ -116,4 +117,48 @@ export function beginDeliberateSignOut(): () => void {
     clearSignInNotice();
     resume();
   };
+}
+
+/**
+ * A user read (GET /auth/v1/user) made for some other purpose (a pull on
+ * Home's workspace read, the return to the foreground, the code gate's
+ * reads), whose answer the Auth server gave as "this session is gone" or
+ * "this account is banned" (account-disabled-probe.ts classifyAuthProbe: a
+ * deleted account's user_not_found, session_not_found, an expired or refused
+ * session; user_banned). It goes the way the account probe's own answer goes
+ * (use-account-gate.ts runProbe): probeAndSettle with this answer, so the
+ * same one local sign-out lands on the sign-in screen, with no sentence of its
+ * own. Any other answer (no answer, a server failure, a token the server
+ * could not read) changes nothing. Nothing is done when no session is stored
+ * any more (another path has already signed the phone out), and one at a
+ * time: a second answer while one settles gets that one (docket B159).
+ * Never throws.
+ */
+let settlingRefusedRead: Promise<void> | null = null;
+
+export function settleRefusedUserRead(answer: unknown): Promise<void> {
+  const verdict = classifyAuthProbe(answer as Parameters<typeof classifyAuthProbe>[0]);
+  if (verdict !== 'signed-out' && verdict !== 'disabled') return Promise.resolve();
+  if (settlingRefusedRead) return settlingRefusedRead;
+  const work = (async () => {
+    try {
+      const stored = await readDeviceAuthSession();
+      if (!stored.present) return;
+      const { gate } = await probeAndSettle(
+        getAccountGateState(),
+        async () => answer,
+        async () => {
+          await supabase.auth.signOut({ scope: 'local' });
+        },
+      );
+      if (gate) setAccountGateState(gate);
+    } catch (e) {
+      console.warn('[account-gate] settling a refused user read failed', e);
+    }
+  })();
+  settlingRefusedRead = work;
+  void work.finally(() => {
+    if (settlingRefusedRead === work) settlingRefusedRead = null;
+  });
+  return work;
 }

@@ -14,6 +14,7 @@ import {
   beginDeliberateSignOut,
   checkDisabledAtSessionRefusal,
   settleRefusalNotice,
+  settleRefusedUserRead,
 } from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
@@ -182,7 +183,11 @@ const MFA_NO_AUTHENTICATOR_COPY =
  */
 function readLiveUser(): Promise<User | null> {
   return withTimeout(
-    supabase.auth.getUser().then(({ data, error }) => (error ? null : (data.user ?? null))),
+    supabase.auth.getUser().then(({ data, error }) => {
+      // A session the Auth server says is gone signs out (docket B159).
+      if (error) void settleRefusedUserRead({ data, error });
+      return error ? null : (data.user ?? null);
+    }),
     PROBE_TIMEOUT_MS,
     null,
   );
@@ -567,6 +572,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const current = sess.session.user?.email;
           return supabase.auth.getUser().then(async ({ data, error }) => {
             const liveUser = data.user;
+            // A session the Auth server says is gone signs out (docket B159).
+            if (error) void settleRefusedUserRead({ data, error });
             if (error || !liveUser) return null;
             const live = liveUser.email;
             if (current && live && live.toLowerCase() !== current.toLowerCase()) {

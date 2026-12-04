@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { signOutDisabledAccount } from './account-disabled-sign-out';
+import { settleRefusedUserRead, signOutDisabledAccount } from './account-disabled-sign-out';
 import { PROBE_TIMEOUT_MS, withTimeout } from './account-eviction';
 import { readSessionForMembership, signedInSessionId } from './membership-read-session';
 import { classifyOwnProfileRead } from './own-profile-read';
@@ -52,6 +52,8 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   const user = answer && !answer.error ? answer.data.user : null;
   if (!user) {
     noteSetUpReadOutcome(forUserId, readSeq, answeredWithError(answer) ? 'failed' : 'no-answer');
+    // A session the Auth server says is gone signs out here (docket B159).
+    await settleRefusedUserRead(answer);
     return;
   }
   noteServerReadUser(user, readSeq);
