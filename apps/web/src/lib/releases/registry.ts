@@ -205,7 +205,9 @@ export const RELEASES: Release[] = [
     // and audit details release below is dated 2026-12-03T09:25:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-sync-label (2026-12-03; was: '2026-12-03T09:25:00Z'): the phone sync label
     // release below is dated 2026-12-03T10:35:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-03T10:35:00Z',
+    // Moved again by docs/whats-new-po-access (2026-12-04; was: '2026-12-03T10:35:00Z'): the purchase orders following
+    // warehouse access release below is dated 2026-12-04T02:00:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T02:00:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -290,6 +292,64 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'purchase-order-access-2026-12',
+    revision: 1,
+    // Purchase orders, their files, their notices and PO import approval follow warehouse access and View purchase orders
+    // (PR #747). Web and phone, through the server, so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member is told, since what each person sees depends on their own permissions and
+    // warehouses. Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Purchase orders follow warehouse access',
+    summary:
+      'People who can manage purchase orders and are assigned to certain warehouses now see and change the purchase orders of those warehouses, and orders with no warehouse. Changing a purchase order needs both Manage purchase orders and View purchase orders. Files, notices and PO import approval follow the same access. With the default permissions, owners, admins and managers will notice no change.',
+    publishedAt: '2026-12-04T02:00:00Z',
+    entries: [
+      {
+        id: 'purchase-order-access',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Purchase orders follow warehouse access',
+        whatChanged:
+          'People who can manage purchase orders and are assigned to certain warehouses now see and change the purchase orders of those warehouses, and orders with no warehouse. Managers, admins and owners see every warehouse, as before. Changing a purchase order needs both "Manage purchase orders" and "View purchase orders". A viewer can still see their warehouses\' orders; when they try to change one, the app says their access is view only.',
+        whyItMatters:
+          'The purchase orders you see and change now match the warehouses you are assigned to and the permissions you hold.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If you are assigned to certain warehouses, you see and change the purchase orders of those warehouses and orders with no warehouse.',
+        whatToDo:
+          'If you need to see or change a purchase order that is not shown to you, ask someone who manages roles and warehouse assignments in your workspace.',
+      },
+      {
+        id: 'purchase-order-files-and-notices',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Purchase order files and notices follow the same access',
+        whatChanged:
+          'Files attached to a purchase order are shown only to people who can see that order. Purchase order notices, such as "PO status changed" and "Items received", go to the order\'s creator and to owners, admins and managers who can manage and view purchase orders, and only to people who can see that order.',
+        whyItMatters:
+          'The files and notices you get for a purchase order now match the orders you can see.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If someone changed your permissions or warehouses, you may see fewer files and notices than before.',
+        whatToDo:
+          'No action needed. If a file or notice you expect is missing, ask someone who manages roles and warehouse assignments in your workspace.',
+      },
+      {
+        id: 'purchase-order-import-approval',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Approving a PO import follows the same rule as drafting a purchase order',
+        whatChanged:
+          'Approving a PO import now follows the same rule as drafting a purchase order. Approving into a warehouse you are not assigned to is refused with a plain sentence.',
+        whyItMatters:
+          'Approving an import and drafting an order now work the same way, so you are told clearly when a warehouse is not one of yours.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If you are assigned to certain warehouses, you can approve a PO import into those warehouses.',
+        whatToDo:
+          'If an approval is refused, choose one of your warehouses or ask someone who manages warehouse assignments in your workspace.',
       },
     ],
   },

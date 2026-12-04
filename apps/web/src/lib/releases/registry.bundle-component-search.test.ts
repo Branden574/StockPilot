@@ -13,7 +13,7 @@ const PHOTOS_ID = 'phone-item-photos-2026-11';
 // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: the Liquid Glass placeholder taking AT): the maintenance photos link release is published above this one, so the placeholder is its minute, 2026-12-01T11:08:00Z.
 const PO_ID = 'po-import-keeps-number-2026-11';
 // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
-const PLACEHOLDER_AT = '2026-12-03T10:35:00Z';
+const PLACEHOLDER_AT = '2026-12-04T02:00:00Z';
 const AT = '2026-11-30T23:22:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
@@ -23,11 +23,11 @@ describe('the bundle component search release', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: RELEASES[5] and RELEASES[6]): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[14]?.id).toBe(PO_ID);
+    expect(RELEASES[15]?.id).toBe(PO_ID);
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[15]?.id).toBe(ID);
+    expect(RELEASES[16]?.id).toBe(ID);
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[16]?.id).toBe(PHOTOS_ID);
+    expect(RELEASES[17]?.id).toBe(PHOTOS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
