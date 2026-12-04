@@ -14,7 +14,7 @@
 
 begin;
 
-select plan(16);
+select plan(19);
 
 \set orgA '\'52000000-0000-0000-0000-00000000000a\''
 \set orgB '\'52000000-0000-0000-0000-00000000000b\''
@@ -35,6 +35,8 @@ select plan(16);
 \set cm2  '\'52000000-0000-0000-0000-0000000000f2\''
 \set n1   '\'52000000-0000-0000-0000-0000000000b1\''
 \set n2   '\'52000000-0000-0000-0000-0000000000b2\''
+\set cA3  '\'52000000-0000-0000-0000-0000000000c4\''
+\set sB2  '\'52000000-0000-0000-0000-0000000000d4\''
 
 insert into auth.users (id, email, raw_user_meta_data) values
   (:own, 's103-own@s103.test', '{}'::jsonb),
@@ -56,11 +58,19 @@ insert into public.organization_members (organization_id, user_id, role, accepte
 insert into public.size_scales (id, organization_id, key, name, kind) values
   (:sA,   :orgA, 's103-a',   'S103 Scale A',   'custom'),
   (:sB,   :orgB, 's103-b',   'S103 Scale B',   'custom'),
-  (:sSys, null,  's103-sys', 'S103 System',    'custom');
+  (:sSys, null,  's103-sys', 'S103 System',    'custom'),
+  (:sB2,  :orgB, 's103-b2',  'S103 Scale B2',  'custom');
 insert into public.categories (id, organization_id, name) values
   (:cA1, :orgA, 'S103 Cat A1'),
   (:cA2, :orgA, 'S103 Cat A2'),
   (:cB,  :orgB, 'S103 Cat B');
+-- A category saved before 0502 with another organization's scale (written
+-- here by the test as the table's owner).
+insert into public.categories (id, organization_id, name, size_scale_id) values
+  (:cA3, :orgA, 'S103 Cat A3 legacy', :sB);
+-- A staff member of A who holds categories:manage.
+insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
+  (:orgA, :tgt, 'categories:manage', true);
 insert into public.procedures (id, organization_id, title) values
   (:pA,  :orgA, 'S103 Procedure'),
   (:pA2, :orgA, 'S103 Procedure Two');
@@ -168,6 +178,32 @@ select is(
   pg_temp.as_(:mgr, $q$update public.categories set name = 'renamed', size_scale_id = null where id = '52000000-0000-0000-0000-0000000000c1'$q$),
   'ok:1 / ok:1 / ok:1 / ok:1 / ok:1',
   'S4: the organization''s own scale, a system scale, and no scale are accepted as before');
+
+select is(
+  pg_temp.as_(:mgr, $q$update public.categories set name = 'S103 renamed' where id = '52000000-0000-0000-0000-0000000000c4'$q$)
+  || ' / ' ||
+  pg_temp.as_(:mgr, $q$update public.categories set parent_id = '52000000-0000-0000-0000-0000000000c1' where id = '52000000-0000-0000-0000-0000000000c4'$q$)
+  || ' / ' ||
+  pg_temp.as_(:mgr, $q$update public.categories set deleted_at = now() where id = '52000000-0000-0000-0000-0000000000c4'$q$)
+  || ' / ' ||
+  pg_temp.as_(:mgr, $q$update public.categories set size_scale_id = '52000000-0000-0000-0000-0000000000d1' where id = '52000000-0000-0000-0000-0000000000c4'$q$),
+  'ok:1 / ok:1 / ok:1 / ok:1',
+  'S5: a category saved earlier with another organization''s scale is not frozen: it is renamed, moved, deleted and given its own scale as before');
+select is(
+  pg_temp.as_(:mgr, $q$update public.categories set size_scale_id = '52000000-0000-0000-0000-0000000000d4' where id = '52000000-0000-0000-0000-0000000000c4'$q$)
+  || ' / ' ||
+  pg_temp.as_(:mgr, $q$update public.categories set size_scale_id = '52000000-0000-0000-0000-0000000000d2', name = 'x' where id = '52000000-0000-0000-0000-0000000000c1'$q$),
+  '42501|new row violates row-level security policy for table "categories"'
+  || ' / 42501|new row violates row-level security policy for table "categories"',
+  'S6: changing it to another foreign scale is refused, and the kept-scale allowance does not carry a foreign scale to another row');
+select is(
+  pg_temp.as_(:tgt, $q$insert into public.categories (organization_id, name, size_scale_id) values ('52000000-0000-0000-0000-00000000000a', 'S103 by permission', '52000000-0000-0000-0000-0000000000d3')$q$)
+  || ' / ' ||
+  pg_temp.as_(:tgt, $q$update public.categories set size_scale_id = '52000000-0000-0000-0000-0000000000d3' where id = '52000000-0000-0000-0000-0000000000c2'$q$)
+  || ' / ' ||
+  pg_temp.as_(:tgt, $q$insert into public.categories (organization_id, name, size_scale_id) values ('52000000-0000-0000-0000-00000000000a', 'S103 by permission', '52000000-0000-0000-0000-0000000000d2')$q$),
+  'ok:1 / ok:1 / 42501|new row violates row-level security policy for table "categories"',
+  'S7: a staff member holding categories:manage writes a category with a system scale as before, and is refused another organization''s scale');
 
 -- == Category access: assigned_by ===========================================
 select is(

@@ -548,7 +548,7 @@ select is(
   -- Re-pinned by 0502 (a category's size scale term; assigned_by in the
   -- category access rule). Before 0502: 53417f61aae6901e e73c49968771246b |
   -- f880915924e5bb22 ea78cd91b2a8f206.
-  'c8933344d1c6fa4c' || '49e3190b348ed668' || '|' || '29a011a60968a5ef' || 'e122742a6d950102'
+  'b70cccacbe5c701b' || '3e2eb0bd743ad079' || '|' || '29a011a60968a5ef' || 'e122742a6d950102'
   || '|(( SELECT has_org_role(categories.organization_id, ''manager''::text) AS has_org_role)'
   || ' OR ( SELECT has_permission(categories.organization_id, ''categories:manage''::text) AS has_permission))'
   || '|( SELECT has_org_role(user_category_assignments.organization_id, ''manager''::text) AS has_org_role)',

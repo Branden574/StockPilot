@@ -22,7 +22,12 @@
 --    no size scale, a system scale (no organization), or a scale of its own
 --    organization. The scale is read under the caller's own rules, so a
 --    scale the caller cannot see is refused exactly like one that does not
---    exist. The rules' other terms are restated unchanged.
+--    exist. An update may also keep the scale the row already stores, so a
+--    category saved earlier with another organization's scale is not frozen
+--    (renames, moves and soft deletes work as before); changing the scale
+--    is checked. The term is the new helper category_size_scale_allowed
+--    (a rule on categories cannot read categories itself). The rules' other
+--    terms are restated unchanged.
 -- 4. Category access records the signed-in person as assigned_by:
 --    * user_category_assignments_write (with check): assigned_by is empty or
 --      the signed-in person; the rule's other terms are restated unchanged;
@@ -37,6 +42,10 @@
 --                            GRANT UPDATE (read_at) TO authenticated.
 -- public.procedure_comments: REVOKE UPDATE FROM anon, authenticated;
 --                            GRANT UPDATE (body, edited_at, deleted_at) TO authenticated.
+-- public.category_size_scale_allowed(uuid, uuid, uuid) (new): REVOKE ALL FROM
+--                            PUBLIC, anon, authenticated, service_role; GRANT
+--                            EXECUTE TO authenticated, service_role (the rules
+--                            run it as the caller).
 -- service_role keeps every privilege it holds; no other privilege changes.
 -- set_user_category_access keeps its grants (CREATE OR REPLACE).
 --
@@ -52,9 +61,10 @@
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
 -- ALTER POLICY takes ACCESS EXCLUSIVE on its table and, through supautils,
 -- on every table supautils.policy_grants lists for this role (auth, storage
--- and realtime tables). Checking the categories rule's text opens
--- size_scales (ACCESS SHARE). GRANT and REVOKE take no table lock; CREATE OR
--- REPLACE FUNCTION locks only the function. So the prelude takes all of
+-- and realtime tables). Creating the rule helper checks its SQL body, which
+-- opens categories (held already) and size_scales (ACCESS SHARE). GRANT and
+-- REVOKE take no table lock; CREATE OR REPLACE FUNCTION of a PL/pgSQL body
+-- locks only the function. So the prelude takes all of
 -- those at once, NOWAIT, retrying up to 40 times with a 50 to 150 ms pause
 -- that holds nothing (the 0463 pattern), and no later statement takes a new
 -- table lock. lock_timeout 900ms ends the file with 55P03 and nothing
@@ -62,8 +72,8 @@
 --
 -- ── DATA SAFETY ───────────────────────────────────────────────────────────
 -- Tier A: two rules' checks and one function body restated, two tables'
--- UPDATE grants narrowed to columns. No row written; nothing created or
--- dropped. Revert: rollout kit revert/0502.
+-- UPDATE grants narrowed to columns, one rule helper created. No row
+-- written; nothing dropped. Revert: rollout kit revert/0502.
 
 set local lock_timeout = '900ms';
 
@@ -135,6 +145,11 @@ begin
                              r.got_src, r.got_res, r.got_secdef, r.got_vol, r.got_cfg, r.got_owner, r.got_acl, r.n_fn);
   end if;
 
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+                                        and p.proname = 'category_size_scale_allowed') then
+    v_bad := v_bad || ' category_size_scale_allowed exists already;';
+  end if;
+
   if v_bad <> '' then
     raise exception 's103_pre:%', v_bad using errcode = '55000', hint = 's103_pre';
   end if;
@@ -185,22 +200,53 @@ revoke update on table public.procedure_comments from anon, authenticated;
 grant update (body, edited_at, deleted_at) on table public.procedure_comments to authenticated;
 
 -- ═══ 3. A category's size scale is its organization's or a system scale ════
+-- category_size_scale_allowed(category, scale, organization): true when the
+-- signed-in person is a member of the organization and the scale is empty,
+-- a system scale (no organization), a scale of that organization, or the
+-- scale the category already stores in that organization (so a category
+-- saved earlier with another organization's scale is not frozen: renames,
+-- moves and soft deletes work; changing the scale is checked). The rule
+-- cannot read categories itself (a rule on categories that reads
+-- categories recurses), hence the helper. SECURITY DEFINER, search_path
+-- public, owner postgres; it answers false for anyone who is not a member
+-- of the organization, so it tells an outsider nothing.
+create function public.category_size_scale_allowed(p_category_id uuid, p_scale_id uuid, p_org_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.is_org_member(p_org_id)
+     and (p_scale_id is null
+          or exists (select 1 from public.size_scales s
+                      where s.id = p_scale_id
+                        and (s.organization_id is null or s.organization_id = p_org_id))
+          or exists (select 1 from public.categories c
+                      where c.id = p_category_id and c.organization_id = p_org_id
+                        and c.size_scale_id = p_scale_id));
+$$;
+
+revoke all on function public.category_size_scale_allowed(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+grant execute on function public.category_size_scale_allowed(uuid, uuid, uuid) to authenticated, service_role;
+
+comment on function public.category_size_scale_allowed(uuid, uuid, uuid) is
+  'Rule helper for categories_insert and categories_update (0502): a member of the organization may name no size '
+  'scale, a system scale, one of the organization''s scales, or the scale the category already stores. False for '
+  'anyone who is not a member.';
+
 alter policy categories_insert on public.categories
   with check (
     ((( SELECT has_org_role(categories.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT has_permission(categories.organization_id, 'categories:manage'::text) AS has_permission)) AND ( SELECT category_in_org(categories.parent_id, categories.organization_id) AS category_in_org))
-    and (categories.size_scale_id is null
-         or exists (select 1 from public.size_scales s
-                     where s.id = categories.size_scale_id
-                       and (s.organization_id is null or s.organization_id = categories.organization_id)))
+    and ( SELECT category_size_scale_allowed(categories.id, categories.size_scale_id, categories.organization_id) AS category_size_scale_allowed)
   );
 
+-- The same term on updates: keeping the scale the row already stores passes
+-- (see category_size_scale_allowed), any change of the scale is checked.
 alter policy categories_update on public.categories
   with check (
     ((( SELECT has_org_role(categories.organization_id, 'manager'::text) AS has_org_role) OR ( SELECT has_permission(categories.organization_id, 'categories:manage'::text) AS has_permission)) AND ( SELECT category_in_org(categories.parent_id, categories.organization_id) AS category_in_org))
-    and (categories.size_scale_id is null
-         or exists (select 1 from public.size_scales s
-                     where s.id = categories.size_scale_id
-                       and (s.organization_id is null or s.organization_id = categories.organization_id)))
+    and ( SELECT category_size_scale_allowed(categories.id, categories.size_scale_id, categories.organization_id) AS category_size_scale_allowed)
   );
 
 -- ═══ 4. Category access: assigned_by is the signed-in person ═══════════════
@@ -300,7 +346,7 @@ begin
     null;
   end;
   if v_txt is distinct from
-       'categories_insert|b11f1309ed619f5a7ba2e4191b242fba categories_update|b11f1309ed619f5a7ba2e4191b242fba '
+       'categories_insert|9ce4e24144f1c7a4ec1aaff801127787 categories_update|9ce4e24144f1c7a4ec1aaff801127787 '
        'user_category_assignments_write|0cf5e5bc77a3b7756980f55811658b52' then
     v_bad := v_bad || format(' the rules are not this file''s (%s);', coalesce(v_txt, 'none'));
   end if;
@@ -315,6 +361,19 @@ begin
      or r.got_acl is distinct from '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}' then
     v_bad := v_bad || format(' set_user_category_access is not this file''s (md5 %s, definer %s, %s, owner %s, grants %s);',
                              r.got_src, r.got_secdef, r.got_cfg, r.got_owner, r.got_acl);
+  end if;
+
+  select md5(p.prosrc) as got_src, p.prosecdef as got_secdef, p.provolatile::text as got_vol,
+         coalesce(array_to_string(p.proconfig, ';'), '') as got_cfg, pg_get_userbyid(p.proowner) as got_owner,
+         (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl
+    into r
+    from pg_proc p
+   where p.oid = to_regprocedure('public.category_size_scale_allowed(uuid,uuid,uuid)');
+  if not found or r.got_src <> 'af067d4a30adcad66a263663a419da43' or not r.got_secdef or r.got_vol <> 's'
+     or r.got_cfg <> 'search_path=public' or r.got_owner <> 'postgres'
+     or r.got_acl is distinct from '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}' then
+    v_bad := v_bad || format(' category_size_scale_allowed is not this file''s (md5 %s, definer %s, %s, %s, owner %s, grants %s);',
+                             r.got_src, r.got_secdef, r.got_vol, r.got_cfg, r.got_owner, r.got_acl);
   end if;
 
   if v_bad <> '' then
