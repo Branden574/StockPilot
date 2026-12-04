@@ -270,9 +270,11 @@ select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('integration_endpo
 select is(pg_temp.each(pg_temp.who('admin_perm'), pg_temp.move_sql('public_request_links')),
           pg_temp.same(pg_temp.who('admin_perm'), '42501:-:A public request link cannot be moved to another organization.'),
   'M7: a public request link of A moved to B by every rank that may change it (admin, public_links:manage, and members of both): refused 42501');
+-- Since 0501 no member writes the export queue at all (the service role
+-- alone), so the refusal comes from the privileges before the guard runs.
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('outbox_events')),
-          pg_temp.same(pg_temp.who('admin'), '42501:-:A queued event cannot be moved to another organization.'),
-  'M8: a queued event of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
+          pg_temp.same(pg_temp.who('admin'), '42501:-:permission denied for table outbox_events'),
+  'M8: a queued event of A moved to B by an admin or a member of both: refused 42501 (since 0501 by the privileges)');
 select is(pg_temp.each(pg_temp.who('manager_perm'), pg_temp.move_sql('suppliers')),
           pg_temp.same(pg_temp.who('manager_perm'), '42501:-:A supplier cannot be moved to another organization.'),
   'M9: a supplier of A moved to B by every rank that may change it (manager, suppliers:manage, and members of both): refused 42501');
@@ -323,7 +325,7 @@ select is(
   || ' / 42501:-:new row violates row-level security policy for table "connection_sync_log"'
   || ' / 42501:-:A notification endpoint cannot be moved to another organization.'
   || ' / 42501:-:A public request link cannot be moved to another organization.'
-  || ' / 42501:-:A queued event cannot be moved to another organization.'
+  || ' / 42501:-:permission denied for table outbox_events'
   || ' / 42501:-:A supplier cannot be moved to another organization.'
   || ' / 42501:-:A charter cannot be moved to another organization.',
   'U1: an upsert onto a row of A of each table that proposes organization B, by the owner of both: refused 42501');
@@ -353,9 +355,10 @@ select is(
   || ' / ' || pg_temp.each(array['adm', 'both'],
     format($q$update public.charters set status = 'archived', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('charters', 'A'))),
   'mgr=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1 / mgr=ok:1, both=ok:1 / adm=ok:1, both=ok:1'
-  || ' / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1 / mgr=ok:1, both=ok:1, bothPerm=ok:1'
-  || ' / adm=ok:1, both=ok:1',
-  'K1: updates of a row of A that keep its organization (an ordinary column, the same organization_id sent again), by the ranks that may change it: as before');
+  || ' / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1, bothPerm=ok:1'
+  || ' / adm=42501:-:permission denied for table outbox_events, both=42501:-:permission denied for table outbox_events'
+  || ' / mgr=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1',
+  'K1: updates of a row of A that keep its organization (an ordinary column, the same organization_id sent again), by the ranks that may change it: as before (the export queue: no member update since 0501)');
 select is(
   pg_temp.each(array['mgr'], format($q$insert into public.customers (organization_id, name) values (%L, 'B463 New customer')$q$, :orgA))
   || ' / ' || pg_temp.each(array['adm'], format($q$insert into public.api_keys (organization_id, name, key_hash, key_prefix, scopes)
@@ -371,8 +374,9 @@ select is(
        values (%L, 'item.created', 'item', '{}')$q$, :orgA))
   || ' / ' || pg_temp.each(array['bothPerm'], format($q$insert into public.suppliers (organization_id, name) values (%L, 'B463 New supplier')$q$, :orgA))
   || ' / ' || pg_temp.each(array['adm'], format($q$insert into public.charters (organization_id, name) values (%L, 'B463 New charter')$q$, :orgA)),
-  'mgr=ok:1 / adm=ok:1 / adm=ok:1 / mgr=ok:1 / adm=ok:1 / bothPerm=ok:1 / adm=ok:1 / bothPerm=ok:1 / adm=ok:1',
-  'K2: new rows of A (every table a member may insert into): as before');
+  'mgr=ok:1 / adm=ok:1 / adm=ok:1 / mgr=ok:1 / adm=ok:1 / bothPerm=ok:1'
+  || ' / adm=42501:-:permission denied for table outbox_events / bothPerm=ok:1 / adm=ok:1',
+  'K2: new rows of A (every table a member may insert into): as before (the export queue: no member insert since 0501)');
 
 -- ══ R. Roles the guard does not hold ══════════════════════════════════════
 create temp table r_out (tbl text primary key, res text);
@@ -429,8 +433,8 @@ begin
 end $r3$;
 select is(
   (select string_agg(distinct res, ', ') || ' x' || count(*)::text from r_out),
-  '42501:-:permission denied for table api_keys, ok:0 x10',
-  'R3: anon changes no row of the ten tables (and holds no privilege on stored API keys since 0486)');
+  '42501:-:permission denied for table api_keys, 42501:-:permission denied for table outbox_events, ok:0 x10',
+  'R3: anon changes no row of the ten tables (and holds no privilege on stored API keys since 0486, nor on the export queue since 0501)');
 
 -- ══ P. The guard and its bindings ═════════════════════════════════════════
 select is(
