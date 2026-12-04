@@ -119,12 +119,11 @@ describe('1. the gate is worked out from the session, in render', () => {
     );
     // The session is set before anything else is awaited. After it the
     // hydrate itself waits only for the biometric flag (the other awaits are
-    // inside the detached probe's sign-out and gate callbacks).
+    // inside the detached probe's sign-out callback).
     expect(hydrate.indexOf('setSession(s);')).toBeGreaterThan(-1);
     expect(hydrate.slice(hydrate.indexOf('setSession(s);')).match(/\bawait [\w.]+/g)).toEqual([
       'await stillTheSessionProbed',
       'await supabase.auth.signOut',
-      'await stillTheSessionProbed',
       'await isBiometricEnabledForUser',
     ]);
     expect(hydrate).toContain('void probeAndSettle(');

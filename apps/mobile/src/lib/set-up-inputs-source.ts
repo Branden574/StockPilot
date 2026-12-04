@@ -59,7 +59,9 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   if (!user) {
     noteSetUpReadOutcome(forUserId, readSeq, answeredWithError(answer) ? 'failed' : 'no-answer');
     // A session the Auth server says is gone signs out here (docket B159).
-    await settleRefusedUserRead(answer, subject);
+    // Never awaited: the settle can wait on the auth lock, and this read must
+    // end (readInFlight) whatever it does.
+    void settleRefusedUserRead(answer, subject);
     return;
   }
   noteServerReadUser(user, readSeq);

@@ -9,6 +9,7 @@ import {
   __resetSessionEndedForTests,
   AUTH_SIGN_IN_ROUTE,
   AUTH_WELCOME_ROUTE,
+  probeAndSettle,
   signedOutRoute,
 } from './account-eviction';
 import { refreshHome } from './home-refresh';
@@ -19,9 +20,12 @@ import {
   forgetRefusedUserReadSignOut,
   readUserReadSubject,
   settleRefusedUserRead,
+  forTheSessionProbed,
+  revocationRaisesDisabled,
   stillTheSessionProbed,
   subjectOfSession,
 } from './account-disabled-sign-out';
+import { supabase } from './supabase';
 import { signInNoticeOwed } from './sign-in-notice';
 
 /**
@@ -50,6 +54,12 @@ const device = vi.hoisted(() => ({
   duringRead: null as null | (() => void),
   userReads: 0,
   signOuts: [] as string[],
+  /** The stored session cannot be read (a locked Keychain). */
+  storeFails: false,
+  /** Runs at the next read of the stored session. */
+  duringTokenRead: null as null | (() => void),
+  /** The local sign-out never answers (the auth lock held). */
+  signOutHangs: false,
   /** The session stored on the phone: its account and session, or null for none. */
   stored: { userId: 'u1', sessionId: 's1' } as { userId: string; sessionId: string } | null,
 }));
@@ -73,6 +83,7 @@ vi.mock('./supabase', () => ({
       },
       signOut: async (opts: { scope?: string }) => {
         device.signOuts.push(opts.scope ?? 'global');
+        if (device.signOutHangs) await new Promise(() => {});
         device.stored = null;
         return { error: null };
       },
@@ -83,14 +94,19 @@ vi.mock('./supabase', () => ({
     userId: device.stored?.userId ?? null,
     stepUpOwed: false,
   }),
-  readDeviceSessionTokens: async () =>
-    device.stored
+  readDeviceSessionTokens: async () => {
+    const during = device.duringTokenRead;
+    device.duringTokenRead = null;
+    during?.();
+    if (device.storeFails) throw new Error('keychain locked');
+    return device.stored
       ? {
           userId: device.stored.userId,
           accessToken: token(device.stored.userId, device.stored.sessionId),
           refreshToken: 'r',
         }
-      : null,
+      : null;
+  },
 }));
 vi.mock('./membership-read-session', () => ({
   readSessionForMembership: async () => null,
@@ -128,6 +144,9 @@ beforeEach(async () => {
   device.signOuts = [];
   device.stored = { userId: 'u1', sessionId: 's1' };
   device.duringRead = null;
+  device.storeFails = false;
+  device.duringTokenRead = null;
+  device.signOutHangs = false;
   __resetRefusedUserReadForTests();
 });
 
@@ -300,5 +319,139 @@ describe('the account probe acts only for the session it probed (stillTheSession
     device.stored = { userId: 'u1', sessionId: 's1' };
     await expect(stillTheSessionProbed(null)).resolves.toBe(false);
     expect(subjectOfSession(null)).toBeNull();
+  });
+});
+
+const GONE_ANSWER = {
+  data: { user: null },
+  error: { name: 'AuthApiError', status: 403, code: 'user_not_found' },
+};
+const BANNED_ANSWER = {
+  data: { user: null },
+  error: { name: 'AuthApiError', status: 403, code: 'user_banned' },
+};
+
+/**
+ * The account probe as use-account-gate.ts runProbe and the cold-launch probe
+ * run it: the session taken first, probeAndSettle with the guarded local
+ * sign-out, then forTheSessionProbed before any gate change. `answer` is the
+ * user read's answer; `during` runs while it is out.
+ */
+async function probeAsTheGateDoes(answer: unknown, during?: () => void) {
+  const probed = await readUserReadSubject();
+  const settled = await probeAndSettle(
+    getAccountGateState(),
+    async () => {
+      during?.();
+      return answer;
+    },
+    async () => {
+      if (!(await stillTheSessionProbed(probed))) return;
+      await supabase.auth.signOut({ scope: 'local' });
+    },
+  );
+  const { result, gate } = await forTheSessionProbed(probed, settled);
+  if (gate) setAccountGateState(gate);
+  return { result, probed };
+}
+
+describe('the account probe and the revocation broadcast, for a session replaced meanwhile', () => {
+  const swapToB = () => {
+    device.stored = { userId: 'u2', sessionId: 's9' };
+  };
+
+  it("a broadcast for A, B signed in while the probe was out, answered 'disabled': nothing for the eviction, B untouched", async () => {
+    const { result, probed } = await probeAsTheGateDoes(BANNED_ANSWER, swapToB);
+    expect(result).toBe('unknown');
+    await expect(revocationRaisesDisabled(true, result, probed)).resolves.toBe(false);
+    expect(device.signOuts).toEqual([]);
+    expect(getAccountGateState()).toBe('ok');
+    expect(getDisableEvidence()).toBeNull();
+    expect(device.stored).toEqual({ userId: 'u2', sessionId: 's9' });
+  });
+
+  it("a disable broadcast for A, B signed in while the probe was out, answered 'signed-out': B neither signed out nor evicted", async () => {
+    const { result, probed } = await probeAsTheGateDoes(GONE_ANSWER, swapToB);
+    expect(result).toBe('unknown');
+    await expect(revocationRaisesDisabled(true, result, probed)).resolves.toBe(false);
+    expect(device.signOuts).toEqual([]);
+    expect(getAccountGateState()).toBe('ok');
+    expect(getDisableEvidence()).toBeNull();
+  });
+
+  it('the broadcast re-checks the session before it raises the gate, whatever the probe returned', async () => {
+    const probed = await readUserReadSubject();
+    swapToB();
+    await expect(revocationRaisesDisabled(true, 'disabled', probed)).resolves.toBe(false);
+    await expect(revocationRaisesDisabled(true, 'signed-out', probed)).resolves.toBe(false);
+  });
+
+  it('the same session: a real disable broadcast still raises the gate', async () => {
+    const { result, probed } = await probeAsTheGateDoes(GONE_ANSWER);
+    expect(result).toBe('signed-out');
+    expect(device.signOuts).toEqual(['local']);
+    await expect(revocationRaisesDisabled(true, result, probed)).resolves.toBe(true);
+  });
+
+  it("an 'active' answer about A landing after B was found disabled does not lower B's disabled screen", async () => {
+    const probedA = await readUserReadSubject();
+    swapToB();
+    setAccountGateState('disabled');
+    const settled = await probeAndSettle(
+      getAccountGateState(),
+      async () => ({ data: { user: { id: 'u1' } }, error: null }),
+      async () => {},
+    );
+    expect(settled.gate).toBe('ok');
+    const { gate } = await forTheSessionProbed(probedA, settled);
+    expect(gate).toBeNull();
+    expect(getAccountGateState()).toBe('disabled');
+  });
+
+  it('a stored session that cannot be read after the probe: nothing applied', async () => {
+    const probed = await readUserReadSubject();
+    device.storeFails = true;
+    const { result, gate } = await forTheSessionProbed(probed, { result: 'disabled', gate: 'disabled' });
+    expect(result).toBe('unknown');
+    expect(gate).toBeNull();
+  });
+});
+
+describe('the pull never waits on the settle', () => {
+  it('the read returns while the local sign-out is still pending', async () => {
+    device.signOutHangs = true;
+    device.userAnswer = GONE_ANSWER;
+    const read = readSetUpInputsForHold('u1').then(() => 'returned');
+    const timeout = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 200));
+    await expect(Promise.race([read, timeout])).resolves.toBe('returned');
+    expect(device.signOuts).toEqual(['local']);
+  });
+});
+
+describe('the late disabled branch: a session that cannot be read, or a sign-in meanwhile', () => {
+  it('the stored session cannot be read: unknown, nothing raised', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE_ANSWER, subject);
+    device.storeFails = true;
+    await settleRefusedUserRead(BANNED_ANSWER, subject);
+    expect(getAccountGateState()).toBe('ok');
+  });
+
+  it('a sign-in lands while the branch reads the store: nothing raised', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE_ANSWER, subject);
+    // Two store reads in the late branch's path: the first decides "not the
+    // same session", the second "nothing stored"; the sign-in lands in it.
+    let reads = 0;
+    const arm = () => {
+      device.duringTokenRead = () => {
+        reads += 1;
+        if (reads === 2) forgetRefusedUserReadSignOut('SIGNED_IN');
+        else arm();
+      };
+    };
+    arm();
+    await settleRefusedUserRead(BANNED_ANSWER, subject);
+    expect(getAccountGateState()).toBe('ok');
   });
 });

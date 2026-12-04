@@ -14,6 +14,7 @@ import {
   beginDeliberateSignOut,
   checkDisabledAtSessionRefusal,
   forgetRefusedUserReadSignOut,
+  forTheSessionProbed,
   readUserReadSubject,
   settleRefusalNotice,
   settleRefusedUserRead,
@@ -436,11 +437,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (!(await stillTheSessionProbed(probed))) return;
               await supabase.auth.signOut({ scope: 'local' });
             },
-          ).then(async ({ gate }) => {
-            if (cancelled || !gate) return;
-            if (gate === 'disabled' && !(await stillTheSessionProbed(probed))) return;
-            setAccountGateState(gate);
-          });
+          )
+            .then((settled) => forTheSessionProbed(probed, settled))
+            .then(({ gate }) => {
+              if (cancelled || !gate) return;
+              setAccountGateState(gate);
+            });
 
           // Refresh this device's memory of who holds a session on it — the
           // sign-in path's user_banned rejection compares a later typed

@@ -1,8 +1,17 @@
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 
-import { classifyAuthProbe } from './account-disabled-probe';
-import { getAccountGateState, setAccountGateState } from './account-disabled-state';
-import { nextGateForProbe, probeAndSettle, signOutForDisabledAnswer } from './account-eviction';
+import { type AuthProbeResult, classifyAuthProbe } from './account-disabled-probe';
+import {
+  type AccountGateState,
+  getAccountGateState,
+  setAccountGateState,
+} from './account-disabled-state';
+import {
+  gateForRevocation,
+  nextGateForProbe,
+  probeAndSettle,
+  signOutForDisabledAnswer,
+} from './account-eviction';
 import { decodeJwtPayload } from './mfa-level';
 import { ownProfileAnswer } from './own-profile-read';
 import {
@@ -132,15 +141,34 @@ export interface UserReadSubject {
   sessionId: string | null;
 }
 
-export async function readUserReadSubject(): Promise<UserReadSubject | null> {
+/**
+ * What is stored on the phone now: a session ('session', with its subject),
+ * nothing ('none'), or a store that could not be read ('unreadable', a locked
+ * Keychain), which decides nothing.
+ */
+type StoredNow =
+  | { kind: 'session'; subject: UserReadSubject }
+  | { kind: 'none' }
+  | { kind: 'unreadable' };
+
+async function readStoredNow(): Promise<StoredNow> {
   try {
     const stored = await readDeviceSessionTokens();
-    if (!stored) return null;
+    if (!stored) return { kind: 'none' };
     const sid = decodeJwtPayload(stored.accessToken)?.session_id;
-    return { userId: stored.userId, sessionId: typeof sid === 'string' && sid ? sid : null };
+    return {
+      kind: 'session',
+      subject: { userId: stored.userId, sessionId: typeof sid === 'string' && sid ? sid : null },
+    };
   } catch {
-    return null;
+    return { kind: 'unreadable' };
   }
+}
+
+/** The stored session's subject; null when none is stored or it cannot be read (fail safe: nothing is done for null). */
+export async function readUserReadSubject(): Promise<UserReadSubject | null> {
+  const now = await readStoredNow();
+  return now.kind === 'session' ? now.subject : null;
 }
 
 function sameSubject(a: UserReadSubject | null, b: UserReadSubject | null): boolean {
@@ -204,13 +232,15 @@ export function settleRefusedUserRead(
       // 'sign-in' evidence, which raises the screen and never the eviction
       // (account-eviction.ts shouldRunEviction): it can never park or wipe
       // the queued work or caches of an account signed in since.
-      if (
-        verdict === 'disabled' &&
-        sameSubject(lastSignedOut, subject) &&
-        (await readUserReadSubject()) === null
-      ) {
-        const gate = nextGateForProbe(getAccountGateState(), 'disabled');
-        if (gate) setAccountGateState(gate, 'sign-in');
+      // A store that cannot be read is "unknown": nothing. The session it
+      // signed out is checked again after that read, so a sign-in that
+      // landed meanwhile (forgetRefusedUserReadSignOut) raises nothing.
+      if (verdict === 'disabled' && sameSubject(lastSignedOut, subject)) {
+        const now = await readStoredNow();
+        if (now.kind === 'none' && sameSubject(lastSignedOut, subject)) {
+          const gate = nextGateForProbe(getAccountGateState(), 'disabled');
+          if (gate) setAccountGateState(gate, 'sign-in');
+        }
       }
     } catch (e) {
       console.warn('[account-gate] settling a refused user read failed', e);
@@ -253,6 +283,50 @@ export function subjectOfSession(
  */
 export async function stillTheSessionProbed(subject: UserReadSubject | null): Promise<boolean> {
   return sameSubject(await readUserReadSubject(), subject);
+}
+
+/**
+ * A probe's settled answer (account-eviction.ts probeAndSettle), kept only
+ * for the session it probed (`probed`, taken before the read), as both
+ * account probes apply it (use-account-gate.ts runProbe, the cold-launch
+ * probe in auth-context.tsx):
+ *  - that session still stored: the answer and its gate change as they are;
+ *  - nothing stored now (the probe's own sign-out, or the session ended
+ *    while it was out): as they are, nobody else's session is on the phone;
+ *  - another session stored, a store that cannot be read, or no session
+ *    taken before the read: 'unknown' and no gate change at all, so an
+ *    answer about a session replaced meanwhile never raises or lowers the
+ *    gate (or arms the eviction) for the account signed in since.
+ */
+export async function forTheSessionProbed(
+  probed: UserReadSubject | null,
+  settled: { result: AuthProbeResult; gate: AccountGateState | null },
+): Promise<{ result: AuthProbeResult; gate: AccountGateState | null }> {
+  if (probed && (await probedSessionStands(probed))) return settled;
+  return { result: 'unknown', gate: null };
+}
+
+/** The probed session is still stored, or nothing is stored now; never for a store that cannot be read. */
+async function probedSessionStands(probed: UserReadSubject | null): Promise<boolean> {
+  if (!probed) return false;
+  const now = await readStoredNow();
+  if (now.kind === 'none') return true;
+  return now.kind === 'session' && sameSubject(now.subject, probed);
+}
+
+/**
+ * The revocation broadcast's verdict (use-account-gate.ts onSessionRevoked):
+ * gateForRevocation over the probe's result, and only while the probed session
+ * still stands (probedSessionStands), checked again right before the gate is
+ * raised with 'session' evidence, which arms the eviction.
+ */
+export async function revocationRaisesDisabled(
+  claimsDisable: boolean,
+  result: AuthProbeResult,
+  probed: UserReadSubject | null,
+): Promise<boolean> {
+  if (gateForRevocation(claimsDisable, result) !== 'disabled') return false;
+  return probedSessionStands(probed);
 }
 
 /** Test-only. */
