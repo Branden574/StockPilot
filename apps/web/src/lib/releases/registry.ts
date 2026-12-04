@@ -207,7 +207,11 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-03T10:35:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-po-access (2026-12-04; was: '2026-12-03T10:35:00Z'): the purchase orders following
     // warehouse access release below is dated 2026-12-04T02:00:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T02:00:00Z',
+    // Moved again by docs/whats-new-phone-workspaces (2026-12-04; was: '2026-12-04T02:00:00Z'): the phone workspaces and
+    // unsent work release below is dated 2026-12-04T02:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-picking-rack-choice (2026-12-04; was: '2026-12-04T02:45:00Z'): the choosing the rack
+    // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T02:58:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -292,6 +296,180 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-rack-choice-2026-12',
+    revision: 1,
+    // Choosing the rack when picking, picks that stay in the order's warehouse, the shortage warning before approving, and
+    // the pick slip order (web). The phone's pick screen follows in a later app update; picking on the phone works as
+    // before for now, with the same warehouse rule.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks or approves orders is told. Left out on purpose: how the checks are
+    // made and anything about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking',
+    summary:
+      'On the web, the pick screen now lists the racks holding each item and lets you take from the suggested rack, another rack, or several racks. A pick takes stock only from the order\'s own warehouse, and approving an order warns you when the warehouse cannot pick an item in full. The pick slip lists racks in the suggested order. Picking on the phone works as before for now, with the same warehouse rule.',
+    publishedAt: '2026-12-04T02:58:00Z',
+    entries: [
+      {
+        id: 'picking-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'Choose the rack when picking',
+        whatChanged:
+          'The pick screen lists the racks holding each item with how many each holds. The suggested rack is first and already selected. Tap another rack to take from it instead, or choose "Split across racks" and enter how many come from each. Stock is taken from exactly the racks you chose. If you change nothing, picking works as before.',
+        whyItMatters:
+          'Pickers can take stock from the rack they are standing at, and the count of each rack stays right.',
+        howItAffectsYou:
+          'On the web you can now choose the rack for each item. Picking on the phone works as before for now; the phone\'s pick screen follows in a later app update.',
+        whatToDo:
+          'No action needed. Managers may want to tell pickers they can now choose the rack.',
+      },
+      {
+        id: 'picking-stays-in-warehouse',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Picks stay in the order\'s warehouse',
+        whatChanged:
+          'When no rack is chosen, a pick takes stock only from places in the order\'s own warehouse that are not archived. If you enter more than the warehouse holds, the app says how many are available and suggests transferring stock in or picking fewer. If the rest is waiting in Staging, it says to put it away first. "Mark picking complete" picks what the warehouse holds and backorders the rest.',
+        whyItMatters:
+          'Stock for an order is never taken from another warehouse by mistake.',
+        howItAffectsYou:
+          'If the order\'s warehouse holds less than the order needs, the web tells you how many are available and what to do. The same warehouse rule applies to picks made on the phone.',
+        whatToDo:
+          'No action needed. If stock is short, transfer it into the order\'s warehouse or put away what is waiting in Staging.',
+      },
+      {
+        id: 'picking-shortage-warning',
+        category: 'new',
+        area: 'Orders',
+        title: 'A warning before approving an order the warehouse cannot pick in full',
+        whatChanged:
+          'When you approve, partially approve or resume an order, a line appears for each item the order\'s warehouse cannot pick in full. You can still approve.',
+        whyItMatters:
+          'You find out about a shortage before picking starts, not in the middle of it.',
+        howItAffectsYou:
+          'Approving works as before. The warning only tells you what to fix first.',
+        whatToDo:
+          'Transfer stock into the order\'s warehouse, or put away what is waiting in Staging, before picking.',
+      },
+      {
+        id: 'picking-pick-slip-order',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick slip lists racks in the suggested order',
+        whatChanged:
+          'On the pick slip, racks are listed in the suggested order, matching the pick screen.',
+        whyItMatters:
+          'The printed slip and the screen now tell the picker the same thing.',
+        howItAffectsYou:
+          'Printed pick slips show the suggested rack first.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-workspaces-and-unsent-work-2026-12',
+    revision: 1,
+    // Workspace switching, leaving a workspace you are no longer a member of, links to items from another workspace,
+    // Unsent work reasons and heading, sign-out for a disabled account, and a faster start (PRs #746 and #748). Phone only
+    // (iPhone); it arrives as an app update on the next open.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who uses the iPhone app is told. Left out on purpose: how the checks are made
+    // and anything about misuse.
+    status: 'published',
+    title: 'Phone: workspaces, unsent work and a faster start',
+    summary:
+      'In the iPhone app, a change you made offline is sent to the workspace you made it in, even if you have switched since. If you are no longer a member of a workspace, the app leaves it, and changes waiting for it show under Unsent work with the reason. Unsent work gives clearer reasons and its heading now reads NOT SENT. The app signs you out for a disabled account only when the server confirms it, and it starts faster.',
+    publishedAt: '2026-12-04T02:45:00Z',
+    entries: [
+      {
+        id: 'phone-switching-workspaces',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'Changes made offline go to the workspace you made them in',
+        whatChanged:
+          'A change you made in one workspace while offline is now sent to that workspace, even if you have switched to another one since. Screens refresh when you switch workspaces.',
+        whyItMatters:
+          'Your waiting changes always end up in the workspace you made them in, and the screens always show the workspace you are in.',
+        howItAffectsYou:
+          'If you work in more than one workspace on your iPhone, you can switch whenever you like without worrying about where a waiting change will go.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-no-longer-a-member',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'The app leaves a workspace you are no longer a member of',
+        whatChanged:
+          'If you are no longer a member of a workspace, the app leaves it and stops showing its data. Changes you had waiting for it are held, and if they cannot be sent they appear under Unsent work with the reason. If you are added back, the workspace returns to your list and the waiting changes are sent.',
+        whyItMatters:
+          'The app now matches your membership, and none of your waiting changes disappear without a trace.',
+        howItAffectsYou:
+          'A workspace you no longer belong to is no longer shown. Anything you had waiting for it stays in Unsent work until it is sent or you are added back.',
+        whatToDo:
+          'No action needed. If you expected to still be in a workspace, ask someone who manages members in that workspace.',
+      },
+      {
+        id: 'phone-item-link-other-workspace',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'A link to an item from another workspace says so',
+        whatChanged:
+          'If you open a link to an item that belongs to another workspace, the app now says "This item is not in this workspace."',
+        whyItMatters:
+          'You are told plainly why the item is not shown, instead of being left guessing.',
+        howItAffectsYou:
+          'If you work in more than one workspace, switch to the workspace the item belongs to and open the link again.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-unsent-work-reasons',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'Unsent work gives clearer reasons and reads NOT SENT',
+        whatChanged:
+          'Unsent work now gives clearer reasons for why a change was not sent, and its heading now reads "NOT SENT".',
+        whyItMatters:
+          'You can see at a glance which changes were not sent, and why.',
+        howItAffectsYou:
+          'When a change cannot be sent, the reason beside it is easier to understand.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-sign-out-only-when-confirmed',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'A brief connection problem no longer signs you out',
+        whatChanged:
+          'The app now signs you out for a disabled account only when the server confirms it. A brief connection problem no longer risks a sign-out.',
+        whyItMatters:
+          'A short drop in your connection no longer ends your session.',
+        howItAffectsYou:
+          'You stay signed in through brief connection problems. If your account is disabled, the app still signs you out once the server confirms it.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-faster-start',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'The app starts faster and recovers from a stalled connection',
+        whatChanged:
+          'The app loads your workspace with far fewer requests. Your first sign-in on a phone loads in about a second. A stalled connection recovers when you pull to refresh, without restarting the app.',
+        whyItMatters:
+          'You reach your work sooner, and a slow connection no longer needs an app restart.',
+        howItAffectsYou:
+          'Signing in and opening your workspace on the iPhone feels quicker, and pulling down to refresh gets a stalled screen moving again.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
       },
     ],
   },
