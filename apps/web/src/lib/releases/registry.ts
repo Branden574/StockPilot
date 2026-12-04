@@ -213,7 +213,9 @@ export const RELEASES: Release[] = [
     // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-racks-visible (2026-12-04; was: '2026-12-04T02:58:00Z'): the racks shown first on the
     // pick page release below is dated 2026-12-04T04:47:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T04:47:00Z',
+    // Moved again by docs/whats-new-phone-rack-choice (2026-12-04; was: '2026-12-04T04:47:00Z'): the phone rack choice
+    // release below is dated 2026-12-04T09:45:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T09:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -298,6 +300,79 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-rack-choice-2026-12',
+    revision: 1,
+    // The phone pick screen lists the racks holding each item and lets the picker choose the rack or split across racks;
+    // Complete picking says where the stock will come from first (phone, arrives with the phone app's update). Also on web
+    // and phone: an item on more than one line of the order is taken in the usual order, and an item on one rack has no split.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking on the phone',
+    summary:
+      'On the phone, the pick screen now lists the racks holding each item, so you can take stock from a different rack or split it across racks. Complete picking now shows where the stock will come from before it completes. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T09:45:00Z',
+    entries: [
+      {
+        id: 'phone-pick-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'The phone pick screen lists the racks and lets you choose',
+        whatChanged:
+          'The pick screen on the phone now lists the racks holding each item, with the suggested rack first. After you enter a quantity, tap a different rack, or use "Split across racks" to take whole units from more than one rack. If you choose nothing, stock is taken in the usual order, as before. If the racks cannot be loaded, picking still works and stock is taken in the usual order.',
+        whyItMatters:
+          'The stock comes from the rack it was really taken from, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers on the phone see the racks for every item they pick.',
+        whatToDo:
+          'Update the phone app when it asks. Then choose the rack you took the stock from, or leave it as suggested.',
+      },
+      {
+        id: 'phone-complete-picking-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Complete picking says where the stock will come from',
+        whatChanged:
+          '"Complete picking" on the phone now always asks first and shows "Where the stock will come from:". "Change racks" takes you back.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken.',
+        howItAffectsYou:
+          'Pickers on the phone now see this confirmation each time they complete picking.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing.',
+      },
+      {
+        id: 'phone-pick-quantities-and-large-text',
+        category: 'fixed',
+        area: 'Picking',
+        title: 'Decimal quantities show as saved, and rack rows fit large text',
+        whatChanged:
+          'A picked quantity saved with a decimal, for example 2.5, now shows exactly as saved. At the largest text sizes the rack rows stack so nothing is cut off.',
+        whyItMatters:
+          'What you see on the pick screen matches what was saved, and nothing is hidden.',
+        howItAffectsYou:
+          'Pickers on the phone see the saved quantity and the whole rack row.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'pick-same-item-on-more-lines-and-one-rack',
+        category: 'improved',
+        area: 'Picking',
+        title: 'An item on more than one line, and an item on one rack',
+        whatChanged:
+          'When one order has the same item on more than one line, those lines list their racks but the rack is not chosen. They are taken in the usual order, and the confirmation says so. A line whose item is on only one rack no longer offers "Split across racks". This applies on the web and on the phone.',
+        whyItMatters:
+          'The pick page only offers a choice where there is one to make.',
+        howItAffectsYou:
+          'You see the racks for these lines, but choose none, and the confirmation says the usual order is used.',
+        whatToDo:
+          'No action needed.',
       },
     ],
   },
