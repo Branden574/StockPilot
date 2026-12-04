@@ -254,6 +254,12 @@ export async function listOrderDrivers(orderId: string): Promise<OrderDriver[]> 
 /** One order line as returned by GET /api/v1/orders/<id>, for digital picking. */
 export interface OrderDetailLine {
   id: string;
+  /**
+   * order_request_lines.item_id. Present even when the item itself is not
+   * readable (item null); the digital pick's same-item rule reads it, as the
+   * web does.
+   */
+  item_id?: string | null;
   quantity_requested: number;
   quantity_picked: number | null;
   quantity_fulfilled: number | null;

@@ -53,6 +53,7 @@ import {
   racksUnavailable,
   rackToLandOn,
   rereadOnReconnect,
+  sameItemLines,
   withPickRacks,
   type CompleteGate,
   type PickRackChoices,
@@ -290,7 +291,8 @@ export function DigitalPick({
   function pickLines(): PickRackLine[] {
     return (lines ?? []).map((l) => ({
       id: l.id,
-      itemId: l.item?.id ?? null,
+      // The line's item_id (as the web reads it), even when the item is not readable.
+      itemId: l.item_id ?? l.item?.id ?? null,
       itemName: orderLineItemName(l.item),
       picking: linePicking(l),
     }));
@@ -300,6 +302,10 @@ export function DigitalPick({
     () => racksByLine(racksOnScreen(racksSession)),
     [racksSession],
   );
+  // Lines whose item is on another line of the order (all its lines): no rack
+  // choice, a plain list (sameItemLines; the send check, the update hold and
+  // the confirmation apply the same rule).
+  const sameItem = sameItemLines(pickLines());
 
   // A picked quantity not yet saved, or a rack chosen on a line that picks
   // something and not yet sent: the phone update pop-up waits (B44).
@@ -726,6 +732,7 @@ export function DigitalPick({
                 splitInputRef={(locationId, el) => {
                   (rackInputs.current[line.id] ??= {})[locationId] = el;
                 }}
+                choice={!sameItem.has(line.id)}
               />
             ) : null}
           </View>

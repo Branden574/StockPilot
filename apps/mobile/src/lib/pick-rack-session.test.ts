@@ -14,7 +14,10 @@
  *   - Complete runs once;
  *   - a rack refused by the server, after the racks are read again (the walk's
  *     F5), and where a refused split lands (F4);
- *   - "Split across racks" only with more than one listed rack (F8).
+ *   - "Split across racks" only with more than one listed rack (F8);
+ *   - an item on more than one line of the order: the plain list, nothing
+ *     sent, the update pop-up not held, the usual order in the confirmation,
+ *     and the order's other lines still sending their choice.
  *
  * Made-up data only (the repository is public).
  */
@@ -41,6 +44,8 @@ import {
   racksUnavailable,
   reconcileRackChoices,
   rereadOnReconnect,
+  restingRacks,
+  sameItemLines,
   splitOffered,
   totalAnnouncement,
   withPickRacks,
@@ -560,5 +565,73 @@ describe('"Split across racks" needs more than one listed rack', () => {
     expect(splitOffered(racksByLine(RACKS).get(LINE_B)!)).toBe(false);
     expect(splitOffered(racksByLine(RACKS).get(LINE_A)!)).toBe(true);
     expect(splitOffered([])).toBe(false);
+  });
+});
+
+// An item on more than one line of the order (core sameItemLineIds; the web
+// pick page since #754). The rule is worked out over ALL the order's lines,
+// picking or not.
+describe('an item on more than one line of the order', () => {
+  const LINE_D = '0e000000-0000-0000-0000-0000000000d1';
+  // Notebook on line A (picking 5) and line D (picking 0 so far); Stapler on line B.
+  const ALL: PickRackLine[] = [
+    LINES[0]!,
+    LINES[1]!,
+    { id: LINE_D, itemId: ITEM_NOTEBOOK.toUpperCase(), itemName: 'Notebook', picking: 0 },
+  ];
+  const RACKS_D = [...RACKS, ...RACKS.filter((o) => o.lineId === LINE_A).map((o) => ({ ...o, lineId: LINE_D }))];
+  const usual = (n: number) => `Notebook: ${n}, taken in the usual order, which can include places not listed here.`;
+
+  it("counts every line of the order, picking or not, and compares item ids without case", () => {
+    expect([...sameItemLines(ALL)].sort()).toEqual([LINE_A, LINE_D].sort());
+    // Line D alone (picking nothing) still puts line A under the rule.
+    expect(sameItemLines(ALL.filter((l) => l.picking > 0)).size).toBe(0);
+    // An unknown item is never counted.
+    expect(sameItemLines([{ id: LINE_A, itemId: null }, { id: LINE_D, itemId: null }]).size).toBe(0);
+  });
+
+  it('with a quantity typed the line shows the plain list: the racks and what each holds, first four and "and N more"', () => {
+    // The chooser draws restingRacks with no hint and no "Suggested" when
+    // choice is false (pick-racks-wiring.test.ts pins that); there is no view
+    // to choose from. Six racks: four shown, "and 2 more".
+    const six = Array.from({ length: 6 }, (_, i) =>
+      opt({ lineId: LINE_A, locationId: `0e000000-0000-0000-0000-00000000f0${i}1`, locationName: `RC-${i}`, listOrder: i + 1 }),
+    );
+    const r = restingRacks(six);
+    expect(r.shown.map((o) => o.locationName)).toEqual(['RC-0', 'RC-1', 'RC-2', 'RC-3']);
+    expect(r.more).toBe(2);
+  });
+
+  it('nothing is sent for it, even with a choice left from before; the order\'s other lines still send theirs', () => {
+    const s = run(
+      { type: 'read_ok', options: RACKS_D },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+      { type: 'choose', lineId: LINE_B, state: { mode: 'single', locationId: RC_C } },
+    );
+    expect(sends(s, ALL)).toEqual({
+      action: 'complete_picking',
+      racks: [{ lineId: LINE_B, racks: [{ locationId: RC_C, quantity: 2 }] }],
+    });
+    // A refused rack on it is not checked either: nothing of it is sent.
+    const less = RACKS_D.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
+    expect(chosenPickRacks(ALL, s.choices, racksByLine(less)).ok).toBe(true);
+  });
+
+  it('it never holds the update pop-up; a choice on another line still does', () => {
+    expect(rackChoiceHoldsUpdate({ [LINE_A]: { mode: 'single', locationId: RC_B } }, ALL)).toBe(false);
+    expect(rackChoiceHoldsUpdate({ [LINE_B]: { mode: 'single', locationId: RC_C } }, ALL)).toBe(true);
+  });
+
+  it('the confirmation says "taken in the usual order" for it, and names the other lines\' racks', () => {
+    const copy = pickCompletionRacks(ALL, RACKS_D, {
+      [LINE_A]: { mode: 'single', locationId: RC_B },
+      [LINE_B]: { mode: 'single', locationId: RC_C },
+    });
+    expect(copy.lines).toEqual([usual(5), 'Stapler: 2 from RC-C']);
+    expect(copy.heading).toBe('Where the stock will come from:');
+    // Left alone too: the usual order, not the suggestion worked out for line A alone.
+    expect(pickCompletionRacks(ALL, RACKS_D, {}).lines).toEqual([usual(5), 'Stapler: 2 from RC-C']);
+    // With line D gone from the order, line A is named again (its suggestion).
+    expect(pickCompletionRacks(LINES, RACKS, {}).lines[0]).toBe('Notebook: 3 from RC-A, 2 from RC-B');
   });
 });

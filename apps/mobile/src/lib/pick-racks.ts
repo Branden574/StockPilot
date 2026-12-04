@@ -38,6 +38,14 @@
  * never in a loop. A read that succeeds keeps every choice whose racks are all
  * still listed, and drops a line's choice when one of its racks is not
  * (reconcileRackChoices).
+ *
+ * AN ITEM ON MORE THAN ONE LINE of the order (core sameItemLineIds, over all
+ * the order's lines, picking or not: the web pick page's rule): its lines show
+ * only what each rack holds, whatever quantity is entered, with nothing to
+ * choose; nothing is sent in `racks` for them, they never hold the update
+ * pop-up, and the confirmation says they are taken in the usual order. What
+ * a later line finds depends on what the earlier ones take, which no read of
+ * the racks can know.
  */
 
 import {
@@ -56,6 +64,7 @@ import {
   pickRacksTotal,
   pickShortInWarehouseSentence,
   roundPickQuantity,
+  sameItemLineIds,
   suggestedPickRacks,
   type CompletionConfirmCopy,
   type CompletionLineRacks,
@@ -260,9 +269,21 @@ export function hasRackChoice(choices: PickRackChoices): boolean {
  */
 export function rackChoiceHoldsUpdate(
   choices: PickRackChoices,
-  lines: readonly Pick<PickRackLine, 'id' | 'picking'>[],
+  lines: readonly Pick<PickRackLine, 'id' | 'itemId' | 'picking'>[],
 ): boolean {
-  return lines.some((l) => l.picking > 0 && choices[l.id] !== undefined);
+  const sharing = sameItemLines(lines);
+  return lines.some((l) => l.picking > 0 && choices[l.id] !== undefined && !sharing.has(l.id));
+}
+
+/**
+ * The lines whose item is on another line of the order (core
+ * sameItemLineIds, the web pick page's rule). `lines` must be ALL the order's
+ * lines, picking or not. Such a line has no rack choice: the chooser shows it
+ * as a plain list, nothing is sent for it, it never holds the update pop-up,
+ * and the confirmation says it is taken in the usual order.
+ */
+export function sameItemLines(lines: readonly Pick<PickRackLine, 'id' | 'itemId'>[]): Set<string> {
+  return sameItemLineIds(lines.map((l) => ({ lineId: l.id, itemId: l.itemId })));
 }
 
 /** The racks a line's choice names (a split's racks, ticked at any quantity). */
@@ -528,6 +549,8 @@ export function totalAnnouncement(previous: string | null, next: string | null):
  * checked as the server checks them: they add up to what the line picks, and
  * no rack gives more than it holds. A refusal is the server's own sentence
  * with the item's name, and the line to land on. The web's chosenRacks.
+ * `lines` are all the order's lines: a line whose item is on another line
+ * sends nothing (sameItemLines).
  */
 export function chosenPickRacks(
   lines: readonly PickRackLine[],
@@ -537,9 +560,11 @@ export function chosenPickRacks(
   | { ok: true; racks: PickRackLineChoice[] }
   | { ok: false; lineId: string; locationId: string | null; message: string } {
   const out: PickRackLineChoice[] = [];
+  // An item on more than one line: never a rack (sameItemLines).
+  const sharing = sameItemLines(lines);
   for (const line of lines) {
     const state = choices[line.id];
-    if (!state || !(line.picking > 0)) continue;
+    if (!state || !(line.picking > 0) || sharing.has(line.id)) continue;
     const takes = pickRackTakes(state, line.picking);
     const chosen = pickRacksTotal(takes);
     if (chosen !== line.picking) {
@@ -588,14 +613,16 @@ export function pickCompleteBody(
 /**
  * One line of the confirm's list (core CompletionLineRacks), for a line that
  * picks something:
+ *   - an item on more than one line of the order (sameItemLines, over all
+ *     its lines): "taken in the usual order", never a rack, chosen or not
+ *     (the database draws its lines one after the other; a later line's
+ *     split depends on what the earlier one took);
  *   - racks chosen: exactly those, as the server draws them;
  *   - left alone: the automatic split when it is known here (the web
  *     chooser's suggestion, with its part from places not listed), else "taken
  *     in the usual order". Also the usual order for a line whose item no
  *     listed place holds (the pick may still be refused there; nothing is
- *     claimed), and for an item on more than one line, whose lines the
- *     database draws one after the other (a later line's split depends on
- *     what the earlier one took).
+ *     claimed).
  */
 function completionLine(
   line: PickRackLine,
@@ -608,6 +635,8 @@ function completionLine(
   const byId = new Map(listed.map((o) => [o.locationId, o]));
   const usual: CompletionLineRacks = { ...base, split: null, noneListed: listed.length === 0 };
   if (options === null || listed.length === 0) return usual;
+  // Never a rack for an item on more than one line, chosen or not.
+  if (itemOnSeveralLines) return usual;
   if (state) {
     const takes = pickRackTakes(state, line.picking);
     if (takes.some((t) => !byId.has(t.locationId))) return usual;
@@ -624,7 +653,6 @@ function completionLine(
       noneListed: false,
     };
   }
-  if (itemOnSeveralLines) return usual;
   const s = suggestedPickRacks(listed, line.picking);
   if (!s) return usual;
   return {
@@ -647,7 +675,9 @@ function completionLine(
  * from RC-A, 10 from RC-B"), and "Change racks" (back to the pick, where the
  * racks are). Racks that could not be read: the pick screen's own sentence and
  * no "Change racks" (there is nothing to change). Still being read: each line
- * "taken in the usual order".
+ * "taken in the usual order". `lines` are all the order's lines (an item on
+ * more than one of them is taken in the usual order, sameItemLines); only the
+ * ones that pick something are listed.
  */
 export function pickCompletionRacks(
   lines: readonly PickRackLine[],
@@ -658,18 +688,16 @@ export function pickCompletionRacks(
     return { heading: null, lines: [], unavailable: PICK_RACKS_UNAVAILABLE_COPY, changeLabel: null };
   }
   const byLine = racks === 'loading' ? null : racksByLine(racks);
+  // Over all the order's lines, picking or not (the pick screen's rule).
+  const sharing = sameItemLines(lines);
   const picking = lines.filter((l) => l.picking > 0);
-  const perItem = new Map<string, number>();
-  for (const l of picking) {
-    if (l.itemId) perItem.set(l.itemId.toLowerCase(), (perItem.get(l.itemId.toLowerCase()) ?? 0) + 1);
-  }
   const rows = picking.map((l) =>
     describeCompletionRackLine(
       completionLine(
         l,
         byLine ? (byLine.get(l.id) ?? []) : null,
         byLine ? choices[l.id] : undefined,
-        l.itemId !== null && (perItem.get(l.itemId.toLowerCase()) ?? 0) > 1,
+        sharing.has(l.id),
       ),
     ),
   );

@@ -361,10 +361,11 @@ describe('the confirm: where the stock will come from', () => {
     ];
     const rows = [...NOTEBOOK_RACKS, ...NOTEBOOK_RACKS.map((o) => ({ ...o, lineId: LINE_B }))];
     expect(pickCompletionRacks(twoLines, rows, {}).lines).toEqual([usual(2), usual(2)]);
-    // ...but a line of it with racks chosen is exact.
+    // ...and a choice on one of its lines names no rack either (none can be
+    // made on the screen, and none is sent: sameItemLines).
     expect(
       pickCompletionRacks(twoLines, rows, { [LINE_B]: { mode: 'single', locationId: RC_B } }).lines,
-    ).toEqual([usual(2), 'Notebook: 2 from RC-B']);
+    ).toEqual([usual(2), usual(2)]);
   });
 
   it('while the racks are still being read, every line is the usual order (and Change racks goes back)', () => {

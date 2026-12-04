@@ -201,8 +201,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the first simulator walk: a split refused for a rack that gives more than it
   // holds lands on that rack's quantity (a total that does not add up still lands on the first
   // ticked one). Before this the pin was b05f4a7e...74b8.
+  // Re-pinned for the same-item rule (core sameItemLineIds, the web's #754): a line whose item is
+  // on another line of the order shows the plain rack list, with no choice and nothing sent; the
+  // screen reads each line's item_id as the web does. Before this the pin was 91ac383a...1f79.
   'src/components/digital-pick.tsx':
-    '91ac383a4066d009d87825c21cc1a9dea6bbe81449bf7e2fc3730f602aa91f79',
+    '79dbd06e9ad0276ec5c7efb390c4f5d720a7fb0df75972b8f197b55dc36120cc',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':

@@ -69,6 +69,13 @@ import { useTheme } from '@/lib/use-theme';
  * cannot be known here, nothing is preselected and the line, left alone, is
  * drawn in the usual order.
  *
+ * NO CHOICE (`choice` false: the line's item is on another line of the order,
+ * lib/pick-racks.ts sameItemLines): the list stays, whatever quantity is
+ * entered, and is plain: the racks and what each holds, as read, without the
+ * hint or "Suggested" (nothing can be chosen, and the suggestion was worked
+ * out for this line alone). The line is taken in the usual order. The web
+ * chooser's `choice={false}`.
+ *
  * TAP ONLY: the pick screen has no scan path, and no rack or location barcode
  * exists to scan (the web chooser says the same).
  *
@@ -93,6 +100,7 @@ export function PickRackChooser({
   onChange,
   disabled = false,
   splitInputRef,
+  choice = true,
 }: {
   itemName: string;
   /** This line's rows of pick_rack_options, any order: shown in the pick's order. */
@@ -104,6 +112,8 @@ export function PickRackChooser({
   disabled?: boolean;
   /** Hands over each split quantity field (by rack), so a refusal can land on it. */
   splitInputRef?: (locationId: string, el: TextInput | null) => void;
+  /** False for a line whose item is on another line of the order: a plain list. Default true. */
+  choice?: boolean;
 }) {
   const { c } = useTheme();
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
@@ -114,8 +124,10 @@ export function PickRackChooser({
     [options],
   );
   const canSplit = splitOffered(ordered);
-  // The chooser with a quantity entered (null at rest).
-  const view = ordered.length > 0 && picking > 0 ? chooserView(ordered, picking, state) : null;
+  // The chooser with a quantity entered (null at rest, and on a line with no
+  // choice).
+  const view =
+    choice && ordered.length > 0 && picking > 0 ? chooserView(ordered, picking, state) : null;
   const totalWords =
     view?.effective?.mode === 'split'
       ? `${pickRackQty(view.total)} of ${pickRackQty(picking)} chosen`
@@ -167,17 +179,22 @@ export function PickRackChooser({
   // Nothing entered yet: the same box, so the choice is seen before a
   // quantity is typed. One short row a rack, at most four, then "and N
   // more": a plain list, with no ring or box, since nothing here takes a tap.
-  if (!(picking > 0)) {
+  // A line with no choice keeps it whatever is entered, without the hint or
+  // "Suggested".
+  if (!choice || !(picking > 0)) {
+    const plain = !choice;
     const { shown, more, firstSuggested } = restingRacks(ordered);
     return (
-      <View style={box} testID="pick-rack-resting">
-        <Body size={12} color={c.ink3}>
-          Enter a quantity, then choose the rack to take it from.
-        </Body>
+      <View style={box} testID={plain ? 'pick-rack-plain' : 'pick-rack-resting'}>
+        {plain ? null : (
+          <Body size={12} color={c.ink3}>
+            Enter a quantity, then choose the rack to take it from.
+          </Body>
+        )}
         {shown.map((o, i) => (
           <Body key={o.locationId} size={12.5} testID="pick-rack-resting-row">
             <Text style={{ color: c.ink }}>{pickRackPlaceLabel(o)}</Text>
-            {i === 0 && firstSuggested ? (
+            {!plain && i === 0 && firstSuggested ? (
               <>
                 {' '}
                 <Text style={{ color: c.ink3 }}>Suggested</Text>

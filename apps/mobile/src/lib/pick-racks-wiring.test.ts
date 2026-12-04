@@ -199,11 +199,37 @@ describe('the chooser after the first simulator walk', () => {
 
   it('at rest the racks are a plain list: no ring until a quantity is entered', () => {
     const resting = chooser.slice(
-      chooser.indexOf('if (!(picking > 0)) {'),
+      chooser.indexOf('if (!choice || !(picking > 0)) {'),
       chooser.indexOf('const { suggestion, suggestedIds'),
     );
-    expect(resting).toContain('testID="pick-rack-resting"');
+    expect(resting).toContain("testID={plain ? 'pick-rack-plain' : 'pick-rack-resting'}");
     expect(resting).not.toContain('<Ring');
     expect(resting).not.toContain('CheckboxMark');
+  });
+});
+
+// An item on more than one line of the order (core sameItemLineIds, merged on
+// the web in #754): the phone shows the web's plain list. What is sent, what
+// holds the update pop-up and what the confirmation says are tested in
+// pick-rack-session.test.ts.
+describe('an item on more than one line: the plain list, whatever is entered', () => {
+  it('the screen works the lines out over all the order\'s lines, by item_id as the web does', () => {
+    expect(pick).toContain('itemId: l.item_id ?? l.item?.id ?? null,');
+    expect(pick).toContain('const sameItem = sameItemLines(pickLines());');
+    expect(pick).toContain('choice={!sameItem.has(line.id)}');
+  });
+
+  it('with no choice the chooser stays the list, with no hint and no "Suggested", and draws no controls', () => {
+    expect(chooser).toContain(
+      'const view = choice && ordered.length > 0 && picking > 0 ? chooserView(ordered, picking, state) : null;',
+    );
+    expect(chooser).toContain('if (!choice || !(picking > 0)) { const plain = !choice;');
+    expect(chooser).toContain(
+      '{plain ? null : ( <Body size={12} color={c.ink3}> Enter a quantity, then choose the rack to take it from. </Body> )}',
+    );
+    expect(chooser).toContain('{!plain && i === 0 && firstSuggested ? (');
+    // The web's plain list, for comparison.
+    expect(webChooser).toContain('if (!choice || !(picking > 0)) { const plain = !choice;');
+    expect(webChooser).toContain("data-testid={plain ? 'pick-rack-plain' : 'pick-rack-resting'}");
   });
 });
