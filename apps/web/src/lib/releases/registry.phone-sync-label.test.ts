@@ -18,15 +18,15 @@ describe('the phone sync label release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer refusals release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[6]?.id).toBe(ID);
-    expect(RELEASES[7]?.id).toBe(REFUSALS_ID);
+    expect(RELEASES[7]?.id).toBe(ID);
+    expect(RELEASES[8]?.id).toBe(REFUSALS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-04T09:45:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-04T17:45:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === REFUSALS_ID)!.publishedAt),

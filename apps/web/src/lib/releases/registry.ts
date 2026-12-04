@@ -215,7 +215,9 @@ export const RELEASES: Release[] = [
     // pick page release below is dated 2026-12-04T04:47:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-rack-choice (2026-12-04; was: '2026-12-04T04:47:00Z'): the phone rack choice
     // release below is dated 2026-12-04T09:45:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T09:45:00Z',
+    // Moved again by docs/whats-new-phone-followup (2026-12-04; was: '2026-12-04T09:45:00Z'): the phone workspace and
+    // sign-in release below is dated 2026-12-04T17:45:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T17:45:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -300,6 +302,93 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-workspace-and-sign-in-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: a plain message when you are in no workspace and a pull down on Home
+    // that checks your workspaces again, a disabled account is signed out with the reason shown, the app tour waits for the
+    // connection, clearer rack messages on the pick screen, and a plain message when the connection drops while picking.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'Clearer messages on the phone when you have no workspace, and when picking loses its connection',
+    summary:
+      'On the phone, Home, Inventory and the books tab now say plainly when you are not in a workspace, and pulling down on Home checks your workspaces again. A disabled account is signed out with the reason shown, the app tour waits for a connection, and the pick screen has clearer messages. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T17:45:00Z',
+    entries: [
+      {
+        id: 'phone-no-workspace-message',
+        category: 'improved',
+        area: 'Workspaces',
+        title: 'The phone says when you are not in a workspace',
+        whatChanged:
+          'If you are not in any workspace, for example after being removed from your last one, Home, Inventory and the books tab now say "You\'re not in a workspace right now. Ask an admin to add you, then pull down to refresh." Pulling down on Home now also checks your workspaces again, so a workspace you were added back to returns without signing out.',
+        whyItMatters:
+          'You can see why the screens are empty and what to do next.',
+        howItAffectsYou:
+          'Anyone who is in no workspace sees this message instead of an empty screen.',
+        whatToDo:
+          'Update the phone app when it asks. If you see the message, ask an admin to add you, then pull down on Home.',
+      },
+      {
+        id: 'phone-disabled-account-sign-in',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A disabled account is signed out with the reason shown',
+        whatChanged:
+          'If your account is disabled, the phone signs you out and the sign-in screen tells you why.',
+        whyItMatters:
+          'You are told what happened instead of being left guessing.',
+        howItAffectsYou:
+          'Anyone whose account is disabled sees the reason on the sign-in screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-app-tour-waits-for-connection',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'The app tour waits until you are back online',
+        whatChanged:
+          'The app tour is no longer offered while you are offline. It is offered when the connection is back, if you have not seen it.',
+        whyItMatters:
+          'The tour is shown when it can work, and you do not miss it.',
+        howItAffectsYou:
+          'People who have not seen the tour and open the app offline see it once they are back online.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-rack-messages',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Clearer rack messages on the pick screen',
+        whatChanged:
+          'If a rack you chose cannot be used, the message now tells you the racks on screen are up to date and to choose again, instead of "Reload the page". If the racks cannot be refreshed, your rack choices are kept and checked when you complete picking. A line whose item is on another line of the order now explains why its rack cannot be chosen.',
+        whyItMatters:
+          'You know what to do next, and a short loss of connection does not undo your rack choices.',
+        howItAffectsYou:
+          'Pickers on the phone see these messages on the pick screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-connection-message',
+        category: 'improved',
+        area: 'Picking',
+        title: 'A plain message when the connection drops while picking',
+        whatChanged:
+          'When the connection drops while completing, saving a line or loading the lines, the pick screen now says "Could not reach the server. Check your connection and try again." instead of technical text.',
+        whyItMatters:
+          'You can tell the problem is the connection and try again.',
+        howItAffectsYou:
+          'Pickers on the phone see this message when the connection drops.',
+        whatToDo:
+          'Check your connection and try again.',
       },
     ],
   },
