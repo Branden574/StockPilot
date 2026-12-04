@@ -866,17 +866,19 @@ select is(
 set local role to 'authenticated';
 set local "request.jwt.claim.sub" to :vwr;
 insert into fx select 'I5', (
-  select count(*) || '/' || bool_or(k.response::text like '%poNumber%'
+  select count(*) || '/' || coalesce(bool_or(k.response::text like '%poNumber%'
                                     or k.response::text like '%supplierId%'
                                     or k.response::text like '%' || (select r->'created'->0->>'poNumber' from ans where who = 'I1') || '%'
-                                    or k.response::text like '%' || :supA1 || '%')
+                                    or k.response::text like '%' || :supA1 || '%')::text, 'none')
     from public.idempotency_keys k where k.organization_id = :orgA and k.key = 'idem-1');
 reset role;
 select is(
   (select r from fx where who = 'I5') || '/' || (select (r->'created'->0->>'poNumber' is not null
                                                        and r->'created'->0->>'supplierId' = :supA1) from ans where who = 'I2')::text,
-  '1/false/true',
-  'I5: a viewer reads the key row (idempotency_keys_select) but no PO number or supplier in it, while the replay still answers both, read from the PO');
+  -- Re-pinned by 0506 (was 1/false/true): since docket S104 a viewer reads no
+  -- retry-key row at all; the replay still answers both, read from the PO.
+  '0/none/true',
+  'I5: a viewer reads no key row (idempotency_keys_select, managers and above since 0506), while the replay still answers both, read from the PO');
 delete from fx;
 set local role to 'authenticated';
 set local "request.jwt.claim.sub" to :mgr;
@@ -1269,7 +1271,9 @@ select is(
   -- manager holding purchase_orders:manage, whom the new policies admit by
   -- role; the service refuses a manager without purchase_orders:read before
   -- calling. Computed on the local stack after 0491.
-  'purchase_orders + purchase_order_items + idempotency_keys policies|a209a489a4b1af2db8b4485320609620|9',
+  -- Re-pinned by 0506 (was a209a489a4b1af2db8b4485320609620|9): idempotency_keys_select
+  -- reads for managers and above only (docket S104); F2-5 reads the key as a manager.
+  'purchase_orders + purchase_order_items + idempotency_keys policies|e8b9c07839f3d20066949bd2659e547d|9',
   'Z2: ledger.*, the 0380/0381/0382 objects, the order, schedule, PO and idempotency-key policies, the PO triggers and the 0384 column grants are the ones F2-5 was proven against');
 
 select * from finish();

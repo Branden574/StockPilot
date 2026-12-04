@@ -289,7 +289,8 @@ select is(
      from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role'))
   || ' / ' || (select string_agg(p.polname || ':' || md5(coalesce(pg_get_expr(p.polqual, p.polrelid), '') || '|' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')), ' ' order by p.polname)
                  from pg_policy p where p.polrelid = 'public.idempotency_keys'::regclass),
-  'anon=- authenticated=INSERT,SELECT,UPDATE service_role=DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE / idempotency_keys_select:eb17b677029b044445592f7722266228 idempotency_keys_write:c5ff715c8a328c17c7ec09d12d315576',
+  -- Re-pinned by 0506 (select was eb17b677...): managers and above read (docket S104).
+  'anon=- authenticated=INSERT,SELECT,UPDATE service_role=DELETE,INSERT,MAINTAIN,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE / idempotency_keys_select:c5ff715c8a328c17c7ec09d12d315576 idempotency_keys_write:c5ff715c8a328c17c7ec09d12d315576',
   'P7: the table grants are 0464''s and the two policies are unchanged');
 
 -- ══ G. The guard ══════════════════════════════════════════════════════════

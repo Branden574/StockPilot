@@ -208,7 +208,9 @@ select is(
 select is(
   (select string_agg(p.policyname || ':' || p.cmd || ':' || md5(coalesce(p.qual, '') || '|' || coalesce(p.with_check, '')), ' ' order by p.policyname)
      from pg_policies p where p.schemaname = 'public' and p.tablename = 'idempotency_keys'),
-  'idempotency_keys_select:SELECT:eb17b677029b044445592f7722266228 idempotency_keys_write:ALL:c5ff715c8a328c17c7ec09d12d315576',
+  -- Re-pinned by 0506 (was idempotency_keys_select:SELECT:eb17b677...): the read rule
+  -- is now the write rule's own term, managers and above (docket S104).
+  'idempotency_keys_select:SELECT:c5ff715c8a328c17c7ec09d12d315576 idempotency_keys_write:ALL:c5ff715c8a328c17c7ec09d12d315576',
   'P2: the two idempotency_keys policies are unchanged (0013 select, 0140 write)');
 select is(
   (select a.atttypid::regtype::text || '|' || (not a.attnotnull)::text || '|' || a.atthasdef::text || '|' || coalesce(a.attacl::text, '-')

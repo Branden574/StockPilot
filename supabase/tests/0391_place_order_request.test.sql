@@ -990,7 +990,9 @@ select is(
       where c.relnamespace = 'public'::regnamespace
         and c.relname in ('order_requests', 'order_request_lines', 'idempotency_keys', 'warehouses', 'warehouse_charters')
       group by c.relname) x),
-  E'idempotency_keys=7c0b897aca77ae4e04596b5f08a6f58b|2\n'
+  -- Re-pinned by 0506 (was 7c0b897aca77ae4e04596b5f08a6f58b|2): idempotency_keys_select
+  -- reads for managers and above only (docket S104).
+  E'idempotency_keys=b134d7545298362141321567e6ccdaf0|2\n'
   -- Re-pinned by 0395 (was 3741951ce4f5bce8394bfe6e5d7a8378|4 and
   -- 28cf8d6f9b07075076b13a24c2d3d984|4): order_request_lines_insert refuses a kit
   -- and order_requests_update requires write access to the order's warehouse
