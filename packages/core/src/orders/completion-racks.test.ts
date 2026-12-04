@@ -477,18 +477,98 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
 
     it('saved quantities: each line takes what was saved, so the total is known', () => {
       const o = twoLines(50, [10, 25]);
-      expect(agree(o)).toBe('split');
+      // The total, but no rack: an item on two lines is taken in the usual order.
+      expect(agree(o)).toBe('quantity');
       expect(confirmLists(o)[0]).toMatchObject({
         lineIds: ['l1', 'l2'],
         quantity: 35,
-        split: {
-          takes: [
-            { locationId: 'a', quantity: 30 },
-            { locationId: 'b', quantity: 5 },
-          ],
-          unlisted: 0,
-        },
+        split: null,
       });
+    });
+
+    // Pens on two lines: what each line's rows suggest was worked out for that
+    // line alone, and what the earlier line takes depends on what was entered
+    // there. So no rack is named for an item on more than one line, whatever
+    // the quantities: the usual order (sameItemLineIds, the pick screens' rule).
+    const pens = (places: Place[], lines: Line[]): Order => ({
+      items: [{ id: 'item-1', name: 'Pens', places }],
+      lines,
+    });
+    const usual = (o: Order) =>
+      describeCompletionConfirm(projectionOf(o), false, pickRackOptions(o))?.racks?.lines;
+
+    it('lines owing 3 and 2, entered 1 and 2, RC-A holding 4 and RC-B 5: the total, taken in the usual order', () => {
+      const o = pens(
+        [rack('a', 'RC-A', 4, 1), rack('b', 'RC-B', 5, 2)],
+        [
+          { lineId: 'l1', itemId: 'item-1', requested: 3, picked: 1 },
+          { lineId: 'l2', itemId: 'item-1', requested: 2, picked: 2 },
+        ],
+      );
+      expect(agree(o)).toBe('quantity');
+      expect(confirmLists(o)).toEqual([
+        { lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: 3, split: null, noneListed: false },
+      ]);
+      expect(usual(o)).toEqual([
+        'Pens: 3, taken in the usual order, which can include places not listed here.',
+      ]);
+    });
+
+    it('lines owing 2 and 3, the first left at 0: the usual order', () => {
+      const o = pens(
+        [rack('a', 'RC-A', 2, 1), rack('b', 'RC-B', 10, 2)],
+        [
+          { lineId: 'l1', itemId: 'item-1', requested: 2, picked: 0 },
+          { lineId: 'l2', itemId: 'item-1', requested: 3, picked: 3 },
+        ],
+      );
+      expect(agree(o)).toBe('quantity');
+      expect(confirmLists(o)[0]).toMatchObject({ quantity: 3, split: null });
+    });
+
+    it('one-click with the other line handed over in full: still on two lines, so the usual order', () => {
+      const o = pens(
+        [rack('a', 'RC-A', 4, 1), rack('b', 'RC-B', 5, 2)],
+        [
+          { lineId: 'l1', itemId: 'item-1', requested: 2, fulfilled: 2 },
+          { lineId: 'l2', itemId: 'item-1', requested: 3 },
+        ],
+      );
+      expect(agree(o)).toBe('quantity');
+      expect(confirmLists(o)[0]).toMatchObject({ quantity: 3, split: null });
+    });
+
+    it('no listed place holds it: the usual order too, nothing said about places not listed', () => {
+      const o = pens(
+        [rack('h', 'Hidden', 9, 1, { visible: false })],
+        [
+          { lineId: 'l1', itemId: 'item-1', requested: 1 },
+          { lineId: 'l2', itemId: 'item-1', requested: 2 },
+        ],
+      );
+      expect(agree(o)).toBe('quantity');
+      expect(confirmLists(o)).toEqual([
+        { lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: 3, split: null, noneListed: true },
+      ]);
+    });
+
+    it('an item on one line beside it keeps its racks', () => {
+      const o: Order = {
+        items: [
+          { id: 'item-1', name: 'Pens', places: [rack('a', 'RC-A', 4, 1)] },
+          { id: 'item-2', name: 'Notebook', places: [rack('n', 'RC-N', 9, 1)] },
+        ],
+        lines: [
+          { lineId: 'l1', itemId: 'item-1', requested: 1 },
+          { lineId: 'l2', itemId: 'item-2', requested: 5 },
+          { lineId: 'l3', itemId: 'item-1', requested: 2 },
+        ],
+      };
+      expect(agree(o)).toBe('split');
+      expect(usual(o)).toEqual([
+        'Pens: 3, taken in the usual order, which can include places not listed here.',
+        'Notebook: 5 from RC-N',
+      ]);
     });
   });
 

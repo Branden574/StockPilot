@@ -15,6 +15,7 @@ import {
   pickRacksSchemaRefusal,
   pickRacksTotal,
   roundPickQuantity,
+  sameItemLineIds,
   suggestedPickRacks,
   type PickRackOption,
 } from './pick-racks';
@@ -248,6 +249,38 @@ describe('pickRackHoldingsByItem', () => {
     const other = { ...opt(A, 'RC-A', 4, 1, 0, L), lineId: '11111111-1111-4111-8111-111111111112' };
     const m = pickRackHoldingsByItem([opt(A, 'RC-A', 4, 1, 0, L), other]);
     expect(m.get(ITEM)).toHaveLength(1);
+  });
+});
+
+describe('sameItemLineIds', () => {
+  const ln = (lineId: string, itemId: string | null | undefined) => ({ lineId, itemId });
+
+  it('names every line of an item that is on more than one line, and no other', () => {
+    expect(
+      sameItemLineIds([
+        ln('line-1', 'item-pens'),
+        ln('line-2', 'item-paper'),
+        ln('line-3', 'item-pens'),
+        ln('line-4', 'item-ink'),
+        ln('line-5', 'item-pens'),
+      ]),
+    ).toEqual(new Set(['line-1', 'line-3', 'line-5']));
+  });
+
+  it('is empty when each item is on one line', () => {
+    expect(sameItemLineIds([ln('line-1', 'item-pens'), ln('line-2', 'item-paper')]).size).toBe(0);
+    expect(sameItemLineIds([]).size).toBe(0);
+  });
+
+  it('compares item ids without regard to case, and keeps the line ids as given', () => {
+    expect(sameItemLineIds([ln('Line-A', ITEM), ln('line-b', ITEM.toUpperCase())])).toEqual(
+      new Set(['Line-A', 'line-b']),
+    );
+  });
+
+  it('never counts a line whose item is not known', () => {
+    expect(sameItemLineIds([ln('line-1', null), ln('line-2', null), ln('line-3', undefined)]).size).toBe(0);
+    expect(sameItemLineIds([ln('line-1', null), ln('line-2', 'item-pens')]).size).toBe(0);
   });
 });
 
