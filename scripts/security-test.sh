@@ -122,10 +122,10 @@ PGTAP_TESTS=(
   # Function privilege posture (the P0 class).
   supabase/tests/0318_secdef_grants.test.sql
   supabase/tests/0329_function_grants_and_search_path.test.sql
-  # 0341 also carries the behaviour change, but the SECURITY DEFINER
-  # self-authorization inside publish_outbox is the security property: before it,
-  # every non-admin's outbox event was silently dropped by RLS inside a
-  # best-effort try/catch, so connectors only ever heard admins.
+  # 0341 also carries the behaviour change. It made publish_outbox SECURITY
+  # DEFINER so that a member's outbox event was no longer dropped by the
+  # admin-only table rule; since 0501 (docket S67) only the service role
+  # executes it, and its tests 8-10 pin that.
   supabase/tests/0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql
   # Stock writers: post_shipment_shipped (no caller since Shipments was
   # removed) and putaway_transfer (never had a caller) closed to every user
@@ -883,6 +883,28 @@ PGTAP_TESTS=(
   # the first-stock trigger uses a warehouse's Unplaced location only for a
   # warehouse of the item's own organization.
   supabase/tests/0500_invite_charter_list_and_seed_lookup.test.sql
+  # Connector export events (0501, docket S67, the database half):
+  # publish_outbox executes for the service role only and its body refuses
+  # every other caller; outbox_events keeps its manager read rule, has no
+  # member write rule, anon holds no privilege on it and authenticated
+  # SELECT alone. The web app records every event through its service client
+  # (src/test/outbox-publish-sites.guard.test.ts).
+  supabase/tests/0501_publish_outbox_service_role_only.test.sql
+  # Who may write the connector tables: no function anon or authenticated may
+  # execute writes or names one, and the member write rules on them are
+  # exactly a named list (each with its reason); planted probes prove each
+  # detector.
+  supabase/tests/0501_export_queue_writers.test.sql
+  # Small rule terms (0502, docket S103): a member updates only read_at of a
+  # notification and only body, edited_at and deleted_at of a procedure
+  # comment; a category names only its organization's size scale or a
+  # system scale; category access records the signed-in person as
+  # assigned_by.
+  supabase/tests/0502_small_rule_terms.test.sql
+  # Category access recorded by the database (0503, docket S111): every grant
+  # given, taken away or moved writes an audit row in its own transaction,
+  # through the Data API and through set_user_category_access alike.
+  supabase/tests/0503_category_access_recorded.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current
