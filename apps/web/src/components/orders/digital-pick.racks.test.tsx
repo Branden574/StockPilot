@@ -466,3 +466,122 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(screen.queryByTestId('pick-rack-chooser')).toBeNull();
   });
 });
+
+describe('DigitalPick — one rack, and an item on more than one line', () => {
+  it('a line with one listed rack offers no "Split across racks"; "Use suggested" lands on the line\'s racks', async () => {
+    // The full pick: RC-A suggested and chosen; nothing to split across.
+    renderPick([opt(RA, 'RC-A', 80, 1, 60)]);
+    const group = screen.getByRole('group', { name: 'Take 60 of Notebook from' });
+    expect(within(group).getByRole('radio', { name: 'RC-A Suggested' })).toBeChecked();
+    expect(within(group).queryByRole('button', { name: 'Split across racks' })).toBeNull();
+  });
+
+  it('one listed rack, a smaller pick with places not listed involved: choosing it, then "Use suggested", lands on the group', async () => {
+    const user = renderPick([opt(RA, 'RC-A', 80, 1, 50, { unlistedTake: 10 })], [line('notebooks', 'Notebook', 60, 40)]);
+    const group = screen.getByRole('group', { name: 'Take 40 of Notebook from' });
+    expect(within(group).queryByRole('button', { name: 'Split across racks' })).toBeNull();
+    await user.click(within(group).getByRole('radio', { name: 'RC-A' }));
+    expect(within(group).queryByRole('button', { name: 'Split across racks' })).toBeNull();
+    screen.getByRole('button', { name: 'Use suggested' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: 'Use suggested' })).toBeNull();
+    expect(group).toHaveFocus();
+  });
+
+  // Notebook on two lines (one item), Pens on one. Invented ids.
+  const PENS_A = '33333333-3333-4333-8333-333333333334';
+  function lineOf(id: string, name: string, itemId: string, requested: number, picked: number | null) {
+    const l = line(id, name, requested, picked) as unknown as { item: Record<string, unknown> };
+    return { ...l, item_id: itemId, item: { ...l.item, id: itemId } } as unknown as OrderRequestLineWithItem;
+  }
+  const notebookRows = (lineId: string, suggestedFor: number): PickRackOption[] =>
+    OPTIONS.map((o) => ({ ...o, lineId, suggestedFor, suggestedTake: o.locationId === RA ? suggestedFor : 0 }));
+  const SAME_LINES = [
+    lineOf('notebooks', 'Notebook', 'item-notebooks', 60, 60),
+    lineOf('pens', 'Pens', 'item-pens', 5, 5),
+    lineOf('notebooks-2', 'Notebook', 'item-notebooks', 20, 20),
+  ];
+  const SAME_ROWS: PickRackOption[] = [
+    ...notebookRows('notebooks', 60),
+    ...notebookRows('notebooks-2', 20),
+    opt(PENS_A, 'RC-P', 9, 1, 5, { lineId: 'pens', itemId: 'item-pens', suggestedFor: 5 }),
+    opt(RD, 'RC-D', 30, 2, 0, { lineId: 'pens', itemId: 'item-pens', suggestedFor: 5 }),
+  ];
+  const SAME_READY: OrderReadinessResult = readinessOk(
+    orderReadinessFacts(
+      ORDER,
+      'picking_in_progress',
+      [
+        { lineId: 'notebooks', itemId: 'item-notebooks', requested: 60, picked: 60 },
+        { lineId: 'pens', itemId: 'item-pens', requested: 5, picked: 5 },
+        { lineId: 'notebooks-2', itemId: 'item-notebooks', requested: 20, picked: 20 },
+      ],
+      [
+        visibleItemFacts('item-notebooks', { name: 'Notebook', here: { rack: 180 }, heldOwn: 80 }),
+        visibleItemFacts('item-pens', { name: 'Pens', here: { rack: 39 }, heldOwn: 5 }),
+      ],
+    ),
+  );
+  function renderSame(lines = SAME_LINES, rows = SAME_ROWS) {
+    const user = userEvent.setup();
+    render(
+      <DigitalPick
+        orderId={ORDER}
+        initialLines={lines}
+        canPick
+        assignedPickerName={null}
+        readiness={SAME_READY}
+        rackOptions={rows}
+      />,
+    );
+    return user;
+  }
+
+  it('a line whose item is on another line lists what each rack holds and offers nothing to choose, whatever is entered', async () => {
+    const user = renderSame();
+    const lists = screen.getAllByRole('group', { name: 'Racks holding Notebook' });
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      expect(list).toHaveAttribute('data-testid', 'pick-rack-plain');
+      expect(within(list).getAllByTestId('pick-rack-resting-row').map((r) => r.textContent)).toEqual([
+        'RC-A · holds 80',
+        'Blue 1 (on RC-B) · holds 70',
+        'RC-D · holds 30',
+      ]);
+      // No hint to choose, no "Suggested", no control.
+      expect(within(list).queryByText('Enter a quantity, then choose the rack to take it from.')).toBeNull();
+      expect(within(list).queryByText('Suggested')).toBeNull();
+      expect(within(list).queryAllByRole('radio')).toHaveLength(0);
+      expect(within(list).queryAllByRole('checkbox')).toHaveLength(0);
+      expect(within(list).queryAllByRole('button')).toHaveLength(0);
+    }
+    expect(screen.queryByRole('group', { name: /Take .* of Notebook from/ })).toBeNull();
+    // Another quantity entered changes nothing.
+    const field = screen.getAllByLabelText('Picked quantity for Notebook')[1]!;
+    await user.clear(field);
+    await user.type(field, '7');
+    expect(screen.getAllByRole('group', { name: 'Racks holding Notebook' })).toHaveLength(2);
+    expect(screen.queryByRole('group', { name: /Take .* of Notebook from/ })).toBeNull();
+    // The item on one line keeps its choice.
+    expect(screen.getByRole('group', { name: 'Take 5 of Pens from' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'RC-P Suggested' })).toBeChecked();
+  });
+
+  it('Complete sends racks only for the line the picker chose them on; the Notebook lines send nothing', async () => {
+    const user = renderSame();
+    await user.click(screen.getByRole('radio', { name: 'RC-D' }));
+    await clickComplete(user);
+    expect(complete).toHaveBeenCalledWith({
+      id: ORDER,
+      racks: [{ lineId: 'pens', racks: [{ locationId: RD, quantity: 5 }] }],
+    });
+  });
+
+  it('with only lines of one item, Complete sends no racks at all', async () => {
+    const lines = SAME_LINES.filter((l) => l.id !== 'pens');
+    const user = renderSame(lines, SAME_ROWS.filter((r) => r.lineId !== 'pens'));
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    await clickComplete(user);
+    expect(complete).toHaveBeenCalledWith({ id: ORDER });
+  });
+});
