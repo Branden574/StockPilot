@@ -69,6 +69,7 @@ import {
 } from './set-up-hold';
 import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
+import { clearSignInNotice } from './sign-in-notice';
 import {
   endSession,
   runSignOutFlow,
@@ -497,6 +498,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // a session restored from refresh-token doesn't briefly expose
       // the app before we prompt.
       if (event === 'SIGNED_IN') {
+        // Signed in again: why the last session ended is no longer news
+        // (sign-in-notice.ts), whichever way this one started.
+        clearSignInNotice();
         const enabled = await isBiometricEnabledForUser(s.user.id);
         setBiometricEnabledState(enabled);
         // Don't lock on a fresh interactive sign-in — they just

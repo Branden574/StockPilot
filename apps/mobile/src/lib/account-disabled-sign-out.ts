@@ -1,5 +1,8 @@
+import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
+
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
 import { signOutForDisabledAnswer } from './account-eviction';
+import { noteSignInNotice } from './sign-in-notice';
 import { readDeviceAuthSession, supabase } from './supabase';
 
 /**
@@ -11,6 +14,11 @@ import { readDeviceAuthSession, supabase } from './supabase';
  *
  * One at a time: a second answer while one is signing out waits for it and
  * gets its result. Resolves true when it signed the phone out. Never throws.
+ *
+ * The sign-in screen it lands on says why (sign-in-notice.ts, core's
+ * ACCOUNT_DISABLED_MESSAGE): kept just before the local sign-out, which runs
+ * only while the session stored on the phone is still `forUserId`'s, so an
+ * answer that signs nobody out says nothing.
  */
 let running: Promise<boolean> | null = null;
 
@@ -24,6 +32,8 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
           readDeviceAuthSession().then((stored) => (stored.present ? stored.userId : null)),
         current: getAccountGateState,
         signOutLocal: async () => {
+          // Before the sign-out: it is what routes to the sign-in screen.
+          noteSignInNotice(ACCOUNT_DISABLED_MESSAGE);
           await supabase.auth.signOut({ scope: 'local' });
         },
       });

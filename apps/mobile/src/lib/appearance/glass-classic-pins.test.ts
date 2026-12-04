@@ -268,9 +268,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // its content, and sign-in, which has its own ScrollView and keyboard-avoiding view, turns the
   // shell's off with scroll={false}; nothing it draws changes). Before this the pin was
   // 19ab14bb...efd6.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: after the
+  // phone is signed out because the server said the account is disabled, the sign-in screen says
+  // so in core's ACCOUNT_DISABLED_MESSAGE, where its errors are, until Sign in or Face ID is tried
+  // or a session starts). Before this the pin was 3adad35f...608b.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '3adad35f132230fe2a4990e4bf637f191b494e9f32c87dcbcef7ea0d4f8f608b',
+    '8e8ed0f82d46b6093aeb4d08966dc15edb665ad7671e2e7f75457a80bf9d42a6',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',

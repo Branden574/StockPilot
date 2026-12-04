@@ -28,6 +28,7 @@ import {
   promptBiometric,
 } from '@/lib/biometric';
 import { API_BASE } from '@/lib/api';
+import { clearSignInNotice, signInNotice, subscribeSignInNotice } from '@/lib/sign-in-notice';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
 
@@ -49,11 +50,18 @@ export default function SignIn() {
   const [bioCapable, setBioCapable] = React.useState(false);
   const [bioLabel, setBioLabel] = React.useState<'Face ID' | 'Touch ID' | 'Fingerprint' | 'Biometric'>('Face ID');
 
+  // Why the phone was signed out, when the server said this account is
+  // disabled (sign-in-notice.ts): said here until the person tries to sign
+  // in again (Sign in, Face ID) or a session starts. An error of this
+  // screen's own comes first.
+  const notice = React.useSyncExternalStore(subscribeSignInNotice, signInNotice);
+  const shownError = error ?? notice;
+
   // iOS ignores accessibilityLiveRegion, so a new error is said aloud: before,
   // VoiceOver stayed silent when a sign-in or a reset request failed.
   React.useEffect(() => {
-    if (error) AccessibilityInfo.announceForAccessibility(error);
-  }, [error]);
+    if (shownError) AccessibilityInfo.announceForAccessibility(shownError);
+  }, [shownError]);
 
   // Probe biometric capability once on mount so we know whether to
   // show the Face ID / Fingerprint quick-sign-in card. If the device
@@ -81,6 +89,7 @@ export default function SignIn() {
   // token which Supabase itself manages via SecureStore.
   async function signInWithBiometric() {
     setError(null);
+    clearSignInNotice();
     const { data } = await supabase.auth.getSession();
     if (!data.session?.user) {
       setError('Sign in with your password first, then enable Face ID in Settings.');
@@ -104,6 +113,7 @@ export default function SignIn() {
 
   async function submit() {
     setError(null);
+    clearSignInNotice();
     setBusy(true);
     const res = await signIn(email.trim(), password);
     if (res.error) {
@@ -262,9 +272,9 @@ export default function SignIn() {
               </Pressable>
             </View>
 
-            {error ? (
+            {shownError ? (
               <Body size={13} color={c.critText}>
-                {error}
+                {shownError}
               </Body>
             ) : null}
 

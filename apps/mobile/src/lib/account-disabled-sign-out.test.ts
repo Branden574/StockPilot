@@ -1,3 +1,4 @@
+import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
@@ -7,12 +8,14 @@ import {
   AUTH_SIGN_IN_ROUTE,
   signedOutRoute,
 } from './account-eviction';
+import { clearSignInNotice, signInNotice } from './sign-in-notice';
 
 /**
  * The device side of a "this account is disabled" answer (a 401 that says
  * so for the request's own verified token, or the account check's own
  * profile row): a local sign-out onto sign-in, the gate as a session that
  * ended leaves it, one at a time, and only for the account still signed in.
+ * The sign-in screen it lands on says why (sign-in-notice.ts), and only then.
  */
 
 const device = vi.hoisted(() => ({
@@ -46,6 +49,7 @@ beforeEach(() => {
   device.storedUser = 'u1';
   device.signOuts = [];
   device.release = () => {};
+  clearSignInNotice();
 });
 
 describe('signOutDisabledAccount', () => {
@@ -54,6 +58,21 @@ describe('signOutDisabledAccount', () => {
     expect(device.signOuts).toEqual(['local']);
     expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
     expect(getAccountGateState()).toBe('ok');
+  });
+
+  it("the sign-in screen it lands on says why, in core's words for a disabled account", async () => {
+    let atSignOut: string | null = 'not signed out';
+    device.release = null;
+    const run = signOutDisabledAccount('u1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Kept before the sign-out that routes to the sign-in screen.
+    atSignOut = signInNotice();
+    (device.release as (() => void) | null)?.();
+    await run;
+    expect(atSignOut).toBe(ACCOUNT_DISABLED_MESSAGE);
+    expect(signInNotice()).toBe(
+      'Your StockPilot account has been temporarily disabled. Please contact your system administrator for assistance.',
+    );
   });
 
   it('a gate held unverified is released, as a session that ended releases it', async () => {
@@ -66,6 +85,14 @@ describe('signOutDisabledAccount', () => {
     device.storedUser = 'u2';
     await expect(signOutDisabledAccount('u1')).resolves.toBe(false);
     expect(device.signOuts).toEqual([]);
+    // ...and nothing is said to the account signed in now.
+    expect(signInNotice()).toBeNull();
+  });
+
+  it('nobody signed in (already signed out): nothing is said', async () => {
+    device.storedUser = null;
+    await expect(signOutDisabledAccount('u1')).resolves.toBe(false);
+    expect(signInNotice()).toBeNull();
   });
 
   it('one at a time: a second answer while one signs out gets its result', async () => {
