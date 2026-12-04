@@ -71,6 +71,10 @@ beforeEach(() => {
         if (db.answerError) return { data: null, error: db.answerError };
         return { data: db.row, error: null };
       },
+      upsert: async (row: { user_id: unknown }, _opts: unknown) => {
+        db.calls.push(`upsert:user_id=${String(row.user_id)}`);
+        return { data: null, error: null };
+      },
     };
     return chain;
   });
@@ -306,5 +310,53 @@ describe('mobile-tour.tsx runs the offer through them', () => {
     expect(tour).toContain(
       "visible={isFocused && phase !== 'idle' && !offerHeld && !whatsNewOpen && !updatePromptOpen}",
     );
+  });
+});
+
+// Saving the tour's outcome (mobile-tour.tsx finish): it reads the row before
+// it writes it, so it asks the same questions as the reads above. The Stack
+// can be on screen while a relaunch still owes the code (RootGate draws the
+// navigator while `loading`), and an offer answered then must send nothing.
+describe('recordTourOutcome: read and saved only for the account the app is open for', () => {
+  it('an account that has entered its code and is not held: its own row, read then saved', async () => {
+    const { recordTourOutcome } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    expect(db.calls).toEqual([
+      'from:user_onboarding',
+      'select:completed_tours, dismissed_tours',
+      'eq:user_id=user-1',
+      'from:user_onboarding',
+      'upsert:user_id=user-1',
+    ]);
+    expect(setUpHoldIn).toHaveBeenCalledWith('user-1');
+    // No user read of its own: the account is the stored session's.
+    expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+  });
+
+  it('a session that still owes its authenticator code: nothing is read or saved', async () => {
+    scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: true };
+    const { recordTourOutcome } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    await recordTourOutcome('mobile-home', 1, 'completed');
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+    expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+  });
+
+  it('the authenticator set-up hold is up: nothing is read or saved', async () => {
+    const { recordTourOutcome } = await import('./onboarding');
+    for (const held of ['owed', 'unknown'] as const) {
+      hold.value = held;
+      await recordTourOutcome('mobile-home', 1, 'completed');
+    }
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+    expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+  });
+
+  it('nobody signed in: nothing is read or saved', async () => {
+    scope.live = { orgId: null, userId: null, stepUpOwed: false };
+    const { recordTourOutcome } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+    expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
   });
 });
