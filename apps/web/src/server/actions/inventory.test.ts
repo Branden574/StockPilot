@@ -260,3 +260,20 @@ describe('bulkUpdateInventoryAction', () => {
     }
   });
 });
+
+describe('bulkUpdateInventoryAction: a malformed call is a validation refusal, not a throw', () => {
+  const call = bulkUpdateInventoryAction as unknown as (input: unknown) => ReturnType<
+    typeof bulkUpdateInventoryAction
+  >;
+
+  it.each([
+    ['no argument', undefined],
+    ['null', null],
+    ['ids but no op', { ids: ['00000000-0000-4000-8000-000000000001'] }],
+    ['ids and a non-object op', { ids: ['00000000-0000-4000-8000-000000000001'], op: 'archive' }],
+  ])('%s', async (_label, input) => {
+    const result = await call(input);
+    expect(result).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+    expect(InventoryService.forCurrentUser).not.toHaveBeenCalled();
+  });
+});
