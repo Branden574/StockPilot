@@ -568,3 +568,55 @@ describe('ReportsService.inventoryValuation (view-sourced totals)', () => {
     expect(result.totalValue).toBe(1_000_000);
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────────
+// inventoryValuationSummary: categories past PostgREST's 1000-row max_rows
+// ───────────────────────────────────────────────────────────────────────────
+
+describe('inventoryValuationSummary byCategory past 1000 categories', () => {
+  it('lists every category, read page by page in category order', async () => {
+    const CATS = 1500;
+    const catView = Array.from({ length: CATS }, (_, i) => ({
+      category_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      category_name: `Category ${i}`,
+      value: 10,
+      units: 1,
+      item_count: 1,
+    }));
+    const whView = [
+      { warehouse_id: 'wh-1', warehouse_name: 'Main', value: 15_000, units: 1500, item_count: 1500 },
+    ];
+    const orders: string[] = [];
+
+    /** As PostgREST: a read answers at most 1000 rows; a ranged read its window. */
+    function builder(rows: unknown[]) {
+      let window: [number, number] = [0, 999];
+      const b: Record<string, unknown> = {
+        select: () => b,
+        eq: () => b,
+        order: (col: string) => {
+          orders.push(col);
+          return b;
+        },
+        range: (from: number, to: number) => {
+          window = [from, Math.min(to, from + 999)];
+          return b;
+        },
+        then: (resolve: (v: unknown) => unknown) =>
+          resolve({ data: rows.slice(window[0], window[1] + 1), error: null }),
+      };
+      return b;
+    }
+    const client = {
+      from: (table: string) =>
+        builder(table === 'vw_inventory_valuation_by_category' ? catView : whView),
+    };
+
+    const svc = new ReportsService(ctxOf(client));
+    const result = await svc.inventoryValuationSummary();
+    expect(result.byCategory).toHaveLength(CATS);
+    expect(new Set(result.byCategory.map((c) => c.categoryId)).size).toBe(CATS);
+    expect(orders).toContain('category_id');
+    expect(result.totalValue).toBe(15_000);
+  });
+});

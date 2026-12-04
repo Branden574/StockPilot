@@ -535,18 +535,31 @@ export class ReportsService {
     Pick<ValuationReport, 'totalValue' | 'totalUnits' | 'itemCount' | 'byWarehouse' | 'byCategory'>
   > {
     const orgId = this.ctx.organizationId;
-    const [whRes, catRes] = await Promise.all([
+    type CategoryViewRow = {
+      category_id: string | null;
+      category_name: string | null;
+      value: number;
+      units: number;
+    };
+    const [whRes, catRows] = await Promise.all([
       this.ctx.supabase
         .from('vw_inventory_valuation_by_warehouse')
         .select('warehouse_id, warehouse_name, value, units, item_count')
         .eq('organization_id', orgId),
-      this.ctx.supabase
-        .from('vw_inventory_valuation_by_category')
-        .select('category_id, category_name, value, units, item_count')
-        .eq('organization_id', orgId),
+      // One row per category with active items: page by page in category
+      // order, so an organization past PostgREST's 1000-row max_rows keeps
+      // every category (one read answered an arbitrary 1000). Under 1000
+      // categories this is the same single read.
+      fetchAllRows<CategoryViewRow>((from, to) =>
+        this.ctx.supabase
+          .from('vw_inventory_valuation_by_category')
+          .select('category_id, category_name, value, units, item_count')
+          .eq('organization_id', orgId)
+          .order('category_id', { ascending: true, nullsFirst: true })
+          .range(from, to),
+      ),
     ]);
     if (whRes.error) throw new ServiceError('internal_error', whRes.error.message);
-    if (catRes.error) throw new ServiceError('internal_error', catRes.error.message);
 
     const byWarehouse = (
       (whRes.data ?? []) as Array<{
@@ -566,14 +579,7 @@ export class ReportsService {
       // tied warehouses keep their places from one load to the next.
       .sort(compareWarehouseRollups);
 
-    const byCategory = (
-      (catRes.data ?? []) as Array<{
-        category_id: string | null;
-        category_name: string | null;
-        value: number;
-        units: number;
-      }>
-    )
+    const byCategory = catRows
       .map((r) => ({
         categoryId: r.category_id ?? null,
         categoryName: r.category_name ?? 'Uncategorized',
