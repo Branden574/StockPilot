@@ -306,9 +306,10 @@ describe('mobile-tour.tsx runs the offer through them', () => {
   // Mutation caught: an offer drawn offline, or holding the What's New slot.
   it('an offer held offline is neither drawn nor holds the What\'s New slot', () => {
     expect(tour).toContain('const offerHeld = tourOfferHeld(phase, offline);');
-    expect(tour).toContain("setTourVisible(tour.id, isFocused && phase !== 'idle' && !offerHeld);");
+    expect(tour).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
+    expect(tour).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
     expect(tour).toContain(
-      "visible={isFocused && phase !== 'idle' && !offerHeld && !whatsNewOpen && !updatePromptOpen}",
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
     );
   });
 });

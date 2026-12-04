@@ -34,8 +34,8 @@ import {
 import {
   measureTarget,
   setActiveTour,
-  setTourVisible,
   UPDATE_PROMPT_LOCK_ID,
+  useBroadcastTourVisible,
   useTourVisible,
   useWhatsNewOpen,
   type TargetRect,
@@ -161,10 +161,11 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
 
   // Broadcast whether THIS tour's Modal is on screen (offer OR running) so the
   // global What's New defers while a tour is interrupting — one at a time.
-  React.useEffect(() => {
-    setTourVisible(tour.id, isFocused && phase !== 'idle' && !offerHeld);
-    return () => setTourVisible(tour.id, false);
-  }, [isFocused, phase, offerHeld, tour.id]);
+  // Keyed on the answer, not the phase: Start tour (offer -> running) must not
+  // release the lock for an instant, or What's New opens in that instant and
+  // the tour hides for it (useBroadcastTourVisible, tour-targets.ts).
+  const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;
+  useBroadcastTourVisible(tour.id, tourOnScreen);
 
   // Measure the current step's target. A beat's delay lets tour-reactive UI
   // (e.g. the sample row) mount before we measure it.
@@ -274,7 +275,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
       </Pressable>
 
       <Modal
-        visible={isFocused && phase !== 'idle' && !offerHeld && !whatsNewOpen && !updatePromptOpen}
+        visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}
         transparent
         statusBarTranslucent
         animationType="none"
