@@ -395,3 +395,17 @@ describe('saving and deleting a shared preset give the authenticator answer firs
     expect(res.ok).toBe(true);
   });
 });
+
+describe('a malformed call is a validation refusal, not a throw', () => {
+  it.each([
+    ['save, no argument', () => (saveSharedExportPresetAction as (i: unknown) => unknown)(undefined)],
+    ['save, null', () => (saveSharedExportPresetAction as (i: unknown) => unknown)(null)],
+    ['delete, no argument', () => (deleteSharedExportPresetAction as (i: unknown) => unknown)(undefined)],
+    ['delete, null', () => (deleteSharedExportPresetAction as (i: unknown) => unknown)(null)],
+  ])('%s', async (_label, run) => {
+    const res = await run();
+    expect(res).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+    expect(insertSpy).not.toHaveBeenCalled();
+    expect(deleteEqSpy).not.toHaveBeenCalled();
+  });
+});
