@@ -5,6 +5,7 @@
     "pgTAP (supabase/tests/0377_order_readiness_facts.test.sql) builds the same rows, checks that the real facts function returns those facts, and runs the FROZEN RPCs (approve_order_request, approve_partial, resume_fulfillment, complete_picking) against `expect`, each call rolled back.",
     "After editing this file run: node scripts/gen-readiness-parity-sql.mjs (a vitest guard fails while the SQL block is stale).",
     "Holdings are [kind, warehouse, quantity]: kind rack | crate | site (NULL kind) | unplaced | staging; warehouse home (the order's) | other | org (no warehouse) | home_archived (an archived rack in the order's warehouse: 0496 counts it nowhere in the facts, and a pick never draws it). On hand is the sum of the holdings unless `onHand` is given (records that disagree).",
+    "localPickShort (core only): per approval step at the case's status (approve and approve_partial when pending, resume when backordered), the items the approval warning names, as [pickable here, needed, transfer | put_away]; a step left out names none.",
     "Holds: own (this order), otherOrder (an approved order holding exactly what it owes, so it adds nothing to committedOtherShortfall), rental (no order).",
     "Duplicate-item lines are excluded from the completion parity claim (complete_picking reads on hand from its cursor; 0 duplicate lines in production), so no picking case has one.",
     "draftableCases (F2-5, 0385): each starts from a case's facts (`base`) and changes only what drafting reads: `supply` per item (open-PO and draft remaining per PO, units on POs the reader can't open or past the 10-row cap, other orders' committed shortfall), `hidden` items, `deleted` items, `poModule` false. Core (readiness.parity.test.ts) checks assessOrderReadiness' draftable against `draftable`; pgTAP (supabase/tests/0385_order_shortfall_po.test.sql, section P) checks order_shortfall_draftable against the same numbers, and against every case's expect.draftable."
@@ -30,6 +31,7 @@
         "flags": { "isShortStock": false },
         "approveSucceeds": true,
         "approvePartialHolds": { "a": 5, "b": 6 },
+        "localPickShort": { "approve": { "b": [4, 6, "put_away"] }, "approve_partial": { "b": [4, 6, "put_away"] } },
         "draftable": { "a": 0, "b": 0 }
       }
     },
@@ -380,6 +382,7 @@
         "flags": { "isShortStock": false },
         "approveSucceeds": true,
         "approvePartialHolds": { "a": 5 },
+        "localPickShort": { "approve": { "a": [2, 5, "transfer"] }, "approve_partial": { "a": [2, 5, "transfer"] } },
         "draftable": { "a": 0 }
       }
     }

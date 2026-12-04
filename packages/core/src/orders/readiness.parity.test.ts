@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { localPickShortItems, type LocalPickAction } from './order-stock-gates';
 import fixture from './readiness-parity-cases.json';
 import {
   assessOrderReadiness,
@@ -74,6 +75,11 @@ interface ParityCase {
     completeNeedPutAway?: Record<string, number>;
     completeInOtherWarehouses?: Record<string, number>;
     completeUnaccounted?: Record<string, number>;
+    /** Core only: the items the approval warning names per step, as
+     *  [pickable here, needed, transfer | put_away]. */
+    localPickShort?: Partial<
+      Record<LocalPickAction, Record<string, [number, number, 'transfer' | 'put_away']>>
+    >;
     draftable: Record<string, number>;
   };
 }
@@ -222,6 +228,23 @@ describe.each(cases.map((c, i) => [c.id, c, i + 1] as const))('%s', (_id, c, n) 
         expect(holds, c.id).toEqual(e.resumeHolds);
         expect(okFlags?.hasFulfillableStock, c.id).toBe(true);
       }
+    }
+  });
+
+  it('what the approval warning names (0496: pickable here against what the step holds)', { timeout: TIMEOUT }, () => {
+    const steps: LocalPickAction[] =
+      c.status === 'pending_approval' ? ['approve', 'approve_partial'] : c.status === 'backordered' ? ['resume'] : [];
+    if (steps.length === 0) return;
+    const { a, ids } = assess(c, n);
+    const byId = Object.fromEntries(Object.entries(ids.items).map(([k, id]) => [id, k]));
+    for (const step of steps) {
+      const got = Object.fromEntries(
+        localPickShortItems({ state: 'ok', assessment: a }, step).map((x) => [
+          byId[x.itemId],
+          [x.pickable, x.needed, x.inStaging ? 'put_away' : 'transfer'],
+        ]),
+      );
+      expect(got, `${c.id} ${step}`).toEqual(c.expect.localPickShort?.[step] ?? {});
     }
   });
 
