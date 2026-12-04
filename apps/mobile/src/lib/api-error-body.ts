@@ -18,6 +18,14 @@ export interface ErrorBody {
   code: string | undefined;
   /** The body's `details`, uninspected: its shape is the caller's business. */
   details: unknown;
+  /**
+   * The body's top-level `reason`, when it is text. On a 401 the web API
+   * sets it to 'account_disabled' only for a bearer token the auth server
+   * verified whose account is disabled (web server/lib/api-signed-out.ts);
+   * api() hands it to the 401 bus (account-eviction.ts notifyUnauthorized).
+   * A machine word, never shown to a person.
+   */
+  reason: string | undefined;
 }
 
 /**
@@ -33,21 +41,24 @@ export function readErrorBody(raw: string): ErrorBody {
   let message: string | null = null;
   let code: string | undefined;
   let details: unknown;
+  let reason: string | undefined;
   if (raw.trimStart().startsWith('{')) {
     try {
       const body = JSON.parse(raw) as {
         message?: unknown;
         error?: unknown;
         details?: unknown;
+        reason?: unknown;
       };
       message = typeof body.message === 'string' ? body.message : null;
       code = typeof body.error === 'string' ? body.error : undefined;
       details = body.details;
+      reason = typeof body.reason === 'string' ? body.reason : undefined;
     } catch {
       message = null;
     }
   }
-  return { message, code, details };
+  return { message, code, details, reason };
 }
 
 /**

@@ -42,7 +42,12 @@ import {
   parseBundleRefill,
   serializeBundleRefill,
 } from './bundle-refill';
-import { classifyDrainFailure, keptForSetUpCheck, keptRowDue } from './drain-failure';
+import {
+  answeredWithRefusal,
+  classifyDrainFailure,
+  keptForSetUpCheck,
+  keptRowDue,
+} from './drain-failure';
 import {
   ENABLED_MODULES_META_KEY,
   refreshEnabledModules,
@@ -56,12 +61,14 @@ import {
 import { OutboxSessionChangedError, OWNED_BY_USER_SQL, outboxSendDecision } from './outbox-scope';
 import { clearPhotoCaches, wipeWithPhotoCaches } from './photo-cache-wipe';
 import { listPending, markFailed, markHeld, markOk, markRejected, markSending } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import { setUpHoldIn } from './set-up-hold';
 import {
   forgetRowRefusal,
   keptRefusalNoted,
   noteKeptRefusal,
+  removalRecheckDue,
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
@@ -918,6 +925,23 @@ export async function drainQueue(): Promise<{
       // Held while its workspace owes authenticator set-up: the inputs are
       // read again from time to time, which is what lets it go.
       if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+      // Its workspace no longer lists this account (docket B170 N7): never
+      // sent. Held, left as it is, until a second answer ten minutes on
+      // confirms the removal (a read is asked for once it is due); then
+      // parked with the sentence that is true for it, or left as it is until
+      // that can be told (removed-workspace-parking.ts).
+      if (decision.reason === 'workspace-removed') {
+        if (!decision.park) {
+          if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+          continue;
+        }
+        const parked = removedWorkspaceParkedMessage(action, decision.userId);
+        if (parked !== null) {
+          await markRejected(action.id, parked);
+          forgetRowRefusal(action.idempotencyKey);
+          rejected += 1;
+        }
+      }
       continue;
     }
 
@@ -980,10 +1004,13 @@ export async function drainQueue(): Promise<{
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id);
+        await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
+      // Answered with a refusal: recorded on the row as a send that changed
+      // nothing, so its parked words may say so (parked-access-words.ts).
+      const refused = answeredWithRefusal(e);
       // AT MOST ONCE. Retried only when provably not written (never handed
       // off, answered before the route could write, or refused before any
       // write by the server's own mark); parked, never re-sent, when it may
@@ -996,7 +1023,7 @@ export async function drainQueue(): Promise<{
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
         if (verdict === 'failed') {
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'held-for-set-up') {
           // Refused at the permission check, before any write: kept for the
@@ -1004,7 +1031,7 @@ export async function drainQueue(): Promise<{
           // adjustments wait behind it, as below.
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'refused-before-write') {
           // The server could not check this account's access here and refused
@@ -1012,7 +1039,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -1055,7 +1082,7 @@ export async function drainQueue(): Promise<{
         if (keptForSetUpCheck(e)) {
           noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
         }
-        await markFailed(action.id, msg);
+        await markFailed(action.id, msg, refused);
         failed += 1;
       }
     }

@@ -4,6 +4,8 @@ import {
   type AuthProbeResult,
 } from './account-disabled-probe';
 
+import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
+
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
 
 /**
@@ -436,41 +438,119 @@ export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promi
   });
 }
 
-let unauthorizedHandler: (() => void) | null = null;
+/**
+ * What one 401 tells the bus's handler.
+ *
+ * `accountDisabled`: the 401's body carried `reason: 'account_disabled'`
+ * (core SESSION_REVOKED_REASON_DISABLED). The web API adds it only when the
+ * auth server verified the request's own bearer token and that account is
+ * disabled (web lib/auth/api-context.ts, server/lib/api-signed-out.ts), so it
+ * speaks for the account whose token the request carried, and nobody without
+ * that token can make the server say it. Only ever true with a `userId`.
+ *
+ * `userId`: the account whose bearer the refused request carried (api.ts
+ * authHeader), or null when it carried none.
+ */
+export interface UnauthorizedSignal {
+  accountDisabled: boolean;
+  userId: string | null;
+}
+
+let unauthorizedHandler: ((signal: UnauthorizedSignal) => void) | null = null;
 let lastNotifiedAt: number | null = null;
+let lastDisabledNotifiedAt: number | null = null;
 
 /**
  * Registered once by RootGate. api.ts calls `notifyUnauthorized` from a plain
  * module, so this indirection is what lets a 401 anywhere in the app reach the
  * React-side probe without api.ts importing supabase, the router or the DB.
  */
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+export function setUnauthorizedHandler(
+  handler: ((signal: UnauthorizedSignal) => void) | null,
+): void {
   unauthorizedHandler = handler;
 }
 
+/** The 401 says, for the token it verified, that the account is disabled (UnauthorizedSignal). */
+export function saysAccountDisabled(err: unknown): boolean {
+  const e = err as { status?: unknown; reason?: unknown } | null;
+  return e?.status === 401 && e.reason === SESSION_REVOKED_REASON_DISABLED;
+}
+
 /**
- * Called on every failed response. Filters to 401 (a 403 is a permission
- * answer, not an identity one), throttles, and never lets a handler failure
- * escape into the request path it was called from.
+ * Called on every failed response, with the status, the body's top-level
+ * `reason` and the account whose bearer the request carried. Filters to 401
+ * (a 403 is a permission answer, not an identity one), throttles, and never
+ * lets a handler failure escape into the request path it was called from.
+ *
+ * A 401 naming a disabled account for the request's own user has a window of
+ * its own (PROBE_MIN_INTERVAL_MS), so a plain 401 that came first, and the
+ * probe it started, never hold it back; every other 401 shares the probe's.
+ * Nothing here ever asks for a session refresh.
  */
 export function notifyUnauthorized(err: unknown, now: number = Date.now()): void {
   if (!shouldProbeAfterFailure(err)) return;
   // No handler mounted yet — do NOT burn the window, or the first 401 after
   // launch would silence the first real probe.
   if (!unauthorizedHandler) return;
-  if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
-  lastNotifiedAt = now;
+  const rawUserId = (err as { userId?: unknown }).userId;
+  const userId = typeof rawUserId === 'string' && rawUserId ? rawUserId : null;
+  const accountDisabled = userId !== null && saysAccountDisabled(err);
+  if (accountDisabled) {
+    if (!shouldRunProbeNow(now, lastDisabledNotifiedAt)) return;
+    lastDisabledNotifiedAt = now;
+  } else {
+    if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
+    lastNotifiedAt = now;
+  }
   try {
-    unauthorizedHandler();
+    unauthorizedHandler({ accountDisabled, userId });
   } catch (e) {
     console.warn('[account-eviction] unauthorized handler failed', e);
   }
+}
+
+/**
+ * THE SERVER SAID THIS ACCOUNT IS DISABLED: a 401 whose body names it for the
+ * request's own verified token (UnauthorizedSignal), or the account's own
+ * profile row, read with its own token, carrying `disabled_at`
+ * (set-up-inputs-source.ts checkAccountNow). The phone is signed out at once
+ * through the same path as a session the server ended (settleProbeResult
+ * 'signed-out'): marked as a session that ended, signed out locally, onto the
+ * sign-in screen. The queue is KEPT, as on every involuntary sign-out; the
+ * eviction parks a disabled account's rows once the sign-in screen's password
+ * grant is answered `user_banned`. No session refresh, and no gate change of
+ * its own: 'signed-out' leaves the gate where it is ('unverified' releases
+ * to 'ok'), as nextGateForProbe says.
+ *
+ * Only while the session stored on the device is still `forUserId`'s: an
+ * answer about an account that has since signed out, or been replaced by
+ * another on a shared phone, signs nobody out. Storage that cannot be read
+ * decides nothing (the next answer asks again).
+ */
+export async function signOutForDisabledAnswer(deps: {
+  forUserId: string;
+  /** The account whose session is stored now, read without a refresh; null for none. */
+  storedUserId: () => Promise<string | null>;
+  current: () => AccountGateState;
+  signOutLocal: () => Promise<void>;
+}): Promise<{ signedOut: boolean; gate: AccountGateState | null }> {
+  let stored: string | null;
+  try {
+    stored = await deps.storedUserId();
+  } catch {
+    return { signedOut: false, gate: null };
+  }
+  if (!stored || stored !== deps.forUserId) return { signedOut: false, gate: null };
+  const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);
+  return { signedOut: true, gate };
 }
 
 /** Test-only. */
 export function __resetUnauthorizedBusForTests(): void {
   unauthorizedHandler = null;
   lastNotifiedAt = null;
+  lastDisabledNotifiedAt = null;
 }
 
 /** Test-only. */

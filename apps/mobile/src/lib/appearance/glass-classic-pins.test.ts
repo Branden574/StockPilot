@@ -153,7 +153,21 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // +5 buttons open the Adjust stock sheet instead of saving, the sheet asks for a reason, shows
   // a notice when the item is on an open purchase order, and scrolls at large text sizes).
   // Before this the pin was 14c76ee8...d371.
-  'app/item/[id].tsx': '005fc8bffab55524358050115359cd46f0a7a011b3d28945bfcf6ceb8ace82ce',
+  // Re-pinned for B127 (Classic is meant to change: an item whose organization is not the
+  // workspace shown is not drawn, so nothing is written from it; the screen says "This item is not
+  // in this workspace." under its Not found title and leaves, draws nothing while no workspace is
+  // known, and reads the item again when the workspace changes; the owner said yes to changing
+  // this file for this change). Before this the pin was 005fc8bf...82ce.
+  // Re-pinned for the review of B170 (Classic is meant to change: while no workspace is known the
+  // spinner shows the screen's Back control, and when the account has no workspace, or none is
+  // known within 20 seconds, the screen says "Could not load this item" and OK leaves it, Home at
+  // a cold start; approved for this file). Before this the pin was 864998de...9922.
+  // Re-pinned for walk N (Classic is meant to change: "Could not load this item" is raised once at
+  // most, whether a failed first read or a workspace that never came raised it, and the wait for a
+  // workspace does not give up while the stored session is still being read at a cold start from a
+  // link; no new wording; the item screen is one of the two files this change may re-pin). Before
+  // this the pin was 1ff820ae...a657.
+  'app/item/[id].tsx': '0502769d5eb843e197ebaacc303e8f7c34eca2c5bad6d8801140b42b3ab5fbc8',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -673,8 +687,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // bc783ca9...b41f.
   'app/(drawer)/settings/integrations.tsx':
     '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
+  // Re-pinned for the "Not sent" heading (Classic is meant to change: the group of changes that
+  // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
+  // owner said yes to changing this file for this change). The Classic projection and the Liquid
+  // Glass branch differ from before only by that heading. Before this the pin was 0cab0f20...139c.
   'app/(drawer)/settings/rejected-work.tsx':
-    '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
+    '684fca88e3bdec7f835577ef262d884bf6c796df58ceebc36906a8541867cdf6',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was

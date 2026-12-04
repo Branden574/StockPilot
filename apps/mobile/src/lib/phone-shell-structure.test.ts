@@ -608,6 +608,25 @@ describe('drawer layout: every screen registered, the panel on the palette', () 
     );
   });
 
+  // docket B127: when the workspace shown is replaced, every screen under the
+  // side menu is mounted again from the new workspace (use-workspace.ts
+  // workspaceSwitchCount), and nothing above it is: the root Stack (the
+  // detail screens, the senders mounted at the root) is never keyed by it.
+  it('the navigator is keyed by the workspace switches, and only it', () => {
+    const code = flat(codeOnly(src));
+    expect(code).toContain("import { useWorkspaceSwitchCount } from '@/lib/use-workspace';");
+    expect(code).toContain('const workspaceSwitches = useWorkspaceSwitchCount();');
+    const { sf, els } = elements(DRAWER_LAYOUT, (el, s) => tagOf(el, s) === 'Drawer');
+    expect(els).toHaveLength(1);
+    expect(attrText(els[0]!, 'key', sf)).toBe('`workspace-${workspaceSwitches}`');
+    const root = codeOnly(sourceOf(ROOT_LAYOUT));
+    expect(root).not.toContain('useWorkspaceSwitchCount');
+    expect(root).not.toContain('workspaceSwitchCount');
+    const stacks = elements(ROOT_LAYOUT, (el, s) => tagOf(el, s) === 'Stack');
+    expect(stacks.els.length).toBeGreaterThan(0);
+    for (const el of stacks.els) expect(attrText(el, 'key', stacks.sf)).toBeUndefined();
+  });
+
   it('a front drawer, 320pt wide, swiped open from a 32pt edge, over the same scrims', () => {
     const code = flat(codeOnly(src));
     expect(code).toContain('drawerContent={(props) => <DrawerContent {...props} />}');

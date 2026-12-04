@@ -143,9 +143,20 @@ export async function initDb(): Promise<void> {
   // replay, and a row left 'sending' may have reached the server before the
   // app died. It is parked as "Not confirmed" instead, naming the item and the
   // change, and never re-sent. Same transaction, before the general reset.
+  //
+  // The in-flight mark is the only record of an OLDER build's send (after a
+  // rollback): that build keeps no send counters, and its count engine counts
+  // no attempt until an answer. This build counts its own send open in the
+  // statement that marks it, so a row left 'sending' with no send open was
+  // sent by an older build and may have been applied. Before the mark goes,
+  // that send is counted open, so the row's words, should it be parked, say
+  // "sent but not confirmed" (parked-access-words.ts sendHistory).
   try {
     await queuedWrite(async (db) => {
       await parkOrphanedAdjustments(db);
+      await db.runAsync(
+        "update pending_actions set sends_open = 1 where status = 'sending' and sends_open = 0",
+      );
       await db.runAsync("update pending_actions set status = 'pending' where status = 'sending'");
     });
   } catch {
@@ -370,6 +381,15 @@ export async function ensureSchema(db: SchemaDb): Promise<void> {
   // runs again.
   await addColumnIfMissing(db, 'pending_actions', 'organization_id', 'text');
   await addColumnIfMissing(db, 'pending_actions', 'user_id', 'text');
+  // WHAT EACH ROW'S SENDS WERE ANSWERED (parked-access-words.ts SendRecord):
+  // sends that went out with no refusal answer, and sends refused. Required
+  // like the owner columns, for the same reason: both writers name them on
+  // insert and every send updates them. NO default on purpose: a row already
+  // queued reads NULL, "not recorded from its first send", and NULL + 1 stays
+  // NULL, so such a row is never said to have been refused. Both writers
+  // insert 0, 0; an older bundle's insert leaves NULL, as it should.
+  await addColumnIfMissing(db, 'pending_actions', 'sends_open', 'integer');
+  await addColumnIfMissing(db, 'pending_actions', 'sends_refused', 'integer');
 
   await addDisplayColumn(db, 'cycle_count_lines', 'item_variant_label', 'text');
   // When a count synced from an offline phone was actually taken (server

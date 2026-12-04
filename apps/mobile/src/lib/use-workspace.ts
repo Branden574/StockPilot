@@ -7,7 +7,17 @@ import { cycleCountSync } from './cycle-count-sync';
 import { deleteOrgData } from './db';
 import { refreshEnabledModules } from './enabled-modules';
 import { noteHoldWorkspace, setUpHoldIn } from './set-up-hold';
-import { beginSetUpRead, noteMembershipReadFailed, recordMembershipInputs } from './set-up-inputs';
+import { readSessionForMembership, signedInSessionId } from './membership-read-session';
+import { monotonicNow } from './monotonic-clock';
+import {
+  beginSetUpRead,
+  laterMembershipAnswerKept,
+  membershipAnswerStands,
+  noteMembershipReadFailed,
+  recordMembershipInputs,
+  requestAccountCheck,
+} from './set-up-inputs';
+import { createSharedReads } from './shared-read';
 import { refreshCacheOwner } from './use-cache-owner';
 import { syncAfterRunning, syncNow } from './sync';
 import { supabase } from './supabase';
@@ -16,6 +26,7 @@ import { refreshEffectivePermissions } from './use-effective-permissions';
 import { refreshWarehouseScope } from './warehouse-scope';
 import { chooseActiveOrg } from './workspace-choice';
 import {
+  forgetSavedWorkspace,
   readCacheRepairOwed,
   readOlderBuildWorkspaceSince,
   readSavedWorkspace,
@@ -96,27 +107,104 @@ function noWorkspace(loading: boolean): WorkspaceState {
   };
 }
 
+/** See useWorkspaceSwitchCount. */
+let workspaceSwitches = 0;
+
+/**
+ * HOW MANY TIMES THE WORKSPACE SHOWN WAS REPLACED in this app run (docket
+ * B127): a switch, a load that chose another workspace than the one shown,
+ * and a workspace left because the account is no longer in it
+ * (leaveRemovedWorkspace). The side menu's navigator is keyed by it
+ * (app/(drawer)/_layout.tsx), so every screen under it starts again with the
+ * new workspace: before, a screen kept the previous workspace's rows in its
+ * own state (the Scan tab its scanned item, and Report a problem then opened
+ * for that item; Integrations the previous connection when its first read
+ * failed), and a write from there went to the new workspace.
+ *
+ * Not for the first workspace shown at launch or at sign-in (nothing was
+ * shown before it, so nothing is replaced and no screen mounts twice), a load
+ * that shows the same workspace again, or a sign-out (the side menu leaves
+ * the screen for the sign-in screens, and the next account's first workspace
+ * is a first one). The rows queued offline, the senders mounted at the root
+ * and the detail screens over the side menu are not under it.
+ */
+export function workspaceSwitchCount(): number {
+  return workspaceSwitches;
+}
+
+function subscribeWorkspace(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+/** workspaceSwitchCount, as a hook: renders again each time it goes up. */
+export function useWorkspaceSwitchCount(): number {
+  return React.useSyncExternalStore(subscribeWorkspace, workspaceSwitchCount);
+}
+
 function publish(next: Partial<WorkspaceState>) {
+  const shownBefore = cached.activeOrgId;
   cached = { ...cached, ...next };
+  // One workspace replaced by another (a switch, or a load that chose
+  // another): counted before any screen hears of it (workspaceSwitchCount).
+  if (shownBefore !== null && cached.activeOrgId !== null && cached.activeOrgId !== shownBefore) {
+    workspaceSwitches += 1;
+  }
   // The workspace the holding screen checks (set-up-hold.ts): the one shown.
   noteHoldWorkspace(epochUserId ?? null, cached.activeOrgId);
   for (const fn of listeners) fn(cached);
 }
 
+/** The last answer loadOrgs handed back, with its read's number (see there). */
+let lastAnswerHanded: { userId: string; readSeq: number; orgs: OrgOption[] } | null = null;
+
 /**
  * The user's accepted memberships, or null when the read FAILED (offline, a
- * dropped connection, a 5xx). A failed read is not "a member of nothing":
- * hydrate() keeps the workspace already on screen instead (see there).
+ * dropped connection, a 5xx) or COULD NOT CHECK. A failed read is not "a
+ * member of nothing": hydrate() keeps the workspace already on screen instead
+ * (see there).
  *
  * The same read carries each workspace's authenticator policy, handed to
  * set-up-inputs.ts with the role (the queued-work hold); a failed read hands
  * over nothing.
+ *
+ * ONLY UNDER THE USER'S OWN TOKEN (review of docket B170). Every caller (the
+ * workspace load at a screen's mount and its retries, the 60 s foreground
+ * retry, the holding screen's reads and Check again, the order storefront's
+ * held-order check) reads through here, and an answer is recorded only when
+ * the read was sent with the signed-in user's own unexpired access token and
+ * the same user is still signed in, in the same session, after it
+ * (membership-read-session.ts). Otherwise it is "could not check": nothing
+ * is recorded as an answer, and null is returned. So is an answer the
+ * recorder ignores (set-up-inputs.ts recordMembershipInputs answers false):
+ * a read that started before the answer already kept and landed after it
+ * never leaves the workspace shown, nor hands its older list to a load. Its
+ * caller gets the later answer instead when this function handed that one
+ * back (lastAnswerHanded).
+ *
+ * An answer that lists NO workspace at all removes nothing by itself: it is
+ * what a disabled account reads too. It is recorded, the account check is
+ * asked for (set-up-inputs.ts requestAccountCheck), and null is returned
+ * ("could not check") until that check has found the account live after the
+ * first such answer (membershipAnswerStands); from then on such an answer is
+ * returned as it is.
  */
 export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
   const readSeq = beginSetUpRead();
+  const startedAt = monotonicNow();
+  const sent = await readSessionForMembership(userId);
+  if (!sent) {
+    // No session of this user's own to send it under: could not check.
+    noteMembershipReadFailed(userId, readSeq, false);
+    return null;
+  }
   const { data, error, status } = await supabase
     .from('organization_members')
     .select('role, organization_id, organizations:organization_id (name, mfa_policy)')
+    // This token and no other: never the public key in its place.
+    .setHeader('Authorization', `Bearer ${sent.accessToken}`)
     .eq('user_id', userId)
     .not('accepted_at', 'is', null);
   if (error) {
@@ -125,8 +213,13 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
     noteMembershipReadFailed(userId, readSeq, (status ?? 0) > 0);
     return null;
   }
+  // Signed out, or into another session, while the read was out: could not check.
+  if ((await signedInSessionId(userId)) !== sent.sessionId) {
+    noteMembershipReadFailed(userId, readSeq, false);
+    return null;
+  }
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  recordMembershipInputs(
+  const recorded = recordMembershipInputs(
     userId,
     rows.map((r) => ({
       organizationId: r.organization_id as string,
@@ -134,8 +227,37 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
       organization: r.organizations,
     })),
     readSeq,
+    { signInId: sent.sessionId, startedAt },
   );
-  return rows
+  // Ignored by the recorder (it started before the answer already kept, or
+  // before a sign-out): an older answer that landed late says less, so it
+  // leaves nothing and chooses nothing.
+  if (!recorded) {
+    // A LATER READ ANSWERED FIRST (simulator walk N2, 2026-12-03). The
+    // workspace loads share one read, numbered as the first screen mounts;
+    // at sign-in the set-up check's own read is numbered after its user
+    // read, goes out in the same millisecond, and can answer first. That
+    // answer, once handed back here, is the caller's answer too: before, the
+    // shared read came back "could not check", every load that shared it
+    // chose no workspace, and nothing loaded until the 60 s retry. Not when
+    // the later answer was not handed back (an empty list before the account
+    // check): could not check, as for that read itself. The same object to
+    // every read handed it: a load's late-answer guard (lateAnswersTaken in
+    // loadWorkspace) then starts one load for it however many reads bring it.
+    // Nothing of it is recorded again: it is not a second answer.
+    const later = laterMembershipAnswerKept(userId, readSeq);
+    const handed = lastAnswerHanded;
+    if (later !== null && handed?.userId === userId && handed.readSeq === later) {
+      return handed.orgs;
+    }
+    return null;
+  }
+  if (!membershipAnswerStands(userId)) {
+    // No workspace at all, and the account not yet known to be live.
+    requestAccountCheck();
+    return null;
+  }
+  const orgs = rows
     .map((r) => {
       const orgField = r.organizations as { name?: string } | { name?: string }[] | null;
       const org = Array.isArray(orgField) ? orgField[0] : orgField;
@@ -146,6 +268,129 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
       };
     })
     .filter((o) => !!o.id);
+  // Kept before anything below can start another read (see !recorded above).
+  lastAnswerHanded = { userId, readSeq, orgs };
+  // Whoever read it (a workspace load, or the holding screen's Check again):
+  // the workspace shown is left at once when this answer no longer lists it.
+  leaveRemovedWorkspace(userId, orgs);
+  // While it still lists it, the switcher's list follows the answer.
+  followListedWorkspaces(userId, orgs);
+  return orgs;
+}
+
+/**
+ * THE SWITCHER'S LIST FOLLOWS EVERY ANSWER (simulator walk N3, 2026-12-03).
+ * The list was replaced only by a workspace load (a screen's mount, or a
+ * retry with no workspace shown) and by leaveRemovedWorkspace, which only
+ * takes the shown one away. A member removed from one workspace and added
+ * back to it did not see it in the switcher again until a cold start, though
+ * each return to the foreground sent a membership read (the set-up check's,
+ * through loadOrgs) that listed it.
+ *
+ * Now every answer loadOrgs hands back as its own (sent with the user's own
+ * unexpired token, the same sign-in after it, recorded as the newest, and
+ * standing) replaces the list while the workspace shown is still in it. An
+ * answer ignored as older, or not sent with the user's own token in the same
+ * sign-in, never reaches here. The workspace shown is never changed here (no
+ * switch, no save, no wipe), and the queue's rules for held and parked work
+ * follow set-up-inputs.ts, which the recording has already told.
+ */
+function followListedWorkspaces(userId: string, memberships: OrgOption[]): void {
+  const shown = cached.activeOrgId;
+  if (epochUserId !== userId || shown === null) return;
+  // Not listed: leaveRemovedWorkspace has left it, and a load chooses the next.
+  if (!memberships.some((o) => o.id === shown)) return;
+  if (sameWorkspaces(cached.orgs, memberships)) return;
+  publish({ orgs: memberships });
+}
+
+function sameWorkspaces(a: readonly OrgOption[], b: readonly OrgOption[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((o, i) => o.id === b[i]?.id && o.name === b[i]?.name && o.role === b[i]?.role)
+  );
+}
+
+/**
+ * THE WORKSPACE SHOWN IS NO LONGER THE ACCOUNT'S (docket B170 R11): a
+ * membership read answered without it (the member was removed, or the
+ * account was disabled and reads none). Its name, organizations and
+ * warehouses leave memory at once, and a load with this answer chooses
+ * another workspace, or none. Before, the holding screen let go at the
+ * answer while the workspace in memory was still the removed one, and the
+ * app drew its name (about half a second on the simulator) until a load
+ * chose another.
+ *
+ * The screens are told BEFORE the hold (publish tells the hold first, so a
+ * hold that comes up is up before a screen draws the workspace): here the
+ * hold comes down, and it must find every screen already off the removed
+ * workspace. Nothing for another account, nothing with no workspace shown,
+ * and nothing when the answer still lists it. `memberships` is the answer
+ * itself (OrgOption form), handed to the load in place of a read of its own;
+ * without it (the holding screen, set-up-hold.ts 'removed') the load reads
+ * again.
+ */
+export function leaveRemovedWorkspace(userId: string, memberships?: OrgOption[]): void {
+  const shown = cached.activeOrgId;
+  if (epochUserId !== userId || shown === null) return;
+  if (memberships ? memberships.some((o) => o.id === shown) : setUpHoldIn(userId) !== 'removed') {
+    return;
+  }
+  shownEpoch = null;
+  forgetWorkspacePicks();
+  cached = { ...noWorkspace(true), orgs: memberships ?? [] };
+  // Replaced by none: the screens under the side menu start again with no
+  // workspace (workspaceSwitchCount), and the next one chosen is a first one.
+  workspaceSwitches += 1;
+  for (const fn of listeners) fn(cached);
+  noteHoldWorkspace(userId, null);
+  // Its saved record goes too, so requests stop naming it (forgetLeftWorkspace).
+  void forgetLeftWorkspace(userId, shown);
+  void retryWorkspace(memberships);
+}
+
+/**
+ * Saves of a chosen workspace asked for by this app (the workspace load and
+ * the switch), counted just before each is asked for, with no await between:
+ * forgetLeftWorkspace removes the saved record only when none was asked for
+ * since it started.
+ */
+let workspaceSaves = 0;
+
+/**
+ * THE SAVED RECORD OF A WORKSPACE THE ACCOUNT WAS REMOVED FROM (review of
+ * docket B170). leaveRemovedWorkspace takes it off the screen, but its saved
+ * record stayed: every request went on naming it (api.ts orgHeader), and
+ * queued work with no workspace of its own went on being stamped with it,
+ * until a load saved another. With no other workspace to choose, none ever
+ * was. Now the record is forgotten (workspace-keys.ts forgetSavedWorkspace)
+ * when it still names the workspace left, as this account's or an older
+ * build's with no owner. Another account's record names nothing for this
+ * one and is left alone.
+ *
+ * The record is also the signal that the cache holds that workspace's rows
+ * (workspace-choice.ts resetCache), so the cache repair is recorded as owed
+ * BEFORE it is removed, and nothing is removed when that cannot be recorded:
+ * the next load still clears the cache. Not when a workspace was saved since
+ * this started (a load or a switch chose one: its save stands), nor when the
+ * account changed. Never throws.
+ */
+async function forgetLeftWorkspace(userId: string, orgId: string): Promise<void> {
+  const epochAtStart = accountEpoch();
+  const savesAtStart = workspaceSaves;
+  try {
+    const saved = await readSavedWorkspace(AsyncStorage);
+    if (saved.orgId !== orgId || (saved.ownerId !== null && saved.ownerId !== userId)) return;
+    if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;
+    await recordRepairOwed();
+    // Checked and asked for in one step, with no await between: a save asked
+    // for after this lands after the removal (AsyncStorage applies them in
+    // the order they were asked for).
+    if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;
+    await forgetSavedWorkspace(AsyncStorage);
+  } catch (err) {
+    console.warn('[workspace] forgetting the saved workspace that was left failed', err);
+  }
 }
 
 /**
@@ -174,15 +419,30 @@ async function loadWarehouses(orgId: string): Promise<WarehouseOption[] | null> 
  *  stalled request must not hold every later switch or a spinner. */
 const WAREHOUSE_READ_TIMEOUT_MS = 15_000;
 
+/**
+ * The workspace reads in flight, one per kind and key (shared-read.ts): the
+ * loads that every screen runs as it mounts, and a switch, share one
+ * membership read, one default-workspace read and one warehouse read per
+ * workspace instead of sending one each. Keyed by the account (or the
+ * workspace) and the account epoch. A caller whose bound ends its wait lets
+ * the read it joined go (sharedReads.abandon), so the next load sends a new
+ * one instead of joining a read that may never answer.
+ */
+const sharedReads = createSharedReads();
+
 /** loadWarehouses, answered with null (as its error path does) when it fails
- *  or takes longer than WAREHOUSE_READ_TIMEOUT_MS. */
+ *  or takes longer than WAREHOUSE_READ_TIMEOUT_MS. One read per workspace at
+ *  a time (sharedReads), let go when this wait ends unanswered. */
 function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null> {
+  const key = `warehouses ${orgId} ${accountEpoch()}`;
   return new Promise((resolve) => {
+    const sent = sharedReads.read(key, () => loadWarehouses(orgId));
     const timer = setTimeout(() => {
       console.warn('[workspace] loadWarehouses timed out');
+      sharedReads.abandon(key, sent);
       resolve(null);
     }, WAREHOUSE_READ_TIMEOUT_MS);
-    loadWarehouses(orgId).then(
+    sent.then(
       (rows) => {
         clearTimeout(timer);
         resolve(rows);
@@ -201,22 +461,27 @@ function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null>
  *  workspace loads spun with it. */
 const WORKSPACE_READ_TIMEOUT_MS = 15_000;
 
-/** A workspace load's read, answered with null (as a failed read is) when it
- *  rejects or takes longer than WORKSPACE_READ_TIMEOUT_MS. An answer that
- *  comes after that is handed to `late`, when given. */
+/** A workspace load's read under `key`, shared with the loads asking at the
+ *  same time (sharedReads), answered with null (as a failed read is) when it
+ *  rejects or takes longer than WORKSPACE_READ_TIMEOUT_MS; the read is then
+ *  let go, so the next load sends a new one. An answer that comes after that
+ *  is handed to `late`, when given. */
 function boundedWorkspaceRead<T>(
   what: string,
+  key: string,
   read: () => Promise<T | null>,
   late?: (value: T | null) => void,
 ): Promise<T | null> {
   return new Promise((resolve) => {
     let timedOut = false;
+    const sent = sharedReads.read(key, read);
     const timer = setTimeout(() => {
       timedOut = true;
       console.warn(`[workspace] ${what} timed out`);
+      sharedReads.abandon(key, sent);
       resolve(null);
     }, WORKSPACE_READ_TIMEOUT_MS);
-    read().then(
+    sent.then(
       (value) => {
         clearTimeout(timer);
         if (timedOut) late?.(value);
@@ -336,6 +601,10 @@ async function recordRepairDone(record: number): Promise<void> {
 /** Membership answers a workspace load has taken (see loadWorkspace). */
 let membershipAnswers = 0;
 
+/** Late membership answers already handed to a load of their own (see
+ *  loadWorkspace): the loads that shared one read get the same answer. */
+const lateAnswersTaken = new WeakSet<object>();
+
 async function hydrate(userId: string, memberships?: OrgOption[]): Promise<void> {
   loadsRunning += 1;
   try {
@@ -362,15 +631,27 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
       ? Promise.resolve(given)
       : boundedWorkspaceRead(
           'membership read',
+          // One at a time for the loads of this account (sharedReads). Only
+          // these loads share it: the holding screen's reads and the order
+          // storefront call loadOrgs for a read of their own.
+          `membership ${userId} ${epochAtStart}`,
           () => loadOrgs(userId),
           (late) => {
             if (late === null) return;
             if (accountEpoch() !== epochAtStart || membershipAnswers !== answersAtStart) return;
+            // Every load that shared the read is handed the same answer in
+            // the same tick: one of them loads with it, not each.
+            if (lateAnswersTaken.has(late)) return;
+            lateAnswersTaken.add(late);
             void hydrate(userId, late);
           },
         ),
     readSavedWorkspace(AsyncStorage),
-    boundedWorkspaceRead('default organization read', () => loadProfileDefaultOrg(userId)),
+    boundedWorkspaceRead(
+      'default organization read',
+      `default organization ${userId} ${epochAtStart}`,
+      () => loadProfileDefaultOrg(userId),
+    ),
     // A cache repair an earlier load or switch could not finish (below).
     readCacheRepairOwed(AsyncStorage),
   ]);
@@ -509,6 +790,7 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
     (repairRecord !== null || !resetCache)
   ) {
     try {
+      workspaceSaves += 1;
       await saveWorkspace(AsyncStorage, activeOrgId, userId);
       savedNow = true;
     } catch (err) {
@@ -658,6 +940,17 @@ export const NO_WORKSPACE_LINE =
 let retrying: Promise<void> | null = null;
 
 /**
+ * Whether a workspace load is under way, as last published. Read in an effect,
+ * it already counts a load that useWorkspace's own effect started earlier in
+ * the same commit (the first render after a sign-in), which that render's
+ * value does not: the item screen's wait (item-workspace-wait.ts) reads it so
+ * as not to take the render before that load for one that has ended.
+ */
+export function workspaceLoadingNow(): boolean {
+  return cached.loading;
+}
+
+/**
  * Load the workspace again when none is shown for the account signed in.
  *
  * A launch offline, or a failed first membership read after signing in,
@@ -672,15 +965,16 @@ let retrying: Promise<void> | null = null;
  * Nothing happens while a workspace is shown (a switch or a load chose it),
  * while a load is already running, or with nobody signed in. It is an
  * ordinary hydrate, so the account epoch and switch rules above apply to it
- * unchanged.
+ * unchanged. `memberships`, when given, is a membership answer just taken
+ * (leaveRemovedWorkspace): the load uses it in place of a read of its own.
  */
-export function retryWorkspace(): Promise<void> {
+export function retryWorkspace(memberships?: OrgOption[]): Promise<void> {
   if (retrying) return retrying;
   const userId = epochUserId;
   // A load already running (a screen that just mounted) answers the same way.
   if (!userId || cached.activeOrgId !== null || loadsRunning > 0) return Promise.resolve();
   publish({ loading: true });
-  const run = hydrate(userId)
+  const run = hydrate(userId, memberships)
     .catch((err: unknown) => {
       // A storage read that threw: the screen offers Try again again, never a
       // spinner that waits on a load that has ended.
@@ -728,6 +1022,7 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
   // switch is counted, so the count and the save below stay one step.
   const repairRecord = await recordRepairOwed();
   if (epoch !== accountEpoch()) return; // signed out meanwhile: save nothing
+  workspaceSaves += 1;
   switchesStarted += 1;
   // ONE write, the workspace with its owner. A failed save is a failed switch:
   // it throws here, before anything is wiped or shown, so the previous

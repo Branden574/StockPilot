@@ -50,18 +50,23 @@ function elements(tag: string): { attrs: string; text: string }[] {
 }
 
 describe('words: every sentence from core, none of its own', () => {
-  it('one heading and one body per state, each from core', () => {
+  it('one heading and one body per state, each from core (the removed state: the draft words module)', () => {
     // One heading element, drawn from the state.
     expect(elements('Display')).toEqual([{ attrs: 'size={28}', text: '{holdTitle(state)}' }]);
     expect(flat).toContain(
-      "function holdTitle(state: 'owed' | 'unknown'): string { return state === 'unknown' ? AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.title : AUTHENTICATOR_SET_UP_TITLE; }",
+      "function holdTitle(state: Exclude<SetUpHold, null>): string { if (state === 'removed') return REMOVED_HOLD_TITLE; return state === 'unknown' ? AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.title : AUTHENTICATOR_SET_UP_TITLE; }",
+    );
+    // docket B170 R11: the removed state's two sentences are the phone's
+    // draft words, kept in one place for the owner's approval.
+    expect(flat).toContain(
+      "import { REMOVED_HOLD_BODY, REMOVED_HOLD_TITLE } from '@/lib/parked-access-words';",
     );
     // One body element, drawn from the state.
     const bodies = elements('Body').filter((b) => b.text === '{body}');
     expect(bodies).toHaveLength(1);
     expect(flat).toContain('holdBody(state, setUpHoldDetails(session?.user))');
     expect(flat).toContain(
-      "if (state === 'unknown') return AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.body; return details.policy ? authenticatorSetUpHoldBody(details.name, details.policy) : AUTHENTICATOR_SET_UP_OWED_COPY; }",
+      "if (state === 'removed') return REMOVED_HOLD_BODY; if (state === 'unknown') return AUTHENTICATOR_CHECK_UNAVAILABLE_COPY.body; return details.policy ? authenticatorSetUpHoldBody(details.name, details.policy) : AUTHENTICATOR_SET_UP_OWED_COPY; }",
     );
     // The could-not-check words are their own, never the save sentence.
     expect(flat).not.toContain('CONTEXT_UNAVAILABLE_COPY');
@@ -173,7 +178,15 @@ describe('the actions', () => {
     expect(flat).not.toMatch(/useWorkspace\s*\(/);
     expect(raw).not.toMatch(/WorkspaceSwitcherSheet|workspace-switcher/);
     expect(code).not.toMatch(/warehouse/i);
-    expect(raw).toContain("import { setActiveOrg } from '@/lib/use-workspace';");
+    expect(raw).toContain(
+      "import { leaveRemovedWorkspace, setActiveOrg } from '@/lib/use-workspace';",
+    );
+    // The one load it asks for: leaving a workspace the account is no longer
+    // in (docket B170 R11), only in the removed state.
+    expect(flat.match(/leaveRemovedWorkspace\(/g)).toHaveLength(1);
+    expect(flat).toContain(
+      "React.useEffect(() => { if (state === 'removed' && userId) leaveRemovedWorkspace(userId); }, [state, userId]);",
+    );
   });
 
   it('Sign out is the deliberate sign-out (it asks about unsent work first)', () => {

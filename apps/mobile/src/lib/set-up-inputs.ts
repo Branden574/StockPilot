@@ -6,6 +6,8 @@ import {
   type OrganizationMfaPolicy,
 } from '@stockpilot/core';
 
+import { monotonicNow } from './monotonic-clock';
+
 /**
  * DOES THIS ACCOUNT OWE AUTHENTICATOR SET-UP IN THIS WORKSPACE?
  *
@@ -45,6 +47,37 @@ import {
  *     reads write here like every other read, so a row the queue holds is
  *     released by the same answer that lets the member in. They never set a
  *     refusal mark and never move the queue's minimum interval.
+ *
+ * IS THE ACCOUNT STILL IN THE WORKSPACE (docket B170, R11 and N7, and the
+ * review)? A separate question from the answers above, asked by the send
+ * decision, the drains and the hold (workspaceAccessIn):
+ *   'member'  the kept memberships list the workspace;
+ *   'removed' a membership read ANSWERED this run without it, and that
+ *             answer lists another workspace, or lists none at all and an
+ *             account check that STARTED after the first of those answers
+ *             in a row found the account live (noteAccountLive: its own
+ *             profile row, read with its own token, says it is not
+ *             disabled, so it was removed from every workspace; a disabled
+ *             account's read answers with no workspace either, and its row
+ *             says disabled);
+ *   'unknown' anything else: nothing read this run (only an earlier run's
+ *             save, or nothing kept), or an answer that lists no workspace
+ *             at all before that check. A read that failed or did not
+ *             answer never changes what was kept, and only a read sent
+ *             with the signed-in user's own access token, the same user
+ *             still signed in after it, is recorded at all (use-workspace.ts
+ *             loadOrgs): "could not check" is never "removed".
+ * The account check (set-up-inputs-source.ts checkAccountNow: one read of
+ * the account's own profile row, never a session refresh) is asked for when
+ * such an answer arrives and by the drains (requestAccountCheck); a row that
+ * says the account is disabled signs the phone out locally, the queue kept.
+ *
+ * 'removed' HOLDS a queued row; it does not park it. A row is parked only
+ * once the removal is CONFIRMED (workspaceRemovalConfirmed): a second
+ * recorded answer, read at least REMOVAL_CONFIRM_AFTER_MS after the first
+ * answer without the workspace and in the same signed-in session (the access
+ * token's session_id), still does not list it. Any recorded answer that lists
+ * it again clears the state, and the rows go as usual.
  *
  * A LEAF: core only. AsyncStorage and the reads are handed in by
  * set-up-inputs-source.ts (registerSetUpInputsSource), so the drains and the
@@ -159,6 +192,56 @@ export type SetUpReadOutcome = 'answered' | 'failed' | 'no-answer';
 /** Each account's latest read outcome, by the number the read took at its start. */
 const readOutcomes = new Map<string, { outcome: SetUpReadOutcome; readSeq: number }>();
 
+/**
+ * Per account: the number taken at the START of the newest account check
+ * that found the account live (noteAccountLive). It speaks for a membership
+ * answer only when it is the later of the two.
+ */
+const accountLiveAt = new Map<string, number>();
+
+/** One recorded membership answer: the number its read took, and a monotonic time. */
+interface AnswerMark {
+  seq: number;
+  /** monotonic-clock.ts milliseconds: when the answer was recorded. */
+  at: number;
+}
+
+/**
+ * Per account, what the recorded membership answers of ONE signed-in session
+ * said about each workspace, for the two-step removal (workspaceRemovalConfirmed).
+ * A recorded answer of another session (another session_id) starts it again.
+ */
+interface SignInAnswers {
+  /** The access token's session_id the answers were read under (null: not read from the token). */
+  signInId: string | null;
+  /** The first answer recorded in this session. */
+  first: AnswerMark;
+  /** Every workspace an answer of this session listed. */
+  listed: Set<string>;
+  /** A listed workspace an answer since dropped: the first answer without it. */
+  missingSince: Map<string, AnswerMark>;
+  /** The first of the answers in a row that listed no workspace at all; null otherwise. */
+  emptySince: AnswerMark | null;
+  /** The newest answer: its number, and when its read STARTED (monotonic). */
+  latest: { seq: number; startedAt: number };
+}
+
+const signInAnswers = new Map<string, SignInAnswers>();
+
+/**
+ * How long after the first answer without a workspace the read that confirms
+ * it must start before the account's queued rows of it are parked.
+ */
+export const REMOVAL_CONFIRM_AFTER_MS = 10 * 60_000;
+
+/** How a recorded membership read was sent (use-workspace.ts loadOrgs). */
+export interface MembershipReadProof {
+  /** The session_id of the access token the read was sent with (null: none in it). */
+  signInId: string | null;
+  /** monotonic-clock.ts milliseconds when the read started. */
+  startedAt: number;
+}
+
 /** Told after every change of what is kept (the holding screen's decision). */
 const listeners = new Set<() => void>();
 
@@ -178,6 +261,10 @@ let followUp: Promise<void> | null = null;
 let followUpFor: string | null = null;
 let lastAskAt = -Infinity;
 let lastReadAskedAt = -Infinity;
+/** The account check registered by set-up-inputs-source.ts (registerAccountCheck). */
+let accountCheck: (() => Promise<void>) | null = null;
+let accountCheckInFlight = false;
+let lastAccountCheckAt = -Infinity;
 let saveChain: Promise<void> = Promise.resolve();
 /**
  * The number taken by the last forgetSetUpInputs: a read that started at or
@@ -216,18 +303,28 @@ function inputsFromRow(row: MembershipRowForSetUp): WorkspaceSetUpInputs {
 /**
  * A membership read for this account ANSWERED: its rows replace what was kept
  * for the account (a workspace it has left is gone), and are saved.
- * `readSeq` is what beginSetUpRead gave the read as it started.
+ * `readSeq` is what beginSetUpRead gave the read as it started. Called only
+ * for a read sent with the signed-in user's own access token, the same user
+ * still signed in after it (use-workspace.ts loadOrgs); `proof` says which
+ * session and when it started (a test that leaves it out reads as one
+ * session, started as it is recorded).
+ *
+ * True when the answer was recorded. False when it was ignored: it started
+ * before a sign-out, or before the answer already kept (a slower, older read
+ * that landed late says less). The caller acts only on an answer recorded
+ * here (use-workspace.ts loadOrgs), never on one ignored.
  */
 export function recordMembershipInputs(
   userId: string,
   rows: readonly MembershipRowForSetUp[],
   readSeq: number,
-): void {
+  proof?: MembershipReadProof,
+): boolean {
   // Started before a sign-out: that account's inputs are gone with it.
-  if (readSeq <= forgottenAt) return;
+  if (readSeq <= forgottenAt) return false;
   const current = memberships.get(userId);
   // A slower read that started before the one already kept says less.
-  if (current && current.readSeq !== null && current.readSeq > readSeq) return;
+  if (current && current.readSeq !== null && current.readSeq > readSeq) return false;
   const orgs: Record<string, WorkspaceSetUpInputs> = {};
   for (const row of rows) {
     if (typeof row.organizationId !== 'string' || !row.organizationId) continue;
@@ -235,9 +332,61 @@ export function recordMembershipInputs(
     orgs[row.organizationId] = inputsFromRow(row);
   }
   memberships.set(userId, { orgs, readSeq });
+  noteSignInAnswer(userId, Object.keys(orgs), readSeq, proof ?? null);
   save(userId, orgs);
   keepOutcome(userId, readSeq, 'answered');
   changed();
+  return true;
+}
+
+/**
+ * The number of this run's kept membership answer for the account when that
+ * answer came from a read that STARTED AFTER `readSeq` (a later read that
+ * answered first), else null. Null too for a read that started before a
+ * sign-out: nothing kept since speaks for it. use-workspace.ts loadOrgs hands
+ * the caller of a read the recorder ignored this later answer in its place.
+ */
+export function laterMembershipAnswerKept(userId: string, readSeq: number): number | null {
+  if (readSeq <= forgottenAt) return null;
+  const current = memberships.get(userId);
+  if (!current || current.readSeq === null || current.readSeq <= readSeq) return null;
+  return current.readSeq;
+}
+
+/** Keeps what this answer says for the two-step removal (SignInAnswers). */
+function noteSignInAnswer(
+  userId: string,
+  orgIds: readonly string[],
+  readSeq: number,
+  proof: MembershipReadProof | null,
+): void {
+  const at = monotonicNow();
+  const mark: AnswerMark = { seq: readSeq, at };
+  const signInId = proof?.signInId ?? null;
+  const latest = { seq: readSeq, startedAt: proof?.startedAt ?? at };
+  const kept = signInAnswers.get(userId);
+  if (!kept || kept.signInId !== signInId) {
+    signInAnswers.set(userId, {
+      signInId,
+      first: mark,
+      listed: new Set(orgIds),
+      missingSince: new Map(),
+      emptySince: orgIds.length === 0 ? mark : null,
+      latest,
+    });
+    return;
+  }
+  const listedNow = new Set(orgIds);
+  for (const orgId of orgIds) {
+    kept.listed.add(orgId);
+    // Listed again: whatever an earlier answer said of it is over.
+    kept.missingSince.delete(orgId);
+  }
+  for (const orgId of kept.listed) {
+    if (!listedNow.has(orgId) && !kept.missingSince.has(orgId)) kept.missingSince.set(orgId, mark);
+  }
+  kept.emptySince = orgIds.length === 0 ? (kept.emptySince ?? mark) : null;
+  kept.latest = latest;
 }
 
 /**
@@ -352,6 +501,105 @@ export function setUpOwedIn(userId: string | null, orgId: string | null): SetUpA
   return answer(userId, orgId, null);
 }
 
+/** Whether the account is still in a workspace, from what was read (see the file header). */
+export type WorkspaceAccess = 'member' | 'removed' | 'unknown';
+
+export function workspaceAccessIn(userId: string | null, orgId: string | null): WorkspaceAccess {
+  if (!userId || !orgId) return 'unknown';
+  const account = memberships.get(userId);
+  if (!account) return 'unknown';
+  if (account.orgs[orgId]) return 'member';
+  // Only a read that ANSWERED this run says a workspace is gone. An earlier
+  // run's save is no answer about now, and a read that failed or did not
+  // answer never replaced what was kept.
+  if (account.readSeq === null) return 'unknown';
+  return membershipAnswerStands(userId) ? 'removed' : 'unknown';
+}
+
+/**
+ * Whether this run's membership answer for the account says what it lists
+ * (see the file header): it lists some workspace, or it lists none and an
+ * account check that started after the first of those answers in a row
+ * found the account live. False with no answer this run.
+ */
+export function membershipAnswerStands(userId: string | null): boolean {
+  const account = userId ? memberships.get(userId) : undefined;
+  if (!userId || !account || account.readSeq === null) return false;
+  if (Object.keys(account.orgs).length > 0) return true;
+  const empty = signInAnswers.get(userId)?.emptySince;
+  const liveAt = accountLiveAt.get(userId);
+  return !!empty && liveAt !== undefined && liveAt > empty.seq;
+}
+
+/** The first recorded answer of this session without the workspace, if the newest is one. */
+function removalMark(userId: string, orgId: string): AnswerMark | null {
+  const kept = signInAnswers.get(userId);
+  if (!kept) return null;
+  // Never listed in this session: every answer of it went without it.
+  return kept.missingSince.get(orgId) ?? (kept.listed.has(orgId) ? null : kept.first);
+}
+
+/**
+ * THE REMOVAL IS CONFIRMED: the workspace is 'removed' (workspaceAccessIn),
+ * and the newest recorded answer, a second one, read in the same signed-in
+ * session at least REMOVAL_CONFIRM_AFTER_MS after the first answer without
+ * the workspace, still does not list it. Only then are the account's queued
+ * rows of it parked (outbox-scope.ts); until then they are held.
+ */
+export function workspaceRemovalConfirmed(userId: string | null, orgId: string | null): boolean {
+  if (!userId || !orgId || workspaceAccessIn(userId, orgId) !== 'removed') return false;
+  const mark = removalMark(userId, orgId);
+  const latest = signInAnswers.get(userId)?.latest;
+  if (!mark || !latest) return false;
+  return latest.seq > mark.seq && latest.startedAt - mark.at >= REMOVAL_CONFIRM_AFTER_MS;
+}
+
+/**
+ * For held rows of a removed workspace: the read that can confirm the
+ * removal is due (REMOVAL_CONFIRM_AFTER_MS since the first answer without it
+ * have passed, and no answer read since has confirmed it). The drains ask for
+ * a read then (requestSetUpInputsRead).
+ */
+export function removalRecheckDue(
+  userId: string | null,
+  orgId: string | null,
+  now: number = monotonicNow(),
+): boolean {
+  if (!userId || !orgId || workspaceAccessIn(userId, orgId) !== 'removed') return false;
+  if (workspaceRemovalConfirmed(userId, orgId)) return false;
+  const mark = removalMark(userId, orgId);
+  return !!mark && now - mark.at >= REMOVAL_CONFIRM_AFTER_MS;
+}
+
+/**
+ * The account check (set-up-inputs-source.ts) found this account live: its
+ * own profile row says it is not disabled. `checkSeq` is what beginSetUpRead
+ * gave the check as it STARTED, so it proves the account live only for a
+ * membership answer that began before it.
+ */
+export function noteAccountLive(userId: string | null | undefined, checkSeq: number): void {
+  if (typeof userId !== 'string' || !userId) return;
+  if (checkSeq <= forgottenAt) return;
+  const current = accountLiveAt.get(userId);
+  if (current !== undefined && current >= checkSeq) return;
+  accountLiveAt.set(userId, checkSeq);
+  // An answer with no workspace may stand now (membershipAnswerStands): the
+  // hold and the queue decide again.
+  changed();
+}
+
+/**
+ * Whether the account is known to be live since the membership answers this
+ * run kept for it, for a parked row's sentence (removed-workspace-parking.ts):
+ * the same test as membershipAnswerStands. The newest answer listed some
+ * workspace (a disabled account's lists none), or an account check that
+ * started after the first of the answers in a row that listed none found the
+ * session live. False when no answer was kept this run.
+ */
+export function accountLiveSinceAnswer(userId: string | null): boolean {
+  return membershipAnswerStands(userId);
+}
+
 /** What is kept for one account and workspace, for the holding screen (set-up-hold.ts). */
 export interface SetUpInputsView {
   /** The workspace's inputs, or null when the kept memberships do not hold it (or none are kept). */
@@ -362,11 +610,19 @@ export interface SetUpInputsView {
   serverHasVerified: boolean | null;
   /** How this account's latest read ended; null when none has ended this run. */
   lastRead: SetUpReadOutcome | null;
+  /** Whether the account is still in the workspace (workspaceAccessIn). */
+  access: WorkspaceAccess;
 }
 
 export function setUpInputsView(userId: string | null, orgId: string | null): SetUpInputsView {
   if (!userId) {
-    return { inputs: null, membershipsFrom: null, serverHasVerified: null, lastRead: null };
+    return {
+      inputs: null,
+      membershipsFrom: null,
+      serverHasVerified: null,
+      lastRead: null,
+      access: 'unknown',
+    };
   }
   const account = memberships.get(userId);
   const list = factors.get(userId)?.latest;
@@ -375,6 +631,7 @@ export function setUpInputsView(userId: string | null, orgId: string | null): Se
     membershipsFrom: !account ? null : account.readSeq === null ? 'saved' : 'this-run',
     serverHasVerified: list ? list.hasVerified : null,
     lastRead: readOutcomes.get(userId)?.outcome ?? null,
+    access: workspaceAccessIn(userId, orgId),
   };
 }
 
@@ -510,6 +767,41 @@ export function requestSetUpInputsRead(now: number = Date.now()): void {
 /** The read asked for last, if one is running (tests and callers that wait for it). */
 export function setUpInputsReadInFlight(): Promise<void> | null {
   return readInFlight;
+}
+
+/** At most one account check asked for by the drains per this many milliseconds. */
+export const ACCOUNT_CHECK_MIN_INTERVAL_MS = SET_UP_READ_MIN_INTERVAL_MS;
+
+/**
+ * Ask for the account check (registerAccountCheck): an answer with no
+ * workspace at all stands only after it (membershipAnswerStands), since that
+ * answer is what a disabled account reads too, and a queued row never sent
+ * waits on it for its sentence. One at a time, and at most one per
+ * ACCOUNT_CHECK_MIN_INTERVAL_MS (monotonic) however many ask; the check
+ * itself is one read and never a session refresh. Never throws.
+ */
+export function requestAccountCheck(now: number = monotonicNow()): void {
+  if (!accountCheck || accountCheckInFlight) return;
+  if (now - lastAccountCheckAt < ACCOUNT_CHECK_MIN_INTERVAL_MS) return;
+  lastAccountCheckAt = now;
+  accountCheckInFlight = true;
+  let started: Promise<void>;
+  try {
+    started = accountCheck();
+  } catch {
+    accountCheckInFlight = false;
+    return;
+  }
+  void Promise.resolve(started)
+    .catch(() => undefined)
+    .finally(() => {
+      accountCheckInFlight = false;
+    });
+}
+
+/** Registered once (set-up-inputs-source.ts): the account check requestAccountCheck runs. */
+export function registerAccountCheck(check: (() => Promise<void>) | null): void {
+  accountCheck = check;
 }
 
 /**
@@ -682,6 +974,8 @@ export async function forgetSetUpInputs(): Promise<void> {
   factors.clear();
   refusals.clear();
   readOutcomes.clear();
+  accountLiveAt.clear();
+  signInAnswers.clear();
   changed();
   await saveChain.catch(() => undefined);
 }
@@ -712,6 +1006,8 @@ export function resetSetUpInputsForTests(): void {
   factors.clear();
   refusals.clear();
   readOutcomes.clear();
+  accountLiveAt.clear();
+  signInAnswers.clear();
   listeners.clear();
   storage = null;
   reader = null;
@@ -720,6 +1016,9 @@ export function resetSetUpInputsForTests(): void {
   followUpFor = null;
   lastAskAt = -Infinity;
   lastReadAskedAt = -Infinity;
+  accountCheck = null;
+  accountCheckInFlight = false;
+  lastAccountCheckAt = -Infinity;
   saveChain = Promise.resolve();
   forgottenAt = 0;
   forgetCount = 0;

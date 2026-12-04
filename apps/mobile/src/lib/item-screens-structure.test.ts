@@ -489,7 +489,10 @@ describe('item screen: every control is named, with its role and state', () => {
 
   it('Back and Edit item are the named 44pt header chips', () => {
     const chips = elements(ITEM, (el, sf) => tagOf(el, sf) === 'IconChip');
+    // The first Back is the spinner's, while no workspace is known yet
+    // (review of docket B170); then the item's own header.
     expect(chips.map((c) => attrText(c.el, 'accessibilityLabel', c.sf))).toEqual([
+      'Back',
       'Back',
       'Edit item',
     ]);

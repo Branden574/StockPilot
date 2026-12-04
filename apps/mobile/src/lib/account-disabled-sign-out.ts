@@ -1,0 +1,42 @@
+import { getAccountGateState, setAccountGateState } from './account-disabled-state';
+import { signOutForDisabledAnswer } from './account-eviction';
+import { readDeviceAuthSession, supabase } from './supabase';
+
+/**
+ * The device side of account-eviction.ts signOutForDisabledAnswer: the
+ * session stored on the device (read without a refresh), the gate, and a
+ * local sign-out. Used by the 401 bus (use-account-gate.ts, a 401 whose body
+ * names a disabled account) and by the account check
+ * (set-up-inputs-source.ts, the account's own profile row says disabled).
+ *
+ * One at a time: a second answer while one is signing out waits for it and
+ * gets its result. Resolves true when it signed the phone out. Never throws.
+ */
+let running: Promise<boolean> | null = null;
+
+export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
+  if (running) return running;
+  const work = (async () => {
+    try {
+      const { signedOut, gate } = await signOutForDisabledAnswer({
+        forUserId,
+        storedUserId: () =>
+          readDeviceAuthSession().then((stored) => (stored.present ? stored.userId : null)),
+        current: getAccountGateState,
+        signOutLocal: async () => {
+          await supabase.auth.signOut({ scope: 'local' });
+        },
+      });
+      if (gate) setAccountGateState(gate);
+      return signedOut;
+    } catch (e) {
+      console.warn('[account-gate] sign-out for a disabled account failed', e);
+      return false;
+    }
+  })();
+  running = work;
+  void work.finally(() => {
+    if (running === work) running = null;
+  });
+  return work;
+}

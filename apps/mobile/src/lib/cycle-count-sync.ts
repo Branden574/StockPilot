@@ -16,7 +16,7 @@ import {
 import { clearCountPath, isClearCountPayload } from './cycle-count-clear';
 import { recordCountBody } from './cycle-count-record-body';
 import { latestRowsPerLine } from './outbox-order';
-import { classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
+import { answeredWithRefusal, classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
 import {
   canSettleOutbox,
   heldForSetUp,
@@ -26,10 +26,12 @@ import {
   REPLACED_BY_LATER_COUNT,
 } from './outbox-scope';
 import { countRejected, countUnconfirmedAdjust, markHeld } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
 import {
   forgetRowRefusal,
   noteKeptRefusal,
+  removalRecheckDue,
   requestSetUpInputsRead,
   setUpAnswerAfterRefusal,
 } from './set-up-inputs';
@@ -430,6 +432,25 @@ class CycleCountSyncEngine {
           // Held while its workspace owes authenticator set-up: the inputs
           // are read again from time to time, which is what lets it go.
           if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+          // Its workspace no longer lists this account (docket B170 N7):
+          // never sent. Held, the row and its line's unsaved mark left as
+          // they are, until a second answer ten minutes on confirms the
+          // removal (a read is asked for once it is due); then parked with
+          // the sentence that is true for it (the line's dirty flag cleared
+          // with it), or left as it is until that can be told
+          // (removed-workspace-parking.ts).
+          if (decision.reason === 'workspace-removed') {
+            if (!decision.park) {
+              if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+              continue;
+            }
+            const parked = removedWorkspaceParkedMessage(row, decision.userId);
+            if (parked !== null) {
+              anyRejected = true;
+              await outboxReject(row.id, parked);
+              forgetRowRefusal(row.idempotencyKey);
+            }
+          }
           continue;
         }
         // A restart into an update is waiting (pauseForRestart): this row and
@@ -477,7 +498,7 @@ class CycleCountSyncEngine {
               noteKeptRefusal(decision.userId, decision.orgId, row.idempotencyKey);
             }
             anyFailed = true;
-            await outboxBumpFailure(row.id, msg);
+            await outboxBumpFailure(row.id, msg, answeredWithRefusal(e));
           }
         }
       }

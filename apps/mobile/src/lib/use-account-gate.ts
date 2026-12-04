@@ -20,6 +20,7 @@ import {
   unverifiedRetryDelayMs,
   withTimeout,
 } from './account-eviction';
+import { signOutDisabledAccount } from './account-disabled-sign-out';
 import { endAccountEpoch } from './account-epoch';
 import { holdDeviceOrderSends } from './order-storefront/services';
 import { wipeForEviction } from './db';
@@ -177,8 +178,18 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
 
   // Any 401, anywhere in the app, gets ONE throttled probe. Registered here so
   // api.ts stays a plain module with no supabase / router / SQLite imports.
+  // A 401 whose body says the request's own account is disabled (the web API
+  // adds `reason: 'account_disabled'` only for a token the auth server
+  // verified, account-eviction.ts UnauthorizedSignal) signs the phone out at
+  // once instead, through the path a session the server ended takes: the
+  // sign-in screen, the queue kept (account-disabled-sign-out.ts). Nothing
+  // here ever forces a session refresh.
   React.useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((signal) => {
+      if (signal.accountDisabled && signal.userId) {
+        void signOutDisabledAccount(signal.userId);
+        return;
+      }
       void probeNow();
     });
     return () => setUnauthorizedHandler(null);

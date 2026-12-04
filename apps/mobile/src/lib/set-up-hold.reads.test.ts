@@ -78,6 +78,7 @@ const answers = vi.hoisted(() => ({
 vi.mock('./supabase', () => {
   const members = {
     select: () => members,
+    setHeader: () => members,
     eq: () => members,
     not: async () => {
       answers.memberCalls += 1;
@@ -124,6 +125,14 @@ vi.mock('./supabase', () => {
       from: (t: string) =>
         t === 'organization_members' ? members : t === 'user_profiles' ? profiles : warehouses,
       auth: {
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: { access_token: 'token', expires_at: 4_102_444_800, user: { id: 'u1' } },
+          },
+          error: null,
+        }),
         getUser: async () => {
           answers.getUserCalls += 1;
           const u = answers.user;

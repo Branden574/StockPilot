@@ -70,6 +70,8 @@
  * retryable, the next tick re-reads it, and by then the probe has resolved and
  * the row goes terminal. It converges toward rejection, never away from it.
  */
+import { PARKED_ACCOUNT_DISABLED } from './parked-access-words';
+
 import type { SetUpAnswer } from './set-up-inputs';
 
 export type DrainOutcome = 'rejected' | 'failed';
@@ -77,14 +79,16 @@ export type DrainOutcome = 'rejected' | 'failed';
 /**
  * `last_error` for rows rejected in BULK at eviction, where there is no
  * per-row server error to quote — the account was confirmed disabled out of
- * band and nothing was ever put on the wire.
+ * band. Stored only on a row with no attempt recorded; a row this phone
+ * already sent is stored as refused instead (queue.ts rejectAllPending,
+ * docket B170 N7: it used to say "never sent" for a row sent twice).
  *
  * Written to a diagnostic column, not rendered as the disabled copy: the screen
  * uses ACCOUNT_DISABLED_MESSAGE from @stockpilot/core. This sentence exists so
  * that a row seen later is self-explanatory rather than an unexplained corpse.
+ * The words are in parked-access-words.ts.
  */
-export const ACCOUNT_DISABLED_REJECTION =
-  'Account disabled: this queued change was never sent.';
+export const ACCOUNT_DISABLED_REJECTION = PARKED_ACCOUNT_DISABLED;
 
 /**
  * Statuses that are a verdict on THIS request, from our own route. A 403 is
@@ -134,6 +138,19 @@ export function classifyDrainFailure(
  */
 export function keptForSetUpCheck(err: unknown): boolean {
   return (err as { status?: unknown } | null | undefined)?.status === 403;
+}
+
+/**
+ * Whether a failed send was ANSWERED with a refusal: a 4xx status, which only
+ * a server answer carries (api.ts ApiError). The row records it
+ * (queue.ts markFailed, cycle-count-cache.ts outboxBumpFailure), so its
+ * parked sentence may say "Nothing was changed" (parked-access-words.ts
+ * sendHistory). No answer, a timeout and a 5xx are not refusals: the change
+ * may have been applied.
+ */
+export function answeredWithRefusal(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null | undefined)?.status;
+  return typeof status === 'number' && status >= 400 && status < 500;
 }
 
 /** The longest wait between two sends of a row kept for that check. */

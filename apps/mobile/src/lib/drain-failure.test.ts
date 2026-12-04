@@ -4,6 +4,7 @@ import { contextUnavailableBody } from '@stockpilot/core';
 
 import {
   ACCOUNT_DISABLED_REJECTION,
+  answeredWithRefusal,
   classifyDrainFailure,
   KEPT_ROW_MAX_BACKOFF_MS,
   keptForSetUpCheck,
@@ -235,5 +236,30 @@ describe('the eviction reason', () => {
   it('carries a reason a person can act on, and never a reason only support could', () => {
     expect(ACCOUNT_DISABLED_REJECTION).toMatch(/not sent|never sent|was not/i);
     expect(ACCOUNT_DISABLED_REJECTION.length).toBeLessThanOrEqual(1000);
+  });
+});
+
+/**
+ * What the row records about a failed send (docket B170 N7): only a 4xx
+ * answer is a refusal, so its parked words may say "Nothing was changed"
+ * (parked-access-words.ts sendHistory).
+ */
+describe('answeredWithRefusal: a 4xx answer, and nothing else', () => {
+  it.each([400, 401, 403, 404, 408, 409, 422, 429, 499])('a %i answer is a refusal', (status) => {
+    expect(answeredWithRefusal({ status })).toBe(true);
+  });
+
+  it.each([500, 502, 503, 504, 0, 200, 302])('a %i answer is not', (status) => {
+    expect(answeredWithRefusal({ status })).toBe(false);
+  });
+
+  it('no answer, a timeout, a status that is not a number, or no error at all is not', () => {
+    expect(answeredWithRefusal(new Error('Network request failed'))).toBe(false);
+    expect(
+      answeredWithRefusal(new Error('Request timed out. Check your connection and try again.')),
+    ).toBe(false);
+    expect(answeredWithRefusal({ status: '403' })).toBe(false);
+    expect(answeredWithRefusal(null)).toBe(false);
+    expect(answeredWithRefusal(undefined)).toBe(false);
   });
 });

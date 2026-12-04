@@ -5,6 +5,7 @@ import {
   askForSetUpReadOnRefusal,
   beginSetUpRead,
   forgetSetUpInputs,
+  noteAccountLive,
   noteMembershipReadFailed,
   noteServerReadUser,
   noteSetUpReadOutcome,
@@ -143,9 +144,41 @@ describe('the states table', () => {
     expect(setUpHoldFor(sessionUser())).toBeNull();
   });
 
-  it('read answered: a workspace missing from the read holds nothing (the workspace load chooses again)', () => {
-    readMemberships([row('org-b', org('all_required'))]);
+  it('read answered without the workspace shown: removed, never the app over its name (B170 R11)', () => {
+    readMemberships([row('org-a', org('all_required'))]);
     noteServerReadUser({ id: 'u1', factors: [] });
+    expect(setUpHoldFor(sessionUser())).toBe('owed');
+    // The member was removed from org-a: the next answer lists org-b only.
+    readMemberships([row('org-b', org('optional'))]);
+    expect(setUpHoldFor(sessionUser())).toBe('removed');
+    // Nothing of the removed workspace is offered to the screen.
+    expect(setUpHoldDetails(sessionUser())).toEqual({
+      hold: 'removed',
+      orgId: 'org-a',
+      name: null,
+      policy: null,
+    });
+    // An answer that lists no workspace at all is not "removed" by itself
+    // (a read answered without the user's session lists none either): could
+    // not check, until the account check finds the account live after it.
+    readMemberships([]);
+    expect(setUpHoldFor(sessionUser())).toBe('unknown');
+    noteAccountLive('u1', beginSetUpRead());
+    expect(setUpHoldFor(sessionUser())).toBe('removed');
+  });
+
+  it('a membership read that failed or did not answer is never read as removed', () => {
+    readMemberships([row('org-a', org('all_required'))]);
+    noteServerReadUser({ id: 'u1', factors: [] });
+    noteMembershipReadFailed('u1', beginSetUpRead(), true);
+    noteMembershipReadFailed('u1', beginSetUpRead(), false);
+    expect(setUpHoldFor(sessionUser())).toBe('owed');
+  });
+
+  it('an earlier run saved memberships without the workspace: not removed until a read answers this run', async () => {
+    await savedByEarlierRun({ 'org-b': { policy: 'optional', role: 'staff', name: 'South' } });
+    expect(setUpHoldFor(sessionUser())).toBeNull();
+    noteSetUpReadOutcome('u1', beginSetUpRead(), 'no-answer');
     expect(setUpHoldFor(sessionUser())).toBeNull();
   });
 
@@ -252,6 +285,7 @@ describe('decideSetUpHold, the rule alone', () => {
   const base = {
     inputs: { policy: 'all_required' as const, role: 'staff', name: 'North Depot' },
     membershipsFrom: 'this-run' as const,
+    access: 'member' as const,
     hasVerified: false,
   };
   const hidden = { policy: 'hidden' as const, role: 'staff', name: null };
@@ -259,10 +293,18 @@ describe('decideSetUpHold, the rule alone', () => {
     expect(decideSetUpHold(base)).toBe('owed');
     expect(decideSetUpHold({ ...base, membershipsFrom: 'saved' })).toBe('owed');
     expect(decideSetUpHold({ ...base, hasVerified: true })).toBeNull();
-    // Nothing kept for the workspace: the app, from any source.
-    expect(decideSetUpHold({ ...base, inputs: null })).toBeNull();
-    expect(decideSetUpHold({ ...base, inputs: null, membershipsFrom: 'saved' })).toBeNull();
-    expect(decideSetUpHold({ ...base, inputs: null, membershipsFrom: null })).toBeNull();
+    // A read that answered this run without the workspace, an answer that
+    // stands: removed (B170 R11).
+    const removed = { ...base, inputs: null, access: 'removed' as const };
+    expect(decideSetUpHold(removed)).toBe('removed');
+    expect(decideSetUpHold({ ...removed, hasVerified: true })).toBe('removed');
+    // One that lists no workspace at all, before the account check: could not check.
+    const noneListed = { ...base, inputs: null, access: 'unknown' as const };
+    expect(decideSetUpHold(noneListed)).toBe('unknown');
+    expect(decideSetUpHold({ ...noneListed, hasVerified: true })).toBe('unknown');
+    // Nothing kept for the workspace otherwise: the app.
+    expect(decideSetUpHold({ ...noneListed, membershipsFrom: 'saved' })).toBeNull();
+    expect(decideSetUpHold({ ...noneListed, membershipsFrom: null })).toBeNull();
     // A row that could not be judged: could-not-check only when read this run.
     expect(decideSetUpHold({ ...base, inputs: hidden })).toBe('unknown');
     expect(decideSetUpHold({ ...base, inputs: hidden, membershipsFrom: 'saved' })).toBeNull();
@@ -308,6 +350,26 @@ describe('the policy turned on and off, a switch, two accounts', () => {
     // A workspace shown for this account wins over the saved one.
     readMemberships([row('org-a', org('all_required')), row('org-b', org('optional'))]);
     noteHoldWorkspace('u1', 'org-b');
+    expect(setUpHoldFor(sessionUser())).toBeNull();
+  });
+
+  it('with no workspace shown, a saved workspace a read answered this run without is not held: the load chooses another, or none (B170 R11)', () => {
+    noteServerReadUser({ id: 'u1', factors: [] });
+    noteSavedHoldWorkspace({ orgId: 'org-a', ownerId: 'u1' });
+    readMemberships([row('org-a', org('all_required'))]);
+    expect(setUpHoldFor(sessionUser())).toBe('owed');
+    readMemberships([row('org-b', org('optional'))]);
+    expect(setUpHoldDetails(sessionUser())).toEqual({
+      hold: null,
+      orgId: null,
+      name: null,
+      policy: null,
+    });
+    // An answer listing no workspace: could not check until the account
+    // check finds the account live after it, then none is held.
+    readMemberships([]);
+    expect(setUpHoldFor(sessionUser())).toBe('unknown');
+    noteAccountLive('u1', beginSetUpRead());
     expect(setUpHoldFor(sessionUser())).toBeNull();
   });
 
@@ -798,5 +860,9 @@ describe('the queued work line', () => {
     for (const s of [setUpHoldQueuedLine('owed', 2), setUpHoldQueuedLine('unknown', 2)]) {
       expect(s).not.toMatch(/MFA|2FA|two-factor|multi-factor/i);
     }
+  });
+
+  it("says nothing while removed: that workspace's changes are not kept waiting for it (B170 N7)", () => {
+    expect(setUpHoldQueuedLine('removed', 2)).toBeNull();
   });
 });
