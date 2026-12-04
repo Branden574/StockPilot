@@ -22,6 +22,14 @@
  * ends its visit). Memory only: a relaunch starts without it, as a relaunch
  * of a disabled account meets the disabled screen.
  *
+ * WHERE THE PHONE LANDS follows it (walk F2 step 2): while it is kept, or on
+ * its way, a signed-out phone goes to the sign-in screen that says it, never
+ * to Welcome (account-eviction.ts signedOutRoute, signInNoticeOwed below).
+ * Before, only the session-ended latch chose, and the root gate's own
+ * "a session in the auth group" branch clears that latch: a sentence kept
+ * with the latch cleared sent the person to Welcome, and the reason showed
+ * only after they tapped Sign in.
+ *
  * Dependency-free on purpose: tests import it under every mock. Its one
  * import, monotonic-clock.ts, is a leaf.
  */
@@ -31,6 +39,13 @@ import { monotonicNow } from './monotonic-clock';
 let notice: string | null = null;
 /** When `notice` was kept (monotonicNow), so a visit counts only once it was there to see. */
 let noticeAt = -Infinity;
+/**
+ * A sentence on its way: auth-js has just signed out a session the account
+ * check found disabled, and the read confirming the session is gone has not
+ * answered yet (session-refusal.ts createRefusalNotice). Never shown; only
+ * where the phone lands reads it (signInNoticeOwed).
+ */
+let expected = false;
 const listeners = new Set<() => void>();
 
 function changed(): void {
@@ -45,6 +60,7 @@ function changed(): void {
 
 /** Keep `text` for the sign-in screen. */
 export function noteSignInNotice(text: string): void {
+  expected = false;
   if (notice === text) return;
   notice = text;
   noticeAt = monotonicNow();
@@ -56,11 +72,30 @@ export function signInNotice(): string | null {
   return notice;
 }
 
-/** Said, or no longer true: the sign-in screen stops saying it. */
+/** Said, or no longer true: the sign-in screen stops saying it (one on its way included). */
 export function clearSignInNotice(): void {
+  expected = false;
   if (notice === null) return;
   notice = null;
   changed();
+}
+
+/**
+ * session-refusal.ts: a sentence is on its way (true), or no longer is
+ * (false: kept by noteSignInNotice, or dropped). Not shown and tells nobody:
+ * the sign-in screen draws only what is kept.
+ */
+export function expectSignInNotice(on: boolean): void {
+  expected = on;
+}
+
+/**
+ * Whether a signed-out phone owes the person the sentence: kept, or on its
+ * way. Where it lands reads this (account-eviction.ts signedOutRoute), so the
+ * sentence and the screen that says it never part.
+ */
+export function signInNoticeOwed(): boolean {
+  return notice !== null || expected;
 }
 
 /** Told after every change (React.useSyncExternalStore). */

@@ -278,6 +278,13 @@ export function createRefusalNotice(deps: {
   storedSession: () => Promise<StoredSessionTokens | null>;
   /** Keep the sentence for the sign-in screen. */
   note: () => void;
+  /**
+   * The sentence is on its way (true: the SIGNED_OUT came, the read that
+   * confirms the session is gone has not answered) or no longer is (false).
+   * Where the phone lands is chosen on that SIGNED_OUT, before the read
+   * answers (sign-in-notice.ts expectSignInNotice).
+   */
+  expect?: (on: boolean) => void;
   pendingMs: number;
 }): RefusalNotice {
   interface Pending {
@@ -295,6 +302,7 @@ export function createRefusalNotice(deps: {
     if (pending?.timer) clearTimeout(pending.timer);
     pending = null;
     epoch += 1;
+    deps.expect?.(false);
   };
 
   return {
@@ -319,9 +327,13 @@ export function createRefusalNotice(deps: {
         const p = pending;
         // Only the SIGNED_OUT that follows the answer going back to auth-js.
         if (!p?.released) return;
+        // Owed from this SIGNED_OUT on: the root gate chooses where the phone
+        // lands now, and the read below answers later.
+        deps.expect?.(true);
         void deps.storedSession().then(
           (now) => {
-            // Dropped meanwhile (SIGNED_IN, a deliberate sign-out, the time).
+            // Dropped meanwhile (SIGNED_IN, a deliberate sign-out, the time):
+            // the drop has already said it is no longer on its way.
             if (pending !== p) return;
             drop();
             // Confirmed gone: auth-js signed this session out.

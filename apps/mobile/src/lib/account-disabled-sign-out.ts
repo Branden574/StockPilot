@@ -9,7 +9,7 @@ import {
   REFUSAL_NOTICE_PENDING_MS,
   type SessionRefusalCheck,
 } from './session-refusal';
-import { clearSignInNotice, noteSignInNotice } from './sign-in-notice';
+import { clearSignInNotice, expectSignInNotice, noteSignInNotice } from './sign-in-notice';
 import {
   fetchOwnProfile,
   readDeviceAuthSession,
@@ -30,7 +30,9 @@ import {
  * The sign-in screen it lands on says why (sign-in-notice.ts, core's
  * ACCOUNT_DISABLED_MESSAGE): kept just before the local sign-out, which runs
  * only while the session stored on the phone is still `forUserId`'s, so an
- * answer that signs nobody out says nothing.
+ * answer that signs nobody out says nothing. The sentence kept is also what
+ * sends the phone there (account-eviction.ts signedOutRoute), whatever has
+ * become of the session-ended latch by the time the root gate redirects.
  */
 let running: Promise<boolean> | null = null;
 
@@ -79,6 +81,9 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
 const refusalNotice = createRefusalNotice({
   storedSession: () => readDeviceSessionTokens(),
   note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),
+  // From the SIGNED_OUT on, the phone lands on the sign-in screen the
+  // sentence is kept for, before the read confirming the sign-out answers.
+  expect: expectSignInNotice,
   pendingMs: REFUSAL_NOTICE_PENDING_MS,
 });
 
