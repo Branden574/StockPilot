@@ -114,10 +114,7 @@ begin
            p.prosecdef as got_secdef, p.provolatile::text as got_vol,
            coalesce(array_to_string(p.proconfig, ';'), '') as got_cfg,
            pg_get_userbyid(p.proowner) as got_owner,
-           coalesce((select string_agg(g.v, ',' order by g.v)
-                       from (select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end
-                                    || ':' || a.privilege_type as v
-                               from aclexplode(p.proacl) a) g), '') as got_acl
+           (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl
       into r
       from pg_proc p
       join pg_language l on l.oid = p.prolang
@@ -134,7 +131,7 @@ begin
                                e.want_sig, r.got_src, r.got_args, r.got_res, r.got_lang, r.got_kind,
                                r.got_secdef, r.got_vol, r.got_cfg, r.got_owner);
     end if;
-    if r.got_acl <> 'authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE' then
+    if r.got_acl is distinct from '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}' then
       v_bad := v_bad || format(' %s grants drifted (%s);', e.want_sig, r.got_acl);
     end if;
   end loop;
@@ -409,15 +406,12 @@ begin
   loop
     select md5(p.prosrc) as got_src, p.prosecdef as got_secdef,
            coalesce(array_to_string(p.proconfig, ';'), '') as got_cfg,
-           coalesce((select string_agg(g.v, ',' order by g.v)
-                       from (select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end
-                                    || ':' || a.privilege_type as v
-                               from aclexplode(p.proacl) a) g), '') as got_acl
+           (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl
       into r
       from pg_proc p
      where p.oid = to_regprocedure(e.want_sig);
     if not found or r.got_src <> e.want_src or not r.got_secdef or r.got_cfg <> 'search_path=public'
-       or r.got_acl <> 'authenticated:EXECUTE,postgres:EXECUTE,service_role:EXECUTE' then
+       or r.got_acl is distinct from '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}' then
       v_bad := v_bad || format(' %s is not this file''s (%s);', e.want_sig, coalesce(r.got_src, 'missing'));
     end if;
   end loop;

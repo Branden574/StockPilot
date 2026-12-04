@@ -70,10 +70,7 @@ begin
   select md5(p.prosrc) as got_src, pg_get_function_result(p.oid) as got_res, p.prosecdef as got_secdef,
          p.provolatile::text as got_vol, coalesce(array_to_string(p.proconfig, ';'), '') as got_cfg,
          pg_get_userbyid(p.proowner) as got_owner,
-         coalesce((select string_agg(g.v, ',' order by g.v)
-                     from (select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end
-                                  || ':' || a.privilege_type as v
-                             from aclexplode(p.proacl) a) g), '') as got_acl,
+         (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl,
          (select count(*) from pg_proc q where q.pronamespace = 'public'::regnamespace
                                             and q.proname = 'tg_seed_initial_level') as n_fn
     into r
@@ -83,7 +80,7 @@ begin
     v_bad := v_bad || ' tg_seed_initial_level missing;';
   elsif r.got_src <> '79cff11b3a75138078a439d8ef176b83' or r.got_res <> 'trigger' or not r.got_secdef or r.got_vol <> 'v'
         or r.got_cfg <> 'search_path=public' or r.got_owner <> 'postgres'
-        or r.got_acl <> 'postgres:EXECUTE,service_role:EXECUTE' or r.n_fn <> 1 then
+        or r.got_acl is distinct from '{postgres=X/postgres,service_role=X/postgres}' or r.n_fn <> 1 then
     v_bad := v_bad || format(' tg_seed_initial_level differs (md5 %s, %s, definer %s, %s, %s, owner %s, grants %s);',
                              r.got_src, r.got_res, r.got_secdef, r.got_vol, r.got_cfg, r.got_owner, r.got_acl);
   end if;
@@ -199,10 +196,7 @@ begin
   select md5(p.prosrc) as got_src, pg_get_function_result(p.oid) as got_res, p.prosecdef as got_secdef,
          p.provolatile::text as got_vol, coalesce(array_to_string(p.proconfig, ';'), '') as got_cfg,
          pg_get_userbyid(p.proowner) as got_owner,
-         coalesce((select string_agg(g.v, ',' order by g.v)
-                     from (select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end
-                                  || ':' || a.privilege_type as v
-                             from aclexplode(p.proacl) a) g), '') as got_acl,
+         (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl,
          (select count(*) from pg_proc q where q.pronamespace = 'public'::regnamespace
                                             and q.proname = 'tg_seed_initial_level') as n_fn
     into r
@@ -212,7 +206,7 @@ begin
     v_bad := v_bad || ' tg_seed_initial_level missing;';
   elsif r.got_src <> '89639fc38beccfe7d7956181c62eb0b7' or r.got_res <> 'trigger' or not r.got_secdef or r.got_vol <> 'v'
         or r.got_cfg <> 'search_path=public' or r.got_owner <> 'postgres'
-        or r.got_acl <> 'postgres:EXECUTE,service_role:EXECUTE' or r.n_fn <> 1 then
+        or r.got_acl is distinct from '{postgres=X/postgres,service_role=X/postgres}' or r.n_fn <> 1 then
     v_bad := v_bad || format(' tg_seed_initial_level differs (md5 %s, %s, definer %s, %s, %s, owner %s, grants %s);',
                              r.got_src, r.got_res, r.got_secdef, r.got_vol, r.got_cfg, r.got_owner, r.got_acl);
   end if;
