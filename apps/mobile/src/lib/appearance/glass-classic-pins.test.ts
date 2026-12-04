@@ -37,8 +37,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for walk G (Classic is meant to change: the avatar's initials in the top bar are
   // laid out again at a new text size too; its profile comes from the cache, so nothing is read).
   // Before this the pin was 7daad415...a83a.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in place of the figures, the scan
+  // card and the movements; the pull and Refresh also read the member's list of workspaces again,
+  // so a workspace they were added back to returns to the switcher). Before this the pin was
+  // b206594c...0585.
   'app/(drawer)/(tabs)/index.tsx':
-    'b206594cbaed5ae25cc94f079e0788a4aa0a11fc92373f8c06ca33d770040585',
+    '2d593dee4ccd5346dee8343aaf3481c9d3b4218c80aaee5fc81b48ae87991a35',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -57,8 +62,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for walk G (Classic is meant to change: the select bar is no longer remounted at
   // a new text size, because its hooks started a workspace load, three reads, on every mount).
   // Before this the pin was a5728c01...27b8.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Items
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 04629fa4...2119.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '04629fa4d3c88010b223a8b5738c08b891cbba7112de65d96b7598c148492119',
+    'ca68b1cfed6444dc324d47dcaec79c42353d20897e561aaf1b0f154a66f04281',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -287,8 +296,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: with no workspace known the
   // list says so over it instead of a skeleton that does not end, quotes no count, and a pull
   // asks for the workspace again). Before this the pin was 00460d67...d9cb.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Books
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 5bf35ff9...e014.
   'app/(drawer)/(tabs)/books.tsx':
-    '5bf35ff9434c13d53982693b721cdd88e38791470f3587ce5b4959bb0a43e014',
+    'dc7952f94950df4a30c1b033711d9504303ca5e3db2c5739cca7c2f21b1957bb',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.

@@ -78,6 +78,8 @@ const SCREENS: readonly Screen[] = [
       k('Eyebrow', 'eyebrow'),
       k('Display', 'title'),
       k('View', 'search'),
+      // In no workspace at all, then did not load.
+      k('View', 'empty'),
       k('View', 'empty'),
       k('SampleItemRow', 'empty'),
       k('View', 'empty'),
@@ -109,6 +111,8 @@ const SCREENS: readonly Screen[] = [
       k('Display', 'greeting'),
       k('GlassHomeSubline', 'subline'),
       k('Mono', 'subline'),
+      // In no workspace at all: one line in place of the content.
+      k('View', 'none'),
       k('React.Fragment', 'content'),
     ],
     glassOnly: [k('GlassSyncCapsule', 'sync'), k('GlassHomeSubline', 'subline')],

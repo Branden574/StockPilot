@@ -416,11 +416,15 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // that throws leaving it on, or Refresh not asking for the workspace again.
   it('without a workspace the spinner stops, and Refresh asks for the workspace again', () => {
     expect(code).toContain('const noWorkspace = !activeOrgId && !workspaceLoading;');
-    expect(code).toContain('{loading && !noWorkspace ? (');
+    // A member in no workspace at all gets one line first
+    // (no-workspace-screens-wiring.test.ts).
+    expect(code).toContain(') : loading && !noWorkspace ? (');
     expect(code).toContain('const figures = noWorkspace ? null : summary;');
     expect(code).toContain('const recentUnavailable = noWorkspace || recentFailed;');
+    // refreshHome (home-refresh.test.ts): with no workspace, retryWorkspace;
+    // with one, the figures, the unread count and the list of workspaces.
     expect(code).toMatch(
-      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{\s*if \(activeOrgId\) await Promise\.all\(\[load\(\), refreshUnread\(\)\]\);\s*else await retryWorkspace\(\);\s*\} finally \{\s*setRefreshing\(false\);/,
+      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{(?:\s*\/\/[^\n]*)*\s*await refreshHome\(\{\s*workspaceShown: !!activeOrgId,\s*userId: user\?\.id \?\? null,\s*reload: \(\) => Promise\.all\(\[load\(\), refreshUnread\(\)\]\),\s*rereadWorkspaces: readSetUpInputsForHold,\s*retryWorkspace: \(\) => retryWorkspace\(\),\s*\}\);\s*\} finally \{\s*setRefreshing\(false\);/,
     );
     expect(code).toMatch(
       /\} catch \{\s*setSummary\(null\);\s*setRecentFailed\(true\);\s*\} finally \{\s*setLoading\(false\);/,
