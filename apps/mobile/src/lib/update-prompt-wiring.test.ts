@@ -419,7 +419,10 @@ describe('alerts hold the pop-up', () => {
 
 describe('work in progress holds the pop-up', () => {
   const HOLDS: Record<string, string[]> = {
-    'src/components/digital-pick.tsx': ["useHoldUpdatePrompt((lines ?? []).some(isDirty), 'pick')"],
+    // A rack chosen (0495) lives only on the pick until Complete sends it.
+    'src/components/digital-pick.tsx': [
+      "useHoldUpdatePrompt((lines ?? []).some(isDirty) || hasRackChoice(rackChoice), 'pick')",
+    ],
     'app/po/[id].tsx': [
       "useHoldUpdatePrompt(Object.values(draft).some((l) => l.received.trim() !== '' || l.rejected.trim() !== '') || notes.trim() !== '', 'receive')",
     ],

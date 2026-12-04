@@ -1,0 +1,339 @@
+import * as React from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+
+import {
+  pickRackPlaceLabel,
+  pickRacksUnlistedSentence,
+  type PickRackOption,
+} from '@stockpilot/core';
+
+import { MIN_TAP } from '@/components/item-verification-card';
+import { CheckboxMark } from '@/components/ui/checkbox';
+import { Body } from '@/components/ui/text';
+import {
+  chooserView,
+  pickRackQty,
+  restingRacks,
+  setSplitQuantity,
+  splitFrom,
+  toggleSplitRack,
+  type PickRackLineState,
+} from '@/lib/pick-racks';
+import {
+  PICK_QTY_FIELD_MIN_WIDTH,
+  PICK_QTY_FONT_SIZE,
+  PICK_QTY_MAX_FONT_SIZE_MULTIPLIER,
+  PICK_QTY_PADDING_X,
+} from '@/lib/pick-qty-field';
+import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
+import { useTheme } from '@/lib/use-theme';
+
+/**
+ * Where a line of the digital pick is taken from (0495): the phone's twin of
+ * the web PickRackChooser, word for word. The racks holding the item in the
+ * order's warehouse, in the order the pick takes them, the suggested one
+ * first.
+ *
+ *   - Nothing entered: the first four racks (what each holds, the first marked
+ *     Suggested) and "and N more", with the one line saying what to do. Nothing
+ *     here can be chosen yet.
+ *   - A quantity entered: "Take N of <item> from", one rack as a radio per
+ *     rack (the suggestion preselected; a rack that holds too little alone is
+ *     offered but cannot be chosen), or "Split across racks": a box and a
+ *     quantity per rack in whole units, with the running total. "Use
+ *     suggested" goes back to the automatic order.
+ *
+ * Nothing is sent for a line the picker leaves alone. When the automatic split
+ * cannot be known here, nothing is preselected and the line, left alone, is
+ * drawn in the usual order.
+ *
+ * TAP ONLY: the pick screen has no scan path, and no rack or location barcode
+ * exists to scan (the web chooser says the same).
+ *
+ * One look in both appearances: it reads no Liquid Glass branch of its own
+ * (Body takes the appearance's face; the place names stand out by colour,
+ * never by a face of their own), so the Classic proof is unchanged.
+ */
+export function PickRackChooser({
+  itemName,
+  options,
+  picking,
+  state,
+  onChange,
+  disabled = false,
+  splitInputRef,
+}: {
+  itemName: string;
+  /** This line's rows of pick_rack_options, any order: shown in the pick's order. */
+  options: readonly PickRackOption[];
+  /** What the line will take at completion: min(entered, owed). */
+  picking: number;
+  state: PickRackLineState | undefined;
+  onChange: (next: PickRackLineState | undefined) => void;
+  disabled?: boolean;
+  /** Hands over each split quantity field (by rack), so a refusal can land on it. */
+  splitInputRef?: (locationId: string, el: TextInput | null) => void;
+}) {
+  const { c } = useTheme();
+  const ordered = React.useMemo(
+    () => [...options].sort((a, b) => a.listOrder - b.listOrder),
+    [options],
+  );
+  if (ordered.length === 0) return null;
+
+  const box = {
+    marginTop: 2,
+    borderWidth: 1,
+    borderColor: c.hair,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 4,
+  } as const;
+
+  // Nothing entered yet: the same box, so the choice is seen before a
+  // quantity is typed. One short row a rack, at most four, then "and N
+  // more"; the rings are drawings, nothing here takes a tap.
+  if (!(picking > 0)) {
+    const { shown, more, firstSuggested } = restingRacks(ordered);
+    return (
+      <View style={box} testID="pick-rack-resting">
+        <Body size={12} color={c.ink3}>
+          Enter a quantity, then choose the rack to take it from.
+        </Body>
+        {shown.map((o, i) => (
+          <View key={o.locationId} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+            <Ring c={c} on={false} faint />
+            <Body size={12.5} style={{ flex: 1 }}>
+              <Text style={{ color: c.ink }}>{pickRackPlaceLabel(o)}</Text>
+              {i === 0 && firstSuggested ? (
+                <>
+                  {' '}
+                  <Text style={{ color: c.ink3 }}>Suggested</Text>
+                </>
+              ) : null}
+              <Text style={{ color: c.ink3 }}> · holds {pickRackQty(o.quantity)}</Text>
+            </Body>
+          </View>
+        ))}
+        {more > 0 ? (
+          <Body size={12} color={c.ink3} style={{ paddingLeft: 24 }}>
+            and {more} more
+          </Body>
+        ) : null}
+      </View>
+    );
+  }
+
+  const { suggestion, suggestedIds, unlisted, effective, takes, total } = chooserView(
+    ordered,
+    picking,
+    state,
+  );
+
+  const placeWords = (o: PickRackOption) => (
+    <>
+      <Text style={{ color: c.ink }}>{pickRackPlaceLabel(o)}</Text>
+      {suggestedIds.has(o.locationId) ? (
+        <>
+          {' '}
+          <Text style={{ color: c.ink3 }}>Suggested</Text>
+        </>
+      ) : null}
+    </>
+  );
+  const spokenPlace = (o: PickRackOption) =>
+    `${pickRackPlaceLabel(o)}${suggestedIds.has(o.locationId) ? ', Suggested' : ''}`;
+
+  const textAction = (label: string, onPress: () => void) => (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={{ minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: 6, opacity: disabled ? 0.4 : 1 }}
+    >
+      <Text
+        style={{ fontFamily: FONT.display, fontSize: 12.5, color: c.ink }}
+        maxFontSizeMultiplier={ACTION_CAP}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={box} testID="pick-rack-chooser">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
+        <Body size={12.5} style={{ flexGrow: 1, flexShrink: 1 }}>
+          Take {pickRackQty(picking)} of {itemName} from
+        </Body>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {effective?.mode !== 'split'
+            ? textAction('Split across racks', () => onChange(splitFrom(takes)))
+            : null}
+          {state ? textAction('Use suggested', () => onChange(undefined)) : null}
+        </View>
+      </View>
+
+      {effective?.mode !== 'split' ? (
+        <View accessibilityRole="radiogroup">
+          {ordered.map((o) => {
+            const on = effective?.locationId === o.locationId;
+            const short = o.quantity < picking;
+            const off = disabled || (short && !on);
+            const holds = short
+              ? `Holds ${pickRackQty(o.quantity)}, not enough on its own`
+              : `Holds ${pickRackQty(o.quantity)}`;
+            return (
+              <Pressable
+                key={o.locationId}
+                onPress={() => onChange({ mode: 'single', locationId: o.locationId })}
+                disabled={off}
+                accessibilityRole="radio"
+                accessibilityLabel={`${spokenPlace(o)}, ${holds}`}
+                accessibilityState={{ checked: on, disabled: off }}
+                testID="pick-rack-option"
+                style={{
+                  minHeight: MIN_TAP,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  opacity: off && !disabled ? 0.5 : 1,
+                }}
+              >
+                <Ring c={c} on={on} />
+                <View style={{ flex: 1 }}>
+                  <Body size={13}>{placeWords(o)}</Body>
+                  <Body size={12} color={c.ink3}>
+                    {holds}
+                  </Body>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : (
+        <>
+          {ordered.map((o) => {
+            const chosen = effective.takes[o.locationId];
+            const selected = chosen !== undefined;
+            const placeLabel = pickRackPlaceLabel(o);
+            return (
+              <View
+                key={o.locationId}
+                testID="pick-rack-split-row"
+                style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10 }}
+              >
+                <Pressable
+                  onPress={() => onChange(toggleSplitRack(effective.takes, o, !selected, picking))}
+                  disabled={disabled}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`${spokenPlace(o)}, holds ${pickRackQty(o.quantity)}`}
+                  accessibilityState={{ checked: selected, disabled }}
+                  style={{
+                    minHeight: MIN_TAP,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    flexGrow: 1,
+                    flexShrink: 1,
+                  }}
+                >
+                  <CheckboxMark checked={selected} disabled={disabled} />
+                  <Body size={13} style={{ flexShrink: 1 }}>
+                    {placeWords(o)}
+                    <Text style={{ color: c.ink3 }}> · holds {pickRackQty(o.quantity)}</Text>
+                  </Body>
+                </Pressable>
+                <TextInput
+                  ref={(el) => splitInputRef?.(o.locationId, el)}
+                  accessibilityLabel={`Quantity from ${placeLabel}`}
+                  value={selected && chosen > 0 ? pickRackQty(chosen) : ''}
+                  onChangeText={(t) => onChange(setSplitQuantity(effective.takes, o.locationId, t))}
+                  editable={!disabled && selected}
+                  placeholder="Qty"
+                  placeholderTextColor={c.ink3}
+                  keyboardType="number-pad"
+                  selectTextOnFocus
+                  // The pick's own quantity field: its size, ceiling and width.
+                  maxFontSizeMultiplier={PICK_QTY_MAX_FONT_SIZE_MULTIPLIER}
+                  style={{
+                    minWidth: PICK_QTY_FIELD_MIN_WIDTH,
+                    minHeight: MIN_TAP,
+                    borderWidth: 1,
+                    borderColor: c.hair2,
+                    backgroundColor: c.sunk,
+                    borderRadius: 10,
+                    paddingVertical: 8,
+                    paddingHorizontal: PICK_QTY_PADDING_X,
+                    color: c.ink,
+                    fontFamily: FONT.mono,
+                    fontSize: PICK_QTY_FONT_SIZE,
+                    textAlign: 'center',
+                    opacity: selected ? 1 : 0.5,
+                  }}
+                />
+              </View>
+            );
+          })}
+          <Body
+            size={12}
+            color={total === picking ? c.ink3 : c.critText}
+            accessibilityLiveRegion="polite"
+            testID="pick-rack-total"
+          >
+            {pickRackQty(total)} of {pickRackQty(picking)} chosen
+          </Body>
+        </>
+      )}
+
+      {!state && unlisted > 0 ? (
+        <Body size={12} color={c.ink3}>
+          {pickRacksUnlistedSentence(pickRackQty(unlisted))}
+        </Body>
+      ) : null}
+      {!state && suggestion === null ? (
+        <Body size={12} color={c.ink3} testID="pick-rack-usual">
+          Left alone, this line is taken in the usual order, which can include places not listed
+          here. Choose a rack to take it from one you know.
+        </Body>
+      ) : null}
+    </View>
+  );
+}
+
+/** A radio's ring: filled at its centre when chosen; faint when it is only a drawing. */
+function Ring({
+  c,
+  on,
+  faint = false,
+}: {
+  c: ReturnType<typeof useTheme>['c'];
+  on: boolean;
+  faint?: boolean;
+}) {
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        borderWidth: 1.5,
+        borderColor: on ? c.ink : c.ink4,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: faint ? 0.5 : 1,
+        marginTop: faint ? 2 : 0,
+      }}
+    >
+      {on ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.ink }} /> : null}
+    </View>
+  );
+}
+
+/** A text action's words are control chrome (the shared Button's ceiling). */
+const ACTION_CAP = capTo(12.5, TYPE_CEILING.control);
