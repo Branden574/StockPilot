@@ -167,7 +167,8 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
   // to, where the receiving hint would be.
   const canAdjustStock = can(ctx, 'stock:adjust');
   // Receive items only for a member the database lets post a receipt (core
-  // canPostReceipt: manager or above with stock:adjust, the rule
+  // canPostReceipt: manager or above with stock:adjust and
+  // purchase_orders:read, the rule
   // ReceivingService.postReceipt asks).
   const canReceive = receivableHere && canPostReceipt(ctx);
   // The What's New registry test (lib/releases/registry.test.ts) pins this

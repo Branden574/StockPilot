@@ -1022,7 +1022,17 @@ select is(
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   'hold_order_stock(uuid)|3b0691d604823164daaa7f248616f00f|true|{"search_path=public, pg_temp",lock_timeout=5s}|postgres\n'
   'location_holdings_visible(uuid)|fb5dc7aa7d0acd81e7752f0b163a9002|false|{search_path=public}|postgres\n'
-  'next_po_number(uuid)|b6bebc9ae8b1ec3a9ba6d89b73e39d91|false|{search_path=public}|postgres\n'
+  -- Re-pinned by 0491 (was b6bebc9ae8b1ec3a9ba6d89b73e39d91, SQL, SECURITY
+  -- INVOKER): plpgsql SECURITY DEFINER with a manager or
+  -- purchase_orders:manage gate, so the count is every purchase order of the
+  -- organization; the number it gives a manager is unchanged (0491 N1). With
+  -- no user, only the service role and a call with no request claims pass
+  -- the gate (0491 N3-N5).
+  -- F2-5's function calls it as a manager holding purchase_orders:manage (its
+  -- own floors), whom the gate admits and who draws the same count (0491 N1),
+  -- so the numbers it steps past are unchanged. Computed on the local stack
+  -- after 0491.
+  'next_po_number(uuid)|ac32e00ece826f72f7046fca0bcc2a9b|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 5ac332d439117e498096fc9b1098cf04): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   'order_readiness_facts(uuid)|2f3fb057bacda8143377ecd9c2c5e6e2|true|{"search_path=public, pg_temp"}|postgres\n'
@@ -1176,7 +1186,15 @@ select is(
   -- lines refusing a key already on a receipt or distribution (header, owner
   -- and ACL unchanged); F2-5's function calls neither. 0466's pgTAP P2 takes
   -- both back to their pre-0466 text and gets ee07dd0a|18 exactly.
-  'ledger.*|7e62f415c0fee59d829acffae47f602c|18\n'
+  -- Re-pinned by 0491 (was 7e62f415c0fee59d829acffae47f602c|18):
+  -- ledger.reverse_receipt restated with three marked additions (it locks the
+  -- purchase order as the caller first, po_not_found, and a PO line update
+  -- that matches no row raises po_line_not_found); header, owner and ACL
+  -- unchanged. 0491's pgTAP C9 takes the additions out and gets the old md5,
+  -- and C10 shows ledger.* is 7e62f415|18 again with that body, so nothing
+  -- else in ledger moved. Computed on the local stack.
+  -- F2-5's function reverses no receipt.
+  'ledger.*|2d64b8267a3413f4f839cb8df6946a3d|18\n'
   -- Re-pinned by 0390 (was a85d7406f48ad916cb5fcdb2193fa201|8): order_requests_update
   -- (USING and WITH CHECK) and order_requests_insert lost the has_org_role
   -- manager term; every other term and both schedule_events policies are
@@ -1193,8 +1211,25 @@ select is(
   -- asks warehouse_in_org(warehouse_id, organization_id) (0423 E-section); every other term
   -- and policy is unchanged, and nothing proven here reads it.
   'order_requests + schedule_events policies|01f27f5c329869ab387a9420dbe39677|8\n'
-  'PO triggers|b8cf49572ed3d9556416e8d4b89a7094|4\n'
-  'purchase_orders + purchase_order_items + idempotency_keys policies|4d66c95449ef3c5127f8d19974023c70|6',
+  -- Re-pinned by 0491 (was b8cf49572ed3d9556416e8d4b89a7094|4):
+  -- trg_po_destination_write_guard added on purchase_orders (BEFORE INSERT OR
+  -- UPDATE OF destination_location_id; a Data API caller's new destination in
+  -- a warehouse must be one they may change). The four earlier triggers are
+  -- unchanged: 0491's pgTAP C10 computes this line without it and gets
+  -- b8cf4957|4. F2-5's draft is created by a manager, whom the guard passes.
+  -- Computed on the local stack.
+  'PO triggers|94dfd26ad98f1933caff50696b0c268a|5\n'
+  -- Re-pinned by 0491 (was 4d66c95449ef3c5127f8d19974023c70|6):
+  -- purchase_orders_write and purchase_order_items_write (FOR ALL) became
+  -- purchase_orders_insert and _update (the writer floor, purchase_orders:read,
+  -- below manager write access to the destination's warehouse, and 0208's
+  -- organization checks) and purchase_order_items_insert, _update and _delete
+  -- (the floor and a readable parent the caller may change); the SELECT and
+  -- idempotency-key policies are unchanged. F2-5's function drafts as a
+  -- manager holding purchase_orders:manage, whom the new policies admit by
+  -- role; the service refuses a manager without purchase_orders:read before
+  -- calling. Computed on the local stack after 0491.
+  'purchase_orders + purchase_order_items + idempotency_keys policies|a209a489a4b1af2db8b4485320609620|9',
   'Z2: ledger.*, the 0380/0381/0382 objects, the order, schedule, PO and idempotency-key policies, the PO triggers and the 0384 column grants are the ones F2-5 was proven against');
 
 select * from finish();

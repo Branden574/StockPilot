@@ -86,7 +86,8 @@ export function showDistributeCta(
  * Distribute, NOT shown while the role is unknown: the database posts a
  * receipt only for a manager or above (post_receipt_v2's own check, and the
  * order's row lock), although staff hold stock:adjust. Offered when the role
- * is known and core canPostReceipt holds (manager or above with stock:adjust;
+ * is known and core canPostReceipt holds (manager or above with stock:adjust
+ * and purchase_orders:read;
  * the saved effective set when there is one, else the role's defaults): the
  * rule ReceivingService.postReceipt and the web page ask, from the same role
  * and permissions /api/v1/me/permissions sends.

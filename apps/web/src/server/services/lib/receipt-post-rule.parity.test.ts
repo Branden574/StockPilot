@@ -15,6 +15,7 @@ import {
   PERMISSIONS,
   RECEIVE_MANAGER_ONLY_COPY,
   REVERSE_MANAGER_ONLY_COPY,
+  roleCanReceivePurchaseOrders,
   ROLES,
   type Permission,
   type PermissionOverride,
@@ -154,11 +155,15 @@ describe('the app asks the rule the database applies, case by case', () => {
       } else {
         expect(refusal).toMatchObject({ code: 'forbidden' });
         // The database's refusal of the permission (hint permission) is the
-        // app's missing-permission answer; every other refusal is the role's.
+        // app's missing-permission answer; a manager or above it refuses
+        // otherwise cannot read the order (po_not_found), which the app names
+        // as View purchase orders; every other refusal is the role's.
         expect((refusal as Error).message).toBe(
           c.answer === '42501:permission'
             ? 'Missing permission: stock:adjust'
-            : RECEIVE_MANAGER_ONLY_COPY,
+            : roleCanReceivePurchaseOrders(c.role)
+              ? 'Missing permission: purchase_orders:read'
+              : RECEIVE_MANAGER_ONLY_COPY,
         );
       }
     });
@@ -191,7 +196,9 @@ describe('the app asks the rule the database applies to a reversal, case by case
         expect((refusal as Error).message).toBe(
           c.reverseAnswer === '42501:permission'
             ? 'Missing permission: stock:adjust'
-            : REVERSE_MANAGER_ONLY_COPY,
+            : roleCanReceivePurchaseOrders(c.role)
+              ? 'Missing permission: purchase_orders:read'
+              : REVERSE_MANAGER_ONLY_COPY,
         );
       }
     });

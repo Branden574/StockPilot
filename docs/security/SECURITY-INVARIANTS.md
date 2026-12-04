@@ -920,16 +920,40 @@ actually fire.
   in the catalog flagged it; it was found by review (2026-09-25) and closed by
   0371, which split it into `FOR INSERT` and `FOR UPDATE` policies.
 - **Enforced by**: write policies on scoped tables are written per command.
-  Allowlist G holds two entries: `warehouses` (its admin `USING` is narrower
-  than its SELECT, so it cannot widen reads) and `purchase_orders`, a **known
-  gap deferred to 0372** (`purchase_orders_write`, manager or
-  `purchase_orders:manage`, widens reads past `purchase_orders:read` and the
-  warehouse scope; a plain split breaks PO numbering, because
-  `next_po_number` is invoker and counts only visible POs).
+  Allowlist G holds one entry: `warehouses` (its admin `USING` is narrower
+  than its SELECT, so it cannot widen reads). Since 0491 `purchase_orders`
+  has `purchase_orders_insert` and `purchase_orders_update`, each needing the
+  writer floor (a manager or `purchase_orders:manage`),
+  `purchase_orders:read` and, below manager, write access to the
+  destination's warehouse (`user_can_access_warehouse(..., 'write')`, where
+  the read policy asks `my_warehouse_ids()`: a viewer reads their
+  warehouses' purchase orders and changes none of them), with no `DELETE`
+  policy (`DELETE` is revoked, 0360). `purchase_order_items` has `_insert`,
+  `_update` and `_delete`, which need the parent purchase order readable by
+  the caller and, below manager, its destination's warehouse writable; the
+  recurring template write policies take the same rule. Lines and templates
+  stay readable by every member (`purchase_order_items_select` and
+  `recurring_po_templates_select` are unchanged). A purchase order
+  attachment, row and stored file, is read, added and removed only on a
+  purchase order the caller may read (the writes also keep the writer
+  floor), not by the write-level warehouse rule. `next_po_number` is
+  `SECURITY DEFINER` with its own gate (a manager or
+  `purchase_orders:manage`; with no user, only the service role and a call
+  with no request claims), so PO numbers count every purchase order whatever
+  the caller may read. Purchase orders are read through
+  `purchase_orders_select` alone. These rules read the destination's
+  warehouse from `locations.warehouse_id`, so
+  `tg_location_warehouse_move_guard` (`BEFORE UPDATE OF warehouse_id` on
+  `locations`) lets only a manager move a place to another warehouse.
 - **Tested at**: INV-35 (the sweep, plus a stale-entry audit of allowlist G)
   and INV-36 (plants a scoped table with a `FOR ALL` policy and a stale
   allowlist row; both must be caught). 0371's own test pins the exact policy
-  set on `item_stock_levels` (A1-A4).
+  set on `item_stock_levels` (A1-A4), and 0491's
+  ([`0491_purchase_order_access_by_warehouse.test.sql`](../../supabase/tests/0491_purchase_order_access_by_warehouse.test.sql))
+  the set on `purchase_orders` and `purchase_order_items` (C2) and the
+  write-level warehouse rule of every write policy (C11), with the reads and
+  writes of each persona (R, W, L, V), the numbering (N) and the place-move
+  guard (LM1, LM2, C12).
 
 ### INV-C5 — `order_submissions` is owner-only, and only the two writers insert into it
 
@@ -2445,10 +2469,9 @@ checked.
   wired into CI.
 - **Two risks are accepted and tracked**, not closed (section 7), each with a
   stated prerequisite and a pgTAP pin.
-- **One known gap is recorded (0371)**: `purchase_orders_write` is a
-  `FOR ALL` policy on a warehouse-scoped table, so a member holding
-  `purchase_orders:manage` reads every warehouse's POs (INV-C4). It is on
-  allowlist G as deferred to 0372, so it too is visible in every run.
+- **No `FOR ALL` policy sits on a warehouse-scoped table but `warehouses`'
+  admin policy** (INV-C4): `purchase_orders` has `INSERT` and `UPDATE`
+  policies since 0491, and allowlist G no longer lists it.
 - **The tests have been mutation-checked**: a deliberate violation of six
   distinct invariants turned 10 of the 23 assertions that existed at the time
   red, and the database was restored afterwards. The recipes for repeating that

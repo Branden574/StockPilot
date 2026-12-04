@@ -1,6 +1,7 @@
 // Security invariant (listed in scripts/security-test.sh): ReceivingService
 // posts and reverses a receipt only for a caller the database accepts (core
-// canPostReceipt), and refuses everyone else before anything is read.
+// canPostReceipt, and View purchase orders), and refuses everyone else before
+// anything is read.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -88,11 +89,6 @@ const POSTS: Array<[string, Role, PermissionOverride[]]> = [
     'manager',
     [{ permission: 'purchase_orders:manage', granted: false }],
   ],
-  [
-    'manager without purchase_orders:read',
-    'manager',
-    [{ permission: 'purchase_orders:read', granted: false }],
-  ],
 ];
 
 const REFUSED: Array<[string, Role, PermissionOverride[], string]> = [
@@ -124,6 +120,15 @@ const REFUSED: Array<[string, Role, PermissionOverride[], string]> = [
     'manager',
     [{ permission: 'stock:adjust', granted: false }],
     'Missing permission: stock:adjust',
+  ],
+  // A purchase order is received, and a receipt on it reversed, only by
+  // someone who may read it: the service asks View purchase orders after the
+  // receipt rule, before anything is read.
+  [
+    'manager without purchase_orders:read',
+    'manager',
+    [{ permission: 'purchase_orders:read', granted: false }],
+    'Missing permission: purchase_orders:read',
   ],
 ];
 

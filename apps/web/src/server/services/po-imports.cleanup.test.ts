@@ -93,6 +93,42 @@ describe('PoImportsService.cancel — cleanup of auto-created items (Fix #2)', (
     ).toBe(true);
   });
 
+  it('keeps an item whose line sits on a purchase order the canceller cannot read (left embed, po null)', async () => {
+    // A writer limited to some warehouses does not read another warehouse's
+    // purchase order, while its lines stay readable: the line comes back with
+    // po null (a LEFT embed) and keeps its item.
+    const stub = makeSupabaseStub({
+      'po_imports.update': { data: { id: IMPORT_ID }, error: null },
+      'po_import_lines.select': {
+        data: [{ item_id: 'item-A' }, { item_id: 'item-B' }],
+        error: null,
+      },
+      'inventory_items.select': {
+        data: [
+          { id: 'item-A', name: 'Created A' },
+          { id: 'item-B', name: 'Created B' },
+        ],
+        error: null,
+      },
+      'purchase_order_items.select': {
+        data: [{ item_id: 'item-B', po: null }],
+        error: null,
+      },
+      'inventory_items.update': { data: [{ id: 'item-A', name: 'Created A' }], error: null },
+    });
+    const svc = new PoImportsService(makeServiceContext(stub.client) as never);
+
+    await svc.cancel(IMPORT_ID);
+
+    const keepCheckSelects = (stub.chainArgsAll.get('purchase_order_items.select') ?? []).map(
+      (chain) => chain[0]?.[0],
+    );
+    expect(keepCheckSelects).toEqual(['item_id, po:purchase_orders(status)']);
+    const updateArgs = (stub.chainArgsAll.get('inventory_items.update') ?? []).flat(Infinity);
+    expect(updateArgs).toContain('item-A');
+    expect(updateArgs).not.toContain('item-B');
+  });
+
   it('archives NOTHING when the keep-check read fails, and still cancels', async () => {
     // Same items as above, but the purchase_order_items read errors. Before
     // the fix `poLines` came back null, the keep set stayed empty and BOTH

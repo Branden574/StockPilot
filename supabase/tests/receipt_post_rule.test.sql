@@ -8,13 +8,14 @@
 -- post_receipt_v2 (the wrapper, then ledger.post_receipt_v2) admits a caller
 -- only when all of these hold:
 --   - stock:adjust (the wrapper's has_permission check, 42501 hint permission);
---   - the body's SELECT ... FOR UPDATE of the order: purchase_orders_write's
---     USING (manager, or purchase_orders:manage; the row is filtered
---     otherwise, P0002). That policy is FOR ALL, so it also lets a manager
---     read the order without purchase_orders:read;
+--   - the body's SELECT ... FOR UPDATE of the order: purchase_orders_select
+--     and purchase_orders_update's USING (purchase_orders:read, and manager
+--     or purchase_orders:manage; the row is filtered otherwise, P0002). No
+--     FOR ALL policy reads the order for a member without
+--     purchase_orders:read (0491);
 --   - manager or above (the body's own has_org_role check, 42501 forbidden),
 --     which a grant of purchase_orders:manage does not pass.
--- So: manager, admin or owner, with stock:adjust.
+-- So: manager, admin or owner, with stock:adjust and purchase_orders:read.
 --
 -- reverse_receipt (the wrapper, then ledger.reverse_receipt) asks the same:
 --   - stock:adjust (the wrapper's has_permission check, 42501 hint
@@ -22,7 +23,10 @@
 --     which every accepted member passes;
 --   - the body's SELECT ... FOR UPDATE of the receipt: receipts_write's USING
 --     (staff or above; the row is filtered otherwise, P0002);
---   - manager or above (the body's own has_org_role check, 42501 forbidden).
+--   - manager or above (the body's own has_org_role check, 42501 forbidden);
+--   - the body's SELECT ... FOR UPDATE of the receipt's purchase order, as
+--     the caller (0491): the post's lock, so a member who may not read the
+--     order gets po_not_found (P0002).
 -- So the same members reverse as post; a few refusals carry another code
 -- (a viewer granted stock:adjust stops at the receipt's lock, a staff member
 -- at the role check).
@@ -80,7 +84,7 @@ insert into rule_cases (n, who, role, grants, revokes, role_grants, role_revokes
   ( 8, 'viewer granted stock:adjust', 'viewer', 'stock:adjust', '', '', '', false, 'P0002:-', false, 'P0002:-'),
   ( 9, 'viewer granted stock:adjust and purchase_orders:manage', 'viewer', 'stock:adjust,purchase_orders:manage', '', '', '', false, '42501:-', false, 'P0002:-'),
   (10, 'manager without stock:adjust', 'manager', '', 'stock:adjust', '', '', false, '42501:permission', false, '42501:permission'),
-  (11, 'manager without purchase_orders:read', 'manager', '', 'purchase_orders:read', '', '', true, 'ok:1', true, 'ok:1'),
+  (11, 'manager without purchase_orders:read', 'manager', '', 'purchase_orders:read', '', '', false, 'P0002:-', false, 'P0002:-'),
   (12, 'manager without purchase_orders:manage', 'manager', '', 'purchase_orders:manage', '', '', true, 'ok:1', true, 'ok:1'),
   (13, 'admin without stock:adjust', 'admin', '', 'stock:adjust', '', '', false, '42501:permission', false, '42501:permission'),
   (14, 'owner without stock:adjust', 'owner', '', 'stock:adjust', '', '', true, 'ok:1', true, 'ok:1'),

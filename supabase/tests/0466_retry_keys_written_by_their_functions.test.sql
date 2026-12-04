@@ -224,8 +224,12 @@ begin
 end $$;
 select is(
   pg_temp.ledger_fp() || ' / ' || pg_temp.ledger_fp_pre0466(),
-  '7e62f415c0fee59d829acffae47f602c|18 / ee07dd0a0c69b01b77f39c5791aea9e4|18',
-  'P2: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 7e62f415|18 after 0466, and with the two ledger bodies taken back to their pre-0466 text it is the pre-0466 pin (ee07dd0a|18) exactly: nothing else in ledger moved');
+  -- Re-pinned by 0491 (was '7e62f415c0fee59d829acffae47f602c|18 /
+  -- ee07dd0a0c69b01b77f39c5791aea9e4|18'): 0491 restates ledger.reverse_receipt,
+  -- so both sides move by that one body (0491's C9 and C10). Computed on the
+  -- local stack.
+  '2d64b8267a3413f4f839cb8df6946a3d|18 / 55c69cbd62e3dd109e3e8a7b1dcc3793|18',
+  'P2: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 2d64b826|18 after 0466 and 0491, and with the two ledger bodies taken back to their pre-0466 text it is 55c69cbd|18 (ee07dd0a|18 before 0491; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 select is(
   (select string_agg(v.k || '=' || (select string_agg(case when m[1] = 'pg_current_xact_id()::text' then 'raise' when m[1] = 'coalesce(v_idem_prev, '''')' then 'restore' else m[1] end, ',')
                                       from regexp_matches(p.prosrc, $r$set_config\('stockpilot\.idempotency_write', ([^;]+), true\);$r$, 'g') m)
