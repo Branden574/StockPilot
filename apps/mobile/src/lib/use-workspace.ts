@@ -273,7 +273,42 @@ export async function loadOrgs(userId: string): Promise<OrgOption[] | null> {
   // Whoever read it (a workspace load, or the holding screen's Check again):
   // the workspace shown is left at once when this answer no longer lists it.
   leaveRemovedWorkspace(userId, orgs);
+  // While it still lists it, the switcher's list follows the answer.
+  followListedWorkspaces(userId, orgs);
   return orgs;
+}
+
+/**
+ * THE SWITCHER'S LIST FOLLOWS EVERY ANSWER (simulator walk N3, 2026-12-03).
+ * The list was replaced only by a workspace load (a screen's mount, or a
+ * retry with no workspace shown) and by leaveRemovedWorkspace, which only
+ * takes the shown one away. A member removed from one workspace and added
+ * back to it did not see it in the switcher again until a cold start, though
+ * each return to the foreground sent a membership read (the set-up check's,
+ * through loadOrgs) that listed it.
+ *
+ * Now every answer loadOrgs hands back as its own (sent with the user's own
+ * unexpired token, the same sign-in after it, recorded as the newest, and
+ * standing) replaces the list while the workspace shown is still in it. An
+ * answer ignored as older, or not sent with the user's own token in the same
+ * sign-in, never reaches here. The workspace shown is never changed here (no
+ * switch, no save, no wipe), and the queue's rules for held and parked work
+ * follow set-up-inputs.ts, which the recording has already told.
+ */
+function followListedWorkspaces(userId: string, memberships: OrgOption[]): void {
+  const shown = cached.activeOrgId;
+  if (epochUserId !== userId || shown === null) return;
+  // Not listed: leaveRemovedWorkspace has left it, and a load chooses the next.
+  if (!memberships.some((o) => o.id === shown)) return;
+  if (sameWorkspaces(cached.orgs, memberships)) return;
+  publish({ orgs: memberships });
+}
+
+function sameWorkspaces(a: readonly OrgOption[], b: readonly OrgOption[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((o, i) => o.id === b[i]?.id && o.name === b[i]?.name && o.role === b[i]?.role)
+  );
 }
 
 /**
