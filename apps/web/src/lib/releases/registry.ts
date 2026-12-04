@@ -209,7 +209,9 @@ export const RELEASES: Release[] = [
     // warehouse access release below is dated 2026-12-04T02:00:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-workspaces (2026-12-04; was: '2026-12-04T02:00:00Z'): the phone workspaces and
     // unsent work release below is dated 2026-12-04T02:45:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T02:45:00Z',
+    // Moved again by docs/whats-new-picking-rack-choice (2026-12-04; was: '2026-12-04T02:45:00Z'): the choosing the rack
+    // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T02:58:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -294,6 +296,79 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-rack-choice-2026-12',
+    revision: 1,
+    // Choosing the rack when picking, picks that stay in the order's warehouse, the shortage warning before approving, and
+    // the pick slip order (web). The phone's pick screen follows in a later app update; picking on the phone works as
+    // before for now, with the same warehouse rule.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks or approves orders is told. Left out on purpose: how the checks are
+    // made and anything about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking',
+    summary:
+      'On the web, the pick screen now lists the racks holding each item and lets you take from the suggested rack, another rack, or several racks. A pick takes stock only from the order\'s own warehouse, and approving an order warns you when the warehouse cannot pick an item in full. The pick slip lists racks in the suggested order. Picking on the phone works as before for now, with the same warehouse rule.',
+    publishedAt: '2026-12-04T02:58:00Z',
+    entries: [
+      {
+        id: 'picking-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'Choose the rack when picking',
+        whatChanged:
+          'The pick screen lists the racks holding each item with how many each holds. The suggested rack is first and already selected. Tap another rack to take from it instead, or choose "Split across racks" and enter how many come from each. Stock is taken from exactly the racks you chose. If you change nothing, picking works as before.',
+        whyItMatters:
+          'Pickers can take stock from the rack they are standing at, and the count of each rack stays right.',
+        howItAffectsYou:
+          'On the web you can now choose the rack for each item. Picking on the phone works as before for now; the phone\'s pick screen follows in a later app update.',
+        whatToDo:
+          'No action needed. Managers may want to tell pickers they can now choose the rack.',
+      },
+      {
+        id: 'picking-stays-in-warehouse',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Picks stay in the order\'s warehouse',
+        whatChanged:
+          'When no rack is chosen, a pick takes stock only from places in the order\'s own warehouse that are not archived. If you enter more than the warehouse holds, the app says how many are available and suggests transferring stock in or picking fewer. If the rest is waiting in Staging, it says to put it away first. "Mark picking complete" picks what the warehouse holds and backorders the rest.',
+        whyItMatters:
+          'Stock for an order is never taken from another warehouse by mistake.',
+        howItAffectsYou:
+          'If the order\'s warehouse holds less than the order needs, you are told how many are available and what to do. This applies on the web and on the phone.',
+        whatToDo:
+          'No action needed. If stock is short, transfer it into the order\'s warehouse or put away what is waiting in Staging.',
+      },
+      {
+        id: 'picking-shortage-warning',
+        category: 'new',
+        area: 'Orders',
+        title: 'A warning before approving an order the warehouse cannot pick in full',
+        whatChanged:
+          'When you approve, partially approve or resume an order, a line appears for each item the order\'s warehouse cannot pick in full. You can still approve.',
+        whyItMatters:
+          'You find out about a shortage before picking starts, not in the middle of it.',
+        howItAffectsYou:
+          'Approving works as before. The warning only tells you what to fix first.',
+        whatToDo:
+          'Transfer stock into the order\'s warehouse, or put away what is waiting in Staging, before picking.',
+      },
+      {
+        id: 'picking-pick-slip-order',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick slip lists racks in the suggested order',
+        whatChanged:
+          'On the pick slip, racks are listed in the suggested order, matching the pick screen.',
+        whyItMatters:
+          'The printed slip and the screen now tell the picker the same thing.',
+        howItAffectsYou:
+          'Printed pick slips show the suggested rack first.',
+        whatToDo:
+          'No action needed.',
       },
     ],
   },
