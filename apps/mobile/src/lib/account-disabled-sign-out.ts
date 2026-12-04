@@ -306,8 +306,13 @@ export async function forTheSessionProbed(
   return { result: 'unknown', gate: null };
 }
 
-/** The probed session is still stored, or nothing is stored now; never for a store that cannot be read. */
-async function probedSessionStands(probed: UserReadSubject | null): Promise<boolean> {
+/**
+ * The probed session is still stored, or nothing is stored now; never for a
+ * store that cannot be read, or with no session taken. Also asked by the
+ * revocation listener right before its own local sign-out and alert
+ * (use-session-revocation.ts).
+ */
+export async function probedSessionStands(probed: UserReadSubject | null): Promise<boolean> {
   if (!probed) return false;
   const now = await readStoredNow();
   if (now.kind === 'none') return true;

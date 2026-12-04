@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   /** What the account gate's getUser() probe gets. */
   gateProbe: vi.fn(),
   asked: [] as string[],
+  /** The session stored on the phone (account, session id), or null for none; 'unreadable' throws. */
+  stored: { userId: 'u1', sessionId: '' } as { userId: string; sessionId: string } | null | 'unreadable',
 }));
 
 vi.mock('react', () => ({
@@ -129,6 +131,15 @@ vi.mock('./supabase', () => {
       h.asked.push(accessToken);
       return h.authAnswer();
     },
+    readDeviceSessionTokens: async () => {
+      if (h.stored === 'unreadable') throw new Error('keychain locked');
+      if (!h.stored) return null;
+      return {
+        userId: h.stored.userId,
+        accessToken: `${b64url({ alg: 'ES256', typ: 'JWT' })}.${b64url({ session_id: h.stored.sessionId, sub: h.stored.userId })}.sig`,
+        refreshToken: 'r',
+      };
+    },
   };
 });
 
@@ -167,6 +178,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  h.stored = { userId: 'u1', sessionId: MY_SESSION };
   h.log.length = 0;
   h.handlers.length = 0;
   h.deletes.length = 0;
@@ -282,5 +294,49 @@ describe('a real sign-out from another device (the session is gone)', () => {
     ]);
     expect(h.alert).not.toHaveBeenCalled();
     expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
+
+// The listener's own sign-out and alert, when the gate declines the message,
+// are for the session stored when the message was handled, and only while it
+// still is (or nothing is stored): a sign-in that lands between the Auth
+// server's answer and the sign-out is never signed out, or told it was.
+describe('a sign-in that lands after the check: the new session is left alone', () => {
+  it.each([
+    ['another account', { userId: 'u2', sessionId: '0d9e8f7a-0000-4000-8000-000000000002' }],
+    ['the same account, a new session', { userId: 'u1', sessionId: '0d9e8f7a-0000-4000-8000-000000000003' }],
+    ['a store that cannot be read', 'unreadable' as const],
+  ])('%s: no local sign-out, no clear, no alert', async (_n, next) => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    // The gate's probe is where the new sign-in lands (after the check).
+    h.gateProbe.mockImplementation(async () => {
+      h.stored = next;
+      return { data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400 } };
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).not.toContain('signOut:local');
+    expect(h.log).not.toContain('notification-center-cleared');
+    expect(h.alert).not.toHaveBeenCalled();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('nothing stored by then (the gate already signed the session out): the alert as before', async () => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    h.gateProbe.mockImplementation(async () => {
+      h.stored = null;
+      return { data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400 } };
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).toContain('signOut:local');
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
   });
 });

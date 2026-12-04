@@ -6,6 +6,7 @@ import {
   deviceSignOutSteps,
   REVOKED_UNBIND_TIMEOUT_MS,
 } from './push-unbind';
+import { probedSessionStands, readUserReadSubject } from './account-disabled-sign-out';
 import { decodeJwtPayload } from './mfa-level';
 import { checkThisSession } from './session-check';
 import { supabase } from './supabase';
@@ -100,6 +101,10 @@ export function useSessionRevocation(
           ('keepId' in p && !!mySessionId && p.keepId !== mySessionId);
         if (!targeted) return;
         void (async () => {
+          // The session stored as the message is handled: the local sign-out
+          // and the alert below are for it alone (account-disabled-sign-out.ts
+          // probedSessionStands).
+          const handled = await readUserReadSubject();
           // The claim, checked before anything else: only an answer that this
           // session is gone goes on. A live session or no answer: nothing
           // happens, not even the hold (see above).
@@ -128,6 +133,11 @@ export function useSessionRevocation(
                 /* fall through to the ordinary force-logout */
               }
             }
+            // Only while the session handled is still the one stored, or
+            // nothing is stored (the gate's probe may have signed it out): a
+            // sign-in that landed after the check, or a store that cannot be
+            // read, is never signed out here or told it was.
+            if (!(await probedSessionStands(handled))) return;
             // scope:'local' clears ONLY this device. The authoritative server-side
             // revoke already happened (the broadcaster deleted our auth.sessions
             // row); a default global signOut here would cascade and revoke the
