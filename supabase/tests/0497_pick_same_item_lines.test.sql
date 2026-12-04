@@ -34,7 +34,13 @@
 --       second of them it read (entered: nothing drawn for it; one-click:
 --       unpicked);
 --    S8 the same straddle, one-click, while other orders' holds bind;
---    S9 two lines of one item with one unit under a rental hold.
+--    S9 two lines of one item with one unit under a rental hold;
+--    S10 what the clients rely on, since they offer no rack choice on a line
+--       whose item is on another line of the order: such lines are drawn in
+--       the usual order, one after the other by line id, each taking what it
+--       picks. Entered: an earlier line entered short and one left at 0, then
+--       a later line (Complete with no racks, and with racks chosen for
+--       another item's line only); one-click: three lines in turn.
 --
 -- Roles: fixtures as the test superuser; picks as `authenticated` with
 -- request.jwt.claim.sub. begin/rollback: nothing leaks. Namespace c0497000.
@@ -42,7 +48,7 @@
 
 begin;
 
-select plan(32);
+select plan(35);
 
 \set org  '\'c0497000-0000-0000-0000-000000000001\''
 \set mgr  '\'c0497000-0000-0000-0000-000000000002\''
@@ -93,7 +99,10 @@ insert into fx_item (k, id, held_others) values
   ('ty',  'c0497000-0000-0000-0000-0000000001c1', 6),  -- S6: typed 3 and 3
   ('tz',  'c0497000-0000-0000-0000-0000000001c2', 0),  -- S6b: typed 3 and 8, 10 here and 5 on an archived rack
   ('tq',  'c0497000-0000-0000-0000-0000000001c3', 0),  -- S6c: typed 3 and 8, on hand 10
-  ('rn',  'c0497000-0000-0000-0000-0000000001d1', 0);  -- S9: one unit under a rental hold
+  ('rn',  'c0497000-0000-0000-0000-0000000001d1', 0),  -- S9: one unit under a rental hold
+  ('sh',  'c0497000-0000-0000-0000-0000000001e1', 0),  -- S10: entered 1, 0, 2 on three lines
+  ('sx',  'c0497000-0000-0000-0000-0000000001e2', 0),  -- S10b: another item, its rack chosen
+  ('si',  'c0497000-0000-0000-0000-0000000001e3', 0);  -- S10c: one-click, three lines
 -- S5d: eleven items, one line each; S7: ten items, the tenth on two lines.
 insert into fx_item (k, id)
 select 'u' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000004' || lpad(g::text, 2, '0'))::uuid from generate_series(1, 11) g;
@@ -119,7 +128,10 @@ insert into fx_hold (k, loc, q) values
   ('ty', :rA, 10),
   ('tz', :rA, 10), ('tz', :rD, 5),
   ('tq', :rA, 10),
-  ('rn', :rA, 4);
+  ('rn', :rA, 4),
+  ('sh', :rA, 4), ('sh', :rB, 5),
+  ('sx', :rA, 3), ('sx', :rB, 3),
+  ('si', :rA, 4), ('si', :rB, 5);
 insert into fx_hold (k, loc, q) select k, :rA, 2 from fx_item where k ~ '^u[0-9]{2}$';
 insert into fx_hold (k, loc, q) select k, :rA, 5 from fx_item where k ~ '^[sw][0-9]{2}$';
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type)
@@ -149,7 +161,9 @@ insert into fx_order (k, id, status, num) values
   ('sk1', 'c0497000-0000-0000-0000-0000000002d1', 'picking_in_progress', 9731),
   ('sk2', 'c0497000-0000-0000-0000-0000000002d2', 'picking_in_progress', 9732),
   ('sk3', 'c0497000-0000-0000-0000-0000000002d3', 'picking_in_progress', 9733),
-  ('rnt', 'c0497000-0000-0000-0000-0000000002e1', 'picking_in_progress', 9741);
+  ('rnt', 'c0497000-0000-0000-0000-0000000002e1', 'picking_in_progress', 9741),
+  ('sht', 'c0497000-0000-0000-0000-0000000002e2', 'picking_in_progress', 9742),
+  ('shc', 'c0497000-0000-0000-0000-0000000002e3', 'picking_in_progress', 9743);
 insert into public.order_requests (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type, order_number)
 select o.id, :org, :wh, o.status, :mgr, 'internal', 'pickup', o.num from fx_order o
 on conflict (id) do nothing;
@@ -180,7 +194,16 @@ insert into fx_line (k, id, ord, item, requested, picked) values
   ('tq1', 'c0497000-0000-0000-0000-0000000003c5', 'ty3', 'tq', 3, 3),
   ('tq2', 'c0497000-0000-0000-0000-0000000003c6', 'ty3', 'tq', 8, 8),
   ('rn1', 'c0497000-0000-0000-0000-0000000003d1', 'rnt', 'rn', 2, null),
-  ('rn2', 'c0497000-0000-0000-0000-0000000003d2', 'rnt', 'rn', 2, null);
+  ('rn2', 'c0497000-0000-0000-0000-0000000003d2', 'rnt', 'rn', 2, null),
+  -- S10: line ids in this order (sh1 first). sh1 owes 3, entered 1; sh2 owes
+  -- 2, left at 0; sh3 owes 2, entered 2. sx1 is another item on the order.
+  ('sh1', 'c0497000-0000-0000-0000-0000000003e1', 'sht', 'sh', 3, 1),
+  ('sh2', 'c0497000-0000-0000-0000-0000000003e2', 'sht', 'sh', 2, 0),
+  ('sh3', 'c0497000-0000-0000-0000-0000000003e3', 'sht', 'sh', 2, 2),
+  ('sx1', 'c0497000-0000-0000-0000-0000000003e4', 'sht', 'sx', 2, 2),
+  ('si1', 'c0497000-0000-0000-0000-0000000003e5', 'shc', 'si', 3, null),
+  ('si2', 'c0497000-0000-0000-0000-0000000003e6', 'shc', 'si', 2, null),
+  ('si3', 'c0497000-0000-0000-0000-0000000003e7', 'shc', 'si', 1, null);
 insert into fx_line (k, id, ord, item, requested, picked)
 select 'u' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000006' || lpad(g::text, 2, '0'))::uuid, 'p11',
        'u' || lpad(g::text, 2, '0'), 1, null
@@ -510,6 +533,25 @@ select is(
   pg_temp.run('0496', pg_temp.pick('rnt'), array['i:rn', 'r:rn', 'o:rnt']),
   'no error => rn A=0 qoh=0 [transfer:-2:A:-2 transfer:-2:A:-2] others=0 ; rental holds 1 ; order picking_complete picked=2,2 total=4 held=0',
   'S9b: under 0496 the second line took the rental''s unit too: on hand 0 under a rental hold of 1');
+
+-- S10: the clients offer no rack choice on a line whose item is on another
+-- line of the order (any rack a server answer suggested for it could be wrong
+-- once an earlier line is entered short), so such lines are always drawn
+-- here, in the usual order. Pinned: one after the other by line id, each
+-- taking what it picks, from where the earlier lines stopped.
+select is(
+  pg_temp.run('0497', pg_temp.pick('sht'), array['i:sh', 'l:sht']),
+  'no error => sh A=1,B=5 qoh=6 [transfer:-2:A:-2 transfer:-1:A:-1] others=0 ; sh1:1,sh2:0,sh3:2,sx1:2',
+  'S10: entered 1 (owes 3), 0 (owes 2) and 2 (owes 2) on three lines of one item, RC-A holding 4 and RC-B 5: the first takes 1 from RC-A, the second nothing, the third 2 from RC-A (3 were left there); RC-B is not reached');
+select is(
+  pg_temp.run('0497', pg_temp.racks('sht', format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 2}]}]',
+                                                    pg_temp.lid('sx1'), :rB)::jsonb), array['i:sh', 'i:sx', 'l:sht']),
+  'no error => sh A=1,B=5 qoh=6 [transfer:-2:A:-2 transfer:-1:A:-1] others=0 ; sx A=3,B=1 qoh=4 [transfer:-2:B:-2] others=0 ; sh1:1,sh2:0,sh3:2,sx1:2',
+  'S10b: the same lines, with racks chosen only for another item''s line (RC-B for sx1), as the digital pick now sends them: the three lines are drawn exactly as in S10, sx1 from RC-B as chosen');
+select is(
+  pg_temp.run('0497', pg_temp.pick('shc'), array['i:si', 'l:shc']),
+  'no error => si A=0,B=3 qoh=3 [transfer:-3:A:-3 transfer:-2:A:-1,B:-1 transfer:-1:B:-1] others=0 ; si1:3,si2:2,si3:1',
+  'S10c: one-click, three lines of one item owing 3, 2 and 1, RC-A holding 4 and RC-B 5: the first takes 3 from RC-A, the second RC-A''s last 1 and 1 from RC-B, the third 1 from RC-B');
 
 select * from finish();
 rollback;
