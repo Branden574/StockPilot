@@ -338,7 +338,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Stock for an order is never taken from another warehouse by mistake.',
         howItAffectsYou:
-          'If the order\'s warehouse holds less than the order needs, you are told how many are available and what to do. This applies on the web and on the phone.',
+          'If the order\'s warehouse holds less than the order needs, the web tells you how many are available and what to do. The same warehouse rule applies to picks made on the phone.',
         whatToDo:
           'No action needed. If stock is short, transfer it into the order\'s warehouse or put away what is waiting in Staging.',
       },
