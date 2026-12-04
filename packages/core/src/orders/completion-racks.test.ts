@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { describe, expect, it } from 'vitest';
 
 import { completionRackTakes, type CompletionLineRacks, type PickRackOption } from './pick-racks';
@@ -11,16 +13,18 @@ import {
 import { describeCompletionConfirm } from './readiness-copy';
 
 // What the confirm before "Mark picking complete" lists must be what the
-// database then does. A model of 0496, written from its SQL, runs each order
-// three ways:
+// database then does, before 0497 and after it. A model of 0496 and 0497,
+// written from their SQL, runs each order three ways:
 //   - pick_rack_options: the rows the page reads (listed places, their takes
 //     for each line's owed quantity, one unlisted number a line);
 //   - order_readiness_facts: each item's numbers the projection reads;
-//   - complete_picking: its lines ordered by item only (two lines of one item
-//     in either order). One click (every quantity_picked null): each line
+//   - complete_picking: its lines ordered by item, then by line id since 0497
+//     (not the projection's line order), so two lines of one item are drawn
+//     in either order. One click (every quantity_picked null): each line
 //     takes min(owed, on hand less other holds, what live places here hold
-//     with Staging), on hand as the loop fetched it (before any draw) and
-//     the places as they are now; saved quantities: min(picked, owed). Each
+//     with Staging), the places as they are now, and on hand as the loop
+//     fetched it, before any draw (0496), or as it is now, after this pick's
+//     earlier lines (0497); saved quantities: min(picked, owed). Each
 //     batch is drawn from live places in the order's warehouse or at
 //     organization level, never Staging, Unplaced last, then by age; more
 //     than those hold, or than on hand, and the whole pick is refused.
@@ -187,8 +191,10 @@ function projectionOf(order: Order) {
 
 type Drawn = { refused: true } | { refused: false; byItem: Map<string, Map<string, number>> };
 
-/** 0496 complete_picking. `laterFirst` draws the later of an item's lines first. */
-function completePicking(order: Order, laterFirst: boolean): Drawn {
+type Body = '0496' | '0497';
+
+/** complete_picking. `laterFirst` draws the later of an item's lines first. */
+function completePicking(order: Order, laterFirst: boolean, body: Body): Drawn {
   const allNull = order.lines.every((l) => l.picked == null);
   const remaining = new Map(
     order.items.flatMap((it) => it.places.map((p) => [p.id, p.quantity] as const)),
@@ -207,7 +213,9 @@ function completePicking(order: Order, laterFirst: boolean): Drawn {
     const owed = owedOf(l);
     let batch: number;
     if (allNull) {
-      const available = Math.max(0, q4(fetchedOnHand.get(item.id)! - (item.heldOthers ?? 0)));
+      // 0497 re-reads on hand for each line; 0496 used the loop's first read.
+      const seen = body === '0497' ? onHand : fetchedOnHand;
+      const available = Math.max(0, q4(seen.get(item.id)! - (item.heldOthers ?? 0)));
       const local = sum(
         item.places.filter((p) => here(p) && live(p)).map((p) => remaining.get(p.id)!),
       );
@@ -238,15 +246,39 @@ function confirmLists(order: Order): CompletionLineRacks[] {
   return completionRackTakes(projectionOf(order), pickRackOptions(order));
 }
 
+/** What a draw takes of each item, in total. */
+function totals(draw: Drawn): Map<string, number> {
+  return draw.refused
+    ? new Map()
+    : new Map([...draw.byItem].map(([id, takes]) => [id, sum([...takes.values()])]));
+}
+
 /**
- * Whatever the confirm states, the draw does, in either order of an item's
- * lines: an item's quantity is its total, a split is the places it is drawn
- * from (listed by id, the rest as one number). A refused pick lists nothing
- * it would claim. Returns what the confirm said, for the tallies.
+ * Whatever the confirm states, the draw does, under 0496 and 0497 and in
+ * either order of an item's lines: an item's quantity is its total, a split is
+ * the places it is drawn from (listed by id, the rest as one number). A
+ * refused pick lists nothing it would claim. And the projection's batches,
+ * item by item, are what 0497 draws. Returns what the confirm said, for the
+ * tallies.
  */
 function agree(order: Order): 'refused' | 'split' | 'quantity' | 'nothing' {
   const listedNow = confirmLists(order);
-  const draws = [completePicking(order, false), completePicking(order, true)];
+  const draws = (['0496', '0497'] as const).flatMap((body) => [
+    completePicking(order, false, body),
+    completePicking(order, true, body),
+  ]);
+  const after = draws.slice(2);
+  if (!after.some((d) => d.refused)) {
+    // 0497: an item's total no longer depends on which of its lines goes
+    // first, and it is the projection's.
+    const projected = new Map<string, number>();
+    for (const l of projectionOf(order)!.lines) {
+      projected.set(l.itemId, q4((projected.get(l.itemId) ?? 0) + (l.batch ?? 0)));
+    }
+    const drawn = totals(after[0]!);
+    expect(totals(after[1]!)).toEqual(drawn);
+    for (const [itemId, total] of projected) expect(drawn.get(itemId) ?? 0).toBe(total);
+  }
   if (draws.some((d) => d.refused)) {
     for (const entry of listedNow) expect(entry.quantity).toBeNull();
     return 'refused';
@@ -380,7 +412,7 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
       rack('a', 'RC-A', 40, 1),
       rack('s', 'Staging', 20, 0, { kind: 'staging' }),
     ]);
-    expect(completePicking(o, false)).toEqual({ refused: true });
+    expect(completePicking(o, false, '0497')).toEqual({ refused: true });
     expect(agree(o)).toBe('refused');
     expect(confirmLists(o)).toEqual([]);
     // The confirm says why instead, and still offers Change racks.
@@ -434,7 +466,7 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
     });
   });
 
-  describe('an item on two lines: listed once, combined (complete_picking orders lines by item only)', () => {
+  describe('an item on two lines: listed once, combined (complete_picking reads them by line id)', () => {
     const twoLines = (
       heldOthers: number,
       picked: [number | null, number | null] = [null, null],
@@ -461,14 +493,45 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
       ]);
     });
 
-    it('short while other orders hold stock: no quantity and no split (a later line can take more than projected)', () => {
+    it('short while other orders hold stock: no quantity and no split (under 0496 a later line takes more than projected)', () => {
       const o = twoLines(50);
-      // The draw itself depends on which line goes first.
-      const first = completePicking(o, false);
-      const later = completePicking(o, true);
-      expect(
-        first.refused || later.refused ? null : [...first.byItem.get('item-1')!.values()],
-      ).not.toEqual([30]);
+      // 80 on hand, 50 held for other orders: 30 free. 0496's later line
+      // counted on hand from before the earlier line drew, so the two took
+      // 50, in either order; 0497 takes the 30 the projection names.
+      for (const laterFirst of [false, true]) {
+        expect(totals(completePicking(o, laterFirst, '0496')).get('item-1')).toBe(50);
+        expect(totals(completePicking(o, laterFirst, '0497')).get('item-1')).toBe(30);
+      }
+      expect(projectionOf(o)!.lines.map((l) => l.batch)).toEqual([20, 10]);
+      agree(o);
+      expect(confirmLists(o)).toEqual([
+        { lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: null, split: null, noneListed: false },
+      ]);
+    });
+
+    it('the 0497 example: on hand 10, other orders hold 6, lines 3 and 3: the projection picks 3 and 1 and leaves 2 owed, as 0497 draws (0496 drew 6)', () => {
+      const o: Order = {
+        items: [
+          {
+            id: 'item-1',
+            name: 'Pens',
+            places: [rack('a', 'RC-A', 6, 1), rack('b', 'RC-B', 4, 2)],
+            heldOthers: 6,
+          },
+        ],
+        lines: [
+          { lineId: 'l1', itemId: 'item-1', requested: 3 },
+          { lineId: 'l2', itemId: 'item-1', requested: 3 },
+        ],
+      };
+      const p = projectionOf(o)!;
+      expect(p.lines.map((l) => l.batch)).toEqual([3, 1]);
+      expect(p.shortLines.map((l) => l.lineId)).toEqual(['l2']);
+      expect(p.willFail).toBe(false);
+      for (const laterFirst of [false, true]) {
+        expect(totals(completePicking(o, laterFirst, '0497'))).toEqual(new Map([['item-1', 4]]));
+        expect(totals(completePicking(o, laterFirst, '0496'))).toEqual(new Map([['item-1', 6]]));
+      }
       agree(o);
       expect(confirmLists(o)).toEqual([
         { lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: null, split: null, noneListed: false },
@@ -583,6 +646,7 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
     const tally = { refused: 0, split: 0, quantity: 0, nothing: 0 };
     let twoLineItems = 0;
     let savedOrders = 0;
+    let movedBy0497 = 0;
     for (let n = 0; n < 1500; n += 1) {
       const items: Item[] = [];
       const lines: Line[] = [];
@@ -620,6 +684,11 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
         }
       }
       tally[agree({ items, lines })] += 1;
+      const before = completePicking({ items, lines }, false, '0496');
+      const after = completePicking({ items, lines }, false, '0497');
+      if (!before.refused && !after.refused && !isDeepStrictEqual(totals(before), totals(after))) {
+        movedBy0497 += 1;
+      }
     }
     // Not vacuous: most orders are listed exactly, and each path is taken.
     expect(tally.split).toBeGreaterThan(500);
@@ -627,5 +696,8 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
     expect(tally.quantity).toBeGreaterThan(20);
     expect(twoLineItems).toBeGreaterThan(300);
     expect(savedOrders).toBeGreaterThan(300);
+    // Orders where 0497 takes less than 0496 did: the projection is checked
+    // against those draws too.
+    expect(movedBy0497).toBeGreaterThan(15);
   });
 });

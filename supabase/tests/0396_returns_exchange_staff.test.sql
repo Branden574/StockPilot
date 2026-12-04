@@ -2286,7 +2286,9 @@ select is(
        ('public.cancel_order_request(uuid,text)',                 'dfbd31ed1083df82ae6de3cbb13b6c27'),
        -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
        -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the exchange picks stay in one warehouse.
-       ('public.complete_picking(uuid)',                          '52486d2d1661a8667ab3153c8b4e914a'),
+       -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
+       -- items before the line loop and re-read on hand per one-click line (0497 P1); an exchange pick, one line an item, is unchanged.
+       ('public.complete_picking(uuid)',                          '9d9eb27f250340a129eb121ae13b1c2a'),
        -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R3: removing that block gives this body exactly); for everyone else

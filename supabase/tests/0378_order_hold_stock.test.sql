@@ -668,8 +668,13 @@ select is(
     where p.oid in ('public.approve_order_request(uuid)'::regprocedure, 'public.approve_partial(uuid)'::regprocedure,
                     'public.resume_fulfillment(uuid)'::regprocedure, 'public.complete_picking(uuid)'::regprocedure)
       and p.prosrc ~ 'where id = p_(order_)?id for update;'
-      and p.prosrc ~ 'order by l\.item_id\s+for update of ii'
-      and position('for update;' in p.prosrc) < position('order by l.item_id' in p.prosrc)),
+      -- 0497: complete_picking locks its items in id order just before its line
+      -- loop (order by ii.id for update, tagged -- same-item), not in the loop.
+      and (p.prosrc ~ 'order by l\.item_id\s+for update of ii'
+           or (p.proname = 'complete_picking'
+               and p.prosrc ~ '\n  perform 1 from public\.inventory_items ii where ii\.id = any\(v_item_ids\) order by ii\.id for update;  -- same-item\n'))
+      and position('for update;' in p.prosrc) < position('order by l.item_id' in p.prosrc)
+      and position('for update;' in p.prosrc) < coalesce(nullif(position('order by ii.id for update;' in p.prosrc), 0), 2147483647)),
   'approve_order_request,approve_partial,complete_picking,resume_fulfillment',
   'L2: approve_order_request, approve_partial, resume_fulfillment and complete_picking take the same order: the order row, then the items in id order (so no two of them cross)');
 
@@ -771,7 +776,13 @@ select is(
   -- level, and a one-click batch stops at what live places there hold, the
   -- rest backordered (0496 P2: removing them gives the 0365 body exactly);
   -- gates, entered batches, stamps, hold release and status unchanged.
-  'complete_picking(uuid)|52486d2d1661a8667ab3153c8b4e914a|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a, 0496's body): lines
+  -- tagged -- same-item lock the order's items in id order just before the line loop
+  -- (which no longer locks) and re-read on hand for each one-click line, so a second
+  -- line of one item sees what the first took and no line is skipped (0497 P1: removing
+  -- them and putting the loop's for update of ii back gives 0496's body exactly); for
+  -- an order whose items are each on one line the pick is unchanged (0497 S5).
+  'complete_picking(uuid)|9d9eb27f250340a129eb121ae13b1c2a|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
