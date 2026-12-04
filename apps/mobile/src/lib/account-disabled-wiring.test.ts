@@ -110,6 +110,27 @@ describe('a revoked device can still find out what happened', () => {
     );
   });
 
+  it('both probes sign out, and raise the disabled gate, only for the session they probed', () => {
+    const g = flat(gate);
+    expect(g).toContain('const probed = await readUserReadSubject();');
+    expect(g).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(g).toContain(
+      "if (gate && (gate !== 'disabled' || (await stillTheSessionProbed(probed)))) { setAccountGateState(gate); }",
+    );
+    const a = flat(authContext);
+    expect(a).toContain('const probed = subjectOfSession(s);');
+    expect(a).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(a).toContain(
+      "if (gate === 'disabled' && !(await stillTheSessionProbed(probed))) return; setAccountGateState(gate);",
+    );
+    // A new session forgets the last refused read's sign-out.
+    expect(a).toContain('forgetRefusedUserReadSignOut(event);');
+  });
+
   it('a dead session signs out locally and asks for a sign-in', () => {
     expect(gate).toContain('probeAndSettle(');
     expect(authContext).toContain('probeAndSettle(');
@@ -583,7 +604,9 @@ describe('a 401 probes; a 401 naming a disabled account signs out; nothing force
     expect(src).toContain(
       'setUnauthorizedHandler((signal) => { if (signal.accountDisabled && signal.userId) { void signOutDisabledAccount(signal.userId); return; } void probeNow(); });',
     );
-    expect(src).toContain("import { signOutDisabledAccount } from './account-disabled-sign-out';");
+    expect(src).toMatch(
+      /import \{[^}]*\bsignOutDisabledAccount\b[^}]*\} from '\.\/account-disabled-sign-out';/,
+    );
   });
 
   it('the disabled sign-out is the involuntary one: local scope, the queue kept, nothing wiped', () => {

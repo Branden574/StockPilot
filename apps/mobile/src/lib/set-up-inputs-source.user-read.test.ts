@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAccountGateState, setAccountGateState } from './account-disabled-state';
+import {
+  getAccountGateState,
+  getDisableEvidence,
+  setAccountGateState,
+} from './account-disabled-state';
 import {
   __resetSessionEndedForTests,
   AUTH_SIGN_IN_ROUTE,
@@ -12,8 +16,11 @@ import { readSetUpInputsForHold } from './set-up-inputs';
 import { connectSetUpInputs } from './set-up-inputs-source';
 import {
   __resetRefusedUserReadForTests,
+  forgetRefusedUserReadSignOut,
   readUserReadSubject,
   settleRefusedUserRead,
+  stillTheSessionProbed,
+  subjectOfSession,
 } from './account-disabled-sign-out';
 import { signInNoticeOwed } from './sign-in-notice';
 
@@ -239,11 +246,59 @@ describe('settleRefusedUserRead: only for the session the read was made for', ()
     expect(getAccountGateState()).toBe('disabled');
   });
 
+  it("A signed out as gone, B signs in, then A's late disabled answer: B's gate untouched, nothing for the eviction", async () => {
+    const subjectA = await readUserReadSubject();
+    // A's "gone" settles and signs A out; B signs in.
+    await settleRefusedUserRead(GONE, subjectA);
+    expect(device.signOuts).toEqual(['local']);
+    device.stored = { userId: 'u2', sessionId: 's9' };
+    // A's late "disabled" answer.
+    await settleRefusedUserRead(BANNED, subjectA);
+    expect(device.signOuts).toEqual(['local']);
+    expect(getAccountGateState()).toBe('ok');
+    expect(getDisableEvidence()).toBeNull();
+  });
+
+  it("B's sign-in forgets A's sign-out: A's late disabled answer after B signed out again raises nothing", async () => {
+    const subjectA = await readUserReadSubject();
+    await settleRefusedUserRead(GONE, subjectA);
+    device.stored = { userId: 'u2', sessionId: 's9' };
+    forgetRefusedUserReadSignOut('SIGNED_IN');
+    device.stored = null;
+    await settleRefusedUserRead(BANNED, subjectA);
+    expect(getAccountGateState()).toBe('ok');
+  });
+
+  it('the late disabled gate, with nobody signed in, never arms the eviction', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE, subject);
+    await settleRefusedUserRead(BANNED, subject);
+    expect(getAccountGateState()).toBe('disabled');
+    expect(getDisableEvidence()).toBe('sign-in');
+  });
+
   it('a disabled answer for another session than the one signed out: nothing', async () => {
     const subject = await readUserReadSubject();
     await settleRefusedUserRead(GONE, subject);
     await settleRefusedUserRead(BANNED, { userId: 'u2', sessionId: 's9' });
     expect(device.signOuts).toEqual(['local']);
     expect(getAccountGateState()).toBe('ok');
+  });
+});
+
+describe('the account probe acts only for the session it probed (stillTheSessionProbed)', () => {
+  it('the same account and session: yes; another account, a new session, none stored or none taken: no', async () => {
+    const probed = subjectOfSession({ user: { id: 'u1' }, access_token: token('u1', 's1') });
+    expect(probed).toEqual({ userId: 'u1', sessionId: 's1' });
+    await expect(stillTheSessionProbed(probed)).resolves.toBe(true);
+    device.stored = { userId: 'u2', sessionId: 's9' };
+    await expect(stillTheSessionProbed(probed)).resolves.toBe(false);
+    device.stored = { userId: 'u1', sessionId: 's2' };
+    await expect(stillTheSessionProbed(probed)).resolves.toBe(false);
+    device.stored = null;
+    await expect(stillTheSessionProbed(probed)).resolves.toBe(false);
+    device.stored = { userId: 'u1', sessionId: 's1' };
+    await expect(stillTheSessionProbed(null)).resolves.toBe(false);
+    expect(subjectOfSession(null)).toBeNull();
   });
 });

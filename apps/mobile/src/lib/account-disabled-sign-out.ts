@@ -198,9 +198,19 @@ export function settleRefusedUserRead(
         if (gate) setAccountGateState(gate);
         return;
       }
-      if (verdict === 'disabled' && sameSubject(lastSignedOut, subject)) {
+      // The session this function has just signed out, answered "disabled"
+      // late: the gate is raised only while NO session is stored on the phone
+      // (another account signed in meanwhile is never shown it), and with
+      // 'sign-in' evidence, which raises the screen and never the eviction
+      // (account-eviction.ts shouldRunEviction): it can never park or wipe
+      // the queued work or caches of an account signed in since.
+      if (
+        verdict === 'disabled' &&
+        sameSubject(lastSignedOut, subject) &&
+        (await readUserReadSubject()) === null
+      ) {
         const gate = nextGateForProbe(getAccountGateState(), 'disabled');
-        if (gate) setAccountGateState(gate);
+        if (gate) setAccountGateState(gate, 'sign-in');
       }
     } catch (e) {
       console.warn('[account-gate] settling a refused user read failed', e);
@@ -211,6 +221,38 @@ export function settleRefusedUserRead(
     if (settlingRefusedRead === work) settlingRefusedRead = null;
   });
   return work;
+}
+
+/**
+ * Every auth event, from the AuthProvider's listener (auth-context.tsx): a
+ * sign-in (a new session) forgets the session settleRefusedUserRead last
+ * signed out, so no late answer about it can raise anything afterwards.
+ */
+export function forgetRefusedUserReadSignOut(event: string): void {
+  if (event === 'SIGNED_IN') lastSignedOut = null;
+}
+
+/** The account and session of a session object (its user and its access token's session_id). */
+export function subjectOfSession(
+  session: { user?: { id?: unknown } | null; access_token?: unknown } | null | undefined,
+): UserReadSubject | null {
+  const userId = session?.user?.id;
+  if (typeof userId !== 'string' || !userId) return null;
+  const token = typeof session?.access_token === 'string' ? session.access_token : null;
+  const sid = decodeJwtPayload(token)?.session_id;
+  return { userId, sessionId: typeof sid === 'string' && sid ? sid : null };
+}
+
+/**
+ * For the account probe (use-account-gate.ts runProbe, the cold-launch probe in
+ * auth-context.tsx): whether the session stored now is still the one the
+ * probe was made for (`subject`, taken before it). The probe's local sign-out
+ * and a 'disabled' gate (whose 'session' evidence arms the eviction) are
+ * applied only then, so an answer about a session replaced meanwhile never
+ * signs out or evicts the account signed in since.
+ */
+export async function stillTheSessionProbed(subject: UserReadSubject | null): Promise<boolean> {
+  return sameSubject(await readUserReadSubject(), subject);
 }
 
 /** Test-only. */

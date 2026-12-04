@@ -13,9 +13,12 @@ import {
 import {
   beginDeliberateSignOut,
   checkDisabledAtSessionRefusal,
+  forgetRefusedUserReadSignOut,
   readUserReadSubject,
   settleRefusalNotice,
   settleRefusedUserRead,
+  stillTheSessionProbed,
+  subjectOfSession,
 } from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
@@ -420,14 +423,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           //
           // The user it reads is handed to the code gate's reconcile on the
           // way through (handOverLiveUser, mfa-reconcile.ts).
+          //
+          // Only for this session (`probed`): an answer that lands after it was
+          // replaced by another neither signs that one out nor raises the
+          // disabled gate for it (account-disabled-sign-out.ts
+          // stillTheSessionProbed).
+          const probed = subjectOfSession(s);
           void probeAndSettle(
             getAccountGateState(),
             () => supabase.auth.getUser().then(handOverLiveUser),
             async () => {
+              if (!(await stillTheSessionProbed(probed))) return;
               await supabase.auth.signOut({ scope: 'local' });
             },
-          ).then(({ gate }) => {
+          ).then(async ({ gate }) => {
             if (cancelled || !gate) return;
+            if (gate === 'disabled' && !(await stillTheSessionProbed(probed))) return;
             setAccountGateState(gate);
           });
 
@@ -471,6 +482,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A sentence held pending for a refused session is kept on the
       // SIGNED_OUT that follows it, or dropped (account-disabled-sign-out.ts).
       settleRefusalNotice(event, Boolean(s?.user));
+      // A new session: no late answer about the one signed out before it
+      // raises anything (account-disabled-sign-out.ts).
+      forgetRefusedUserReadSignOut(event);
       // When the user signs out (event = SIGNED_OUT), drop locked +
       // the biometricEnabled UI flag so the sign-in screen renders
       // immediately. The actual SecureStore opt-in flag for that

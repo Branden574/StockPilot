@@ -20,7 +20,11 @@ import {
   unverifiedRetryDelayMs,
   withTimeout,
 } from './account-eviction';
-import { signOutDisabledAccount } from './account-disabled-sign-out';
+import {
+  readUserReadSubject,
+  signOutDisabledAccount,
+  stillTheSessionProbed,
+} from './account-disabled-sign-out';
 import { endAccountEpoch } from './account-epoch';
 import { holdDeviceOrderSends } from './order-storefront/services';
 import { wipeForEviction } from './db';
@@ -138,14 +142,24 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
     // through (mfa-reconcile.ts handOverLiveUser): a request refused because
     // an authenticator was turned on elsewhere ends in this probe, and its
     // answer is what brings the code screen up.
+    //
+    // Only for the session stored as it starts (`probed`): an answer that
+    // lands after that session was replaced by another neither signs that
+    // one out nor raises the disabled gate for it, whose 'session' evidence
+    // would arm the eviction (account-disabled-sign-out.ts
+    // stillTheSessionProbed).
+    const probed = await readUserReadSubject();
     const { result, gate } = await probeAndSettle(
       getAccountGateState(),
       () => withTimeout(supabase.auth.getUser().then(handOverLiveUser), PROBE_TIMEOUT_MS, null),
       async () => {
+        if (!(await stillTheSessionProbed(probed))) return;
         await supabase.auth.signOut({ scope: 'local' });
       },
     );
-    if (gate) setAccountGateState(gate);
+    if (gate && (gate !== 'disabled' || (await stillTheSessionProbed(probed)))) {
+      setAccountGateState(gate);
+    }
     return result;
   }, []);
 
