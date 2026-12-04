@@ -42,7 +42,7 @@
 
 begin;
 
-select plan(32);
+select plan(33);
 
 \set org  '\'c0497000-0000-0000-0000-000000000001\''
 \set mgr  '\'c0497000-0000-0000-0000-000000000002\''
@@ -510,6 +510,95 @@ select is(
   pg_temp.run('0496', pg_temp.pick('rnt'), array['i:rn', 'r:rn', 'o:rnt']),
   'no error => rn A=0 qoh=0 [transfer:-2:A:-2 transfer:-2:A:-2] others=0 ; rental holds 1 ; order picking_complete picked=2,2 total=4 held=0',
   'S9b: under 0496 the second line took the rental''s unit too: on hand 0 under a rental hold of 1');
+
+-- ══ X. 0498 side by side ═════════════════════════════════════════════════
+-- Added by 0498 (pgTAP 0498 S1 uses the same two helpers): over this file's
+-- fixtures as they stand here, for every order of the organization, as
+-- every member, pick_rack_options' rows as text (numeric scale included),
+-- under the live body and under 0496's (0498's item-walk lines taken out,
+-- put back inside a rolled-back subtransaction). Orders whose items are each
+-- on one line: every row. Other orders: the rows of each item's first line
+-- (lowest id). An answer with no row, or an error, counts as one entry.
+create function pg_temp.racks_rows(p_org uuid) returns text[] language plpgsql as $$
+declare
+  u       record;
+  o       record;
+  v_first uuid[];
+  v_rows  text[];
+  v_out   text[] := '{}';
+  v_state text;
+  v_msg   text;
+begin
+  select coalesce(array_agg(f.id), '{}') into v_first
+    from (select distinct on (l.order_request_id, l.item_id) l.id
+            from public.order_request_lines l join public.order_requests r on r.id = l.order_request_id
+           where r.organization_id = p_org
+           order by l.order_request_id, l.item_id, l.id) f;
+  for u in select m.user_id from public.organization_members m where m.organization_id = p_org order by m.user_id loop
+    for o in select r.id,
+                    not exists (select 1 from public.order_request_lines l where l.order_request_id = r.id
+                                 group by l.item_id having count(*) > 1) as single
+               from public.order_requests r where r.organization_id = p_org order by r.id loop
+      begin
+        perform set_config('request.jwt.claim.sub', u.user_id::text, true);
+        perform set_config('request.jwt.claim.role', 'authenticated', true);
+        perform set_config('role', 'authenticated', true);
+        select array_agg(case when o.single then 'one|' else 'first|' end || u.user_id || '|' || o.id || '|' || x::text
+                         order by x.line_id, x.list_order)
+          into v_rows
+          from public.pick_rack_options(o.id) x
+         where o.single or x.line_id = any(v_first);
+        perform set_config('role', 'none', true);
+        perform set_config('request.jwt.claim.sub', '', true);
+        perform set_config('request.jwt.claim.role', '', true);
+        v_out := v_out || coalesce(v_rows, array[case when o.single then 'one|' else 'first|' end || u.user_id || '|' || o.id || '|no rows']);
+      exception when others then
+        get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+        v_out := v_out || array['error|' || u.user_id || '|' || o.id || '|' || v_state || ' ' || v_msg];
+      end;
+    end loop;
+  end loop;
+  return v_out;
+end $$;
+create function pg_temp.racks_side_by_side(p_org uuid) returns text language plpgsql as $$
+declare
+  v_live text[];
+  v_old  text[];
+  i      integer;
+begin
+  v_live := pg_temp.racks_rows(p_org);
+  begin
+    execute replace(regexp_replace(pg_get_functiondef('public.pick_rack_options(uuid)'::regprocedure),
+                                   '\n[^\n]*-- item-walk[^\n]*', '', 'g'),
+                    'from walked d', 'from drawable d');
+    if (select md5(prosrc) from pg_proc where oid = 'public.pick_rack_options(uuid)'::regprocedure)
+       is distinct from '2e35b2fcf092a9709e7454e9e5a5a411' then
+      raise exception 'pick_rack_options: 0496''s body was not put back';
+    end if;
+    v_old := pg_temp.racks_rows(p_org);
+    raise exception using errcode = 'ZX498';
+  exception when sqlstate 'ZX498' then
+    null;
+  end;
+  if v_live is distinct from v_old then
+    for i in 1 .. greatest(cardinality(v_live), cardinality(v_old)) loop
+      if v_live[i] is distinct from v_old[i] then
+        return format('differs at %s: live %s, 0496 %s', i, v_live[i], v_old[i]);
+      end if;
+    end loop;
+  end if;
+  return format('members %s; orders whose items are each on one line %s (rows %s); first lines of the others in %s orders (rows %s); errors %s: the same',
+                (select count(distinct split_part(x, '|', 2)) from unnest(v_live) x),
+                (select count(distinct split_part(x, '|', 3)) from unnest(v_live) x where x like 'one|%'),
+                (select count(*) from unnest(v_live) x where x like 'one|%' and x not like '%|no rows'),
+                (select count(distinct split_part(x, '|', 3)) from unnest(v_live) x where x like 'first|%'),
+                (select count(*) from unnest(v_live) x where x like 'first|%' and x not like '%|no rows'),
+                (select count(*) from unnest(v_live) x where x like 'error|%'));
+end $$;
+select is(
+  pg_temp.racks_side_by_side(:org),
+  'members 1; orders whose items are each on one line 5 (rows 17); first lines of the others in 11 orders (rows 41); errors 0: the same',
+  'X1: (0498) orders whose items are each on one line, and each item''s first line in the others, answer byte-identically under 0496''s pick_rack_options');
 
 select * from finish();
 rollback;
