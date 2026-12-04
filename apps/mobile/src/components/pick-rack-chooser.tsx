@@ -18,6 +18,7 @@ import {
 import { MIN_TAP } from '@/components/item-verification-card';
 import { CHECKBOX_SIZE, CheckboxMark } from '@/components/ui/checkbox';
 import { Body } from '@/components/ui/text';
+import { PICK_RACK_CHOICE_DROPPED_COPY, PICK_RACK_SAME_ITEM_COPY } from '@/lib/proposed-copy';
 import {
   chooserFocusAfter,
   chooserView,
@@ -74,7 +75,13 @@ import { useTheme } from '@/lib/use-theme';
  * entered, and is plain: the racks and what each holds, as read, without the
  * hint or "Suggested" (nothing can be chosen, and the suggestion was worked
  * out for this line alone). The line is taken in the usual order. The web
- * chooser's `choice={false}`.
+ * chooser's `choice={false}`; the phone says why under the list
+ * (PICK_RACK_SAME_ITEM_COPY), where the web says nothing.
+ *
+ * A CHOICE DROPPED by a new read of the racks (a rack it named is no longer
+ * listed; lib/pick-racks.ts PickRacksSession.dropped): the line is on the
+ * suggestion again, and says so under its heading
+ * (PICK_RACK_CHOICE_DROPPED_COPY) until the picker chooses on it again.
  *
  * TAP ONLY: the pick screen has no scan path, and no rack or location barcode
  * exists to scan (the web chooser says the same).
@@ -101,6 +108,7 @@ export function PickRackChooser({
   disabled = false,
   splitInputRef,
   choice = true,
+  choiceDropped = false,
 }: {
   itemName: string;
   /** This line's rows of pick_rack_options, any order: shown in the pick's order. */
@@ -114,6 +122,8 @@ export function PickRackChooser({
   splitInputRef?: (locationId: string, el: TextInput | null) => void;
   /** False for a line whose item is on another line of the order: a plain list. Default true. */
   choice?: boolean;
+  /** A new read of the racks dropped this line's choice (lib/pick-racks.ts choiceDropped). */
+  choiceDropped?: boolean;
 }) {
   const { c } = useTheme();
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
@@ -208,6 +218,11 @@ export function PickRackChooser({
             and {more} more
           </Body>
         ) : null}
+        {plain ? (
+          <Body size={12} color={c.ink3} testID="pick-rack-same-item">
+            {PICK_RACK_SAME_ITEM_COPY}
+          </Body>
+        ) : null}
       </View>
     );
   }
@@ -258,6 +273,11 @@ export function PickRackChooser({
           ) : null}
         </View>
       </View>
+      {choiceDropped ? (
+        <Body size={12} color={c.ink3} testID="pick-rack-choice-dropped">
+          {PICK_RACK_CHOICE_DROPPED_COPY}
+        </Body>
+      ) : null}
 
       {effective?.mode !== 'split' ? (
         <View accessibilityRole="radiogroup">

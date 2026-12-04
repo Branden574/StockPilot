@@ -166,8 +166,9 @@ describe('sheets hold the pop-up', () => {
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(tour).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      "visible={isFocused && phase !== 'idle' && !offerHeld && !whatsNewOpen && !updatePromptOpen}",
     );
   });
 
@@ -510,7 +511,12 @@ describe('writes in flight are counted, and the drains stop for a restart', () =
   });
 
   it('the supabase client counts its writes', () => {
-    expect(flatCode('src/lib/supabase.ts')).toContain('global: { fetch: writeTrackingFetch },');
+    // Every request goes through writeTrackingFetch; the wrapper around it
+    // only looks at the auth server's refusals (session-refusal.ts, whose
+    // test runs this client).
+    expect(flatCode('src/lib/supabase.ts')).toContain(
+      'global: { fetch: createSessionRefusalFetch(writeTrackingFetch, {',
+    );
   });
 
   it('the upload transports count their uploads', () => {

@@ -37,8 +37,17 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for walk G (Classic is meant to change: the avatar's initials in the top bar are
   // laid out again at a new text size too; its profile comes from the cache, so nothing is read).
   // Before this the pin was 7daad415...a83a.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in place of the figures, the scan
+  // card and the movements; the pull and Refresh also read the member's list of workspaces again,
+  // so a workspace they were added back to returns to the switcher). Before this the pin was
+  // b206594c...0585.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace no longer sees "Your workspace · All synced" under the greeting, over the line
+  // that says they are in none; a member with a workspace is unchanged). Before this the pin was
+  // 2d593dee...1a35.
   'app/(drawer)/(tabs)/index.tsx':
-    'b206594cbaed5ae25cc94f079e0788a4aa0a11fc92373f8c06ca33d770040585',
+    '40ef2f7527ad38dab3a50e64a855b5fd06e64e6482ab813952fc581809493eb5',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -57,8 +66,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for walk G (Classic is meant to change: the select bar is no longer remounted at
   // a new text size, because its hooks started a workspace load, three reads, on every mount).
   // Before this the pin was a5728c01...27b8.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Items
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 04629fa4...2119.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '04629fa4d3c88010b223a8b5738c08b891cbba7112de65d96b7598c148492119',
+    'ca68b1cfed6444dc324d47dcaec79c42353d20897e561aaf1b0f154a66f04281',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -204,8 +217,20 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the same-item rule (core sameItemLineIds, the web's #754): a line whose item is
   // on another line of the order shows the plain rack list, with no choice and nothing sent; the
   // screen reads each line's item_id as the web does. Before this the pin was 91ac383a...1f79.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a refused
+  // rack is said in the phone's words, never the web's "Reload the page", and says the racks shown
+  // are up to date only once the re-read answered; a failed re-read over a kept choice says the
+  // choice is kept; a line whose choice a new read dropped says so; no answer from the server at
+  // Complete gives the app's connection sentence). Before this the pin was 79dbd06e...20cc.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the phone's own check
+  // before sending reads no racks, so its refusal is the first sentence alone, never "The racks
+  // shown are up to date; choose again."). Before this the pin was 3d3686b0...6f9d.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a line that
+  // did not save, or lines that did not load, with no answer from the server give the app's
+  // connection sentence, or its timeout sentence, never the network library's text; a server's own
+  // sentence is kept). Before this the pin was 15036c3d...a962.
   'src/components/digital-pick.tsx':
-    '79dbd06e9ad0276ec5c7efb390c4f5d720a7fb0df75972b8f197b55dc36120cc',
+    'fbe83fd1ba3c96e617b8d3141c3f0b8fd8f99d6982c03394020412a88896064d',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':
@@ -254,9 +279,16 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // its content, and sign-in, which has its own ScrollView and keyboard-avoiding view, turns the
   // shell's off with scroll={false}; nothing it draws changes). Before this the pin was
   // 19ab14bb...efd6.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: after the
+  // phone is signed out because the server said the account is disabled, the sign-in screen says
+  // so in core's ACCOUNT_DISABLED_MESSAGE, where its errors are, until Sign in or Face ID is tried
+  // or a session starts). Before this the pin was 3adad35f...608b.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the sentence also ends
+  // when the person taps Forgot password or leaves the screen, once it was there long enough to be
+  // read). Before this the pin was 8e8ed0f8...42a6.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '3adad35f132230fe2a4990e4bf637f191b494e9f32c87dcbcef7ea0d4f8f608b',
+    '2e69fb5f8ac0229f3057b86c0893a499f8a2a508630eda44d89240b0cb541d20',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -282,8 +314,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: with no workspace known the
   // list says so over it instead of a skeleton that does not end, quotes no count, and a pull
   // asks for the workspace again). Before this the pin was 00460d67...d9cb.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Books
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 5bf35ff9...e014.
   'app/(drawer)/(tabs)/books.tsx':
-    '5bf35ff9434c13d53982693b721cdd88e38791470f3587ce5b4959bb0a43e014',
+    'dc7952f94950df4a30c1b033711d9504303ca5e3db2c5739cca7c2f21b1957bb',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
@@ -385,8 +421,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
   // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
   // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: the tour is
+  // not offered while offline, and a read of its saved state that fails offers nothing; the state
+  // is read when the connection comes back, and an offer made before the connection went waits
+  // off the screen until it returns). Before this the pin was 0cafe97a...241b.
   'src/components/onboarding/mobile-tour.tsx':
-    '0cafe97a9dfcac5590a6b8b05d249525937c57e1e68a2a7e1e68e56b6631241b',
+    '0b839ac4d52e6d2c60cce2faef4c96692a31dfdb7cb93bf8c20406eb1417dd75',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,

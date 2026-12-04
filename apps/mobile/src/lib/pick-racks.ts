@@ -17,7 +17,10 @@
  * phone's pick quantities are), the request body, the check before sending
  * (the server's own sentences), the "Where the stock will come from:" list of
  * the completion confirm, and a refused completion in plain words. Every
- * sentence is core's (the web's), word for word.
+ * sentence is core's (the web's), word for word, except where the web's says
+ * "Reload the page" or would not be true on the phone: those are the phone's
+ * own, all in proposed-copy.ts (phoneRackRefusalSentence,
+ * racksUnavailableSentence, the dropped-choice note).
  *
  * NO QUEUE. The digital pick never queues: Save and Complete need a
  * connection (they are disabled offline), so a rack choice is never stored and
@@ -32,12 +35,13 @@
  *     loaded" sentence; every line is drawn by the server's rule, as before
  *     0495;
  *   - read well before: the last racks read stay on screen with the choices
- *     made on them, under the same sentence. A kept choice is sent at
- *     Complete (safe: the server re-checks every rack).
+ *     made on them, under the same sentence, or, when a choice Complete will
+ *     send was kept, the phone's own (racksUnavailableSentence). A kept
+ *     choice is sent at Complete (safe: the server re-checks every rack).
  * They are read again when the connection comes back, or on "Tap to retry";
  * never in a loop. A read that succeeds keeps every choice whose racks are all
  * still listed, and drops a line's choice when one of its racks is not
- * (reconcileRackChoices).
+ * (reconcileRackChoices); that line then says so (PickRacksSession.dropped).
  *
  * AN ITEM ON MORE THAN ONE LINE of the order (core sameItemLineIds, over all
  * the order's lines, picking or not: the web pick page's rule): its lines show
@@ -76,7 +80,20 @@ import {
   type PickRackTake,
 } from '@stockpilot/core';
 
+import { describeRequestFailure } from './connection-copy';
 import { wholeUnitsFromText } from './pick-quantities';
+import {
+  PICK_RACK_CHOICES_UNREADABLE_PHONE_COPY,
+  PICK_RACK_NOT_FOUND_FIRST,
+  PICK_RACK_NOT_FOUND_PHONE_COPY,
+  PICK_RACK_NOT_HOLDING_FIRST,
+  PICK_RACK_NOT_HOLDING_PHONE_COPY,
+  PICK_RACK_SHORT_FIRST,
+  PICK_RACK_SHORT_PHONE_COPY,
+  PICK_RACKS_REFRESH_FAILED_KEPT_COPY,
+  pickRackShortFirst,
+  pickRackShortPhoneSentence,
+} from './proposed-copy';
 
 /**
  * What the picker chose for one line (the web's PickRackLineState). Undefined
@@ -300,8 +317,8 @@ function racksNamed(state: PickRackLineState): string[] {
  * identity (no needless render).
  *
  * The web chooser keeps a choice across a fresh read without checking it (the
- * server then refuses a rack that is gone); the phone drops it instead, with
- * no sentence of its own: none exists for it yet.
+ * server then refuses a rack that is gone); the phone drops it instead, and
+ * the line says so (PickRacksSession.dropped, PICK_RACK_CHOICE_DROPPED_COPY).
  *
  * What is sent is what the confirmation showed: Complete runs with the screen
  * as it was when the confirmation opened (its choices and racks), so a read
@@ -339,12 +356,19 @@ export interface PickRacksSession {
   read: 'loading' | 'ok' | 'failed';
   /** What the picker chose per line; only for lines on `options`. */
   choices: PickRackChoices;
+  /**
+   * Lines whose choice a successful read dropped because a rack it named is
+   * no longer listed (reconcileRackChoices): each says so until the picker
+   * chooses on it again, clears its quantity, or the pick is sent.
+   */
+  dropped: readonly string[];
 }
 
 export const PICK_RACKS_SESSION_START: PickRacksSession = {
   options: null,
   read: 'loading',
   choices: {},
+  dropped: [],
 };
 
 export type PickRacksEvent =
@@ -361,31 +385,58 @@ export type PickRacksEvent =
 
 export function pickRacksReducer(s: PickRacksSession, e: PickRacksEvent): PickRacksSession {
   switch (e.type) {
-    case 'read_ok':
-      return { options: e.options, read: 'ok', choices: reconcileRackChoices(s.choices, e.options) };
+    case 'read_ok': {
+      const choices = reconcileRackChoices(s.choices, e.options);
+      // The lines whose choice this read dropped (a rack it named is gone).
+      const lost =
+        choices === s.choices
+          ? []
+          : Object.keys(s.choices).filter(
+              (id) => s.choices[id] !== undefined && choices[id] === undefined && !s.dropped.includes(id),
+            );
+      const dropped = lost.length > 0 ? [...s.dropped, ...lost] : s.dropped;
+      return { options: e.options, read: 'ok', choices, dropped };
+    }
     case 'read_failed':
       // The last good racks and the choices made on them are kept; with no
       // good read yet there are neither.
       return s.read === 'failed' ? s : { ...s, read: 'failed' };
     case 'choose': {
       if (s.options === null) return s;
-      if (e.state === undefined && s.choices[e.lineId] === undefined) return s;
+      // Choosing on the line again (or Use suggested) answers its note.
+      const dropped = withoutLine(s.dropped, e.lineId);
+      if (e.state === undefined && s.choices[e.lineId] === undefined) {
+        return dropped === s.dropped ? s : { ...s, dropped };
+      }
       const choices = { ...s.choices };
       if (e.state === undefined) delete choices[e.lineId];
       else choices[e.lineId] = e.state;
-      return { ...s, choices };
+      return { ...s, choices, dropped };
     }
     case 'quantity': {
-      // A quantity cleared (or 0) drops the line's choice: the chooser shows
-      // the resting list again, and nothing hidden holds the pop-up.
-      if (e.picking > 0 || s.choices[e.lineId] === undefined) return s;
+      // A quantity cleared (or 0) drops the line's choice and its note: the
+      // chooser shows the resting list again, and nothing hidden holds the
+      // pop-up.
+      if (e.picking > 0) return s;
+      const dropped = withoutLine(s.dropped, e.lineId);
+      if (s.choices[e.lineId] === undefined) return dropped === s.dropped ? s : { ...s, dropped };
       const choices = { ...s.choices };
       delete choices[e.lineId];
-      return { ...s, choices };
+      return { ...s, choices, dropped };
     }
     case 'sent':
-      return hasRackChoice(s.choices) ? { ...s, choices: {} } : s;
+      return hasRackChoice(s.choices) || s.dropped.length > 0 ? { ...s, choices: {}, dropped: [] } : s;
   }
+}
+
+/** `ids` without `lineId`; the same array when it was not there. */
+function withoutLine(ids: readonly string[], lineId: string): readonly string[] {
+  return ids.includes(lineId) ? ids.filter((id) => id !== lineId) : ids;
+}
+
+/** Whether the line says its choice was dropped by a new read (PICK_RACK_CHOICE_DROPPED_COPY). */
+export function choiceDropped(s: PickRacksSession, lineId: string): boolean {
+  return s.dropped.includes(lineId);
 }
 
 /** The racks the screen draws: the last read well, or none. */
@@ -393,9 +444,26 @@ export function racksOnScreen(s: PickRacksSession): readonly PickRackOption[] {
   return s.options ?? [];
 }
 
-/** Whether the screen says core's "couldn't be loaded" sentence: the newest read failed. */
+/** Whether the screen says the racks could not be read: the newest read failed. */
 export function racksUnavailable(s: PickRacksSession): boolean {
   return s.read === 'failed';
+}
+
+/**
+ * What the screen says when the newest read failed (racksUnavailable). After
+ * a good read, with a rack choice kept that Complete will send (a line that
+ * picks something, not one whose item is on another line:
+ * rackChoiceHoldsUpdate), the phone's own sentence: the choices are kept and
+ * checked at Complete. Otherwise core's: each line is taken in the usual
+ * order, which is then what happens. `lines` are all the order's lines.
+ */
+export function racksUnavailableSentence(
+  s: PickRacksSession,
+  lines: readonly Pick<PickRackLine, 'id' | 'itemId' | 'picking'>[],
+): string {
+  return s.options !== null && rackChoiceHoldsUpdate(s.choices, lines)
+    ? PICK_RACKS_REFRESH_FAILED_KEPT_COPY
+    : PICK_RACKS_UNAVAILABLE_COPY;
 }
 
 /**
@@ -547,10 +615,15 @@ export function totalAnnouncement(previous: string | null, next: string | null):
 /**
  * The racks to send, per line the picker changed (and that picks something),
  * checked as the server checks them: they add up to what the line picks, and
- * no rack gives more than it holds. A refusal is the server's own sentence
- * with the item's name, and the line to land on. The web's chosenRacks.
- * `lines` are all the order's lines: a line whose item is on another line
- * sends nothing (sameItemLines).
+ * no rack gives more than it holds. A refusal is the server's sentence with
+ * the item's name, and the line to land on. The web's chosenRacks. `lines`
+ * are all the order's lines: a line whose item is on another line sends
+ * nothing (sameItemLines).
+ *
+ * A rack that gives more than it holds is said in its first sentence alone,
+ * never with "The racks shown are up to date; choose again." (review ruling):
+ * no read of the racks happened for this check. That ending is only for a
+ * server refusal after a re-read that answered (pickCompleteRefusal).
  */
 export function chosenPickRacks(
   lines: readonly PickRackLine[],
@@ -587,7 +660,10 @@ export function chosenPickRacks(
           lineId: line.id,
           // The rack that gives more than it holds: the refusal lands on it.
           locationId: t.locationId,
-          message: pickRackRefusalSentence('pick_rack_short', { holds, chosen: t.quantity }, line.itemName),
+          message: withItemName(
+            phoneShortSentence({ holds, chosen: t.quantity }, false),
+            line.itemName,
+          ),
         };
       }
     }
@@ -741,11 +817,78 @@ export interface PickRefusalFocus {
 }
 
 export interface PickCompleteRefusal {
-  /** The sentence for the alert. */
+  /** The sentence for the alert once the racks were read again (or when none is needed). */
   message: string;
+  /**
+   * The sentence for the alert when the racks could not be read again: it
+   * never says the racks shown are up to date. The same as `message` for
+   * every refusal whose sentence makes no such claim.
+   */
+  unrefreshedMessage: string;
   focus: PickRefusalFocus | null;
   /** The racks were refused, or the stock moved: read them again. */
   rereadRacks: boolean;
+}
+
+/**
+ * A rack refusal in the phone's words. The web's sentences end "Reload the
+ * page ..." (core PICK_RACK_REFUSAL_COPY), and the phone has no page to
+ * reload: it reads the racks again itself (pickCompleteRefusal rereadRacks).
+ * For those codes the phone keeps the web's first half and says the racks
+ * shown are up to date only when they are (`racksFresh`); the three that
+ * cannot name a rack ask for the choices again. Null for every other code:
+ * its web sentence says nothing of reloading and is used as it is. Core's
+ * web sentences are not changed. `numbers` are pick_rack_short's, when known.
+ */
+export function phoneRackRefusalSentence(
+  code: PickRackRefusalCode,
+  numbers: { holds: number; chosen: number } | null,
+  racksFresh: boolean,
+): string | null {
+  switch (code) {
+    case 'pick_racks_invalid':
+    case 'pick_racks_duplicate_line':
+    case 'pick_racks_line_not_on_order':
+      return PICK_RACK_CHOICES_UNREADABLE_PHONE_COPY;
+    case 'pick_rack_not_found':
+      return racksFresh ? PICK_RACK_NOT_FOUND_PHONE_COPY : PICK_RACK_NOT_FOUND_FIRST;
+    case 'pick_rack_not_holding':
+      return racksFresh ? PICK_RACK_NOT_HOLDING_PHONE_COPY : PICK_RACK_NOT_HOLDING_FIRST;
+    case 'pick_rack_short':
+      return phoneShortSentence(numbers, racksFresh);
+    default:
+      return null;
+  }
+}
+
+/** pick_rack_short in the phone's words (phoneRackRefusalSentence). */
+function phoneShortSentence(
+  numbers: { holds: number; chosen: number } | null,
+  racksFresh: boolean,
+): string {
+  if (!numbers) return racksFresh ? PICK_RACK_SHORT_PHONE_COPY : PICK_RACK_SHORT_FIRST;
+  const holds = pickRackQty(numbers.holds);
+  const chosen = pickRackQty(numbers.chosen);
+  return racksFresh ? pickRackShortPhoneSentence(holds, chosen) : pickRackShortFirst(holds, chosen);
+}
+
+/** The line's item in front of a sentence, as core's pickRackRefusalSentence puts it. */
+function withItemName(sentence: string, itemName: string | null): string {
+  return itemName ? `${itemName}: ${sentence}` : sentence;
+}
+
+/**
+ * pick_rack_short's numbers from the server's sentence, which core builds as
+ * "A rack you chose holds {holds}, less than the {chosen} you chose from it."
+ * (the route's details carry the line and the rack, not the numbers). Null
+ * when the sentence is not in that form: the phone then says it without them.
+ */
+function shortNumbers(sentence: string | null): { holds: number; chosen: number } | null {
+  const m = sentence?.match(/\bholds (\d+(?:\.\d+)?), less than the (\d+(?:\.\d+)?) you chose from it\./);
+  if (!m) return null;
+  const holds = Number(m[1]);
+  const chosen = Number(m[2]);
+  return Number.isFinite(holds) && Number.isFinite(chosen) ? { holds, chosen } : null;
 }
 
 function detailsOf(err: unknown): Record<string, unknown> | null {
@@ -774,13 +917,21 @@ function serverSentence(err: unknown, reason: string): string | null {
  * A refused Complete picking (the web digital pick's handling, as an alert):
  *   - a rack refusal (core's codes, details { reason, lineId, locationId }):
  *     the sentence with the line's item in front, landing on the line's racks;
+ *     a code whose web sentence says to reload the page in the phone's words
+ *     (phoneRackRefusalSentence: `message` once the racks were read again,
+ *     `unrefreshedMessage` when that read failed);
  *   - pick_short_in_warehouse (0496: this warehouse cannot cover a line;
  *     details { reason, itemId, lineId, available, picking, staging }): the
  *     sentence, which names the item, landing on the line's quantity (picking
  *     fewer is one remedy);
- *   - anything else: its message, as before.
- * The sentence is the server's (core's, built there with the numbers); when
- * the answer carried none, core's sentence is built here from the details.
+ *   - anything else: the server's own sentence when it answered, and the
+ *     app's connection sentence when it did not (connection-copy.ts
+ *     describeRequestFailure). Never the network layer's text: unreachable at
+ *     Complete, iOS rejected with "fetch failed: UnexpectedException: The
+ *     network connection was lost. (at ExpoModulesCore/Promise.swift:56)",
+ *     and it was shown as it was (walk-r1 7b).
+ * The web sentence is the server's (core's, built there with the numbers);
+ * when the answer carried none, core's sentence is built here from the details.
  */
 export function pickCompleteRefusal(err: unknown, lines: readonly PickRackLine[]): PickCompleteRefusal {
   const details = detailsOf(err);
@@ -788,18 +939,23 @@ export function pickCompleteRefusal(err: unknown, lines: readonly PickRackLine[]
   const lineId = str(details?.lineId);
   if (reason && (PICK_RACK_REFUSAL_CODES as readonly string[]).includes(reason)) {
     const code = reason as PickRackRefusalCode;
-    const sentence = serverSentence(err, reason) ?? PICK_RACK_REFUSAL_COPY[code];
+    const server = serverSentence(err, reason);
+    const web = server ?? PICK_RACK_REFUSAL_COPY[code];
+    const numbers = code === 'pick_rack_short' ? shortNumbers(server) : null;
+    const fresh = phoneRackRefusalSentence(code, numbers, true) ?? web;
+    const stale = phoneRackRefusalSentence(code, numbers, false) ?? web;
     const line = lineId ? lines.find((l) => l.id.toLowerCase() === lineId.toLowerCase()) : undefined;
     return line
       ? {
-          message: line.itemName ? `${line.itemName}: ${sentence}` : sentence,
+          message: withItemName(fresh, line.itemName),
+          unrefreshedMessage: withItemName(stale, line.itemName),
           focus:
             code === 'pick_rack_short'
               ? { lineId: line.id, on: 'racks', locationId: str(details?.locationId) }
               : { lineId: line.id, on: 'racks' },
           rereadRacks: true,
         }
-      : { message: sentence, focus: null, rereadRacks: true };
+      : { message: fresh, unrefreshedMessage: stale, focus: null, rereadRacks: true };
   }
   if (reason === PICK_SHORT_IN_WAREHOUSE) {
     const itemId = str(details?.itemId);
@@ -818,15 +974,29 @@ export function pickCompleteRefusal(err: unknown, lines: readonly PickRackLine[]
       );
     return {
       message,
+      unrefreshedMessage: message,
       focus: line ? { lineId: line.id, on: 'quantity' } : null,
       rereadRacks: true,
     };
   }
-  return {
-    message: err instanceof Error && err.message ? err.message : 'Please try again.',
-    focus: null,
-    rereadRacks: false,
-  };
+  const message = describeRequestFailure(err, 'Please try again.');
+  return { message, unrefreshedMessage: message, focus: null, rereadRacks: false };
+}
+
+/**
+ * The sentence under "Could not save pick" when a line's count did not save:
+ * a server answer keeps its own sentence; no answer at all is the app's
+ * connection sentence (or api()'s timeout sentence), never the network
+ * layer's text (on iOS "fetch failed: UnexpectedException: The network
+ * connection was lost. (at ExpoModulesCore/Promise.swift:56)").
+ */
+export function pickLineSaveSentence(err: unknown): string {
+  return describeRequestFailure(err, 'Please try again.');
+}
+
+/** The same for the order's lines when they did not load. */
+export function pickLinesLoadSentence(err: unknown): string {
+  return describeRequestFailure(err, 'Could not load order lines.');
 }
 
 // ── Reading GET /api/v1/orders/<id>/pick-racks ───────────────────────────────

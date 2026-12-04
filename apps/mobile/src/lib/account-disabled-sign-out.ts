@@ -1,6 +1,21 @@
+import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
+
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
 import { signOutForDisabledAnswer } from './account-eviction';
-import { readDeviceAuthSession, supabase } from './supabase';
+import { ownProfileAnswer } from './own-profile-read';
+import {
+  createDisabledAtRefusalCheck,
+  createRefusalNotice,
+  REFUSAL_NOTICE_PENDING_MS,
+  type SessionRefusalCheck,
+} from './session-refusal';
+import { clearSignInNotice, expectSignInNotice, noteSignInNotice } from './sign-in-notice';
+import {
+  fetchOwnProfile,
+  readDeviceAuthSession,
+  readDeviceSessionTokens,
+  supabase,
+} from './supabase';
 
 /**
  * The device side of account-eviction.ts signOutForDisabledAnswer: the
@@ -11,6 +26,13 @@ import { readDeviceAuthSession, supabase } from './supabase';
  *
  * One at a time: a second answer while one is signing out waits for it and
  * gets its result. Resolves true when it signed the phone out. Never throws.
+ *
+ * The sign-in screen it lands on says why (sign-in-notice.ts, core's
+ * ACCOUNT_DISABLED_MESSAGE): kept just before the local sign-out, which runs
+ * only while the session stored on the phone is still `forUserId`'s, so an
+ * answer that signs nobody out says nothing. The sentence kept is also what
+ * sends the phone there (account-eviction.ts signedOutRoute), whatever has
+ * become of the session-ended latch by the time the root gate redirects.
  */
 let running: Promise<boolean> | null = null;
 
@@ -24,6 +46,8 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
           readDeviceAuthSession().then((stored) => (stored.present ? stored.userId : null)),
         current: getAccountGateState,
         signOutLocal: async () => {
+          // Before the sign-out: it is what routes to the sign-in screen.
+          noteSignInNotice(ACCOUNT_DISABLED_MESSAGE);
           await supabase.auth.signOut({ scope: 'local' });
         },
       });
@@ -39,4 +63,57 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
     if (running === work) running = null;
   });
   return work;
+}
+
+/**
+ * When the auth server refuses the phone's session (its identity check on a
+ * return to the app, a user read, a token refresh) in a way auth-js signs
+ * the phone out on, auth-js does so itself, with no word from this module.
+ * This check runs first, while the session is still stored
+ * (session-refusal.ts): one read of the account's own profile row with that
+ * session's own access token. When the row says the account is disabled and
+ * the same session is still the one stored, the same sentence as
+ * signOutDisabledAccount is held PENDING, and kept only on the SIGNED_OUT
+ * that follows, with the session gone from the phone (settleRefusalNotice).
+ * It never signs out: auth-js does, once, as before. Registered by the
+ * AuthProvider (supabase.ts setSessionRefusalCheck).
+ */
+const refusalNotice = createRefusalNotice({
+  storedSession: () => readDeviceSessionTokens(),
+  note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),
+  // From the SIGNED_OUT on, the phone lands on the sign-in screen the
+  // sentence is kept for, before the read confirming the sign-out answers.
+  expect: expectSignInNotice,
+  pendingMs: REFUSAL_NOTICE_PENDING_MS,
+});
+
+export const checkDisabledAtSessionRefusal: SessionRefusalCheck = createDisabledAtRefusalCheck({
+  storedSession: () => readDeviceSessionTokens(),
+  readOwnProfile: (userId, accessToken, signal) =>
+    fetchOwnProfile(userId, accessToken, signal).then(ownProfileAnswer),
+  notice: refusalNotice,
+});
+
+/**
+ * Every auth event, from the AuthProvider's listener (auth-context.tsx): a
+ * pending sentence is kept on its SIGNED_OUT, or dropped.
+ */
+export function settleRefusalNotice(event: string, hasSession: boolean): void {
+  refusalNotice.onAuthEvent(event, hasSession);
+}
+
+/**
+ * A deliberate sign-out (Sign out, which signs the account out everywhere;
+ * the disabled screen's and the biometric lock's Sign out): the sentence
+ * goes, a pending one with it, and no held answer keeps one until the
+ * returned end is called, which clears it once more. The sign-in screen
+ * still clears it when it is left (sign-in-notice.ts beginSignInVisit).
+ */
+export function beginDeliberateSignOut(): () => void {
+  clearSignInNotice();
+  const resume = refusalNotice.suppress();
+  return () => {
+    clearSignInNotice();
+    resume();
+  };
 }

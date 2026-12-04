@@ -7,6 +7,7 @@ import {
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
+import { signInNoticeOwed } from './sign-in-notice';
 
 /**
  * What happens to a device whose account was just confirmed disabled, and the
@@ -278,9 +279,22 @@ export function clearSessionEnded(): void {
  * runs. The latch is only ever raised by a probe, and probes only run when
  * there IS a session, so a device that has never lost one still gets the
  * marketing screen.
+ *
+ * A sentence owed on the sign-in screen (sign-in-notice.ts signInNoticeOwed:
+ * the disabled-account sentence kept, or on its way at the SIGNED_OUT) also
+ * sends the phone there, latch or no latch. This is read only by the
+ * redirects (RootGate's effect and onForcedSignOut). It does not choose where
+ * the auth group opens when RootGate's Stack mounts again after a gate (the
+ * set-up hold, the code screen, the lock): that Stack starts on (auth), and
+ * on Welcome if a stockpilot://welcome link was opened earlier in the
+ * process, with no redirect after it (walk F3; signed-out-landing.test.ts
+ * header). The sentence is only ever kept for a
+ * session that ended involuntarily, and a deliberate sign-out, a new
+ * sign-in and leaving the sign-in screen all end it, so it never holds a
+ * phone away from Welcome after the person has moved on.
  */
 export function signedOutRoute(): string {
-  return sessionEndedPending ? AUTH_SIGN_IN_ROUTE : AUTH_WELCOME_ROUTE;
+  return sessionEndedPending || signInNoticeOwed() ? AUTH_SIGN_IN_ROUTE : AUTH_WELCOME_ROUTE;
 }
 
 /**

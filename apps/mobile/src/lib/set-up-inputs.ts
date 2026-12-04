@@ -531,6 +531,23 @@ export function membershipAnswerStands(userId: string | null): boolean {
   return !!empty && liveAt !== undefined && liveAt > empty.seq;
 }
 
+/**
+ * THE ACCOUNT IS IN NO WORKSPACE (the phone follow-up, 2026-12; walk N
+ * Unexpected 4): this run's membership answer for it lists none, and that
+ * answer stands (membershipAnswerStands: an account check that started after
+ * the first such answer found the account live, so it is not a disabled
+ * account's empty read). Home, Inventory and the Books tab then say so
+ * (proposed-copy.ts NOT_IN_WORKSPACE_COPY) in place of a list that "did not
+ * load". False for an earlier run's save, a read that failed or did not
+ * answer, and an empty answer the check has not confirmed: those stay "could
+ * not check" (use-workspace.ts NO_WORKSPACE_LINE).
+ */
+export function accountInNoWorkspace(userId: string | null): boolean {
+  const account = userId ? memberships.get(userId) : undefined;
+  if (!account || account.readSeq === null) return false;
+  return Object.keys(account.orgs).length === 0 && membershipAnswerStands(userId);
+}
+
 /** The first recorded answer of this session without the workspace, if the newest is one. */
 function removalMark(userId: string, orgId: string): AnswerMark | null {
   const kept = signInAnswers.get(userId);

@@ -516,7 +516,12 @@ describe('5. the whole set: every place the phone reads the level, the factors o
   });
 
   it('the tour state is read only after the same questions the snapshot pull asks', () => {
-    const tour = functionText('src/lib/onboarding.ts', 'getTourState');
+    // getTourState is readTourStateForOffer with "nothing seen" for a failed
+    // read; the questions are asked there.
+    expect(functionText('src/lib/onboarding.ts', 'getTourState')).toContain(
+      'return (await readTourStateForOffer()) ?? { completed: {}, dismissed: {} };',
+    );
+    const tour = functionText('src/lib/onboarding.ts', 'readTourStateForOffer');
     const scope = tour.indexOf('const { userId, stepUpOwed } = await liveOutboxScope();');
     const hold = tour.indexOf(
       'if (!userId || stepUpOwed || setUpHoldIn(userId)) return { completed: {}, dismissed: {} };',

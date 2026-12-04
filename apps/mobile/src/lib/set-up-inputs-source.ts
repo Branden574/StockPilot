@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { signOutDisabledAccount } from './account-disabled-sign-out';
 import { PROBE_TIMEOUT_MS, withTimeout } from './account-eviction';
 import { readSessionForMembership, signedInSessionId } from './membership-read-session';
+import { classifyOwnProfileRead } from './own-profile-read';
 import { handOverLiveUser } from './mfa-reconcile';
 import { noteSavedHoldWorkspace } from './set-up-hold';
 import {
@@ -60,29 +61,9 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   if (orgs === null) noteSetUpReadOutcome(user.id, readSeq, 'no-answer');
 }
 
-/** What the account check found (classifyOwnProfileRead). */
-export type AccountCheckFinding = 'live' | 'disabled' | 'unknown';
-
-/**
- * The account's own profile row as the check read it: `{ data, error }` from
- * `.maybeSingle()`, or null when no answer came in time.
- *   'live'     the row is this account's and `disabled_at` is null;
- *   'disabled' the row is this account's and `disabled_at` holds a time;
- *   'unknown'  anything else: no answer, an error (a refused or expired
- *              token, a 5xx), no row (a read that did not go out as this
- *              account reads none), another account's row, or a value of
- *              another type. Nothing is decided on it.
- */
-export function classifyOwnProfileRead(
-  res: { data?: unknown; error?: unknown } | null | undefined,
-  userId: string,
-): AccountCheckFinding {
-  if (!res || res.error) return 'unknown';
-  const row = res.data as { id?: unknown; disabled_at?: unknown } | null | undefined;
-  if (!row || typeof row !== 'object' || row.id !== userId) return 'unknown';
-  if (row.disabled_at === null) return 'live';
-  return typeof row.disabled_at === 'string' && row.disabled_at ? 'disabled' : 'unknown';
-}
+// The own-profile classification is shared with the check made when the auth
+// server refuses the session (own-profile-read.ts); exported here as before.
+export { classifyOwnProfileRead, type AccountCheckFinding } from './own-profile-read';
 
 /**
  * THE ACCOUNT CHECK (set-up-inputs.ts requestAccountCheck), asked for when a

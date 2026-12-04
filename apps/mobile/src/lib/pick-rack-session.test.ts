@@ -26,6 +26,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { completionConfirmButtons } from './pick-completion';
 import {
+  choiceDropped,
   chooserFocusAfter,
   chooserView,
   chosenPickRacks,
@@ -42,6 +43,7 @@ import {
   racksForConfirm,
   racksOnScreen,
   racksUnavailable,
+  racksUnavailableSentence,
   reconcileRackChoices,
   rereadOnReconnect,
   restingRacks,
@@ -53,6 +55,7 @@ import {
   type PickRacksEvent,
   type PickRacksSession,
 } from './pick-racks';
+import { PICK_RACKS_REFRESH_FAILED_KEPT_COPY } from './proposed-copy';
 
 const LINE_A = '0e000000-0000-0000-0000-0000000000a1';
 const LINE_B = '0e000000-0000-0000-0000-0000000000b1';
@@ -254,7 +257,7 @@ describe('a re-read that succeeds', () => {
     });
   });
 
-  it('a rack still listed but holding less is kept: the check before sending says so in the server words', () => {
+  it("a rack still listed but holding less is kept: the check before sending says so in the phone's words", () => {
     const before = run(
       { type: 'read_ok', options: RACKS },
       { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
@@ -262,8 +265,9 @@ describe('a re-read that succeeds', () => {
     const less = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
     const s = pickRacksReducer(before, { type: 'read_ok', options: less });
     expect(s.choices[LINE_A]).toEqual({ mode: 'single', locationId: RC_B });
+    // No read happens in this check: the first sentence alone.
     expect(() => sends(s)).toThrow(
-      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. Reload the page to see what it holds now.',
+      /^Notebook: A rack you chose holds 1, less than the 5 you chose from it\.$/,
     );
   });
 
@@ -461,9 +465,7 @@ describe('a refused split lands on the rack to fix', () => {
 
   it('A 3 + E 3 (E holds 2): refused before sending, landing on E, not on A', () => {
     const { s, chosen } = refusedBeforeSending({ [RC_A]: 3, [RC_E]: 3 });
-    expect(chosen.message).toBe(
-      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. Reload the page to see what it holds now.',
-    );
+    expect(chosen.message).toBe('Notebook: A rack you chose holds 2, less than the 3 you chose from it.');
     expect(chosen.locationId).toBe(RC_E);
     expect(rackToLandOn(s.choices[LINE_A], AE, chosen.locationId)).toBe(RC_E);
   });
@@ -519,8 +521,10 @@ describe('after the server refuses a rack and the racks are read again', () => {
     const r = pickCompleteRefusal(refusal(LINE_A, RC_B, 1, 5), LINES);
     expect(r.rereadRacks).toBe(true);
     expect(r.message).toBe(
-      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. Reload the page to see what it holds now.',
+      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. The racks shown are up to date; choose again.',
     );
+    // Said only once the re-read answered; if it fails, the first half alone.
+    expect(r.unrefreshedMessage).toBe('Notebook: A rack you chose holds 1, less than the 5 you chose from it.');
     const now = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
     s = pickRacksReducer(s, { type: 'read_ok', options: now });
     // What the picker sees: RC-B still chosen, holding 1.
@@ -528,9 +532,10 @@ describe('after the server refuses a rack and the racks are read again', () => {
     const view = chooserView(racksByLine(racksOnScreen(s)).get(LINE_A)!, 5, s.choices[LINE_A]);
     expect(view.effective).toEqual({ mode: 'single', locationId: RC_B });
     expect(racksByLine(racksOnScreen(s)).get(LINE_A)!.find((o) => o.locationId === RC_B)!.quantity).toBe(1);
-    // The retry: refused here, in the same sentence, before anything is sent.
+    // The retry: refused here, before anything is sent, in the first sentence
+    // alone (no read of the racks happens in this check).
     const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
-    expect(retry).toEqual({ ok: false, lineId: LINE_A, locationId: RC_B, message: r.message });
+    expect(retry).toEqual({ ok: false, lineId: LINE_A, locationId: RC_B, message: r.unrefreshedMessage });
   });
 
   it('a split: the refused rack stays ticked; the retry is refused before sending and lands on it', () => {
@@ -543,9 +548,7 @@ describe('after the server refuses a rack and the racks are read again', () => {
     expect(s.choices[LINE_A]).toEqual({ mode: 'split', takes: { [RC_A]: 2, [RC_B]: 3 } });
     const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
     if (retry.ok) throw new Error('expected a refusal');
-    expect(retry.message).toBe(
-      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. Reload the page to see what it holds now.',
-    );
+    expect(retry.message).toBe('Notebook: A rack you chose holds 2, less than the 3 you chose from it.');
     expect(rackToLandOn(s.choices[LINE_A], now, retry.locationId)).toBe(RC_B);
   });
 
@@ -556,6 +559,105 @@ describe('after the server refuses a rack and the racks are read again', () => {
     );
     s = pickRacksReducer(s, { type: 'read_ok', options: RACKS.filter((o) => o.locationId !== RC_B) });
     expect(s.choices[LINE_A]).toBeUndefined();
+  });
+
+  it('a failed re-read after the refusal: the retry says the first sentence alone, as every check before sending does', () => {
+    let s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    );
+    // The racks were read well once, RC-B held less after; the newest read failed.
+    s = pickRacksReducer(s, { type: 'read_ok', options: RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o)) });
+    s = pickRacksReducer(s, { type: 'read_failed' });
+    expect(() => sends(s)).toThrow(
+      /^Notebook: A rack you chose holds 1, less than the 5 you chose from it\.$/,
+    );
+  });
+});
+
+// A choice a new read dropped: the line says so (it is no longer what the
+// picker chose, and nothing on screen would tell them otherwise).
+describe('a line whose choice a new read dropped says so', () => {
+  const chosen = run(
+    { type: 'read_ok', options: RACKS },
+    { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    { type: 'choose', lineId: LINE_B, state: { mode: 'single', locationId: RC_C } },
+  );
+  const withoutB = RACKS.filter((o) => o.locationId !== RC_B);
+
+  it('only the line whose rack went; never before a read, never for a line with no choice', () => {
+    expect(choiceDropped(PICK_RACKS_SESSION_START, LINE_A)).toBe(false);
+    expect(choiceDropped(chosen, LINE_A)).toBe(false);
+    const s = pickRacksReducer(chosen, { type: 'read_ok', options: withoutB });
+    expect(choiceDropped(s, LINE_A)).toBe(true);
+    expect(choiceDropped(s, LINE_B)).toBe(false);
+    // A line never changed: the same read says nothing on it.
+    const untouched = run({ type: 'read_ok', options: RACKS }, { type: 'read_ok', options: withoutB });
+    expect(choiceDropped(untouched, LINE_A)).toBe(false);
+  });
+
+  it('stays through more reads, failed or not, until the picker chooses on the line again', () => {
+    let s = pickRacksReducer(chosen, { type: 'read_ok', options: withoutB });
+    s = pickRacksReducer(s, { type: 'read_failed' });
+    expect(choiceDropped(s, LINE_A)).toBe(true);
+    s = pickRacksReducer(s, { type: 'read_ok', options: RACKS });
+    expect(choiceDropped(s, LINE_A)).toBe(true);
+    expect(s.dropped).toEqual([LINE_A]);
+    // Choosing again answers it.
+    const chose = pickRacksReducer(s, { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_A } });
+    expect(choiceDropped(chose, LINE_A)).toBe(false);
+    // So does "Use suggested" (nothing to undo, the note still goes).
+    const suggested = pickRacksReducer(s, { type: 'choose', lineId: LINE_A, state: undefined });
+    expect(choiceDropped(suggested, LINE_A)).toBe(false);
+    expect(suggested.choices).toBe(s.choices);
+  });
+
+  it('goes when the quantity is cleared or the pick is sent', () => {
+    const s = pickRacksReducer(chosen, { type: 'read_ok', options: withoutB });
+    expect(choiceDropped(pickRacksReducer(s, { type: 'quantity', lineId: LINE_A, picking: 0 }), LINE_A)).toBe(false);
+    // Another quantity: still said.
+    expect(pickRacksReducer(s, { type: 'quantity', lineId: LINE_A, picking: 3 })).toBe(s);
+    const sent = pickRacksReducer(s, { type: 'sent' });
+    expect(sent.dropped).toEqual([]);
+    expect(sent.choices).toEqual({});
+  });
+
+  it('chosen again and dropped again: said again, once', () => {
+    let s = pickRacksReducer(chosen, { type: 'read_ok', options: withoutB });
+    s = pickRacksReducer(s, { type: 'read_ok', options: RACKS });
+    s = pickRacksReducer(s, { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } });
+    s = pickRacksReducer(s, { type: 'read_ok', options: withoutB });
+    expect(s.dropped).toEqual([LINE_A]);
+  });
+});
+
+// The sentence over the pick when the newest read of the racks failed.
+describe('the racks could not be read again: what the screen says', () => {
+  it('never read well: core sentence (each line is taken in the usual order, which is what happens)', () => {
+    expect(racksUnavailableSentence(run({ type: 'read_failed' }), LINES)).toBe(PICK_RACKS_UNAVAILABLE_COPY);
+  });
+
+  it('read well before, with no choice kept: core sentence too', () => {
+    const s = run({ type: 'read_ok', options: RACKS }, { type: 'read_failed' });
+    expect(racksUnavailableSentence(s, LINES)).toBe(PICK_RACKS_UNAVAILABLE_COPY);
+  });
+
+  it('read well before, with a choice kept that Complete will send: the choices are kept and checked', () => {
+    const s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+      { type: 'read_failed' },
+    );
+    expect(racksUnavailableSentence(s, LINES)).toBe(PICK_RACKS_REFRESH_FAILED_KEPT_COPY);
+    expect(racksUnavailableSentence(s, LINES)).toBe(
+      "The racks couldn't be refreshed. Your rack choices are kept and will be checked when you complete picking.",
+    );
+    // ...and Complete does send it.
+    expect(sends(s).racks).toEqual([{ lineId: LINE_A, racks: [{ locationId: RC_B, quantity: 5 }] }]);
+    // A kept choice on a line now picking nothing is not sent: core sentence.
+    expect(racksUnavailableSentence(s, [{ ...LINES[0]!, picking: 0 }, LINES[1]!])).toBe(
+      PICK_RACKS_UNAVAILABLE_COPY,
+    );
   });
 });
 
