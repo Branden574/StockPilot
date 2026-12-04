@@ -391,8 +391,10 @@ select is(
   'P1: the engine minus its pick-local lines IS 0495''s body, and minus 0495''s too the 0373 body: without the flag every draw is unchanged');
 -- Re-pinned by 0497: both bodies are first taken back to 0496's (the lines
 -- tagged -- same-item removed and the loop's for update of ii put back; 0497 P1).
+-- Re-pinned by 0499 (S88): each body is first taken back to 0497's by removing
+-- the S88 lookup block 0499 adds before the row lock (0499's test R1).
 select is(
-  (select md5(pg_temp.strip(replace(regexp_replace(c.prosrc, '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|' || md5(pg_temp.strip(replace(regexp_replace(w.prosrc, '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|'
+  (select md5(pg_temp.strip(replace(regexp_replace(regexp_replace(c.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|' || md5(pg_temp.strip(replace(regexp_replace(regexp_replace(w.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|'
           || (pg_temp.strip(w.prosrc, 'pick-rack') = c.prosrc)::text
      from pg_proc c, pg_proc w
     where c.oid = 'public.complete_picking(uuid)'::regprocedure

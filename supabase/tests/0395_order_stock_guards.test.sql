@@ -1,4 +1,7 @@
 -- supabase/tests/0395_order_stock_guards.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0395 (small fixes, slice 2): order and stock
 -- guards the web app applied, now applied by the database for every caller.
 -- Written to fail against the pre-0395 head (0394, after security A3 and
@@ -425,7 +428,7 @@ $b1$, ''))
   -- Re-pinned by 0416 (was 535fc49935f15adc8d7dfa78836a06af|47cabcd1fe4f52fb7b2b6b6b64b68da1):
   -- slice E adds three blocks; 0416 R6 proves that removing them gives 0395's body
   -- (535fc499), from which removing 0395's text gives 0390's (47cabcd1).
-  'dfbd31ed1083df82ae6de3cbb13b6c27|6b3de8813e7ca934bf25afbfa3481e5c',
+  'bf4aefeecb77b031edfda0414a507be8|cb639cf070c02e678b886858f97313c5',
   'R1: cancel_order_request has 0395''s body (md5 535fc499), and removing the added text gives production''s body exactly (47cabcd1): the requester''s window (N1) and the restock link (L115) are the only changes');
 
 select is(
@@ -449,7 +452,7 @@ $b0$, ''))
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5|293ce0e76d195bb13105cfd1c067de82):
   -- slice E adds the warehouse term; 0416 R5 proves that removing it gives 0395's body
   -- (14e49293), from which removing 0395's text gives 0390's (293ce0e7).
-  'b62fbb68ee0d0eb44a9e641921a757e5|0d385fd7f11813e1b4a6886e9d079ea9',
+  '83afabedd62b92a87569d1fd31dbdeb6|c093ac9d0c1ac6d303de4059e4e6c441',
   'R2: reopen_picking has 0395''s body (md5 14e49293), and removing the added text gives production''s body exactly (293ce0e7): the movement link (L115) is the only change');
 
 select is(
@@ -458,7 +461,7 @@ select is(
           or not public.is_org_member(v_req.organization_id)
           or not public.module_enabled(v_req.organization_id, 'orders')$b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.confirm_physical_signature(uuid, text)')),
-  'c0d1c11d31dd86e072f05b72f299535c|f7a14a46d2c70f635c3da844c786ce67',
+  '2954db8b4084e9700afa224bfda85612|4e5a0c7d57d289a45cac9f0074c4fb4a',
   'R3: confirm_physical_signature has 0395''s body (md5 c0d1c11d), and removing the added text gives production''s body exactly (f7a14a46): the driver''s membership and module terms (L129b) are the only change');
 
 select is(
@@ -838,11 +841,11 @@ $b0$, '')) as m
   -- and reopen_picking=d5d629e4134fd7581280a1bd05cbcef9|aba2579ec63fcd5400abae9cf5591ac2):
   -- the two bodies carry slice E's blocks; 0416 R5, R6 and P1 prove each definition is
   -- otherwise 0395's.
-  'cancel_order_request=2e0dc970ed9a59389a2828130584ca09|de3092c0a25a80469dbd399e6e05960b\n'
-  'confirm_physical_signature=0ce2f35c507bef9e53f58ada6590993d|76899ffd767f579d61cfd2a6fccd1fb7\n'
+  'cancel_order_request=6a172ebeb896615c1613d8d125c2ca48|a620d1193258071b24287cc484e3cb63\n'
+  'confirm_physical_signature=2ffceb89b1102f43863c7976035dee3a|0723489f7f4a00102ffac7df54f5c2a1\n'
   'post_cycle_count=40528d9207c8fe353b04d48bc0284acb|d2eee4d6216069731f965e9d2853c832\n'
   'post_receipt_v2=822851e86940eda3a9ad627cc53b3bcc|d40d3757f56f552c361acfbac0232c9b\n'
-  'reopen_picking=4b48d06fdc72c38a4ad07be9f0dcc528|103ef9f176b21ea0ac4d7ba38168edd6\n'
+  'reopen_picking=d9c1e9f53aa6f6952d4d84fe2e9752ff|8af62f39d41b86e82d5ba32b7c89c1f0\n'
   'reverse_receipt=774eb447eaf4d8340522f159295a9377|4c049069d229b92b9b121d723cff081e\n'
   'transfer_stock=6a21d824bb893511cf72d192acb6043a|6231a20a470cd1991d32de9effe472c8',
   'R11: for each of the ten, the whole definition (pg_get_functiondef) is 0395''s (_notify_order_request_changes: with the later notice-audience changes), and removing the added text gives production''s definition exactly (that one: with those changes only): arguments and defaults, result, volatility, SECURITY mode and SET clauses are unchanged, not only the body');
@@ -1080,12 +1083,15 @@ select is(
 select is(
   pg_temp.attempt('authenticated', :drv, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans),
                   format('delete from public.organization_members where organization_id = %L and user_id = %L', :orgA, :drv)),
-  '42501:-:forbidden',
-  'S2: a driver removed from the organization after the assignment is refused');
+  -- Re-pinned by 0499 (S88; was 42501:-:forbidden): outside the order's
+  -- organization now, so the order is answered as not found.
+  'P0002:-:order_request_not_found',
+  'S2: a driver removed from the organization after the assignment is refused (not found: no longer a member)');
 select is(
   pg_temp.attempt('authenticated', :drv, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans),
                   format('update public.user_profiles set disabled_at = now() where id = %L', :drv)),
-  '42501:-:forbidden',
+  -- Re-pinned by 0499 (S88; was 42501:-:forbidden), as S2.
+  'P0002:-:order_request_not_found',
   'S3: so is a disabled driver (is_org_member counts the member as the rest of the order functions do)');
 select is(
   pg_temp.attempt('authenticated', :drv, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans),

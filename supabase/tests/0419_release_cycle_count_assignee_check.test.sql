@@ -560,8 +560,10 @@ select is(
   pg_temp.attempt('authenticated', :rmv, format('select public.release_picking(%L)', :oRmv)) || ' / '
   || pg_temp.attempt('authenticated', :dis, format('select public.release_picking(%L)', :oDis)) || ' / '
   || pg_temp.each(array['stf', 'mgr'], format('select public.release_picking(%L)', :oNone)),
-  '42501:-:forbidden / 42501:-:forbidden / stf=42501:-:forbidden, mgr=ok:1',
-  'S1: the twin, release_picking (0240): the removed picker and the disabled picker are refused their own pick, and plain staff an order with no picker; a manager releases it');
+  -- Re-pinned by 0499 (S88; was 42501:-:forbidden for the first two): the
+  -- removed and the disabled picker are outside the organization and get not found.
+  'P0002:-:order_request_not_found / P0002:-:order_request_not_found / stf=42501:-:forbidden, mgr=ok:1',
+  'S1: the twin, release_picking (0240): the removed picker and the disabled picker are refused their own pick (not found, since 0499), and plain staff an order with no picker; a manager releases it');
 select is(
   pg_temp.each(array['rmvMgr', 'disMgr', 'mgr'], format('select public.assign_cycle_count(%L, %L)', :cUn, :asg)) || ' / '
   || pg_temp.each(array['rmvMgr', 'disMgr', 'mgr'],

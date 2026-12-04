@@ -1,4 +1,7 @@
 -- supabase/tests/0391_place_order_request.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0391 (phone ordering PO-2): one create path for
 -- every order request, and no duplicate order from a retry, a double tap or a
 -- lost answer.
@@ -933,7 +936,7 @@ select is(
   -- nobody's own, and gives the requester's cancel only to someone who may still place
   -- orders in the organization (0416 R6: removing the three gives this body exactly); the
   -- cancel and its restocks are unchanged.
-  'cancel_order_request(uuid,text)|dfbd31ed1083df82ae6de3cbb13b6c27|true|{"search_path=public, extensions"}|postgres\n'
+  'cancel_order_request(uuid,text)|bf4aefeecb77b031edfda0414a507be8|true|{"search_path=public, extensions"}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   'has_org_role(uuid,text)|10422b29a6e15acd003d4f11ed28e90c|true|{search_path=public}|postgres\n'
   'has_permission(uuid,text)|cc0accdad7e2fdf4f88aa82aa887e85f|true|{search_path=public}|postgres\n'
@@ -975,7 +978,7 @@ select is(
   -- c2c2081cea37eb5ca075f8845e08a477|8): only the md5 of
   -- _notify_order_request_changes moved (Z1 above); the same rows with its old
   -- md5 (438e6764) put back give the old value.
-  '3fc1d8d7aa9145f3abf7040751f6e539|8',
+  '0c08ac66a8b7832bf06c3edfe9ba9468|8',
   'Z2: the set fingerprint of the first eight (0385 Z1 form, grants included) equals production''s at build start (it moved from the plan''s 5992f083...|8 only by 0390''s cancel_order_request edit)');
 select is(
   (select string_agg(x.relname || '=' || x.v, E'\n' order by x.relname) from (
