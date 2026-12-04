@@ -19,6 +19,10 @@ import { ServiceContext, ServiceError, assertPermission } from './context';
  *   - viewer with rows               → only sees those categories
  *   - viewer + null category         → never visible to restricted viewers
  */
+
+/** set_user_category_access's message for a category of another organization (0462). */
+const CATEGORY_NOT_IN_ORG_MESSAGE = 'A category is not part of this organization.';
+
 export class UserCategoriesService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -153,6 +157,14 @@ export class UserCategoriesService {
     if (error) {
       if (error.code === 'P0002') {
         throw new ServiceError('not_found', 'User is not a member of this organization.');
+      }
+      // The database's own refusal of a category outside this organization
+      // (set_user_category_access, 0462): a stale list, not a missing role.
+      if (error.code === '42501' && error.message === CATEGORY_NOT_IN_ORG_MESSAGE) {
+        throw new ServiceError(
+          'validation_error',
+          'One of these categories is not part of this organization. Reload the page and try again.',
+        );
       }
       if (error.code === '42501') {
         throw new ServiceError('forbidden', 'Manager role required to assign categories.');
