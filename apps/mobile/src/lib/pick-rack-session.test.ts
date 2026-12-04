@@ -11,7 +11,10 @@
  *     dropped when one is not);
  *   - a quantity cleared drops the line's choice;
  *   - the racks read again only when the connection comes back;
- *   - Complete runs once.
+ *   - Complete runs once;
+ *   - a rack refused by the server, after the racks are read again (the walk's
+ *     F5), and where a refused split lands (F4);
+ *   - "Split across racks" only with more than one listed rack (F8).
  *
  * Made-up data only (the repository is public).
  */
@@ -27,15 +30,18 @@ import {
   firstTickedRack,
   PICK_RACKS_SESSION_START,
   pickCompleteBody,
+  pickCompleteRefusal,
   pickCompletionRacks,
   pickRacksReducer,
   rackChoiceHoldsUpdate,
   racksByLine,
+  rackToLandOn,
   racksForConfirm,
   racksOnScreen,
   racksUnavailable,
   reconcileRackChoices,
   rereadOnReconnect,
+  splitOffered,
   totalAnnouncement,
   withPickRacks,
   type PickRackLine,
@@ -50,6 +56,7 @@ const ITEM_STAPLER = '0e000000-0000-0000-0000-00000000aa02';
 const RC_A = '0e000000-0000-0000-0000-00000000d0a1';
 const RC_B = '0e000000-0000-0000-0000-00000000d0b1';
 const RC_C = '0e000000-0000-0000-0000-00000000d0c1';
+const RC_E = '0e000000-0000-0000-0000-00000000d0e1';
 
 function opt(over: Partial<PickRackOption>): PickRackOption {
   return {
@@ -409,10 +416,149 @@ describe('where focus lands', () => {
     });
   });
 
+  it('after "Use suggested" on a one-rack line (no "Split across racks"): the rack itself', () => {
+    const lineB = racksByLine(RACKS).get(LINE_B)!;
+    expect(chooserFocusAfter('suggested', { mode: 'single', locationId: RC_C }, lineB)).toEqual({
+      kind: 'box',
+      locationId: RC_C,
+    });
+    // The chooser passes what it shows; shown, it is still the target.
+    expect(chooserFocusAfter('suggested', undefined, lineB, true)).toEqual({ kind: 'split' });
+  });
+
   it('the running total is said when it changes, in the words on screen', () => {
     expect(totalAnnouncement(null, '5 of 5 chosen')).toBeNull();
     expect(totalAnnouncement('5 of 5 chosen', '4 of 5 chosen')).toBe('4 of 5 chosen');
     expect(totalAnnouncement('4 of 5 chosen', '4 of 5 chosen')).toBeNull();
     expect(totalAnnouncement('4 of 5 chosen', null)).toBeNull();
+  });
+});
+
+// The walk's F4: a split that gives a rack more than it holds lands on that
+// rack's quantity; a total that does not add up lands on the first ticked one.
+describe('a refused split lands on the rack to fix', () => {
+  // Notebook (line A, 6): RC-A holds 8, RC-E holds 2.
+  const AE: PickRackOption[] = [
+    opt({ locationId: RC_A, locationName: 'RC-A', quantity: 8, listOrder: 1, suggestedTake: 6 }),
+    opt({ locationId: RC_E, locationName: 'RC-E', quantity: 2, listOrder: 2, suggestedTake: 0 }),
+  ];
+  const lines: PickRackLine[] = [{ id: LINE_A, itemId: ITEM_NOTEBOOK, itemName: 'Notebook', picking: 6 }];
+
+  function refusedBeforeSending(takes: Record<string, number>) {
+    const s = run(
+      { type: 'read_ok', options: AE },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'split', takes } },
+    );
+    const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)));
+    if (chosen.ok) throw new Error('expected a refusal');
+    return { s, chosen };
+  }
+
+  it('A 3 + E 3 (E holds 2): refused before sending, landing on E, not on A', () => {
+    const { s, chosen } = refusedBeforeSending({ [RC_A]: 3, [RC_E]: 3 });
+    expect(chosen.message).toBe(
+      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. Reload the page to see what it holds now.',
+    );
+    expect(chosen.locationId).toBe(RC_E);
+    expect(rackToLandOn(s.choices[LINE_A], AE, chosen.locationId)).toBe(RC_E);
+  });
+
+  it('A 3 + E 2 (adds up to 5 of 6): the first ticked rack, A', () => {
+    const { s, chosen } = refusedBeforeSending({ [RC_A]: 3, [RC_E]: 2 });
+    expect(chosen.locationId).toBeNull();
+    expect(rackToLandOn(s.choices[LINE_A], AE, chosen.locationId)).toBe(RC_A);
+  });
+
+  it("the server's pick_rack_short names its rack and lands there; its other refusals keep the first ticked rack", () => {
+    const err = (reason: string, locationId: string) =>
+      Object.assign(new Error(reason), {
+        status: 409,
+        code: 'conflict',
+        details: { reason, lineId: LINE_A, locationId },
+      });
+    const split = { mode: 'split' as const, takes: { [RC_A]: 4, [RC_E]: 2 } };
+    const short = pickCompleteRefusal(err('pick_rack_short', RC_E.toUpperCase()), lines);
+    expect(short.focus).toEqual({ lineId: LINE_A, on: 'racks', locationId: RC_E.toUpperCase() });
+    expect(rackToLandOn(split, AE, short.focus?.locationId)).toBe(RC_E);
+    const notHolding = pickCompleteRefusal(err('pick_rack_not_holding', RC_E), lines);
+    expect(notHolding.focus).toEqual({ lineId: LINE_A, on: 'racks' });
+    expect(rackToLandOn(split, AE, notHolding.focus?.locationId)).toBe(RC_A);
+  });
+
+  it('a named rack that is not ticked, or a single rack: the first ticked rack, or nowhere', () => {
+    expect(rackToLandOn({ mode: 'split', takes: { [RC_A]: 6 } }, AE, RC_E)).toBe(RC_A);
+    expect(rackToLandOn({ mode: 'single', locationId: RC_E }, AE, RC_E)).toBeNull();
+    expect(rackToLandOn(undefined, AE, RC_E)).toBeNull();
+  });
+});
+
+// The walk's F5: the server refuses a rack that now holds less, and the
+// screen reads the racks again. The rack is still listed, so the choice is
+// kept (ticked, now showing what it holds); the next Complete is refused on
+// the phone in the same sentence, and nothing is sent.
+describe('after the server refuses a rack and the racks are read again', () => {
+  const refusal = (lineId: string, locationId: string, holds: number, chosen: number) =>
+    Object.assign(
+      new Error(
+        `A rack you chose holds ${holds}, less than the ${chosen} you chose from it. Reload the page to see what it holds now.`,
+      ),
+      { status: 409, code: 'conflict', details: { reason: 'pick_rack_short', lineId, locationId } },
+    );
+
+  it('one rack: it stays chosen with what it holds now, and the retry is refused before sending', () => {
+    let s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    );
+    // Sent; another session took RC-B from 6 to 1; the server refused.
+    const r = pickCompleteRefusal(refusal(LINE_A, RC_B, 1, 5), LINES);
+    expect(r.rereadRacks).toBe(true);
+    expect(r.message).toBe(
+      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. Reload the page to see what it holds now.',
+    );
+    const now = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
+    s = pickRacksReducer(s, { type: 'read_ok', options: now });
+    // What the picker sees: RC-B still chosen, holding 1.
+    expect(s.choices[LINE_A]).toEqual({ mode: 'single', locationId: RC_B });
+    const view = chooserView(racksByLine(racksOnScreen(s)).get(LINE_A)!, 5, s.choices[LINE_A]);
+    expect(view.effective).toEqual({ mode: 'single', locationId: RC_B });
+    expect(racksByLine(racksOnScreen(s)).get(LINE_A)!.find((o) => o.locationId === RC_B)!.quantity).toBe(1);
+    // The retry: refused here, in the same sentence, before anything is sent.
+    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
+    expect(retry).toEqual({ ok: false, lineId: LINE_A, locationId: RC_B, message: r.message });
+  });
+
+  it('a split: the refused rack stays ticked; the retry is refused before sending and lands on it', () => {
+    let s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'split', takes: { [RC_A]: 2, [RC_B]: 3 } } },
+    );
+    const now = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 2 } : o));
+    s = pickRacksReducer(s, { type: 'read_ok', options: now });
+    expect(s.choices[LINE_A]).toEqual({ mode: 'split', takes: { [RC_A]: 2, [RC_B]: 3 } });
+    const retry = chosenPickRacks(LINES, s.choices, racksByLine(racksOnScreen(s)));
+    if (retry.ok) throw new Error('expected a refusal');
+    expect(retry.message).toBe(
+      'Notebook: A rack you chose holds 2, less than the 3 you chose from it. Reload the page to see what it holds now.',
+    );
+    expect(rackToLandOn(s.choices[LINE_A], now, retry.locationId)).toBe(RC_B);
+  });
+
+  it('a rack the read no longer lists: the choice is dropped and the line is on the suggestion again', () => {
+    let s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    );
+    s = pickRacksReducer(s, { type: 'read_ok', options: RACKS.filter((o) => o.locationId !== RC_B) });
+    expect(s.choices[LINE_A]).toBeUndefined();
+  });
+});
+
+// The walk's F8.
+describe('"Split across racks" needs more than one listed rack', () => {
+  it('one rack: not offered; two or more: offered', () => {
+    expect(splitOffered(racksByLine(RACKS).get(LINE_B)!)).toBe(false);
+    expect(splitOffered(racksByLine(RACKS).get(LINE_A)!)).toBe(true);
+    expect(splitOffered([])).toBe(false);
   });
 });

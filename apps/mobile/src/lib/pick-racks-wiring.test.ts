@@ -89,10 +89,17 @@ describe('each line shows its racks, and the choice goes with Complete', () => {
     expect(pick).toContain(
       "Alert.alert('Could not complete picking', refusal.message, [ { text: 'OK', onPress: () => landOn(refusal.focus, rackChoice) }, ]);",
     );
-    // A split lands on its first ticked rack (firstTickedRack).
+    // A split lands on the rack that gives more than it holds, else its first
+    // ticked rack (rackToLandOn, tested in pick-rack-session.test.ts); the
+    // check before sending names that rack.
     expect(pick).toContain(
-      'const rack = firstTickedRack(choices[focus.lineId], optionsByLine.get(focus.lineId) ?? []); if (rack) rackInputs.current[focus.lineId]?.[rack]?.focus();',
+      'const rack = rackToLandOn( choices[focus.lineId], optionsByLine.get(focus.lineId) ?? [], focus.locationId, ); if (rack) rackInputs.current[focus.lineId]?.[rack]?.focus();',
     );
+    expect(
+      pick.split(
+        "landOn({ lineId: chosen.lineId, on: 'racks', locationId: chosen.locationId }, rackChoice)",
+      ).length - 1,
+    ).toBe(2);
   });
 
   // Mutation caught: Complete sent twice (two taps, or the confirmation's
@@ -115,11 +122,19 @@ describe('each line shows its racks, and the choice goes with Complete', () => {
   // The web chooser's keyboard rule, for VoiceOver (chooserFocusAfter and
   // totalAnnouncement are tested in pick-rack-session.test.ts).
   it('VoiceOver: focus moves after Split and Use suggested; an unticked quantity is dimmed; the total is said on iOS', () => {
-    expect(chooser).toContain('const target = chooserFocusAfter(want, view?.effective, ordered);');
+    expect(chooser).toContain('const target = chooserFocusAfter(want, view?.effective, ordered, canSplit);');
     expect(chooser).toContain("if (node) AccessibilityInfo.sendAccessibilityEvent(node, 'focus');");
     expect(chooser).toContain("focusAfter.current = 'split'; onChange(splitFrom(takes));");
     expect(chooser).toContain("focusAfter.current = 'suggested'; onChange(undefined);");
     expect(chooser).toContain('accessibilityState={{ disabled: disabled || !selected }}');
+    // The rack controls carry their roles and states (React Native on iOS
+    // says "radio button" / "checkbox" and checked in the element's value).
+    expect(chooser).toContain(
+      'accessibilityRole="radio" accessibilityLabel={`${spokenPlace(o)}, ${holds}`} accessibilityState={{ checked: on, disabled: off }}',
+    );
+    expect(chooser).toContain(
+      'accessibilityRole="checkbox" accessibilityLabel={`${spokenPlace(o)}, holds ${pickRackQty(o.quantity)}`} accessibilityState={{ checked: selected, disabled }}',
+    );
     expect(chooser).toContain(
       "if (say && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(say);",
     );
@@ -155,5 +170,29 @@ describe("the chooser says what the web chooser says, word for word", () => {
 
   it('never says "book" for a quantity', () => {
     expect(chooser).not.toMatch(/\bbook\b/i);
+  });
+});
+
+// The simulator walk's findings on the chooser (F8, F9, F10).
+describe('the chooser after the first simulator walk', () => {
+  it('"Split across racks" only when the item is on more than one listed rack (splitOffered)', () => {
+    expect(chooser).toContain('const canSplit = splitOffered(ordered);');
+    expect(chooser).toContain("{effective?.mode !== 'split' && canSplit ? ( <ChooserAction ref={splitButton}");
+  });
+
+  it('largest text: a split row puts the name on its own line, so no word breaks inside', () => {
+    expect(chooser).toContain('const stacked = shouldStackRow(useWindowDimensions().fontScale);');
+    expect(chooser).toContain("flexBasis: stacked ? '100%' : 'auto',");
+    expect(chooser).toContain('marginLeft: stacked ? CHECKBOX_SIZE + 10 : 0,');
+  });
+
+  it('at rest the racks are a plain list: no ring until a quantity is entered', () => {
+    const resting = chooser.slice(
+      chooser.indexOf('if (!(picking > 0)) {'),
+      chooser.indexOf('const { suggestion, suggestedIds'),
+    );
+    expect(resting).toContain('testID="pick-rack-resting"');
+    expect(resting).not.toContain('<Ring');
+    expect(resting).not.toContain('CheckboxMark');
   });
 });

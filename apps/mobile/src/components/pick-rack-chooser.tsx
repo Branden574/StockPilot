@@ -1,5 +1,13 @@
 import * as React from 'react';
-import { AccessibilityInfo, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import {
   pickRackPlaceLabel,
@@ -8,7 +16,7 @@ import {
 } from '@stockpilot/core';
 
 import { MIN_TAP } from '@/components/item-verification-card';
-import { CheckboxMark } from '@/components/ui/checkbox';
+import { CHECKBOX_SIZE, CheckboxMark } from '@/components/ui/checkbox';
 import { Body } from '@/components/ui/text';
 import {
   chooserFocusAfter,
@@ -17,6 +25,7 @@ import {
   restingRacks,
   setSplitQuantity,
   splitFrom,
+  splitOffered,
   toggleSplitRack,
   totalAnnouncement,
   type PickRackLineState,
@@ -27,6 +36,7 @@ import {
   PICK_QTY_MAX_FONT_SIZE_MULTIPLIER,
   PICK_QTY_PADDING_X,
 } from '@/lib/pick-qty-field';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -37,13 +47,20 @@ import { useTheme } from '@/lib/use-theme';
  * first.
  *
  *   - Nothing entered: the first four racks (what each holds, the first marked
- *     Suggested) and "and N more", with the one line saying what to do. Nothing
- *     here can be chosen yet.
+ *     Suggested) and "and N more", with the one line saying what to do, as a
+ *     plain list: no ring or box until a quantity is entered, since nothing
+ *     here can be chosen yet (the web draws a faint ring; on a phone it read
+ *     as a control).
  *   - A quantity entered: "Take N of <item> from", one rack as a radio per
  *     rack (the suggestion preselected; a rack that holds too little alone is
- *     offered but cannot be chosen), or "Split across racks": a box and a
- *     quantity per rack in whole units, with the running total. "Use
- *     suggested" goes back to the automatic order.
+ *     offered but cannot be chosen), or "Split across racks" when the item is
+ *     on more than one listed rack: a box and a quantity per rack in whole
+ *     units, with the running total. "Use suggested" goes back to the
+ *     automatic order.
+ *
+ * LARGEST TEXT: past shouldStackRow's scale a split row puts the rack's name
+ * on a line of its own and its quantity under it, so a word ("Suggested")
+ * moves whole to the next line instead of breaking inside.
  *
  * Nothing is sent for a line the picker leaves alone. When the automatic split
  * cannot be known here, nothing is preselected and the line, left alone, is
@@ -86,10 +103,12 @@ export function PickRackChooser({
   splitInputRef?: (locationId: string, el: TextInput | null) => void;
 }) {
   const { c } = useTheme();
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   const ordered = React.useMemo(
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
   );
+  const canSplit = splitOffered(ordered);
   // The chooser with a quantity entered (null at rest).
   const view = ordered.length > 0 && picking > 0 ? chooserView(ordered, picking, state) : null;
   const totalWords =
@@ -107,7 +126,7 @@ export function PickRackChooser({
     const want = focusAfter.current;
     if (!want) return;
     focusAfter.current = null;
-    const target = chooserFocusAfter(want, view?.effective, ordered);
+    const target = chooserFocusAfter(want, view?.effective, ordered, canSplit);
     const node =
       target === null
         ? null
@@ -142,7 +161,7 @@ export function PickRackChooser({
 
   // Nothing entered yet: the same box, so the choice is seen before a
   // quantity is typed. One short row a rack, at most four, then "and N
-  // more"; the rings are drawings, nothing here takes a tap.
+  // more": a plain list, with no ring or box, since nothing here takes a tap.
   if (!(picking > 0)) {
     const { shown, more, firstSuggested } = restingRacks(ordered);
     return (
@@ -151,22 +170,19 @@ export function PickRackChooser({
           Enter a quantity, then choose the rack to take it from.
         </Body>
         {shown.map((o, i) => (
-          <View key={o.locationId} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-            <Ring c={c} on={false} faint />
-            <Body size={12.5} style={{ flex: 1 }}>
-              <Text style={{ color: c.ink }}>{pickRackPlaceLabel(o)}</Text>
-              {i === 0 && firstSuggested ? (
-                <>
-                  {' '}
-                  <Text style={{ color: c.ink3 }}>Suggested</Text>
-                </>
-              ) : null}
-              <Text style={{ color: c.ink3 }}> · holds {pickRackQty(o.quantity)}</Text>
-            </Body>
-          </View>
+          <Body key={o.locationId} size={12.5} testID="pick-rack-resting-row">
+            <Text style={{ color: c.ink }}>{pickRackPlaceLabel(o)}</Text>
+            {i === 0 && firstSuggested ? (
+              <>
+                {' '}
+                <Text style={{ color: c.ink3 }}>Suggested</Text>
+              </>
+            ) : null}
+            <Text style={{ color: c.ink3 }}> · holds {pickRackQty(o.quantity)}</Text>
+          </Body>
         ))}
         {more > 0 ? (
-          <Body size={12} color={c.ink3} style={{ paddingLeft: 24 }}>
+          <Body size={12} color={c.ink3}>
             and {more} more
           </Body>
         ) : null}
@@ -197,7 +213,7 @@ export function PickRackChooser({
           Take {pickRackQty(picking)} of {itemName} from
         </Body>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {effective?.mode !== 'split' ? (
+          {effective?.mode !== 'split' && canSplit ? (
             <ChooserAction
               ref={splitButton}
               label="Split across racks"
@@ -233,6 +249,9 @@ export function PickRackChooser({
             return (
               <Pressable
                 key={o.locationId}
+                ref={(el) => {
+                  boxes.current[o.locationId] = el;
+                }}
                 onPress={() => onChange({ mode: 'single', locationId: o.locationId })}
                 disabled={off}
                 accessibilityRole="radio"
@@ -286,6 +305,9 @@ export function PickRackChooser({
                     gap: 10,
                     flexGrow: 1,
                     flexShrink: 1,
+                    // Largest text: the name takes the whole row, so the
+                    // quantity wraps under it and no word breaks inside.
+                    flexBasis: stacked ? '100%' : 'auto',
                   }}
                 >
                   <CheckboxMark checked={selected} disabled={disabled} />
@@ -314,6 +336,8 @@ export function PickRackChooser({
                   style={{
                     minWidth: PICK_QTY_FIELD_MIN_WIDTH,
                     minHeight: MIN_TAP,
+                    // Stacked: under the rack's name, past its box.
+                    marginLeft: stacked ? CHECKBOX_SIZE + 10 : 0,
                     borderWidth: 1,
                     borderColor: c.hair2,
                     backgroundColor: c.sunk,
@@ -393,16 +417,8 @@ function ChooserAction({
   );
 }
 
-/** A radio's ring: filled at its centre when chosen; faint when it is only a drawing. */
-function Ring({
-  c,
-  on,
-  faint = false,
-}: {
-  c: ReturnType<typeof useTheme>['c'];
-  on: boolean;
-  faint?: boolean;
-}) {
+/** A radio's ring: filled at its centre when chosen. */
+function Ring({ c, on }: { c: ReturnType<typeof useTheme>['c']; on: boolean }) {
   return (
     <View
       pointerEvents="none"
@@ -416,8 +432,6 @@ function Ring({
         borderColor: on ? c.ink : c.ink4,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: faint ? 0.5 : 1,
-        marginTop: faint ? 2 : 0,
       }}
     >
       {on ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.ink }} /> : null}

@@ -40,7 +40,6 @@ import { completionConfirmButtons, completionConfirmMessage } from '@/lib/pick-c
 import {
   chosenPickRacks,
   createCompleteGate,
-  firstTickedRack,
   PICK_RACKS_SESSION_START,
   pickCompleteBody,
   pickCompleteRefusal,
@@ -52,11 +51,13 @@ import {
   racksForConfirm,
   racksOnScreen,
   racksUnavailable,
+  rackToLandOn,
   rereadOnReconnect,
   withPickRacks,
   type CompleteGate,
   type PickRackChoices,
   type PickRackLine,
+  type PickRefusalFocus,
 } from '@/lib/pick-racks';
 import {
   mergePickQuantities,
@@ -325,16 +326,19 @@ export function DigitalPick({
    * rack's quantity of a split (one that can be typed in). A single rack:
    * nothing to type in; the alert names the item.
    */
-  function landOn(
-    focus: { lineId: string; on: 'racks' | 'quantity' } | null,
-    choices: PickRackChoices,
-  ) {
+  function landOn(focus: PickRefusalFocus | null, choices: PickRackChoices) {
     if (!focus) return;
     if (focus.on === 'quantity') {
       inputs.current[focus.lineId]?.focus();
       return;
     }
-    const rack = firstTickedRack(choices[focus.lineId], optionsByLine.get(focus.lineId) ?? []);
+    // A split lands on the rack that gives more than it holds, else its first
+    // ticked rack (rackToLandOn).
+    const rack = rackToLandOn(
+      choices[focus.lineId],
+      optionsByLine.get(focus.lineId) ?? [],
+      focus.locationId,
+    );
     if (rack) rackInputs.current[focus.lineId]?.[rack]?.focus();
   }
 
@@ -367,7 +371,11 @@ export function DigitalPick({
     if (!chosen.ok) {
       gate.done();
       Alert.alert('Could not complete picking', chosen.message, [
-        { text: 'OK', onPress: () => landOn({ lineId: chosen.lineId, on: 'racks' }, rackChoice) },
+        {
+          text: 'OK',
+          onPress: () =>
+            landOn({ lineId: chosen.lineId, on: 'racks', locationId: chosen.locationId }, rackChoice),
+        },
       ]);
       return;
     }
@@ -418,7 +426,11 @@ export function DigitalPick({
     if (!chosen.ok) {
       gate.close();
       Alert.alert('Could not complete picking', chosen.message, [
-        { text: 'OK', onPress: () => landOn({ lineId: chosen.lineId, on: 'racks' }, rackChoice) },
+        {
+          text: 'OK',
+          onPress: () =>
+            landOn({ lineId: chosen.lineId, on: 'racks', locationId: chosen.locationId }, rackChoice),
+        },
       ]);
       return;
     }

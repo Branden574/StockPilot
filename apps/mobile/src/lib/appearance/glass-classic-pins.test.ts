@@ -198,8 +198,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // gone; a quantity cleared drops that line's choice; Complete cannot run twice; a split refusal
   // lands on its first ticked rack; a saved fraction reads as itself. Before this the pin was
   // 8d6af691...336f.
+  // Re-pinned for the first simulator walk: a split refused for a rack that gives more than it
+  // holds lands on that rack's quantity (a total that does not add up still lands on the first
+  // ticked one). Before this the pin was b05f4a7e...74b8.
   'src/components/digital-pick.tsx':
-    'b05f4a7e2dc06642451b8917f65196da8a4cdf4f65107d971d8b9a72196974b8',
+    '91ac383a4066d009d87825c21cc1a9dea6bbe81449bf7e2fc3730f602aa91f79',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':

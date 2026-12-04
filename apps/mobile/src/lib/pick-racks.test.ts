@@ -216,16 +216,19 @@ describe('the check before sending (the server rules, in its sentences)', () => 
     expect(r).toEqual({
       ok: false,
       lineId: LINE_A,
+      // No one rack to blame: the screen lands on the first ticked rack.
+      locationId: null,
       message:
         'Notebook: The racks chosen add up to 4, but the line is picking 5. Make them match, or choose Use suggested.',
     });
   });
 
-  it('a rack given more than it holds is refused in the server words', () => {
+  it('a rack given more than it holds is refused in the server words, naming that rack', () => {
     const r = chosenPickRacks([line()], { [LINE_A]: { mode: 'split', takes: { [RC_A]: 5 } } }, byLine);
     expect(r).toEqual({
       ok: false,
       lineId: LINE_A,
+      locationId: RC_A,
       message:
         'Notebook: A rack you chose holds 3, less than the 5 you chose from it. Reload the page to see what it holds now.',
     });

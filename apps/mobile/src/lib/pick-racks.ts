@@ -461,20 +461,51 @@ export function firstTickedRack(
 }
 
 /**
+ * The split rack quantity a refusal lands on: the rack that gives more than
+ * it holds when the refusal names one that is ticked (the phone's own check,
+ * or the server's pick_rack_short), else the first ticked rack (a total that
+ * does not add up has no one rack to blame). Null for a single rack or no
+ * split.
+ */
+export function rackToLandOn(
+  state: PickRackLineState | undefined,
+  options: readonly PickRackOption[],
+  locationId: string | null | undefined,
+): string | null {
+  if (!state || state.mode !== 'split') return null;
+  if (locationId) {
+    const want = locationId.toLowerCase();
+    const named = Object.keys(state.takes).find((id) => id.toLowerCase() === want);
+    if (named !== undefined) return named;
+  }
+  return firstTickedRack(state, options);
+}
+
+/**
+ * "Split across racks" is offered only when the line's item is on more than
+ * one listed rack: with one there is nothing to split across.
+ */
+export function splitOffered(options: readonly PickRackOption[]): boolean {
+  return options.length > 1;
+}
+
+/**
  * Where VoiceOver goes after "Split across racks" or "Use suggested" removes
  * the control pressed (the web chooser's keyboard rule): after a split, the
  * first rack quantity that can be typed in (a ticked rack), else the first
  * rack's box; after "Use suggested", "Split across racks" when it is shown,
- * else the first rack's box (the suggestion is itself a split).
+ * else the first rack's own control (its box, or its radio when the line is
+ * on one rack and nothing can be split).
  */
 export function chooserFocusAfter(
   want: 'split' | 'suggested',
   effective: PickRackLineState | undefined,
   ordered: readonly PickRackOption[],
+  splitShown: boolean = splitOffered(ordered),
 ): { kind: 'quantity' | 'box'; locationId: string } | { kind: 'split' } | null {
   const first = ordered[0]?.locationId;
   if (want === 'suggested') {
-    if (effective?.mode !== 'split') return { kind: 'split' };
+    if (effective?.mode !== 'split' && splitShown) return { kind: 'split' };
     return first ? { kind: 'box', locationId: first } : null;
   }
   if (effective?.mode !== 'split') return null;
@@ -502,7 +533,9 @@ export function chosenPickRacks(
   lines: readonly PickRackLine[],
   choices: PickRackChoices,
   optionsByLine: ReadonlyMap<string, readonly PickRackOption[]>,
-): { ok: true; racks: PickRackLineChoice[] } | { ok: false; lineId: string; message: string } {
+):
+  | { ok: true; racks: PickRackLineChoice[] }
+  | { ok: false; lineId: string; locationId: string | null; message: string } {
   const out: PickRackLineChoice[] = [];
   for (const line of lines) {
     const state = choices[line.id];
@@ -513,6 +546,7 @@ export function chosenPickRacks(
       return {
         ok: false,
         lineId: line.id,
+        locationId: null,
         message: pickRackRefusalSentence(
           'pick_racks_sum_mismatch',
           { chosen, picking: line.picking },
@@ -526,6 +560,8 @@ export function chosenPickRacks(
         return {
           ok: false,
           lineId: line.id,
+          // The rack that gives more than it holds: the refusal lands on it.
+          locationId: t.locationId,
           message: pickRackRefusalSentence('pick_rack_short', { holds, chosen: t.quantity }, line.itemName),
         };
       }
@@ -672,6 +708,8 @@ export function withPickRacks(
 export interface PickRefusalFocus {
   lineId: string;
   on: 'racks' | 'quantity';
+  /** The rack that gives more than it holds (pick_rack_short), when named. */
+  locationId?: string | null;
 }
 
 export interface PickCompleteRefusal {
@@ -727,7 +765,10 @@ export function pickCompleteRefusal(err: unknown, lines: readonly PickRackLine[]
     return line
       ? {
           message: line.itemName ? `${line.itemName}: ${sentence}` : sentence,
-          focus: { lineId: line.id, on: 'racks' },
+          focus:
+            code === 'pick_rack_short'
+              ? { lineId: line.id, on: 'racks', locationId: str(details?.locationId) }
+              : { lineId: line.id, on: 'racks' },
           rereadRacks: true,
         }
       : { message: sentence, focus: null, rereadRacks: true };
