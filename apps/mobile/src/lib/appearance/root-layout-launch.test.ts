@@ -83,6 +83,9 @@ vi.mock('@/components/account-disabled-screen', () => ({
 vi.mock('@/components/appearance-fallback-notice', () => ({
   AppearanceFallbackNotice: 'AppearanceFallbackNotice',
 }));
+vi.mock('@/components/auth-link-leftover-reset', () => ({
+  AuthLinkLeftoverReset: 'AuthLinkLeftoverReset',
+}));
 vi.mock('@/components/biometric-lock-screen', () => ({
   BiometricLockScreen: 'BiometricLockScreen',
 }));

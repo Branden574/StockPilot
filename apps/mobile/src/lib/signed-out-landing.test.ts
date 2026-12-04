@@ -58,7 +58,9 @@ import { setSessionRefusalCheck, supabase } from './supabase';
  * 57's useNavigationBuilder), so the auth group opens on Welcome. The auth
  * group is then already shown, so the redirect effect does nothing and
  * signedOutRoute() is not read. Without the link the auth group opens on its
- * first screen, sign-in. app/_layout.tsx is the same on main.
+ * first screen, sign-in. app/_layout.tsx was the same on main; RootGate now
+ * clears that auth-group leftover when a gate replaces its Stack
+ * (lib/link-leftover.ts, gate-link-leftover.test.ts).
  *
  * What runs here is the other way out, with no gate: the redirect effect
  * choosing by signedOutRoute(), which follows the sentence (kept, or on its

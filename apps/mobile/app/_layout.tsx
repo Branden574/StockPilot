@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AccountDisabledScreen } from '@/components/account-disabled-screen';
 import { AppearanceFallbackNotice } from '@/components/appearance-fallback-notice';
+import { AuthLinkLeftoverReset } from '@/components/auth-link-leftover-reset';
 import { BiometricLockScreen } from '@/components/biometric-lock-screen';
 import { ColdLaunchSplash } from '@/components/cold-launch-splash';
 import { AppErrorBoundary } from '@/components/error-boundary';
@@ -447,6 +448,12 @@ function RootGate() {
             Stack's defaults (a card pushed over whatever opened them: the
             side menu, the prompt below, a notice). */}
       </Stack>
+      {/* Beside the Stack only, so it unmounts when a gate above replaces the
+          Stack: it then clears a link's auth-group leftover from the root
+          route (lib/link-leftover.ts, walk F3), and the Stack mounts again on
+          its first screen, as with no link. A link that arrives while the
+          gate is up is kept. Draws nothing. */}
+      <AuthLinkLeftoverReset />
       {/* The quiet policy prompt (security tools part 8): over the Stack, never
           in its place, and only here, after every gate above (disabled
           account, passkey notice, code screen, Face ID lock, authenticator
