@@ -37,6 +37,7 @@ import {
   PICK_QTY_PADDING_X,
 } from '@/lib/pick-qty-field';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { headingRowStyles, splitRowStyles } from '@/lib/pick-rack-layout';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -58,9 +59,11 @@ import { useTheme } from '@/lib/use-theme';
  *     units, with the running total. "Use suggested" goes back to the
  *     automatic order.
  *
- * LARGEST TEXT: past shouldStackRow's scale a split row puts the rack's name
- * on a line of its own and its quantity under it, so a word ("Suggested")
- * moves whole to the next line instead of breaking inside.
+ * LARGEST TEXT: past shouldStackRow's scale the heading and each split row
+ * become columns (lib/pick-rack-layout.ts, which says why flexWrap cannot do
+ * it): the heading and a rack's name each get the full width, with the
+ * actions and the quantity under them, so a word ("Suggested", an item's
+ * name) moves whole to the next line instead of breaking inside.
  *
  * Nothing is sent for a line the picker leaves alone. When the automatic split
  * cannot be known here, nothing is preselected and the line, left alone, is
@@ -104,6 +107,8 @@ export function PickRackChooser({
 }) {
   const { c } = useTheme();
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const headingRow = headingRowStyles(stacked);
+  const splitRow = splitRowStyles(stacked, CHECKBOX_SIZE);
   const ordered = React.useMemo(
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
@@ -208,11 +213,11 @@ export function PickRackChooser({
 
   return (
     <View style={box} testID="pick-rack-chooser">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
-        <Body size={12.5} style={{ flexGrow: 1, flexShrink: 1 }}>
+      <View style={headingRow.row}>
+        <Body size={12.5} style={headingRow.heading}>
           Take {pickRackQty(picking)} of {itemName} from
         </Body>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={headingRow.actions}>
           {effective?.mode !== 'split' && canSplit ? (
             <ChooserAction
               ref={splitButton}
@@ -287,7 +292,7 @@ export function PickRackChooser({
               <View
                 key={o.locationId}
                 testID="pick-rack-split-row"
-                style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10 }}
+                style={splitRow.row}
               >
                 <Pressable
                   ref={(el) => {
@@ -298,17 +303,10 @@ export function PickRackChooser({
                   accessibilityRole="checkbox"
                   accessibilityLabel={`${spokenPlace(o)}, holds ${pickRackQty(o.quantity)}`}
                   accessibilityState={{ checked: selected, disabled }}
-                  style={{
-                    minHeight: MIN_TAP,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                    flexGrow: 1,
-                    flexShrink: 1,
-                    // Largest text: the name takes the whole row, so the
-                    // quantity wraps under it and no word breaks inside.
-                    flexBasis: stacked ? '100%' : 'auto',
-                  }}
+                  style={[
+                    { minHeight: MIN_TAP, flexDirection: 'row', alignItems: 'center', gap: 10 },
+                    splitRow.label,
+                  ]}
                 >
                   <CheckboxMark checked={selected} disabled={disabled} />
                   <Body size={13} style={{ flexShrink: 1 }}>
@@ -334,10 +332,9 @@ export function PickRackChooser({
                   // The pick's own quantity field: its size, ceiling and width.
                   maxFontSizeMultiplier={PICK_QTY_MAX_FONT_SIZE_MULTIPLIER}
                   style={{
+                    ...splitRow.field,
                     minWidth: PICK_QTY_FIELD_MIN_WIDTH,
                     minHeight: MIN_TAP,
-                    // Stacked: under the rack's name, past its box.
-                    marginLeft: stacked ? CHECKBOX_SIZE + 10 : 0,
                     borderWidth: 1,
                     borderColor: c.hair2,
                     backgroundColor: c.sunk,

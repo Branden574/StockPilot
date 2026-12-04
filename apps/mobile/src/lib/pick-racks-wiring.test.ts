@@ -180,10 +180,21 @@ describe('the chooser after the first simulator walk', () => {
     expect(chooser).toContain("{effective?.mode !== 'split' && canSplit ? ( <ChooserAction ref={splitButton}");
   });
 
-  it('largest text: a split row puts the name on its own line, so no word breaks inside', () => {
+  // The styles themselves are pinned in pick-rack-layout.test.ts; these keep
+  // the chooser on them (walk-r2 N1: flexBasis on a row did not stack).
+  it('largest text: the heading and each split row take their stacked styles', () => {
     expect(chooser).toContain('const stacked = shouldStackRow(useWindowDimensions().fontScale);');
-    expect(chooser).toContain("flexBasis: stacked ? '100%' : 'auto',");
-    expect(chooser).toContain('marginLeft: stacked ? CHECKBOX_SIZE + 10 : 0,');
+    expect(chooser).toContain('const headingRow = headingRowStyles(stacked);');
+    expect(chooser).toContain('const splitRow = splitRowStyles(stacked, CHECKBOX_SIZE);');
+    expect(chooser).toContain(
+      '<View style={headingRow.row}> <Body size={12.5} style={headingRow.heading}> Take {pickRackQty(picking)} of {itemName} from </Body> <View style={headingRow.actions}>',
+    );
+    expect(chooser).toContain('testID="pick-rack-split-row" style={splitRow.row}');
+    expect(chooser).toContain(
+      "style={[ { minHeight: MIN_TAP, flexDirection: 'row', alignItems: 'center', gap: 10 }, splitRow.label, ]}",
+    );
+    expect(chooser).toContain('style={{ ...splitRow.field, minWidth: PICK_QTY_FIELD_MIN_WIDTH,');
+    expect(chooser).not.toContain('flexBasis');
   });
 
   it('at rest the racks are a plain list: no ring until a quantity is entered', () => {
