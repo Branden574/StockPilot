@@ -1274,7 +1274,7 @@ select is(
   -- line of one item sees what the first took and no line is skipped (0497 P1: removing
   -- them and putting the loop's for update of ii back gives 0496's body exactly); for
   -- an order whose items are each on one line the pick is unchanged (0497 S5).
-  'complete_picking(uuid)|c9e62e1208dcaa77c71212de20c2bade|true|{"search_path=public, extensions"}|postgres\n'
+  'complete_picking(uuid)|9d9eb27f250340a129eb121ae13b1c2a|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.

@@ -18,8 +18,9 @@ import { describeCompletionConfirm } from './readiness-copy';
 //   - pick_rack_options: the rows the page reads (listed places, their takes
 //     for each line's owed quantity, one unlisted number a line);
 //   - order_readiness_facts: each item's numbers the projection reads;
-//   - complete_picking: its lines ordered by item only (two lines of one item
-//     in either order). One click (every quantity_picked null): each line
+//   - complete_picking: its lines ordered by item, then by line id since 0497
+//     (not the projection's line order), so two lines of one item are drawn
+//     in either order. One click (every quantity_picked null): each line
 //     takes min(owed, on hand less other holds, what live places here hold
 //     with Staging), the places as they are now, and on hand as the loop
 //     fetched it, before any draw (0496), or as it is now, after this pick's
@@ -465,7 +466,7 @@ describe('the completion confirm lists what the pick then takes (0496)', () => {
     });
   });
 
-  describe('an item on two lines: listed once, combined (complete_picking orders lines by item only)', () => {
+  describe('an item on two lines: listed once, combined (complete_picking reads them by line id)', () => {
     const twoLines = (
       heldOthers: number,
       picked: [number | null, number | null] = [null, null],

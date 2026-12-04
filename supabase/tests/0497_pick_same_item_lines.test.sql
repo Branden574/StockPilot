@@ -18,7 +18,10 @@
 --       other order's 6 are still held (0496 took 3 and 3: on hand 4);
 --    S2 lines 2 and 2: the same under both;
 --    S3 three lines of one item;
---    S4 the same with a rack choice (complete_picking_with_racks);
+--    S4 the same with a rack choice (complete_picking_with_racks): lines of
+--       one item are read in line id order, so the shortfall falls on the
+--       later line; racks of 3 and 3 while the holds bind are refused
+--       (pick_racks_sum_mismatch on the later line);
 --    S5 orders whose items are each on one line: the same under both (one-
 --       click with a backorder and an organization-level rack, saved
 --       quantities, a Staging refusal, eleven lines);
@@ -29,7 +32,9 @@
 --       (the same under both);
 --    S7 eleven lines, the tenth and eleventh one item: 0496 skipped the
 --       second of them it read (entered: nothing drawn for it; one-click:
---       unpicked).
+--       unpicked);
+--    S8 the same straddle, one-click, while other orders' holds bind;
+--    S9 two lines of one item with one unit under a rental hold.
 --
 -- Roles: fixtures as the test superuser; picks as `authenticated` with
 -- request.jwt.claim.sub. begin/rollback: nothing leaks. Namespace c0497000.
@@ -37,7 +42,7 @@
 
 begin;
 
-select plan(26);
+select plan(32);
 
 \set org  '\'c0497000-0000-0000-0000-000000000001\''
 \set mgr  '\'c0497000-0000-0000-0000-000000000002\''
@@ -87,12 +92,17 @@ insert into fx_item (k, id, held_others) values
   ('st',  'c0497000-0000-0000-0000-0000000001b6', 0),  -- S5c: stock waits in Staging
   ('ty',  'c0497000-0000-0000-0000-0000000001c1', 6),  -- S6: typed 3 and 3
   ('tz',  'c0497000-0000-0000-0000-0000000001c2', 0),  -- S6b: typed 3 and 8, 10 here and 5 on an archived rack
-  ('tq',  'c0497000-0000-0000-0000-0000000001c3', 0);  -- S6c: typed 3 and 8, on hand 10
+  ('tq',  'c0497000-0000-0000-0000-0000000001c3', 0),  -- S6c: typed 3 and 8, on hand 10
+  ('rn',  'c0497000-0000-0000-0000-0000000001d1', 0);  -- S9: one unit under a rental hold
 -- S5d: eleven items, one line each; S7: ten items, the tenth on two lines.
 insert into fx_item (k, id)
 select 'u' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000004' || lpad(g::text, 2, '0'))::uuid from generate_series(1, 11) g;
 insert into fx_item (k, id)
 select 's' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000005' || lpad(g::text, 2, '0'))::uuid from generate_series(1, 10) g;
+-- S8: ten items, the tenth on two lines, other orders holding 2 of it.
+insert into fx_item (k, id, held_others)
+select 'w' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000009' || lpad(g::text, 2, '0'))::uuid, case when g = 10 then 2 else 0 end
+  from generate_series(1, 10) g;
 
 create temp table fx_hold (k text not null, loc uuid not null, q numeric not null);
 insert into fx_hold (k, loc, q) values
@@ -108,9 +118,10 @@ insert into fx_hold (k, loc, q) values
   ('st', :rA, 1), ('st', :'stg', 3),
   ('ty', :rA, 10),
   ('tz', :rA, 10), ('tz', :rD, 5),
-  ('tq', :rA, 10);
+  ('tq', :rA, 10),
+  ('rn', :rA, 4);
 insert into fx_hold (k, loc, q) select k, :rA, 2 from fx_item where k ~ '^u[0-9]{2}$';
-insert into fx_hold (k, loc, q) select k, :rA, 5 from fx_item where k ~ '^s[0-9]{2}$';
+insert into fx_hold (k, loc, q) select k, :rA, 5 from fx_item where k ~ '^[sw][0-9]{2}$';
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type)
 select f.id, :org, :wh, 'SI-' || upper(f.k), 'Same item ' || f.k,
        coalesce((select sum(h.q) from fx_hold h where h.k = f.k), 0), 'active', 'none'
@@ -136,7 +147,9 @@ insert into fx_order (k, id, status, num) values
   ('ty2', 'c0497000-0000-0000-0000-0000000002c2', 'picking_in_progress', 9722),
   ('ty3', 'c0497000-0000-0000-0000-0000000002c3', 'picking_in_progress', 9723),
   ('sk1', 'c0497000-0000-0000-0000-0000000002d1', 'picking_in_progress', 9731),
-  ('sk2', 'c0497000-0000-0000-0000-0000000002d2', 'picking_in_progress', 9732);
+  ('sk2', 'c0497000-0000-0000-0000-0000000002d2', 'picking_in_progress', 9732),
+  ('sk3', 'c0497000-0000-0000-0000-0000000002d3', 'picking_in_progress', 9733),
+  ('rnt', 'c0497000-0000-0000-0000-0000000002e1', 'picking_in_progress', 9741);
 insert into public.order_requests (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type, order_number)
 select o.id, :org, :wh, o.status, :mgr, 'internal', 'pickup', o.num from fx_order o
 on conflict (id) do nothing;
@@ -165,7 +178,9 @@ insert into fx_line (k, id, ord, item, requested, picked) values
   ('tz1', 'c0497000-0000-0000-0000-0000000003c3', 'ty2', 'tz', 3, 3),
   ('tz2', 'c0497000-0000-0000-0000-0000000003c4', 'ty2', 'tz', 8, 8),
   ('tq1', 'c0497000-0000-0000-0000-0000000003c5', 'ty3', 'tq', 3, 3),
-  ('tq2', 'c0497000-0000-0000-0000-0000000003c6', 'ty3', 'tq', 8, 8);
+  ('tq2', 'c0497000-0000-0000-0000-0000000003c6', 'ty3', 'tq', 8, 8),
+  ('rn1', 'c0497000-0000-0000-0000-0000000003d1', 'rnt', 'rn', 2, null),
+  ('rn2', 'c0497000-0000-0000-0000-0000000003d2', 'rnt', 'rn', 2, null);
 insert into fx_line (k, id, ord, item, requested, picked)
 select 'u' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000006' || lpad(g::text, 2, '0'))::uuid, 'p11',
        'u' || lpad(g::text, 2, '0'), 1, null
@@ -179,6 +194,10 @@ select 'k' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000007' || lp
 insert into fx_line (k, id, ord, item, requested, picked)
 select 'n' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-0000000008' || lpad(g::text, 2, '0'))::uuid, 'sk2',
        's' || lpad(least(g, 10)::text, 2, '0'), 1, null
+  from generate_series(1, 11) g;
+insert into fx_line (k, id, ord, item, requested, picked)
+select 'm' || lpad(g::text, 2, '0'), ('c0497000-0000-0000-0000-000000000a' || lpad(g::text, 2, '0'))::uuid, 'sk3',
+       'w' || lpad(least(g, 10)::text, 2, '0'), 2, null
   from generate_series(1, 11) g;
 insert into public.order_request_lines (id, order_request_id, item_id, quantity_requested, quantity_fulfilled, quantity_picked)
 select l.id, o.id, i.id, l.requested, 0, l.picked
@@ -195,6 +214,11 @@ select :org, i.id, :wh, o.id,
   from fx_line l join fx_order o on o.k = l.ord join fx_item i on i.k = l.item
  group by i.id, i.k, i.held_others, o.id
 having least(sum(l.requested), (select coalesce(sum(h.q), 0) from fx_hold h where h.k = i.k) - i.held_others) > 0;
+-- S9: a rental out with a borrower holds 1 of rn (order_request_id NULL).
+insert into public.rentals (id, organization_id, warehouse_id, borrower_name, expected_return_at)
+values ('c0497000-0000-0000-0000-0000000002f1', :org, :wh, 'Test Borrower', now() + interval '7 days');
+insert into public.stock_reservations (organization_id, item_id, warehouse_id, order_request_id, rental_id, quantity)
+values (:org, 'c0497000-0000-0000-0000-0000000001d1', :wh, null, 'c0497000-0000-0000-0000-0000000002f1', 1);
 
 -- ── Helpers ──────────────────────────────────────────────────────────────
 create function pg_temp.oid(p_k text) returns uuid language sql stable as $$ select id from fx_order where k = p_k $$;
@@ -294,6 +318,8 @@ begin
     v := pg_temp.keys(pg_temp.err_as('c0497000-0000-0000-0000-000000000002'::uuid, p_sql));
     v := v || ' => ' || (select string_agg(case when s like 'o:%' then pg_temp.ostate(substr(s, 3))
                                                 when s like 'l:%' then pg_temp.lines(substr(s, 3))
+                                                when s like 'r:%' then 'rental holds ' || coalesce((select trim_scale(sum(r.quantity))::text from public.stock_reservations r
+                                                                                                     where r.item_id = pg_temp.iid(substr(s, 3)) and r.rental_id is not null and r.released_at is null), '0')
                                                 else substr(s, 3) || ' ' || pg_temp.state(pg_temp.iid(substr(s, 3))) end, ' ; ' order by ord)
                            from unnest(p_show) with ordinality as t(s, ord));
     raise exception using errcode = 'ZX497';
@@ -316,22 +342,6 @@ $$;
 create function pg_temp.racks(p_k text, p_racks jsonb) returns text language sql stable as $$
   select format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid(p_k), p_racks)
 $$;
--- Which line of rk the loop reads first: the one a plain pick gives 3.
-create function pg_temp.rk_first() returns text language plpgsql as $$
-declare v text;
-begin
-  begin
-    perform pg_temp.err_as('c0497000-0000-0000-0000-000000000002'::uuid, pg_temp.pick('rk'));
-    select f.k into v from public.order_request_lines l join fx_line f on f.id = l.id
-     where f.ord = 'rk' and l.quantity_picked = 3;
-    raise exception using errcode = 'ZX497';
-  exception when sqlstate 'ZX497' then
-    null;
-  end;
-  return v;
-end $$;
-select pg_temp.rk_first() as "rkf" \gset
-select case when :'rkf' = 'rk1' then 'rk2' else 'rk1' end as "rks" \gset
 
 -- ══ P. Text proofs ════════════════════════════════════════════════════════
 create function pg_temp.strip(p_src text, p_tag text) returns text language sql immutable as $$
@@ -359,12 +369,12 @@ select is(
                      || '/' || (select count(*) from regexp_matches(p.prosrc, 'v_line\.on_hand', 'g'))::text, ',' order by p.proname)
      from pg_proc p
     where p.oid in ('public.complete_picking(uuid)'::regprocedure, 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)),
-  'complete_picking=10/0/1/1,complete_picking_with_racks=10/0/1/1',
-  'P3: ten tagged lines in each (the lock and its note, the re-read and its note); the loop locks nothing; one lock before it; on_hand from the loop is still read once and then replaced');
+  'complete_picking=12/0/1/1,complete_picking_with_racks=12/0/1/1',
+  'P3: twelve tagged lines in each (the lock, the line id order and the re-read, each with its note); the loop locks nothing; one lock before it; on_hand from the loop is still read once and then replaced');
 select is(
   (select string_agg(md5(prosrc), ',' order by proname) from pg_proc
     where oid in ('public.complete_picking(uuid)'::regprocedure, 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)),
-  'c9e62e1208dcaa77c71212de20c2bade,aebfcf84dc397b8229ed1251ebd092d3',
+  '9d9eb27f250340a129eb121ae13b1c2a,7ae7dcb184f062e4cc5606ab09fcaf4b',
   'P4: the two bodies are this file''s');
 
 -- ══ A. Posture ════════════════════════════════════════════════════════════
@@ -388,9 +398,9 @@ select is(
 
 -- ══ S. Same item ══════════════════════════════════════════════════════════
 select is(
-  pg_temp.run('0497', pg_temp.pick('ex'), array['i:ex', 'o:ex']),
-  'no error => ex A=2,B=4 qoh=6 [transfer:-3:A:-3 transfer:-1:A:-1] others=6 ; order picking_complete picked=1,3 total=4 held=0',
-  'S1: on hand 10, another order holds 6, this order 4, one-click lines 3 and 3: the line read first takes 3, the other 1, and 2 stay owed (backordered); on hand ends 6, the other order''s 6 are still held and still there, this order''s hold is released');
+  pg_temp.run('0497', pg_temp.pick('ex'), array['i:ex', 'o:ex', 'l:ex']),
+  'no error => ex A=2,B=4 qoh=6 [transfer:-3:A:-3 transfer:-1:A:-1] others=6 ; order picking_complete picked=1,3 total=4 held=0 ; ex1:3,ex2:1',
+  'S1: on hand 10, another order holds 6, this order 4, one-click lines 3 and 3: line 1 (read first, by line id) takes 3, line 2 takes 1, and 2 stay owed (backordered); on hand ends 6, the other order''s 6 are still held and still there, this order''s hold is released');
 select is(
   pg_temp.run('0496', pg_temp.pick('ex'), array['i:ex', 'o:ex']),
   'no error => ex A=0,B=4 qoh=4 [transfer:-3:A:-3 transfer:-3:A:-3] others=6 ; order picking_complete picked=3,3 total=6 held=0',
@@ -409,19 +419,24 @@ select is(
   'S3b: under 0496 the three took 6, one of the other order''s 5');
 select is(
   pg_temp.run('0497', pg_temp.racks('rk', format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 3}]}, {"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 1}]}]',
-                                                   pg_temp.lid(:'rkf'), :rA, pg_temp.lid(:'rks'), :rB)::jsonb), array['i:rk', 'o:rk']),
+                                                   pg_temp.lid('rk1'), :rA, pg_temp.lid('rk2'), :rB)::jsonb), array['i:rk', 'o:rk']),
   'no error => rk A=3,B=3 qoh=6 [transfer:-3:A:-3 transfer:-1:B:-1] others=6 ; order picking_complete picked=1,3 total=4 held=0',
-  'S4: with racks chosen, one-click: the line read first takes its 3 from RC-A, the other its 1 from RC-B, exactly as chosen; on hand 6, the other order''s 6 held');
+  'S4: with racks chosen, one-click: line 1 (read first) takes its 3 from RC-A, line 2 its 1 from RC-B, exactly as chosen; on hand 6, the other order''s 6 held');
 select is(
   pg_temp.run('0496', pg_temp.racks('rk', format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 3}]}, {"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 1}]}]',
-                                                   pg_temp.lid(:'rkf'), :rA, pg_temp.lid(:'rks'), :rB)::jsonb), array['i:rk', 'o:rk']),
-  format('P0001:pick_racks_sum_mismatch:{"chosen": 1, "line_id": "%s", "picking": 3} => rk A=6,B=4 qoh=10 [] others=6 ; order picking_in_progress picked=-,- total=0 held=4', :'rks'),
+                                                   pg_temp.lid('rk1'), :rA, pg_temp.lid('rk2'), :rB)::jsonb), array['i:rk', 'o:rk']),
+  'P0001:pick_racks_sum_mismatch:{"chosen": 1, "line_id": "rk2", "picking": 3} => rk A=6,B=4 qoh=10 [] others=6 ; order picking_in_progress picked=-,- total=0 held=4',
   'S4b: under 0496 the second line''s batch was 3, so its rack choice of 1 was refused and nothing moved');
 select is(
   pg_temp.run('0497', pg_temp.racks('rk', format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 1}]}]',
-                                                   pg_temp.lid(:'rks'), :rB)::jsonb), array['i:rk', 'o:rk']),
+                                                   pg_temp.lid('rk2'), :rB)::jsonb), array['i:rk', 'o:rk']),
   'no error => rk A=3,B=3 qoh=6 [transfer:-3:A:-3 transfer:-1:B:-1] others=6 ; order picking_complete picked=1,3 total=4 held=0',
-  'S4c: a rack chosen for the second line only: the first takes 3 in the usual order (RC-A), the second its 1 from RC-B');
+  'S4c: a rack chosen for line 2 only: line 1 takes 3 in the usual order (RC-A), line 2 its 1 from RC-B');
+select is(
+  pg_temp.run('0497', pg_temp.racks('rk', format('[{"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 3}]}, {"line_id": "%s", "racks": [{"location_id": "%s", "quantity": 3}]}]',
+                                                   pg_temp.lid('rk1'), :rA, pg_temp.lid('rk2'), :rB)::jsonb), array['i:rk', 'o:rk']),
+  'P0001:pick_racks_sum_mismatch:{"chosen": 3, "line_id": "rk2", "picking": 1} => rk A=6,B=4 qoh=10 [] others=6 ; order picking_in_progress picked=-,- total=0 held=4',
+  'S4e: racks of 3 and 3 on the two one-click lines while other orders'' holds leave 4: line 2''s batch is 1, so its choice of 3 is refused P0001 pick_racks_sum_mismatch (line 2, chosen 3, picking 1) and line 1''s draw is rolled back with it: nothing moves');
 select is(
   pg_temp.run('0497', pg_temp.racks('rk', null), array['i:rk', 'o:rk']) || ' ; '
   || pg_temp.run('0497', pg_temp.racks('rk', '[]'::jsonb), array['i:rk', 'o:rk']),
@@ -450,16 +465,14 @@ select is(
   'SAME no error => ty A=4 qoh=4 [transfer:-3:A:-3 transfer:-3:A:-3] others=6 ; order picking_complete picked=3,3 total=6 held=0',
   'S6: entered 3 and 3 on two lines of one item, another order holds 6: both are taken as entered (the existing rule: an entered quantity is trusted and never capped by holds), the same as under 0496');
 select is(
-  (select string_agg(v.body || ' ' || case x
-            when format('P0001:pick_short_in_warehouse:%s => tz A=10,ARCH=5 qoh=15 [] others=0 ; order picking_in_progress picked=3,8 total=11 held=11',
-                        jsonb_build_object('item_id', pg_temp.iid('tz'), 'available', 7, 'picking', 8, 'staging', 0)) then 'refused: 8 asked, 7 left here, nothing moved'
-            when format('P0001:pick_short_in_warehouse:%s => tz A=10,ARCH=5 qoh=15 [] others=0 ; order picking_in_progress picked=3,8 total=11 held=11',
-                        jsonb_build_object('item_id', pg_temp.iid('tz'), 'available', 2, 'picking', 3, 'staging', 0)) then 'refused: 3 asked, 2 left here, nothing moved'
-            else x end, ' | ' order by v.body)
-     from (values ('0496'), ('0497')) v(body), pg_temp.run(v.body, pg_temp.pick('ty2'), array['i:tz', 'o:ty2']) x)
-  ~ '^0496 refused: (8 asked, 7|3 asked, 2) left here, nothing moved \| 0497 refused: (8 asked, 7|3 asked, 2) left here, nothing moved$',
-  'true',
-  'S6b: entered 3 and 8, on hand 15 of which 10 here and 5 on an archived rack: after whichever line the loop reads first, the other asks more than live places here still hold, so the whole pick is refused pick_short_in_warehouse (the 0496 rule, with that line''s numbers) and nothing moves, under 0497 as under 0496');
+  pg_temp.run('0497', pg_temp.pick('ty2'), array['i:tz', 'o:ty2']),
+  format('P0001:pick_short_in_warehouse:%s => tz A=10,ARCH=5 qoh=15 [] others=0 ; order picking_in_progress picked=3,8 total=11 held=11',
+         jsonb_build_object('item_id', pg_temp.iid('tz'), 'available', 7, 'picking', 8, 'staging', 0)),
+  'S6b: entered 3 and 8, on hand 15 of which 10 here and 5 on an archived rack: after line 1''s 3, line 2 asks 8 of the 7 left here, so the whole pick is refused pick_short_in_warehouse (the 0496 rule) and nothing moves');
+select is(
+  regexp_replace(pg_temp.run('0496', pg_temp.pick('ty2'), array['i:tz', 'o:ty2']), ':\{[^}]*\}', ''),
+  regexp_replace(pg_temp.run('0497', pg_temp.pick('ty2'), array['i:tz', 'o:ty2']), ':\{[^}]*\}', ''),
+  'S6b2: under 0496 the same pick is refused the same way and nothing moves (its numbers name whichever line it read second)');
 select is(
   pg_temp.both(pg_temp.pick('ty3'), array['i:tq', 'o:ty3']),
   'SAME P0001:insufficient_stock => tq A=10 qoh=10 [] others=0 ; order picking_in_progress picked=3,8 total=11 held=10',
@@ -480,6 +493,23 @@ select is(
   pg_temp.run('0496', pg_temp.pick('sk2'), array['o:sk2', 'i:s10']),
   'no error => order picking_complete picked=-,1,1,1,1,1,1,1,1,1,1 total=10 held=0 ; s10 A=4 qoh=4 [transfer:-1:A:-1] others=0',
   'S7d: under 0496 the second of s10''s lines the loop read was left unpicked (which of the two is not fixed) and the order completed');
+
+select is(
+  pg_temp.run('0497', pg_temp.pick('sk3'), array['l:sk3', 'o:sk3', 'i:w10']),
+  'no error => m01:2,m02:2,m03:2,m04:2,m05:2,m06:2,m07:2,m08:2,m09:2,m10:2,m11:1 ; order picking_complete picked=1,2,2,2,2,2,2,2,2,2,2 total=21 held=0 ; w10 A=2 qoh=2 [transfer:-2:A:-2 transfer:-1:A:-1] others=2',
+  'S8: one-click, eleven lines, w10 on the tenth and eleventh, other orders holding 2 of its 5: the tenth line takes 2, the eleventh the 1 left free, and 1 stays owed; the other orders'' 2 are still there');
+select is(
+  pg_temp.run('0496', pg_temp.pick('sk3'), array['o:sk3', 'i:w10']),
+  'no error => order picking_complete picked=-,2,2,2,2,2,2,2,2,2,2 total=20 held=0 ; w10 A=3 qoh=3 [transfer:-2:A:-2] others=2',
+  'S8b: under 0496 the second w10 line was skipped (left unpicked, its hold released) and the order completed');
+select is(
+  pg_temp.run('0497', pg_temp.pick('rnt'), array['i:rn', 'r:rn', 'o:rnt', 'l:rnt']),
+  'no error => rn A=1 qoh=1 [transfer:-2:A:-2 transfer:-1:A:-1] others=0 ; rental holds 1 ; order picking_complete picked=1,2 total=3 held=0 ; rn1:2,rn2:1',
+  'S9: on hand 4, a rental out with a borrower holds 1 (a hold with no order), one-click lines 2 and 2: line 1 takes 2, line 2 the 1 left, and the rental''s unit stays (0365''s IS DISTINCT FROM counts it)');
+select is(
+  pg_temp.run('0496', pg_temp.pick('rnt'), array['i:rn', 'r:rn', 'o:rnt']),
+  'no error => rn A=0 qoh=0 [transfer:-2:A:-2 transfer:-2:A:-2] others=0 ; rental holds 1 ; order picking_complete picked=2,2 total=4 held=0',
+  'S9b: under 0496 the second line took the rental''s unit too: on hand 0 under a rental hold of 1');
 
 select * from finish();
 rollback;

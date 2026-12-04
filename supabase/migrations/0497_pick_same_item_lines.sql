@@ -28,7 +28,11 @@
 --   1. Just before the loop (where the loop took its first locks), the
 --      order's items are locked all at once, in item id order, the order the
 --      loop locked them in. The loop no longer locks, so it reads every line.
---   2. One-click: a line's available is re-read from inventory_items under
+--   2. Lines of one item are read in line id order (order by l.item_id,
+--      l.id), so which of them a one-click shortfall falls on, and so what
+--      each line's chosen racks must add up to, is fixed: the later line.
+--      Before, it was whatever order the plan gave.
+--   3. One-click: a line's available is re-read from inventory_items under
 --      that lock (on hand as the pick began, less what this pick's earlier
 --      lines drew) minus other orders' holds, and 0496's local cap follows as
 --      before. The example above: line 1 takes 3, line 2 takes 1 and 2 stay
@@ -56,10 +60,15 @@
 -- 'for update of ii' put back, IS 0496's body (complete_picking 52486d2d,
 -- complete_picking_with_racks 530df9bd). The post-check below checks the same.
 --
--- PERMISSIONS AND LOCKS: permissions unchanged. The same item rows are locked
--- in the same order at the same point; past ten lines, the later items are
--- locked a little earlier, before the first draw rather than as reached. No
--- new error code; no error is 40001 or 40P01.
+-- PERMISSIONS AND LOCKS: permissions unchanged. The pick takes the order row
+-- first, then the order's items in id order, the order 0378 documents for
+-- approve_order_request, approve_partial, resume_fulfillment, hold_order_stock
+-- and complete_picking; the same rows as before, at the same point, except
+-- that past ten lines the later items are locked before the first draw rather
+-- than as reached. Writers that lock items in their payload's order, such as
+-- post_receipt_v2, can still cross an id-ordered writer and end one of the two
+-- with 40P01: a known crossing (0378's LOCK ORDER note), unchanged here. No
+-- new error code, and no 40001.
 --
 -- LIVE APPLY. No table is created, altered or rewritten and no row changes.
 -- CREATE OR REPLACE keeps owners, grants and comments (complete_picking_with_
@@ -218,6 +227,8 @@ begin
     join public.inventory_items ii on ii.id = l.item_id
     where l.order_request_id = p_order_id
     order by l.item_id
+      -- same-item: then by line id, so two lines of one item are read in a fixed order and a shortfall falls on the later one
+      , l.id  -- same-item
   loop
     v_owed := greatest(coalesce(v_line.requested, 0) - coalesce(v_line.fulfilled, 0), 0);
 
@@ -438,6 +449,8 @@ begin
     join public.inventory_items ii on ii.id = l.item_id
     where l.order_request_id = p_order_id
     order by l.item_id
+      -- same-item: then by line id, so two lines of one item are read in a fixed order and a shortfall falls on the later one
+      , l.id  -- same-item
   loop
     v_owed := greatest(coalesce(v_line.requested, 0) - coalesce(v_line.fulfilled, 0), 0);
 
@@ -546,7 +559,7 @@ end;
 $function$;
 
 comment on function public.complete_picking_with_racks(uuid, jsonb) is
-  '0495: complete_picking(uuid) with the racks the picker took each line from. Body = complete_picking''s verbatim plus lines tagged -- pick-rack (pgTAP 0495 P2): same gates (unauthenticated, order_request_not_found, forbidden, not_assigned_picker, invalid_status_transition), batches, reason, movement capture and stamp, hold release and status. p_racks: [{line_id, racks: [{location_id, quantity}]}]; NULL or [] is complete_picking exactly; a line not listed draws in the automatic order. A listed line''s racks are checked by _pick_racks_parse and _pick_racks_flag (codes in their comments) and drawn by the engine through the transaction flag stockpilot.pick_from, raised only around that line''s adjust_stock call, so its one movement row carries a placed draw of exactly those holdings. Since 0496 (lines tagged -- pick-local, also in complete_picking): each line''s draw raises stockpilot.pick_local with the order''s warehouse, so a line without chosen racks takes only from live places in that warehouse or at organization level. One-click takes at most what live places there hold, Staging included, and the rest is backordered; an entered quantity above what those places hold, or one-click stock that waits in Staging there, is refused with P0001 pick_short_in_warehouse and nothing moves. Since 0497 (lines tagged -- same-item, also in complete_picking): the order''s items are locked before the line loop, which no longer locks, so no line is skipped; a one-click line''s available is on hand as it stands after this pick''s earlier lines (re-read under that lock) minus other orders'' holds, so two lines of one item never take what other orders hold.';
+  '0495: complete_picking(uuid) with the racks the picker took each line from. Body = complete_picking''s verbatim plus lines tagged -- pick-rack (pgTAP 0495 P2): same gates (unauthenticated, order_request_not_found, forbidden, not_assigned_picker, invalid_status_transition), batches, reason, movement capture and stamp, hold release and status. p_racks: [{line_id, racks: [{location_id, quantity}]}]; NULL or [] is complete_picking exactly; a line not listed draws in the automatic order. A listed line''s racks are checked by _pick_racks_parse and _pick_racks_flag (codes in their comments) and drawn by the engine through the transaction flag stockpilot.pick_from, raised only around that line''s adjust_stock call, so its one movement row carries a placed draw of exactly those holdings. Since 0496 (lines tagged -- pick-local, also in complete_picking): each line''s draw raises stockpilot.pick_local with the order''s warehouse, so a line without chosen racks takes only from live places in that warehouse or at organization level. One-click takes at most what live places there hold, Staging included, and the rest is backordered; an entered quantity above what those places hold, or one-click stock that waits in Staging there, is refused with P0001 pick_short_in_warehouse and nothing moves. Since 0497 (lines tagged -- same-item, also in complete_picking): the order''s items are locked before the line loop, which no longer locks, so no line is skipped; lines of one item are read in line id order, so a one-click shortfall falls on the later line and that is the batch its chosen racks must add up to; a one-click line''s available is on hand as it stands after this pick''s earlier lines (re-read under that lock) minus other orders'' holds, so two lines of one item never take what other orders hold.';
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 3) Post-check: the two bodies are this file's, and minus their tagged lines,
@@ -560,8 +573,8 @@ begin
     select v.sig, v.whole, v.base, md5(p.prosrc) as got_whole,
            md5(replace(regexp_replace(p.prosrc, '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop')) as got_base
       from (values
-        ('public.complete_picking(uuid)',                  'c9e62e1208dcaa77c71212de20c2bade', '52486d2d1661a8667ab3153c8b4e914a'),
-        ('public.complete_picking_with_racks(uuid,jsonb)', 'aebfcf84dc397b8229ed1251ebd092d3', '530df9bd601dc8a3eecd58a1366f3a0d')
+        ('public.complete_picking(uuid)',                  '9d9eb27f250340a129eb121ae13b1c2a', '52486d2d1661a8667ab3153c8b4e914a'),
+        ('public.complete_picking_with_racks(uuid,jsonb)', '7ae7dcb184f062e4cc5606ab09fcaf4b', '530df9bd601dc8a3eecd58a1366f3a0d')
       ) v(sig, whole, base)
       join pg_proc p on p.oid = v.sig::regprocedure
   loop
