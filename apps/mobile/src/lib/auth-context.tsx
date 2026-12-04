@@ -13,6 +13,7 @@ import {
 import {
   beginDeliberateSignOut,
   checkDisabledAtSessionRefusal,
+  readUserReadSubject,
   settleRefusalNotice,
   settleRefusedUserRead,
 } from './account-disabled-sign-out';
@@ -183,11 +184,13 @@ const MFA_NO_AUTHENTICATOR_COPY =
  */
 function readLiveUser(): Promise<User | null> {
   return withTimeout(
-    supabase.auth.getUser().then(({ data, error }) => {
-      // A session the Auth server says is gone signs out (docket B159).
-      if (error) void settleRefusedUserRead({ data, error });
-      return error ? null : (data.user ?? null);
-    }),
+    readUserReadSubject().then((subject) =>
+      supabase.auth.getUser().then(({ data, error }) => {
+        // A session the Auth server says is gone signs out (docket B159).
+        if (error) void settleRefusedUserRead({ data, error }, subject);
+        return error ? null : (data.user ?? null);
+      }),
+    ),
     PROBE_TIMEOUT_MS,
     null,
   );
@@ -570,22 +573,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(({ data: sess }) => {
           if (!sess.session) return null;
           const current = sess.session.user?.email;
-          return supabase.auth.getUser().then(async ({ data, error }) => {
-            const liveUser = data.user;
-            // A session the Auth server says is gone signs out (docket B159).
-            if (error) void settleRefusedUserRead({ data, error });
-            if (error || !liveUser) return null;
-            const live = liveUser.email;
-            if (current && live && live.toLowerCase() !== current.toLowerCase()) {
-              // The profile cache is keyed by id AND email (use-profile.ts), so
-              // the refreshed session user misses it and refetches on its own.
-              await supabase.auth.refreshSession();
-            }
-            // After the address refresh, which brings the factors too: the
-            // reconcile then finds nothing left to do, or tries again if that
-            // refresh failed.
-            return reconcileCodeGate(liveUser);
-          });
+          return readUserReadSubject().then((subject) =>
+            supabase.auth.getUser().then(async ({ data, error }) => {
+              const liveUser = data.user;
+              // A session the Auth server says is gone signs out (docket B159).
+              if (error) void settleRefusedUserRead({ data, error }, subject);
+              if (error || !liveUser) return null;
+              const live = liveUser.email;
+              if (current && live && live.toLowerCase() !== current.toLowerCase()) {
+                // The profile cache is keyed by id AND email (use-profile.ts), so
+                // the refreshed session user misses it and refetches on its own.
+                await supabase.auth.refreshSession();
+              }
+              // After the address refresh, which brings the factors too: the
+              // reconcile then finds nothing left to do, or tries again if that
+              // refresh failed.
+              return reconcileCodeGate(liveUser);
+            }),
+          );
         })
         .catch(() => {
           // best-effort — an offline device keeps its last known identity

@@ -2,7 +2,8 @@ import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 
 import { classifyAuthProbe } from './account-disabled-probe';
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
-import { probeAndSettle, signOutForDisabledAnswer } from './account-eviction';
+import { nextGateForProbe, probeAndSettle, signOutForDisabledAnswer } from './account-eviction';
+import { decodeJwtPayload } from './mfa-level';
 import { ownProfileAnswer } from './own-profile-read';
 import {
   createDisabledAtRefusalCheck,
@@ -120,38 +121,87 @@ export function beginDeliberateSignOut(): () => void {
 }
 
 /**
- * A user read (GET /auth/v1/user) made for some other purpose (a pull on
- * Home's workspace read, the return to the foreground, the code gate's
- * reads), whose answer the Auth server gave as "this session is gone" or
- * "this account is banned" (account-disabled-probe.ts classifyAuthProbe: a
- * deleted account's user_not_found, session_not_found, an expired or refused
- * session; user_banned). It goes the way the account probe's own answer goes
+ * The session a user read (GET /auth/v1/user) is made for: the account and
+ * the session id (the access token's `session_id`, which a token refresh
+ * keeps) of the session stored on the phone, read WITHOUT the auth lock or a
+ * refresh (supabase.ts readDeviceSessionTokens). Taken by each caller before
+ * it reads; null when none is stored or it cannot be read.
+ */
+export interface UserReadSubject {
+  userId: string;
+  sessionId: string | null;
+}
+
+export async function readUserReadSubject(): Promise<UserReadSubject | null> {
+  try {
+    const stored = await readDeviceSessionTokens();
+    if (!stored) return null;
+    const sid = decodeJwtPayload(stored.accessToken)?.session_id;
+    return { userId: stored.userId, sessionId: typeof sid === 'string' && sid ? sid : null };
+  } catch {
+    return null;
+  }
+}
+
+function sameSubject(a: UserReadSubject | null, b: UserReadSubject | null): boolean {
+  return !!a && !!b && a.userId === b.userId && a.sessionId === b.sessionId;
+}
+
+/**
+ * A user read made for some other purpose (a pull on Home's workspace read,
+ * the return to the foreground, the code gate's reads, the factor re-reads),
+ * whose answer the Auth server gave as "this session is gone" or "this
+ * account is banned" (account-disabled-probe.ts classifyAuthProbe: a deleted
+ * account's user_not_found, session_not_found, an expired or refused session;
+ * user_banned). It goes the way the account probe's own answer goes
  * (use-account-gate.ts runProbe): probeAndSettle with this answer, so the
  * same one local sign-out lands on the sign-in screen, with no sentence of its
  * own. Any other answer (no answer, a server failure, a token the server
- * could not read) changes nothing. Nothing is done when no session is stored
- * any more (another path has already signed the phone out), and one at a
- * time: a second answer while one settles gets that one (docket B159).
- * Never throws.
+ * could not read) changes nothing (docket B159).
+ *
+ * Only for the session the read was made for (`subject`, taken before the
+ * read): when the session stored now is another account's, or the same
+ * account's next session, the answer is about a session that is no longer on
+ * the phone and signs nobody out (the guard signOutForDisabledAnswer keeps
+ * for a disabled answer, with the session id as well). No subject: nothing.
+ *
+ * One at a time: an answer that arrives while one settles waits for it, then
+ * is checked against what is stored then, so a second "gone" finds the
+ * session already gone and signs nothing out. A 'disabled' answer for the
+ * session this function has just signed out still raises the disabled gate,
+ * as the probe would have, with no second sign-out. Never throws.
  */
 let settlingRefusedRead: Promise<void> | null = null;
+/** The session this function last signed out. */
+let lastSignedOut: UserReadSubject | null = null;
 
-export function settleRefusedUserRead(answer: unknown): Promise<void> {
+export function settleRefusedUserRead(
+  answer: unknown,
+  subject: UserReadSubject | null,
+): Promise<void> {
   const verdict = classifyAuthProbe(answer as Parameters<typeof classifyAuthProbe>[0]);
   if (verdict !== 'signed-out' && verdict !== 'disabled') return Promise.resolve();
-  if (settlingRefusedRead) return settlingRefusedRead;
+  if (!subject) return Promise.resolve();
+  const prior = settlingRefusedRead;
   const work = (async () => {
     try {
-      const stored = await readDeviceAuthSession();
-      if (!stored.present) return;
-      const { gate } = await probeAndSettle(
-        getAccountGateState(),
-        async () => answer,
-        async () => {
-          await supabase.auth.signOut({ scope: 'local' });
-        },
-      );
-      if (gate) setAccountGateState(gate);
+      if (prior) await prior;
+      if (sameSubject(await readUserReadSubject(), subject)) {
+        const { gate } = await probeAndSettle(
+          getAccountGateState(),
+          async () => answer,
+          async () => {
+            await supabase.auth.signOut({ scope: 'local' });
+          },
+        );
+        if (verdict === 'signed-out') lastSignedOut = subject;
+        if (gate) setAccountGateState(gate);
+        return;
+      }
+      if (verdict === 'disabled' && sameSubject(lastSignedOut, subject)) {
+        const gate = nextGateForProbe(getAccountGateState(), 'disabled');
+        if (gate) setAccountGateState(gate);
+      }
     } catch (e) {
       console.warn('[account-gate] settling a refused user read failed', e);
     }
@@ -161,4 +211,10 @@ export function settleRefusedUserRead(answer: unknown): Promise<void> {
     if (settlingRefusedRead === work) settlingRefusedRead = null;
   });
   return work;
+}
+
+/** Test-only. */
+export function __resetRefusedUserReadForTests(): void {
+  settlingRefusedRead = null;
+  lastSignedOut = null;
 }

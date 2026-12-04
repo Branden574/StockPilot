@@ -10,7 +10,11 @@ import {
 import { refreshHome } from './home-refresh';
 import { readSetUpInputsForHold } from './set-up-inputs';
 import { connectSetUpInputs } from './set-up-inputs-source';
-import { settleRefusedUserRead } from './account-disabled-sign-out';
+import {
+  __resetRefusedUserReadForTests,
+  readUserReadSubject,
+  settleRefusedUserRead,
+} from './account-disabled-sign-out';
 import { signInNoticeOwed } from './sign-in-notice';
 
 /**
@@ -26,11 +30,21 @@ import { signInNoticeOwed } from './sign-in-notice';
  * sentence. A read with no answer changes nothing.
  */
 
+/** A made-up access token naming its account and session (only the payload is read). */
+function token(sub: string, sessionId: string): string {
+  const b64 = (o: unknown) =>
+    Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${b64({ alg: 'none' })}.${b64({ sub, session_id: sessionId })}.sig`;
+}
+
 const device = vi.hoisted(() => ({
   userAnswer: null as unknown,
+  /** Runs while the user read is out (a sign-out and another sign-in, say). */
+  duringRead: null as null | (() => void),
   userReads: 0,
   signOuts: [] as string[],
-  stored: true,
+  /** The session stored on the phone: its account and session, or null for none. */
+  stored: { userId: 'u1', sessionId: 's1' } as { userId: string; sessionId: string } | null,
 }));
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -45,19 +59,31 @@ vi.mock('./supabase', () => ({
     auth: {
       getUser: async () => {
         device.userReads += 1;
+        const during = device.duringRead;
+        device.duringRead = null;
+        during?.();
         return device.userAnswer;
       },
       signOut: async (opts: { scope?: string }) => {
         device.signOuts.push(opts.scope ?? 'global');
+        device.stored = null;
         return { error: null };
       },
     },
   },
   readDeviceAuthSession: async () => ({
-    present: device.stored,
-    userId: device.stored ? 'u1' : null,
+    present: device.stored !== null,
+    userId: device.stored?.userId ?? null,
     stepUpOwed: false,
   }),
+  readDeviceSessionTokens: async () =>
+    device.stored
+      ? {
+          userId: device.stored.userId,
+          accessToken: token(device.stored.userId, device.stored.sessionId),
+          refreshToken: 'r',
+        }
+      : null,
 }));
 vi.mock('./membership-read-session', () => ({
   readSessionForMembership: async () => null,
@@ -93,7 +119,9 @@ beforeEach(async () => {
   setAccountGateState('ok');
   device.userReads = 0;
   device.signOuts = [];
-  device.stored = true;
+  device.stored = { userId: 'u1', sessionId: 's1' };
+  device.duringRead = null;
+  __resetRefusedUserReadForTests();
 });
 
 describe('the user read of a pull on Home', () => {
@@ -118,6 +146,7 @@ describe('the user read of a pull on Home', () => {
     ]) {
       __resetSessionEndedForTests();
       device.signOuts = [];
+      device.stored = { userId: 'u1', sessionId: 's1' };
       device.userAnswer = { data: { user: null }, error };
       await pullOnHome();
       expect(device.signOuts).toEqual(['local']);
@@ -141,26 +170,80 @@ describe('the user read of a pull on Home', () => {
   });
 });
 
-describe('settleRefusedUserRead: one sign-out, and none for a phone already signed out', () => {
+describe('settleRefusedUserRead: only for the session the read was made for', () => {
   const GONE = {
     data: { user: null },
     error: { name: 'AuthApiError', status: 403, code: 'user_not_found' },
   };
+  const BANNED = {
+    data: { user: null },
+    error: { name: 'AuthApiError', status: 403, code: 'user_banned' },
+  };
+
+  it('a pull for A whose answer lands after A signed out and B signed in: B is not signed out', async () => {
+    device.userAnswer = GONE;
+    device.duringRead = () => {
+      device.stored = { userId: 'u2', sessionId: 's9' };
+    };
+    await pullOnHome();
+    expect(device.userReads).toBe(1);
+    expect(device.signOuts).toEqual([]);
+    expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
+  });
+
+  it('the same account signed in again (a new session) while the read was out: not signed out', async () => {
+    device.userAnswer = GONE;
+    device.duringRead = () => {
+      device.stored = { userId: 'u1', sessionId: 's2' };
+    };
+    await pullOnHome();
+    expect(device.signOuts).toEqual([]);
+  });
 
   it('two refused reads at once: one local sign-out', async () => {
-    await Promise.all([settleRefusedUserRead(GONE), settleRefusedUserRead(GONE)]);
+    const subject = await readUserReadSubject();
+    await Promise.all([settleRefusedUserRead(GONE, subject), settleRefusedUserRead(GONE, subject)]);
     expect(device.signOuts).toEqual(['local']);
   });
 
-  it('no session stored any more (another path signed out): nothing', async () => {
-    device.stored = false;
-    await settleRefusedUserRead(GONE);
+  it('no session stored any more, or none captured before the read: nothing', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE, null);
+    device.stored = null;
+    await settleRefusedUserRead(GONE, subject);
     expect(device.signOuts).toEqual([]);
   });
 
   it('a live user, or no answer: nothing', async () => {
-    await settleRefusedUserRead({ data: { user: { id: 'u1' } }, error: null });
-    await settleRefusedUserRead(null);
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead({ data: { user: { id: 'u1' } }, error: null }, subject);
+    await settleRefusedUserRead(null, subject);
     expect(device.signOuts).toEqual([]);
+  });
+
+  it('a disabled answer for the same session while a signed-out one settles: the disabled gate is still raised, one sign-out', async () => {
+    const subject = await readUserReadSubject();
+    await Promise.all([
+      settleRefusedUserRead(GONE, subject),
+      settleRefusedUserRead(BANNED, subject),
+    ]);
+    expect(device.signOuts).toEqual(['local']);
+    expect(getAccountGateState()).toBe('disabled');
+  });
+
+  it('a disabled answer for the same session after its signed-out settle: the gate is raised, no second sign-out', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE, subject);
+    await settleRefusedUserRead(BANNED, subject);
+    expect(device.signOuts).toEqual(['local']);
+    expect(getAccountGateState()).toBe('disabled');
+  });
+
+  it('a disabled answer for another session than the one signed out: nothing', async () => {
+    const subject = await readUserReadSubject();
+    await settleRefusedUserRead(GONE, subject);
+    await settleRefusedUserRead(BANNED, { userId: 'u2', sessionId: 's9' });
+    expect(device.signOuts).toEqual(['local']);
+    expect(getAccountGateState()).toBe('ok');
   });
 });

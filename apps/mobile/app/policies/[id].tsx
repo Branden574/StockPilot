@@ -298,9 +298,15 @@ function rereadFactors(): void {
     import('@/lib/mfa-reconcile'),
     import('@/lib/account-disabled-sign-out'),
   ])
-    .then(([{ supabase }, { handOverLiveUser }, { settleRefusedUserRead }]) =>
-      // A session the Auth server says is gone signs out (docket B159).
-      supabase.auth.getUser().then(handOverLiveUser).then(settleRefusedUserRead),
+    .then(([{ supabase }, { handOverLiveUser }, { readUserReadSubject, settleRefusedUserRead }]) =>
+      // A session the Auth server says is gone signs out (docket B159), only
+      // the session the read was made for.
+      readUserReadSubject().then((subject) =>
+        supabase.auth
+          .getUser()
+          .then(handOverLiveUser)
+          .then((answer) => settleRefusedUserRead(answer, subject)),
+      ),
     )
     .catch(() => undefined);
 }
