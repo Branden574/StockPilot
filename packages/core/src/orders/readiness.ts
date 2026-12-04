@@ -569,7 +569,10 @@ export interface ReadinessItemQuantities {
   /** max(0, onHand - every active hold): approve, approve_partial and
    *  resume_fulfillment's availability. */
   approveAvailable: number;
-  /** P: here.rack + here.site + here.unplaced (what a pick draws here). */
+  /** P: here.rack + here.site + here.unplaced: exactly what a pick draws
+   *  (0496: live places in the order's warehouse or at organization level;
+   *  never Staging, another warehouse or an archived place, which the facts
+   *  count nowhere). One-click picking and the approval warning read it. */
   pickable: number;
   /** S: here.staging. */
   staging: number;
@@ -1477,13 +1480,16 @@ export interface CompletionProjection {
 
 /**
  * What complete_picking would do now. One-click: each line takes
- * min(owed, available), where available is on hand net of other orders' and
- * rentals' holds, consumed in line order (the RPC re-reads per line, and there
+ * min(owed, available, here), where available is on hand net of other
+ * orders' and rentals' holds and here (0496) what live places in the order's
+ * warehouse or at organization level hold, Staging included, both consumed
+ * in line order (the RPC re-reads per line, and there
  * are no duplicate-item lines in production: the parity fixture excludes them
  * from the exact claim). Otherwise min(picked, owed). The draw fails when an
  * item's batch exceeds its pickable holdings here, in the order's warehouse
- * or at organization level (Staging never counts, and since 0496 another
- * warehouse never does), or its on hand.
+ * or at organization level (Staging never counts, and since 0496 neither
+ * another warehouse nor an archived place does), or its on hand: since 0496
+ * one-click fails only for stock waiting in Staging here.
  */
 export function projectCompletePicking(
   assessment: OrderReadinessAssessment,
@@ -1505,6 +1511,7 @@ export function projectCompletePicking(
   const oneClick = assessment.lines.every((l) => l.picked === null);
   const byItem = new Map(assessment.items.map((it) => [it.itemId, it]));
   const availableLeft = new Map<string, number>();
+  const pickableLeft = new Map<string, number>();
   const batchByItem = new Map<string, number>();
   const unknown = new Set<string>();
   const out: CompletionProjectionLine[] = [];
@@ -1518,9 +1525,16 @@ export function projectCompletePicking(
         batch = null;
         unknown.add(l.itemId);
       } else {
+        // 0496: one-click also takes at most what live places here hold,
+        // Staging included (complete_picking re-reads them per line): stock
+        // in another warehouse or on an archived place is picked short and
+        // backordered, never refused; stock waiting in Staging here still
+        // stops the pick (put it away), as before 0496.
         const left = availableLeft.get(l.itemId) ?? qn.available;
-        batch = min(l.owed, left);
+        const here = pickableLeft.get(l.itemId) ?? q4(qn.pickable + qn.staging);
+        batch = min(l.owed, min(left, here));
         availableLeft.set(l.itemId, q4(left - batch));
+        pickableLeft.set(l.itemId, q4(here - batch));
       }
     } else {
       batch = min(l.picked ?? 0, l.owed);

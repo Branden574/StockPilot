@@ -2285,8 +2285,8 @@ select is(
        -- header guard keeps it.
        ('public.cancel_order_request(uuid,text)',                 'dfbd31ed1083df82ae6de3cbb13b6c27'),
        -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
-       -- stockpilot.pick_local around each line's draw (0496 P2); the exchange picks stay in one warehouse.
-       ('public.complete_picking(uuid)',                          'ea829f9d3a7cfc797087b24d89f4beb9'),
+       -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the exchange picks stay in one warehouse.
+       ('public.complete_picking(uuid)',                          '52486d2d1661a8667ab3153c8b4e914a'),
        -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R3: removing that block gives this body exactly); for everyone else
@@ -2305,7 +2305,9 @@ select is(
        -- anything (0416 R5: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
        ('public.reopen_picking(uuid,text)',                       'b62fbb68ee0d0eb44a9e641921a757e5'),
-       ('public.order_readiness_facts(uuid)',                     '2f3fb057bacda8143377ecd9c2c5e6e2'),
+       -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2): archived places no longer
+       -- count as here or elsewhere (0496 P3); nothing here reads an archived place.
+       ('public.order_readiness_facts(uuid)',                     '3939dd4a28f21d25850dd700b6d029ca'),
        ('public.order_items_orderable(uuid,uuid[])',              'b4df95d74e32850923a430769f96f246'),
        ('public.assign_order_request_number()',                   '03097df3cded3d0ea42676855abc6a25'),
        ('public.confirm_physical_signature(uuid,text)',           'c0d1c11d31dd86e072f05b72f299535c'),

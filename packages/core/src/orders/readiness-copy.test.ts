@@ -686,13 +686,20 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     ]);
     expect(describeCompletionProjection(null, true)).toEqual(["Stock couldn't be checked. Picking may come up short."]);
     // On record 10, a rack of 7 and nothing in Staging: never "in Staging".
-    const disagree = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+    // One click (0496) picks the 7 and the rest is owed; entered 10 fails.
+    const disagreeOneClick = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+      item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(disagreeOneClick), false)).toEqual([
+      'Not everything will be picked. Review pens: 7 of 10. It will be owed at hand-over, or you can remove it from the order first.',
+    ]);
+    const disagree = assess('picking_in_progress', [{ item: 'pen', requested: 10, picked: 10 }], [
       item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(disagree), false)).toEqual([
       "Picking can't finish: 3 of Review pens are on record, but no location holds them. A count will settle it.",
     ]);
-    const both = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+    const both = assess('picking_in_progress', [{ item: 'pen', requested: 10, picked: 10 }], [
       item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 6, site: 0, unplaced: 0, staging: 1 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(both), false)).toEqual([
@@ -702,8 +709,9 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     const fine = assess('pick_slip_generated', [{ item: 'a', requested: 1 }], [item('a', { heldOwn: 1, here: { rack: 1, site: 0, unplaced: 0, staging: 0 } })]);
     expect(describeCompletionProjection(projectCompletePicking(fine), false)).toBeNull();
     // 0496: a pick never takes another warehouse's stock. Staging here first,
-    // then what another warehouse holds, then what no location holds.
-    const away = assess('pick_slip_generated', [{ item: 'pen', requested: 8 }], [
+    // then what another warehouse holds, then what no location holds (an
+    // entered quantity: one click would pick what is here instead).
+    const away = assess('picking_in_progress', [{ item: 'pen', requested: 8, picked: 8 }], [
       item('pen', {
         name: 'Review pens',
         heldOwn: 8,
@@ -717,11 +725,18 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
       "Picking can't finish: 4 of Review pens are in another warehouse. Transfer them here first, or pick fewer.",
       "Picking can't finish: 1 of Review pens is on record, but no location holds it. A count will settle it.",
     ]);
-    const oneAway = assess('pick_slip_generated', [{ item: 'pen', requested: 1 }], [
+    const oneAway = assess('picking_in_progress', [{ item: 'pen', requested: 1, picked: 1 }], [
       item('pen', { name: 'Review pens', heldOwn: 1, elsewhere: { pickable: 1, staging: 0 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(oneAway), false)).toEqual([
       "Picking can't finish: 1 of Review pens is in another warehouse. Transfer it here first, or pick fewer.",
+    ]);
+    // One click with it only in another warehouse: picks none, and it is owed.
+    const oneAwayOneClick = assess('pick_slip_generated', [{ item: 'pen', requested: 1 }], [
+      item('pen', { name: 'Review pens', heldOwn: 1, elsewhere: { pickable: 1, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(oneAwayOneClick), false)).toEqual([
+      'Not everything will be picked. Review pens: 0 of 1. It will be owed at hand-over, or you can remove it from the order first.',
     ]);
   });
 

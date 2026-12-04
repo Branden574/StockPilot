@@ -3,14 +3,15 @@
 -- from its order's warehouse, and only from live places; every other caller of
 -- the draw engine draws exactly as before.
 --
--- P. Text proofs: each of the four bodies minus its '-- pick-local' lines IS
+-- P. Text proofs: each of the five bodies minus its '-- pick-local' lines IS
 --    the body it was built from (the engine: 0495's 6a942013, and minus
 --    0495's lines too the 0373 body 9c3301fe; complete_picking: 0365's
 --    b8f1ef1f; complete_picking_with_racks: 0495's 21c1c86c, and minus its
 --    pick-rack lines it is complete_picking's new body exactly;
---    pick_rack_options: 0495's); the tagged line counts; only the two picks
---    set the flag, and only the engine reads it.
--- A. Posture: SECURITY DEFINER, search_path, owner and EXECUTE of the four
+--    pick_rack_options: 0495's; order_readiness_facts: 0390's 2f3fb057); the
+--    tagged line counts; only the two picks set the flag, and only the
+--    engine reads it.
+-- A. Posture: SECURITY DEFINER, search_path, owner and EXECUTE of the five
 --    unchanged; the comments name 0496.
 -- L. The pick: other-warehouse and archived stock untouched; organization-
 --    level racks and Sites, and Sites and Unplaced in the order's warehouse,
@@ -19,7 +20,15 @@
 --    explicit pick, nothing local at all, a one-click pick, and through
 --    complete_picking_with_racks); complete_picking_with_racks with NULL and
 --    with [] is complete_picking exactly; a line with chosen racks draws as
---    in 0495 while a line without draws locally.
+--    in 0495 while a line without draws locally. One-click takes at most
+--    what live places here hold (Staging counted) and the rest stays owed;
+--    stock waiting in Staging still refuses. A refused line 2 rolls back
+--    line 1; a smaller entered quantity completes; a later draw in the same
+--    transaction after a caught refusal is unaffected; limited staff get the
+--    same refusal; a created_at tie is broken by the place's id.
+-- K. The facts: order_readiness_facts counts here exactly what the pick
+--    draws (an archived place nowhere), the shared rule of the approval
+--    warning: here's pickable and Staging are the refusal's numbers.
 -- D. The difference, shown on one fixture: the same pick under 0495's engine
 --    (its body put back inside a rolled-back subtransaction) took warehouse
 --    two's rack and the archived rack.
@@ -43,7 +52,7 @@
 
 begin;
 
-select plan(33);
+select plan(41);
 
 \set org   '\'c0496000-0000-0000-0000-000000000001\''
 \set mgr   '\'c0496000-0000-0000-0000-000000000002\''
@@ -67,6 +76,8 @@ select plan(33);
 \set ret   '\'c0496000-0000-0000-0000-000000000035\''
 \set cc    '\'c0496000-0000-0000-0000-000000000036\''
 \set ccl   '\'c0496000-0000-0000-0000-000000000037\''
+\set rT1   '\'c0496000-0000-0000-0000-000000000028\''
+\set rT2   '\'c0496000-0000-0000-0000-000000000029\''
 
 insert into auth.users (id, email, raw_user_meta_data) values
   (:mgr,  'mgr-0496@test.local',  '{}'::jsonb),
@@ -97,7 +108,10 @@ insert into public.locations (id, organization_id, warehouse_id, name, type, kin
   (:s2, :org, :wh2, 'LP Two Site', 'other', null,   '2019-05-01', null),
   (:rA, :org, :wh1, 'LP-A',        'shelf', 'rack', '2020-01-01', null),
   (:sS, :org, :wh1, 'LP Site',     'other', null,   '2020-01-02', null),
-  (:rB, :org, :wh1, 'LP-B',        'shelf', 'rack', '2020-01-03', null)
+  (:rB, :org, :wh1, 'LP-B',        'shelf', 'rack', '2020-01-03', null),
+  -- Two racks made at the same instant: the place's id breaks the tie.
+  (:rT2, :org, :wh1, 'LP-T2',      'shelf', 'rack', '2021-01-01', null),
+  (:rT1, :org, :wh1, 'LP-T1',      'shelf', 'rack', '2021-01-01', null)
   on conflict (id) do nothing;
 select public.ensure_warehouse_placement_locations(:wh1);
 select public.ensure_warehouse_placement_locations(:wh2);
@@ -107,7 +121,7 @@ select public.ensure_warehouse_placement_locations(:wh2);
 create temp table lbl (id uuid primary key, tag text not null);
 grant select on lbl to authenticated;
 insert into lbl values (:r2, 'R2'), (:rD, 'ARCH'), (:rO, 'ORG'), (:sO, 'ORGSITE'), (:s2, 'SITE2'),
-                       (:rA, 'A'), (:sS, 'SITE'), (:rB, 'B');
+                       (:rA, 'A'), (:sS, 'SITE'), (:rB, 'B'), (:rT1, 'T1'), (:rT2, 'T2');
 insert into lbl select id, 'U1' from public.locations where warehouse_id = :wh1 and kind = 'unplaced' and deleted_at is null;
 insert into lbl select id, 'STG1' from public.locations where warehouse_id = :wh1 and kind = 'staging' and deleted_at is null;
 insert into lbl select id, 'U2' from public.locations where warehouse_id = :wh2 and kind = 'unplaced' and deleted_at is null;
@@ -128,6 +142,12 @@ insert into fx_item (k, id) values
   ('rck', 'c0496000-0000-0000-0000-0000000001a6'),  -- L8: racks chosen
   ('rc2', 'c0496000-0000-0000-0000-0000000001a7'),  -- L8: no racks, same order
   ('flg', 'c0496000-0000-0000-0000-0000000001a8'),  -- F1
+  ('tw1', 'c0496000-0000-0000-0000-0000000001c1'),  -- L9: line one, enough here
+  ('tw2', 'c0496000-0000-0000-0000-0000000001c2'),  -- L9: line two, short here
+  ('sml', 'c0496000-0000-0000-0000-0000000001c3'),  -- L10: fewer entered
+  ('osg', 'c0496000-0000-0000-0000-0000000001c4'),  -- L11: one-click, Staging here
+  ('lim', 'c0496000-0000-0000-0000-0000000001c5'),  -- L13: limited staff
+  ('tie', 'c0496000-0000-0000-0000-0000000001c6'),  -- L14: created_at tie
   ('x',   'c0496000-0000-0000-0000-0000000001b1'),  -- N: manual removal, shipment, cancel, flag
   ('v',   'c0496000-0000-0000-0000-0000000001b2'),  -- N: receipt reversal
   ('k1',  'c0496000-0000-0000-0000-0000000001b3'),  -- N: kit part one
@@ -145,6 +165,12 @@ insert into fx_hold (k, loc, q) values
   ('rck', :r2, 4), ('rck', :rA, 2), ('rck', :rB, 3),
   ('rc2', :r2, 1), ('rc2', :rA, 2),
   ('flg', :r2, 1), ('flg', :rA, 1),
+  ('tw1', :rA, 2),
+  ('tw2', :r2, 5), ('tw2', :rA, 1),
+  ('sml', :r2, 5), ('sml', :rA, 2),
+  ('osg', :r2, 5), ('osg', :rA, 1), ('osg', :'stg1', 2),
+  ('lim', :r2, 4), ('lim', :rA, 1),
+  ('tie', :rT2, 1), ('tie', :rT1, 1),
   ('x', :r2, 2), ('x', :rD, 1), ('x', :rA, 1), ('x', :sS, 1), ('x', :'u1', 1), ('x', :'stg1', 2), ('x', :'stg2', 5),
   ('v', :'stg2', 6),
   ('k1', :r2, 1), ('k1', :rA, 2),
@@ -170,6 +196,11 @@ insert into fx_order (k, id, status, num) values
   ('one', 'c0496000-0000-0000-0000-0000000002a5', 'pick_slip_generated', 9605),
   ('rck', 'c0496000-0000-0000-0000-0000000002a6', 'picking_in_progress', 9606),
   ('flg', 'c0496000-0000-0000-0000-0000000002a7', 'picking_in_progress', 9607),
+  ('two', 'c0496000-0000-0000-0000-0000000002a8', 'picking_in_progress', 9608),
+  ('sml', 'c0496000-0000-0000-0000-0000000002a9', 'picking_in_progress', 9609),
+  ('osg', 'c0496000-0000-0000-0000-0000000002aa', 'pick_slip_generated', 9610),
+  ('lim', 'c0496000-0000-0000-0000-0000000002ab', 'picking_in_progress', 9613),
+  ('tie', 'c0496000-0000-0000-0000-0000000002ac', 'picking_in_progress', 9614),
   ('cn',  'c0496000-0000-0000-0000-0000000002b1', 'picking_complete',    9611),
   ('ret', 'c0496000-0000-0000-0000-0000000002b2', 'in_transit',          9612);
 insert into public.order_requests (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type, order_number)
@@ -187,12 +218,21 @@ insert into fx_line (k, id, ord, item, requested, fulfilled, picked) values
   ('rck', 'c0496000-0000-0000-0000-0000000003a6', 'rck', 'rck', 3, 0, 3),
   ('rc2', 'c0496000-0000-0000-0000-0000000003a7', 'rck', 'rc2', 2, 0, 2),
   ('flg', 'c0496000-0000-0000-0000-0000000003a8', 'flg', 'flg', 1, 0, 1),
+  ('tw1', 'c0496000-0000-0000-0000-0000000003c1', 'two', 'tw1', 2, 0, 2),
+  ('tw2', 'c0496000-0000-0000-0000-0000000003c2', 'two', 'tw2', 3, 0, 3),
+  ('sml', 'c0496000-0000-0000-0000-0000000003c3', 'sml', 'sml', 4, 0, 2),
+  ('osg', 'c0496000-0000-0000-0000-0000000003c4', 'osg', 'osg', 3, 0, null),
+  ('lim', 'c0496000-0000-0000-0000-0000000003c5', 'lim', 'lim', 3, 0, 3),
+  ('tie', 'c0496000-0000-0000-0000-0000000003c6', 'tie', 'tie', 1, 0, 1),
   ('cn',  'c0496000-0000-0000-0000-0000000003b1', 'cn',  'x',   2, 0, 2),
   ('ret', 'c0496000-0000-0000-0000-0000000003b2', 'ret', 'r',   5, 5, null);
 insert into public.order_request_lines (id, order_request_id, item_id, quantity_requested, quantity_fulfilled, quantity_picked)
 select l.id, o.id, i.id, l.requested, l.fulfilled, l.picked
   from fx_line l join fx_order o on o.k = l.ord join fx_item i on i.k = l.item
 on conflict (id) do nothing;
+
+-- The limited staff member (warehouse one only) is the order's picker.
+update public.order_requests set assigned_picker_id = :stf where id = 'c0496000-0000-0000-0000-0000000002ab';
 
 -- The other callers' fixtures (the 0373 D shapes).
 insert into public.charters (id, organization_id, name) values (:chr, :org, 'LP Charter 0496') on conflict (id) do nothing;
@@ -239,6 +279,14 @@ create function pg_temp.state(p_item uuid) returns text language sql stable as $
                                                       from unnest((m.draw).holdings) with ordinality as h(location_id, quantity, step, location_kind, location_warehouse_id, actor_scope, ord)), ''),
                                 ' ' order by m.movement_type collate "C", m.quantity_change)
                 from public.stock_movements m where m.item_id = p_item), '') || ']'
+$$;
+-- An order's status and its lines' picked quantities, in line order:
+-- 'order picking_complete picked=1/3' (picked/requested).
+create function pg_temp.ostate(p_k text) returns text language sql stable as $$
+  select 'order ' || o.status || ' picked=' || coalesce((
+           select string_agg(coalesce(trim_scale(l.quantity_picked)::text, '-') || '/' || trim_scale(l.quantity_requested)::text, ',' order by l.id)
+             from public.order_request_lines l where l.order_request_id = o.id), '')
+    from public.order_requests o where o.id = (select id from fx_order where k = p_k)
 $$;
 -- One statement as `authenticated` with p_sub's claims, in a subtransaction:
 -- KEPT when it succeeds ('no error'); otherwise 'SQLSTATE:message[:detail]'.
@@ -293,7 +341,8 @@ begin
       raise exception 'engine %?', p_engine;
     end if;
     v := case when p_su then pg_temp.err_su(p_sub, p_sql) else pg_temp.err_as(p_sub, p_sql) end;
-    v := v || ' => ' || (select string_agg(k || ' ' || pg_temp.state(pg_temp.iid(k)), ' ; ' order by ord)
+    v := v || ' => ' || (select string_agg(case when k like 'order:%' then pg_temp.ostate(substr(k, 7))
+                                                else k || ' ' || pg_temp.state(pg_temp.iid(k)) end, ' ; ' order by ord)
                            from unnest(p_items) with ordinality as t(k, ord));
     raise exception using errcode = 'ZX496';
   exception when sqlstate 'ZX496' then
@@ -314,6 +363,22 @@ end $$;
 create function pg_temp.pick(p_k text) returns text language sql stable as $$
   select format('select public.complete_picking(%L)', pg_temp.oid(p_k))
 $$;
+-- pick_rack_options as p_sub: 'tag:quantity:list_order:suggested_take,...|suggested_for|unlisted_take'.
+create function pg_temp.opts(p_sub uuid, p_order uuid) returns text language plpgsql as $$
+declare v_out text;
+begin
+  perform set_config('request.jwt.claim.sub', p_sub::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  perform set_config('role', 'authenticated', true);
+  select string_agg(pg_temp.tag(o.location_id) || ':' || trim_scale(o.quantity) || ':' || o.list_order || ':' || trim_scale(o.suggested_take), ',' order by o.list_order)
+         || '|' || trim_scale(min(o.suggested_for)) || '|' || trim_scale(min(o.unlisted_take))
+    into v_out
+    from public.pick_rack_options(p_order) o;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  return coalesce(v_out, '<none>');
+end $$;
 
 -- ══ P. Text proofs ════════════════════════════════════════════════════════
 create function pg_temp.strip(p_src text, p_tag text) returns text language sql immutable as $$
@@ -333,22 +398,24 @@ select is(
   'b8f1ef1fb01efa5c04c916c178129541|21c1c86c683bf16f99be25ed8953b50a|true',
   'P2: complete_picking minus its pick-local lines IS the 0365 body; complete_picking_with_racks minus them IS 0495''s, and minus its pick-rack lines it is complete_picking''s new body exactly');
 select is(
-  (select md5(pg_temp.strip(prosrc, 'pick-local')) from pg_proc where oid = 'public.pick_rack_options(uuid)'::regprocedure),
-  '7c2f7f7d065b14de294f966234bae4f5',
-  'P3: pick_rack_options minus its pick-local lines IS 0495''s body');
+  (select md5(pg_temp.strip(prosrc, 'pick-local')) from pg_proc where oid = 'public.pick_rack_options(uuid)'::regprocedure)
+  || '|' || (select md5(pg_temp.strip(prosrc, 'pick-local')) from pg_proc where oid = 'public.order_readiness_facts(uuid)'::regprocedure),
+  '7c2f7f7d065b14de294f966234bae4f5|2f3fb057bacda8143377ecd9c2c5e6e2',
+  'P3: pick_rack_options minus its pick-local lines IS 0495''s body; order_readiness_facts minus its pick-local lines IS 0390''s');
 select is(
   (select string_agg(p.proname || '=' || (select count(*) from regexp_matches(p.prosrc, '\n[^\n]*-- pick-local', 'g'))::text, ',' order by p.proname)
      from pg_proc p
     where p.oid in ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure,
                     'public.complete_picking(uuid)'::regprocedure,
                     'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure,
-                    'public.pick_rack_options(uuid)'::regprocedure))
+                    'public.pick_rack_options(uuid)'::regprocedure,
+                    'public.order_readiness_facts(uuid)'::regprocedure))
   || '|' || (select (select count(*) from regexp_matches(prosrc, 'for v_lvl in\n', 'g'))::text || '|'
                     || (select count(*) from regexp_matches(prosrc, '\n[^\n]*-- 0373', 'g'))::text || '|'
                     || (select count(*) from regexp_matches(prosrc, '\n[^\n]*-- pick-rack', 'g'))::text
                from pg_proc where oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
-  'apply_level_delta_for=19,complete_picking=3,complete_picking_with_racks=3,pick_rack_options=3|3|11|19',
-  'P4: 19 tagged lines in the engine, 3 in each pick function and 3 in pick_rack_options; the engine keeps its three draw loops, its eleven 0373 lines and its nineteen pick-rack lines');
+  'apply_level_delta_for=22,complete_picking=8,complete_picking_with_racks=8,order_readiness_facts=2,pick_rack_options=3|3|11|19',
+  'P4: 22 tagged lines in the engine, 8 in each pick function (the flag and the one-click cap), 3 in pick_rack_options and 2 in order_readiness_facts; the engine keeps its three draw loops, its eleven 0373 lines and its nineteen pick-rack lines');
 select is(
   (select string_agg(p.oid::regprocedure::text, ',' order by p.oid::regprocedure::text collate "C")
      from pg_proc p where p.prosrc like '%stockpilot.pick_local%')
@@ -369,12 +436,14 @@ select is(
     where p.oid in ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure,
                     'public.complete_picking(uuid)'::regprocedure,
                     'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure,
-                    'public.pick_rack_options(uuid)'::regprocedure)),
+                    'public.pick_rack_options(uuid)'::regprocedure,
+                    'public.order_readiness_facts(uuid)'::regprocedure)),
   'complete_picking(uuid)|true|{"search_path=public, extensions"}|postgres|true|false|false' || E'\n' ||
   'complete_picking_with_racks(uuid,jsonb)|true|{"search_path=public, extensions"}|postgres|true|false|true' || E'\n' ||
   'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|true|{search_path=public}|postgres|true|false|true' || E'\n' ||
+  'order_readiness_facts(uuid)|true|{"search_path=public, pg_temp"}|postgres|true|false|true' || E'\n' ||
   'pick_rack_options(uuid)|true|{"search_path=public, pg_temp"}|postgres|true|false|true',
-  'A1: the four keep SECURITY DEFINER, search_path, owner and EXECUTE (authenticated, never anon); the engine''s, complete_picking_with_racks''s and pick_rack_options''s comments name 0496');
+  'A1: the five keep SECURITY DEFINER, search_path, owner and EXECUTE (authenticated, never anon); every comment but complete_picking''s names 0496');
 
 -- ══ L. The pick ═══════════════════════════════════════════════════════════
 select is(
@@ -396,10 +465,9 @@ select is(
          jsonb_build_object('item_id', pg_temp.iid('zer'), 'available', 0, 'picking', 2, 'staging', 0)),
   'L4: nothing in the order''s warehouse: refused with available 0, nothing moves');
 select is(
-  pg_temp.run('live', :mgr, pg_temp.pick('one'), array['one']),
-  format('P0001:pick_short_in_warehouse:%s => one A=1,R2=6 qoh=7 []',
-         jsonb_build_object('item_id', pg_temp.iid('one'), 'available', 1, 'picking', 3, 'staging', 0)),
-  'L5: a one-click pick (no picked quantities) takes what it owes up to what is on record, so it is refused too when the order''s warehouse holds less: 1 here, 3 owed');
+  pg_temp.run('live', :mgr, pg_temp.pick('one'), array['one', 'order:one']),
+  'no error => one A=0,R2=6 qoh=6 [transfer:-1:A:-1:placed] ; order picking_complete picked=1/3',
+  'L5: a one-click pick (no picked quantities) on a line short here takes what live places here hold (1 of 3 owed) and completes; the other 2 stay owed and are backordered at hand-over, as when on hand is short; warehouse two''s 6 are left alone');
 select is(
   pg_temp.run('live', :mgr, format('select public.complete_picking_with_racks(%L, null)', pg_temp.oid('shr')), array['shr'])
   || ' ; ' || pg_temp.run('live', :mgr, format('select public.complete_picking_with_racks(%L, %L::jsonb)', pg_temp.oid('shr'), '[]'), array['shr']),
@@ -418,6 +486,70 @@ select is(
   'LIVE no error => rck A=2,B=0,R2=4 qoh=6 [transfer:-3:B:-3:placed] ; rc2 A=0,R2=1 qoh=1 [transfer:-2:A:-2:placed]'
   || ' || 0495 no error => rck A=2,B=0,R2=4 qoh=6 [transfer:-3:B:-3:placed] ; rc2 A=1,R2=0 qoh=1 [transfer:-2:R2:-1:placed,A:-1:placed]',
   'L8: a line with a chosen rack draws exactly that rack, as under 0495''s engine; the line with no choice in the same order takes RC-A, not warehouse two''s older rack');
+select is(
+  pg_temp.run('live', :mgr, pg_temp.pick('two'), array['tw1', 'tw2', 'order:two']),
+  format('P0001:pick_short_in_warehouse:%s => tw1 A=2 qoh=2 [] ; tw2 A=1,R2=5 qoh=6 [] ; order picking_in_progress picked=2/2,3/3',
+         jsonb_build_object('item_id', pg_temp.iid('tw2'), 'available', 1, 'picking', 3, 'staging', 0)),
+  'L9: line two is refused (1 here, 3 entered), so line one''s draw, already made, is rolled back with it: nothing moved, the order and its lines as they were');
+select is(
+  pg_temp.run('live', :mgr, pg_temp.pick('sml'), array['sml', 'order:sml']),
+  'no error => sml A=0,R2=5 qoh=5 [transfer:-2:A:-2:placed] ; order picking_complete picked=2/4',
+  'L10: a smaller quantity entered on a line short here (2 of 4, what RC-A holds) completes; the other 2 stay owed (backordered at hand-over)');
+select is(
+  pg_temp.run('live', :mgr, pg_temp.pick('osg'), array['osg', 'order:osg']),
+  format('P0001:pick_short_in_warehouse:%s => osg A=1,R2=5,STG1=2 qoh=8 [] ; order pick_slip_generated picked=-/3',
+         jsonb_build_object('item_id', pg_temp.iid('osg'), 'available', 1, 'picking', 3, 'staging', 2)),
+  'L11: one-click counts Staging here in its cap, so stock waiting in Staging still refuses (put it away first), as before 0496; warehouse two''s 5 never count');
+select is(
+  pg_temp.run('live', :mgr, format($d$do $x$
+begin
+  begin
+    perform public.complete_picking(%L);
+  exception when others then
+    if sqlerrm <> 'pick_short_in_warehouse' then raise; end if;
+  end;
+  perform public.adjust_stock(%L, -3, 'remove', null, 'L12 later', null);
+end $x$$d$, pg_temp.oid('zer'), pg_temp.iid('x')), array['x', 'zer']),
+  pg_temp.run('live', :mgr, format($$select public.adjust_stock(%L, -3, 'remove', null, 'L12 later', null)$$, pg_temp.iid('x')), array['x', 'zer']),
+  'L12: after a refused pick is caught, a later draw in the same transaction draws exactly as with no pick before it (the flag went with the failed subtransaction)');
+select is(
+  pg_temp.run('live', :stf, pg_temp.pick('lim'), array['lim']),
+  format('P0001:pick_short_in_warehouse:%s => lim A=1,R2=4 qoh=5 []',
+         jsonb_build_object('item_id', pg_temp.iid('lim'), 'available', 1, 'picking', 3, 'staging', 0)),
+  'L13: run by the order''s picker, staff limited to warehouse one, the refusal is the same, with warehouse one''s numbers only');
+select is(
+  pg_temp.run('live', :mgr, pg_temp.pick('tie'), array['tie']) || ' ; ' || pg_temp.opts(:stf, pg_temp.oid('tie')),
+  'no error => tie T1=0,T2=1 qoh=1 [transfer:-1:T1:-1:placed] ; T1:1:1:1,T2:1:2:0|1|0',
+  'L14: two racks made at the same instant: the pick takes the one with the lower id, the one pick_rack_options lists first and suggests');
+
+-- ══ K. The facts count what the pick draws ════════════════════════════════
+-- order_readiness_facts as p_sub: one item's here and elsewhere, and on hand.
+create function pg_temp.facts(p_sub uuid, p_order uuid, p_item uuid) returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  perform set_config('request.jwt.claim.sub', p_sub::text, true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  perform set_config('role', 'authenticated', true);
+  select jsonb_build_object('here', it->'here', 'elsewhere', it->'elsewhere', 'onHand', it->'onHand')
+    into v
+    from jsonb_array_elements(public.order_readiness_facts(p_order)->'items') it
+   where (it->>'itemId')::uuid = p_item;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  return v;
+end $$;
+select is(
+  pg_temp.facts(:mgr, pg_temp.oid('loc'), pg_temp.iid('loc')),
+  '{"here": {"rack": 3, "site": 2, "staging": 0, "unplaced": 1}, "onHand": 12, "elsewhere": {"staging": 0, "pickable": 4}}'::jsonb,
+  'K1: the facts count here exactly the places the pick draws (the organization-level rack and Site, RC-A, the Site and Unplaced in warehouse one: 6), warehouse two as elsewhere (4), and the archived rack''s 2 nowhere (on record only)');
+select is(
+  (select trim_scale((f->'here'->>'rack')::numeric + (f->'here'->>'site')::numeric + (f->'here'->>'unplaced')::numeric)::text
+          || '/' || trim_scale((f->'here'->>'staging')::numeric)::text
+     from pg_temp.facts(:stf, pg_temp.oid('shr'), pg_temp.iid('shr')) f),
+  (select trim_scale((d->>'available')::numeric)::text || '/' || trim_scale((d->>'staging')::numeric)::text
+     from (select substring(pg_temp.run('live', :mgr, pg_temp.pick('shr'), array['shr']) from 'pick_short_in_warehouse:(\{[^}]*\})')::jsonb as d) x),
+  'K2: for staff limited to warehouse one, the facts'' pickable here and Staging here are exactly the numbers the pick''s refusal reports (2 and 3): the approval warning and the pick read one rule');
 
 -- ══ D. The difference ═════════════════════════════════════════════════════
 select is(
@@ -471,21 +603,6 @@ select is(
   'N8: the cancel restock (an increment into Staging): the same');
 
 -- ══ R. pick_rack_options ══════════════════════════════════════════════════
-create function pg_temp.opts(p_sub uuid, p_order uuid) returns text language plpgsql as $$
-declare v_out text;
-begin
-  perform set_config('request.jwt.claim.sub', p_sub::text, true);
-  perform set_config('request.jwt.claim.role', 'authenticated', true);
-  perform set_config('role', 'authenticated', true);
-  select string_agg(pg_temp.tag(o.location_id) || ':' || trim_scale(o.quantity) || ':' || o.list_order || ':' || trim_scale(o.suggested_take), ',' order by o.list_order)
-         || '|' || trim_scale(min(o.suggested_for)) || '|' || trim_scale(min(o.unlisted_take))
-    into v_out
-    from public.pick_rack_options(p_order) o;
-  perform set_config('role', 'none', true);
-  perform set_config('request.jwt.claim.sub', '', true);
-  perform set_config('request.jwt.claim.role', '', true);
-  return coalesce(v_out, '<none>');
-end $$;
 select is(
   pg_temp.opts(:stf, pg_temp.oid('loc')),
   'A:2:1:2,SITE:1:2:1,U1:1:3:0|5|2',

@@ -78,7 +78,9 @@ function phaseOf(status) {
 }
 
 const KINDS = ['rack', 'crate', 'site', 'unplaced', 'staging'];
-const WAREHOUSES = ['home', 'other', 'org'];
+// home_archived: an archived rack in the order's warehouse (0496: its holdings
+// count nowhere in the facts, and a pick never draws it; they stay on record).
+const WAREHOUSES = ['home', 'other', 'org', 'home_archived'];
 
 function lineCreatedAt(k) {
   return new Date(Date.UTC(2026, 0, 1, 0, 0, k)).toISOString();
@@ -91,7 +93,8 @@ function itemKeys(c) {
 function validate(c) {
   for (const [key, it] of Object.entries(c.items)) {
     for (const h of it.holdings ?? []) {
-      if (!KINDS.includes(h[0]) || !WAREHOUSES.includes(h[1]) || !(h[2] > 0)) {
+      const archivedNotRack = h[1] === 'home_archived' && h[0] !== 'rack';
+      if (!KINDS.includes(h[0]) || !WAREHOUSES.includes(h[1]) || !(h[2] > 0) || archivedNotRack) {
         throw new Error(`${c.id} item ${key}: bad holding ${JSON.stringify(h)}`);
       }
     }
@@ -117,6 +120,8 @@ export function caseFacts(c, n) {
     const hs = it.holdings ?? [];
     const at = (pred) => round4(hs.filter(pred).reduce((s, h) => s + h[2], 0));
     const here = (h) => h[1] === 'home' || h[1] === 'org';
+    // 0496: an archived place counts nowhere (neither here nor elsewhere).
+    const other = (h) => h[1] === 'other';
     const total = at(() => true);
     const hereStaging = at((h) => here(h) && h[0] === 'staging');
     return {
@@ -140,8 +145,8 @@ export function caseFacts(c, n) {
         staging: hereStaging,
       },
       elsewhere: {
-        pickable: at((h) => !here(h) && h[0] !== 'staging'),
-        staging: at((h) => !here(h) && h[0] === 'staging'),
+        pickable: at((h) => other(h) && h[0] !== 'staging'),
+        staging: at((h) => other(h) && h[0] === 'staging'),
       },
       // Location ids are the database's own; the assessment reads quantities only.
       stagingSources: hereStaging > 0 ? [{ locationId: 'staging-here', quantity: hereStaging }] : [],
