@@ -101,15 +101,23 @@ select is(
   (select count(*)::int from public.locations where organization_id = :orgB),
   :locB,
   'T2: and nothing is created in the other organization');
+-- Through the app's path: the organization's admin adds the item with the
+-- signed-in client, so the trigger (and the placement helper it calls) run
+-- from the caller's request.
+select set_config('request.jwt.claim.sub', :adm, true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+set local role to 'authenticated';
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
   (:itA, :orgA, :whA, 'S100-A', 'Main item', 7, 'active', 'none');
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
 select is(
   (select string_agg(l.organization_id::text || '/' || l.warehouse_id::text || '/' || l.kind || '/' || s.quantity::text, ', ')
      from public.item_stock_levels s join public.locations l on l.id = s.location_id
     where s.item_id = :itA),
   '51000000-0000-0000-0000-00000000000a/51000000-0000-0000-0000-0000000000d1/unplaced/7.0000',
-  'T3: an item of the organization''s own warehouse gets its opening stock in that warehouse''s Unplaced location, as before');
+  'T3: an item the organization''s admin adds (signed-in client) in its own warehouse gets its opening stock in that warehouse''s Unplaced location, as before');
 
 -- ══ R. The restatements ══════════════════════════════════════════════════
 select is(

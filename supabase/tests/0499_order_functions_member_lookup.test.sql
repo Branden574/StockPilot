@@ -23,6 +23,9 @@
 --   nobody  signed in, a member of no organization
 --   ptl     a portal customer of organization A (customer_users, no member),
 --           the requester of oPtl
+--   both    a manager of organization A and of organization Z
+--   seat    a live "act as" seat in organization A (an owner row that
+--           expires in 30 minutes)
 -- Orders of organization A, one line each: oPend (pending approval), oPtl
 -- (pending approval, placed through the portal), oSlip (pick slip, picker
 -- stf), oPick (picking in progress, no picker), oBack (backordered), oPc
@@ -52,7 +55,7 @@
 
 begin;
 
-select plan(14);
+select plan(16);
 
 \set orgA   '\'58800000-0000-0000-0000-00000000000a\''
 \set orgZ   '\'58800000-0000-0000-0000-00000000000b\''
@@ -67,6 +70,8 @@ select plan(14);
 \set pend   '\'58800000-0000-0000-0000-0000000000b5\''
 \set nobody '\'58800000-0000-0000-0000-0000000000c1\''
 \set ptl    '\'58800000-0000-0000-0000-0000000000c2\''
+\set both   '\'58800000-0000-0000-0000-0000000000c3\''
+\set seat   '\'58800000-0000-0000-0000-0000000000c4\''
 \set whA    '\'58800000-0000-0000-0000-0000000000d1\''
 \set whZ    '\'58800000-0000-0000-0000-0000000000d2\''
 \set itA    '\'58800000-0000-0000-0000-0000000000e1\''
@@ -85,7 +90,9 @@ insert into auth.users (id, email, raw_user_meta_data) values
   (:exp,    's88-exp@s88.test',    '{}'::jsonb),
   (:pend,   's88-pend@s88.test',   '{}'::jsonb),
   (:nobody, 's88-nobody@s88.test', '{}'::jsonb),
-  (:ptl,    's88-ptl@s88.test',    '{}'::jsonb)
+  (:ptl,    's88-ptl@s88.test',    '{}'::jsonb),
+  (:both,   's88-both@s88.test',   '{}'::jsonb),
+  (:seat,   's88-seat@s88.test',   '{}'::jsonb)
   on conflict (id) do nothing;
 -- An org insert enables the default modules (orders among them).
 insert into public.organizations (id, name, slug) values
@@ -101,7 +108,10 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   (:orgA, :exp,  'owner',   now(), now() - interval '1 hour'),
   (:orgA, :pend, 'manager', null,  null),
   (:orgZ, :outZ, 'manager', now(), null),
-  (:orgZ, :rmv,  'staff',   now(), null);
+  (:orgZ, :rmv,  'staff',   now(), null),
+  (:orgA, :both, 'manager', now(), null),
+  (:orgZ, :both, 'manager', now(), null),
+  (:orgA, :seat, 'owner',   now(), now() + interval '30 minutes');
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:whA, :orgA, 'S88 Main', 'WH-S88A', 'active'),
   (:whZ, :orgZ, 'S88 Zed',  'WH-S88Z', 'active');
@@ -166,7 +176,7 @@ reset role;
 create temp table persona (who text primary key, id uuid);
 insert into persona (who, id) values
   ('mgr', :mgr), ('stf', :stf), ('vwr', :vwr), ('req', :req), ('outZ', :outZ), ('rmv', :rmv),
-  ('dis', :dis), ('exp', :exp), ('pend', :pend), ('nobody', :nobody), ('ptl', :ptl);
+  ('dis', :dis), ('exp', :exp), ('pend', :pend), ('nobody', :nobody), ('ptl', :ptl), ('both', :both), ('seat', :seat);
 
 create temp table fn (name text primary key, sig text, param text, line boolean, call text, old_md5 text, new_md5 text);
 insert into fn (name, sig, param, line, call, old_md5, new_md5) values
@@ -372,13 +382,13 @@ select is(
 select is(
   (select string_agg(f.name, ', ' order by f.name)
      from fn f
-    where pg_temp.answers(f.name, array['mgr', 'stf', 'vwr', 'req'],
+    where pg_temp.answers(f.name, array['mgr', 'stf', 'vwr', 'req', 'both', 'seat'],
                           array['oPend', 'oPtl', 'oSlip', 'oPick', 'oBack', 'oPc', 'oDone', 'oCanc', 'oRnd'])
           is distinct from
-          pg_temp.answers(f.name, array['mgr', 'stf', 'vwr', 'req'],
+          pg_temp.answers(f.name, array['mgr', 'stf', 'vwr', 'req', 'both', 'seat'],
                           array['oPend', 'oPtl', 'oSlip', 'oPick', 'oBack', 'oPc', 'oDone', 'oCanc', 'oRnd'], true)),
   null,
-  'I1: for the manager, the picker, the viewer and the requester of organization A, on every order of A and an unknown id, each of the thirteen functions gives exactly the answer (and leaves the order in exactly the state) it gives with the S88 block taken out');
+  'I1: for the manager, the picker, the viewer, the requester, a manager of both organizations and a live act-as seat of organization A, on every order of A and an unknown id, each of the thirteen functions gives exactly the answer (and leaves the order in exactly the state) it gives with the S88 block taken out');
 select is(
   pg_temp.attempt(:mgr, format('select public.cancel_order_request(%L, ''Plans changed'')', pg_temp.target('cancel_order_request', 'oDone'))) || ' / '
   || pg_temp.attempt(:stf, format('select public.approve_order_request(%L)', pg_temp.target('approve_order_request', 'oPend'))) || ' / '
@@ -392,6 +402,20 @@ select is(
      from fn f cross join unnest(array['oPend', 'oDone', 'oZ', 'oRnd']) k(label)),
   '42501|unauthenticated|-|-',
   'I3: the server client (service_role, no signed-in user) is refused as unauthenticated by each function for every id, before any lookup, as before');
+
+select is(
+  pg_temp.attempt(:both, format('select public.approve_order_request(%L)', pg_temp.target('approve_order_request', 'oPend')), null, pg_temp.check_sql('oPend')) || ' / '
+  || pg_temp.attempt(:both, format('select public.claim_picking(%L)', pg_temp.target('claim_picking', 'oPick')), null, pg_temp.check_sql('oPick')) || ' / '
+  || pg_temp.attempt(:both, format('select public.partial_pick_line(%L, 1)', pg_temp.target('partial_pick_line', 'oPick')), null, pg_temp.check_sql('oPick')) || ' / '
+  || pg_temp.attempt(:both, format('select public.approve_order_request(%L)', pg_temp.target('approve_order_request', 'oZ')), null, pg_temp.check_sql('oZ')),
+  'ok:approved/- / ok:picking_in_progress/- / ok:picking_in_progress/1.0000 / ok:approved/-',
+  'I4: a manager active in both organizations approves, claims and picks organization A''s orders, and approves organization Z''s, as a member of each');
+select is(
+  pg_temp.attempt(:seat, format('select public.approve_order_request(%L)', pg_temp.target('approve_order_request', 'oPend')), null, pg_temp.check_sql('oPend')) || ' / '
+  || pg_temp.attempt(:seat, format('select public.claim_picking(%L)', pg_temp.target('claim_picking', 'oPick')), null, pg_temp.check_sql('oPick')) || ' / '
+  || pg_temp.attempt(:seat, format('select public.cancel_order_request(%L, ''Plans changed'')', pg_temp.target('cancel_order_request', 'oDone'))),
+  'ok:approved/- / ok:picking_in_progress/- / P0001|invalid_status_transition|completed|-',
+  'I5: a live act-as seat (an owner row not yet expired) is an active member: it approves and claims organization A''s orders and is told a closed order''s status, as a member is');
 
 -- ══ R. One change per function ═══════════════════════════════════════════
 select is(

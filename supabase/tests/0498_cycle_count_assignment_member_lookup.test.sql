@@ -67,7 +67,7 @@
 
 begin;
 
-select plan(24);
+select plan(25);
 
 \set orgA   '\'58700000-0000-0000-0000-00000000000a\''
 \set orgZ   '\'58700000-0000-0000-0000-00000000000b\''
@@ -82,6 +82,7 @@ select plan(24);
 \set pend   '\'58700000-0000-0000-0000-0000000000b5\''
 \set nobody '\'58700000-0000-0000-0000-0000000000c1\''
 \set seat   '\'58700000-0000-0000-0000-0000000000c2\''
+\set both   '\'58700000-0000-0000-0000-0000000000c3\''
 \set whA    '\'58700000-0000-0000-0000-0000000000d1\''
 \set whZ    '\'58700000-0000-0000-0000-0000000000d2\''
 \set cUn    '\'58700000-0000-0000-0000-000000000101\''
@@ -102,7 +103,8 @@ insert into auth.users (id, email, raw_user_meta_data) values
   (:exp,    's87-exp@s87.test',    '{}'::jsonb),
   (:pend,   's87-pend@s87.test',   '{}'::jsonb),
   (:nobody, 's87-nobody@s87.test', '{}'::jsonb),
-  (:seat,   's87-seat@s87.test',   '{}'::jsonb)
+  (:seat,   's87-seat@s87.test',   '{}'::jsonb),
+  (:both,   's87-both@s87.test',   '{}'::jsonb)
   on conflict (id) do nothing;
 -- An org insert enables the default modules (cycle counts among them).
 insert into public.organizations (id, name, slug) values
@@ -119,7 +121,9 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   (:orgA, :pend, 'manager', null,  null),
   (:orgA, :seat, 'owner',   now(), now() + interval '30 minutes'),
   (:orgZ, :outZ, 'manager', now(), null),
-  (:orgZ, :rmv,  'staff',   now(), null);
+  (:orgZ, :rmv,  'staff',   now(), null),
+  (:orgA, :both, 'manager', now(), null),
+  (:orgZ, :both, 'manager', now(), null);
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:whA, :orgA, 'S87 Main', 'WH-S87A', 'active'),
   (:whZ, :orgZ, 'S87 Zed',  'WH-S87Z', 'active');
@@ -150,7 +154,7 @@ reset role;
 create temp table persona (who text primary key, id uuid);
 insert into persona (who, id) values
   ('mgr', :mgr), ('asg', :asg), ('stf', :stf), ('vwr', :vwr), ('outZ', :outZ), ('rmv', :rmv),
-  ('dis', :dis), ('exp', :exp), ('pend', :pend), ('nobody', :nobody), ('seat', :seat);
+  ('dis', :dis), ('exp', :exp), ('pend', :pend), ('nobody', :nobody), ('seat', :seat), ('both', :both);
 create temp table cc (label text primary key, id uuid);
 insert into cc (label, id) values
   ('cUn', :cUn), ('cAsg', :cAsg), ('cDone', :cDone), ('cZ', :cZ), ('cRnd', :cRnd);
@@ -523,6 +527,15 @@ select is(
                     to_regprocedure('public.force_reassign_cycle_count(uuid, uuid, text)'))),
   'assign_cycle_count=false, force_reassign_cycle_count=false, release_cycle_count=false',
   'G1: no body names 40001 or 40P01 (PostgREST retries those forever)');
+
+-- ══ B. A member of both organizations ═════════════════════════════════════
+select is(
+  pg_temp.attempt(:both, pg_temp.call('assign', :cUn), null, format('select pg_temp.assignment(%L)', :cUn)) || ' / '
+  || pg_temp.attempt(:both, pg_temp.call('force', :cAsg), null, format('select pg_temp.assignment(%L)', :cAsg)) || ' / '
+  || pg_temp.attempt(:both, pg_temp.call('release', :cAsg), null, format('select pg_temp.assignment(%L)', :cAsg)) || ' / '
+  || pg_temp.attempt(:both, pg_temp.call('release', :cZ), null, format('select pg_temp.assignment(%L)', :cZ)),
+  'ok:stf/both/1 / ok:stf/both/2 / ok:-/-/2 / ok:-/-/1',
+  'B1: a manager active in both organizations assigns, reassigns and releases organization A''s counts, and releases organization Z''s, as a member of each');
 
 -- ══ Z. Every undone attempt changed nothing ═══════════════════════════════
 select is(pg_temp.state(), (select v from snap),

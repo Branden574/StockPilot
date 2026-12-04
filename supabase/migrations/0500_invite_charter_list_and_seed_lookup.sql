@@ -22,11 +22,13 @@
 -- 3. Post-check (block $s100_post$): both are this file's, or 55000.
 --
 -- ── WHO CHANGES ───────────────────────────────────────────────────────────
--- The app writes charter_ids from the organization's own charters and adds
--- invites with the server's client, so no screen changes. An admin adding an
--- invite through the Data API with a charter_ids element that is not a
--- charter of the organization is refused (42501, new row violates row-level
--- security policy), as a wrong charter_id already is. Every item insert the
+-- The app adds invites with the signed-in admin's client (TeamService.invite),
+-- so this rule applies to app invites too. The app offers only the
+-- organization's own charters, so an invite made on the Team page is added as
+-- before. An invite whose charter_ids holds a charter that is not the
+-- organization's is refused (42501, new row violates row-level security
+-- policy), as a wrong charter_id already is; through the app that refusal
+-- surfaces as the service's general error. Every item insert the
 -- API allows has a warehouse of its own organization (the inventory insert
 -- rule), so the trigger's answer for those is unchanged.
 --
