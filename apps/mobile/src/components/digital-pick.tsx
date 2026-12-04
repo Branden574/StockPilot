@@ -45,6 +45,8 @@ import {
   pickCompleteRefusal,
   pickCompletionRacks,
   pickingFor,
+  pickLineSaveSentence,
+  pickLinesLoadSentence,
   pickRacksReducer,
   rackChoiceHoldsUpdate,
   racksByLine,
@@ -238,7 +240,7 @@ export function DigitalPick({
         setQty((prev) => mergePickQuantities(prev, detail.lines, preserveTyped));
         setSaved(seedSavedQuantities(detail.lines));
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not load order lines.');
+        setError(pickLinesLoadSentence(e));
       }
     },
     [orderId, loadRacks],
@@ -361,7 +363,7 @@ export function DigitalPick({
       setSaved((s) => ({ ...s, [line.id]: n }));
       setQty((q) => ({ ...q, [line.id]: String(n) }));
     } catch (e) {
-      Alert.alert('Could not save pick', e instanceof Error ? e.message : 'Please try again.');
+      Alert.alert('Could not save pick', pickLineSaveSentence(e));
     } finally {
       setSavingLine(null);
     }

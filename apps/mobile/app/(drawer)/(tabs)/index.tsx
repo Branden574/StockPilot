@@ -480,7 +480,9 @@ export default function Home() {
             {lg ? ' ' : '\n'}
             <Em>{firstName}.</Em>
           </Display>
-          {lg ? (
+          {/* A member in no workspace: no workspace line here; the one line
+              under it says they are in none. */}
+          {notInWorkspace ? null : lg ? (
             <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
           ) : (
             <Mono

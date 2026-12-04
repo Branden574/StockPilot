@@ -33,6 +33,8 @@ import {
   pickCompleteRefusal,
   pickCompletionRacks,
   pickingFor,
+  pickLineSaveSentence,
+  pickLinesLoadSentence,
   pickRackQty,
   pickRackTakes,
   PickRacksShapeError,
@@ -636,5 +638,33 @@ describe('the racks read, and the fallback when they cannot be read', () => {
     expect(hasRackChoice({})).toBe(false);
     expect(hasRackChoice({ [LINE_A]: undefined })).toBe(false);
     expect(hasRackChoice({ [LINE_A]: { mode: 'single', locationId: RC_A } })).toBe(true);
+  });
+});
+
+describe('a line that did not save, or lines that did not load: the connection sentence, never the network text', () => {
+  // Walk of the follow-up release: iOS rejected with this and the screen
+  // showed it as it was, under "Could not save pick" and over the lines.
+  const lost = new TypeError(
+    'fetch failed: UnexpectedException: The network connection was lost. (at ExpoModulesCore/Promise.swift:56)',
+  );
+
+  it('no answer from the server', () => {
+    expect(pickLineSaveSentence(lost)).toBe(CONNECTION_FAILURE_COPY);
+    expect(pickLinesLoadSentence(lost)).toBe(CONNECTION_FAILURE_COPY);
+    expect(pickLineSaveSentence('boom')).toBe(CONNECTION_FAILURE_COPY);
+    expect(pickLinesLoadSentence(undefined)).toBe(CONNECTION_FAILURE_COPY);
+  });
+
+  it("api()'s own 20 s timeout keeps its sentence", () => {
+    expect(pickLineSaveSentence(new Error(REQUEST_TIMED_OUT_COPY))).toBe(REQUEST_TIMED_OUT_COPY);
+    expect(pickLinesLoadSentence(new Error(REQUEST_TIMED_OUT_COPY))).toBe(REQUEST_TIMED_OUT_COPY);
+  });
+
+  it("a server answer keeps the server's sentence exactly; an empty one the screen's fallback, as before", () => {
+    const refused = apiError('Picked quantity cannot exceed the requested quantity.', 400, 'over_pick');
+    expect(pickLineSaveSentence(refused)).toBe('Picked quantity cannot exceed the requested quantity.');
+    expect(pickLinesLoadSentence(apiError('Order not found.', 404, 'not_found'))).toBe('Order not found.');
+    expect(pickLineSaveSentence(apiError('', 500, 'internal'))).toBe('Please try again.');
+    expect(pickLinesLoadSentence(apiError('', 500, 'internal'))).toBe('Could not load order lines.');
   });
 });

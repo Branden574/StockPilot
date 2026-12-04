@@ -268,3 +268,19 @@ describe('a dropped choice is said on its line', () => {
     expect(webChooser).toContain("data-testid={plain ? 'pick-rack-plain' : 'pick-rack-resting'}");
   });
 });
+
+describe('a failed save or load says the sentence for it, never the raw error text', () => {
+  // Mutation caught: e.message back on screen, which with no answer from the
+  // server is the network library's text ("fetch failed: UnexpectedException:
+  // ... (at ExpoModulesCore/Promise.swift:56)"). The sentences are
+  // pickLineSaveSentence / pickLinesLoadSentence, tested in pick-racks.test.ts.
+  it('the lines that did not load', () => {
+    expect(pick).toContain('} catch (e) { setError(pickLinesLoadSentence(e)); }');
+  });
+  it('a line that did not save', () => {
+    expect(pick).toContain("Alert.alert('Could not save pick', pickLineSaveSentence(e));");
+  });
+  it('no e.message reaches the screen', () => {
+    expect(pick).not.toMatch(/e instanceof Error \? e\.message/);
+  });
+});

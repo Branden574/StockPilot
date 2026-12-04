@@ -58,6 +58,19 @@ describe('Home: one line in place of the figures, the scan card and the movement
   });
 });
 
+describe('Home: no workspace line under the greeting for a member in no workspace', () => {
+  // Mutation caught: "Your workspace · All synced" (Classic) or "Your workspace
+  // · <date>" (Liquid Glass) over "You're not in a workspace right now". The
+  // condition is the one line's own, so a member with a workspace still sees it.
+  it('the subline is drawn only when the line is not', () => {
+    expect(home).toContain(
+      '{notInWorkspace ? null : lg ? ( <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} /> ) : ( <Mono key={`subline-${scaleKey}`}',
+    );
+    expect(home.match(/<GlassHomeSubline /g)).toHaveLength(1);
+    expect(home.match(/key=\{`subline-\$\{scaleKey\}`\}/g)).toHaveLength(2);
+  });
+});
+
 describe('Inventory and Books: the line in the list, the failure line not over it', () => {
   // Mutation caught: "Could not load your workspace. Check your connection"
   // over the list of a member who is in no workspace, or "did not load" under it.

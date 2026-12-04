@@ -983,6 +983,22 @@ export function pickCompleteRefusal(err: unknown, lines: readonly PickRackLine[]
   return { message, unrefreshedMessage: message, focus: null, rereadRacks: false };
 }
 
+/**
+ * The sentence under "Could not save pick" when a line's count did not save:
+ * a server answer keeps its own sentence; no answer at all is the app's
+ * connection sentence (or api()'s timeout sentence), never the network
+ * layer's text (on iOS "fetch failed: UnexpectedException: The network
+ * connection was lost. (at ExpoModulesCore/Promise.swift:56)").
+ */
+export function pickLineSaveSentence(err: unknown): string {
+  return describeRequestFailure(err, 'Please try again.');
+}
+
+/** The same for the order's lines when they did not load. */
+export function pickLinesLoadSentence(err: unknown): string {
+  return describeRequestFailure(err, 'Could not load order lines.');
+}
+
 // ── Reading GET /api/v1/orders/<id>/pick-racks ───────────────────────────────
 
 /** An answer this build cannot read: the racks are treated as not readable. */

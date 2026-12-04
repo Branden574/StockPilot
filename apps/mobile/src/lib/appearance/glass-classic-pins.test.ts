@@ -42,8 +42,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // card and the movements; the pull and Refresh also read the member's list of workspaces again,
   // so a workspace they were added back to returns to the switcher). Before this the pin was
   // b206594c...0585.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace no longer sees "Your workspace · All synced" under the greeting, over the line
+  // that says they are in none; a member with a workspace is unchanged). Before this the pin was
+  // 2d593dee...1a35.
   'app/(drawer)/(tabs)/index.tsx':
-    '2d593dee4ccd5346dee8343aaf3481c9d3b4218c80aaee5fc81b48ae87991a35',
+    '40ef2f7527ad38dab3a50e64a855b5fd06e64e6482ab813952fc581809493eb5',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -221,8 +225,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for the phone follow-up (review ruling: the phone's own check
   // before sending reads no racks, so its refusal is the first sentence alone, never "The racks
   // shown are up to date; choose again."). Before this the pin was 3d3686b0...6f9d.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a line that
+  // did not save, or lines that did not load, with no answer from the server give the app's
+  // connection sentence, or its timeout sentence, never the network library's text; a server's own
+  // sentence is kept). Before this the pin was 15036c3d...a962.
   'src/components/digital-pick.tsx':
-    '15036c3d34d052167743e836f400c64c342cc057001cfb5cc0811dc0ba02a962',
+    'fbe83fd1ba3c96e617b8d3141c3f0b8fd8f99d6982c03394020412a88896064d',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':
