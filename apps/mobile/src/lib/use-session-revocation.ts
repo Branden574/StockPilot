@@ -6,10 +6,10 @@ import {
   deviceSignOutSteps,
   REVOKED_UNBIND_TIMEOUT_MS,
 } from './push-unbind';
-import { probedSessionStands, readUserReadSubject } from './account-disabled-sign-out';
+import { probedSessionStands, subjectOfSession } from './account-disabled-sign-out';
 import { decodeJwtPayload } from './mfa-level';
 import { checkThisSession } from './session-check';
-import { supabase } from './supabase';
+import { readDeviceSessionTokens, supabase } from './supabase';
 
 /**
  * Force-logout listener: when the server broadcasts that THIS device's session
@@ -101,10 +101,17 @@ export function useSessionRevocation(
           ('keepId' in p && !!mySessionId && p.keepId !== mySessionId);
         if (!targeted) return;
         void (async () => {
-          // The session stored as the message is handled: the local sign-out
-          // and the alert below are for it alone (account-disabled-sign-out.ts
-          // probedSessionStands).
-          const handled = await readUserReadSubject();
+          // The session stored as the message is handled, with its access
+          // token: the push token delete, the local sign-out and the alert
+          // below are for it alone (account-disabled-sign-out.ts
+          // probedSessionStands). Unreadable: none of them happen.
+          const handledTokens = await readDeviceSessionTokens().catch(() => null);
+          const handled = handledTokens
+            ? subjectOfSession({
+                user: { id: handledTokens.userId },
+                access_token: handledTokens.accessToken,
+              })
+            : null;
           // The claim, checked before anything else: only an answer that this
           // session is gone goes on. A live session or no answer: nothing
           // happens, not even the hold (see above).
@@ -112,14 +119,21 @@ export function useSessionRevocation(
           const deviceSteps = deviceSignOutSteps({
             user: null,
             unbindTimeoutMs: REVOKED_UNBIND_TIMEOUT_MS,
+            // The handled session's own token: the delete can remove only its
+            // account's row, never one a new sign-in rebound (push-unbind.ts).
+            ...(handledTokens ? { bearer: handledTokens.accessToken } : {}),
           });
           try {
             // This phone's push token row, while the token the delete needs
-            // is still here, and before the gate's probe (see above).
-            try {
-              await deviceSteps.beforeSessionEnds();
-            } catch {
-              /* best effort: the sign-out goes on */
+            // is still here, and before the gate's probe (see above). Only
+            // while the handled session still stands: a sign-in that landed
+            // after the check, or a store that cannot be read, sends nothing.
+            if (await probedSessionStands(handled)) {
+              try {
+                await deviceSteps.beforeSessionEnds();
+              } catch {
+                /* best effort: the sign-out goes on */
+              }
             }
             // First refusal, while the token is still on the device: if this
             // revoke is really a platform disable, the account gate takes over

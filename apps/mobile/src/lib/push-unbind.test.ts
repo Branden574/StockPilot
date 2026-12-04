@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
     eq: unknown[][];
     select: unknown[];
     signal: AbortSignal | null;
+    auth: string | null;
     sent: number;
   }[],
   deleteAnswer: { data: [{ id: 'row-1' }], error: null } as { data: unknown; error: unknown },
@@ -73,6 +74,7 @@ function deleteBuilder(table: string) {
     eq: [] as unknown[][],
     select: [] as unknown[],
     signal: null as AbortSignal | null,
+    auth: null as string | null,
     sent: 0,
   };
   h.deletes.push(call);
@@ -87,6 +89,10 @@ function deleteBuilder(table: string) {
     },
     abortSignal: (s: AbortSignal) => {
       call.signal = s;
+      return b;
+    },
+    setHeader: (name: string, value: string) => {
+      if (name === 'Authorization') call.auth = value;
       return b;
     },
     then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
@@ -171,6 +177,13 @@ describe('unbindThisDevice', () => {
     expect(del!.signal).toBeInstanceOf(AbortSignal);
     // Sent exactly once: awaited, never voided.
     expect(del!.sent).toBe(1);
+  });
+
+  it("with a bearer: sent under that session's own token; without one, under the client's session", async () => {
+    h.store.set(PUSH_TOKEN_STORAGE_KEY, h.token);
+    await unbindThisDevice({ timeoutMs: 1_000, bearer: 'handled-session-token' });
+    await unbindThisDevice({ timeoutMs: 1_000 });
+    expect(h.deletes.map((d) => d.auth)).toEqual(['Bearer handled-session-token', null]);
   });
 
   it('no token remembered: sends nothing', async () => {

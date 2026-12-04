@@ -25,7 +25,7 @@ const REMEMBERED = 'ExponentPushToken[phone-under-test]';
 const h = vi.hoisted(() => ({
   log: [] as string[],
   handlers: [] as ((msg: { payload: unknown }) => void)[],
-  deletes: [] as { eq: unknown[][] }[],
+  deletes: [] as { eq: unknown[][]; auth: string | null }[],
   alert: vi.fn(),
   /** What the Auth server answers GET /auth/v1/user with. */
   authAnswer: vi.fn(),
@@ -76,11 +76,15 @@ const ACCESS = `${b64url({ alg: 'ES256', typ: 'JWT' })}.${b64url({ session_id: M
 
 vi.mock('./supabase', () => {
   const builder = () => {
-    const call = { eq: [] as unknown[][] };
+    const call = { eq: [] as unknown[][], auth: null as string | null };
     h.deletes.push(call);
     const b = {
       eq: (...a: unknown[]) => {
         call.eq.push(a);
+        return b;
+      },
+      setHeader: (name: string, value: string) => {
+        if (name === 'Authorization') call.auth = value;
         return b;
       },
       select: () => b,
@@ -338,5 +342,45 @@ describe('a sign-in that lands after the check: the new session is left alone', 
     expect(h.log).toContain('signOut:local');
     expect(h.alert).toHaveBeenCalledTimes(1);
     expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The push token row delete (push-unbind.ts unbindThisDevice) is for the
+// session the message was about: sent with that session's own access token,
+// taken as the message was handled, and only while that session is still the
+// one stored. The row is keyed by the device's token, which a new sign-in
+// rebinds to the new account (0348 register_push_token), so a delete sent
+// under the new session would remove the new person's registration.
+describe("the push token delete removes only the handled session's own registration", () => {
+  it('sent with the handled session’s own token', async () => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    const { send } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.deletes).toHaveLength(1);
+    expect(h.deletes[0]!.auth).toBe(`Bearer ${ACCESS}`);
+  });
+
+  it.each([
+    ['another account', { userId: 'u2', sessionId: '0d9e8f7a-0000-4000-8000-000000000002' }],
+    ['a store that cannot be read', 'unreadable' as const],
+  ])('a sign-in lands before the delete (%s): no delete is sent', async (_n, next) => {
+    h.authAnswer.mockImplementation(async () => {
+      // The check answers; the new sign-in lands right after it.
+      h.stored = next;
+      return new Response(JSON.stringify({ code: 'session_not_found' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).not.toContain('delete-from:push_tokens');
+    expect(h.deletes).toHaveLength(0);
+    expect(h.log).not.toContain('signOut:local');
+    expect(onSignedOut).not.toHaveBeenCalled();
   });
 });
