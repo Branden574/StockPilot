@@ -22,6 +22,7 @@ import {
 } from '@stockpilot/core';
 import { describe, expect, it } from 'vitest';
 
+import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import {
   chooserView,
   chosenPickRacks,
@@ -223,14 +224,29 @@ describe('the check before sending (the server rules, in its sentences)', () => 
     });
   });
 
-  it('a rack given more than it holds is refused in the server words, naming that rack', () => {
+  it("a rack given more than it holds is refused in the phone's words, naming that rack", () => {
     const r = chosenPickRacks([line()], { [LINE_A]: { mode: 'split', takes: { [RC_A]: 5 } } }, byLine);
     expect(r).toEqual({
       ok: false,
       lineId: LINE_A,
       locationId: RC_A,
       message:
-        'Notebook: A rack you chose holds 3, less than the 5 you chose from it. Reload the page to see what it holds now.',
+        'Notebook: A rack you chose holds 3, less than the 5 you chose from it. The racks shown are up to date; choose again.',
+    });
+  });
+
+  it('with the newest read of the racks failed, it never says the racks shown are up to date', () => {
+    const r = chosenPickRacks(
+      [line()],
+      { [LINE_A]: { mode: 'split', takes: { [RC_A]: 5 } } },
+      byLine,
+      false,
+    );
+    expect(r).toEqual({
+      ok: false,
+      lineId: LINE_A,
+      locationId: RC_A,
+      message: 'Notebook: A rack you chose holds 3, less than the 5 you chose from it.',
     });
   });
 
@@ -423,21 +439,81 @@ describe('a refused Complete picking, in plain words', () => {
       apiError(sentence, 409, 'conflict', { reason: 'pick_rack_not_holding', lineId: LINE_B, locationId: RC_C }),
       lines,
     );
+    // The phone's words, never the web's "Reload the page ...": "up to date"
+    // once the racks were read again, the first half alone when they were not.
     expect(r).toEqual({
-      message: `Stapler: ${sentence}`,
+      message: 'Stapler: A rack you chose no longer holds this item. The racks shown are up to date; choose again.',
+      unrefreshedMessage: 'Stapler: A rack you chose no longer holds this item.',
       focus: { lineId: LINE_B, on: 'racks' },
       rereadRacks: true,
     });
   });
 
-  it("the server's numbers are kept (its sentence, not a rebuilt one)", () => {
+  it("the server's numbers are kept, in the phone's words", () => {
     const server =
       'A rack you chose holds 1, less than the 2 you chose from it. Reload the page to see what it holds now.';
     const r = pickCompleteRefusal(
       apiError(server, 409, 'conflict', { reason: 'pick_rack_short', lineId: LINE_A, locationId: RC_A }),
       lines,
     );
-    expect(r.message).toBe(`Notebook: ${server}`);
+    expect(r.message).toBe(
+      'Notebook: A rack you chose holds 1, less than the 2 you chose from it. The racks shown are up to date; choose again.',
+    );
+    expect(r.unrefreshedMessage).toBe('Notebook: A rack you chose holds 1, less than the 2 you chose from it.');
+    expect(r.focus).toEqual({ lineId: LINE_A, on: 'racks', locationId: RC_A });
+    // Decimals as the server writes them.
+    const decimals = pickCompleteRefusal(
+      apiError(
+        'A rack you chose holds 1.5, less than the 2.25 you chose from it. Reload the page to see what it holds now.',
+        409,
+        'conflict',
+        { reason: 'pick_rack_short', lineId: LINE_A, locationId: RC_A },
+      ),
+      lines,
+    );
+    expect(decimals.unrefreshedMessage).toBe(
+      'Notebook: A rack you chose holds 1.5, less than the 2.25 you chose from it.',
+    );
+  });
+
+  it('every rack refusal whose web sentence says to reload the page is in the phone words', () => {
+    const cases: [string, string, string][] = [
+      [
+        'pick_rack_not_found',
+        'Notebook: A rack you chose no longer exists. The racks shown are up to date; choose again.',
+        'Notebook: A rack you chose no longer exists.',
+      ],
+      [
+        'pick_rack_short',
+        'Notebook: A rack you chose holds less than the quantity you chose from it. The racks shown are up to date; choose again.',
+        'Notebook: A rack you chose holds less than the quantity you chose from it.',
+      ],
+      [
+        'pick_racks_invalid',
+        'Notebook: The rack choices could not be read. Choose them again.',
+        'Notebook: The rack choices could not be read. Choose them again.',
+      ],
+      [
+        'pick_racks_duplicate_line',
+        'Notebook: The rack choices could not be read. Choose them again.',
+        'Notebook: The rack choices could not be read. Choose them again.',
+      ],
+      [
+        'pick_racks_line_not_on_order',
+        'Notebook: The rack choices could not be read. Choose them again.',
+        'Notebook: The rack choices could not be read. Choose them again.',
+      ],
+    ];
+    for (const [reason, fresh, stale] of cases) {
+      // With and without the server's sentence: the same phone words.
+      for (const message of [PICK_RACK_REFUSAL_COPY[reason as keyof typeof PICK_RACK_REFUSAL_COPY], reason]) {
+        const r = pickCompleteRefusal(apiError(message, 409, 'conflict', { reason, lineId: LINE_A }), lines);
+        expect(r.message).toBe(fresh);
+        expect(r.unrefreshedMessage).toBe(stale);
+        expect(r.message).not.toMatch(/Reload the page/);
+        expect(r.rereadRacks).toBe(true);
+      }
+    }
   });
 
   it("an answer with no sentence gets core's (a code is never shown)", () => {
@@ -446,12 +522,14 @@ describe('a refused Complete picking, in plain words', () => {
       lines,
     );
     expect(r.message).toBe(`Notebook: ${PICK_RACK_REFUSAL_COPY.pick_racks_sum_mismatch}`);
+    expect(r.unrefreshedMessage).toBe(r.message);
     const unknownLine = pickCompleteRefusal(
       apiError('pick_rack_staging', 400, 'validation_error', { reason: 'pick_rack_staging', lineId: null }),
       lines,
     );
     expect(unknownLine).toEqual({
       message: PICK_RACK_REFUSAL_COPY.pick_rack_staging,
+      unrefreshedMessage: PICK_RACK_REFUSAL_COPY.pick_rack_staging,
       focus: null,
       rereadRacks: true,
     });
@@ -471,7 +549,12 @@ describe('a refused Complete picking, in plain words', () => {
       }),
       lines,
     );
-    expect(r).toEqual({ message: server, focus: { lineId: LINE_B, on: 'quantity' }, rereadRacks: true });
+    expect(r).toEqual({
+      message: server,
+      unrefreshedMessage: server,
+      focus: { lineId: LINE_B, on: 'quantity' },
+      rereadRacks: true,
+    });
   });
 
   it("pick_short_in_warehouse with no sentence: core's, from the details and the line's item", () => {
@@ -492,17 +575,34 @@ describe('a refused Complete picking, in plain words', () => {
     expect(r.focus).toEqual({ lineId: LINE_B, on: 'quantity' });
   });
 
-  it('anything else: its message as before, nowhere to land, nothing read again', () => {
+  it('anything else the server said: its message as before, nowhere to land, nothing read again', () => {
     expect(pickCompleteRefusal(apiError('Order is not in a pickable status.', 400, 'validation_error'), lines)).toEqual({
       message: 'Order is not in a pickable status.',
+      unrefreshedMessage: 'Order is not in a pickable status.',
       focus: null,
       rereadRacks: false,
     });
-    expect(pickCompleteRefusal('boom', lines)).toEqual({
-      message: 'Please try again.',
+  });
+
+  it("no answer from the server: the app's connection sentence, never the network library's text", () => {
+    // What iOS rejected with when the server could not be reached at Complete
+    // (no HTTP status: api() re-throws it unchanged).
+    const lost = new TypeError(
+      'fetch failed: UnexpectedException: The network connection was lost. (at ExpoModulesCore/Promise.swift:56)',
+    );
+    expect(pickCompleteRefusal(lost, lines)).toEqual({
+      message: CONNECTION_FAILURE_COPY,
+      unrefreshedMessage: CONNECTION_FAILURE_COPY,
       focus: null,
       rereadRacks: false,
     });
+    expect(CONNECTION_FAILURE_COPY).toBe('Could not reach the server. Check your connection and try again.');
+    // api()'s own timeout keeps its sentence; anything thrown that is not an
+    // answer gets the connection sentence too.
+    expect(pickCompleteRefusal(new Error(REQUEST_TIMED_OUT_COPY), lines).message).toBe(REQUEST_TIMED_OUT_COPY);
+    expect(pickCompleteRefusal('boom', lines).message).toBe(CONNECTION_FAILURE_COPY);
+    // A server answer with an empty sentence: the plain fallback, as before.
+    expect(pickCompleteRefusal(apiError('', 500, 'internal'), lines).message).toBe('Please try again.');
   });
 });
 

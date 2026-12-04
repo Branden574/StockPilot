@@ -204,8 +204,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the same-item rule (core sameItemLineIds, the web's #754): a line whose item is
   // on another line of the order shows the plain rack list, with no choice and nothing sent; the
   // screen reads each line's item_id as the web does. Before this the pin was 91ac383a...1f79.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a refused
+  // rack is said in the phone's words, never the web's "Reload the page", and says the racks shown
+  // are up to date only once the re-read answered; a failed re-read over a kept choice says the
+  // choice is kept; a line whose choice a new read dropped says so; no answer from the server at
+  // Complete gives the app's connection sentence). Before this the pin was 79dbd06e...20cc.
   'src/components/digital-pick.tsx':
-    '79dbd06e9ad0276ec5c7efb390c4f5d720a7fb0df75972b8f197b55dc36120cc',
+    '3d3686b00e546db8e06da6e14791e0b3e857a8fa17b24a933a0652342b746f9d',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':

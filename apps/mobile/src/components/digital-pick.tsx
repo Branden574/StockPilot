@@ -14,7 +14,6 @@ import {
   digitalPickCompletionConfirm,
   lineOwedUnits,
   orderLineItemName,
-  PICK_RACKS_UNAVAILABLE_COPY,
   READINESS_NEEDS_CONNECTION_COPY,
   type OrderReadinessResult,
 } from '@stockpilot/core';
@@ -38,6 +37,7 @@ import {
 } from '@/lib/orders-api';
 import { completionConfirmButtons, completionConfirmMessage } from '@/lib/pick-completion';
 import {
+  choiceDropped,
   chosenPickRacks,
   createCompleteGate,
   PICK_RACKS_SESSION_START,
@@ -51,6 +51,7 @@ import {
   racksForConfirm,
   racksOnScreen,
   racksUnavailable,
+  racksUnavailableSentence,
   rackToLandOn,
   rereadOnReconnect,
   sameItemLines,
@@ -200,20 +201,24 @@ export function DigitalPick({
     return (gateRef.current ??= createCompleteGate());
   }
 
-  const loadRacks = React.useCallback(async () => {
+  // Resolves true when this read answered and was still the newest, so the
+  // racks on screen are the ones it read (a refusal may then say so).
+  const loadRacks = React.useCallback(async (): Promise<boolean> => {
     const seq = ++racksRead.current;
     try {
       const options = await getPickRackOptions(orderId);
-      if (seq !== racksRead.current) return;
+      if (seq !== racksRead.current) return false;
       // A choice whose racks are all still listed is kept; one naming a rack
-      // no longer listed goes back to the suggestion.
+      // no longer listed goes back to the suggestion, and its line says so.
       dispatchRacks({ type: 'read_ok', options });
+      return true;
     } catch {
-      if (seq !== racksRead.current) return;
+      if (seq !== racksRead.current) return false;
       // Not readable: the screen says so. Racks read well before stay, with
       // the choices made on them (the server re-checks them at Complete);
       // with none read yet, every line is drawn by the server's rule.
       dispatchRacks({ type: 'read_failed' });
+      return false;
     }
   }, [orderId]);
 
@@ -373,7 +378,7 @@ export function DigitalPick({
       return;
     }
     const picks = pickLines();
-    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine, racksSession.read === 'ok');
     if (!chosen.ok) {
       gate.done();
       Alert.alert('Could not complete picking', chosen.message, [
@@ -403,12 +408,17 @@ export function DigitalPick({
     } catch (e) {
       // A refused rack names its line's item and lands on its racks; this
       // warehouse short (0496) lands on the line's quantity; both read the
-      // racks again (stock moved). Anything else: its message, as before.
+      // racks again (stock moved) before saying so. The words that say the
+      // racks shown are up to date are used only when that read answered.
+      // No answer from the server: the app's connection sentence, never the
+      // network library's own text. Anything else: its message, as before.
       const refusal = pickCompleteRefusal(e, picks);
-      if (refusal.rereadRacks) void loadRacks();
-      Alert.alert('Could not complete picking', refusal.message, [
-        { text: 'OK', onPress: () => landOn(refusal.focus, rackChoice) },
-      ]);
+      const refreshed = refusal.rereadRacks ? await loadRacks() : false;
+      Alert.alert(
+        'Could not complete picking',
+        refreshed ? refusal.message : refusal.unrefreshedMessage,
+        [{ text: 'OK', onPress: () => landOn(refusal.focus, rackChoice) }],
+      );
     } finally {
       setCompleting(false);
       gate.done();
@@ -428,7 +438,7 @@ export function DigitalPick({
     const gate = completeGate();
     if (!gate.ask()) return;
     const picks = pickLines();
-    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine, racksSession.read === 'ok');
     if (!chosen.ok) {
       gate.close();
       Alert.alert('Could not complete picking', chosen.message, [
@@ -566,7 +576,7 @@ export function DigitalPick({
       {racksUnavailable(racksSession) ? (
         <View style={{ gap: 2 }}>
           <Body size={12.5} muted>
-            {PICK_RACKS_UNAVAILABLE_COPY}
+            {racksUnavailableSentence(racksSession, pickLines())}
           </Body>
           <Pressable
             onPress={() => void loadRacks()}
@@ -733,6 +743,7 @@ export function DigitalPick({
                   (rackInputs.current[line.id] ??= {})[locationId] = el;
                 }}
                 choice={!sameItem.has(line.id)}
+                choiceDropped={choiceDropped(racksSession, line.id)}
               />
             ) : null}
           </View>
