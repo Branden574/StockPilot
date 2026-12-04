@@ -407,8 +407,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
   // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
   // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: the tour is
+  // not offered while offline, and a read of its saved state that fails offers nothing; the state
+  // is read when the connection comes back, and an offer made before the connection went waits
+  // off the screen until it returns). Before this the pin was 0cafe97a...241b.
   'src/components/onboarding/mobile-tour.tsx':
-    '0cafe97a9dfcac5590a6b8b05d249525937c57e1e68a2a7e1e68e56b6631241b',
+    '0b839ac4d52e6d2c60cce2faef4c96692a31dfdb7cb93bf8c20406eb1417dd75',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,

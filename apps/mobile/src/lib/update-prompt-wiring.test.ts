@@ -166,8 +166,9 @@ describe('sheets hold the pop-up', () => {
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(tour).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      "visible={isFocused && phase !== 'idle' && !offerHeld && !whatsNewOpen && !updatePromptOpen}",
     );
   });
 
