@@ -211,7 +211,9 @@ export const RELEASES: Release[] = [
     // unsent work release below is dated 2026-12-04T02:45:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-picking-rack-choice (2026-12-04; was: '2026-12-04T02:45:00Z'): the choosing the rack
     // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T02:58:00Z',
+    // Moved again by docs/whats-new-racks-visible (2026-12-04; was: '2026-12-04T02:58:00Z'): the racks shown first on the
+    // pick page release below is dated 2026-12-04T04:47:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T04:47:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -296,6 +298,50 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-racks-shown-first-2026-12',
+    revision: 1,
+    // The pick page lists the racks holding each item as soon as it opens, and Mark picking complete says where the stock
+    // will come from before it completes (web).
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'The pick page shows the racks first',
+    summary:
+      'On the web, the pick page now lists the racks holding each item as soon as it opens, before you enter a quantity. Marking picking complete now shows which racks the stock will be taken from, and lets you change the racks first.',
+    publishedAt: '2026-12-04T04:47:00Z',
+    entries: [
+      {
+        id: 'pick-page-racks-first',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick page shows the racks before you enter a quantity',
+        whatChanged:
+          'The pick page now lists the racks holding each item as soon as it opens, with how many each holds and the suggested rack marked. A line says "Enter a quantity, then choose the rack to take it from." An item on many racks shows the first four, then "and N more". The full list appears once you enter a quantity.',
+        whyItMatters:
+          'The rack choice is easy to find, because you see the racks before you start.',
+        howItAffectsYou:
+          'You see where each item is held without entering anything first.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'mark-picking-complete-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Mark picking complete says where the stock will come from',
+        whatChanged:
+          'Before it completes, a confirmation lists each item and the racks it will be taken from, for example "Notebook: 30 from RC-A, 15 from RC-B". "Change racks" opens the digital pick if the picker pulled from somewhere else. Completing works as before.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers now see this confirmation each time they mark picking complete.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing, so each rack\'s count stays right.',
       },
     ],
   },
