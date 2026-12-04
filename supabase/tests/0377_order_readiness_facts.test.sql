@@ -1268,7 +1268,13 @@ select is(
   -- pick_short_in_warehouse; one-click C6c, C7 and C15 pick what is here and
   -- backorder the rest; entered C6d, C7b and C15b are refused; C14 takes the
   -- organization-level Site).
-  'complete_picking(uuid)|52486d2d1661a8667ab3153c8b4e914a|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a, 0496's body): lines
+  -- tagged -- same-item lock the order's items in id order just before the line loop
+  -- (which no longer locks) and re-read on hand for each one-click line, so a second
+  -- line of one item sees what the first took and no line is skipped (0497 P1: removing
+  -- them and putting the loop's for update of ii back gives 0496's body exactly); for
+  -- an order whose items are each on one line the pick is unchanged (0497 S5).
+  'complete_picking(uuid)|c9e62e1208dcaa77c71212de20c2bade|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
