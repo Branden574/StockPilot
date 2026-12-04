@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-phone-workspaces (2026-12-04): the phone workspaces and
+ * unsent work release is published at the top, directly below the Liquid Glass
+ * draft and above the purchase orders following warehouse access release. It has
+ * six entries for every iPhone app user (no audience, no link): switching
+ * workspaces, leaving a workspace you are no longer a member of, a link to an item
+ * from another workspace, Unsent work reasons and heading, sign-out for a disabled
+ * account, and a faster start. It says in plain words what changed and how the
+ * update arrives, and nothing about how anything could be misused.
+ */
+const ID = 'phone-workspaces-and-unsent-work-2026-12';
+const PO_ACCESS_ID = 'purchase-order-access-2026-12';
+const AT = '2026-12-04T02:45:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the phone workspaces and unsent work release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the purchase orders release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(PO_ACCESS_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PO_ACCESS_ID)!.publishedAt),
+    );
+  });
+
+  it('has six entries for every iPhone app user, with no audience and no link', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['phone-switching-workspaces', 'fixed', 'Mobile app'],
+      ['phone-no-longer-a-member', 'improved', 'Mobile app'],
+      ['phone-item-link-other-workspace', 'improved', 'Mobile app'],
+      ['phone-unsent-work-reasons', 'improved', 'Mobile app'],
+      ['phone-sign-out-only-when-confirmed', 'fixed', 'Mobile app'],
+      ['phone-faster-start', 'improved', 'Mobile app'],
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.audience).toBeUndefined();
+      expect(entry.link).toBeUndefined();
+      expect(entry.whatChanged.length).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it('says what changed and how the update arrives, in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'is now sent to that workspace, even if you have switched to another one since',
+      'Screens refresh when you switch workspaces',
+      'the app leaves it and stops showing its data',
+      'they appear under Unsent work with the reason',
+      'the workspace returns to your list and the waiting changes are sent',
+      'This item is not in this workspace.',
+      'its heading now reads \\"NOT SENT\\"',
+      'only when the server confirms it',
+      'A brief connection problem no longer risks a sign-out',
+      'far fewer requests',
+      'loads in about a second',
+      'recovers when you pull to refresh, without restarting the app',
+      'The update arrives on its own the next time you open the app',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, nothing about misuse', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['book', '!', 'secur', 'attack', 'bypass', 'vulnerab', 'exploit', 'leak', 'abuse', 'misuse']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});
