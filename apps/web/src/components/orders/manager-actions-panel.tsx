@@ -475,6 +475,7 @@ export function ManagerActionsPanel({
   // are UI only (decision D17); the fixes live on the lines (D18), so their
   // "go back" buttons close the dialog and land on the first short line.
   const [completionOpen, setCompletionOpen] = React.useState(false);
+  const completeConfirmRef = React.useRef<HTMLButtonElement>(null);
   const [departure, setDeparture] = React.useState<{
     risk: DepartureRisk;
     proceed: () => void;
@@ -624,7 +625,9 @@ export function ManagerActionsPanel({
    * "Mark picking complete" (the SO-000100 button: it zeroed a short line and
    * nobody was told). When the page's projection of complete_picking says a
    * line will come up short, the pick would fail, or stock could not be
-   * checked, the confirm says so first; otherwise picking completes at once.
+   * checked, the confirm says so first; for someone who can open the digital
+   * pick it also says where each line will be taken from. Otherwise picking
+   * completes at once.
    */
   function requestCompletePicking() {
     if (completionConfirm) {
@@ -1326,7 +1329,11 @@ export function ManagerActionsPanel({
           would stop the pick, what could not be checked, in core's words.
           "Review short lines" closes it and lands on the first short line,
           where Lower and Remove are; "Complete picking" goes ahead (the
-          server decides, as always). */}
+          server decides, as always). For someone who can open the digital
+          pick it also lists where each line will be taken from (core
+          completionRackTakes, the server's own split) and offers "Change
+          racks", which opens the digital pick; "Review short lines" shows
+          only when there is something above the list to review. */}
       <Dialog
         open={completionOpen && completionConfirm !== null}
         onOpenChange={(v) => {
@@ -1337,6 +1344,13 @@ export function ManagerActionsPanel({
         <DialogContent
           className="max-w-md"
           data-testid="completion-confirm"
+          // Focus starts on "Complete picking", the step the person asked
+          // for: Enter completes, Escape closes with nothing done. "Change
+          // racks" and "Review short lines" are the other ways out.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            completeConfirmRef.current?.focus();
+          }}
           onCloseAutoFocus={landOnLineAfterClose}
         >
           <DialogHeader data-glass="dialog-header">
@@ -1346,21 +1360,48 @@ export function ManagerActionsPanel({
                 {completionConfirm?.paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
+                {completionConfirm?.racks?.heading ? (
+                  <div data-testid="completion-racks">
+                    <p>{completionConfirm.racks.heading}</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {completionConfirm.racks.lines.map((l, i) => (
+                        <li key={i}>{l}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {completionConfirm?.racks?.unavailable ? (
+                  <p data-testid="completion-racks-unavailable">
+                    {completionConfirm.racks.unavailable}
+                  </p>
+                ) : null}
               </div>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter data-glass="dialog-footer">
+            {/* A link, so never disabled: "Complete picking" closes this
+                dialog before it starts, so it is never open while busy. */}
+            {completionConfirm?.racks?.changeLabel ? (
+              <Button variant="outline" asChild>
+                <Link href={`/dashboard/orders/${orderId}/pick`}>
+                  {completionConfirm.racks.changeLabel}
+                </Link>
+              </Button>
+            ) : null}
+            {completionConfirm && completionConfirm.paragraphs.length > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  focusLineAfterClose.current = completionConfirm?.focusLineId ?? null;
+                  setCompletionOpen(false);
+                }}
+                disabled={busy === 'complete-picking'}
+              >
+                {completionConfirm.reviewLabel}
+              </Button>
+            ) : null}
             <Button
-              variant="outline"
-              onClick={() => {
-                focusLineAfterClose.current = completionConfirm?.focusLineId ?? null;
-                setCompletionOpen(false);
-              }}
-              disabled={busy === 'complete-picking'}
-            >
-              {completionConfirm?.reviewLabel}
-            </Button>
-            <Button
+              ref={completeConfirmRef}
               variant="default"
               onClick={() => {
                 setCompletionOpen(false);

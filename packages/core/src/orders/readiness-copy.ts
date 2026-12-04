@@ -22,6 +22,7 @@ import {
   READINESS_ORDER_CHANGED_COPY,
   READINESS_STATES,
   type CompletionProjection,
+  type CompletionProjectionLine,
   type NeededBySignal,
   type OrderReadinessResult,
   type ReadinessDraftFacts,
@@ -31,6 +32,13 @@ import {
   type ReadinessPoShare,
   type ReadinessTone,
 } from './readiness';
+import {
+  completionRackTakes,
+  PICK_RACKS_UNAVAILABLE_COPY,
+  pickRacksUnlistedSentence,
+  type CompletionLineRacks,
+  type PickRackOption,
+} from './pick-racks';
 
 export interface ReadinessCopyOptions {
   /** The org's time zone, for dates and "Checked at". */
@@ -782,6 +790,27 @@ export function describeShortPickLines(lines: readonly ShortPickLine[]): string 
 }
 
 /**
+ * One-click lines as the short-line sentence reads them: an item on more than
+ * one line once, its lines added up. complete_picking draws an order's lines
+ * ordered by item only, so which of an item's lines a shortfall lands on is
+ * not fixed; the item's total is. One line an item: the lines as they are.
+ */
+function shortPerItem(lines: readonly CompletionProjectionLine[]): ShortPickLine[] {
+  const byItem = new Map<string, CompletionProjectionLine[]>();
+  for (const l of lines) {
+    const key = l.itemId.toLowerCase();
+    byItem.set(key, [...(byItem.get(key) ?? []), l]);
+  }
+  return [...byItem.values()]
+    .filter((ls) => ls.every((l) => l.batch !== null))
+    .map((ls) => ({
+      itemName: ls[0]!.itemName,
+      batch: ls.reduce((t, l) => t + (l.batch ?? 0), 0),
+      owed: ls.reduce((t, l) => t + l.owed, 0),
+    }));
+}
+
+/**
  * The confirm before "Mark picking complete" (F2-2 wires it): what will come up
  * short, what would make the pick fail, and what could not be checked. Null
  * when nothing needs saying. A failed readiness read always says so: the
@@ -794,7 +823,9 @@ export function describeCompletionProjection(
   if (readinessFailed || !projection) return ["Stock couldn't be checked. Picking may come up short."];
   if (projection.capped) return [READINESS_LINES_CAPPED_COPY, 'Picking may come up short.'];
   const out: string[] = [];
-  const shortSentence = describeShortPickLines(projection.shortLines);
+  const shortSentence = describeShortPickLines(
+    projection.oneClick ? shortPerItem(projection.lines) : projection.shortLines,
+  );
   if (shortSentence) out.push(shortSentence);
   for (const f of projection.failingItems) {
     if (f.reason !== 'pick_short_in_warehouse') {
@@ -845,6 +876,75 @@ export interface CompletionConfirmCopy {
   /** The first line to look at: the first short line, else the first line of
    *  an item that would stop the pick; null when the check failed. */
   focusLineId: string | null;
+  /**
+   * "Mark picking complete" for someone who can open the digital pick: where
+   * each line will be taken from, and "Change racks". Absent elsewhere (the
+   * digital pick's own confirm, the phone).
+   */
+  racks?: CompletionRacksCopy;
+}
+
+/** Where "Mark picking complete" will take the stock from (0495/0496). */
+export interface CompletionRacksCopy {
+  /** "Where the stock will come from:", or null when no line is listed. */
+  heading: string | null;
+  /** One an item: "Notebook: 30 from RC-A, 10 from RC-B". */
+  lines: string[];
+  /** The racks could not be read: the pick screen's own sentence. */
+  unavailable: string | null;
+  /** "Change racks" (to the digital pick); null when the racks could not be read. */
+  changeLabel: string | null;
+}
+
+export const COMPLETION_RACKS_HEADING = 'Where the stock will come from:';
+export const COMPLETION_CHANGE_RACKS_LABEL = 'Change racks';
+
+/**
+ * One line of the list: "Notebook: 60 from RC-A", "Pens: 30 from RC-B, 10
+ * from Blue 1 (on RC-C)". A part from places not listed is the pick screen's
+ * sentence ("5 will come from places not listed here (...), unless you choose
+ * racks."), without "unless you choose racks" when the line has no rack to
+ * choose. A split that cannot be known here: "taken in the usual order"
+ * (without a quantity when that is not certain either).
+ */
+export function describeCompletionRackLine(line: CompletionLineRacks): string {
+  const name = line.itemName ?? 'An item';
+  if (line.quantity === null) {
+    return `${name}: taken in the usual order, which can include places not listed here.`;
+  }
+  if (!line.split) {
+    return `${name}: ${fq(line.quantity)}, taken in the usual order, which can include places not listed here.`;
+  }
+  const listed = line.split.takes.map((t) => `${fq(t.quantity)} from ${t.place}`).join(', ');
+  if (!(line.split.unlisted > 0)) return `${name}: ${listed}`;
+  const unlisted = line.noneListed
+    ? `${fq(line.split.unlisted)} will come from places not listed here (organization-level places, or places you can't see).`
+    : pickRacksUnlistedSentence(fq(line.split.unlisted));
+  return listed ? `${name}: ${listed}. ${unlisted}` : `${name}: ${unlisted}`;
+}
+
+function describeCompletionRacks(
+  projection: CompletionProjection | null,
+  readinessFailed: boolean,
+  racks: readonly PickRackOption[] | 'failed',
+): CompletionRacksCopy {
+  if (racks === 'failed') {
+    return {
+      heading: null,
+      lines: [],
+      unavailable: PICK_RACKS_UNAVAILABLE_COPY,
+      changeLabel: null,
+    };
+  }
+  const lines = completionRackTakes(readinessFailed ? null : projection, racks).map(
+    describeCompletionRackLine,
+  );
+  return {
+    heading: lines.length > 0 ? COMPLETION_RACKS_HEADING : null,
+    lines,
+    unavailable: null,
+    changeLabel: COMPLETION_CHANGE_RACKS_LABEL,
+  };
 }
 
 /**
@@ -853,13 +953,24 @@ export interface CompletionConfirmCopy {
  * whenever a line will be picked short, the pick would fail, an item could not
  * be checked, or the check itself failed: the confirm is never skipped for
  * want of facts. UI only (F2 decision D17): complete_picking stays permissive.
+ *
+ * `racks` (the one-click "Mark picking complete", for someone who can open
+ * the digital pick): the order's pick_rack_options rows, or 'failed' when
+ * they could not be read. With rows, the confirm also lists where each line
+ * will be taken from (completionRackTakes) and offers "Change racks", so it
+ * is shown whenever a line takes something; 'failed' adds the pick screen's
+ * "couldn't be loaded" sentence. `paragraphs` stays what it was ("Review
+ * short lines" belongs to it). Omitted: exactly as before.
  */
 export function describeCompletionConfirm(
   projection: CompletionProjection | null,
   readinessFailed: boolean,
+  racks?: readonly PickRackOption[] | 'failed' | null,
 ): CompletionConfirmCopy | null {
   const paragraphs = describeCompletionProjection(projection, readinessFailed);
-  if (!paragraphs) return null;
+  const rackCopy = racks ? describeCompletionRacks(projection, readinessFailed, racks) : null;
+  const racksSay = rackCopy !== null && (rackCopy.lines.length > 0 || rackCopy.unavailable !== null);
+  if (!paragraphs && !racksSay) return null;
   const failing = projection?.failingItems[0]?.itemId ?? null;
   const focusLineId = readinessFailed || !projection
     ? null
@@ -867,10 +978,11 @@ export function describeCompletionConfirm(
       ?? (failing ? projection.lines.find((l) => l.itemId === failing)?.lineId ?? null : null);
   return {
     title: COMPLETION_CONFIRM_TITLE,
-    paragraphs,
+    paragraphs: paragraphs ?? [],
     reviewLabel: COMPLETION_REVIEW_LABEL,
     confirmLabel: COMPLETION_CONFIRM_LABEL,
     focusLineId,
+    ...(rackCopy ? { racks: rackCopy } : {}),
   };
 }
 

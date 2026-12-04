@@ -5,6 +5,7 @@ import * as React from 'react';
 import {
   pickRackPlaceLabel,
   pickRacksTotal,
+  pickRacksUnlistedSentence,
   roundPickQuantity,
   suggestedPickRacks,
   type PickRackOption,
@@ -58,6 +59,9 @@ interface PickRackChooserProps {
   disabled?: boolean;
 }
 
+/** Racks a line lists before a quantity is entered; the rest are "and N more". */
+export const RESTING_RACKS_SHOWN = 4;
+
 function qty(n: number): string {
   return String(Math.round(n * 10_000) / 10_000);
 }
@@ -92,6 +96,7 @@ export function PickRackChooser({
   disabled = false,
 }: PickRackChooserProps) {
   const headingId = React.useId();
+  const hintId = React.useId();
   const ordered = React.useMemo(
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
@@ -114,15 +119,70 @@ export function PickRackChooser({
   });
   if (ordered.length === 0) return null;
 
-  // Nothing entered yet: where the item is, in the order a pick takes it.
+  // Nothing entered yet: the same box, so the choice is seen before a
+  // quantity is typed (the owner looked for it and found only a grey line).
+  // The first racks in the order the pick takes them, what each holds, and
+  // the one line saying what to do. One short row a rack, at most
+  // RESTING_RACKS_SHOWN of them and then "and N more" (an item can sit in
+  // dozens of crates; the whole list comes once a quantity is entered), and
+  // no empty controls, so an order of many lines stays short. Nothing here
+  // can be chosen yet, so nothing here takes focus: the rings are drawings.
+  // Screen readers hear the hint once, as the group's description (its
+  // visible text is hidden from them). "Suggested" marks the first rack when
+  // the automatic draw of the owed quantity takes from it (places not listed
+  // can cover it all first).
   if (!(picking > 0)) {
+    const firstSuggested = (ordered[0]?.suggestedTake ?? 0) > 0;
+    const shown = ordered.slice(0, RESTING_RACKS_SHOWN);
+    const more = ordered.length - shown.length;
     return (
-      <p
-        className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]"
-        data-testid="pick-rack-where"
+      <div
+        role="group"
+        aria-label={`Racks holding ${itemName}`}
+        aria-describedby={hintId}
+        className="border-border mt-2.5 rounded-md border px-3 py-2"
+        data-testid="pick-rack-resting"
       >
-        On {ordered.map((o) => `${pickRackPlaceLabel(o)} ×${qty(o.quantity)}`).join(' · ')}
-      </p>
+        <p
+          id={hintId}
+          aria-hidden="true"
+          className="text-muted-foreground text-[12px] leading-[18px]"
+        >
+          Enter a quantity, then choose the rack to take it from.
+        </p>
+        <ul className="mt-1 grid gap-0.5">
+          {shown.map((o, i) => (
+            <li
+              key={o.locationId}
+              className="flex items-center gap-2.5 text-[12.5px] leading-[18px]"
+              data-testid="pick-rack-resting-row"
+            >
+              <span
+                aria-hidden="true"
+                className="size-3.5 shrink-0 rounded-full border border-[var(--ed-ink-4)] opacity-50"
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="font-medium">{pickRackPlaceLabel(o)}</span>
+                {i === 0 && firstSuggested ? (
+                  <>
+                    {' '}
+                    <span className="text-muted-foreground ml-1 text-[11.5px]">Suggested</span>
+                  </>
+                ) : null}
+                <span className="text-muted-foreground"> · holds {qty(o.quantity)}</span>
+              </span>
+            </li>
+          ))}
+          {more > 0 ? (
+            <li
+              className="text-muted-foreground pl-6 text-[12px] leading-[18px]"
+              data-testid="pick-rack-resting-more"
+            >
+              and {more} more
+            </li>
+          ) : null}
+        </ul>
+      </div>
     );
   }
 
@@ -303,8 +363,7 @@ export function PickRackChooser({
 
       {!state && unlisted > 0 ? (
         <p className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]">
-          {qty(unlisted)} will come from places not listed here (organization-level places, or places
-          you can&apos;t see), unless you choose racks.
+          {pickRacksUnlistedSentence(qty(unlisted))}
         </p>
       ) : null}
       {!state && suggestion === null ? (

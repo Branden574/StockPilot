@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { RackHoldingLike } from '../inventory/rack-holdings';
 import { withEntryBudget } from '../schemas/entry-budget';
 
+import type { CompletionProjection } from './readiness';
+
 /**
  * The picker confirms or changes the rack at pick time (migration 0495).
  *
@@ -406,6 +408,177 @@ export function pickRackHoldingsByItem(
     const list = out.get(o.itemId) ?? [];
     list.push({ name: o.locationName, quantity: o.quantity, kind: o.locationKind, drawOrder: o.listOrder });
     out.set(o.itemId, list);
+  }
+  return out;
+}
+
+// ── "Mark picking complete": where each line will be taken from ─────────────
+
+/** The pick screen's sentence when the racks could not be read. */
+export const PICK_RACKS_UNAVAILABLE_COPY =
+  "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.";
+
+/**
+ * What a line takes from places not listed, in the pick screen's words:
+ * "5 will come from places not listed here (organization-level places, or
+ * places you can't see), unless you choose racks." `quantity` comes formatted.
+ */
+export function pickRacksUnlistedSentence(quantity: string): string {
+  return `${quantity} will come from places not listed here (organization-level places, or places you can't see), unless you choose racks.`;
+}
+
+/**
+ * Where "Mark picking complete" takes one item from: its line, or all its
+ * lines together when the item is on more than one (complete_picking draws
+ * an item's lines in no fixed order, so no per-line number is stated).
+ */
+export interface CompletionLineRacks {
+  /** The item's lines, in the order's order (usually one). */
+  lineIds: string[];
+  itemName: string | null;
+  /**
+   * What the pick takes for the item (the projection's batches, added up);
+   * null when that is not certain (see completionRackTakes), and then nothing
+   * is claimed.
+   */
+  quantity: number | null;
+  /**
+   * The automatic split of `quantity`: the listed places in the order the
+   * pick takes them, with what it takes from each (`place` is how the pick
+   * screen names it), and what it takes from places not listed. Null when it
+   * cannot be known here; the item is then taken in the usual order.
+   */
+  split: {
+    takes: Array<{ locationId: string; place: string; quantity: number }>;
+    unlisted: number;
+  } | null;
+  /** No listed place holds the item (no rack to choose on the pick screen). */
+  noneListed: boolean;
+}
+
+function splitTotal(s: PickRackSuggestion): number {
+  return roundPickQuantity(pickRacksTotal(s.takes) + s.unlisted);
+}
+
+/**
+ * The automatic split of `batch` units of an item, from one line's rows of
+ * pick_rack_options, or null when it cannot be known here. Exact in three
+ * cases, and only when the split adds up to `batch` (else the two reads
+ * disagree, and nothing is claimed):
+ *   - suggestedPickRacks knows it (the line's owed quantity, or less when the
+ *     draw of the owed quantity takes nothing from places not listed);
+ *   - the draw of the owed quantity ran out of places before it was covered
+ *     (its takes add up to less than the owed quantity), and `batch` is what
+ *     it took: the backorder of a one-click pick, which takes everything the
+ *     places here hold. That draw is the same, place for place.
+ */
+function automaticSplit(rows: readonly PickRackOption[], batch: number): PickRackSuggestion | null {
+  const known = suggestedPickRacks(rows, batch);
+  if (known && splitTotal(known) === batch) return known;
+  const first = rows[0];
+  if (!first) return null;
+  const owed = roundPickQuantity(first.suggestedFor);
+  const full = suggestedPickRacks(rows, owed);
+  if (full && splitTotal(full) < owed && splitTotal(full) === batch) return full;
+  return null;
+}
+
+/**
+ * Where "Mark picking complete" will take each item from, in the order of
+ * the projection's lines: what complete_picking takes (the projection's
+ * batches, 0496's one-click cap: min(owed, available, here)), split the way
+ * the pick draws it (live places in the order's warehouse or at organization
+ * level, never Staging, in the engine's placed order), as pick_rack_options
+ * worked it out. Items that take nothing are left out (the short-line
+ * sentence names them).
+ *
+ * An item on more than one line is listed once, combined: complete_picking
+ * draws an order's lines ordered by item only, so which of them comes first
+ * (and so which one a one-click shortfall lands on) is not fixed. The item's
+ * draw is the same either way: one walk of its total through its places.
+ * Its one-click total is certain only when nothing is short: complete_picking
+ * reads on hand once for all of an item's lines (its loop fetches them
+ * before drawing), so when other orders' holds limit the first line a later
+ * one can take more than the projection. Otherwise neither a quantity nor a
+ * split is claimed.
+ *
+ * Nothing is listed when the pick would be refused (it takes nothing at all:
+ * stock waiting in Staging, say), when the order is past the line cap, or
+ * when there is no projection. A split is null (the usual order) when it
+ * cannot be known here: an item whose stock could not be checked, a smaller
+ * pick while places not listed are involved, or the case above. An item no
+ * listed place holds takes it all from places not listed: the pick would
+ * otherwise be refused, which the projection rules out.
+ *
+ * `options` are the order's rows of pick_rack_options, so only places the
+ * reader may see are named; everything else is one number an item.
+ */
+export function completionRackTakes(
+  projection: CompletionProjection | null,
+  options: readonly PickRackOption[],
+): CompletionLineRacks[] {
+  if (!projection || projection.capped || projection.willFail) return [];
+  const rowsByLine = new Map<string, PickRackOption[]>();
+  for (const o of options) {
+    const key = o.lineId.toLowerCase();
+    const rows = rowsByLine.get(key) ?? [];
+    rows.push(o);
+    rowsByLine.set(key, rows);
+  }
+  const byItem = new Map<string, CompletionProjection['lines']>();
+  for (const l of projection.lines) {
+    const key = l.itemId.toLowerCase();
+    byItem.set(key, [...(byItem.get(key) ?? []), l]);
+  }
+  const unknown = new Set(projection.unknownItemIds.map((x) => x.toLowerCase()));
+
+  const out: CompletionLineRacks[] = [];
+  for (const [item, lines] of byItem) {
+    // A batch that cannot be known (an item the reader cannot read) leaves
+    // the item out: the projection's own sentence says it was not checked.
+    if (lines.some((l) => l.batch === null)) continue;
+    const total = roundPickQuantity(lines.reduce((t, l) => t + (l.batch ?? 0), 0));
+    if (!(total > 0)) continue;
+    const owed = roundPickQuantity(lines.reduce((t, l) => t + l.owed, 0));
+    // Each line's rows name the same places; the line owing most can say
+    // the most (its split was worked out for the largest quantity).
+    const rowSets = lines
+      .map((l) =>
+        [...(rowsByLine.get(l.lineId.toLowerCase()) ?? [])].sort(
+          (a, b) => a.listOrder - b.listOrder,
+        ),
+      )
+      .filter((rows) => rows.length > 0)
+      .sort((a, b) => b[0]!.suggestedFor - a[0]!.suggestedFor);
+    const certain = lines.length === 1 || !projection.oneClick || total >= owed;
+    let split: CompletionLineRacks['split'] = null;
+    if (!unknown.has(item) && certain) {
+      if (rowSets.length === 0) {
+        split = { takes: [], unlisted: total };
+      } else {
+        for (const rows of rowSets) {
+          const s = automaticSplit(rows, total);
+          if (!s) continue;
+          const byId = new Map(rows.map((r) => [r.locationId, r]));
+          split = {
+            takes: s.takes.map((t) => ({
+              locationId: t.locationId,
+              place: pickRackPlaceLabel(byId.get(t.locationId)!),
+              quantity: t.quantity,
+            })),
+            unlisted: s.unlisted,
+          };
+          break;
+        }
+      }
+    }
+    out.push({
+      lineIds: lines.map((l) => l.lineId),
+      itemName: lines[0]!.itemName,
+      quantity: certain ? total : null,
+      split,
+      noneListed: rowSets.length === 0,
+    });
   }
   return out;
 }
