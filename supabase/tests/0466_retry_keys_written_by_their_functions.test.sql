@@ -241,7 +241,9 @@ select is(
   -- and ACL unchanged), so both sides move by that one body. 0496's P1 takes
   -- them out and gets 0495's body (6a942013). Computed on the local stack with
   -- 0491-0493, 0495 and 0496 applied.
-  'de59c8e1a6e3c0835c8623e9854d341b|18 / bdb95f1ed69d1704ec137667c2fb384c|18',
+  -- Re-pinned by 0505 (was de59c8e1|18 / bdb95f1e|18): ledger._seal's warehouse arm
+  -- gained the act-as expiry term (docket S47); nothing else in ledger moved.
+  'efb6e2af44be53607676d4baed0126a3|18 / b5d4b69bd5724a3f998ee3137f9a92fb|18',
   'P2: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0466, 0491, 0495 and 0496, and with the two ledger bodies taken back to their pre-0466 text it is bdb95f1e|18 (5c7330b0|18 before 0496, 55c69cbd|18 before 0495, ee07dd0a|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 select is(
   (select string_agg(v.k || '=' || (select string_agg(case when m[1] = 'pg_current_xact_id()::text' then 'raise' when m[1] = 'coalesce(v_idem_prev, '''')' then 'restore' else m[1] end, ',')

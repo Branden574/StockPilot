@@ -294,7 +294,9 @@ select is(
   -- and ACL unchanged), so both sides move by that one body. 0496's P1 takes
   -- them out and gets 0495's body (6a942013). Computed on the local stack with
   -- 0491-0493, 0495 and 0496 applied.
-  'de59c8e1a6e3c0835c8623e9854d341b|18 / 58b5e477d9becebaea081a81ecbe5aea|18',
+  -- Re-pinned by 0505 (was de59c8e1|18 / 58b5e477|18): ledger._seal's warehouse arm
+  -- gained the act-as expiry term (docket S47); nothing else in ledger moved.
+  'efb6e2af44be53607676d4baed0126a3|18 / 1e74c1b079b38098a8513c15f851eabe|18',
   'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0464, 0466, 0491, 0495 and 0496, and with the two bodies taken back to their pre-0464 text it is 58b5e477|18 (cee53205|18 before 0496, c07a2946|18 before 0495, cfc03152|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ R. Receipts ═══════════════════════════════════════════════════════════

@@ -967,7 +967,10 @@ select is(
   -- body, and 0491 C10, which swaps the engine back to 9c3301fe, still gets
   -- 7e62f415|18; was 3c22fa51e8e2e502c9f6db1c5b45d47d|18 after 0495). Computed
   -- on the local stack with 0491-0493, 0495 and 0496 applied.
-  'ledger.*|de59c8e1a6e3c0835c8623e9854d341b|18\n'
+  -- Re-pinned by 0505 (was de59c8e1a6e3c0835c8623e9854d341b|18): ledger._seal's
+  -- warehouse arm gained the act-as expiry term (docket S47); header, owner and
+  -- ACL unchanged.
+  'ledger.*|efb6e2af44be53607676d4baed0126a3|18\n'
   -- Re-pinned by 0384 (was c388801c0cca0196bed7d51dc7df2096): the
   -- schedule_events insert and update WITH CHECK gained
   -- order_request_in_org(order_request_id, organization_id); every earlier
