@@ -83,7 +83,11 @@ vi.mock('@/lib/error-reporter', () => ({
 vi.mock('@/server/services/lots', () => ({ LotsService: { forCurrentUser: vi.fn() } }));
 vi.mock('@/server/services/order-requests', () => ({
   OrderRequestsService: {
-    forCurrentUser: vi.fn(async () => ({ get: (id: string) => orderGet(id) })),
+    // No racks (0495): the pinned Classic DOM is the pick without a rack choice.
+    forCurrentUser: vi.fn(async () => ({
+      get: (id: string) => orderGet(id),
+      pickRackOptions: async () => [],
+    })),
   },
 }));
 vi.mock('@/server/services/order-readiness', () => ({

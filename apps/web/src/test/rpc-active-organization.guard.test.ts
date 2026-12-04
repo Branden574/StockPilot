@@ -722,6 +722,10 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/order-requests.ts::claim_picking': RWA,
   'server/services/order-requests.ts::close_partial': RWA,
   'server/services/order-requests.ts::complete_picking': RWA,
+  'server/services/order-requests.ts::complete_picking_with_racks': RWA,
+  'server/services/order-requests.ts::pick_rack_options': RO(
+    "Reads only: the racks holding each line's item (0495, STABLE); the order is read in the organization first.",
+  ),
   'server/lib/outbox-events.ts::publish_outbox': [
     'takes_org',
     "The one export-event writer: the checked service context's organization, or the one the server resolved for a requester's return or a public request (outbox-publish-sites.guard.test.ts pins both).",

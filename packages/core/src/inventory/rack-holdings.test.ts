@@ -3,6 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { formatRackHoldings, isSplitHoldings, type RackHoldingLike } from './rack-holdings';
 
 describe('formatRackHoldings', () => {
+  it('lists holdings in the draw order when every holding carries one (the pick slip, 0495)', () => {
+    const holdings: RackHoldingLike[] = [
+      { name: '2-C', quantity: 20, drawOrder: 2 },
+      { name: '5-A', quantity: 5, drawOrder: 1 },
+    ];
+    expect(formatRackHoldings(holdings)).toBe('5-A ×5 · 2-C ×20');
+  });
+
+  it('falls back to the name order when any holding has no draw order', () => {
+    const holdings: RackHoldingLike[] = [
+      { name: '5-A', quantity: 5, drawOrder: 1 },
+      { name: '2-C', quantity: 20 },
+    ];
+    expect(formatRackHoldings(holdings)).toBe('2-C ×20 · 5-A ×5');
+  });
+
   it('returns null for an empty list', () => {
     expect(formatRackHoldings([])).toBeNull();
   });

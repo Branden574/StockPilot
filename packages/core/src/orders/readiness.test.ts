@@ -1055,7 +1055,7 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     expect(p!.lines.map((l) => l.batch)).toEqual([4, 0]);
   });
 
-  it('fails when the batch needs Staging stock (insufficient_placed_stock), and says how much to put away', () => {
+  it('fails when the batch needs Staging stock (pick_short_in_warehouse), and says how much to put away', () => {
     const p = project(
       facts({
         status: 'pick_slip_generated',
@@ -1065,25 +1065,38 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     );
     expect(p).toMatchObject({
       willFail: true,
-      failingItems: [{ itemId: 'a', reason: 'insufficient_placed_stock', needPutAway: 4, unaccounted: 0 }],
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 4, inOtherWarehouses: 0, unaccounted: 0 }],
     });
   });
 
-  it('fails the same way when on record is more than the locations hold, and never blames Staging it does not have', () => {
-    // 10 on record, a rack of 7, nothing in Staging, the order holds 10: the
-    // one-click batch is 10 and the draw finds 7 (insufficient_placed_stock).
-    const disagree = project(
+  it('on record more than the locations hold: one click picks what is there (0496), an entered quantity fails and never blames Staging it does not have', () => {
+    // 10 on record, a rack of 7, nothing in Staging, the order holds 10.
+    // One click: capped at what live places here hold, so 7 are picked and 3
+    // owed (0496); nothing fails.
+    const oneClick = project(
       facts({
         status: 'pick_slip_generated',
         lines: [{ id: 'l1', item: 'a', requested: 10 }],
         items: [item('a', { heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } })],
       }),
     );
-    expect(disagree).toMatchObject({
+    expect(oneClick!.lines.map((l) => l.batch)).toEqual([7]);
+    expect(oneClick!.willFail).toBe(false);
+    expect(oneClick!.shortLines.map((l) => l.lineId)).toEqual(['l1']);
+    // Entered 10: the draw finds 7 (pick_short_in_warehouse), 3 on record but nowhere.
+    const entered = project(
+      facts({
+        status: 'picking_in_progress',
+        lines: [{ id: 'l1', item: 'a', requested: 10, picked: 10 }],
+        items: [item('a', { heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } })],
+      }),
+    );
+    expect(entered).toMatchObject({
       willFail: true,
-      failingItems: [{ itemId: 'a', reason: 'insufficient_placed_stock', needPutAway: 0, unaccounted: 3 }],
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 0, inOtherWarehouses: 0, unaccounted: 3 }],
     });
-    // Both at once: 2 in Staging would help, 3 more are on record but nowhere.
+    // Both at once, one click: Staging here counts in the cap (5 + 2), so the
+    // batch is 7 and the draw needs the 2 in Staging put away.
     const both = project(
       facts({
         status: 'pick_slip_generated',
@@ -1091,9 +1104,62 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
         items: [item('a', { heldOwn: 10, onHand: 10, here: { rack: 5, site: 0, unplaced: 0, staging: 2 } })],
       }),
     );
+    expect(both!.lines.map((l) => l.batch)).toEqual([7]);
     expect(both!.failingItems).toEqual([
-      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_placed_stock', needPutAway: 2, unaccounted: 3 },
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 2, inOtherWarehouses: 0, unaccounted: 0 },
     ]);
+    // Both at once, entered 10: 2 in Staging would help, 3 more are on record but nowhere.
+    const bothEntered = project(
+      facts({
+        status: 'picking_in_progress',
+        lines: [{ id: 'l1', item: 'a', requested: 10, picked: 10 }],
+        items: [item('a', { heldOwn: 10, onHand: 10, here: { rack: 5, site: 0, unplaced: 0, staging: 2 } })],
+      }),
+    );
+    expect(bothEntered!.failingItems).toEqual([
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 2, inOtherWarehouses: 0, unaccounted: 3 },
+    ]);
+  });
+
+  it('0496: another warehouse is never drawn; one click picks what is here, an entered quantity is refused', () => {
+    // Here: a rack of 2 and 1 in Staging. Another warehouse: 3 on its shelves
+    // and 2 in its Staging. 8 owed and held.
+    const here = { rack: 2, site: 0, unplaced: 0, staging: 1 };
+    const elsewhere = { pickable: 3, staging: 2 };
+    const p = project(
+      facts({
+        status: 'pick_slip_generated',
+        lines: [{ id: 'l1', item: 'a', requested: 8 }],
+        items: [item('a', { heldOwn: 8, here, elsewhere })],
+      }),
+    );
+    // One click: capped at what is here (2 + 1 in Staging); the 1 in Staging
+    // still has to be put away, as before 0496.
+    expect(p!.lines.map((l) => l.batch)).toEqual([3]);
+    expect(p!.failingItems).toEqual([
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 1, inOtherWarehouses: 0, unaccounted: 0 },
+    ]);
+    // Entered 8: the other warehouse's 5 are named.
+    const entered = project(
+      facts({
+        status: 'picking_in_progress',
+        lines: [{ id: 'l1', item: 'a', requested: 8, picked: 8 }],
+        items: [item('a', { heldOwn: 8, here, elsewhere })],
+      }),
+    );
+    expect(entered!.failingItems).toEqual([
+      { itemId: 'a', itemName: 'Item a', reason: 'pick_short_in_warehouse', needPutAway: 1, inOtherWarehouses: 5, unaccounted: 0 },
+    ]);
+    // Organization-level places count as here (0343): a Site there covers it.
+    const covered = project(
+      facts({
+        status: 'pick_slip_generated',
+        lines: [{ id: 'l1', item: 'a', requested: 3 }],
+        items: [item('a', { heldOwn: 3, here: { rack: 1, site: 2, unplaced: 0, staging: 0 }, elsewhere: { pickable: 9, staging: 0 } })],
+      }),
+    );
+    expect(covered!.willFail).toBe(false);
+    expect(covered!.lines.map((l) => l.batch)).toEqual([3]);
   });
 
   it('an explicit pick above what is owed takes only what is owed', () => {
@@ -1108,14 +1174,28 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
     expect(p!.shortLines).toEqual([]);
   });
 
-  it('draws other warehouses\' pickable stock like the RPC (no failure), while readiness says held elsewhere', () => {
+  it('0496: stock only in another warehouse: one click picks nothing and it is owed; an entered quantity is refused like the RPC; readiness says held elsewhere', () => {
     const f = facts({
       status: 'pick_slip_generated',
       lines: [{ id: 'l1', item: 'a', requested: 5 }],
       items: [item('a', { heldOwn: 5, elsewhere: { pickable: 5, staging: 0 } })],
     });
-    expect(project(f)).toMatchObject({ willFail: false });
+    const p = project(f);
+    expect(p!.lines.map((l) => l.batch)).toEqual([0]);
+    expect(p!.willFail).toBe(false);
+    expect(p!.shortLines.map((l) => l.lineId)).toEqual(['l1']);
     expect(toPick(f).lines[0]!.reasons).toEqual(['held_elsewhere']);
+    const entered = project(
+      facts({
+        status: 'picking_in_progress',
+        lines: [{ id: 'l1', item: 'a', requested: 5, picked: 5 }],
+        items: [item('a', { heldOwn: 5, elsewhere: { pickable: 5, staging: 0 } })],
+      }),
+    );
+    expect(entered).toMatchObject({
+      willFail: true,
+      failingItems: [{ itemId: 'a', reason: 'pick_short_in_warehouse', needPutAway: 0, inOtherWarehouses: 5, unaccounted: 0 }],
+    });
   });
 
   it('an explicit pick above on hand fails as insufficient_stock', () => {
@@ -1127,7 +1207,7 @@ describe('projectCompletePicking (the complete_picking twin)', () => {
       }),
     );
     expect(p!.failingItems).toEqual([
-      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_stock', needPutAway: 0, unaccounted: 0 },
+      { itemId: 'a', itemName: 'Item a', reason: 'insufficient_stock', needPutAway: 0, inOtherWarehouses: 0, unaccounted: 0 },
     ]);
   });
 

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { INSUFFICIENT_PLACED_STOCK_COPY, type ModuleId } from '@stockpilot/core';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 vi.mock('@/lib/auth/warehouse', () => ({ assertWarehouseAccess: vi.fn() }));
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
@@ -77,6 +77,84 @@ describe('completePicking: insufficient_placed_stock', () => {
         (e: unknown) => e as { code: string; message: string },
       );
     expect(err).toMatchObject({ code: 'validation_error', message: INSUFFICIENT_PLACED_STOCK_COPY });
+  });
+});
+
+/**
+ * 0496: a pick takes stock only from its order's warehouse. A line it cannot
+ * cover there is refused with pick_short_in_warehouse and JSON numbers; the
+ * service answers a 409 conflict with core's sentence, the item's name and
+ * the line it is on. Invented ids and names only.
+ */
+describe('completePicking: pick_short_in_warehouse', () => {
+  const ORDER = 'c0496000-0000-4000-8000-000000000001';
+  const ITEM = 'c0496000-0000-4000-8000-000000000002';
+  const LINE1 = 'c0496000-0000-4000-8000-000000000003';
+  const LINE2 = 'c0496000-0000-4000-8000-000000000004';
+  const OTHER = 'c0496000-0000-4000-8000-000000000005';
+  const lines = [
+    { id: LINE2, order_request_id: ORDER, item_id: ITEM, created_at: '2026-01-02T00:00:00Z', item: { name: 'Pen, black' } },
+    { id: LINE1, order_request_id: ORDER, item_id: ITEM, created_at: '2026-01-01T00:00:00Z', item: [{ name: 'Pen, black' }] },
+    { id: OTHER, order_request_id: ORDER, item_id: 'c0496000-0000-4000-8000-000000000006', created_at: '2025-12-31T00:00:00Z', item: { name: 'Eraser' } },
+    { id: 'c0496000-0000-4000-8000-000000000007', order_request_id: 'c0496000-0000-4000-8000-000000000008', item_id: ITEM, created_at: '2025-01-01T00:00:00Z', item: { name: 'Pen, black' } },
+  ];
+
+  async function refuse(details: string | undefined, rows: unknown = servedLikePostgrest(lines)) {
+    const stub = makeSupabaseStub({
+      'order_requests.select.maybeSingle': { data: { warehouse_id: 'wh-1' }, error: null },
+      'rpc:complete_picking': {
+        data: null,
+        error: { message: 'pick_short_in_warehouse', code: 'P0001', ...(details === undefined ? {} : { details }) },
+      },
+      'order_request_lines.select': rows as never,
+    });
+    return svc(stub)
+      .completePicking(ORDER)
+      .then(
+        () => null,
+        (e: unknown) => e as { code: string; message: string; details?: Record<string, unknown> },
+      );
+  }
+
+  it('a 409 naming the item, what this warehouse has, what the pick needs, and what to do; the first line of the item', async () => {
+    const err = await refuse(JSON.stringify({ item_id: ITEM, available: 2, picking: 5, staging: 0 }));
+    expect(err?.code).toBe('conflict');
+    expect(err?.message).toBe(
+      'Pen, black: This warehouse has only 2 to pick, and this pick needs 5. Transfer stock in from another warehouse, or pick fewer.',
+    );
+    expect(err?.details).toEqual({
+      reason: 'pick_short_in_warehouse',
+      itemId: ITEM,
+      lineId: LINE1,
+      available: 2,
+      picking: 5,
+      staging: 0,
+    });
+  });
+
+  it('says none, and points at Staging here when it holds some', async () => {
+    const err = await refuse(JSON.stringify({ item_id: ITEM, available: 0, picking: 3, staging: 1 }));
+    expect(err?.message).toBe(
+      'Pen, black: This warehouse has none to pick, and this pick needs 3. Transfer stock in from another warehouse, or pick fewer. 1 more is in Staging here; put it away first.',
+    );
+  });
+
+  it('still says what to do without the numbers or the line', async () => {
+    const err = await refuse(undefined, { data: null, error: { message: 'timeout' } });
+    expect(err).toMatchObject({
+      code: 'conflict',
+      message:
+        "This warehouse doesn't hold enough of this item for the pick. Transfer stock in from another warehouse, or pick fewer.",
+      details: { reason: 'pick_short_in_warehouse', itemId: null, lineId: null },
+    });
+    const unreadable = await refuse(JSON.stringify({ item_id: ITEM, available: 2, picking: 5, staging: 0 }), {
+      data: null,
+      error: { message: 'timeout' },
+    });
+    expect(unreadable?.message).toBe(
+      'This warehouse has only 2 to pick, and this pick needs 5. Transfer stock in from another warehouse, or pick fewer.',
+    );
+    expect(unreadable?.details).toMatchObject({ lineId: null, available: 2 });
   });
 });
 

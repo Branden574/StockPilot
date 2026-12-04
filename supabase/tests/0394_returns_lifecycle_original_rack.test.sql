@@ -1712,7 +1712,11 @@ select is(
      from (values
        ('public.process_return_disposition(uuid)',                    '7ec76cc98b9cefc31707590071ac14d9'),
        ('ledger.apply_holding_delta(uuid,uuid,numeric)',              'f135bb5c02eb9c919cb8c0d8f8d62faa'),
-       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '9c3301fedd607398dccc72c7b4cfe371'),
+       -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack only
+       -- (0495 P1); a pick with chosen racks still records a placed draw, which J and K read.
+       -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged -- pick-local only
+       -- (0496 P1); a pick still records a placed draw, now from its own warehouse, which J and K read.
+       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '5a9f4b48539f205d405b56967608fefe'),
        ('public.location_in_org(uuid,uuid)',                          'b39dcfeb29d7083d049882e18d6b2a8f'),
        ('public.caller_can_write_location(uuid)',                     '188634bf8552a0064bfbf1ebfecf814f'),
        ('public.caller_can_read_item(uuid)',                          '80523d2cc0fafe7fc6b3599903d7f014'),
@@ -1731,7 +1735,9 @@ select is(
        ('public.tg_order_request_lines_guard()',                      'd899924c0f8fc1dfae4e8be7bd4c5cad'),
        ('public.create_order_request(jsonb,jsonb)',                   '4d65cef6c569a8c2c699fd9d5c8b77d5'),
        ('public.assign_order_request_number()',                       '03097df3cded3d0ea42676855abc6a25'),
-       ('public.complete_picking(uuid)',                              'b8f1ef1fb01efa5c04c916c178129541'),
+       -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
+       -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
+       ('public.complete_picking(uuid)',                              '52486d2d1661a8667ab3153c8b4e914a'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
@@ -1763,7 +1769,9 @@ select is(
        -- header guard keeps it.
        ('public.cancel_order_request(uuid,text)',                     'dfbd31ed1083df82ae6de3cbb13b6c27'),
        ('public.hold_order_stock(uuid)',                              '3b0691d604823164daaa7f248616f00f'),
-       ('public.order_readiness_facts(uuid)',                         '2f3fb057bacda8143377ecd9c2c5e6e2'),
+       -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2): archived places no longer
+       -- count as here or elsewhere (0496 P3); nothing here reads an archived place.
+       ('public.order_readiness_facts(uuid)',                         '3939dd4a28f21d25850dd700b6d029ca'),
        -- Re-pinned by 0395 (was 293ce0e76d195bb13105cfd1c067de82): its movements
        -- carry the order (0395 R2); they put stock back (quantity > 0), which the
        -- pick reads never match, and the reopened rule still reads the reason.

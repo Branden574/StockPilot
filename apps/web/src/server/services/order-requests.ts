@@ -10,6 +10,12 @@ import {
   HOLD_MODULE_OFF_COPY,
   HOLD_NO_WAREHOUSE_ACCESS_COPY,
   HOLD_NOT_APPLICABLE_COPY,
+  parsePickRackRefusalDetail,
+  parsePickShortInWarehouseDetail,
+  PICK_RACK_REFUSAL_CODES,
+  PICK_SHORT_IN_WAREHOUSE,
+  pickRackRefusalSentence,
+  pickShortInWarehouseSentence,
   HOLD_NOT_APPROVER_COPY,
   HOLD_ORDER_NOT_FOUND_COPY,
   holdAddedAny,
@@ -71,6 +77,8 @@ import {
   type OrderPlaceAnswer,
   type OrderSubmissionStatus,
   type OrderSummary,
+  type PickRackLineChoice,
+  type PickRackOption,
 } from '@stockpilot/core';
 
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess, roleSeesEveryWarehouse, type WarehouseAccess } from '@/lib/auth/warehouse';
@@ -4003,15 +4011,133 @@ export class OrderRequestsService {
     }
   }
 
-  async completePicking(id: string): Promise<OrderRequestRow> {
+  /**
+   * The pick screen's racks (0495 pick_rack_options): per order line, the
+   * places in the order's warehouse holding its item that the caller may see,
+   * in the order the draw engine takes them, with the automatic split of the
+   * line's owed quantity worked out by the database (what it takes from each
+   * listed place, and one number a line for places not listed). Read-only.
+   */
+  async pickRackOptions(orderId: string): Promise<PickRackOption[]> {
+    assertModuleEnabled(this.ctx, 'orders');
+    await this.requireWarehouseAccess(orderId, 'read');
+    const { data, error } = await this.ctx.supabase.rpc('pick_rack_options', {
+      p_order_id: orderId,
+    });
+    if (error) {
+      if ((error.message ?? '') === 'order_request_not_found')
+        throw new ServiceError('not_found', 'Order request not found');
+      if ((error.message ?? '') === 'module_disabled')
+        throw new ServiceError('module_disabled', 'Orders module is not enabled');
+      throw new ServiceError('internal_error', error.message);
+    }
+    type Row = {
+      line_id: string;
+      item_id: string;
+      location_id: string;
+      location_name: string;
+      location_kind: string | null;
+      parent_name: string | null;
+      quantity: number | string;
+      list_order: number;
+      suggested_for: number | string;
+      suggested_take: number | string;
+      unlisted_take: number | string;
+    };
+    return ((data ?? []) as Row[]).map((r) => ({
+      lineId: r.line_id,
+      itemId: r.item_id,
+      locationId: r.location_id,
+      locationName: r.location_name,
+      locationKind: r.location_kind,
+      parentName: r.parent_name,
+      quantity: Number(r.quantity),
+      listOrder: Number(r.list_order),
+      suggestedFor: Number(r.suggested_for),
+      suggestedTake: Number(r.suggested_take),
+      unlistedTake: Number(r.unlisted_take),
+    }));
+  }
+
+  /**
+   * Complete picking. `racks` (0495) names the racks the picker took a line
+   * from: those lines are drawn from exactly those holdings, every other line
+   * in the automatic order. No racks (or an empty list) is complete_picking
+   * exactly. A refused choice answers its own sentence (core
+   * PICK_RACK_REFUSAL_COPY) with details { reason: the code, lineId,
+   * locationId }, and nothing is drawn. Since 0496 a pick takes stock only
+   * from its order's warehouse (live places there or at organization level):
+   * a line it cannot cover there answers core pickShortInWarehouseSentence
+   * with details { reason: 'pick_short_in_warehouse', itemId, lineId,
+   * available, picking, staging }, and nothing is drawn.
+   */
+  async completePicking(id: string, racks?: readonly PickRackLineChoice[] | null): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
     assertPermission(this.ctx, 'items:update');
     await this.requireWarehouseAccess(id, 'write');
-    const { data, error } = await this.ctx.supabase.rpc('complete_picking', {
-      p_order_id: id,
-    });
+    const chosen = (racks ?? []).filter((l) => l.racks.length > 0);
+    const { data, error } =
+      chosen.length > 0
+        ? await this.ctx.supabase.rpc('complete_picking_with_racks', {
+            p_order_id: id,
+            p_racks: chosen.map((l) => ({
+              line_id: l.lineId,
+              racks: l.racks.map((r) => ({ location_id: r.locationId, quantity: r.quantity })),
+            })),
+          })
+        : await this.ctx.supabase.rpc('complete_picking', {
+            p_order_id: id,
+          });
     if (error) {
       const msg = error.message ?? '';
+      // 0495's refusals: the code is our RAISE text, compared, never answered.
+      const rackCode = PICK_RACK_REFUSAL_CODES.find((c) => c === msg) ?? null;
+      if (rackCode) {
+        const d = parsePickRackRefusalDetail(error.details);
+        // A rack that holds less, or no longer holds the item, is stock that
+        // moved since the screen was read: a conflict. The rest is the
+        // choice itself.
+        throw new ServiceError(
+          rackCode === 'pick_rack_short' || rackCode === 'pick_rack_not_holding' ? 'conflict' : 'validation_error',
+          pickRackRefusalSentence(rackCode, d),
+          { reason: rackCode, lineId: d.lineId, locationId: d.locationId },
+        );
+      }
+      if (msg === PICK_SHORT_IN_WAREHOUSE) {
+        const d = parsePickShortInWarehouseDetail(error.details);
+        // The line and its item's name, so the sentence names the item and
+        // the screen lands on the line (two lines of one item: the first).
+        let lineId: string | null = null;
+        let itemName: string | null = null;
+        if (d.itemId) {
+          try {
+            const { data: ln } = await this.ctx.supabase
+              .from('order_request_lines')
+              .select('id, item:inventory_items!item_id(name)')
+              .eq('order_request_id', id)
+              .eq('item_id', d.itemId)
+              .order('created_at', { ascending: true })
+              .limit(1);
+            const row = ((ln ?? []) as {
+              id: string;
+              item: { name: string } | { name: string }[] | null;
+            }[])[0];
+            const it = row ? (Array.isArray(row.item) ? row.item[0] : row.item) : null;
+            lineId = row?.id ?? null;
+            itemName = it?.name ?? null;
+          } catch {
+            /* the sentence still says what to do without the name */
+          }
+        }
+        throw new ServiceError('conflict', pickShortInWarehouseSentence(d, itemName), {
+          reason: PICK_SHORT_IN_WAREHOUSE,
+          itemId: d.itemId,
+          lineId,
+          available: d.available,
+          picking: d.picking,
+          staging: d.staging,
+        });
+      }
       if (msg.includes('insufficient_placed_stock')) {
         // Name the order's items so the picker knows exactly what to put away.
         let items = '';
@@ -4074,7 +4200,22 @@ export class OrderRequestsService {
     invalidateInventoryListAfterWrite(this.ctx.organizationId, 'order.complete_picking');
     const row = data as OrderRequestRow;
     await audit(
-      { event: 'order.picking_complete', entityType: 'order_request', entityId: id },
+      {
+        event: 'order.picking_complete',
+        entityType: 'order_request',
+        entityId: id,
+        // The racks the picker chose (0495): ids and quantities only.
+        ...(chosen.length > 0
+          ? {
+              extra: {
+                racks: chosen.map((l) => ({
+                  line_id: l.lineId,
+                  racks: l.racks.map((r) => ({ location_id: r.locationId, quantity: r.quantity })),
+                })),
+              },
+            }
+          : {}),
+      },
       this.ctx,
     );
     void broadcastOrderChanged(this.ctx.organizationId, id);

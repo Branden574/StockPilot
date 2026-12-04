@@ -574,8 +574,21 @@ select is(
   -- move by that one body. 0491's pgTAP C9 takes the additions out and gets
   -- the old md5, and its C10 shows ledger.* is 7e62f415|18 again with that
   -- body. Both values computed on the local stack.
-  '2d64b8267a3413f4f839cb8df6946a3d|18 / cbaed8c9b2e108ead2f22a70a555fc05|18',
-  'R3: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is 2d64b826|18 after 0415, 0464, 0466 and 0491, and with the two bodies 0415 restated taken back to their pre-0415 text (and the receipt body to its pre-0464 text) it is cbaed8c9|18 (1c283e93|18 before 0491; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
+  -- Re-pinned by 0495 (was '2d64b8267a3413f4f839cb8df6946a3d|18 /
+  -- cbaed8c9b2e108ead2f22a70a555fc05|18'): 0495 restates
+  -- ledger.apply_level_delta_for with lines tagged -- pick-rack (header, owner
+  -- and ACL unchanged), so both sides move by that one body. 0495's P1 takes
+  -- them out and gets the 0373 body (9c3301fe), and 0491's C10 shows ledger.*
+  -- is 7e62f415|18 again with both originals. Computed on the local stack with
+  -- 0491-0493 and 0495 applied.
+  -- Re-pinned by 0496 (was '3c22fa51e8e2e502c9f6db1c5b45d47d|18 /
+  -- 5e4b008f8352f3ec1e7d476b626a23dc|18'): 0496 restates
+  -- ledger.apply_level_delta_for with lines tagged -- pick-local (header, owner
+  -- and ACL unchanged), so both sides move by that one body. 0496's P1 takes
+  -- them out and gets 0495's body (6a942013). Computed on the local stack with
+  -- 0491-0493, 0495 and 0496 applied.
+  'de59c8e1a6e3c0835c8623e9854d341b|18 / 33682c7ccbb79314e4ba2a28e2c024f5|18',
+  'R3: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0415, 0464, 0466, 0491, 0495 and 0496, and with the two bodies 0415 restated taken back to their pre-0415 text (and the receipt body to its pre-0464 text) it is 33682c7c|18 (5e4b008f|18 before 0496, cbaed8c9|18 before 0495, 1c283e93|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
 select is(

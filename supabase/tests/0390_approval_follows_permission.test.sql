@@ -373,7 +373,10 @@ select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_org, ''orders:approve'')',
                                               E'public.has_org_role(v_org, ''manager'')\n                 or public.has_permission(v_org, ''orders:approve'')'))
      from pg_proc p where p.oid = to_regprocedure('public.order_readiness_facts(uuid)')),
-  '2f3fb057bacda8143377ecd9c2c5e6e2|5ac332d439117e498096fc9b1098cf04',
+  -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2|5ac332d439117e498096fc9b1098cf04):
+  -- 0496 adds the lines tagged -- pick-local (an archived place counts nowhere); 0496 P3
+  -- proves that taking them out gives 0390's body (2f3fb057), whose role term this checks.
+  '3939dd4a28f21d25850dd700b6d029ca|5a96625eb38f99bf33b1479fc0595947',
   'R7: order_readiness_facts has 0390''s body (md5 2f3fb057), and putting the role term back gives production''s pre-0390 body exactly (5ac332d4): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -460,7 +463,10 @@ select is(
   'cancel_order_request=7212570a54b977b635d697fa60337cc0\n'
   'close_partial=404fa538dbeadbd6b005363979421d0a\n'
   'hold_order_stock=8f40b4baabd79973458d1759be5da4dd\n'
-  'order_readiness_facts=faea50d0129c265a99b2660b42998abc\n'
+  -- Re-pinned by 0496 (was faea50d0129c265a99b2660b42998abc): the body carries 0496's
+  -- lines tagged -- pick-local; 0496 P3 proves the body is otherwise 0390's and 0496 A1
+  -- that the rest of the definition (owner, SECURITY DEFINER, SET, grants) is unchanged.
+  'order_readiness_facts=45e36a6f9adbf50e566c6b73ca3a8eca\n'
   'reopen_picking=871841884a7d06fdcc9b3d0a066ee150\n'
   'resume_fulfillment=b1dd5adf5f3eec12c16401e3dfda1970\n'
   'revise_order_needed_by=63ebe4a959306bc59edf61f39f68739b',

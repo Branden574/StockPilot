@@ -822,7 +822,13 @@ select is(
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
   'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
-  'complete_picking(uuid)|b8f1ef1fb01efa5c04c916c178129541|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
+  -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
+  -- a pick takes only live places in the order's warehouse or at organization
+  -- level, and a one-click batch stops at what live places there hold, the
+  -- rest backordered (0496 P2: removing them gives the 0365 body exactly);
+  -- gates, entered batches, stamps, hold release and status unchanged.
+  'complete_picking(uuid)|52486d2d1661a8667ab3153c8b4e914a|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
@@ -842,7 +848,11 @@ select is(
   'next_po_number(uuid)|ac32e00ece826f72f7046fca0bcc2a9b|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 5ac332d439117e498096fc9b1098cf04): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
-  'order_readiness_facts(uuid)|2f3fb057bacda8143377ecd9c2c5e6e2|true|{"search_path=public, pg_temp"}|postgres\n'
+  -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2, 0390's body): a place
+  -- that is archived (deleted_at set) no longer counts as here or elsewhere, so
+  -- readiness counts exactly the places a pick draws (0496 P3: taking that one
+  -- line out gives 0390's body); gate, columns and posture unchanged.
+  'order_readiness_facts(uuid)|3939dd4a28f21d25850dd700b6d029ca|true|{"search_path=public, pg_temp"}|postgres\n'
   'partial_pick_line(uuid,numeric)|b52a9877d54f13fb17ba44dafe5645c9|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was efc01e2e0ea98531c92c7db27f17695c): the wrapper refuses a direct
   -- call without stock:adjust before raising the flag (0395 R9); its body and
@@ -936,7 +946,19 @@ select is(
   -- and C10 shows ledger.* is 7e62f415|18 again with that body, so nothing
   -- else in ledger moved. Computed on the local stack.
   -- revise_order_needed_by reverses no receipt.
-  'ledger.*|2d64b8267a3413f4f839cb8df6946a3d|18\n'
+  -- Re-pinned again by 0495 (pick rack choice; on top of 0491):
+  -- ledger.apply_level_delta_for gained its lines tagged -- pick-rack (header,
+  -- owner and ACL unchanged; 0495 P1 takes them out and gets the 0373 body, and
+  -- 0491 C10 shows ledger.* is 7e62f415|18 with both originals swapped back;
+  -- was 2d64b8267a3413f4f839cb8df6946a3d|18 after 0491). Computed on the local
+  -- stack with 0491-0493 and 0495 applied.
+  -- Re-pinned again by 0496 (a pick draws only its order's warehouse; on top of
+  -- 0495): ledger.apply_level_delta_for gained its lines tagged -- pick-local
+  -- (header, owner and ACL unchanged; 0496 P1 takes them out and gets 0495's
+  -- body, and 0491 C10, which swaps the engine back to 9c3301fe, still gets
+  -- 7e62f415|18; was 3c22fa51e8e2e502c9f6db1c5b45d47d|18 after 0495). Computed
+  -- on the local stack with 0491-0493, 0495 and 0496 applied.
+  'ledger.*|de59c8e1a6e3c0835c8623e9854d341b|18\n'
   -- Re-pinned by 0384 (was c388801c0cca0196bed7d51dc7df2096): the
   -- schedule_events insert and update WITH CHECK gained
   -- order_request_in_org(order_request_id, organization_id); every earlier

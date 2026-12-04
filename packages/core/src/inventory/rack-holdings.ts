@@ -34,19 +34,31 @@ export interface RackHoldingLike {
    * pre-existing behaviour rather than a wrong guess.
    */
   kind?: string | null;
+  /**
+   * The draw engine's order for this holding (pick_rack_options.draw_rank,
+   * 0495): 1 is taken first. When EVERY holding carries one,
+   * `formatRackHoldings` lists them in that order, so the pick slip walks the
+   * picker to the racks the pick will take first. Optional and additive: a
+   * caller without it keeps the name order.
+   */
+  drawOrder?: number | null;
 }
 
 /**
  * Renders a split item's holdings as "2-C ×20 · 5-A ×5" — every rack/crate
  * name with its quantity, sorted by name so the output is stable across
  * calls (matches the sort the inventory list already applies to
- * `placed_racks`). Returns null for an empty list so callers can fall
- * through to a label-based default without an extra length check.
+ * `placed_racks`), or in the draw engine's order when every holding carries
+ * `drawOrder` (the pick slip, 0495). Returns null for an empty list so callers
+ * can fall through to a label-based default without an extra length check.
  */
 export function formatRackHoldings(holdings: readonly RackHoldingLike[]): string | null {
   if (holdings.length === 0) return null;
+  const inDrawOrder = holdings.every((h) => typeof h.drawOrder === 'number');
   return [...holdings]
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) =>
+      inDrawOrder ? (a.drawOrder as number) - (b.drawOrder as number) : a.name.localeCompare(b.name),
+    )
     .map((h) => `${h.name} ×${h.quantity}`)
     .join(' · ');
 }

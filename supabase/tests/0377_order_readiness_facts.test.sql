@@ -69,7 +69,7 @@ create temp table rp_expect (case_no int primary key, phase text not null, lines
                              approve jsonb, approve_partial jsonb, resume jsonb, complete jsonb);
 
 -- BEGIN GENERATED: scripts/gen-readiness-parity-sql.mjs from packages/core/src/orders/readiness-parity-cases.json. Do not edit by hand.
--- 17 cases: C1a, C1b, C2, C3, C4, C4b, C5, C6, C6c, C6b, C7, C8, C9, C10, C11, C12, C13.
+-- 23 cases: C1a, C1b, C2, C3, C4, C4b, C5, C6, C6c, C6d, C6b, C7, C7b, C8, C9, C10, C11, C12, C13, C14, C15, C15b, C16.
 insert into rp_case (case_no, case_id, status, order_id, holder_id) values
   (1, 'C1a', 'pending_approval', '0377a011-0000-4000-8000-000000000000', '0377a012-0000-4000-8000-000000000000'),
   (2, 'C1b', 'pending_approval', '0377a021-0000-4000-8000-000000000000', '0377a022-0000-4000-8000-000000000000'),
@@ -80,14 +80,20 @@ insert into rp_case (case_no, case_id, status, order_id, holder_id) values
   (7, 'C5', 'pick_slip_generated', '0377a071-0000-4000-8000-000000000000', '0377a072-0000-4000-8000-000000000000'),
   (8, 'C6', 'pick_slip_generated', '0377a081-0000-4000-8000-000000000000', '0377a082-0000-4000-8000-000000000000'),
   (9, 'C6c', 'pick_slip_generated', '0377a091-0000-4000-8000-000000000000', '0377a092-0000-4000-8000-000000000000'),
-  (10, 'C6b', 'pick_slip_generated', '0377a0a1-0000-4000-8000-000000000000', '0377a0a2-0000-4000-8000-000000000000'),
-  (11, 'C7', 'pick_slip_generated', '0377a0b1-0000-4000-8000-000000000000', '0377a0b2-0000-4000-8000-000000000000'),
-  (12, 'C8', 'pick_slip_generated', '0377a0c1-0000-4000-8000-000000000000', '0377a0c2-0000-4000-8000-000000000000'),
-  (13, 'C9', 'picking_in_progress', '0377a0d1-0000-4000-8000-000000000000', '0377a0d2-0000-4000-8000-000000000000'),
-  (14, 'C10', 'pending_approval', '0377a0e1-0000-4000-8000-000000000000', '0377a0e2-0000-4000-8000-000000000000'),
-  (15, 'C11', 'pending_approval', '0377a0f1-0000-4000-8000-000000000000', '0377a0f2-0000-4000-8000-000000000000'),
-  (16, 'C12', 'pending_approval', '0377a101-0000-4000-8000-000000000000', '0377a102-0000-4000-8000-000000000000'),
-  (17, 'C13', 'pending_approval', '0377a111-0000-4000-8000-000000000000', '0377a112-0000-4000-8000-000000000000');
+  (10, 'C6d', 'picking_in_progress', '0377a0a1-0000-4000-8000-000000000000', '0377a0a2-0000-4000-8000-000000000000'),
+  (11, 'C6b', 'pick_slip_generated', '0377a0b1-0000-4000-8000-000000000000', '0377a0b2-0000-4000-8000-000000000000'),
+  (12, 'C7', 'pick_slip_generated', '0377a0c1-0000-4000-8000-000000000000', '0377a0c2-0000-4000-8000-000000000000'),
+  (13, 'C7b', 'picking_in_progress', '0377a0d1-0000-4000-8000-000000000000', '0377a0d2-0000-4000-8000-000000000000'),
+  (14, 'C8', 'pick_slip_generated', '0377a0e1-0000-4000-8000-000000000000', '0377a0e2-0000-4000-8000-000000000000'),
+  (15, 'C9', 'picking_in_progress', '0377a0f1-0000-4000-8000-000000000000', '0377a0f2-0000-4000-8000-000000000000'),
+  (16, 'C10', 'pending_approval', '0377a101-0000-4000-8000-000000000000', '0377a102-0000-4000-8000-000000000000'),
+  (17, 'C11', 'pending_approval', '0377a111-0000-4000-8000-000000000000', '0377a112-0000-4000-8000-000000000000'),
+  (18, 'C12', 'pending_approval', '0377a121-0000-4000-8000-000000000000', '0377a122-0000-4000-8000-000000000000'),
+  (19, 'C13', 'pending_approval', '0377a131-0000-4000-8000-000000000000', '0377a132-0000-4000-8000-000000000000'),
+  (20, 'C14', 'pick_slip_generated', '0377a141-0000-4000-8000-000000000000', '0377a142-0000-4000-8000-000000000000'),
+  (21, 'C15', 'pick_slip_generated', '0377a151-0000-4000-8000-000000000000', '0377a152-0000-4000-8000-000000000000'),
+  (22, 'C15b', 'picking_in_progress', '0377a161-0000-4000-8000-000000000000', '0377a162-0000-4000-8000-000000000000'),
+  (23, 'C16', 'pending_approval', '0377a171-0000-4000-8000-000000000000', '0377a172-0000-4000-8000-000000000000');
 
 insert into rp_item (case_no, item_key, item_id, name, sku, on_hand, item_wh, deleted, is_bundle) values
   (1, 'a', '0377a013-0000-4000-8000-000000000001', 'Parity C1a a', 'P-C1a-a', 10, 'home', false, false),
@@ -103,16 +109,22 @@ insert into rp_item (case_no, item_key, item_id, name, sku, on_hand, item_wh, de
   (7, 'd', '0377a073-0000-4000-8000-000000000004', 'Parity C5 d', 'P-C5-d', 8, 'home', false, false),
   (8, 'a', '0377a083-0000-4000-8000-000000000001', 'Parity C6 a', 'P-C6-a', 10, 'home', false, false),
   (9, 'a', '0377a093-0000-4000-8000-000000000001', 'Parity C6c a', 'P-C6c-a', 10, 'home', false, false),
-  (10, 'a', '0377a0a3-0000-4000-8000-000000000001', 'Parity C6b a', 'P-C6b-a', 10, 'home', false, false),
-  (11, 'a', '0377a0b3-0000-4000-8000-000000000001', 'Parity C7 a', 'P-C7-a', 5, 'home', false, false),
-  (12, 'a', '0377a0c3-0000-4000-8000-000000000001', 'Parity C8 a', 'P-C8-a', 15, 'home', false, false),
-  (13, 'a', '0377a0d3-0000-4000-8000-000000000001', 'Parity C9 a', 'P-C9-a', 10, 'home', false, false),
-  (13, 'b', '0377a0d3-0000-4000-8000-000000000002', 'Parity C9 b', 'P-C9-b', 2, 'home', false, false),
-  (14, 'a', '0377a0e3-0000-4000-8000-000000000001', 'Parity C10 a', 'P-C10-a', 6, 'home', false, false),
-  (15, 'a', '0377a0f3-0000-4000-8000-000000000001', 'Parity C11 a', 'P-C11-a', 5, 'home', false, false),
-  (15, 'm', '0377a0f3-0000-4000-8000-000000000002', 'Parity C11 m', 'P-C11-m', 5, 'other', false, false),
-  (16, 'a', '0377a103-0000-4000-8000-000000000001', 'Parity C12 a', 'P-C12-a', 8, 'home', false, false),
-  (17, 'k', '0377a113-0000-4000-8000-000000000001', 'Parity C13 k', 'P-C13-k', 2, 'home', false, true);
+  (10, 'a', '0377a0a3-0000-4000-8000-000000000001', 'Parity C6d a', 'P-C6d-a', 10, 'home', false, false),
+  (11, 'a', '0377a0b3-0000-4000-8000-000000000001', 'Parity C6b a', 'P-C6b-a', 10, 'home', false, false),
+  (12, 'a', '0377a0c3-0000-4000-8000-000000000001', 'Parity C7 a', 'P-C7-a', 5, 'home', false, false),
+  (13, 'a', '0377a0d3-0000-4000-8000-000000000001', 'Parity C7b a', 'P-C7b-a', 5, 'home', false, false),
+  (14, 'a', '0377a0e3-0000-4000-8000-000000000001', 'Parity C8 a', 'P-C8-a', 15, 'home', false, false),
+  (15, 'a', '0377a0f3-0000-4000-8000-000000000001', 'Parity C9 a', 'P-C9-a', 10, 'home', false, false),
+  (15, 'b', '0377a0f3-0000-4000-8000-000000000002', 'Parity C9 b', 'P-C9-b', 2, 'home', false, false),
+  (16, 'a', '0377a103-0000-4000-8000-000000000001', 'Parity C10 a', 'P-C10-a', 6, 'home', false, false),
+  (17, 'a', '0377a113-0000-4000-8000-000000000001', 'Parity C11 a', 'P-C11-a', 5, 'home', false, false),
+  (17, 'm', '0377a113-0000-4000-8000-000000000002', 'Parity C11 m', 'P-C11-m', 5, 'other', false, false),
+  (18, 'a', '0377a123-0000-4000-8000-000000000001', 'Parity C12 a', 'P-C12-a', 8, 'home', false, false),
+  (19, 'k', '0377a133-0000-4000-8000-000000000001', 'Parity C13 k', 'P-C13-k', 2, 'home', false, true),
+  (20, 'a', '0377a143-0000-4000-8000-000000000001', 'Parity C14 a', 'P-C14-a', 7, 'home', false, false),
+  (21, 'a', '0377a153-0000-4000-8000-000000000001', 'Parity C15 a', 'P-C15-a', 5, 'home', false, false),
+  (22, 'a', '0377a163-0000-4000-8000-000000000001', 'Parity C15b a', 'P-C15b-a', 5, 'home', false, false),
+  (23, 'a', '0377a173-0000-4000-8000-000000000001', 'Parity C16 a', 'P-C16-a', 9, 'home', false, false);
 
 insert into rp_holding (item_id, kind, wh, qty) values
   ('0377a013-0000-4000-8000-000000000001', 'rack', 'home', 10),
@@ -131,20 +143,31 @@ insert into rp_holding (item_id, kind, wh, qty) values
   ('0377a083-0000-4000-8000-000000000001', 'rack', 'home', 6),
   ('0377a083-0000-4000-8000-000000000001', 'staging', 'home', 4),
   ('0377a093-0000-4000-8000-000000000001', 'rack', 'home', 7),
-  ('0377a0a3-0000-4000-8000-000000000001', 'rack', 'home', 6),
-  ('0377a0a3-0000-4000-8000-000000000001', 'unplaced', 'home', 4),
-  ('0377a0b3-0000-4000-8000-000000000001', 'rack', 'other', 5),
-  ('0377a0c3-0000-4000-8000-000000000001', 'rack', 'home', 10),
-  ('0377a0c3-0000-4000-8000-000000000001', 'staging', 'home', 5),
-  ('0377a0d3-0000-4000-8000-000000000001', 'rack', 'home', 10),
-  ('0377a0d3-0000-4000-8000-000000000002', 'crate', 'home', 2),
-  ('0377a0e3-0000-4000-8000-000000000001', 'site', 'org', 3),
-  ('0377a0e3-0000-4000-8000-000000000001', 'rack', 'other', 2),
-  ('0377a0e3-0000-4000-8000-000000000001', 'staging', 'other', 1),
-  ('0377a0f3-0000-4000-8000-000000000001', 'rack', 'home', 5),
-  ('0377a0f3-0000-4000-8000-000000000002', 'rack', 'other', 5),
-  ('0377a103-0000-4000-8000-000000000001', 'rack', 'home', 5),
-  ('0377a113-0000-4000-8000-000000000001', 'rack', 'home', 2);
+  ('0377a0a3-0000-4000-8000-000000000001', 'rack', 'home', 7),
+  ('0377a0b3-0000-4000-8000-000000000001', 'rack', 'home', 6),
+  ('0377a0b3-0000-4000-8000-000000000001', 'unplaced', 'home', 4),
+  ('0377a0c3-0000-4000-8000-000000000001', 'rack', 'other', 5),
+  ('0377a0d3-0000-4000-8000-000000000001', 'rack', 'other', 5),
+  ('0377a0e3-0000-4000-8000-000000000001', 'rack', 'home', 10),
+  ('0377a0e3-0000-4000-8000-000000000001', 'staging', 'home', 5),
+  ('0377a0f3-0000-4000-8000-000000000001', 'rack', 'home', 10),
+  ('0377a0f3-0000-4000-8000-000000000002', 'crate', 'home', 2),
+  ('0377a103-0000-4000-8000-000000000001', 'site', 'org', 3),
+  ('0377a103-0000-4000-8000-000000000001', 'rack', 'other', 2),
+  ('0377a103-0000-4000-8000-000000000001', 'staging', 'other', 1),
+  ('0377a113-0000-4000-8000-000000000001', 'rack', 'home', 5),
+  ('0377a113-0000-4000-8000-000000000002', 'rack', 'other', 5),
+  ('0377a123-0000-4000-8000-000000000001', 'rack', 'home', 5),
+  ('0377a133-0000-4000-8000-000000000001', 'rack', 'home', 2),
+  ('0377a143-0000-4000-8000-000000000001', 'site', 'org', 3),
+  ('0377a143-0000-4000-8000-000000000001', 'rack', 'other', 4),
+  ('0377a153-0000-4000-8000-000000000001', 'rack', 'home_archived', 4),
+  ('0377a153-0000-4000-8000-000000000001', 'rack', 'home', 1),
+  ('0377a163-0000-4000-8000-000000000001', 'rack', 'home_archived', 4),
+  ('0377a163-0000-4000-8000-000000000001', 'rack', 'home', 1),
+  ('0377a173-0000-4000-8000-000000000001', 'rack', 'home', 2),
+  ('0377a173-0000-4000-8000-000000000001', 'rack', 'other', 3),
+  ('0377a173-0000-4000-8000-000000000001', 'rack', 'home_archived', 4);
 
 insert into rp_hold (case_no, item_id, holder, qty) values
   (1, '0377a013-0000-4000-8000-000000000001', 'otherOrder', 3),
@@ -164,11 +187,16 @@ insert into rp_hold (case_no, item_id, holder, qty) values
   (8, '0377a083-0000-4000-8000-000000000001', 'own', 10),
   (9, '0377a093-0000-4000-8000-000000000001', 'own', 10),
   (10, '0377a0a3-0000-4000-8000-000000000001', 'own', 10),
-  (11, '0377a0b3-0000-4000-8000-000000000001', 'own', 5),
-  (12, '0377a0c3-0000-4000-8000-000000000001', 'own', 10),
-  (12, '0377a0c3-0000-4000-8000-000000000001', 'otherOrder', 5),
-  (13, '0377a0d3-0000-4000-8000-000000000001', 'own', 6),
-  (13, '0377a0d3-0000-4000-8000-000000000002', 'own', 2);
+  (11, '0377a0b3-0000-4000-8000-000000000001', 'own', 10),
+  (12, '0377a0c3-0000-4000-8000-000000000001', 'own', 5),
+  (13, '0377a0d3-0000-4000-8000-000000000001', 'own', 5),
+  (14, '0377a0e3-0000-4000-8000-000000000001', 'own', 10),
+  (14, '0377a0e3-0000-4000-8000-000000000001', 'otherOrder', 5),
+  (15, '0377a0f3-0000-4000-8000-000000000001', 'own', 6),
+  (15, '0377a0f3-0000-4000-8000-000000000002', 'own', 2),
+  (20, '0377a143-0000-4000-8000-000000000001', 'own', 3),
+  (21, '0377a153-0000-4000-8000-000000000001', 'own', 5),
+  (22, '0377a163-0000-4000-8000-000000000001', 'own', 5);
 
 insert into rp_line (case_no, line_key, line_id, item_id, requested, fulfilled, picked, created_at) values
   (1, 'l1', '0377a014-0000-4000-8000-000000000001', '0377a013-0000-4000-8000-000000000001', 5, 0, null, '2026-01-01T00:00:01.000Z'),
@@ -185,16 +213,22 @@ insert into rp_line (case_no, line_key, line_id, item_id, requested, fulfilled, 
   (7, 'l4', '0377a074-0000-4000-8000-000000000004', '0377a073-0000-4000-8000-000000000004', 5, 0, null, '2026-01-01T00:00:04.000Z'),
   (8, 'l1', '0377a084-0000-4000-8000-000000000001', '0377a083-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
   (9, 'l1', '0377a094-0000-4000-8000-000000000001', '0377a093-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
-  (10, 'l1', '0377a0a4-0000-4000-8000-000000000001', '0377a0a3-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
-  (11, 'l1', '0377a0b4-0000-4000-8000-000000000001', '0377a0b3-0000-4000-8000-000000000001', 5, 0, null, '2026-01-01T00:00:01.000Z'),
-  (12, 'l1', '0377a0c4-0000-4000-8000-000000000001', '0377a0c3-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
-  (13, 'l1', '0377a0d4-0000-4000-8000-000000000001', '0377a0d3-0000-4000-8000-000000000001', 6, 0, 4, '2026-01-01T00:00:01.000Z'),
-  (13, 'l2', '0377a0d4-0000-4000-8000-000000000002', '0377a0d3-0000-4000-8000-000000000002', 2, 0, null, '2026-01-01T00:00:02.000Z'),
-  (14, 'l1', '0377a0e4-0000-4000-8000-000000000001', '0377a0e3-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z'),
-  (15, 'l1', '0377a0f4-0000-4000-8000-000000000001', '0377a0f3-0000-4000-8000-000000000001', 2, 0, null, '2026-01-01T00:00:01.000Z'),
+  (10, 'l1', '0377a0a4-0000-4000-8000-000000000001', '0377a0a3-0000-4000-8000-000000000001', 10, 0, 10, '2026-01-01T00:00:01.000Z'),
+  (11, 'l1', '0377a0b4-0000-4000-8000-000000000001', '0377a0b3-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
+  (12, 'l1', '0377a0c4-0000-4000-8000-000000000001', '0377a0c3-0000-4000-8000-000000000001', 5, 0, null, '2026-01-01T00:00:01.000Z'),
+  (13, 'l1', '0377a0d4-0000-4000-8000-000000000001', '0377a0d3-0000-4000-8000-000000000001', 5, 0, 5, '2026-01-01T00:00:01.000Z'),
+  (14, 'l1', '0377a0e4-0000-4000-8000-000000000001', '0377a0e3-0000-4000-8000-000000000001', 10, 0, null, '2026-01-01T00:00:01.000Z'),
+  (15, 'l1', '0377a0f4-0000-4000-8000-000000000001', '0377a0f3-0000-4000-8000-000000000001', 6, 0, 4, '2026-01-01T00:00:01.000Z'),
   (15, 'l2', '0377a0f4-0000-4000-8000-000000000002', '0377a0f3-0000-4000-8000-000000000002', 2, 0, null, '2026-01-01T00:00:02.000Z'),
   (16, 'l1', '0377a104-0000-4000-8000-000000000001', '0377a103-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z'),
-  (17, 'l1', '0377a114-0000-4000-8000-000000000001', '0377a113-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z');
+  (17, 'l1', '0377a114-0000-4000-8000-000000000001', '0377a113-0000-4000-8000-000000000001', 2, 0, null, '2026-01-01T00:00:01.000Z'),
+  (17, 'l2', '0377a114-0000-4000-8000-000000000002', '0377a113-0000-4000-8000-000000000002', 2, 0, null, '2026-01-01T00:00:02.000Z'),
+  (18, 'l1', '0377a124-0000-4000-8000-000000000001', '0377a123-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z'),
+  (19, 'l1', '0377a134-0000-4000-8000-000000000001', '0377a133-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z'),
+  (20, 'l1', '0377a144-0000-4000-8000-000000000001', '0377a143-0000-4000-8000-000000000001', 3, 0, null, '2026-01-01T00:00:01.000Z'),
+  (21, 'l1', '0377a154-0000-4000-8000-000000000001', '0377a153-0000-4000-8000-000000000001', 5, 0, null, '2026-01-01T00:00:01.000Z'),
+  (22, 'l1', '0377a164-0000-4000-8000-000000000001', '0377a163-0000-4000-8000-000000000001', 5, 0, 5, '2026-01-01T00:00:01.000Z'),
+  (23, 'l1', '0377a174-0000-4000-8000-000000000001', '0377a173-0000-4000-8000-000000000001', 5, 0, null, '2026-01-01T00:00:01.000Z');
 
 insert into rp_expect_item (case_no, item_key, item_id, facts) values
   (1, 'a', '0377a013-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":0,"heldOtherOrders":3,"heldRentals":2,"here":{"rack":10,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
@@ -210,16 +244,22 @@ insert into rp_expect_item (case_no, item_key, item_id, facts) values
   (7, 'd', '0377a073-0000-4000-8000-000000000004', '{"onHand":8,"heldOwn":5,"heldOtherOrders":4,"heldRentals":0,"here":{"rack":8,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
   (8, 'a', '0377a083-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":10,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":6,"site":0,"unplaced":0,"staging":4},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":4,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
   (9, 'a', '0377a093-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":10,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":7,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (10, 'a', '0377a0a3-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":10,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":6,"site":0,"unplaced":4,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (11, 'a', '0377a0b3-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":5,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":5,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (12, 'a', '0377a0c3-0000-4000-8000-000000000001', '{"onHand":15,"heldOwn":10,"heldOtherOrders":5,"heldRentals":0,"here":{"rack":10,"site":0,"unplaced":0,"staging":5},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":5,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (13, 'a', '0377a0d3-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":6,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":10,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (13, 'b', '0377a0d3-0000-4000-8000-000000000002', '{"onHand":2,"heldOwn":2,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":2,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (14, 'a', '0377a0e3-0000-4000-8000-000000000001', '{"onHand":6,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":3,"unplaced":0,"staging":0},"elsewhere":{"pickable":2,"staging":1},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (15, 'a', '0377a0f3-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":5,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (15, 'm', '0377a0f3-0000-4000-8000-000000000002', '{"onHand":5,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":5,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d2","visible":true}'::jsonb),
-  (16, 'a', '0377a103-0000-4000-8000-000000000001', '{"onHand":8,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":5,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
-  (17, 'k', '0377a113-0000-4000-8000-000000000001', '{"onHand":2,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":2,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":true,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb);
+  (10, 'a', '0377a0a3-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":10,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":7,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (11, 'a', '0377a0b3-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":10,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":6,"site":0,"unplaced":4,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (12, 'a', '0377a0c3-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":5,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":5,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (13, 'a', '0377a0d3-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":5,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":5,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (14, 'a', '0377a0e3-0000-4000-8000-000000000001', '{"onHand":15,"heldOwn":10,"heldOtherOrders":5,"heldRentals":0,"here":{"rack":10,"site":0,"unplaced":0,"staging":5},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":5,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (15, 'a', '0377a0f3-0000-4000-8000-000000000001', '{"onHand":10,"heldOwn":6,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":10,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (15, 'b', '0377a0f3-0000-4000-8000-000000000002', '{"onHand":2,"heldOwn":2,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":2,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (16, 'a', '0377a103-0000-4000-8000-000000000001', '{"onHand":6,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":3,"unplaced":0,"staging":0},"elsewhere":{"pickable":2,"staging":1},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (17, 'a', '0377a113-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":5,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (17, 'm', '0377a113-0000-4000-8000-000000000002', '{"onHand":5,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":5,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d2","visible":true}'::jsonb),
+  (18, 'a', '0377a123-0000-4000-8000-000000000001', '{"onHand":8,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":5,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (19, 'k', '0377a133-0000-4000-8000-000000000001', '{"onHand":2,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":2,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":true,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (20, 'a', '0377a143-0000-4000-8000-000000000001', '{"onHand":7,"heldOwn":3,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":0,"site":3,"unplaced":0,"staging":0},"elsewhere":{"pickable":4,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (21, 'a', '0377a153-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":5,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":1,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (22, 'a', '0377a163-0000-4000-8000-000000000001', '{"onHand":5,"heldOwn":5,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":1,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":0,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb),
+  (23, 'a', '0377a173-0000-4000-8000-000000000001', '{"onHand":9,"heldOwn":0,"heldOtherOrders":0,"heldRentals":0,"here":{"rack":2,"site":0,"unplaced":0,"staging":0},"elsewhere":{"pickable":3,"staging":0},"stagingHiddenQty":0,"stagingSourcesTotal":0,"committedOtherShortfall":0,"pendingOthers":{"orders":0,"units":0},"inbound":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"drafts":{"rows":[],"hiddenRemaining":0,"truncated":false,"truncatedRemaining":0},"deleted":false,"isBundle":false,"itemWarehouseId":"0377a000-0000-4000-8000-0000000000d1","visible":true}'::jsonb);
 
 insert into rp_expect (case_no, phase, lines, approve, approve_partial, resume, complete) values
   (1, 'to_pick', '[{"lineId":"0377a014-0000-4000-8000-000000000001","itemId":"0377a013-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":null},{"lineId":"0377a014-0000-4000-8000-000000000002","itemId":"0377a013-0000-4000-8000-000000000002","requested":6,"fulfilled":0,"picked":null}]'::jsonb, '{"ok":true}'::jsonb, '{"holds":{"0377a013-0000-4000-8000-000000000001":5,"0377a013-0000-4000-8000-000000000002":6}}'::jsonb, null, null),
@@ -229,16 +269,22 @@ insert into rp_expect (case_no, phase, lines, approve, approve_partial, resume, 
   (5, 'to_pick', '[{"lineId":"0377a054-0000-4000-8000-000000000001","itemId":"0377a053-0000-4000-8000-000000000001","requested":6,"fulfilled":2,"picked":null}]'::jsonb, null, null, '{"holds":{"0377a053-0000-4000-8000-000000000001":3}}'::jsonb, null),
   (6, 'to_pick', '[{"lineId":"0377a064-0000-4000-8000-000000000001","itemId":"0377a063-0000-4000-8000-000000000001","requested":6,"fulfilled":2,"picked":null}]'::jsonb, null, null, '{"error":"no_fulfillable_stock"}'::jsonb, null),
   (7, 'to_pick', '[{"lineId":"0377a074-0000-4000-8000-000000000001","itemId":"0377a073-0000-4000-8000-000000000001","requested":6,"fulfilled":0,"picked":null},{"lineId":"0377a074-0000-4000-8000-000000000002","itemId":"0377a073-0000-4000-8000-000000000002","requested":5,"fulfilled":0,"picked":null},{"lineId":"0377a074-0000-4000-8000-000000000003","itemId":"0377a073-0000-4000-8000-000000000003","requested":5,"fulfilled":0,"picked":null},{"lineId":"0377a074-0000-4000-8000-000000000004","itemId":"0377a073-0000-4000-8000-000000000004","requested":5,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a074-0000-4000-8000-000000000001":6,"0377a074-0000-4000-8000-000000000002":3,"0377a074-0000-4000-8000-000000000003":5,"0377a074-0000-4000-8000-000000000004":4}}'::jsonb),
-  (8, 'to_pick', '[{"lineId":"0377a084-0000-4000-8000-000000000001","itemId":"0377a083-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"error":"insufficient_placed_stock"}'::jsonb),
-  (9, 'to_pick', '[{"lineId":"0377a094-0000-4000-8000-000000000001","itemId":"0377a093-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"error":"insufficient_placed_stock"}'::jsonb),
-  (10, 'to_pick', '[{"lineId":"0377a0a4-0000-4000-8000-000000000001","itemId":"0377a0a3-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0a4-0000-4000-8000-000000000001":10}}'::jsonb),
-  (11, 'to_pick', '[{"lineId":"0377a0b4-0000-4000-8000-000000000001","itemId":"0377a0b3-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0b4-0000-4000-8000-000000000001":5}}'::jsonb),
-  (12, 'to_pick', '[{"lineId":"0377a0c4-0000-4000-8000-000000000001","itemId":"0377a0c3-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0c4-0000-4000-8000-000000000001":10}}'::jsonb),
-  (13, 'to_pick', '[{"lineId":"0377a0d4-0000-4000-8000-000000000001","itemId":"0377a0d3-0000-4000-8000-000000000001","requested":6,"fulfilled":0,"picked":4},{"lineId":"0377a0d4-0000-4000-8000-000000000002","itemId":"0377a0d3-0000-4000-8000-000000000002","requested":2,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0d4-0000-4000-8000-000000000001":4,"0377a0d4-0000-4000-8000-000000000002":0}}'::jsonb),
-  (14, 'to_pick', '[{"lineId":"0377a0e4-0000-4000-8000-000000000001","itemId":"0377a0e3-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, '{"ok":true}'::jsonb, '{"holds":{"0377a0e3-0000-4000-8000-000000000001":3}}'::jsonb, null, null),
-  (15, 'to_pick', '[{"lineId":"0377a0f4-0000-4000-8000-000000000001","itemId":"0377a0f3-0000-4000-8000-000000000001","requested":2,"fulfilled":0,"picked":null},{"lineId":"0377a0f4-0000-4000-8000-000000000002","itemId":"0377a0f3-0000-4000-8000-000000000002","requested":2,"fulfilled":0,"picked":null}]'::jsonb, '{"error":"item_warehouse_mismatch"}'::jsonb, '{"error":"item_warehouse_mismatch"}'::jsonb, null, null),
+  (8, 'to_pick', '[{"lineId":"0377a084-0000-4000-8000-000000000001","itemId":"0377a083-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"error":"pick_short_in_warehouse"}'::jsonb),
+  (9, 'to_pick', '[{"lineId":"0377a094-0000-4000-8000-000000000001","itemId":"0377a093-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a094-0000-4000-8000-000000000001":7}}'::jsonb),
+  (10, 'to_pick', '[{"lineId":"0377a0a4-0000-4000-8000-000000000001","itemId":"0377a0a3-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":10}]'::jsonb, null, null, null, '{"error":"pick_short_in_warehouse"}'::jsonb),
+  (11, 'to_pick', '[{"lineId":"0377a0b4-0000-4000-8000-000000000001","itemId":"0377a0b3-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0b4-0000-4000-8000-000000000001":10}}'::jsonb),
+  (12, 'to_pick', '[{"lineId":"0377a0c4-0000-4000-8000-000000000001","itemId":"0377a0c3-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0c4-0000-4000-8000-000000000001":0}}'::jsonb),
+  (13, 'to_pick', '[{"lineId":"0377a0d4-0000-4000-8000-000000000001","itemId":"0377a0d3-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":5}]'::jsonb, null, null, null, '{"error":"pick_short_in_warehouse"}'::jsonb),
+  (14, 'to_pick', '[{"lineId":"0377a0e4-0000-4000-8000-000000000001","itemId":"0377a0e3-0000-4000-8000-000000000001","requested":10,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0e4-0000-4000-8000-000000000001":10}}'::jsonb),
+  (15, 'to_pick', '[{"lineId":"0377a0f4-0000-4000-8000-000000000001","itemId":"0377a0f3-0000-4000-8000-000000000001","requested":6,"fulfilled":0,"picked":4},{"lineId":"0377a0f4-0000-4000-8000-000000000002","itemId":"0377a0f3-0000-4000-8000-000000000002","requested":2,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a0f4-0000-4000-8000-000000000001":4,"0377a0f4-0000-4000-8000-000000000002":0}}'::jsonb),
   (16, 'to_pick', '[{"lineId":"0377a104-0000-4000-8000-000000000001","itemId":"0377a103-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, '{"ok":true}'::jsonb, '{"holds":{"0377a103-0000-4000-8000-000000000001":3}}'::jsonb, null, null),
-  (17, 'to_pick', '[{"lineId":"0377a114-0000-4000-8000-000000000001","itemId":"0377a113-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, '{"error":"insufficient_stock"}'::jsonb, '{"holds":{"0377a113-0000-4000-8000-000000000001":2}}'::jsonb, null, null);
+  (17, 'to_pick', '[{"lineId":"0377a114-0000-4000-8000-000000000001","itemId":"0377a113-0000-4000-8000-000000000001","requested":2,"fulfilled":0,"picked":null},{"lineId":"0377a114-0000-4000-8000-000000000002","itemId":"0377a113-0000-4000-8000-000000000002","requested":2,"fulfilled":0,"picked":null}]'::jsonb, '{"error":"item_warehouse_mismatch"}'::jsonb, '{"error":"item_warehouse_mismatch"}'::jsonb, null, null),
+  (18, 'to_pick', '[{"lineId":"0377a124-0000-4000-8000-000000000001","itemId":"0377a123-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, '{"ok":true}'::jsonb, '{"holds":{"0377a123-0000-4000-8000-000000000001":3}}'::jsonb, null, null),
+  (19, 'to_pick', '[{"lineId":"0377a134-0000-4000-8000-000000000001","itemId":"0377a133-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, '{"error":"insufficient_stock"}'::jsonb, '{"holds":{"0377a133-0000-4000-8000-000000000001":2}}'::jsonb, null, null),
+  (20, 'to_pick', '[{"lineId":"0377a144-0000-4000-8000-000000000001","itemId":"0377a143-0000-4000-8000-000000000001","requested":3,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a144-0000-4000-8000-000000000001":3}}'::jsonb),
+  (21, 'to_pick', '[{"lineId":"0377a154-0000-4000-8000-000000000001","itemId":"0377a153-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":null}]'::jsonb, null, null, null, '{"picked":{"0377a154-0000-4000-8000-000000000001":1}}'::jsonb),
+  (22, 'to_pick', '[{"lineId":"0377a164-0000-4000-8000-000000000001","itemId":"0377a163-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":5}]'::jsonb, null, null, null, '{"error":"pick_short_in_warehouse"}'::jsonb),
+  (23, 'to_pick', '[{"lineId":"0377a174-0000-4000-8000-000000000001","itemId":"0377a173-0000-4000-8000-000000000001","requested":5,"fulfilled":0,"picked":null}]'::jsonb, '{"ok":true}'::jsonb, '{"holds":{"0377a173-0000-4000-8000-000000000001":5}}'::jsonb, null, null);
 
 -- END GENERATED
 
@@ -592,6 +638,10 @@ insert into public.locations (id, organization_id, warehouse_id, name, type, kin
   ('0377a000-0000-4000-8000-0000000000e6', :pOrg, :pOther, 'P-O-S', 'warehouse', null),
   ('0377a000-0000-4000-8000-0000000000e7', :pOrg, null,    'P-G-R', 'shelf',     'rack'),
   ('0377a000-0000-4000-8000-0000000000e8', :pOrg, null,    'P-G-S', 'jobsite',   null);
+-- 0496: an archived rack in the order's warehouse (home_archived). Its
+-- holdings count nowhere in the facts and a pick never draws it.
+insert into public.locations (id, organization_id, warehouse_id, name, type, kind, deleted_at) values
+  ('0377a000-0000-4000-8000-0000000000e9', :pOrg, :pHome,  'P-H-A', 'shelf',     'rack', '2020-06-01');
 select public.ensure_org_placement_locations(:pOrg) as "_ignored" \gset
 create temp table rp_loc (kind text not null, wh text not null, location_id uuid not null, primary key (kind, wh));
 insert into rp_loc values
@@ -603,7 +653,8 @@ insert into rp_loc values
   ('site',  'other', '0377a000-0000-4000-8000-0000000000e6'),
   ('rack',  'org',   '0377a000-0000-4000-8000-0000000000e7'),
   ('crate', 'org',   '0377a000-0000-4000-8000-0000000000e7'),
-  ('site',  'org',   '0377a000-0000-4000-8000-0000000000e8');
+  ('site',  'org',   '0377a000-0000-4000-8000-0000000000e8'),
+  ('rack',  'home_archived', '0377a000-0000-4000-8000-0000000000e9');
 insert into rp_loc
 select l.kind, case when l.warehouse_id = :pHome then 'home' when l.warehouse_id = :pOther then 'other' else 'org' end, l.id
   from public.locations l
@@ -1120,7 +1171,7 @@ select is(
      from rp_run r join rp_expect e using (case_no) join rp_case c using (case_no)
     where r.rpc = 'approve' and r.result is distinct from e.approve),
   '',
-  'P3: approve_order_request succeeds exactly where every item has D <= A and refuses the rest with the fixture''s reason (C1a, C1b rental hold, C2 duplicates, C10, C11 moved, C12, C13)');
+  'P3: approve_order_request succeeds exactly where every item has D <= A and refuses the rest with the fixture''s reason (C1a, C1b rental hold, C2 duplicates, C10, C11 moved, C12, C13; C16: 2 pickable here, the rest in another warehouse and on an archived rack, approves as before 0496)');
 select is(
   (select coalesce(string_agg(c.case_id || '=' || r.result::text, ', ' order by c.case_no), '')
      from rp_run r join rp_expect e using (case_no) join rp_case c using (case_no)
@@ -1138,7 +1189,7 @@ select is(
      from rp_run r join rp_expect e using (case_no) join rp_case c using (case_no)
     where r.rpc = 'complete' and r.result is distinct from e.complete),
   '',
-  'P6: complete_picking picks exactly the projection (C5 one-click, C9 explicit), fails exactly where it projects a failure (C6 Staging; C6c on record more than the locations hold, nothing in Staging), and succeeds from another warehouse (C7) and past other holds (C8)');
+  'P6: complete_picking picks exactly the projection (C5 one-click, C9 explicit; since 0496 one-click takes at most what live places here hold: C6c on record more than the locations hold, C7 only another warehouse, C15 an archived rack here), fails exactly where it projects a failure (C6 Staging; entered quantities above what is here: C6d, C7b, C15b; all pick_short_in_warehouse), and succeeds past other holds (C8) and from an organization-level Site with another warehouse''s rack left alone (C14)');
 select is(
   (select row(count(*) filter (where rpc = 'approve' and result ? 'ok'),
               count(*) filter (where rpc = 'approve' and result ? 'error'),
@@ -1148,7 +1199,11 @@ select is(
               count(*) filter (where rpc = 'complete' and result ? 'picked'),
               count(*) filter (where rpc = 'complete' and result ? 'error'))::text
      from rp_run),
-  row(3, 4, 1, 1, 1, 5, 2)::text,
+  -- 0496: one-click takes at most what live places here hold, so C6c and C7
+  -- complete short; C14 (an organization-level Site) and C15 (an archived
+  -- rack here) are picks that complete; C6d, C7b and C15b (entered above
+  -- what is here) fail; C16 approves.
+  row(4, 4, 1, 1, 1, 8, 4)::text,
   'P7 (control): every outcome was exercised: approvals that pass and fail, partial approvals, resumes that hold and refuse, picks that complete and fail');
 select is(
   (select count(*)::int from public.stock_reservations r join rp_case c on c.order_id = r.order_request_id)
@@ -1203,14 +1258,32 @@ select is(
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
   'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
-  'complete_picking(uuid)|b8f1ef1fb01efa5c04c916c178129541|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
+  -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
+  -- a pick takes only live places in the order's warehouse or at organization
+  -- level, and a one-click batch stops at what live places there hold, the
+  -- rest backordered (0496 P2: removing them gives the 0365 body exactly);
+  -- gates, entered batches, stamps, hold release and status unchanged. Parity re-proved first
+  -- (P6/P7: C6 still stops while its stock waits in Staging, now as
+  -- pick_short_in_warehouse; one-click C6c, C7 and C15 pick what is here and
+  -- backorder the rest; entered C6d, C7b and C15b are refused; C14 takes the
+  -- organization-level Site).
+  'complete_picking(uuid)|52486d2d1661a8667ab3153c8b4e914a|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
   'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c|true|{search_path=public}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   'ledger.adjust_stock(uuid,numeric,text,uuid,text,text,text)|e78aa783a243eebbda087eb2cbbb9647|false|{search_path=public}|postgres\n'
-  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|9c3301fedd607398dccc72c7b4cfe371|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack
+  -- draw the racks complete_picking_with_racks names through stockpilot.pick_from
+  -- (0495 P1: removing them gives the 0373 body exactly); posture unchanged.
+  -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged
+  -- -- pick-local draw a pick's need from live places in its order's warehouse
+  -- or at organization level only, else pick_short_in_warehouse (0496 P1:
+  -- removing them gives 0495's body exactly); without the flag every draw is
+  -- unchanged; posture unchanged.
+  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|5a9f4b48539f205d405b56967608fefe|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0464 (was f044c3a1ea7b125a094a42f736db77c8): lines tagged -- 0464 match a
   -- replay to its receipt and raise stockpilot.idempotency_write around the key insert
   -- (0464 P4: removing them gives the earlier body exactly); posture unchanged.
