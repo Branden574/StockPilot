@@ -5,6 +5,7 @@ import { formatPlacementLabel, resolvePlacement, type RackHoldingLike } from '@s
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
 import { fetchRackHoldingsByItem } from '@/server/services/rack-holdings';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -93,7 +94,7 @@ export async function GET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const url = new URL(req.url);
   const code = (url.searchParams.get('code') ?? '').trim();

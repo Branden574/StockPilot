@@ -5,6 +5,7 @@ import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { OrderRequestsService } from '@/server/services/order-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // A malformed id is a 400 before anything is read with it (B63).

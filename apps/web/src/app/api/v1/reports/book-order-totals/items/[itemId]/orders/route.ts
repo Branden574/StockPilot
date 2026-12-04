@@ -35,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return bookReportUnauthenticatedResponse();
+  if (!ctx) return bookReportUnauthenticatedResponse(req);
   const { itemId } = await params;
   try {
     const svc = new BookOrderTotalsService(ctx);

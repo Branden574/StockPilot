@@ -34,6 +34,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import type { ItemListSort } from '@/server/services/inventory';
 
 import { can, type Permission } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
     const read = await apiReadContext(request, 'read');
     if ('response' in read) return read.response;
     const ctx = read.ctx;
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(request, { error: 'unauthenticated' });
     if (!can(ctx, 'items:export')) {
       // Words with the code (B68): the export dialog and a link opened in the
       // browser say which permission to ask for, never "forbidden" alone.

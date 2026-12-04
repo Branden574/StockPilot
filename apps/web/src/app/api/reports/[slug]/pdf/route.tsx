@@ -93,7 +93,7 @@ export async function GET(
     const read = await apiReadContext(request);
     if ('response' in read) return read.response;
     ctx = read.ctx;
-    if (!ctx) return reportExportUnauthenticated();
+    if (!ctx) return reportExportUnauthenticated(request);
     assertPermission(ctx, 'reports:export');
     if (!PDF_REPORTS.has(slug)) {
       return reportExportNotFound();

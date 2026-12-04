@@ -204,6 +204,12 @@ const NON_SESSION: Record<string, NonSession> = {
     reason:
       'The public ISBN lookup: book metadata from public catalogues, limited per IP (fail closed). Nothing of any organization is read.',
   },
+  'api/csp-report/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    reason:
+      "Where browsers send the report-only Content Security Policy's reports (docket B17): a browser sends them with no session. It reads no session and nothing of any organization, answers every post with the same empty 204, and keeps only a log line of directive, blocked host, route pattern and count, limited per address (fail closed).",
+  },
   'api/health/route.ts': {
     methods: ['GET'],
     auth: 'none',

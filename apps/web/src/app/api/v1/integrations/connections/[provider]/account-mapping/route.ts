@@ -5,6 +5,7 @@ import { ConnectionsService } from '@/server/services/connections';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 
 import type { ConnectorProviderId } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export async function POST(
   { params }: { params: Promise<{ provider: string }> },
 ) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { provider } = await params;
   if (provider !== 'quickbooks') {

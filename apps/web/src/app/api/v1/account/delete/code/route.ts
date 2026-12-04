@@ -10,6 +10,7 @@ import {
   ACCOUNT_DELETE_CODE_SENT_COPY,
   sendDeletionCode,
 } from '@/server/lib/account-deletion-credential';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 
@@ -32,7 +33,7 @@ export const runtime = 'nodejs';
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {
     const sent = await sendDeletionCode({ admin: createAdminClient(), userId: ctx.userId });

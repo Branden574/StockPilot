@@ -1,6 +1,7 @@
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { answerModuleState } from '@/server/lib/api-error-response';
 import { getReleaseFor } from '@/server/services/releases';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ export async function GET(
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return Response.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
   const { slug } = await context.params;
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 80) {
     return Response.json({ error: 'not_found' }, { status: 404, headers: NO_STORE });

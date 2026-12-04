@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return bookReportUnauthenticatedResponse();
+  if (!ctx) return bookReportUnauthenticatedResponse(req);
   try {
     const result = await new BookOrderTotalsService(ctx).options();
     return NextResponse.json(result, { headers: BOOK_REPORT_NO_STORE });

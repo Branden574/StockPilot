@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ConnectionsService } from '@/server/services/connections';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await withApiContext(req);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
     const json = await req.json().catch(() => null);
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {

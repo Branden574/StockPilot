@@ -6,6 +6,7 @@ import { MAINTENANCE_ATTACHMENT_KINDS } from '@stockpilot/core';
 import { withApiContext } from '@/lib/auth/api-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceAttachmentsService } from '@/server/services/maintenance-attachments';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ const mintSchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // M6 (Task 8 convention): uuid-validate at the untrusted edge, before it

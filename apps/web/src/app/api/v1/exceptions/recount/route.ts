@@ -6,6 +6,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { ExceptionRecountService } from '@/server/services/exception-recount';
 
 import { exceptionsErrorResponse, exceptionsRateLimitedResponse } from '../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,7 +53,7 @@ const bodySchema = z.object({
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`exceptions-recount:${ctx.userId}`, 20, 60_000);
   if (!rl.allowed) return exceptionsRateLimitedResponse(rl.resetAt);

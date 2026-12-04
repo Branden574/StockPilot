@@ -13,6 +13,7 @@ import {
   assertPermission,
   ServiceError,
 } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
   // MED-20, part 1: permission gate. This endpoint exists to PRE-FILL a new

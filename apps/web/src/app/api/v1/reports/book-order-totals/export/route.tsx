@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return bookReportUnauthenticatedResponse();
+  if (!ctx) return bookReportUnauthenticatedResponse(req);
   try {
     assertPermission(ctx, 'reports:export');
     const svc = new BookOrderTotalsService(ctx);

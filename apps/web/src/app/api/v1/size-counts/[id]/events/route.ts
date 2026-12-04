@@ -7,6 +7,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { apiContextGate } from '@/server/lib/api-context-gate';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { sizeCountError } from '../../route';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ export async function POST(
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   const { id } = await params;
   if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });

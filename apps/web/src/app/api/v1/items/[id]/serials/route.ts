@@ -14,6 +14,7 @@ import {
   changeValidationResponse,
 } from '../../../change-error-response';
 import { revalidateItemPages } from '../../../serials/revalidate-item-pages';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
   if (!isUuid(id)) return changeValidationResponse(ITEM_ID_INVALID_MESSAGE);

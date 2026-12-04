@@ -9,6 +9,7 @@ import { refuseSetUpOwedRead } from '@/server/lib/api-read-context';
 import { isModuleEnabled, type ServiceContext } from '@/server/services/context';
 
 import { contextFailedResponse, NO_STORE, RATE_LIMITED_MESSAGE } from '../../../returns/http';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The member requester routes' shared gate (returns RX-3): a member asking
@@ -58,9 +59,10 @@ export async function memberRequesterGate(
   }
   if (!ctx) {
     return {
-      response: NextResponse.json(
+      response: signedOutAnswer(
+        req,
         { error: 'unauthenticated', message: RETURN_ERROR_WORDS.unauthenticated },
-        { status: 401, headers: NO_STORE },
+        NO_STORE,
       ),
     };
   }

@@ -12,6 +12,7 @@ import type { ServiceContext } from '@/server/services/context';
 import { InventoryService, type ItemListSort } from '@/server/services/inventory';
 import { ItemImagesService } from '@/server/services/item-images';
 import { displayGroupFields, readDisplayGroupsByItemIds } from '@/server/services/lib/display-groups';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -66,7 +67,7 @@ export async function GET(req: Request): Promise<Response> {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthorized' });
   }
   try {
     return await searchItems(req, ctx);

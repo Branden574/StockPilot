@@ -9,6 +9,7 @@ import { contextUnavailableBody } from '@stockpilot/core';
 
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { withApiContext } from '@/lib/auth/api-context';
+import { noteApiRefusal } from '@/lib/auth/api-refusal';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { ServiceError } from '@/server/services/context';
@@ -101,6 +102,41 @@ describe('apiContextGate', () => {
     expect(gate).toEqual({ ctx });
     expect('ctx' in gate && gate.ctx).toBe(ctx);
     expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  // The auth server gave no verdict on the token (withApiContext marked the
+  // request): the identity check is withApiContext's first read, so this
+  // refusal too comes before any work, and the phone keeps its queued change.
+  it('a null context the auth server could not judge: the marker, with one line naming it', async () => {
+    vi.mocked(withApiContext).mockImplementationOnce(async (r) => {
+      noteApiRefusal(r, 'auth_unavailable');
+      return null;
+    });
+
+    const gate = await apiContextGate(req({ headers: { authorization: 'Bearer t' } }));
+
+    expect('response' in gate).toBe(true);
+    if (!('response' in gate)) return;
+    expect(gate.response.status).toBe(503);
+    expect(await gate.response.json()).toEqual(contextUnavailableBody());
+    expect(gate.response.headers.get('retry-after')).toBe('5');
+    expect(gate.response.headers.get('cache-control')).toBe('no-store');
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls[0])).toContain('AuthCheckUnavailable');
+  });
+
+  it('a null context for a disabled account is { ctx: null }: the route answers its own 401', async () => {
+    vi.mocked(withApiContext).mockImplementationOnce(async (r) => {
+      noteApiRefusal(r, 'account_disabled');
+      return null;
+    });
+    expect(await apiContextGate(req())).toEqual({ ctx: null });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('a mark on another request is not this request', async () => {
+    noteApiRefusal(req(), 'auth_unavailable');
+    vi.mocked(withApiContext).mockResolvedValueOnce(null);
+    expect(await apiContextGate(req())).toEqual({ ctx: null });
   });
 
   // Mutation caught: marking every throw. Anything else withApiContext throws

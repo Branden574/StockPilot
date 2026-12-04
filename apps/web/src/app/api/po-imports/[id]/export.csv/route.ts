@@ -8,6 +8,7 @@ import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService, type PoImportLineRow } from '@/server/services/po-imports';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,7 +83,7 @@ export async function GET(
     if ('response' in read) return read.response;
     const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     // A malformed id is a 400 before anything is read or spent (B63).
     const { id } = await params;

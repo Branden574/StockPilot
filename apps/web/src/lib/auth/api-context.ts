@@ -1,15 +1,23 @@
 import 'server-only';
 
+import { parseCookieHeader } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
+import { accessTokenFromAuthCookie, authCookieKey } from '@/lib/supabase/auth-cookie';
 import { createClient } from '@/lib/supabase/server';
 import { guardedServerSupabaseFetch } from '@/lib/supabase/url-length-guard.server';
 import { loadEffectivePermissions } from '@/lib/auth/effective-permissions';
 import { effectiveModules, NON_CORE_MODULE_IDS } from '@/lib/modules/effective-modules';
 import { moduleSetFromReads } from '@/lib/modules/module-state';
 import { accountIsDisabledOrThrow, loadAccountStatus } from '@/lib/auth/account-status';
+import {
+  authCheckDidNotAnswer,
+  forgetApiRefusal,
+  noteApiRefusal,
+  tokenMayStillBeCurrent,
+} from '@/lib/auth/api-refusal';
 import { bearerTokenFrom, refusesCrossSiteCookieWrite } from '@/lib/auth/cross-site-request';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
@@ -302,8 +310,11 @@ async function mfaFromPolicy(
 type ApiBundleResolution =
   /** Use the legacy reads. */
   | null
-  /** The bundle answered, and the answer is "no": 401, exactly as the legacy path would. */
-  | { ok: false }
+  /**
+   * The bundle answered, and the answer is "no": 401, exactly as the legacy
+   * path would. `disabled` when the no is the account's disable flag.
+   */
+  | { ok: false; disabled?: true }
   | {
       ok: true;
       organizationId: string;
@@ -344,7 +355,7 @@ async function resolveApiContextFromBundle(
     // that into a 5xx through accountIsDisabledOrThrow, and it must keep doing
     // so. That IS a legitimate answer, so it stays quiet.
     if (!bundle.profile) return null;
-    if (bundle.profile.disabled_at !== null) return { ok: false };
+    if (bundle.profile.disabled_at !== null) return { ok: false, disabled: true };
 
     // The same three-step choice pickActiveMembership makes, against the same
     // accepted-memberships-only set, already ordered oldest first by 0355.
@@ -758,11 +769,19 @@ async function pickActiveMembership(
  *      before any write (docket S26), since nothing here writes. When both
  *      reads of the profile row fail, the status refusal is the one thrown.
  *   3. No membership (the reads answered "none") is null.
+ *
+ * Every null for a disabled account marks the request `account_disabled`
+ * (lib/auth/api-refusal.ts): the caller's identity was verified before this
+ * runs, so the route may tell that account why. That includes a disabled
+ * account whose membership reads answered "none" (the membership policies
+ * refuse a disabled account, migration 0310), while an unreadable status
+ * there stays the plain null it was.
  */
 async function memberAndStatus(
   supabase: any,
   userId: string,
   requestedOrgId: string | null,
+  req: Request | undefined,
 ): Promise<ActiveMembership | null> {
   const [picked, status] = await Promise.all([
     pickActiveMembership(supabase, userId, requestedOrgId).then(
@@ -772,12 +791,41 @@ async function memberAndStatus(
     loadAccountStatus(supabase, userId),
   ]);
   if ('error' in picked) {
-    if (accountIsDisabledOrThrow(status)) return null;
+    if (accountIsDisabledOrThrow(status)) return refusedAsDisabled(req);
     throw picked.error;
   }
-  if (!picked.member) return null;
-  if (accountIsDisabledOrThrow(status)) return null;
+  if (!picked.member) {
+    if (status === 'disabled') return refusedAsDisabled(req);
+    return null;
+  }
+  if (accountIsDisabledOrThrow(status)) return refusedAsDisabled(req);
   return picked.member;
+}
+
+/** The null of a verified identity whose account is disabled, marked so the route can say so. */
+function refusedAsDisabled(req: Request | undefined): null {
+  noteApiRefusal(req, 'account_disabled');
+  return null;
+}
+
+/**
+ * Whether the session the request's auth cookie holds has an access token
+ * that may still be good (lib/auth/api-refusal.ts tokenMayStillBeCurrent):
+ * the cookie read as @supabase/ssr reads it (lib/supabase/auth-cookie.ts),
+ * with no client, no network call and no cookie written. False for a cookie
+ * that does not read as a session. Used only to choose between the 401 and
+ * the retryable 503 when the auth server gave no verdict.
+ */
+async function cookieSessionMayStillBeCurrent(
+  cookieHeader: string,
+  nowMs: number,
+): Promise<boolean> {
+  const cookies = parseCookieHeader(cookieHeader);
+  const token = await accessTokenFromAuthCookie(
+    (name) => cookies.find((c) => c.name === name)?.value,
+    authCookieKey(env.NEXT_PUBLIC_SUPABASE_URL),
+  );
+  return token !== null && tokenMayStillBeCurrent(token, nowMs);
 }
 
 /**
@@ -857,6 +905,14 @@ function logStepUpRefused(req: Request | undefined, via: 'bearer' | 'cookie'): v
  * 401. Redirect-to-/signin behavior is intentionally NOT done here
  * because API routes don't have a useful redirect target.
  *
+ * Two nulls are marked on the request (lib/auth/api-refusal.ts), and a route
+ * that answers its null through signedOutAnswer (server/lib/api-signed-out.ts)
+ * says so: `auth_unavailable` when the auth server gave no verdict on a token
+ * that may be good (a retryable 503 instead of the 401), and
+ * `account_disabled` when the verified identity's account is disabled (the
+ * route's 401 body plus `reason: 'account_disabled'`). Every other null leaves
+ * no mark.
+ *
  * The cookie path also returns null for a write (any method but GET, HEAD and
  * OPTIONS) that a browser did not send from a page of this origin, before the
  * session is read: another origin, one it will not name, or neither Origin nor
@@ -886,6 +942,8 @@ export async function withApiContext(
   req?: Request,
   opts?: { allowStepUpPending?: true },
 ): Promise<ServiceContext | null> {
+  // A mark from an earlier judgment of the same request never carries over.
+  forgetApiRefusal(req);
   const bearer = bearerTokenFrom(req);
 
   if (bearer) {
@@ -896,7 +954,15 @@ export async function withApiContext(
       env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     );
     const { data: userRes, error } = await adminAuth.auth.getUser(bearer);
-    if (error || !userRes.user) return null;
+    if (error || !userRes.user) {
+      // The auth server gave no verdict on a token that may be good: the
+      // route answers a retryable 503, not a 401 (lib/auth/api-refusal.ts).
+      // A malformed or expired token keeps its 401 even then.
+      if (authCheckDidNotAnswer(error) && tokenMayStillBeCurrent(bearer, Date.now())) {
+        noteApiRefusal(req, 'auth_unavailable');
+      }
+      return null;
+    }
 
     // THE AUTHENTICATOR CODE (docket S43a). The factors are GoTrue's answer for
     // this token's user; the level is the token's own claim, safe to read now
@@ -931,7 +997,7 @@ export async function withApiContext(
     // permissions. Falls through to the reads below whenever it cannot answer.
     const fast = await resolveApiContextFromBundle(supabase, userRes.user.id, requestedOrgId);
     if (fast) {
-      if (!fast.ok) return null;
+      if (!fast.ok) return fast.disabled ? refusedAsDisabled(req) : null;
       return withPolicyMark(
         holdMembership<ServiceContext>(
           {
@@ -953,7 +1019,7 @@ export async function withApiContext(
     // NOT free on this path: pickActiveMembership returns before touching
     // user_profiles whenever an org header is present, which is every mobile
     // request. Issuing both at once keeps the added latency off the hot path.
-    const member = await memberAndStatus(supabase, userRes.user.id, requestedOrgId);
+    const member = await memberAndStatus(supabase, userRes.user.id, requestedOrgId, req);
     if (!member) return null;
     const mfa = await resolveApiMfaState(
       supabase,
@@ -1027,8 +1093,22 @@ export async function withApiContext(
   const supabase = await createClient();
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (!user) {
+    // As on the bearer path: no verdict from the auth server is a retryable
+    // 503, and only for a session whose access token may still be good. A
+    // cookie that does not read as a session, or whose access token is
+    // malformed or already expired (its refresh then failed too), keeps the
+    // 401 it has always had.
+    if (
+      authCheckDidNotAnswer(userError) &&
+      (await cookieSessionMayStillBeCurrent(cookieHeader, Date.now()))
+    ) {
+      noteApiRefusal(req, 'auth_unavailable');
+    }
+    return null;
+  }
 
   // The level of THIS user's own session (cookieSessionLevel), read at most
   // once and only when a rule needs it: the refusal below and the MFA label
@@ -1048,7 +1128,7 @@ export async function withApiContext(
   // Same one round trip as the bearer branch above.
   const fast = await resolveApiContextFromBundle(supabase, user.id, requestedOrgId);
   if (fast) {
-    if (!fast.ok) return null;
+    if (!fast.ok) return fast.disabled ? refusedAsDisabled(req) : null;
     return withPolicyMark(
       holdMembership<ServiceContext>(
         {
@@ -1068,7 +1148,7 @@ export async function withApiContext(
 
   // Same parallel reads and the same order of answers as the bearer branch
   // above (memberAndStatus).
-  const member = await memberAndStatus(supabase, user.id, requestedOrgId);
+  const member = await memberAndStatus(supabase, user.id, requestedOrgId, req);
   if (!member) return null;
 
   const mfa = await resolveApiMfaState(

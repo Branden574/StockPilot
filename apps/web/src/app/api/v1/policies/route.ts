@@ -4,6 +4,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { PolicyMemberService } from '@/server/services/policies';
 
 import { listEntryJson, NO_STORE, policiesCouldNotCheckResponse, policiesErrorResponse } from './http';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function GET(req: Request): Promise<Response> {
   const read = await apiReadContext(req);
   if ('response' in read) return read.response;
   const ctx = read.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
 
   try {
     const list = await new PolicyMemberService(ctx).list();

@@ -10,6 +10,7 @@ import { PoImportsService } from '@/server/services/po-imports';
 import { ServiceError } from '@/server/services/context';
 
 import { checkPoNumber, optionalPoImportDisplayNameSchema, poNumberRefusal } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -143,7 +144,7 @@ function parseDisplayNames(
  */
 export async function POST(req: Request) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // PO scan extraction is the heaviest Gemini call in the app — up to
   // 5 files * 8 MB each * multi-second vision runs. The cap exists ONLY to stop

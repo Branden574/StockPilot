@@ -16,6 +16,7 @@ import { apiContextGate } from '@/server/lib/api-context-gate';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ADJUST_WAREHOUSE_WRITE_REFUSED, InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -174,7 +175,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the service's stock:adjust
   // gate. 60/min is far above a human tapping +1 on a scanned item.

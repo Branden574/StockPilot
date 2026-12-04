@@ -11,6 +11,7 @@ import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders
 import { OrderRequestsService } from '@/server/services/order-requests';
 
 import { HOLD_FAILED_COPY } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -68,7 +69,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle on order mutations — defense-in-depth on top of the
   // service's module/role/status gates. 60/min/user is far above real use

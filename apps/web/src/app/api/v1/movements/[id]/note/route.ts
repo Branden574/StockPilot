@@ -8,6 +8,7 @@ import { audit } from '@/server/services/audit';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { assertPermission } from '@/server/services/context';
 import { readInActiveOrg } from '@/server/services/lib/in-active-org';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ const bodySchema = z.object({
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the permission gate, matching
   // the transfer/restore routes (60/min is far above a human editing notes).

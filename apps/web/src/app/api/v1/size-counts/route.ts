@@ -8,6 +8,7 @@ import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ const bodySchema = z.object({
 /** Start an Instant Size Count session (mobile). */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`size-count-create:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {

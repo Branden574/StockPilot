@@ -7,6 +7,7 @@ import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { UngroupSelectedService } from '@/server/services/ungroup-selected';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,10 +30,10 @@ export async function POST(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json(
-      { error: 'unauthenticated', message: GROUPING_ERROR_WORDS.unauthenticated },
-      { status: 401 },
-    );
+    return signedOutAnswer(req, {
+      error: 'unauthenticated',
+      message: GROUPING_ERROR_WORDS.unauthenticated,
+    });
   }
 
   const rl = await checkRateLimit(`item-grouping-preview:${ctx.userId}`, 60, 60_000);

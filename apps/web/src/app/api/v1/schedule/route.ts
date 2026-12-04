@@ -14,6 +14,7 @@ import {
   changeRateLimitedResponse,
   changeValidationResponse,
 } from '../change-error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
   const rl = await checkRateLimit(`schedule-create:${ctx.userId}`, 60, 60_000);
