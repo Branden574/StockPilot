@@ -10,7 +10,7 @@ import { ServiceError } from '@/server/services/context';
 import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
-import { HOLD_FAILED_COPY, pickRacksChoiceSchema } from '@stockpilot/core';
+import { HOLD_FAILED_COPY, pickRacksChoiceSchema, pickRacksSchemaRefusal } from '@stockpilot/core';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -100,8 +100,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // A malformed id is a 400 before anything is read with it (B63).
   const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
   if (invalidId) return invalidId;
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  const body: unknown = await req.json().catch(() => null);
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) {
+    // A bad rack choice answers as the web action does: the rule's sentence,
+    // with its line and rack (core pickRacksSchemaRefusal).
+    const refusal = pickRacksSchemaRefusal(parsed.error.issues, body);
+    if (refusal) {
+      return NextResponse.json(
+        {
+          error: 'validation_error',
+          message: refusal.message,
+          details: { reason: refusal.code, lineId: refusal.lineId, locationId: refusal.locationId },
+        },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(
       { error: 'validation_error', message: parsed.error.issues[0]?.message ?? 'Invalid request' },
       { status: 400 },

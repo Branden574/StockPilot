@@ -266,6 +266,25 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(screen.getByRole('group', { name: 'Take 60 of Notebook from' })).toHaveFocus();
   });
 
+  it("the server's zero-quantity refusal names the line's item too, and lands on its racks", async () => {
+    // The answer completePickingAction gives (core pickRacksSchemaRefusal).
+    complete.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: 'validation_error',
+        message: 'Each rack needs a quantity above zero, with at most four decimal places.',
+        details: { reason: 'pick_rack_quantity_invalid', lineId: 'notebooks', locationId: CB },
+      },
+    });
+    const user = renderPick();
+    await user.click(screen.getByRole('radio', { name: 'Blue 1 (on RC-B)' }));
+    await user.click(screen.getByRole('button', { name: /Complete picking/ }));
+    expect(toast.error).toHaveBeenCalledWith(
+      'Notebook: Each rack needs a quantity above zero, with at most four decimal places.',
+    );
+    expect(screen.getByRole('group', { name: 'Take 60 of Notebook from' })).toHaveFocus();
+  });
+
   it("0496: a line this warehouse can't cover says so in the server's words and lands on the line's quantity", async () => {
     complete.mockResolvedValueOnce({
       ok: false,

@@ -214,6 +214,47 @@ export const PICK_RACK_REFUSAL_COPY: Record<PickRackRefusalCode, string> = {
     'A rack you chose holds less than the quantity you chose from it. Reload the page to see what it holds now.',
 };
 
+/**
+ * A `racks` choice that pickRacksChoiceSchema refused, answered as the
+ * database answers the same mistake (it never gets that far): the code, its
+ * sentence, and the line and rack it is about, read from the request as sent.
+ * With the line, a screen names the line's item and lands on its racks, as
+ * for every other refusal (a zero quantity has no item name otherwise). Null
+ * when no issue is about `racks`.
+ */
+export function pickRacksSchemaRefusal(
+  issues: readonly { path: readonly PropertyKey[] }[],
+  input: unknown,
+): {
+  code: PickRackRefusalCode;
+  message: string;
+  lineId: string | null;
+  locationId: string | null;
+} | null {
+  const issue = issues.find((i) => i.path[0] === 'racks');
+  if (!issue) return null;
+  const code: PickRackRefusalCode =
+    issue.path.at(-1) === 'quantity' ? 'pick_rack_quantity_invalid' : 'pick_racks_invalid';
+  const uuid = (v: unknown) =>
+    typeof v === 'string' && z.string().uuid().safeParse(v).success ? v : null;
+  const at = (v: unknown, k: PropertyKey | undefined): unknown =>
+    v !== null && typeof v === 'object' && k !== undefined
+      ? (v as Record<PropertyKey, unknown>)[k]
+      : undefined;
+  const line =
+    typeof issue.path[1] === 'number' ? at(at(input, 'racks'), issue.path[1]) : undefined;
+  const rack =
+    issue.path[2] === 'racks' && typeof issue.path[3] === 'number'
+      ? at(at(line, 'racks'), issue.path[3])
+      : undefined;
+  return {
+    code,
+    message: PICK_RACK_REFUSAL_COPY[code],
+    lineId: uuid(at(line, 'lineId')),
+    locationId: uuid(at(rack, 'locationId')),
+  };
+}
+
 /** The refusal code a database error message names, or null. */
 export function pickRackRefusalCode(message: string | null | undefined): PickRackRefusalCode | null {
   const m = (message ?? '').trim();

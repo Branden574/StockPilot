@@ -89,6 +89,20 @@ describe('POST /api/v1/orders/[id]/transition — complete_picking with racks', 
     expect(completePicking).not.toHaveBeenCalled();
   });
 
+  it("a zero quantity is 400 with the database's sentence and its line and rack, so a screen names the item", async () => {
+    const res = await POST(
+      req({ action: 'complete_picking', racks: [{ lineId: LINE, racks: [{ locationId: RACK, quantity: 0 }] }] }),
+      { params },
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'validation_error',
+      message: 'Each rack needs a quantity above zero, with at most four decimal places.',
+      details: { reason: 'pick_rack_quantity_invalid', lineId: LINE, locationId: RACK },
+    });
+    expect(completePicking).not.toHaveBeenCalled();
+  });
+
   it('400 when racks ride on another action', async () => {
     const res = await POST(
       req({ action: 'approve', racks: [{ lineId: LINE, racks: [{ locationId: RACK, quantity: 1 }] }] }),

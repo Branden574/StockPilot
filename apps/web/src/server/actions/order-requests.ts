@@ -21,8 +21,8 @@ import {
   ORDER_BODY_UNREADABLE_COPY,
   ORDER_FAULT_COPY,
   parseWallClock,
-  PICK_RACK_REFUSAL_COPY,
   pickRacksChoiceSchema,
+  pickRacksSchemaRefusal,
   wallClockToInstant,
   type ActionResult,
   type HoldOrderStockResult,
@@ -727,11 +727,16 @@ export async function completePickingAction(
 ): Promise<ActionResult<void>> {
   const parsed = completePickingSchema.safeParse(input);
   if (!parsed.success) {
-    // A bad rack choice says which rule it broke, in the database's words.
-    const rackIssue = parsed.error.issues.find((i) => i.path[0] === 'racks');
-    if (rackIssue) {
-      const code = rackIssue.path.at(-1) === 'quantity' ? 'pick_rack_quantity_invalid' : 'pick_racks_invalid';
-      return err('validation_error', PICK_RACK_REFUSAL_COPY[code], { reason: code });
+    // A bad rack choice says which rule it broke, in the database's words,
+    // with its line and rack, so the screen names the item (core
+    // pickRacksSchemaRefusal).
+    const refusal = pickRacksSchemaRefusal(parsed.error.issues, input);
+    if (refusal) {
+      return err('validation_error', refusal.message, {
+        reason: refusal.code,
+        lineId: refusal.lineId,
+        locationId: refusal.locationId,
+      });
     }
     return err('validation_error', 'Invalid input');
   }

@@ -12,6 +12,7 @@ import {
   pickRackRefusalCode,
   pickRackRefusalSentence,
   pickRacksChoiceSchema,
+  pickRacksSchemaRefusal,
   pickRacksTotal,
   roundPickQuantity,
   suggestedPickRacks,
@@ -186,6 +187,44 @@ describe('refusals', () => {
       chosen: null,
       picking: null,
     });
+  });
+
+  it('a choice the schema refuses answers like the database: the code, its sentence, and the line and rack', () => {
+    const refusal = (input: unknown) => {
+      const r = pickRacksChoiceSchema.safeParse(input);
+      if (r.success) throw new Error('expected a refusal');
+      // The way the web action and /api/v1 see it: under the body's `racks`.
+      const issues = r.error.issues.map((i) => ({ ...i, path: ['racks', ...i.path] }));
+      return pickRacksSchemaRefusal(issues, { racks: input });
+    };
+    // A zero on the second rack of the second line: that line and rack.
+    expect(
+      refusal([
+        { lineId: B, racks: [{ locationId: A, quantity: 1 }] },
+        { lineId: LINE, racks: [{ locationId: A, quantity: 1 }, { locationId: B, quantity: 0 }] },
+      ]),
+    ).toEqual({
+      code: 'pick_rack_quantity_invalid',
+      message: PICK_RACK_REFUSAL_COPY.pick_rack_quantity_invalid,
+      lineId: LINE,
+      locationId: B,
+    });
+    // A fifth decimal: the same.
+    expect(refusal([{ lineId: LINE, racks: [{ locationId: A, quantity: 1.00001 }] }])).toMatchObject({
+      code: 'pick_rack_quantity_invalid',
+      lineId: LINE,
+      locationId: A,
+    });
+    // A line id that is not one: no line to name.
+    expect(refusal([{ lineId: 'line-1', racks: [{ locationId: A, quantity: 1 }] }])).toEqual({
+      code: 'pick_racks_invalid',
+      message: PICK_RACK_REFUSAL_COPY.pick_racks_invalid,
+      lineId: null,
+      locationId: null,
+    });
+    expect(refusal('RC-A')).toMatchObject({ code: 'pick_racks_invalid', lineId: null, locationId: null });
+    // Nothing about racks: not this helper's to answer.
+    expect(pickRacksSchemaRefusal([{ path: ['id'] }], {})).toBeNull();
   });
 
   it('never says "book" for a recorded quantity', () => {
