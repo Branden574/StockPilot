@@ -52,3 +52,43 @@ export function seedSavedQuantities(lines: readonly PickLineLike[]): Record<stri
   }
   return saved;
 }
+
+/**
+ * Whole units from typed text (the number pad has no decimal point): the
+ * digits before any decimal point, so a pasted "2.5" is 2, never 25; anything
+ * else that is not a digit is dropped. Empty is 0. The rack quantities of a
+ * split read their text this way (lib/pick-racks.ts parseRackQuantity).
+ */
+export function wholeUnitsFromText(text: string): number {
+  const whole = text.trim().split(/[.,]/)[0] ?? '';
+  return Math.floor(Number(whole.replace(/[^0-9]/g, '')) || 0);
+}
+
+/** A well-formed quantity with or without parts: "30", "2.5". */
+const PLAIN_QUANTITY = /^\d+(?:\.\d+)?$/;
+
+/**
+ * A line's picked quantity from its field's text, held to 0..requested (the
+ * digital pick's clampFor).
+ *
+ * The field is seeded with the saved quantity_picked as text (String(2.5) is
+ * "2.5": a unit of measure with parts, saved on the web). That text is read
+ * as the number it is, at four decimals as the database holds it, so a saved
+ * fractional quantity is shown and kept unchanged unless the picker edits it,
+ * and loading never marks the line dirty. It used to be read by dropping
+ * every non-digit, so "2.5" was 25: the line looked unsaved, and Complete's
+ * flush would have saved 25 (or the requested quantity) over the 2.5. What the
+ * picker types on the number pad is whole units, read as wholeUnitsFromText.
+ */
+export function pickedFromText(raw: string, requested: number): number {
+  const t = raw.trim();
+  const n = PLAIN_QUANTITY.test(t)
+    ? Math.round(Number(t) * 10_000) / 10_000
+    : wholeUnitsFromText(t);
+  return Math.max(0, Math.min(n, requested));
+}
+
+/** Whether a line's field differs from its last-saved quantity (the digital pick's isDirty). */
+export function isPickLineDirty(raw: string, saved: number, requested: number): boolean {
+  return pickedFromText(raw, requested) !== saved;
+}

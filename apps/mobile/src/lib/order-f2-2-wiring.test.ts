@@ -106,11 +106,13 @@ describe('the digital pick asks before it completes (SO-000100)', () => {
     expect(b).toContain("picking: clampFor(l, qty[l.id] ?? '0')");
     expect(b).toMatch(/\}\), readiness\);/);
     expect(b).toContain(
-      'const confirm = withPickRacks(core, pickCompletionRacks(picks, racks, rackChoice));',
+      'const confirm = withPickRacks(core, pickCompletionRacks(picks, racksForConfirm(racksSession), rackChoice));',
     );
     expect(b).toContain(
-      'if (confirm) { Alert.alert(confirm.title, completionConfirmMessage(confirm), completionConfirmButtons(confirm, { onReview: reviewLine, onComplete: () => void complete() }));',
+      'if (confirm) { Alert.alert(confirm.title, completionConfirmMessage(confirm), completionConfirmButtons(confirm, { onReview: reviewLine, onComplete: () => void complete(), onClose: gate.close }), { onDismiss: gate.close });',
     );
+    // One confirmation at a time (the guard is tested in pick-rack-session.test.ts).
+    expect(b).toContain('const gate = completeGate(); if (!gate.ask()) return;');
     // The confirm returns; only a null confirm completes at once.
     expect(b).toMatch(/return; \} void complete\(\); \}$/);
   });

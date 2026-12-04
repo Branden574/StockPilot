@@ -24,7 +24,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   chooserView,
-  choicesAfterRead,
   chosenPickRacks,
   hasRackChoice,
   parsePickRackOptions,
@@ -36,7 +35,6 @@ import {
   pickRackQty,
   pickRackTakes,
   PickRacksShapeError,
-  pruneRackChoices,
   racksByLine,
   restingRacks,
   setSplitQuantity,
@@ -540,39 +538,6 @@ describe('the racks read, and the fallback when they cannot be read', () => {
     expect(() =>
       parsePickRackOptions({ racks: [{ ...raw.racks[0], locationName: '' }] }),
     ).toThrow(PickRacksShapeError);
-  });
-
-  it('racks not readable (offline, refused, a fault): any choice is dropped, so nothing is sent from stale racks', () => {
-    const choices: PickRackChoices = { [LINE_A]: { mode: 'single', locationId: RC_B } };
-    const after = choicesAfterRead(choices, 'failed');
-    expect(after).toEqual({});
-    expect(hasRackChoice(after)).toBe(false);
-    // The pick still completes, by the server's rule: no racks in the body,
-    // and the confirm says the racks could not be loaded.
-    const sent = chosenPickRacks([line()], after, racksByLine([]));
-    expect(sent).toEqual({ ok: true, racks: [] });
-    expect(pickCompleteBody(sent.ok ? sent.racks : [])).toEqual({ action: 'complete_picking' });
-    expect(pickCompletionRacks([line()], 'failed', after).unavailable).toBe(PICK_RACKS_UNAVAILABLE_COPY);
-    // With no choice, nothing changes identity (no needless render).
-    const none: PickRackChoices = {};
-    expect(choicesAfterRead(none, 'failed')).toBe(none);
-  });
-
-  it('racks read again: a rack no longer listed for its line is dropped from the choice', () => {
-    const choices: PickRackChoices = {
-      [LINE_A]: { mode: 'split', takes: { [RC_A]: 3, [RC_B]: 2 } },
-      [LINE_B]: { mode: 'single', locationId: RC_C },
-    };
-    const onlyRcA = [opt({ quantity: 3 })];
-    expect(choicesAfterRead(choices, onlyRcA)).toEqual({
-      [LINE_A]: { mode: 'split', takes: { [RC_A]: 3 } },
-    });
-    // Everything still listed: the same object.
-    const still = [
-      ...NOTEBOOK_RACKS,
-      opt({ lineId: LINE_B, itemId: ITEM_STAPLER, locationId: RC_C, locationName: 'RC-C' }),
-    ];
-    expect(pruneRackChoices(choices, still)).toBe(choices);
   });
 
   it('a choice not yet sent is work in progress (it holds the update pop-up)', () => {

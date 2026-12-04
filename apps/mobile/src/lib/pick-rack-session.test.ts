@@ -1,0 +1,418 @@
+/**
+ * THE PICK SCREEN'S RACKS, AS BEHAVIOUR (0495 review rulings). The digital pick
+ * holds its racks and the picker's choices in one reducer (pickRacksReducer)
+ * and runs Complete through one guard (createCompleteGate); vitest cannot
+ * render the screen, so these drive the same functions the screen calls, in
+ * the screen's order, and check what the picker sees and what Complete sends:
+ *   - choosing a rack, and what Complete sends;
+ *   - a re-read that fails (after a good read: racks and choices kept; never
+ *     read well: no rack choice, the server's rule);
+ *   - a re-read that succeeds (a choice kept while all its racks are listed,
+ *     dropped when one is not);
+ *   - a quantity cleared drops the line's choice;
+ *   - the racks read again only when the connection comes back;
+ *   - Complete runs once.
+ *
+ * Made-up data only (the repository is public).
+ */
+import { PICK_RACKS_UNAVAILABLE_COPY, type PickRackOption } from '@stockpilot/core';
+import { describe, expect, it, vi } from 'vitest';
+
+import { completionConfirmButtons } from './pick-completion';
+import {
+  chooserFocusAfter,
+  chooserView,
+  chosenPickRacks,
+  createCompleteGate,
+  firstTickedRack,
+  PICK_RACKS_SESSION_START,
+  pickCompleteBody,
+  pickCompletionRacks,
+  pickRacksReducer,
+  rackChoiceHoldsUpdate,
+  racksByLine,
+  racksForConfirm,
+  racksOnScreen,
+  racksUnavailable,
+  reconcileRackChoices,
+  rereadOnReconnect,
+  totalAnnouncement,
+  withPickRacks,
+  type PickRackLine,
+  type PickRacksEvent,
+  type PickRacksSession,
+} from './pick-racks';
+
+const LINE_A = '0e000000-0000-0000-0000-0000000000a1';
+const LINE_B = '0e000000-0000-0000-0000-0000000000b1';
+const ITEM_NOTEBOOK = '0e000000-0000-0000-0000-00000000aa01';
+const ITEM_STAPLER = '0e000000-0000-0000-0000-00000000aa02';
+const RC_A = '0e000000-0000-0000-0000-00000000d0a1';
+const RC_B = '0e000000-0000-0000-0000-00000000d0b1';
+const RC_C = '0e000000-0000-0000-0000-00000000d0c1';
+
+function opt(over: Partial<PickRackOption>): PickRackOption {
+  return {
+    lineId: LINE_A,
+    itemId: ITEM_NOTEBOOK,
+    locationId: RC_A,
+    locationName: 'RC-A',
+    locationKind: 'rack',
+    parentName: null,
+    quantity: 10,
+    listOrder: 1,
+    suggestedFor: 5,
+    suggestedTake: 5,
+    unlistedTake: 0,
+    ...over,
+  };
+}
+
+/** Notebook (line A, owed 5): RC-A holds 3, RC-B 6. Stapler (line B, owed 2): RC-C holds 6. */
+const RACKS: PickRackOption[] = [
+  opt({ locationId: RC_A, locationName: 'RC-A', quantity: 3, listOrder: 1, suggestedTake: 3 }),
+  opt({ locationId: RC_B, locationName: 'RC-B', quantity: 6, listOrder: 2, suggestedTake: 2 }),
+  opt({
+    lineId: LINE_B,
+    itemId: ITEM_STAPLER,
+    locationId: RC_C,
+    locationName: 'RC-C',
+    quantity: 6,
+    suggestedFor: 2,
+    suggestedTake: 2,
+  }),
+];
+
+const LINES: PickRackLine[] = [
+  { id: LINE_A, itemId: ITEM_NOTEBOOK, itemName: 'Notebook', picking: 5 },
+  { id: LINE_B, itemId: ITEM_STAPLER, itemName: 'Stapler', picking: 2 },
+];
+
+function run(...events: PickRacksEvent[]): PickRacksSession {
+  return events.reduce(pickRacksReducer, PICK_RACKS_SESSION_START);
+}
+
+/** What Complete sends from this screen: the check, then the request body. */
+function sends(s: PickRacksSession, lines: readonly PickRackLine[] = LINES) {
+  const chosen = chosenPickRacks(lines, s.choices, racksByLine(racksOnScreen(s)));
+  if (!chosen.ok) throw new Error(chosen.message);
+  return pickCompleteBody(chosen.racks);
+}
+
+/** What the confirmation lists. */
+function confirmRows(s: PickRacksSession, lines: readonly PickRackLine[] = LINES) {
+  return pickCompletionRacks(lines, racksForConfirm(s), s.choices);
+}
+
+describe('choosing a rack, and what Complete sends', () => {
+  it('nothing chosen: Complete sends complete_picking alone, as before', () => {
+    const s = run({ type: 'read_ok', options: RACKS });
+    expect(racksUnavailable(s)).toBe(false);
+    expect(sends(s)).toEqual({ action: 'complete_picking' });
+  });
+
+  it('another rack chosen: that rack for the whole line, listed in the confirmation', () => {
+    const s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    );
+    expect(sends(s)).toEqual({
+      action: 'complete_picking',
+      racks: [{ lineId: LINE_A, racks: [{ locationId: RC_B, quantity: 5 }] }],
+    });
+    expect(confirmRows(s).lines).toEqual(['Notebook: 5 from RC-B', 'Stapler: 2 from RC-C']);
+  });
+
+  it('"Use suggested" sends nothing for the line again', () => {
+    const s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+      { type: 'choose', lineId: LINE_A, state: undefined },
+    );
+    expect(s.choices).toEqual({});
+    expect(sends(s)).toEqual({ action: 'complete_picking' });
+  });
+
+  it('before any rack is read nothing can be chosen', () => {
+    const s = run({ type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } });
+    expect(s.choices).toEqual({});
+  });
+
+  it('a successful Complete clears the choices (nothing left to hold the update pop-up)', () => {
+    const s = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+      { type: 'sent' },
+    );
+    expect(s.choices).toEqual({});
+    expect(rackChoiceHoldsUpdate(s.choices, LINES)).toBe(false);
+  });
+});
+
+describe('a re-read that fails', () => {
+  const chosen = run(
+    { type: 'read_ok', options: RACKS },
+    { type: 'choose', lineId: LINE_A, state: { mode: 'split', takes: { [RC_A]: 3, [RC_B]: 2 } } },
+  );
+
+  it('after a good read: the last racks and the choices stay, under the "couldn\'t be loaded" sentence', () => {
+    const s = pickRacksReducer(chosen, { type: 'read_failed' });
+    expect(racksUnavailable(s)).toBe(true);
+    expect(racksOnScreen(s)).toBe(RACKS);
+    expect(s.choices).toBe(chosen.choices);
+  });
+
+  it('after a good read: Complete sends the kept choice (the server re-checks it), and the confirmation lists it', () => {
+    const s = pickRacksReducer(chosen, { type: 'read_failed' });
+    expect(sends(s)).toEqual({
+      action: 'complete_picking',
+      racks: [
+        {
+          lineId: LINE_A,
+          racks: [
+            { locationId: RC_A, quantity: 3 },
+            { locationId: RC_B, quantity: 2 },
+          ],
+        },
+      ],
+    });
+    const rows = confirmRows(s);
+    expect(rows.lines).toEqual(['Notebook: 3 from RC-A, 2 from RC-B', 'Stapler: 2 from RC-C']);
+    expect(rows.changeLabel).toBe('Change racks');
+    // The list says exactly what is sent; the sentence is on the screen.
+    expect(rows.unavailable).toBeNull();
+  });
+
+  it('never read well: no racks, no choice, Complete sends no racks (the server rule), the confirmation says so', () => {
+    const s = run({ type: 'read_failed' });
+    expect(racksUnavailable(s)).toBe(true);
+    expect(racksOnScreen(s)).toEqual([]);
+    expect(pickRacksReducer(s, { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_A } })).toBe(s);
+    expect(sends(s)).toEqual({ action: 'complete_picking' });
+    expect(confirmRows(s)).toEqual({
+      heading: null,
+      lines: [],
+      unavailable: PICK_RACKS_UNAVAILABLE_COPY,
+      changeLabel: null,
+    });
+  });
+
+  it('a second failure changes nothing (no new state, no render)', () => {
+    const once = pickRacksReducer(chosen, { type: 'read_failed' });
+    expect(pickRacksReducer(once, { type: 'read_failed' })).toBe(once);
+  });
+});
+
+describe('a re-read that succeeds', () => {
+  it('keeps a choice whose racks are all still listed, and the sentence goes', () => {
+    const before = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+      { type: 'read_failed' },
+    );
+    const moved = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 9 } : o));
+    const s = pickRacksReducer(before, { type: 'read_ok', options: moved });
+    expect(racksUnavailable(s)).toBe(false);
+    expect(s.choices).toBe(before.choices);
+    expect(racksOnScreen(s)).toBe(moved);
+  });
+
+  it("drops a line's whole choice when one of its racks is no longer listed; the line shows the suggestion again", () => {
+    const before = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'split', takes: { [RC_A]: 3, [RC_B]: 2 } } },
+      { type: 'choose', lineId: LINE_B, state: { mode: 'single', locationId: RC_C } },
+    );
+    // RC-B no longer holds the notebooks; the stapler's rack is unchanged.
+    const now = [
+      opt({ locationId: RC_A, locationName: 'RC-A', quantity: 3, listOrder: 1, suggestedTake: 3, unlistedTake: 2 }),
+      RACKS[2]!,
+    ];
+    const s = pickRacksReducer(before, { type: 'read_ok', options: now });
+    expect(s.choices).toEqual({ [LINE_B]: { mode: 'single', locationId: RC_C } });
+    // What the picker sees on the notebook line: the suggestion preselected,
+    // as for a line never changed (no "Use suggested", nothing of theirs).
+    const view = chooserView(racksByLine(now).get(LINE_A)!, 5, s.choices[LINE_A]);
+    expect(view.effective).toEqual({ mode: 'split', takes: { [RC_A]: 3 } });
+    expect(view.unlisted).toBe(2);
+    // ...and Complete sends only the stapler's choice.
+    expect(sends(s)).toEqual({
+      action: 'complete_picking',
+      racks: [{ lineId: LINE_B, racks: [{ locationId: RC_C, quantity: 2 }] }],
+    });
+  });
+
+  it('a rack still listed but holding less is kept: the check before sending says so in the server words', () => {
+    const before = run(
+      { type: 'read_ok', options: RACKS },
+      { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+    );
+    const less = RACKS.map((o) => (o.locationId === RC_B ? { ...o, quantity: 1 } : o));
+    const s = pickRacksReducer(before, { type: 'read_ok', options: less });
+    expect(s.choices[LINE_A]).toEqual({ mode: 'single', locationId: RC_B });
+    expect(() => sends(s)).toThrow(
+      'Notebook: A rack you chose holds 1, less than the 5 you chose from it. Reload the page to see what it holds now.',
+    );
+  });
+
+  it('reconcile keeps identity when nothing changes', () => {
+    const choices = { [LINE_A]: { mode: 'single' as const, locationId: RC_A } };
+    expect(reconcileRackChoices(choices, RACKS)).toBe(choices);
+  });
+});
+
+describe('a quantity cleared drops the choice', () => {
+  const chosen = run(
+    { type: 'read_ok', options: RACKS },
+    { type: 'choose', lineId: LINE_A, state: { mode: 'single', locationId: RC_B } },
+  );
+
+  it('cleared or 0: the choice goes, and nothing hidden holds the update pop-up', () => {
+    expect(rackChoiceHoldsUpdate(chosen.choices, LINES)).toBe(true);
+    const s = pickRacksReducer(chosen, { type: 'quantity', lineId: LINE_A, picking: 0 });
+    expect(s.choices).toEqual({});
+    expect(rackChoiceHoldsUpdate(s.choices, LINES)).toBe(false);
+    // Typed again: the suggestion, not the old choice.
+    expect(chooserView(racksByLine(RACKS).get(LINE_A)!, 5, s.choices[LINE_A]).effective).toEqual({
+      mode: 'split',
+      takes: { [RC_A]: 3, [RC_B]: 2 },
+    });
+  });
+
+  it('another quantity keeps it (a single rack follows the line)', () => {
+    const s = pickRacksReducer(chosen, { type: 'quantity', lineId: LINE_A, picking: 3 });
+    expect(s).toBe(chosen);
+    expect(sends(s, [{ ...LINES[0]!, picking: 3 }])).toEqual({
+      action: 'complete_picking',
+      racks: [{ lineId: LINE_A, racks: [{ locationId: RC_B, quantity: 3 }] }],
+    });
+  });
+
+  it('a choice on a line that now picks nothing never holds the pop-up', () => {
+    expect(rackChoiceHoldsUpdate(chosen.choices, [{ ...LINES[0]!, picking: 0 }, LINES[1]!])).toBe(false);
+  });
+});
+
+describe('the racks are read again only when the connection comes back', () => {
+  it.each([
+    [true, false, 'failed', true],
+    [false, false, 'failed', false],
+    [true, true, 'failed', false],
+    [true, false, 'ok', false],
+    [true, false, 'loading', false],
+  ] as const)('was offline %s, offline %s, last read %s: read again %s', (was, now, read, want) => {
+    expect(rereadOnReconnect(was, now, read)).toBe(want);
+  });
+
+  it('a read that keeps failing while online is not retried by itself (no loop)', () => {
+    let reads = 0;
+    let s = run({ type: 'read_failed' });
+    let wasOffline = false;
+    // The screen's effect, run after each render while online.
+    for (let render = 0; render < 5; render++) {
+      if (rereadOnReconnect(wasOffline, false, s.read)) {
+        reads++;
+        s = pickRacksReducer(s, { type: 'read_failed' });
+      }
+      wasOffline = false;
+    }
+    expect(reads).toBe(0);
+  });
+});
+
+describe('Complete runs once', () => {
+  it('a second tap while the confirmation is open does nothing', () => {
+    const gate = createCompleteGate();
+    expect(gate.ask()).toBe(true);
+    expect(gate.ask()).toBe(false);
+    expect(gate.phase).toBe('asking');
+  });
+
+  it('Complete picking in the confirmation sends once; a second send while it is out is refused', () => {
+    const gate = createCompleteGate();
+    gate.ask();
+    expect(gate.send()).toBe(true);
+    expect(gate.send()).toBe(false);
+    expect(gate.ask()).toBe(false);
+    // A close while sending changes nothing.
+    gate.close();
+    expect(gate.phase).toBe('sending');
+    gate.done();
+    expect(gate.ask()).toBe(true);
+  });
+
+  it('Change racks, Review short lines and Cancel each let Complete be tapped again', () => {
+    const racks = pickCompletionRacks(LINES, RACKS, {});
+    const failed = pickCompletionRacks(LINES, 'failed', {});
+    const cases = [
+      { copy: withPickRacks(null, racks)!, label: 'Change racks' },
+      {
+        copy: { ...withPickRacks(null, racks)!, paragraphs: ['Short.'], focusLineId: LINE_A },
+        label: 'Review short lines',
+      },
+      { copy: withPickRacks(null, failed)!, label: 'Cancel' },
+    ];
+    for (const { copy, label } of cases) {
+      const gate = createCompleteGate();
+      gate.ask();
+      const onComplete = vi.fn();
+      const buttons = completionConfirmButtons(copy, {
+        onReview: vi.fn(),
+        onComplete,
+        onClose: gate.close,
+      });
+      buttons.find((b) => b.text === label)!.onPress!();
+      expect(gate.phase, label).toBe('idle');
+      expect(onComplete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a refusal or a success releases it', () => {
+    const gate = createCompleteGate();
+    gate.ask();
+    gate.send();
+    gate.done();
+    expect(gate.phase).toBe('idle');
+    expect(gate.ask()).toBe(true);
+  });
+});
+
+describe('where focus lands', () => {
+  const lineA = racksByLine(RACKS).get(LINE_A)!;
+
+  it('a refused split: the first ticked rack in pick order (its quantity can be typed in)', () => {
+    expect(firstTickedRack({ mode: 'split', takes: { [RC_B]: 5 } }, lineA)).toBe(RC_B);
+    expect(firstTickedRack({ mode: 'split', takes: { [RC_B]: 2, [RC_A]: 3 } }, lineA)).toBe(RC_A);
+    expect(firstTickedRack({ mode: 'single', locationId: RC_B }, lineA)).toBeNull();
+    expect(firstTickedRack(undefined, lineA)).toBeNull();
+  });
+
+  it('after "Split across racks": the first ticked rack quantity, else the first rack box', () => {
+    expect(chooserFocusAfter('split', { mode: 'split', takes: { [RC_B]: 5 } }, lineA)).toEqual({
+      kind: 'quantity',
+      locationId: RC_B,
+    });
+    expect(chooserFocusAfter('split', { mode: 'split', takes: {} }, lineA)).toEqual({
+      kind: 'box',
+      locationId: RC_A,
+    });
+  });
+
+  it('after "Use suggested": "Split across racks" when shown, else the first rack box', () => {
+    expect(chooserFocusAfter('suggested', { mode: 'single', locationId: RC_A }, lineA)).toEqual({
+      kind: 'split',
+    });
+    expect(chooserFocusAfter('suggested', undefined, lineA)).toEqual({ kind: 'split' });
+    expect(chooserFocusAfter('suggested', { mode: 'split', takes: { [RC_A]: 3 } }, lineA)).toEqual({
+      kind: 'box',
+      locationId: RC_A,
+    });
+  });
+
+  it('the running total is said when it changes, in the words on screen', () => {
+    expect(totalAnnouncement(null, '5 of 5 chosen')).toBeNull();
+    expect(totalAnnouncement('5 of 5 chosen', '4 of 5 chosen')).toBe('4 of 5 chosen');
+    expect(totalAnnouncement('4 of 5 chosen', '4 of 5 chosen')).toBeNull();
+    expect(totalAnnouncement('4 of 5 chosen', null)).toBeNull();
+  });
+});

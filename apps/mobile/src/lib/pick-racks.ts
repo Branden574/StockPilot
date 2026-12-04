@@ -21,14 +21,23 @@
  *
  * NO QUEUE. The digital pick never queues: Save and Complete need a
  * connection (they are disabled offline), so a rack choice is never stored and
- * sent later from options read earlier. Racks that cannot be read (offline at
- * the read, a refusal, a fault, an answer this build cannot read) leave the
- * pick as it was before 0495: no rack choice, core's "couldn't be loaded"
- * sentence, and every line drawn by the server's rule. The server checks a
- * choice against the holdings at completion, so options that went stale while
- * the screen was open are refused there (pick_rack_short,
- * pick_rack_not_holding), never drawn wrong; the screen then reads the racks
- * again.
+ * sent later. The server checks every chosen rack against the holdings at
+ * completion, so racks that went stale while the screen was open are refused
+ * there (pick_rack_short, pick_rack_not_holding), never drawn wrong; the
+ * screen then reads the racks again.
+ *
+ * RACKS THAT CANNOT BE READ (offline at the read, a refusal, a fault, an
+ * answer this build cannot read; pickRacksReducer):
+ *   - never read well yet: no racks, no rack choice, core's "couldn't be
+ *     loaded" sentence; every line is drawn by the server's rule, as before
+ *     0495;
+ *   - read well before: the last racks read stay on screen with the choices
+ *     made on them, under the same sentence. A kept choice is sent at
+ *     Complete (safe: the server re-checks every rack).
+ * They are read again when the connection comes back, or on "Tap to retry";
+ * never in a loop. A read that succeeds keeps every choice whose racks are all
+ * still listed, and drops a line's choice when one of its racks is not
+ * (reconcileRackChoices).
  */
 
 import {
@@ -57,6 +66,8 @@ import {
   type PickRackSuggestion,
   type PickRackTake,
 } from '@stockpilot/core';
+
+import { wholeUnitsFromText } from './pick-quantities';
 
 /**
  * What the picker chose for one line (the web's PickRackLineState). Undefined
@@ -113,8 +124,7 @@ export function pickingFor(entered: number, owed: number): number {
  * Anything that is not a digit is dropped. Empty is 0.
  */
 export function parseRackQuantity(text: string): number {
-  const whole = text.trim().split(/[.,]/)[0] ?? '';
-  return Math.floor(Number(whole.replace(/[^0-9]/g, '')) || 0);
+  return wholeUnitsFromText(text);
 }
 
 /** The rows, per line, in the order the pick takes them (listOrder). */
@@ -236,32 +246,48 @@ export function setSplitQuantity(
   return { mode: 'split', takes: { ...takes, [locationId]: parseRackQuantity(text) } };
 }
 
-/**
- * The choices after a read of the racks: the ones that still fit the racks
- * read (pruneRackChoices), or none when the racks could not be read. A choice
- * is never kept, and so never sent, beside racks the screen cannot show: the
- * line goes back to the server's rule, as the "couldn't be loaded" sentence
- * says.
- */
-export function choicesAfterRead(
-  choices: PickRackChoices,
-  read: 'failed' | readonly PickRackOption[],
-): PickRackChoices {
-  if (read === 'failed') return hasRackChoice(choices) ? {} : choices;
-  return pruneRackChoices(choices, read);
-}
-
 /** Whether any line has a choice not yet sent (it lives only on this screen until Complete). */
 export function hasRackChoice(choices: PickRackChoices): boolean {
   return Object.values(choices).some((s) => s !== undefined);
 }
 
 /**
- * The choices that still fit the racks just read: a rack no longer listed for
- * its line is dropped (a split keeps its other racks; a line with none left
- * goes back to the automatic order). Unchanged choices keep their identity.
+ * Whether a choice not yet sent holds the phone update pop-up: only a choice
+ * on a line that picks something (one the chooser shows). A line whose
+ * quantity is cleared drops its choice (pickRacksReducer 'quantity'); this
+ * also keeps a line whose owed quantity fell to 0 on a reload from holding the
+ * pop-up with nothing on screen.
  */
-export function pruneRackChoices(
+export function rackChoiceHoldsUpdate(
+  choices: PickRackChoices,
+  lines: readonly Pick<PickRackLine, 'id' | 'picking'>[],
+): boolean {
+  return lines.some((l) => l.picking > 0 && choices[l.id] !== undefined);
+}
+
+/** The racks a line's choice names (a split's racks, ticked at any quantity). */
+function racksNamed(state: PickRackLineState): string[] {
+  return state.mode === 'single' ? [state.locationId] : Object.keys(state.takes);
+}
+
+/**
+ * The choices after a successful read: a line keeps its choice when every
+ * rack it names is still listed for it, and goes back to the automatic order
+ * (the suggestion, shown as before any choice) when one of them is not. A rack
+ * still listed but holding less than chosen is kept: the check before sending
+ * and the server say so in their own sentence. Unchanged choices keep their
+ * identity (no needless render).
+ *
+ * The web chooser keeps a choice across a fresh read without checking it (the
+ * server then refuses a rack that is gone); the phone drops it instead, with
+ * no sentence of its own: none exists for it yet.
+ *
+ * What is sent is what the confirmation showed: Complete runs with the screen
+ * as it was when the confirmation opened (its choices and racks), so a read
+ * that lands while the confirmation is open changes the screen, not the
+ * request. The server re-checks every rack either way.
+ */
+export function reconcileRackChoices(
   choices: PickRackChoices,
   options: readonly PickRackOption[],
 ): PickRackChoices {
@@ -276,20 +302,194 @@ export function pruneRackChoices(
   for (const [lineId, state] of Object.entries(choices)) {
     if (!state) continue;
     const here = listed.get(lineId) ?? new Set<string>();
-    if (state.mode === 'single') {
-      if (here.has(state.locationId)) out[lineId] = state;
-      else changed = true;
-      continue;
-    }
-    const kept = Object.entries(state.takes).filter(([locationId]) => here.has(locationId));
-    if (kept.length === Object.keys(state.takes).length) {
-      out[lineId] = state;
-    } else {
-      changed = true;
-      if (kept.length > 0) out[lineId] = { mode: 'split', takes: Object.fromEntries(kept) };
-    }
+    if (racksNamed(state).every((id) => here.has(id))) out[lineId] = state;
+    else changed = true;
   }
   return changed ? out : choices;
+}
+
+// ── The racks on the pick screen: read, chosen, sent ─────────────────────────
+
+/** The pick screen's racks and choices (the digital pick's useReducer). */
+export interface PickRacksSession {
+  /** The last racks read well; null until a read succeeds. */
+  options: readonly PickRackOption[] | null;
+  /** How the newest read ended: none answered yet, read, or not readable. */
+  read: 'loading' | 'ok' | 'failed';
+  /** What the picker chose per line; only for lines on `options`. */
+  choices: PickRackChoices;
+}
+
+export const PICK_RACKS_SESSION_START: PickRacksSession = {
+  options: null,
+  read: 'loading',
+  choices: {},
+};
+
+export type PickRacksEvent =
+  /** A read answered: these are the racks now. */
+  | { type: 'read_ok'; options: readonly PickRackOption[] }
+  /** A read failed (offline, refused, a fault, an answer this build cannot read). */
+  | { type: 'read_failed' }
+  /** The picker chose for a line (undefined: "Use suggested"). */
+  | { type: 'choose'; lineId: string; state: PickRackLineState | undefined }
+  /** A line's quantity changed: what it now takes at completion. */
+  | { type: 'quantity'; lineId: string; picking: number }
+  /** Complete picking succeeded: the choices were sent. */
+  | { type: 'sent' };
+
+export function pickRacksReducer(s: PickRacksSession, e: PickRacksEvent): PickRacksSession {
+  switch (e.type) {
+    case 'read_ok':
+      return { options: e.options, read: 'ok', choices: reconcileRackChoices(s.choices, e.options) };
+    case 'read_failed':
+      // The last good racks and the choices made on them are kept; with no
+      // good read yet there are neither.
+      return s.read === 'failed' ? s : { ...s, read: 'failed' };
+    case 'choose': {
+      if (s.options === null) return s;
+      if (e.state === undefined && s.choices[e.lineId] === undefined) return s;
+      const choices = { ...s.choices };
+      if (e.state === undefined) delete choices[e.lineId];
+      else choices[e.lineId] = e.state;
+      return { ...s, choices };
+    }
+    case 'quantity': {
+      // A quantity cleared (or 0) drops the line's choice: the chooser shows
+      // the resting list again, and nothing hidden holds the pop-up.
+      if (e.picking > 0 || s.choices[e.lineId] === undefined) return s;
+      const choices = { ...s.choices };
+      delete choices[e.lineId];
+      return { ...s, choices };
+    }
+    case 'sent':
+      return hasRackChoice(s.choices) ? { ...s, choices: {} } : s;
+  }
+}
+
+/** The racks the screen draws: the last read well, or none. */
+export function racksOnScreen(s: PickRacksSession): readonly PickRackOption[] {
+  return s.options ?? [];
+}
+
+/** Whether the screen says core's "couldn't be loaded" sentence: the newest read failed. */
+export function racksUnavailable(s: PickRacksSession): boolean {
+  return s.read === 'failed';
+}
+
+/**
+ * The racks as the confirmation reads them (pickCompletionRacks): the last
+ * read well, with the choices made on them, even when a later read failed (the
+ * list then says exactly what is sent; the screen carries the "couldn't be
+ * loaded" sentence). 'failed' only when no read ever succeeded; 'loading'
+ * while the first is out.
+ */
+export function racksForConfirm(s: PickRacksSession): PickRacksRead {
+  if (s.options !== null) return s.options;
+  return s.read === 'failed' ? 'failed' : 'loading';
+}
+
+/**
+ * Whether the racks are read again now: the connection just came back and the
+ * newest read failed. Never because a read failed while online (that is "Tap
+ * to retry"), so a failing read cannot loop.
+ */
+export function rereadOnReconnect(
+  wasOffline: boolean,
+  offline: boolean,
+  read: PickRacksSession['read'],
+): boolean {
+  return wasOffline && !offline && read === 'failed';
+}
+
+// ── Complete picking runs once ───────────────────────────────────────────────
+
+/**
+ * Complete picking's guard: one confirmation at a time, one request at a time.
+ * `ask` before the confirmation opens (false: one is already open, or a
+ * request is out); `close` when it closes without completing (Review short
+ * lines, Change racks, Cancel, a refusal before it opens); `send` as the
+ * request starts (false: one is already out); `done` when it ends, either way.
+ */
+export interface CompleteGate {
+  readonly phase: 'idle' | 'asking' | 'sending';
+  ask(): boolean;
+  close(): void;
+  send(): boolean;
+  done(): void;
+}
+
+export function createCompleteGate(): CompleteGate {
+  let phase: CompleteGate['phase'] = 'idle';
+  return {
+    get phase() {
+      return phase;
+    },
+    ask() {
+      if (phase !== 'idle') return false;
+      phase = 'asking';
+      return true;
+    },
+    close() {
+      if (phase === 'asking') phase = 'idle';
+    },
+    send() {
+      if (phase === 'sending') return false;
+      phase = 'sending';
+      return true;
+    },
+    done() {
+      phase = 'idle';
+    },
+  };
+}
+
+// ── Where focus goes ─────────────────────────────────────────────────────────
+
+/**
+ * After a rack refusal: the first ticked rack of a split, in the order the
+ * pick takes them (its quantity can be typed in). Null for a single rack or
+ * no split (nothing to type in; the alert names the item).
+ */
+export function firstTickedRack(
+  state: PickRackLineState | undefined,
+  options: readonly PickRackOption[],
+): string | null {
+  if (!state || state.mode !== 'split') return null;
+  const ordered = [...options].sort((a, b) => a.listOrder - b.listOrder);
+  return ordered.find((o) => state.takes[o.locationId] !== undefined)?.locationId ?? null;
+}
+
+/**
+ * Where VoiceOver goes after "Split across racks" or "Use suggested" removes
+ * the control pressed (the web chooser's keyboard rule): after a split, the
+ * first rack quantity that can be typed in (a ticked rack), else the first
+ * rack's box; after "Use suggested", "Split across racks" when it is shown,
+ * else the first rack's box (the suggestion is itself a split).
+ */
+export function chooserFocusAfter(
+  want: 'split' | 'suggested',
+  effective: PickRackLineState | undefined,
+  ordered: readonly PickRackOption[],
+): { kind: 'quantity' | 'box'; locationId: string } | { kind: 'split' } | null {
+  const first = ordered[0]?.locationId;
+  if (want === 'suggested') {
+    if (effective?.mode !== 'split') return { kind: 'split' };
+    return first ? { kind: 'box', locationId: first } : null;
+  }
+  if (effective?.mode !== 'split') return null;
+  const ticked = ordered.find((o) => effective.takes[o.locationId] !== undefined)?.locationId;
+  if (ticked) return { kind: 'quantity', locationId: ticked };
+  return first ? { kind: 'box', locationId: first } : null;
+}
+
+/**
+ * The running total, said on iOS when it changes ("4 of 5 chosen", the words
+ * on screen): null when nothing is to be said (no split shown, or the total
+ * just appeared with the split, where focus already lands on it).
+ */
+export function totalAnnouncement(previous: string | null, next: string | null): string | null {
+  return previous !== null && next !== null && previous !== next ? next : null;
 }
 
 /**

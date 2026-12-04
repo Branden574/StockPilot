@@ -32,15 +32,33 @@ const webChooser = squeeze(
 describe('the digital pick reads the racks, and the pick never depends on them', () => {
   // Mutation caught: the racks read as part of the lines (a failed read would
   // stop the pick), or not read at all.
-  it('reads them beside the lines, and a failed read is "failed", never an error for the pick', () => {
+  // What each read does to the screen is pickRacksReducer's, tested in
+  // pick-rack-session.test.ts; these keep the screen on it.
+  it('reads them beside the lines, into the one reducer; a failed read is an event, never an error for the pick', () => {
     expect(pick).toContain('void loadRacks(); try { const detail = await getOrderDetail(orderId);');
-    expect(pick).toContain('const options = await getPickRackOptions(orderId);');
-    expect(pick).toMatch(/catch \{ if \(seq !== racksRead\.current\) return; setRacks\('failed'\); setRackChoice\(\(prev\) => choicesAfterRead\(prev, 'failed'\)\); \}/);
+    expect(pick).toContain('React.useReducer( pickRacksReducer, PICK_RACKS_SESSION_START, );');
+    expect(pick).toContain(
+      "const options = await getPickRackOptions(orderId); if (seq !== racksRead.current) return; dispatchRacks({ type: 'read_ok', options });",
+    );
+    expect(pick).toContain("catch { if (seq !== racksRead.current) return; dispatchRacks({ type: 'read_failed' }); }");
   });
 
-  it('says so in core\'s sentence when they cannot be read, and reads them again when the connection is back', () => {
-    expect(pick).toContain("{racks === 'failed' ? ( <Body size={12.5} muted> {PICK_RACKS_UNAVAILABLE_COPY} </Body> ) : null}");
-    expect(pick).toContain("if (!offline && racks === 'failed') void loadRacks();");
+  it("says so in core's sentence with Tap to retry, and reads them again only when the connection comes back", () => {
+    expect(pick).toContain(
+      '{racksUnavailable(racksSession) ? ( <View style={{ gap: 2 }}> <Body size={12.5} muted> {PICK_RACKS_UNAVAILABLE_COPY} </Body> <Pressable onPress={() => void loadRacks()}',
+    );
+    expect(pick).toContain(
+      'const reread = rereadOnReconnect(wasOffline.current, offline, racksSession.read); wasOffline.current = offline; if (reread) void loadRacks();',
+    );
+  });
+
+  it('the racks drawn, confirmed and checked are the session\'s; a typed quantity and a choice go through it', () => {
+    expect(pick).toContain('() => racksByLine(racksOnScreen(racksSession)),');
+    expect(pick).toContain('pickCompletionRacks(picks, racksForConfirm(racksSession), rackChoice),');
+    expect(pick).toContain('onChangeText={(t) => typeQuantity(line, t)}');
+    expect(pick).toContain("dispatchRacks({ type: 'quantity', lineId: line.id,");
+    expect(pick).toContain("onChange={(next) => dispatchRacks({ type: 'choose', lineId: line.id, state: next })}");
+    expect(pick).toContain("dispatchRacks({ type: 'sent' });");
   });
 
   // Mutation caught: an old answer overwriting a newer one after an add.
@@ -69,8 +87,19 @@ describe('each line shows its racks, and the choice goes with Complete', () => {
     expect(pick).toContain('const refusal = pickCompleteRefusal(e, picks);');
     expect(pick).toContain('if (refusal.rereadRacks) void loadRacks();');
     expect(pick).toContain(
-      "Alert.alert('Could not complete picking', refusal.message, [ { text: 'OK', onPress: () => landOn(refusal.focus) }, ]);",
+      "Alert.alert('Could not complete picking', refusal.message, [ { text: 'OK', onPress: () => landOn(refusal.focus, rackChoice) }, ]);",
     );
+    // A split lands on its first ticked rack (firstTickedRack).
+    expect(pick).toContain(
+      'const rack = firstTickedRack(choices[focus.lineId], optionsByLine.get(focus.lineId) ?? []); if (rack) rackInputs.current[focus.lineId]?.[rack]?.focus();',
+    );
+  });
+
+  // Mutation caught: Complete sent twice (two taps, or the confirmation's
+  // button and a second tap), or a guard never released.
+  it('Complete runs through the guard: send once, released when it ends', () => {
+    expect(pick).toContain('const gate = completeGate(); if (!gate.send()) return;');
+    expect(pick).toContain('} finally { setCompleting(false); gate.done(); }');
   });
 
   it('no scan path: the chooser is tap only (no camera, no scanner)', () => {
@@ -81,6 +110,19 @@ describe('each line shows its racks, and the choice goes with Complete', () => {
   // look; the chooser reads none, so it draws one look and needs no pin.
   it('the chooser reads no Liquid Glass branch of its own', () => {
     expect(chooser).not.toMatch(/\buseGlass\(\)/);
+  });
+
+  // The web chooser's keyboard rule, for VoiceOver (chooserFocusAfter and
+  // totalAnnouncement are tested in pick-rack-session.test.ts).
+  it('VoiceOver: focus moves after Split and Use suggested; an unticked quantity is dimmed; the total is said on iOS', () => {
+    expect(chooser).toContain('const target = chooserFocusAfter(want, view?.effective, ordered);');
+    expect(chooser).toContain("if (node) AccessibilityInfo.sendAccessibilityEvent(node, 'focus');");
+    expect(chooser).toContain("focusAfter.current = 'split'; onChange(splitFrom(takes));");
+    expect(chooser).toContain("focusAfter.current = 'suggested'; onChange(undefined);");
+    expect(chooser).toContain('accessibilityState={{ disabled: disabled || !selected }}');
+    expect(chooser).toContain(
+      "if (say && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(say);",
+    );
   });
 });
 
@@ -108,7 +150,7 @@ describe("the chooser says what the web chooser says, word for word", () => {
     expect(webChooser).toContain('`Holds ${qty(o.quantity)}`');
     expect(chooser).toContain('`Holds ${pickRackQty(o.quantity)}`');
     expect(webChooser).toContain('{qty(total)} of {qty(picking)} chosen');
-    expect(chooser).toContain('{pickRackQty(total)} of {pickRackQty(picking)} chosen');
+    expect(chooser).toContain('`${pickRackQty(view.total)} of ${pickRackQty(picking)} chosen`');
   });
 
   it('never says "book" for a quantity', () => {

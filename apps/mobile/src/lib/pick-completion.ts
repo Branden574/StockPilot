@@ -55,6 +55,10 @@ export const COMPLETION_CANCEL_LABEL = 'Cancel';
  * the cancel button when there is nothing to review), then "Complete picking".
  * When the racks could not be read and nothing needs review, "Cancel" is the
  * way back. Exactly one cancel button (iOS allows no more).
+ *
+ * `onClose` runs first on every button that closes the confirm without
+ * completing (Review short lines, Change racks, Cancel): the digital pick's
+ * guard lets Complete be tapped again (lib/pick-racks.ts CompleteGate).
  */
 export function completionConfirmButtons(
   copy: CompletionConfirmCopy,
@@ -62,12 +66,16 @@ export function completionConfirmButtons(
     onReview: (lineId: string | null) => void;
     onComplete: () => void;
     onChangeRacks?: () => void;
+    onClose?: () => void;
   },
 ): ConfirmButton[] {
   const review: ConfirmButton = {
     text: copy.reviewLabel,
     style: 'cancel',
-    onPress: () => handlers.onReview(copy.focusLineId),
+    onPress: () => {
+      handlers.onClose?.();
+      handlers.onReview(copy.focusLineId);
+    },
   };
   const complete: ConfirmButton = { text: copy.confirmLabel, onPress: handlers.onComplete };
   if (!copy.racks) return [review, complete];
@@ -78,10 +86,13 @@ export function completionConfirmButtons(
     out.push({
       text: copy.racks.changeLabel,
       ...(reviewShown ? {} : { style: 'cancel' as const }),
-      onPress: () => handlers.onChangeRacks?.(),
+      onPress: () => {
+        handlers.onClose?.();
+        handlers.onChangeRacks?.();
+      },
     });
   } else if (!reviewShown) {
-    out.push({ text: COMPLETION_CANCEL_LABEL, style: 'cancel' });
+    out.push({ text: COMPLETION_CANCEL_LABEL, style: 'cancel', onPress: () => handlers.onClose?.() });
   }
   out.push(complete);
   return out;

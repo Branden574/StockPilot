@@ -193,8 +193,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // warehouse that cannot cover a line is said in core's words and lands on the line; racks that
   // cannot be read say so and the pick works as before; approved for this one file). Before this
   // the pin was dddd6f27...b656.
+  // Re-pinned for the review fixes to the rack choice: one reducer holds the racks and the
+  // choices, so a failed re-read keeps them and a later read drops only a choice whose rack is
+  // gone; a quantity cleared drops that line's choice; Complete cannot run twice; a split refusal
+  // lands on its first ticked rack; a saved fraction reads as itself. Before this the pin was
+  // 8d6af691...336f.
   'src/components/digital-pick.tsx':
-    '8d6af6919e29686a5864ab5ef3518facc9a67c5ade5c0b4277c5f6d40c15336f',
+    'b05f4a7e2dc06642451b8917f65196da8a4cdf4f65107d971d8b9a72196974b8',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':

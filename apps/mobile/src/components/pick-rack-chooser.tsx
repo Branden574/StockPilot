@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import {
   pickRackPlaceLabel,
@@ -11,12 +11,14 @@ import { MIN_TAP } from '@/components/item-verification-card';
 import { CheckboxMark } from '@/components/ui/checkbox';
 import { Body } from '@/components/ui/text';
 import {
+  chooserFocusAfter,
   chooserView,
   pickRackQty,
   restingRacks,
   setSplitQuantity,
   splitFrom,
   toggleSplitRack,
+  totalAnnouncement,
   type PickRackLineState,
 } from '@/lib/pick-racks';
 import {
@@ -50,6 +52,15 @@ import { useTheme } from '@/lib/use-theme';
  * TAP ONLY: the pick screen has no scan path, and no rack or location barcode
  * exists to scan (the web chooser says the same).
  *
+ * VOICEOVER: "Split across racks" and "Use suggested" each remove the control
+ * pressed, so VoiceOver is moved on as the web chooser moves keyboard focus
+ * (lib/pick-racks.ts chooserFocusAfter): after a split, to the first rack
+ * quantity that can be typed in (else the first rack's box); after "Use
+ * suggested", to "Split across racks" (else the first rack's box). A rack's
+ * quantity is announced as dimmed until its box is ticked. The running total
+ * is a live region on Android and is said on iOS when it changes, in the words
+ * on screen.
+ *
  * One look in both appearances: it reads no Liquid Glass branch of its own
  * (Body takes the appearance's face; the place names stand out by colour,
  * never by a face of their own), so the Classic proof is unchanged.
@@ -79,6 +90,44 @@ export function PickRackChooser({
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
   );
+  // The chooser with a quantity entered (null at rest).
+  const view = ordered.length > 0 && picking > 0 ? chooserView(ordered, picking, state) : null;
+  const totalWords =
+    view?.effective?.mode === 'split'
+      ? `${pickRackQty(view.total)} of ${pickRackQty(picking)} chosen`
+      : null;
+
+  // Where VoiceOver goes after a control removed itself (set by the two
+  // buttons, read after the render that removed them).
+  const focusAfter = React.useRef<'split' | 'suggested' | null>(null);
+  const qtyFields = React.useRef<Record<string, TextInput | null>>({});
+  const boxes = React.useRef<Record<string, View | null>>({});
+  const splitButton = React.useRef<View | null>(null);
+  React.useEffect(() => {
+    const want = focusAfter.current;
+    if (!want) return;
+    focusAfter.current = null;
+    const target = chooserFocusAfter(want, view?.effective, ordered);
+    const node =
+      target === null
+        ? null
+        : target.kind === 'split'
+          ? splitButton.current
+          : target.kind === 'quantity'
+            ? qtyFields.current[target.locationId]
+            : boxes.current[target.locationId];
+    if (node) AccessibilityInfo.sendAccessibilityEvent(node, 'focus');
+  });
+
+  // The running total, said on iOS when it changes (Android reads the live
+  // region below).
+  const lastTotal = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const say = totalAnnouncement(lastTotal.current, totalWords);
+    lastTotal.current = totalWords;
+    if (say && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(say);
+  }, [totalWords]);
+
   if (ordered.length === 0) return null;
 
   const box = {
@@ -125,11 +174,7 @@ export function PickRackChooser({
     );
   }
 
-  const { suggestion, suggestedIds, unlisted, effective, takes, total } = chooserView(
-    ordered,
-    picking,
-    state,
-  );
+  const { suggestion, suggestedIds, unlisted, effective, takes, total } = view!;
 
   const placeWords = (o: PickRackOption) => (
     <>
@@ -145,23 +190,6 @@ export function PickRackChooser({
   const spokenPlace = (o: PickRackOption) =>
     `${pickRackPlaceLabel(o)}${suggestedIds.has(o.locationId) ? ', Suggested' : ''}`;
 
-  const textAction = (label: string, onPress: () => void) => (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      style={{ minHeight: MIN_TAP, justifyContent: 'center', paddingHorizontal: 6, opacity: disabled ? 0.4 : 1 }}
-    >
-      <Text
-        style={{ fontFamily: FONT.display, fontSize: 12.5, color: c.ink }}
-        maxFontSizeMultiplier={ACTION_CAP}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-
   return (
     <View style={box} testID="pick-rack-chooser">
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
@@ -169,10 +197,27 @@ export function PickRackChooser({
           Take {pickRackQty(picking)} of {itemName} from
         </Body>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {effective?.mode !== 'split'
-            ? textAction('Split across racks', () => onChange(splitFrom(takes)))
-            : null}
-          {state ? textAction('Use suggested', () => onChange(undefined)) : null}
+          {effective?.mode !== 'split' ? (
+            <ChooserAction
+              ref={splitButton}
+              label="Split across racks"
+              disabled={disabled}
+              onPress={() => {
+                focusAfter.current = 'split';
+                onChange(splitFrom(takes));
+              }}
+            />
+          ) : null}
+          {state ? (
+            <ChooserAction
+              label="Use suggested"
+              disabled={disabled}
+              onPress={() => {
+                focusAfter.current = 'suggested';
+                onChange(undefined);
+              }}
+            />
+          ) : null}
         </View>
       </View>
 
@@ -226,6 +271,9 @@ export function PickRackChooser({
                 style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10 }}
               >
                 <Pressable
+                  ref={(el) => {
+                    boxes.current[o.locationId] = el;
+                  }}
                   onPress={() => onChange(toggleSplitRack(effective.takes, o, !selected, picking))}
                   disabled={disabled}
                   accessibilityRole="checkbox"
@@ -247,8 +295,13 @@ export function PickRackChooser({
                   </Body>
                 </Pressable>
                 <TextInput
-                  ref={(el) => splitInputRef?.(o.locationId, el)}
+                  ref={(el) => {
+                    qtyFields.current[o.locationId] = el;
+                    splitInputRef?.(o.locationId, el);
+                  }}
                   accessibilityLabel={`Quantity from ${placeLabel}`}
+                  // Dimmed until its rack is ticked (it cannot be typed in).
+                  accessibilityState={{ disabled: disabled || !selected }}
                   value={selected && chosen > 0 ? pickRackQty(chosen) : ''}
                   onChangeText={(t) => onChange(setSplitQuantity(effective.takes, o.locationId, t))}
                   editable={!disabled && selected}
@@ -283,7 +336,7 @@ export function PickRackChooser({
             accessibilityLiveRegion="polite"
             testID="pick-rack-total"
           >
-            {pickRackQty(total)} of {pickRackQty(picking)} chosen
+            {totalWords}
           </Body>
         </>
       )}
@@ -300,6 +353,43 @@ export function PickRackChooser({
         </Body>
       ) : null}
     </View>
+  );
+}
+
+/** "Split across racks" and "Use suggested": a text action at the 44pt target. */
+function ChooserAction({
+  label,
+  onPress,
+  disabled,
+  ref,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled: boolean;
+  ref?: React.Ref<View>;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      ref={ref}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={{
+        minHeight: MIN_TAP,
+        justifyContent: 'center',
+        paddingHorizontal: 6,
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      <Text
+        style={{ fontFamily: FONT.display, fontSize: 12.5, color: c.ink }}
+        maxFontSizeMultiplier={ACTION_CAP}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
