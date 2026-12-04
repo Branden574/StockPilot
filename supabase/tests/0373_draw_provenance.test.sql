@@ -846,8 +846,13 @@ select ok(
 -- ══════════════════════════════════════════════════════════════════════════
 -- P. TEXT PROOFS
 -- ══════════════════════════════════════════════════════════════════════════
+-- 0495 added lines tagged -- pick-rack to the engine (the picker's chosen
+-- racks), each an added line only; they are stripped here too, so the
+-- expected value is unchanged (0495 P1 proves the engine minus them is this
+-- file's body). 0496 added lines tagged -- pick-local the same way (a pick
+-- draws only its order's warehouse; 0496 P1).
 select is(
-  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- 0373[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
   '4be0f94c4390e7cd9c15a73e629133bf',
   'P1: the engine minus its tagged lines IS the 0359 apply_level_delta prosrc (md5)');

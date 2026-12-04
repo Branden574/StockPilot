@@ -78,6 +78,7 @@ import {
   isNeededByRevisable,
   isPickingSettled,
   lineOwedUnits,
+  localPickShortItems,
   ORDER_LINE_HIDDEN_ITEM_NAME,
   ORDER_RETURN_SUMMARY_NOTE,
   orderCancelOffer,
@@ -102,6 +103,7 @@ import {
   shouldOfferHoldStock,
   UNPICKED_SHORTFALL_TITLE,
   type DepartureLine,
+  type LocalPickShortItem,
   type OrderReadinessResult,
   type OrderReturnView,
   type OrderStockCheck,
@@ -1016,6 +1018,19 @@ export default async function OrderDetailPage({
     approverWritesHere && partialAction
       ? previewPartialFulfilment(readinessNow, partialAction)
       : null;
+  // 0496: a pick draws only live places in the order's warehouse (or at
+  // organization level), while approval still decides on stock on record
+  // across the organization. Before an approval step, one line per item this
+  // warehouse cannot pick in full (core localPickShortItems, readiness's own
+  // `pickable`, the facts 0496 counts over exactly the places a pick draws).
+  // A warning only: the step is offered and committed as before. Approvers
+  // here only; only this warehouse's pickable number and the order's need.
+  const approveLocalShort: LocalPickShortItem[] =
+    approverWritesHere && request.status === 'pending_approval'
+      ? localPickShortItems(readinessNow, 'approve')
+      : [];
+  const partialLocalShort: LocalPickShortItem[] =
+    approverWritesHere && partialAction ? localPickShortItems(readinessNow, partialAction) : [];
 
   // ── F2-2: held, and caught before it leaves. Everything below is computed
   // from what the page already read (the order, its lines, the readiness
@@ -2056,7 +2071,9 @@ export default async function OrderDetailPage({
                 canAssignDelivery={canAssignDelivery}
                 stockGates={stockGates}
                 approveNotice={approveNotice}
+                approveLocalShort={approveLocalShort}
                 partialPreview={partialPreview}
+                partialLocalShort={partialLocalShort}
                 completionConfirm={completionConfirm}
                 departureLines={departureLines}
                 orderId={id}

@@ -99,6 +99,7 @@ const STOCK_RPCS: Record<string, string> = {
   cancel_return_replacement: 'cancel_order_request (a picked replacement back to Staging, X-1)',
   change_return_replacement: 'cancel_order_request (the undrawn replacement it substitutes; holds only)',
   complete_picking: 'adjust_stock (draws the picked batch)',
+  complete_picking_with_racks: 'adjust_stock (draws the picked batch, from the racks the picker chose; 0495)',
   reopen_picking: 'adjust_stock (gives the draw back)',
   duplicate_inventory_item: 'inventory_items insert + opening stock_movements',
   inventory_set_rack: 'inventory_items.bin_location + rack custom_fields',
