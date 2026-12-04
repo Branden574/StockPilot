@@ -220,6 +220,34 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(complete).toHaveBeenCalledWith({ id: ORDER });
   });
 
+  it('keyboard: Enter on "Split across racks" lands on the first rack quantity, and "Use suggested" lands back on the split control', async () => {
+    const user = renderPick();
+    screen.getByRole('button', { name: 'Split across racks' }).focus();
+    await user.keyboard('{Enter}');
+    // The button that had focus is gone; focus is on the line's first rack quantity, never the page.
+    expect(screen.queryByRole('button', { name: 'Split across racks' })).toBeNull();
+    expect(screen.getByLabelText('Quantity from RC-A')).toHaveFocus();
+    expect(document.body).not.toHaveFocus();
+
+    screen.getByRole('button', { name: 'Use suggested' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: 'Use suggested' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Split across racks' })).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'RC-A Suggested' })).toBeChecked();
+  });
+
+  it('keyboard: a split with no rack chosen yet lands on the first rack box (its quantity cannot be typed in yet)', async () => {
+    const hidden = [
+      opt(RA, 'RC-A', 80, 1, 50, { unlistedTake: 10 }),
+      opt(RD, 'RC-D', 30, 2, 0, { unlistedTake: 10 }),
+    ];
+    const user = renderPick(hidden, [line('notebooks', 'Notebook', 60, 40)]);
+    screen.getByRole('button', { name: 'Split across racks' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText('Quantity from RC-A')).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /RC-A/ })).toHaveFocus();
+  });
+
   it("a refusal from the server names the line's item and lands on its racks", async () => {
     complete.mockResolvedValueOnce({
       ok: false,

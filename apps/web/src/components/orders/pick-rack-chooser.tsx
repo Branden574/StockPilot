@@ -75,6 +75,12 @@ function qty(n: number): string {
  *
  * Tap only: no rack or location barcode exists to scan (the item scan reads
  * item barcodes and SKUs).
+ *
+ * Keyboard: "Split across racks" and "Use suggested" each remove the button
+ * that was pressed, which would drop focus onto the page. Focus goes on to
+ * the first rack quantity that can be typed in (or the first rack's box when
+ * none is chosen yet) after a split, and to "Split across racks" (or the
+ * line's rack group) after "Use suggested".
  */
 export function PickRackChooser({
   lineId,
@@ -90,6 +96,22 @@ export function PickRackChooser({
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
   );
+  const groupRef = React.useRef<HTMLDivElement>(null);
+  // Set by the two buttons that remove themselves, read after the render
+  // that removed them.
+  const focusAfter = React.useRef<'split' | 'suggested' | null>(null);
+  React.useEffect(() => {
+    const want = focusAfter.current;
+    const group = groupRef.current;
+    if (!want || !group) return;
+    focusAfter.current = null;
+    const target =
+      want === 'split'
+        ? (group.querySelector<HTMLElement>('[data-pick-rack-qty]:not(:disabled)') ??
+          group.querySelector<HTMLElement>('[data-pick-rack-take]:not(:disabled)'))
+        : group.querySelector<HTMLElement>('[data-pick-rack-split]:not(:disabled)');
+    (target ?? group).focus();
+  });
   if (ordered.length === 0) return null;
 
   // Nothing entered yet: where the item is, in the order a pick takes it.
@@ -133,6 +155,7 @@ export function PickRackChooser({
   }
 
   function splitFromHere(): void {
+    focusAfter.current = 'split';
     onChange({
       mode: 'split',
       takes: Object.fromEntries(takes.map((t) => [t.locationId, t.quantity])),
@@ -141,6 +164,7 @@ export function PickRackChooser({
 
   return (
     <div
+      ref={groupRef}
       id={pickRackGroupId(lineId)}
       role="group"
       aria-labelledby={headingId}
@@ -161,6 +185,7 @@ export function PickRackChooser({
               className="h-7 px-2 text-[12px] max-sm:h-11"
               disabled={disabled}
               onClick={splitFromHere}
+              data-pick-rack-split=""
             >
               Split across racks
             </Button>
@@ -172,7 +197,10 @@ export function PickRackChooser({
               size="sm"
               className="h-7 px-2 text-[12px] max-sm:h-11"
               disabled={disabled}
-              onClick={() => onChange(undefined)}
+              onClick={() => {
+                focusAfter.current = 'suggested';
+                onChange(undefined);
+              }}
             >
               Use suggested
             </Button>
@@ -219,6 +247,7 @@ export function PickRackChooser({
                   <Checkbox
                     checked={selected}
                     disabled={disabled}
+                    data-pick-rack-take=""
                     onCheckedChange={(on) => {
                       const next = { ...effective.takes };
                       if (on) {
@@ -251,6 +280,7 @@ export function PickRackChooser({
                       })
                     }
                     placeholder="Qty"
+                    data-pick-rack-qty=""
                     className="bg-sunk h-8 w-[72px] text-right font-mono tabular-nums max-sm:h-11"
                   />
                 </li>
