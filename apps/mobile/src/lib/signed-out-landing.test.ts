@@ -33,7 +33,8 @@ import {
 import { setSessionRefusalCheck, supabase } from './supabase';
 
 /**
- * WHERE A SIGNED-OUT PHONE LANDS (walk F2 step 2, on ac6cbee24).
+ * WHERE A SIGNED-OUT PHONE LANDS (walk F2 step 2 on ac6cbee24, walk F3 on
+ * 347f4e769).
  *
  * F2 step 2: the account disabled, then the member opens Orders. The phone
  * shows "Your access could not be checked" (the set-up hold, which replaces
@@ -43,18 +44,25 @@ import { setSessionRefusalCheck, supabase } from './supabase';
  * once on the account check (one own-profile read, POST /auth/v1/logout 403).
  * F1 run D, the same requests: straight to Sign in with the sentence.
  *
- * Welcome while the sentence is kept means the root gate's redirect read the
- * session-ended latch as down. The latch, not the sentence, chose the
- * screen, and the redirect effect has a branch of its own that takes the
- * latch down: a session while the auth group is shown (app/_layout.tsx,
- * "session && inAuthGroup"). A navigator mounted again after the hold
- * starts on its first screen, (auth)/sign-in; a render that still holds the
- * session there, with its effect run after the SIGNED_OUT, takes the latch
- * down and replaces to '/', and the redirect that follows, with no session,
- * lands on Welcome. Neither deliberate sign-out ran (the sentence survived,
- * and both clear it) and no probe answered anything but 'signed-out' on
- * this path, so that branch is the one clearer left; the order it ran in on
- * the phone was not seen.
+ * Walk F3 found what chose Welcome: a stockpilot://welcome link opened
+ * earlier in the same app process (the walk opens it to reach Welcome).
+ * Without it, every run landed on Sign in with the sentence; with it, the
+ * runs where the hold came up landed on Welcome. Not the latch and not this
+ * file's redirect. A link that arrives while the app runs is dispatched to
+ * the navigation container as a navigate to its one route, the app's root
+ * layout, carrying the link's screens as that route's params ((auth), then
+ * welcome), and they stay there for the rest of the process. When a gate
+ * (the set-up hold here) has replaced RootGate's Stack and the Stack mounts
+ * again, its first screen, (auth) (the first Stack.Screen in
+ * app/_layout.tsx), takes those params as its initial params (expo-router
+ * 57's useNavigationBuilder), so the auth group opens on Welcome. The auth
+ * group is then already shown, so the redirect effect does nothing and
+ * signedOutRoute() is not read. Without the link the auth group opens on its
+ * first screen, sign-in. app/_layout.tsx is the same on main.
+ *
+ * What runs here is the other way out, with no gate: the redirect effect
+ * choosing by signedOutRoute(), which follows the sentence (kept, or on its
+ * way) as well as the session-ended latch.
  *
  * Run here on the real client supabase.ts creates (auth-js 2.105.1), the
  * real disabled sign-out and refusal check (account-disabled-sign-out.ts),

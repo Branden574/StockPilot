@@ -282,12 +282,13 @@ export function clearSessionEnded(): void {
  *
  * A sentence owed on the sign-in screen (sign-in-notice.ts signInNoticeOwed:
  * the disabled-account sentence kept, or on its way at the SIGNED_OUT) also
- * sends the phone there, latch or no latch. Walk F2 step 2 landed on Welcome
- * with the sentence kept: the latch had come down before the redirect read it
- * (RootGate's "session && inAuthGroup" branch clears it, and a render that
- * still holds the session as the navigator comes back on its first screen,
- * (auth)/sign-in, after the set-up hold can reach that branch after the
- * SIGNED_OUT; signed-out-landing.test.ts). The sentence is only ever kept for a
+ * sends the phone there, latch or no latch. This is read only by the
+ * redirects (RootGate's effect and onForcedSignOut). It does not choose where
+ * the auth group opens when RootGate's Stack mounts again after a gate (the
+ * set-up hold, the code screen, the lock): that Stack starts on (auth), and
+ * on Welcome if a stockpilot://welcome link was opened earlier in the
+ * process, with no redirect after it (walk F3; signed-out-landing.test.ts
+ * header). The sentence is only ever kept for a
  * session that ended involuntarily, and a deliberate sign-out, a new
  * sign-in and leaving the sign-in screen all end it, so it never holds a
  * phone away from Welcome after the person has moved on.

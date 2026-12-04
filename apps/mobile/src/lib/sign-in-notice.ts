@@ -23,12 +23,12 @@
  * of a disabled account meets the disabled screen.
  *
  * WHERE THE PHONE LANDS follows it (walk F2 step 2): while it is kept, or on
- * its way, a signed-out phone goes to the sign-in screen that says it, never
- * to Welcome (account-eviction.ts signedOutRoute, signInNoticeOwed below).
- * Before, only the session-ended latch chose, and the root gate's own
- * "a session in the auth group" branch clears that latch: a sentence kept
- * with the latch cleared sent the person to Welcome, and the reason showed
- * only after they tapped Sign in.
+ * its way, the root gate's redirect sends a signed-out phone to the sign-in
+ * screen that says it, not to Welcome (account-eviction.ts signedOutRoute,
+ * signInNoticeOwed below). Before, only the session-ended latch chose. A
+ * Stack mounted again after a gate is not redirected and can still open on
+ * Welcome (walk F3: after a stockpilot://welcome link earlier in the
+ * process; signed-out-landing.test.ts header).
  *
  * Dependency-free on purpose: tests import it under every mock. Its one
  * import, monotonic-clock.ts, is a leaf.
