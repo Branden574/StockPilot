@@ -4,11 +4,14 @@
  * with no sentence. The app goes straight to the sign-in form. The reason
  * shows only when they try to sign in again").
  *
- * Set only by account-disabled-sign-out.ts, and only as it signs out the
- * account the server said is disabled (a 401 whose body names it
+ * Set only by account-disabled-sign-out.ts, and only as the phone is signed
+ * out of the account the server said is disabled (a 401 whose body names it
  * `account_disabled` for the request's own verified token, or the account's
  * own profile row carrying `disabled_at`), with the session stored on the
- * phone still that account's. The words are core's ACCOUNT_DISABLED_MESSAGE,
+ * phone still that account's: as it signs out itself, or, when the auth
+ * server refused the session and auth-js is about to sign out, after one
+ * read of that row (session-refusal.ts; walk F1 step 3). The words are
+ * core's ACCOUNT_DISABLED_MESSAGE,
  * the web's and the phone's own for a disabled account. Nothing about a
  * password or an email: a wrong password still gets the server's own answer,
  * never this.

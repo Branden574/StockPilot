@@ -511,7 +511,12 @@ describe('writes in flight are counted, and the drains stop for a restart', () =
   });
 
   it('the supabase client counts its writes', () => {
-    expect(flatCode('src/lib/supabase.ts')).toContain('global: { fetch: writeTrackingFetch },');
+    // Every request goes through writeTrackingFetch; the wrapper around it
+    // only looks at the auth server's refusals (session-refusal.ts, whose
+    // test runs this client).
+    expect(flatCode('src/lib/supabase.ts')).toContain(
+      'global: { fetch: createSessionRefusalFetch(writeTrackingFetch, {',
+    );
   });
 
   it('the upload transports count their uploads', () => {

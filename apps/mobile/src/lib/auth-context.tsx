@@ -10,6 +10,7 @@ import {
   setAccountDisabled,
   setAccountGateState,
 } from './account-disabled-state';
+import { checkDisabledAtSessionRefusal } from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
   clearSessionEnded,
@@ -79,7 +80,7 @@ import {
   type SignOutScope,
   type UnsyncedChoice,
 } from './sign-out-flow';
-import { supabase } from './supabase';
+import { setSessionRefusalCheck, supabase } from './supabase';
 import { isOnline, syncNow } from './sync';
 
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
@@ -319,6 +320,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void reconcileCodeGate(user);
     });
     return () => setLiveUserHandler(null);
+  }, []);
+
+  // The auth server's refusal of this phone's session (a disable revokes the
+  // account's sessions) is signed out by auth-js itself, the moment it is
+  // answered. Before that, one bounded check says why when the account is
+  // disabled (account-disabled-sign-out.ts checkDisabledAtSessionRefusal,
+  // session-refusal.ts). Registered before the hydrate below starts its probe.
+  React.useEffect(() => {
+    setSessionRefusalCheck(checkDisabledAtSessionRefusal);
+    return () => setSessionRefusalCheck(null);
   }, []);
 
   // The two edges of the gate.

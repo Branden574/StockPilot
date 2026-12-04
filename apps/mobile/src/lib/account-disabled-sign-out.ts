@@ -2,8 +2,15 @@ import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 
 import { getAccountGateState, setAccountGateState } from './account-disabled-state';
 import { signOutForDisabledAnswer } from './account-eviction';
+import { ownProfileAnswer } from './own-profile-read';
+import { createDisabledAtRefusalCheck, type SessionRefusalCheck } from './session-refusal';
 import { noteSignInNotice } from './sign-in-notice';
-import { readDeviceAuthSession, supabase } from './supabase';
+import {
+  fetchOwnProfile,
+  readDeviceAuthSession,
+  readDeviceSessionTokens,
+  supabase,
+} from './supabase';
 
 /**
  * The device side of account-eviction.ts signOutForDisabledAnswer: the
@@ -50,3 +57,21 @@ export function signOutDisabledAccount(forUserId: string): Promise<boolean> {
   });
   return work;
 }
+
+/**
+ * When the auth server refuses the phone's session (its identity check on a
+ * return to the app, a user read, a token refresh), auth-js signs the phone
+ * out itself, with no word from this module. This check runs first, while
+ * the session is still stored (session-refusal.ts): one read of the
+ * account's own profile row with that session's own access token, and the
+ * same sentence as signOutDisabledAccount only when the row says the account
+ * is disabled and the same session is still the one stored. It never signs
+ * out: auth-js does, once, as before. Registered by the AuthProvider
+ * (supabase.ts setSessionRefusalCheck).
+ */
+export const checkDisabledAtSessionRefusal: SessionRefusalCheck = createDisabledAtRefusalCheck({
+  storedSession: () => readDeviceSessionTokens(),
+  readOwnProfile: (userId, accessToken, signal) =>
+    fetchOwnProfile(userId, accessToken, signal).then(ownProfileAnswer),
+  note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),
+});

@@ -133,11 +133,22 @@ describe('the sign-in screen says it, and stops when the person signs in again',
   // Mutation caught: the sentence set on a path that cannot know the account
   // is disabled (a wrong password must never say so).
   it('kept only by the disabled sign-out', () => {
-    const files = ['src/lib/account-disabled-sign-out.ts', 'src/lib/auth-context.tsx', 'app/(auth)/sign-in.tsx'];
+    const files = [
+      'src/lib/account-disabled-sign-out.ts',
+      'src/lib/auth-context.tsx',
+      'app/(auth)/sign-in.tsx',
+      'src/lib/session-refusal.ts',
+      'src/lib/supabase.ts',
+    ];
     const setters = files.filter((f) => code(f).includes('noteSignInNotice('));
     expect(setters).toEqual(['src/lib/account-disabled-sign-out.ts']);
     expect(code('src/lib/account-disabled-sign-out.ts')).toContain(
       "signOutLocal: async () => { noteSignInNotice(ACCOUNT_DISABLED_MESSAGE); await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    // ...and the check made when the auth server refuses the session, which
+    // decides in session-refusal.ts (run in session-refusal.test.ts).
+    expect(code('src/lib/account-disabled-sign-out.ts')).toContain(
+      'note: () => noteSignInNotice(ACCOUNT_DISABLED_MESSAGE),',
     );
   });
 });
