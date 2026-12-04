@@ -1737,3 +1737,44 @@ describe('runDrain: every connection gets its turn', () => {
     expect(new Set(drained)).toEqual(new Set(['conn-a', 'conn-b', 'conn-c']));
   });
 });
+
+describe('runDrain: a failed last-synced write after a success is reported', () => {
+  it('reports the org_connections write error and still counts the export as delivered', async () => {
+    vi.mocked(reportError).mockClear();
+    const admin = makeFakeAdmin({
+      conns: [
+        {
+          id: 'conn-1',
+          organization_id: 'org-1',
+          provider_id: 'quickbooks',
+          status: 'active',
+          secret_id: 'sec-1',
+          settings: {},
+        },
+      ],
+      events: [
+        {
+          id: 'evt-1',
+          organization_id: 'org-1',
+          topic: 'receipt.posted',
+          aggregate_type: 'receipt',
+          aggregate_id: 'r1',
+          payload: {},
+          created_at: new Date().toISOString(),
+        },
+      ],
+      errors: { 'org_connections:update': 'connection reset' },
+    });
+    const res = await runDrain(admin as any, { quickbooks: okConnector() } as any, new Date());
+    expect(res.succeeded).toBe(1);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'org_connections last_synced_at update: connection reset',
+      }),
+      expect.objectContaining({
+        tag: 'cron.drain-outbox.last-synced',
+        extra: { connectionId: 'conn-1' },
+      }),
+    );
+  });
+});

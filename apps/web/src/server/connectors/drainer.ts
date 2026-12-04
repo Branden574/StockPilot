@@ -439,10 +439,22 @@ export async function runDrain(
               },
             );
           }
-          await admin
+          const { error: lastSyncedErr } = await admin
             .from('org_connections')
             .update({ last_synced_at: now.toISOString(), last_error: null })
             .eq('id', conn.id);
+          if (lastSyncedErr) {
+            // The export is recorded above; only the connection's "last
+            // synced" and its cleared last error are behind until the next
+            // success. Reported so the failed write is not silent.
+            void reportError(
+              new Error(`org_connections last_synced_at update: ${nonErrorText(lastSyncedErr)}`),
+              {
+                tag: 'cron.drain-outbox.last-synced',
+                extra: { connectionId: conn.id },
+              },
+            );
+          }
           res.succeeded++;
         } else {
           // A connector that explicitly returns retryable:false is signalling a

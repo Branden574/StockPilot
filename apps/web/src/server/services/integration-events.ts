@@ -839,11 +839,21 @@ export async function drainIntegrationDeliveries(
     }
     // ONE batch update for all orphans (was a sequential per-row update).
     if (deadIds.length > 0) {
-      await admin
+      const deadRes = await admin
         .from('integration_deliveries')
         .update({ status: 'dead', error: 'endpoint removed' })
         // in-list-bound: at most `limit` (100) due deliveries per tick
         .in('id', deadIds);
+      if (deadRes.error) {
+        // The rows stay pending and are read as due again next tick, where
+        // they take places in the tick's batch until a write succeeds.
+        void reportError(
+          new Error(
+            `integration_deliveries endpoint-removed update: ${postgrestErrorText(deadRes.error, deadRes)}`,
+          ),
+          { tag: 'integration-events.drain', extra: { deliveries: deadIds.length } },
+        );
+      }
     }
     // Attempt due deliveries CONCURRENTLY (was sequential — a single slow/hung
     // webhook blocked every later row for up to the 8s timeout), at most
