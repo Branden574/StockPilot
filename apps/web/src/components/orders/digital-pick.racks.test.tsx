@@ -322,6 +322,35 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(within(group).queryAllByRole('spinbutton')).toEqual([]);
     expect(group).not.toHaveAttribute('tabindex');
     expect(group.querySelectorAll('[tabindex], input, button, a, select, textarea')).toHaveLength(0);
+    // Heard once: as the description, with its visible text hidden from screen readers.
+    expect(within(group).getByText('Enter a quantity, then choose the rack to take it from.')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    expect(within(group).queryByTestId('pick-rack-resting-more')).toBeNull();
+  });
+
+  it('resting: a long list shows the first four racks in pick order, then "and N more"; the full list comes with a quantity', async () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      opt(`33333333-3333-4333-8333-${String(400 + i).padStart(12, '0')}`, `Crate ${i + 1}`, 2, i + 1, i < 30 ? 2 : 0, {
+        locationKind: 'crate',
+        parentName: 'RC-A',
+      }),
+    );
+    const user = renderPick([...many].reverse(), [line('notebooks', 'Notebook', 60, null)]);
+    const group = screen.getByRole('group', { name: 'Racks holding Notebook' });
+    expect(within(group).getAllByTestId('pick-rack-resting-row').map((r) => r.textContent)).toEqual([
+      'Crate 1 (on RC-A) Suggested · holds 2',
+      'Crate 2 (on RC-A) · holds 2',
+      'Crate 3 (on RC-A) · holds 2',
+      'Crate 4 (on RC-A) · holds 2',
+    ]);
+    expect(within(group).getByTestId('pick-rack-resting-more')).toHaveTextContent('and 36 more');
+
+    await user.type(screen.getByLabelText('Picked quantity for Notebook'), '2');
+    const chooser = screen.getByRole('group', { name: 'Take 2 of Notebook from' });
+    expect(within(chooser).getAllByRole('radio')).toHaveLength(40);
+    expect(screen.queryByTestId('pick-rack-resting-more')).toBeNull();
   });
 
   it('once a quantity is entered the resting list becomes the chooser, exactly as before', async () => {

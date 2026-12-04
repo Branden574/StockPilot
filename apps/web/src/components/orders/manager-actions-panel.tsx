@@ -475,6 +475,7 @@ export function ManagerActionsPanel({
   // are UI only (decision D17); the fixes live on the lines (D18), so their
   // "go back" buttons close the dialog and land on the first short line.
   const [completionOpen, setCompletionOpen] = React.useState(false);
+  const completeConfirmRef = React.useRef<HTMLButtonElement>(null);
   const [departure, setDeparture] = React.useState<{
     risk: DepartureRisk;
     proceed: () => void;
@@ -1343,6 +1344,13 @@ export function ManagerActionsPanel({
         <DialogContent
           className="max-w-md"
           data-testid="completion-confirm"
+          // Focus starts on "Complete picking", the step the person asked
+          // for: Enter completes, Escape closes with nothing done. "Change
+          // racks" and "Review short lines" are the other ways out.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            completeConfirmRef.current?.focus();
+          }}
           onCloseAutoFocus={landOnLineAfterClose}
         >
           <DialogHeader data-glass="dialog-header">
@@ -1371,8 +1379,10 @@ export function ManagerActionsPanel({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter data-glass="dialog-footer">
+            {/* A link, so never disabled: "Complete picking" closes this
+                dialog before it starts, so it is never open while busy. */}
             {completionConfirm?.racks?.changeLabel ? (
-              <Button variant="outline" asChild disabled={busy === 'complete-picking'}>
+              <Button variant="outline" asChild>
                 <Link href={`/dashboard/orders/${orderId}/pick`}>
                   {completionConfirm.racks.changeLabel}
                 </Link>
@@ -1391,6 +1401,7 @@ export function ManagerActionsPanel({
               </Button>
             ) : null}
             <Button
+              ref={completeConfirmRef}
               variant="default"
               onClick={() => {
                 setCompletionOpen(false);

@@ -59,6 +59,9 @@ interface PickRackChooserProps {
   disabled?: boolean;
 }
 
+/** Racks a line lists before a quantity is entered; the rest are "and N more". */
+export const RESTING_RACKS_SHOWN = 4;
+
 function qty(n: number): string {
   return String(Math.round(n * 10_000) / 10_000);
 }
@@ -118,15 +121,20 @@ export function PickRackChooser({
 
   // Nothing entered yet: the same box, so the choice is seen before a
   // quantity is typed (the owner looked for it and found only a grey line).
-  // The racks in the order the pick takes them, what each holds, and the one
-  // line saying what to do. One short row a rack and no empty controls, so an
-  // order of many lines stays short. Nothing here can be chosen yet, so
-  // nothing here takes focus: the rings are drawings, hidden from screen
-  // readers, which hear the hint as the group's description. "Suggested" marks
-  // the first rack when the automatic draw of the owed quantity takes from it
-  // (places not listed can cover it all first).
+  // The first racks in the order the pick takes them, what each holds, and
+  // the one line saying what to do. One short row a rack, at most
+  // RESTING_RACKS_SHOWN of them and then "and N more" (an item can sit in
+  // dozens of crates; the whole list comes once a quantity is entered), and
+  // no empty controls, so an order of many lines stays short. Nothing here
+  // can be chosen yet, so nothing here takes focus: the rings are drawings.
+  // Screen readers hear the hint once, as the group's description (its
+  // visible text is hidden from them). "Suggested" marks the first rack when
+  // the automatic draw of the owed quantity takes from it (places not listed
+  // can cover it all first).
   if (!(picking > 0)) {
     const firstSuggested = (ordered[0]?.suggestedTake ?? 0) > 0;
+    const shown = ordered.slice(0, RESTING_RACKS_SHOWN);
+    const more = ordered.length - shown.length;
     return (
       <div
         role="group"
@@ -135,11 +143,15 @@ export function PickRackChooser({
         className="border-border mt-2.5 rounded-md border px-3 py-2"
         data-testid="pick-rack-resting"
       >
-        <p id={hintId} className="text-muted-foreground text-[12px] leading-[18px]">
+        <p
+          id={hintId}
+          aria-hidden="true"
+          className="text-muted-foreground text-[12px] leading-[18px]"
+        >
           Enter a quantity, then choose the rack to take it from.
         </p>
         <ul className="mt-1 grid gap-0.5">
-          {ordered.map((o, i) => (
+          {shown.map((o, i) => (
             <li
               key={o.locationId}
               className="flex items-center gap-2.5 text-[12.5px] leading-[18px]"
@@ -161,6 +173,14 @@ export function PickRackChooser({
               </span>
             </li>
           ))}
+          {more > 0 ? (
+            <li
+              className="text-muted-foreground pl-6 text-[12px] leading-[18px]"
+              data-testid="pick-rack-resting-more"
+            >
+              and {more} more
+            </li>
+          ) : null}
         </ul>
       </div>
     );

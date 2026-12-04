@@ -22,6 +22,7 @@ import {
   READINESS_ORDER_CHANGED_COPY,
   READINESS_STATES,
   type CompletionProjection,
+  type CompletionProjectionLine,
   type NeededBySignal,
   type OrderReadinessResult,
   type ReadinessDraftFacts,
@@ -789,6 +790,27 @@ export function describeShortPickLines(lines: readonly ShortPickLine[]): string 
 }
 
 /**
+ * One-click lines as the short-line sentence reads them: an item on more than
+ * one line once, its lines added up. complete_picking draws an order's lines
+ * ordered by item only, so which of an item's lines a shortfall lands on is
+ * not fixed; the item's total is. One line an item: the lines as they are.
+ */
+function shortPerItem(lines: readonly CompletionProjectionLine[]): ShortPickLine[] {
+  const byItem = new Map<string, CompletionProjectionLine[]>();
+  for (const l of lines) {
+    const key = l.itemId.toLowerCase();
+    byItem.set(key, [...(byItem.get(key) ?? []), l]);
+  }
+  return [...byItem.values()]
+    .filter((ls) => ls.every((l) => l.batch !== null))
+    .map((ls) => ({
+      itemName: ls[0]!.itemName,
+      batch: ls.reduce((t, l) => t + (l.batch ?? 0), 0),
+      owed: ls.reduce((t, l) => t + l.owed, 0),
+    }));
+}
+
+/**
  * The confirm before "Mark picking complete" (F2-2 wires it): what will come up
  * short, what would make the pick fail, and what could not be checked. Null
  * when nothing needs saying. A failed readiness read always says so: the
@@ -801,7 +823,9 @@ export function describeCompletionProjection(
   if (readinessFailed || !projection) return ["Stock couldn't be checked. Picking may come up short."];
   if (projection.capped) return [READINESS_LINES_CAPPED_COPY, 'Picking may come up short.'];
   const out: string[] = [];
-  const shortSentence = describeShortPickLines(projection.shortLines);
+  const shortSentence = describeShortPickLines(
+    projection.oneClick ? shortPerItem(projection.lines) : projection.shortLines,
+  );
   if (shortSentence) out.push(shortSentence);
   for (const f of projection.failingItems) {
     if (f.reason !== 'pick_short_in_warehouse') {
@@ -864,7 +888,7 @@ export interface CompletionConfirmCopy {
 export interface CompletionRacksCopy {
   /** "Where the stock will come from:", or null when no line is listed. */
   heading: string | null;
-  /** One a line: "Notebook: 30 from RC-A, 10 from RC-B". */
+  /** One an item: "Notebook: 30 from RC-A, 10 from RC-B". */
   lines: string[];
   /** The racks could not be read: the pick screen's own sentence. */
   unavailable: string | null;
@@ -880,10 +904,14 @@ export const COMPLETION_CHANGE_RACKS_LABEL = 'Change racks';
  * from Blue 1 (on RC-C)". A part from places not listed is the pick screen's
  * sentence ("5 will come from places not listed here (...), unless you choose
  * racks."), without "unless you choose racks" when the line has no rack to
- * choose. A split that cannot be known here: "taken in the usual order".
+ * choose. A split that cannot be known here: "taken in the usual order"
+ * (without a quantity when that is not certain either).
  */
 export function describeCompletionRackLine(line: CompletionLineRacks): string {
   const name = line.itemName ?? 'An item';
+  if (line.quantity === null) {
+    return `${name}: taken in the usual order, which can include places not listed here.`;
+  }
   if (!line.split) {
     return `${name}: ${fq(line.quantity)}, taken in the usual order, which can include places not listed here.`;
   }

@@ -886,13 +886,45 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     });
   });
 
+  it('one click: an item on two lines is named once, combined (complete_picking orders lines by item only)', () => {
+    const twice = assess('picking_in_progress', [
+      { item: 'pen', requested: 20 },
+      { item: 'pen', requested: 40 },
+    ], [item('pen', { name: 'Pens', heldOwn: 30, here: { rack: 30, site: 0, unplaced: 0, staging: 0 } })]);
+    const racks: PickRackOption[] = ['l1', 'l2'].map((lineId, i) => ({
+      lineId, itemId: 'pen', locationId: 'a', locationName: 'RC-A', locationKind: 'rack', parentName: null,
+      quantity: 30, listOrder: 1, suggestedFor: i === 0 ? 20 : 40, suggestedTake: i === 0 ? 20 : 30, unlistedTake: 0,
+    }));
+    expect(describeCompletionConfirm(projectCompletePicking(twice), false, racks)).toMatchObject({
+      paragraphs: [
+        'Not everything will be picked. Pens: 30 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+      ],
+      racks: { lines: ['Pens: taken in the usual order, which can include places not listed here.'] },
+    });
+    // Saved quantities are each line's own: named per line, as before.
+    const saved = assess('picking_in_progress', [
+      { item: 'pen', requested: 20, picked: 20 },
+      { item: 'pen', requested: 40, picked: 10 },
+    ], [item('pen', { name: 'Pens', heldOwn: 30, here: { rack: 30, site: 0, unplaced: 0, staging: 0 } })]);
+    expect(describeCompletionConfirm(projectCompletePicking(saved), false, racks)).toMatchObject({
+      paragraphs: [
+        'Not everything will be picked. Pens: 10 of 40. It will be owed at hand-over, or you can remove it from the order first.',
+      ],
+      racks: { lines: ['Pens: 30 from RC-A'] },
+    });
+  });
+
   it('a split that cannot be known is "taken in the usual order"', () => {
     expect(
-      describeCompletionRackLine({ lineId: 'l1', itemName: 'Notebook', quantity: 30, split: null, noneListed: false }),
+      describeCompletionRackLine({ lineIds: ['l1'], itemName: 'Notebook', quantity: 30, split: null, noneListed: false }),
     ).toBe('Notebook: 30, taken in the usual order, which can include places not listed here.');
+    // An item on two lines whose total is not certain: no number at all.
+    expect(
+      describeCompletionRackLine({ lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: null, split: null, noneListed: false }),
+    ).toBe('Pens: taken in the usual order, which can include places not listed here.');
     expect(
       describeCompletionRackLine({
-        lineId: 'l1',
+        lineIds: ['l1'],
         itemName: null,
         quantity: 1500,
         split: { takes: [{ locationId: 'a', place: 'RC-A', quantity: 1500 }], unlisted: 0 },
@@ -1137,9 +1169,10 @@ function everything(): string[] {
     { takes: [], unlisted: 2 },
   ]) {
     for (const noneListed of [false, true]) {
-      out.push(describeCompletionRackLine({ lineId: 'l', itemName: 'Pens', quantity: 3, split, noneListed }));
+      out.push(describeCompletionRackLine({ lineIds: ['l'], itemName: 'Pens', quantity: 3, split, noneListed }));
     }
   }
+  out.push(describeCompletionRackLine({ lineIds: ['l', 'm'], itemName: 'Pens', quantity: null, split: null, noneListed: false }));
   out.push(describeCompletionConfirm(null, false, 'failed')!.racks!.unavailable!);
   out.push(
     describeShortPickLines([{ itemName: 'Pens', batch: 0, owed: 60 }])!,

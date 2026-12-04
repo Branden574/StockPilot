@@ -153,6 +153,7 @@ import { trackingForOrder } from '@/server/services/returns-requester';
 import { actionsPanelOffersReads } from '@/lib/orders/actions-panel-reads';
 import { formatNeededBy } from '@/lib/orders/needed-by-format';
 import { neededByChangeView } from '@/lib/orders/needed-by-change';
+import { readPickRacksForConfirm } from '@/lib/orders/pick-racks-read';
 import type { ShortfallPoOffer } from '@/lib/orders/shortfall-po';
 import { cn, formatNumber, formatRelative } from '@/lib/utils';
 import { PageTour } from '@/components/onboarding/page-tour';
@@ -392,13 +393,16 @@ export default async function OrderDetailPage({
   // manager+ → pick/complete/reassign/release).
   const isPickingStatus =
     request.status === 'pick_slip_generated' || request.status === 'picking_in_progress';
-  // The digital pick's own gate, less the warehouse write (read with the
-  // batch, below): a manager or above, or the claimant. The racks for the
-  // completion confirm are read only for them.
+  // Who is shown the racks in the "Mark picking complete" confirm: someone
+  // the digital pick lets pick (a manager or above, or the claimant) who also
+  // gets the confirm (a manager or above, or items:update), less the
+  // warehouse write both ask, which the batch below reads first.
   const pickRacksGate =
     isPickingStatus &&
     (isManagerOrAbove(ctx.role) ||
-      (request.assigned_picker_id !== null && request.assigned_picker_id === ctx.userId));
+      (request.assigned_picker_id !== null &&
+        request.assigned_picker_id === ctx.userId &&
+        can(ctx, 'items:update')));
   // Slice E: an approver outside the order's warehouse is offered none of the
   // panel's steps (every approval step and the notes ask write access; the
   // hand-over follows the same rule), so the panel is not shown to them for
@@ -813,25 +817,27 @@ export default async function OrderDetailPage({
 
     // THE RACKS (0495) for the confirm before "Mark picking complete": where
     // each line will be taken from, and "Change racks". Read only for someone
-    // the digital pick lets pick (a manager or above, or the claimant; the
-    // warehouse write it also asks is checked below, and a dropped answer
-    // names only places the reader may see). A refusal or a fault is
-    // 'failed': the confirm says the racks couldn't be loaded and completion
-    // works as before; only a fault is reported, as on the pick page.
+    // who can pick here, exactly as the digital pick decides it: the gate
+    // above, then write access to the order's warehouse (the same
+    // request-cached access read as slot 1, so no query of its own). An
+    // optional read: bounded (PICK_RACKS_READ_LIMIT_MS) and never rejecting,
+    // so it can neither hold the page nor fail it; a refusal, a fault or a
+    // late answer is 'failed', and the confirm says the racks couldn't be
+    // loaded while completion works as before.
     pickRacksGate
-      ? OrderRequestsService.forCurrentUser()
-          .then((racksSvc) => racksSvc.pickRackOptions(id))
-          .catch((e: unknown): 'failed' => {
-            if (isNextControlFlowError(e)) throw e;
-            if (!(e instanceof ServiceError) || e.code === 'internal_error') {
-              void reportError(e, {
-                tag: 'orders.pick_racks_failed',
-                level: 'warning',
-                organizationId: ctx.organizationId,
-              });
-            }
-            return 'failed';
-          })
+      ? getWarehouseAccess(ctx).then(
+          (wa): Promise<PickRackOption[] | 'failed'> | null =>
+            wa.hasAllAccess || wa.writableIds.includes(request.warehouse_id)
+              ? readPickRacksForConfirm(
+                  () =>
+                    OrderRequestsService.forCurrentUser().then((racksSvc) =>
+                      racksSvc.pickRackOptions(id),
+                    ),
+                  ctx.organizationId,
+                )
+              : null,
+          () => null,
+        )
       : Promise.resolve<PickRackOption[] | 'failed' | null>(null),
   ]);
 

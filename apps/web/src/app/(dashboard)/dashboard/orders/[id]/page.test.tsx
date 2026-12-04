@@ -340,6 +340,8 @@ vi.mock('@/server/services/returns', () => ({
   loadOrderReturns: vi.fn(async () => []),
 }));
 
+import { PICK_RACKS_READ_LIMIT_MS } from '@/lib/orders/pick-racks-read';
+
 import OrderDetailPage from './page';
 
 const ORDER_ID = '11111111-1111-1111-1111-111111111111';
@@ -2299,8 +2301,15 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
       });
       claimant.unmount();
 
+      // The claimant without items:update gets no confirm, so no racks read.
+      pickRackOptions.mockClear();
+      as('staff', []);
+      const noUpdate = await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
+      noUpdate.unmount();
+
       // A manager without write access to the order's warehouse may not pick
-      // here: no confirm at all, as before.
+      // here: no racks read and no confirm at all, as before.
       asManager();
       getWarehouseAccessMock.mockResolvedValue({
         hasAllAccess: false,
@@ -2309,7 +2318,31 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
       });
       orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)]);
       await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
       expect(lastPanelProps().completionConfirm).toBeNull();
+    });
+
+    it("racks that don't answer in time: the page goes on, and the confirm says they couldn't be loaded", async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        asManager();
+        orderAt('picking_in_progress', SO100_LINES);
+        readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+        pickRackOptions.mockImplementation(() => new Promise<PickRackOption[]>(() => {}));
+        const page = OrderDetailPage({ params: Promise.resolve({ id: ORDER_ID }) });
+        await vi.advanceTimersByTimeAsync(PICK_RACKS_READ_LIMIT_MS);
+        render(await page);
+        expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
+        expect(lastPanelProps().completionConfirm).toMatchObject({
+          racks: {
+            unavailable:
+              "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+            changeLabel: null,
+          },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('is never skipped when readiness failed: the confirm says stock could not be checked', async () => {
