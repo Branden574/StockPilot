@@ -93,6 +93,7 @@ export function PickRackChooser({
   disabled = false,
 }: PickRackChooserProps) {
   const headingId = React.useId();
+  const hintId = React.useId();
   const ordered = React.useMemo(
     () => [...options].sort((a, b) => a.listOrder - b.listOrder),
     [options],
@@ -115,15 +116,53 @@ export function PickRackChooser({
   });
   if (ordered.length === 0) return null;
 
-  // Nothing entered yet: where the item is, in the order a pick takes it.
+  // Nothing entered yet: the same box, so the choice is seen before a
+  // quantity is typed (the owner looked for it and found only a grey line).
+  // The racks in the order the pick takes them, what each holds, and the one
+  // line saying what to do. One short row a rack and no empty controls, so an
+  // order of many lines stays short. Nothing here can be chosen yet, so
+  // nothing here takes focus: the rings are drawings, hidden from screen
+  // readers, which hear the hint as the group's description. "Suggested" marks
+  // the first rack when the automatic draw of the owed quantity takes from it
+  // (places not listed can cover it all first).
   if (!(picking > 0)) {
+    const firstSuggested = (ordered[0]?.suggestedTake ?? 0) > 0;
     return (
-      <p
-        className="text-muted-foreground mt-1.5 text-[12px] leading-[18px]"
-        data-testid="pick-rack-where"
+      <div
+        role="group"
+        aria-label={`Racks holding ${itemName}`}
+        aria-describedby={hintId}
+        className="border-border mt-2.5 rounded-md border px-3 py-2"
+        data-testid="pick-rack-resting"
       >
-        On {ordered.map((o) => `${pickRackPlaceLabel(o)} ×${qty(o.quantity)}`).join(' · ')}
-      </p>
+        <p id={hintId} className="text-muted-foreground text-[12px] leading-[18px]">
+          Enter a quantity, then choose the rack to take it from.
+        </p>
+        <ul className="mt-1 grid gap-0.5">
+          {ordered.map((o, i) => (
+            <li
+              key={o.locationId}
+              className="flex items-center gap-2.5 text-[12.5px] leading-[18px]"
+              data-testid="pick-rack-resting-row"
+            >
+              <span
+                aria-hidden="true"
+                className="size-3.5 shrink-0 rounded-full border border-[var(--ed-ink-4)] opacity-50"
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="font-medium">{pickRackPlaceLabel(o)}</span>
+                {i === 0 && firstSuggested ? (
+                  <>
+                    {' '}
+                    <span className="text-muted-foreground ml-1 text-[11.5px]">Suggested</span>
+                  </>
+                ) : null}
+                <span className="text-muted-foreground"> · holds {qty(o.quantity)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     );
   }
 

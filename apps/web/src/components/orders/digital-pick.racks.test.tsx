@@ -304,10 +304,43 @@ describe('DigitalPick — choosing the rack (0495)', () => {
     expect(document.getElementById('pick-line-notebooks')).toHaveFocus();
   });
 
-  it('with nothing entered yet, the line says where the item is, in the order the pick takes it', () => {
+  it('with nothing entered yet, the racks are listed at once, the first suggested, with the one line saying what to do', () => {
     renderPick(OPTIONS, [line('notebooks', 'Notebook', 60, null)]);
     expect(screen.queryByRole('group', { name: /Take/ })).toBeNull();
-    expect(screen.getByTestId('pick-rack-where')).toHaveTextContent('On RC-A ×80 · Blue 1 (on RC-B) ×70 · RC-D ×30');
+    const group = screen.getByRole('group', { name: 'Racks holding Notebook' });
+    // The hint is the group's description, word for word.
+    expect(group).toHaveAccessibleDescription('Enter a quantity, then choose the rack to take it from.');
+    expect(within(group).getAllByTestId('pick-rack-resting-row').map((r) => r.textContent)).toEqual([
+      'RC-A Suggested · holds 80',
+      'Blue 1 (on RC-B) · holds 70',
+      'RC-D · holds 30',
+    ]);
+    // Nothing to choose yet, and nothing that takes focus and does nothing.
+    expect(within(group).queryAllByRole('radio')).toEqual([]);
+    expect(within(group).queryAllByRole('button')).toEqual([]);
+    expect(within(group).queryAllByRole('checkbox')).toEqual([]);
+    expect(within(group).queryAllByRole('spinbutton')).toEqual([]);
+    expect(group).not.toHaveAttribute('tabindex');
+    expect(group.querySelectorAll('[tabindex], input, button, a, select, textarea')).toHaveLength(0);
+  });
+
+  it('once a quantity is entered the resting list becomes the chooser, exactly as before', async () => {
+    const user = renderPick(OPTIONS, [line('notebooks', 'Notebook', 60, null)]);
+    await user.type(screen.getByLabelText('Picked quantity for Notebook'), '60');
+    expect(screen.queryByRole('group', { name: 'Racks holding Notebook' })).toBeNull();
+    const group = screen.getByRole('group', { name: 'Take 60 of Notebook from' });
+    expect(within(group).getByRole('radio', { name: 'RC-A Suggested' })).toBeChecked();
+    expect(within(group).queryByText('Enter a quantity, then choose the rack to take it from.')).toBeNull();
+    // Clearing the quantity goes back to the list.
+    await user.clear(screen.getByLabelText('Picked quantity for Notebook'));
+    expect(screen.getByRole('group', { name: 'Racks holding Notebook' })).toBeInTheDocument();
+  });
+
+  it('resting: "Suggested" is not put on a rack the automatic draw takes nothing from', () => {
+    renderPick([opt(RA, 'RC-A', 80, 1, 0, { unlistedTake: 60 })], [line('notebooks', 'Notebook', 60, null)]);
+    const group = screen.getByRole('group', { name: 'Racks holding Notebook' });
+    expect(within(group).getAllByTestId('pick-rack-resting-row').map((r) => r.textContent)).toEqual(['RC-A · holds 80']);
+    expect(within(group).queryByText('Suggested')).toBeNull();
   });
 
   it('says when places not listed come first', () => {
