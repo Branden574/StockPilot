@@ -326,11 +326,14 @@ describe('canPostReceipt', () => {
     expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(false);
   });
 
-  it('is true for a manager without purchase_orders:manage or without purchase_orders:read', () => {
-    for (const permission of ['purchase_orders:manage', 'purchase_orders:read'] as const) {
-      const revoked = effectivePermissions('manager', [], [{ permission, granted: false }]);
-      expect(canPostReceipt({ role: 'manager', permissions: revoked }), permission).toBe(true);
-    }
+  it('is true for a manager without purchase_orders:manage', () => {
+    const revoked = effectivePermissions('manager', [], [{ permission: 'purchase_orders:manage', granted: false }]);
+    expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(true);
+  });
+
+  it('is false for a manager without purchase_orders:read (the database cannot read the order)', () => {
+    const revoked = effectivePermissions('manager', [], [{ permission: 'purchase_orders:read', granted: false }]);
+    expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(false);
   });
 
   it('answers false, without throwing, for a role that is not one of the five', () => {

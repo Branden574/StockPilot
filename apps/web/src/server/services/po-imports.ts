@@ -43,6 +43,7 @@ import {
   type ResolvedTrackingProfile,
   type TrackingProfileCache,
 } from './sports-profiles';
+import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { buildPoCharges } from '@/lib/po-imports/charges';
 import {
   chooseImportPoNumber,
@@ -79,9 +80,11 @@ import {
 import {
   checkPoNumber,
   flaggedSportsMappings,
+  isManagerOrAbove,
   lineNeedsMappingConfirmation,
   meaningKeepsFlaggedValues,
   optionalPoImportDisplayNameSchema,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
   poImportDisplayNameSchema,
 } from '@stockpilot/core';
 
@@ -94,6 +97,14 @@ import type {
   PoImportStatus,
   PoImportUploaderProfile,
 } from '@stockpilot/core';
+
+/**
+ * Approving an import into a warehouse where the caller may not change
+ * purchase orders: below manager only staff assigned to it may (never a
+ * viewer).
+ */
+export const PO_IMPORT_WAREHOUSE_REFUSED_COPY =
+  "You can't approve this import into that warehouse: your access there doesn't let you change purchase orders. Ask a manager.";
 
 export interface PoImportRow {
   id: string;
@@ -1719,6 +1730,11 @@ export class PoImportsService {
   async approve(input: ApprovePoImportInput): Promise<{ poId: string }> {
     assertModuleEnabled(this.ctx, 'po_imports');
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // Approving drafts a purchase order, so it asks what drafting one asks:
+    // View purchase orders, and the destination's warehouse writable. Asked
+    // before anything is read or written; resolveDestinationLocation asks the
+    // same of the place it settles on.
+    await this.assertCanDraftInto(input.warehouseId);
 
     const { header, lines } = await this.get(input.poImportId);
     // A read-then-act check: it gives the common case a clear message and
@@ -2132,6 +2148,18 @@ export class PoImportsService {
       if (message.includes('po_import_not_found')) {
         throw new ServiceError('not_found', 'PO import not found.');
       }
+      if (message.includes('destination_warehouse_forbidden')) {
+        // The database asks the warehouse rule too (migration 0493); the same
+        // sentence as the check above, for an access change in between.
+        throw new ServiceError('forbidden', PO_IMPORT_WAREHOUSE_REFUSED_COPY);
+      }
+      if (message.trim() === 'forbidden') {
+        // The function's own permission check (membership, Manage and View
+        // purchase orders, migration 0493). The web asked Manage and View
+        // above, so this is an access change in between: the same words as
+        // the View check in assertCanDraftInto.
+        throw new ServiceError('forbidden', 'Missing permission: purchase_orders:read');
+      }
       if (message.includes('line_amount_invalid')) {
         throw new ServiceError(
           'validation_error',
@@ -2301,16 +2329,46 @@ export class PoImportsService {
   }
 
   /**
+   * The purchase order insert rule, for a purchase order an approval drafts:
+   * View purchase orders, and below manager write access to the warehouse
+   * (user_can_access_warehouse 'write': staff assigned to it, never a
+   * viewer). Managers and above write in every warehouse of the
+   * organization, so the role is the whole rule for them (the destination's
+   * own read keeps it to this organization's warehouse). Refused in words; a
+   * failed read of the caller's own access refuses as retryable, with
+   * nothing changed.
+   */
+  private async assertCanDraftInto(warehouseId: string): Promise<void> {
+    assertPermission(this.ctx, 'purchase_orders:read');
+    if (isManagerOrAbove(this.ctx.role)) return;
+    try {
+      await assertWarehouseAccess(warehouseId, 'write', this.ctx);
+    } catch (e) {
+      if (!(e instanceof ForbiddenError)) throw e;
+      if (e.accessUnreadable) {
+        throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+          reason: 'failed',
+          retryable: true,
+        });
+      }
+      throw new ServiceError('forbidden', PO_IMPORT_WAREHOUSE_REFUSED_COPY);
+    }
+  }
+
+  /**
    * Validates the caller's chosen destination location and returns its id.
    * The location must exist, belong to this org AND the given warehouse, and
-   * not be deleted. There is deliberately NO fallback: a missing or foreign
-   * id throws instead of silently receiving into an auto-picked — or, worse,
-   * auto-created — location. Approval requires an explicit location choice.
+   * not be deleted, and the caller must be able to draft a purchase order
+   * into that warehouse (assertCanDraftInto). There is deliberately NO
+   * fallback: a missing or foreign id throws instead of silently receiving
+   * into an auto-picked — or, worse, auto-created — location. Approval
+   * requires an explicit location choice.
    */
   private async resolveDestinationLocation(
     warehouseId: string,
     preferredLocationId: string | null = null,
   ): Promise<string> {
+    await this.assertCanDraftInto(warehouseId);
     if (preferredLocationId) {
       const { data: chosen, error } = await this.ctx.supabase
         .from('locations')
@@ -2789,7 +2847,10 @@ export class PoImportsService {
 
       // Keep any item still referenced by a non-cancelled PO (it may yet receive
       // stock there). The just-cancelled import has no PO, so nothing to exclude
-      // on that account.
+      // on that account. A LEFT embed, and a line whose PO the caller cannot
+      // read keeps its item: purchase orders are read by purchase_orders_select
+      // alone (the read permission and, below manager, the warehouse scope),
+      // while their lines stay readable, so such a line comes back with no PO.
       let poLines: Array<Record<string, unknown>>;
       try {
         poLines = await fetchAllRowsByIds<Record<string, unknown>>(
@@ -2797,7 +2858,7 @@ export class PoImportsService {
           (batch) => (from, to) =>
             ctx.supabase
               .from('purchase_order_items')
-              .select('item_id, po:purchase_orders!inner(status)')
+              .select('item_id, po:purchase_orders(status)')
               .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org
               .in('item_id', batch)
               .order('id')
@@ -2812,7 +2873,8 @@ export class PoImportsService {
       for (const row of poLines) {
         const poField = row.po as { status?: string } | { status?: string }[] | null;
         const poStatus = Array.isArray(poField) ? poField[0]?.status : poField?.status;
-        if (poStatus && poStatus !== 'cancelled') keep.add(row.item_id as string);
+        // No status: a PO the caller cannot read. Keep (fail closed).
+        if (poStatus !== 'cancelled') keep.add(row.item_id as string);
       }
       const toArchive = cand.filter((c) => !keep.has(c.id));
       if (toArchive.length === 0) return;

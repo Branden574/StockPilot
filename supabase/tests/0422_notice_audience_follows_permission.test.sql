@@ -406,7 +406,15 @@ select is(
   '7b53d7d107211e42620800cb1de7d476|679e6193e3dbe5644055e835e8209043|true|{search_path=public}',
   'T7b: _notify_recipients is 0313''s body (679e6193) with the one Act-as line added');
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, $a$
+  -- Since 0492 the body also carries 0492's two lines (its own suite, C3a,
+  -- pins them); they are put back first.
+  (select md5(replace(replace(p.prosrc, $u$      -- 0492: the owners, admins and managers who hold Manage and View purchase orders.
+      select user_id from public._notify_po_audience(new.organization_id)$u$, $v$      select user_id from public._notify_recipients(new.organization_id)$v$), $u$
+      -- 0492: only people who may read this purchase order.
+      and public._notify_po_readable_by(new.id, u)$u$, '')) || '|' || md5(replace(replace(replace(p.prosrc, $u$      -- 0492: the owners, admins and managers who hold Manage and View purchase orders.
+      select user_id from public._notify_po_audience(new.organization_id)$u$, $v$      select user_id from public._notify_recipients(new.organization_id)$v$), $u$
+      -- 0492: only people who may read this purchase order.
+      and public._notify_po_readable_by(new.id, u)$u$, ''), $a$
        -- The creator only while still a member of the organization:
        -- removing someone, or their leaving, deletes only the membership row.
        where public._notify_is_current_member(new.organization_id, new.created_by)$a$, ''))
@@ -415,7 +423,15 @@ select is(
   'fd39932ad6c3c21b3e4e8d19a219845c|e80cc4f94048040e8a9d7daf83179f60|true|{search_path=public}',
   'T7c: _notify_po_status is 0092''s body (e80cc4f9) with the creator''s membership clause added');
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, $a$
+  -- Since 0492 the body also carries 0492's two lines (its own suite, C3b,
+  -- pins them); they are put back first.
+  (select md5(replace(replace(p.prosrc, $u$      -- 0492: the owners, admins and managers who hold Manage and View purchase orders.
+      select user_id from public._notify_po_audience(new.organization_id)$u$, $v$      select user_id from public._notify_recipients(new.organization_id)$v$), $u$
+      -- 0492: only people who may read this purchase order.
+      and public._notify_po_readable_by(v_po.id, u)$u$, '')) || '|' || md5(replace(replace(replace(p.prosrc, $u$      -- 0492: the owners, admins and managers who hold Manage and View purchase orders.
+      select user_id from public._notify_po_audience(new.organization_id)$u$, $v$      select user_id from public._notify_recipients(new.organization_id)$v$), $u$
+      -- 0492: only people who may read this purchase order.
+      and public._notify_po_readable_by(v_po.id, u)$u$, ''), $a$
        -- The creator only while still a member of the organization.
        where public._notify_is_current_member(new.organization_id, v_po.created_by)$a$, ''))
           || '|' || p.prosecdef::text || '|' || p.proconfig::text
@@ -441,8 +457,8 @@ select is(
   || ',seat:' || pg_temp.mine('purchase_order.status_changed', 'po_id', :poSeat, :seat)
   || ',stf:' || pg_temp.mine('purchase_order.status_changed', 'po_id', :poStf, :stf)
   || '|' || pg_temp.who('purchase_order.status_changed', 'po_id', :poGone),
-  'dis:0,gone:0,seat:0,stf:1|adm,admRev,mgr,mgrRev,own',
-  'T8a: a purchase order''s status change tells its creator only while they are a current member (not one removed, disabled or an Act-as seat): a current creator (staff) is told, and so are the owners, admins and managers');
+  'dis:0,gone:0,seat:0,stf:1|adm,admRev,mgr,own',
+  'T8a: a purchase order''s status change tells its creator only while they are a current member (not one removed, disabled or an Act-as seat): a current creator (staff) is told, and so are the owners, admins and managers who manage and read purchase orders (0492: not the manager whose purchase_orders:manage was revoked)');
 insert into public.receipts (id, organization_id, purchase_order_id, warehouse_id, receipt_number, status, received_by, immutable_hash) values
   (:rcStf,  :orgA, :poStf,  :whA1, 'S36A-R-1', 'posted', :mgr, 'hash-s36a-1'),
   (:rcGone, :orgA, :poGone, :whA1, 'S36A-R-2', 'posted', :mgr, 'hash-s36a-2'),
@@ -454,8 +470,8 @@ select is(
   || ',seat:' || pg_temp.mine('po.received', 'po_id', :poSeat, :seat)
   || ',stf:' || pg_temp.mine('po.received', 'po_id', :poStf, :stf)
   || '|' || pg_temp.who('po.received', 'po_id', :poGone),
-  'dis:0,gone:0,seat:0,stf:1|adm,admRev,mgr,mgrRev,own',
-  'T8b: a posted receipt tells the purchase order''s creator only while they are a current member (not one removed, disabled or an Act-as seat): a current creator is told, and so are the owners, admins and managers');
+  'dis:0,gone:0,seat:0,stf:1|adm,admRev,mgr,own',
+  'T8b: a posted receipt tells the purchase order''s creator only while they are a current member (not one removed, disabled or an Act-as seat): a current creator is told, and so are the owners, admins and managers who manage and read purchase orders (0492: not the manager whose purchase_orders:manage was revoked)');
 update public.order_requests set status = 'denied', denied_reason = 'Not this term' where id in (:oDenStf, :oDenGone);
 update public.order_requests set status = 'staged_for_pickup' where id in (:oStgStf, :oStgGone);
 select is(

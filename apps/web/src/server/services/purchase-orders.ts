@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { assertWarehouseAccess, getWarehouseAccess } from '@/lib/auth/warehouse';
+import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { OVERDUE_PO_STATUSES } from '@/lib/purchase-orders/tabs';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -38,7 +38,9 @@ import { InventoryService } from './inventory';
 import {
   createItemSchema,
   formatLimit,
+  isManagerOrAbove,
   MAX_PO_LINES,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
   pastExpectedDayCutoff,
 } from '@stockpilot/core';
 
@@ -69,6 +71,22 @@ type SavedDraft = {
   /** Items left off because they are already on an open PO (reorder only). */
   skippedItemIds: string[];
 };
+
+/**
+ * A change to a purchase order the caller may read but not write: its
+ * destination is in a warehouse where their access is view only. Below
+ * manager only a viewer reaches it (staff read and write the same
+ * warehouses), so it says so.
+ */
+const PO_VIEW_ONLY_COPY =
+  "Your warehouse access is view only, so you can't change this purchase order.";
+
+/** The warehouse of a purchase order's destination, as get() embeds it. */
+function destinationWarehouseOf(po: unknown): string | null {
+  const dest = (po as { destination?: unknown }).destination;
+  const destRow = Array.isArray(dest) ? dest[0] : dest;
+  return (destRow as { warehouse_id?: string | null } | null | undefined)?.warehouse_id ?? null;
+}
 
 /** The unique index on a live PO's number (cancelled POs excepted). */
 const PO_NUMBER_INDEX = 'purchase_orders_org_ponumber_active_key';
@@ -561,9 +579,11 @@ export class PurchaseOrdersService {
    *     view-filter is IGNORED for them, same as list());
    *   • all-access + view-filter → that single warehouse;
    *   • all-access, no filter → null (org-wide, left-join semantics).
-   * The ids only ever NARROW: purchase_orders' RLS floor is org
-   * membership (mig 0140), so no id list can widen what the caller's
-   * own client could already read.
+   * The ids only ever NARROW: purchase_orders' RLS (purchase_orders_select
+   * alone) already applies the read permission and, below manager, the
+   * warehouse scope, so no id list can widen what the caller's own client
+   * could already read. The web's rule stays the stricter one: it also hides
+   * POs with no warehouse from a member limited to some warehouses.
    */
   private async warehouseScope(params: {
     warehouseId?: string;
@@ -707,9 +727,7 @@ export class PurchaseOrdersService {
     if (error) throw new ServiceError('internal_error', error.message);
     if (!po) throw new ServiceError('not_found', 'Purchase order not found');
 
-    const dest = (po as { destination?: unknown }).destination;
-    const destRow = Array.isArray(dest) ? dest[0] : dest;
-    const wh = (destRow as { warehouse_id?: string | null } | null | undefined)?.warehouse_id ?? null;
+    const wh = destinationWarehouseOf(po);
     if (wh) {
       const access = await getWarehouseAccess(this.ctx);
       if (!access.hasAllAccess && !access.readableIds.includes(wh)) {
@@ -762,6 +780,36 @@ export class PurchaseOrdersService {
     });
 
     return { po, lines: linesWithImages };
+  }
+
+  /**
+   * A change to an existing purchase order needs write access to the warehouse
+   * of its destination, as the database's purchase order update policy asks
+   * (user_can_access_warehouse 'write': managers and above, and staff assigned
+   * to it, never a viewer). get() asks read access only, which a viewer has in
+   * the warehouses they are assigned to, so this refuses a viewer's change
+   * here, in words, before anything is written. No destination, or a place in
+   * no warehouse, stays open, as in the database. Called with get()'s row by
+   * updateStatus, updateNotes, renamePoNumber and update.
+   */
+  private async assertPoWritable(po: unknown): Promise<void> {
+    const wh = destinationWarehouseOf(po);
+    // Managers and above write in every warehouse: the role is the whole rule
+    // (getWarehouseAccess), so they skip the access read.
+    if (!wh || isManagerOrAbove(this.ctx.role)) return;
+    try {
+      await assertWarehouseAccess(wh, 'write', this.ctx);
+    } catch (e) {
+      if (!(e instanceof ForbiddenError)) throw e;
+      // A failed read of the caller's own access is not a scope: it claims none.
+      if (e.accessUnreadable) {
+        throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+          reason: 'failed',
+          retryable: true,
+        });
+      }
+      throw new ServiceError('forbidden', PO_VIEW_ONLY_COPY);
+    }
   }
 
   /**
@@ -910,6 +958,10 @@ export class PurchaseOrdersService {
   ): Promise<{ id: string | null; poNumber: string; skippedItemIds: string[] }> {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // The database's insert policy needs View purchase orders too: a member
+    // who may manage but not read is refused here, in the permission's words,
+    // instead of by the save.
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     // Validate the destination location is in a warehouse the user can write to
     // (and reject a warehouse-less one). Also capture the warehouse_id so we can
@@ -1239,6 +1291,7 @@ export class PurchaseOrdersService {
 
     // Fetch the current PO (org-scoped, permission-gated).
     const { po } = await this.get(id);
+    await this.assertPoWritable(po); // the destination it has now (the new one: below)
     const currentStatus = (po as { status?: string }).status ?? '';
     if (currentStatus !== 'draft') {
       throw new ServiceError('forbidden', 'Only draft purchase orders can be edited.');
@@ -1419,6 +1472,7 @@ export class PurchaseOrdersService {
     if (trimmed.length > 100) throw new ServiceError('validation_error', 'PO number is too long.');
 
     const { po } = await this.get(id);
+    await this.assertPoWritable(po);
     const currentStatus = (po as { status?: string }).status ?? '';
     const currentNumber = (po as { po_number?: string }).po_number ?? '';
     if (currentStatus === 'cancelled') {
@@ -1486,6 +1540,7 @@ export class PurchaseOrdersService {
     // caller can't see this PO. Reused so notes editing can't reach another
     // org's (or an inaccessible warehouse's) PO.
     const { po } = await this.get(id);
+    await this.assertPoWritable(po);
     const before = (po as { notes?: string | null }).notes ?? null;
     const nextNotes = trimmed.length > 0 ? trimmed : null;
 
@@ -1517,6 +1572,7 @@ export class PurchaseOrdersService {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
     const { po } = await this.get(id); // throws not_found if user can't see this PO's warehouse
+    await this.assertPoWritable(po); // forbidden if they may only view it
     // Cancelled is terminal. A cancelled PO releases its po_number (the partial
     // unique index only covers non-cancelled rows), so its number may already
     // have been reissued to a new active PO — reopening it would collide. Block
@@ -1751,6 +1807,12 @@ export class PurchaseOrdersService {
     // non-cancelled PO (a cancelled PO is excluded — and such an item may yet
     // receive stock + auto-unarchive there).
     //
+    // A LEFT embed, and a line whose PO the caller cannot read keeps its item.
+    // Purchase orders are read by purchase_orders_select alone (the read
+    // permission and, below manager, the warehouse scope), while their lines
+    // stay readable to every member, so such a line comes back with no PO and
+    // still counts as "on a live PO".
+    //
     // Batched AND paged: an unpaged read was cut at 1000 lines with no
     // error, and a dropped line that would have said "keep" archived an item
     // a live PO still needs. One `.in()` past ~215 ids failed outright.
@@ -1762,7 +1824,7 @@ export class PurchaseOrdersService {
         (batch) => (from, to) =>
           ctx.supabase
             .from('purchase_order_items')
-            .select('item_id, quantity_received, po:purchase_orders!inner(status)')
+            .select('item_id, quantity_received, po:purchase_orders(status)')
             .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org
             .in('item_id', batch)
             .order('id')
@@ -1786,7 +1848,8 @@ export class PurchaseOrdersService {
       if (Number(row.quantity_received) > 0) keep.add(itemId);
       const poField = row.po as { status?: string } | { status?: string }[] | null;
       const poStatus = Array.isArray(poField) ? poField[0]?.status : poField?.status;
-      if (poStatus && poStatus !== 'cancelled') keep.add(itemId);
+      // No status: a PO the caller cannot read. Keep (fail closed).
+      if (poStatus !== 'cancelled') keep.add(itemId);
     }
 
     const toRetire = cand.filter((c) => !keep.has(c.id));
@@ -1933,8 +1996,7 @@ export class PurchaseOrdersService {
    * matter (hence `gt`, which also guarantees progress).
    *
    * Reads through the caller's client: a signed-in user sees the POs RLS lets
-   * them see (anyone who may manage POs: all of the org's); the cron's
-   * service client sees all.
+   * them see; the cron's service client sees all.
    */
   private async openPoItemIds(): Promise<Set<string>> {
     const out = new Set<string>();
@@ -2020,6 +2082,9 @@ export class PurchaseOrdersService {
   }> {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // Checked once here, as createDraftPo checks it per draft, so a member
+    // without View purchase orders gets one refusal, not one per supplier.
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     type Row = {
       id: string;
@@ -2187,6 +2252,8 @@ export class PurchaseOrdersService {
   }> {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // As createDraftsFromItems: one refusal without View purchase orders.
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     type Row = {
       id: string;
