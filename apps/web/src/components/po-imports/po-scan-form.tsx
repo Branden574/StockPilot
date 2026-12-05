@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 
 import { PO_IMPORT_DISPLAY_NAME_MAX } from '@stockpilot/core';
 
@@ -190,12 +191,10 @@ export function PoScanForm() {
         toast.success('Scan extracted cleanly. Ready to approve.');
       }
       router.push(`/dashboard/purchase-orders/imports/${json.id}`);
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? e.message
-          : "Couldn't reach the scan service. Check your network and try again.",
-      );
+    } catch {
+      // Only the request itself rejects here (its answer is read with a
+      // catch): no answer, never the browser's words (B107).
+      toast.error(SERVER_UNREACHABLE_COPY);
     } finally {
       stopProgress();
       setBusy(false);

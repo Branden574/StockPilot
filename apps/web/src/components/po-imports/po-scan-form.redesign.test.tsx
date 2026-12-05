@@ -9,6 +9,8 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
 }));
 
+import { toast } from 'sonner';
+
 import { PoScanForm } from './po-scan-form';
 
 /**
@@ -101,6 +103,29 @@ describe('PoScanForm PO number box', () => {
     const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
     expect(body.get('mode')).toBe('separate');
     expect(body.has('poNumber')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
+
+// B107: a scan that got no answer says so, never the browser's words.
+describe('PoScanForm when the request gets no answer', () => {
+  it("says the server couldn't be reached", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith('Failed to fetch');
     vi.unstubAllGlobals();
   });
 });
