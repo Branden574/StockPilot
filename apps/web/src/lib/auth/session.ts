@@ -321,7 +321,10 @@ const loadSessionAndContext = cache(async (): Promise<LoadedContext> => {
   // below), and /onboarding reads again with its own error check; code that
   // must tell a failed read from no membership asks readSessionMemberships.
   // The code only, never the message, which can quote request details.
-  const membershipsUnreadable = membersRes.error != null;
+  // Only a list is an answer (B133, as api-context's answerOf): postgrest-js
+  // also resolves some gateway answers with no error and data null, which is
+  // not "no membership" either.
+  const membershipsUnreadable = membersRes.error != null || !Array.isArray(membersRes.data);
   if (membershipsUnreadable) {
     console.warn('[session] membership read failed:', membersRes.error?.code || 'unknown');
   }
@@ -527,6 +530,13 @@ export const requireOrgContextForLayout = cache(
   async (orgId?: string): Promise<OrgContext> => (await resolveOrgContext(orgId)).ctx,
 );
 
+/**
+ * Where a page goes when the membership list could not be read (B133): the
+ * workspace-access page, told to say the workspace did not load and offer Try
+ * again instead of deciding anything from a read that did not happen.
+ */
+export const WORKSPACE_UNREADABLE_PATH = '/onboarding?workspace=unreadable';
+
 /** The context and the code gate's reads, before the set-up rule (requireOrgContext above). */
 const resolveOrgContext = cache(
   async (orgId?: string): Promise<{ ctx: OrgContext; reads: StepUpReads }> => {
@@ -539,6 +549,7 @@ const resolveOrgContext = cache(
       orgRole,
       orgId: defaultOrgId,
       orgName,
+      membershipsUnreadable,
       bundle,
     } = await loadSessionAndContext();
     if (!session) redirect(await signInPath());
@@ -571,7 +582,10 @@ const resolveOrgContext = cache(
     // by ctx.organizationId — so writes were aimed at an org the user had been
     // removed from, with a role they held somewhere else.
     const targetOrgId = orgId ?? defaultOrgId;
-    if (!targetOrgId) redirect('/onboarding');
+    // A membership list that could not be read is not "no workspace" (B133):
+    // the person is told it did not load and offered Try again, never the
+    // card for an account with no workspace.
+    if (!targetOrgId) redirect(membershipsUnreadable ? WORKSPACE_UNREADABLE_PATH : '/onboarding');
 
     if (orgId && orgId !== defaultOrgId) {
       // The bundle already holds EVERY accepted membership of this user, so an
@@ -598,13 +612,17 @@ const resolveOrgContext = cache(
         };
       }
       const supabase = await createClient();
-      const { data: member } = await supabase
+      const { data: member, error: memberError } = await supabase
         .from('organization_members')
         .select('role, organizations:organization_id (name)')
         .eq('organization_id', orgId)
         .eq('user_id', session.userId)
         .not('accepted_at', 'is', null)
         .maybeSingle();
+      if (memberError) {
+        console.warn('[session] membership read failed:', memberError.code || 'unknown');
+        redirect(WORKSPACE_UNREADABLE_PATH);
+      }
       if (!member) redirect('/onboarding');
       const orgs = (member as { organizations: { name: string } | { name: string }[] | null })
         .organizations;
@@ -621,7 +639,7 @@ const resolveOrgContext = cache(
       };
     }
 
-    if (!orgRole) redirect('/onboarding');
+    if (!orgRole) redirect(membershipsUnreadable ? WORKSPACE_UNREADABLE_PATH : '/onboarding');
 
     // Legacy reads (no bundle) attach nothing, and withContext() then reads the
     // org row and modules the way it always has.

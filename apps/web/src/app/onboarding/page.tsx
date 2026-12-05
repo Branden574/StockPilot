@@ -30,7 +30,8 @@ export const metadata: Metadata = {
  * Only a platform admin creates a workspace (owner decision b.9, docket S20),
  * so the page decides what to show in this order:
  *   1. a member of a workspace goes to the dashboard;
- *   2. a membership read that failed gets a card that offers to try again, and
+ *   2. a membership read that failed, here or on the page that sent the person
+ *      here (?workspace=unreadable), gets a card that offers to try again, and
  *      nothing else is decided: an unreadable read is not "no workspace";
  *   3. a platform admin who passes the same checkPlatformAdmin({ requireStepUp:
  *      true }) as createOrganizationAction gets the create form, so the form
@@ -41,8 +42,26 @@ export const metadata: Metadata = {
  *      with no workspace (Settings > Profile is inside the dashboard).
  * The action still runs its own check; this page only decides what to show.
  */
-export default async function OnboardingPage() {
+export default async function OnboardingPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ workspace?: string | string[] }>;
+} = {}) {
   const session = await requireSession();
+
+  // B133: a page whose membership read failed sends the person here with
+  // ?workspace=unreadable (WORKSPACE_UNREADABLE_PATH). Nothing is decided from
+  // a read that did not happen, and nothing is read again here: a read that
+  // works here while the page's keeps failing would send them back to the
+  // dashboard and round again. Try again is theirs to press.
+  if ((await searchParams)?.workspace === 'unreadable') {
+    return (
+      <OnboardingFrame>
+        <MembershipUnreadableCard />
+      </OnboardingFrame>
+    );
+  }
+
   const supabase = await createClient();
 
   // If they already belong to an org, skip onboarding.
@@ -197,8 +216,8 @@ function MembershipUnreadableCard() {
   return (
     <AuthCard
       eyebrow="Workspace access"
-      title="Your workspaces"
-      description="We could not check your workspaces just now. Try again in a moment."
+      title="Your workspace"
+      description="We couldn't load your workspace. Check your connection and try again."
     >
       {/* A member lands on the dashboard once the read works; anyone else comes back here. */}
       <Button asChild className="h-11 w-full text-[14px]">
