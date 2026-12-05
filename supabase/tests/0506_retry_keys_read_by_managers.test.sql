@@ -2,14 +2,16 @@
 -- pgTAP proof for 0506 (docket S104): an organization's retry-key rows
 -- (idempotency_keys) are read through the Data API by its managers, admins
 -- and owner only; staff and viewers read none, a member of another
--- organization reads none, and nobody signed out reads any. The two
--- functions that read the table as the caller already require a manager, and
--- the definer functions read it as their owner, so no app flow changes.
+-- organization reads none, and nobody signed out reads any. The four
+-- functions that read the table as the caller (two in public, two in ledger)
+-- already require a manager, and the definer functions read it as their
+-- owner, so no app flow changes. R1 holds 0506's preflight to every schema
+-- such a reader lives in.
 -- Made-up data only; namespace 50600000; begin/rollback.
 
 begin;
 
-select plan(9);
+select plan(11);
 
 \set orgA '\'50600000-0000-0000-0000-00000000000a\''
 \set orgB '\'50600000-0000-0000-0000-00000000000b\''
@@ -84,6 +86,46 @@ select is(
   (select array_agg(a::text order by a::text) from pg_class c, unnest(c.relacl) a where c.oid = 'public.idempotency_keys'::regclass)::text,
   '{authenticated=arw/postgres,postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}',
   'S3: control: table privileges unchanged');
+
+-- K7: the form ledger.post_receipt_v2 reads keys in (FOR UPDATE) also needs
+-- the write rule (managers), so a staff member's locking read finds none.
+create function pg_temp.locking_reads(p_uid uuid) returns text language plpgsql as $$
+declare v_out text;
+begin
+  begin
+    perform set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    select count(*)::text into v_out
+      from (select 1 from public.idempotency_keys
+             where organization_id = '50600000-0000-0000-0000-00000000000a' for update) x;
+    raise exception using errcode = 'XX104', message = v_out;
+  exception
+    when sqlstate 'XX104' then null;
+    when others then v_out := sqlstate || '|' || sqlerrm;
+  end;
+  perform set_config('role', 'none', true);
+  perform set_config('request.jwt.claims', '', true);
+  return v_out;
+end $$;
+select is(pg_temp.locking_reads(:stf) || '/' || pg_temp.locking_reads(:mgr), '0/2',
+          'K7: a locking read (the receipt function''s form) finds no key for staff, all of them for a manager');
+
+-- R1: every function outside the system schemas whose body names the table
+-- and runs as the caller is one of the four 0506's preflight pins (public and
+-- ledger; same bodies). A caller-run reader in another schema, or a changed
+-- body, fails here.
+select is(
+  (select string_agg(n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')|' || md5(p.prosrc),
+                     E'\n' order by n.nspname, p.proname)
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\_%'
+      and p.prosrc ~* 'idempotency_keys' and not p.prosecdef
+      and p.proname not in ('tg_idempotency_keys_guard')),
+  'ledger.distribute_bundle(p_bundle_id uuid, p_quantity numeric, p_warehouse_id uuid, p_allow_shortage boolean, p_schedule_event_id uuid, p_notes text, p_idempotency_key text)|52aa32489d62af5c89355b67f6493ea3' || E'\n' ||
+  'ledger.post_receipt_v2(p_purchase_order_id uuid, p_warehouse_id uuid, p_lines jsonb, p_idempotency_key text, p_request_hash text, p_notes text)|43d8753704c547012befef950747b965' || E'\n' ||
+  'public.draft_order_shortfall_pos(p_order_id uuid, p_lines jsonb, p_idempotency_key text)|7434557682c40aa984ef27d90fa77e22' || E'\n' ||
+  'public.start_targeted_recount(p_org uuid, p_occurrence_ids uuid[], p_item_ids uuid[], p_notes text, p_idempotency_key text)|5096548529d92d7a7e8aec2b4791e305',
+  'R1: the caller-run readers of the table are the four 0506 pins (two in public, two in ledger)');
 
 select * from finish();
 rollback;

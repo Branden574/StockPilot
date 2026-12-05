@@ -5,9 +5,9 @@
 --
 -- ── WHAT ──────────────────────────────────────────────────────────────────
 -- 0. Preflight (block $s104_pre$): the table's two rules, its privileges and
---    the readers below are the ones this file was written against; else
---    55000 (hint s104_pre) before anything changes. A second run stops here
---    too (the read rule is no longer the one pinned).
+--    the readers below (public and ledger) are the ones this file was
+--    written against; else 55000 (hint s104_pre) before anything changes. A
+--    second run stops here too (the read rule is no longer the one pinned).
 -- 1. idempotency_keys_select is restated: for signed-in callers only, and
 --    the row's organization must be one where the caller is a manager or
 --    above (has_org_role(organization_id, 'manager'): accepted, not
@@ -15,11 +15,16 @@
 --    write rule (managers) is unchanged.
 -- 2. Post-check (block $s104_post$): the rule is this file's, or 55000.
 --
--- Readers, checked in the preflight: the two functions that read the table
--- as the caller (draft_order_shortfall_pos, start_targeted_recount) refuse
--- anyone below manager before they read it; the four return functions that
--- read it are SECURITY DEFINER (they read as their owner); the web reads it
--- only with the service role (the weekly digest's claim); the phone never.
+-- Readers, checked in the preflight (every function in the public and ledger
+-- schemas whose body names the table): the four that read it as the caller
+-- are pinned by md5. public.draft_order_shortfall_pos,
+-- public.start_targeted_recount and ledger.distribute_bundle refuse anyone
+-- below manager before they read it; ledger.post_receipt_v2 reads it FOR
+-- UPDATE, which the write rule (managers and above) already limits to
+-- managers, and then refuses anyone below manager. The four return
+-- functions that read it are SECURITY DEFINER (they read as their owner);
+-- the web reads it only with the service role (the weekly digest's claim);
+-- the phone never.
 --
 -- ── GRANTS ────────────────────────────────────────────────────────────────
 -- None change. The table keeps SELECT, INSERT and UPDATE for authenticated
@@ -79,20 +84,31 @@ begin
     v_bad := v_bad || format(' the idempotency_keys privileges differ (%s);', coalesce(v_txt, 'none'));
   end if;
 
-  -- The functions that name the table: the two caller-run ones are the
-  -- manager-gated bodies read for this file, the rest are definers.
-  select string_agg(p.oid::regprocedure::text || '|' || p.prosecdef::text
-                    || case when p.prosecdef then '' else '|' || md5(p.prosrc) end, E'\n' order by p.oid::regprocedure::text)
-    into v_txt
-    from pg_proc p
-   where p.pronamespace = 'public'::regnamespace and p.prosrc ~* 'idempotency_keys'
-     and p.proname not in ('tg_idempotency_keys_guard');
+  -- The functions in public and ledger that name the table: the four
+  -- caller-run ones are the manager-gated bodies read for this file, the
+  -- rest are definers. Names are printed with search_path pinned (public,
+  -- extensions) in a block that is always undone.
+  begin
+    perform set_config('search_path', 'public, extensions', true);
+    select string_agg(p.oid::regprocedure::text || '|' || p.prosecdef::text
+                      || case when p.prosecdef then '' else '|' || md5(p.prosrc) end, E'\n' order by p.oid::regprocedure::text)
+      into v_txt
+      from pg_proc p
+     where p.pronamespace in ('public'::regnamespace, 'ledger'::regnamespace)
+       and p.prosrc ~* 'idempotency_keys'
+       and p.proname not in ('tg_idempotency_keys_guard');
+    raise exception using errcode = 'XX104', message = 'undo';
+  exception when sqlstate 'XX104' then
+    null;
+  end;
   if v_txt is distinct from
        'approve_return(uuid,integer,jsonb,boolean)|true' || E'\n' ||
        'change_return_replacement(uuid,integer,jsonb,text,text,jsonb)|true' || E'\n' ||
        'create_requester_return_request(uuid,jsonb,uuid,jsonb)|true' || E'\n' ||
        'create_return_request(uuid,jsonb,uuid)|true' || E'\n' ||
        'draft_order_shortfall_pos(uuid,jsonb,text)|false|7434557682c40aa984ef27d90fa77e22' || E'\n' ||
+       'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)|false|52aa32489d62af5c89355b67f6493ea3' || E'\n' ||
+       'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)|false|43d8753704c547012befef950747b965' || E'\n' ||
        'start_targeted_recount(uuid,uuid[],uuid[],text,text)|false|5096548529d92d7a7e8aec2b4791e305' then
     v_bad := v_bad || format(' the functions that read idempotency_keys differ (%s);', coalesce(v_txt, 'none'));
   end if;
