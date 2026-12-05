@@ -12,15 +12,15 @@ import { RELEASES } from './registry';
 const ID = 'picking-racks-shown-first-2026-12';
 const PICK_ID = 'picking-rack-choice-2026-12';
 const AT = '2026-12-04T04:47:00Z';
-const PLACEHOLDER_AT = '2026-12-04T22:54:00Z';
+const PLACEHOLDER_AT = '2026-12-05T22:00:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the racks shown first on the pick page release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the choosing the rack release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[4]?.id).toBe(ID);
-    expect(RELEASES[5]?.id).toBe(PICK_ID);
+    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe(PICK_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

@@ -219,7 +219,9 @@ export const RELEASES: Release[] = [
     // sign-in release below is dated 2026-12-04T17:45:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-tour-fix (2026-12-04; was: '2026-12-04T17:45:00Z'): the phone tour and sign-out
     // release below is dated 2026-12-04T22:54:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T22:54:00Z',
+    // Moved again by docs/whats-new-2026-12-05 (2026-12-05; was: '2026-12-04T22:54:00Z'): the picking, permissions and
+    // clearer messages release below is dated 2026-12-05T22:00:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-05T22:00:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -304,6 +306,153 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-permissions-and-messages-2026-12',
+    revision: 1,
+    // Web: picking no longer counts the same stock twice, clearer messages for picking, category access, logos, codes,
+    // maintenance, workspaces and the AI Assistant, the logo upload rule, act-as access ending on time, who can change a
+    // maintenance request, staff with no warehouse, and the purchase order Bill to line.
+    // publishedAt is the placeholder minute until the real one is set.
+    // No link and no audience: everyone who uses the web app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'Picking, permissions and clearer messages',
+    summary:
+      'Picking no longer counts the same stock twice, and several screens now say plainly what went wrong or what you need. The logo is uploaded in Settings, act-as access ends on time, and only the right people can change a maintenance request.',
+    publishedAt: '2026-12-05T22:00:00Z',
+    entries: [
+      {
+        id: 'picking-same-item-two-lines',
+        category: 'fixed',
+        area: 'Picking',
+        title: 'Picking an order with the same item on two lines',
+        whatChanged:
+          'When one order has two lines for the same item, completing the pick no longer counts the same stock twice or takes stock held for other orders. Completing a pick on an order that no longer exists now says "Order not found." instead of an error.',
+        whyItMatters:
+          'Your stock counts stay right, and stock held for other orders stays available to them.',
+        howItAffectsYou:
+          'People who pick orders see correct stock after the pick, and a clear message when the order is gone.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'category-access-messages-and-audit',
+        category: 'improved',
+        area: 'Category access',
+        title: 'Clearer category access changes and a record of each one',
+        whatChanged:
+          'Changing someone\'s category access with a category that is not in the organization now says "One of these categories is not part of this organization. Reload the page and try again." Every category access change now appears in the Audit log as "Category access changed".',
+        whyItMatters:
+          'You know why a change did not save, and you can see who changed access and when.',
+        howItAffectsYou:
+          'People who manage category access see the new message when it applies. Audit log readers see a new line for each change.',
+        whatToDo: 'If you see the message, reload the page and try again.',
+      },
+      {
+        id: 'organization-logo-upload',
+        category: 'improved',
+        area: 'Settings',
+        title: 'The organization logo is uploaded in Settings',
+        whatChanged:
+          'The logo must be uploaded through Settings, Organization, Logo. A link to a file somewhere else is refused with "The logo must be a file in this organization\'s own logo folder." The Logo card now says the logo shows in the sidebar, on printed orders and on shared order links.',
+        whyItMatters:
+          'The logo always comes from your own files, and you can see everywhere it appears.',
+        howItAffectsYou:
+          'People who change the logo upload a file instead of pasting a link.',
+        whatToDo: 'To change the logo, upload a file in Settings, Organization, Logo.',
+      },
+      {
+        id: 'act-as-ends-on-time',
+        category: 'fixed',
+        area: 'Act-as access',
+        title: 'Act-as access ends when its time runs out',
+        whatChanged:
+          'Act-as access now ends the moment its time runs out.',
+        whyItMatters:
+          'Access you gave for a set time does not last past it.',
+        howItAffectsYou:
+          'People who use act-as access are signed back to their own view when the time is up.',
+        whatToDo: 'Ask for new access if you still need it.',
+      },
+      {
+        id: 'maintenance-request-who-can-change',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Who can change a maintenance request',
+        whatChanged:
+          'Only the person who made a request, or a maintenance manager, can change it or add or remove its photos. Others see "Only the requester or a maintenance manager can change a request." or "Only the requester or a maintenance manager can add or remove a request\'s photos."',
+        whyItMatters:
+          'A request stays as the person who made it described it, unless a manager updates it.',
+        howItAffectsYou:
+          'People who are not the requester or a maintenance manager can still read the request, but not change it.',
+        whatToDo: 'Ask the requester or a maintenance manager to make the change.',
+      },
+      {
+        id: 'code-already-used-message',
+        category: 'improved',
+        area: 'Settings',
+        title: 'A code that is already used says so',
+        whatChanged:
+          'When a charter or warehouse code is already used, the page now says "That code is already used. Choose a different one."',
+        whyItMatters:
+          'You know what to fix instead of seeing a general error.',
+        howItAffectsYou:
+          'People who add or edit charters and warehouses see the new message.',
+        whatToDo: 'Choose a different code.',
+      },
+      {
+        id: 'no-warehouse-and-workspace-messages',
+        category: 'improved',
+        area: 'Items',
+        title: 'Plain messages for staff with no warehouse and when your workspace does not load',
+        whatChanged:
+          'Staff with no warehouse now see a plain sentence instead of an error on the item, Books, import, edit and rental pages, and are no longer offered New item or Import on Items. If your workspace cannot be loaded, the page says "We couldn\'t load your workspace. Check your connection and try again." with a Try again button.',
+        whyItMatters:
+          'You see what is wrong and what to do, and you are not offered buttons that cannot work for you.',
+        howItAffectsYou:
+          'Staff with no warehouse see a sentence on those pages and no New item or Import buttons. Everyone sees the new message when the workspace does not load.',
+        whatToDo: 'If you have no warehouse, ask a manager to add you to one.',
+      },
+      {
+        id: 'purchase-order-bill-to',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Bill to on the purchase order Summary',
+        whatChanged:
+          'The Summary now shows the charter the order is billed to as "Bill to", like the PDF. On an order with no receiving warehouse, people who cannot manage purchase orders read "A manager needs to set where this order is received."',
+        whyItMatters:
+          'The screen and the PDF agree, and you know who to ask when the receiving warehouse is missing.',
+        howItAffectsYou:
+          'People who open a purchase order see the Bill to line.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'assistant-long-isbn-list',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant points long ISBN lists to Bulk ISBN import',
+        whatChanged:
+          'When you upload a list of more than 50 ISBNs, the AI Assistant now answers by pointing you to Bulk ISBN import.',
+        whyItMatters:
+          'Long lists are handled by the tool made for them.',
+        howItAffectsYou:
+          'People who upload a long list of ISBNs to the assistant get a pointer instead of a partial answer.',
+        whatToDo: 'Use Bulk ISBN import for lists of more than 50 ISBNs.',
+      },
+      {
+        id: 'no-answer-says-server-unreachable',
+        category: 'improved',
+        area: 'Messages',
+        title: 'A request with no answer says the server could not be reached',
+        whatChanged:
+          'When a request gets no answer, the message now says the server could not be reached.',
+        whyItMatters:
+          'You can tell a connection problem from a problem with what you entered.',
+        howItAffectsYou:
+          'Everyone sees the clearer message when a request gets no answer.',
+        whatToDo: 'Check your connection and try again.',
       },
     ],
   },
