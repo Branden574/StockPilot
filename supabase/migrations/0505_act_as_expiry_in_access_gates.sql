@@ -160,12 +160,13 @@
 -- sweep; and an admin or manager whose maintenance_requests:manage is
 -- switched off (a user or a role override), who can no longer cancel,
 -- change, or add or delete photos on a maintenance request that is not
--- their own (the app already refuses all of it but the photo Remove). In
--- the app, choosing an expired, unswept seat as a picker now gets the app's
--- existing "That user is not an active member of this organization.", and
--- such a manager's Remove on another member's photo now ends in the photo
--- panel's existing "Could not remove the photo." (the route answers 500
--- internal_error with its generic text). The release steps count,
+-- their own (the app already refuses all of it: since B104, #462, the app
+-- offers such a manager no Remove on another member's photo, and the photo
+-- route answers 403 forbidden "Not your request." before it deletes
+-- anything, so the photo guard below is not reached from the app). In the
+-- app, choosing an expired, unswept seat as a picker now gets the app's
+-- existing "That user is not an active member of this organization.". The
+-- release steps count,
 -- read-only, before the push: seats past expiry, orphaned seats, picks
 -- claimed or completed by a seat, open requests with no requester, manage
 -- overrides switched off (user and role).
