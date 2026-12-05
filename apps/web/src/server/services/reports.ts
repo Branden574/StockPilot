@@ -535,27 +535,44 @@ export class ReportsService {
     Pick<ValuationReport, 'totalValue' | 'totalUnits' | 'itemCount' | 'byWarehouse' | 'byCategory'>
   > {
     const orgId = this.ctx.organizationId;
-    const [whRes, catRes] = await Promise.all([
-      this.ctx.supabase
-        .from('vw_inventory_valuation_by_warehouse')
-        .select('warehouse_id, warehouse_name, value, units, item_count')
-        .eq('organization_id', orgId),
-      this.ctx.supabase
-        .from('vw_inventory_valuation_by_category')
-        .select('category_id, category_name, value, units, item_count')
-        .eq('organization_id', orgId),
+    type CategoryViewRow = {
+      category_id: string | null;
+      category_name: string | null;
+      value: number;
+      units: number;
+    };
+    type WarehouseViewRow = {
+      warehouse_id: string | null;
+      warehouse_name: string | null;
+      value: number;
+      units: number;
+      item_count: number;
+    };
+    // One row per warehouse, and one per category, with active items: each
+    // read page by page in id order, so an organization past PostgREST's
+    // 1000-row max_rows keeps every row (one read answered an arbitrary
+    // 1000, and the totals below sum the warehouse rows). Under 1000 rows
+    // each is the same single read.
+    const [whRows, catRows] = await Promise.all([
+      fetchAllRows<WarehouseViewRow>((from, to) =>
+        this.ctx.supabase
+          .from('vw_inventory_valuation_by_warehouse')
+          .select('warehouse_id, warehouse_name, value, units, item_count')
+          .eq('organization_id', orgId)
+          .order('warehouse_id', { ascending: true, nullsFirst: true })
+          .range(from, to),
+      ),
+      fetchAllRows<CategoryViewRow>((from, to) =>
+        this.ctx.supabase
+          .from('vw_inventory_valuation_by_category')
+          .select('category_id, category_name, value, units, item_count')
+          .eq('organization_id', orgId)
+          .order('category_id', { ascending: true, nullsFirst: true })
+          .range(from, to),
+      ),
     ]);
-    if (whRes.error) throw new ServiceError('internal_error', whRes.error.message);
-    if (catRes.error) throw new ServiceError('internal_error', catRes.error.message);
 
-    const byWarehouse = (
-      (whRes.data ?? []) as Array<{
-        warehouse_id: string | null;
-        warehouse_name: string | null;
-        value: number;
-        units: number;
-      }>
-    )
+    const byWarehouse = whRows
       .map((r) => ({
         warehouseId: r.warehouse_id ?? null,
         warehouseName: r.warehouse_name ?? 'Unassigned',
@@ -566,14 +583,7 @@ export class ReportsService {
       // tied warehouses keep their places from one load to the next.
       .sort(compareWarehouseRollups);
 
-    const byCategory = (
-      (catRes.data ?? []) as Array<{
-        category_id: string | null;
-        category_name: string | null;
-        value: number;
-        units: number;
-      }>
-    )
+    const byCategory = catRows
       .map((r) => ({
         categoryId: r.category_id ?? null,
         categoryName: r.category_name ?? 'Uncategorized',
@@ -586,9 +596,7 @@ export class ReportsService {
     // so the warehouse rollup sums to the grand total.
     const totalValue = byWarehouse.reduce((s, w) => s + w.value, 0);
     const totalUnits = byWarehouse.reduce((s, w) => s + w.units, 0);
-    const itemCount = (
-      (whRes.data ?? []) as Array<{ item_count: number }>
-    ).reduce((s, r) => s + (Number(r.item_count) || 0), 0);
+    const itemCount = whRows.reduce((s, r) => s + (Number(r.item_count) || 0), 0);
 
     return { totalValue, totalUnits, itemCount, byWarehouse, byCategory };
   }

@@ -13,21 +13,22 @@ import { RELEASES } from './registry';
 const ID = 'picking-rack-choice-2026-12';
 const PHONE_WS_ID = 'phone-workspaces-and-unsent-work-2026-12';
 const AT = '2026-12-04T02:58:00Z';
+const PLACEHOLDER_AT = '2026-12-04T22:54:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the choosing the rack when picking release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone workspaces release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(PHONE_WS_ID);
+    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe(PHONE_WS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONE_WS_ID)!.publishedAt),

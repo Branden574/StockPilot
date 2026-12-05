@@ -55,6 +55,10 @@ import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { homeGreeting, nextDayPartChange } from '@/lib/greeting';
+import { refreshHome } from '@/lib/home-refresh';
+import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
+import { readSetUpInputsForHold } from '@/lib/set-up-inputs';
+import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
 import { useProfile } from '@/lib/use-profile';
 import { supabase } from '@/lib/supabase';
 import { syncBadgeState } from '@/lib/sync-badge';
@@ -173,6 +177,7 @@ export default function Home() {
   const navigation = useNavigation();
   const { user } = useAuth();
   const { activeOrgId, activeOrgName, loading: workspaceLoading } = useWorkspace();
+  const accountInNoWorkspace = useNotInWorkspace();
   const { c } = useTheme();
   // Liquid Glass (iOS-Home.dc.html): the board's top bar, large title and
   // grouped sections over the scene; every Classic part keeps its data.
@@ -390,9 +395,16 @@ export default function Home() {
     setNow(new Date());
     setRefreshing(true);
     try {
-      // No workspace (a launch offline): ask for it again; its arrival loads.
-      if (activeOrgId) await Promise.all([load(), refreshUnread()]);
-      else await retryWorkspace();
+      // The figures, and the member's list of workspaces (a workspace they
+      // were added back to returns to the switcher). No workspace (a launch
+      // offline, or none at all): ask for it again; its arrival loads.
+      await refreshHome({
+        workspaceShown: !!activeOrgId,
+        userId: user?.id ?? null,
+        reload: () => Promise.all([load(), refreshUnread()]),
+        rereadWorkspaces: readSetUpInputsForHold,
+        retryWorkspace: () => retryWorkspace(),
+      });
     } finally {
       setRefreshing(false);
     }
@@ -401,6 +413,9 @@ export default function Home() {
   // Without a workspace, once loading it has ended, nothing can be read: the
   // figures and the movements say so instead of a spinner that never stops.
   const noWorkspace = !activeOrgId && !workspaceLoading;
+  // The member is in no workspace at all (not a read that failed): one line
+  // says so in place of the figures, the scan card and the movements.
+  const notInWorkspace = noWorkspace && accountInNoWorkspace;
   const figures = noWorkspace ? null : summary;
   const recentUnavailable = noWorkspace || recentFailed;
 
@@ -465,7 +480,9 @@ export default function Home() {
             {lg ? ' ' : '\n'}
             <Em>{firstName}.</Em>
           </Display>
-          {lg ? (
+          {/* A member in no workspace: no workspace line here; the one line
+              under it says they are in none. */}
+          {notInWorkspace ? null : lg ? (
             <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
           ) : (
             <Mono
@@ -500,7 +517,13 @@ export default function Home() {
         {/* Liquid Glass is the default: a one-time card says the classic
             design is one tap away (R13). Draws nothing in classic. */}
         <AppearanceIntroNotice />
-        {loading && !noWorkspace ? (
+        {notInWorkspace ? (
+          <View key={`none-${scaleKey}`} style={lg ? GLASS_HOME.block : styles.figuresFailed}>
+            <Card padding={16}>
+              <Body size={14.5}>{NOT_IN_WORKSPACE_COPY}</Body>
+            </Card>
+          </View>
+        ) : loading && !noWorkspace ? (
           <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} />
         ) : (
           <React.Fragment key={`content-${scaleKey}`}>

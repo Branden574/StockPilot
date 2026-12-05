@@ -166,8 +166,9 @@ describe('sheets hold the pop-up', () => {
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(tour).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
     );
   });
 
@@ -419,7 +420,10 @@ describe('alerts hold the pop-up', () => {
 
 describe('work in progress holds the pop-up', () => {
   const HOLDS: Record<string, string[]> = {
-    'src/components/digital-pick.tsx': ["useHoldUpdatePrompt((lines ?? []).some(isDirty), 'pick')"],
+    // A rack chosen (0495) lives only on the pick until Complete sends it.
+    'src/components/digital-pick.tsx': [
+      "useHoldUpdatePrompt((lines ?? []).some(isDirty) || rackChoiceHoldsUpdate(rackChoice, pickLines()), 'pick')",
+    ],
     'app/po/[id].tsx': [
       "useHoldUpdatePrompt(Object.values(draft).some((l) => l.received.trim() !== '' || l.rejected.trim() !== '') || notes.trim() !== '', 'receive')",
     ],
@@ -507,7 +511,12 @@ describe('writes in flight are counted, and the drains stop for a restart', () =
   });
 
   it('the supabase client counts its writes', () => {
-    expect(flatCode('src/lib/supabase.ts')).toContain('global: { fetch: writeTrackingFetch },');
+    // Every request goes through writeTrackingFetch; the wrapper around it
+    // only looks at the auth server's refusals (session-refusal.ts, whose
+    // test runs this client).
+    expect(flatCode('src/lib/supabase.ts')).toContain(
+      'global: { fetch: createSessionRefusalFetch(writeTrackingFetch, {',
+    );
   });
 
   it('the upload transports count their uploads', () => {

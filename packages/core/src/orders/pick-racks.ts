@@ -412,6 +412,32 @@ export function pickRackHoldingsByItem(
   return out;
 }
 
+/**
+ * The order's lines whose item is on more than one line of the order (their
+ * ids as given). Such a line gets no rack choice on the pick screens and no
+ * racks named in the "Mark picking complete" confirm: it is always taken in
+ * the usual order. pick_rack_options works each line out on its own, as if it
+ * were the item's only line, and what the item's earlier lines take depends
+ * on what is entered there, so no answer read before the pick can say which
+ * racks a later line will find. Item ids compare without regard to case; a
+ * line whose item is not known (null) is never counted.
+ */
+export function sameItemLineIds(
+  lines: Iterable<{ lineId: string; itemId: string | null | undefined }>,
+): Set<string> {
+  const byItem = new Map<string, string[]>();
+  for (const l of lines) {
+    if (!l.itemId) continue;
+    const key = l.itemId.toLowerCase();
+    byItem.set(key, [...(byItem.get(key) ?? []), l.lineId]);
+  }
+  const out = new Set<string>();
+  for (const ids of byItem.values()) {
+    if (ids.length > 1) for (const id of ids) out.add(id);
+  }
+  return out;
+}
+
 // ── "Mark picking complete": where each line will be taken from ─────────────
 
 /** The pick screen's sentence when the racks could not be read. */
@@ -516,12 +542,19 @@ function automaticSplit(rows: readonly PickRackOption[], batch: number): PickRac
  *
  * `options` are the order's rows of pick_rack_options, so only places the
  * reader may see are named; everything else is one number an item.
+ *
+ * An item on more than one line of the order (sameItemLineIds) never has a
+ * split: it is taken in the usual order. Each line's rows are worked out for
+ * that line alone, and what the item's earlier lines take depends on what
+ * was entered there, which no rows can know, so any racks named could be
+ * wrong. The pick screens offer no rack choice on such lines either.
  */
 export function completionRackTakes(
   projection: CompletionProjection | null,
   options: readonly PickRackOption[],
 ): CompletionLineRacks[] {
   if (!projection || projection.capped || projection.willFail) return [];
+  const sharing = sameItemLineIds(projection.lines);
   const rowsByLine = new Map<string, PickRackOption[]>();
   for (const o of options) {
     const key = o.lineId.toLowerCase();
@@ -544,25 +577,20 @@ export function completionRackTakes(
     const total = roundPickQuantity(lines.reduce((t, l) => t + (l.batch ?? 0), 0));
     if (!(total > 0)) continue;
     const owed = roundPickQuantity(lines.reduce((t, l) => t + l.owed, 0));
-    // Each line's rows name the same places; the line owing most can say
-    // the most (its split was worked out for the largest quantity).
-    const rowSets = lines
-      .map((l) =>
-        [...(rowsByLine.get(l.lineId.toLowerCase()) ?? [])].sort(
-          (a, b) => a.listOrder - b.listOrder,
-        ),
-      )
-      .filter((rows) => rows.length > 0)
-      .sort((a, b) => b[0]!.suggestedFor - a[0]!.suggestedFor);
-    const certain = lines.length === 1 || !projection.oneClick || total >= owed;
+    // An item on more than one line: the usual order, never a rack.
+    const several = lines.some((l) => sharing.has(l.lineId));
+    const rows = [...(rowsByLine.get(lines[0]!.lineId.toLowerCase()) ?? [])].sort(
+      (a, b) => a.listOrder - b.listOrder,
+    );
+    const noneListed = lines.every((l) => !rowsByLine.has(l.lineId.toLowerCase()));
+    const certain = !several || !projection.oneClick || total >= owed;
     let split: CompletionLineRacks['split'] = null;
-    if (!unknown.has(item) && certain) {
-      if (rowSets.length === 0) {
+    if (!unknown.has(item) && certain && !several) {
+      if (rows.length === 0) {
         split = { takes: [], unlisted: total };
       } else {
-        for (const rows of rowSets) {
-          const s = automaticSplit(rows, total);
-          if (!s) continue;
+        const s = automaticSplit(rows, total);
+        if (s) {
           const byId = new Map(rows.map((r) => [r.locationId, r]));
           split = {
             takes: s.takes.map((t) => ({
@@ -572,7 +600,6 @@ export function completionRackTakes(
             })),
             unlisted: s.unlisted,
           };
-          break;
         }
       }
     }
@@ -581,7 +608,7 @@ export function completionRackTakes(
       itemName: lines[0]!.itemName,
       quantity: certain ? total : null,
       split,
-      noneListed: rowSets.length === 0,
+      noneListed,
     });
   }
   return out;

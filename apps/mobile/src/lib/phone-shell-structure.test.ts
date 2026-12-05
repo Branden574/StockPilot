@@ -1108,10 +1108,12 @@ describe('tours: the same targets, the same start rules, the reference buttons',
 
   it('starts from ?tour=<id>, only on the focused screen, never while What’s New or the update pop-up is up', () => {
     expect(code).toContain('if (params.tour === tour.id && !autoStarted.current) {');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(code).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
     );
-    expect(code).toContain("setTourVisible(tour.id, isFocused && phase !== 'idle');");
+    expect(code).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
+    expect(code).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
     expect(code).toContain('setActiveTour(tour.id);');
   });
 

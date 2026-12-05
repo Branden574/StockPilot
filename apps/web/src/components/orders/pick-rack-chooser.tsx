@@ -57,6 +57,12 @@ interface PickRackChooserProps {
   state: PickRackLineState | undefined;
   onChange: (next: PickRackLineState | undefined) => void;
   disabled?: boolean;
+  /**
+   * False for a line whose item is on another line of the order (core
+   * sameItemLineIds): only what each rack holds, whatever quantity is entered,
+   * and nothing to choose. Default true.
+   */
+  choice?: boolean;
 }
 
 /** Racks a line lists before a quantity is entered; the rest are "and N more". */
@@ -71,7 +77,9 @@ function qty(n: number): string {
  * warehouse, in the order the pick takes them, the suggested one first and
  * preselected. One rack: a radio per rack (one that holds too little alone is
  * offered but disabled). "Split across racks": a box and a quantity per rack,
- * with the running total. "Use suggested" goes back to the automatic order.
+ * with the running total; offered only when the line lists more than one rack
+ * (with one there is nothing to split across; the phone's rule). "Use
+ * suggested" goes back to the automatic order.
  * Nothing is sent for a line the picker leaves alone. When the automatic
  * split cannot be known here (a partial pick while places not listed are
  * involved; the database works it out for the full quantity only), nothing
@@ -94,6 +102,7 @@ export function PickRackChooser({
   state,
   onChange,
   disabled = false,
+  choice = true,
 }: PickRackChooserProps) {
   const headingId = React.useId();
   const hintId = React.useId();
@@ -131,36 +140,47 @@ export function PickRackChooser({
   // visible text is hidden from them). "Suggested" marks the first rack when
   // the automatic draw of the owed quantity takes from it (places not listed
   // can cover it all first).
-  if (!(picking > 0)) {
-    const firstSuggested = (ordered[0]?.suggestedTake ?? 0) > 0;
+  //
+  // A line without a choice (`choice` false: its item is on another line of
+  // the order) keeps this list whatever quantity is entered, plain: the racks
+  // and what each holds, as read, without the hint, the rings or "Suggested"
+  // (nothing here can be chosen, and the suggestion was worked out for this
+  // line alone). The line is taken in the usual order.
+  if (!choice || !(picking > 0)) {
+    const plain = !choice;
+    const firstSuggested = !plain && (ordered[0]?.suggestedTake ?? 0) > 0;
     const shown = ordered.slice(0, RESTING_RACKS_SHOWN);
     const more = ordered.length - shown.length;
     return (
       <div
         role="group"
         aria-label={`Racks holding ${itemName}`}
-        aria-describedby={hintId}
+        aria-describedby={plain ? undefined : hintId}
         className="border-border mt-2.5 rounded-md border px-3 py-2"
-        data-testid="pick-rack-resting"
+        data-testid={plain ? 'pick-rack-plain' : 'pick-rack-resting'}
       >
-        <p
-          id={hintId}
-          aria-hidden="true"
-          className="text-muted-foreground text-[12px] leading-[18px]"
-        >
-          Enter a quantity, then choose the rack to take it from.
-        </p>
-        <ul className="mt-1 grid gap-0.5">
+        {plain ? null : (
+          <p
+            id={hintId}
+            aria-hidden="true"
+            className="text-muted-foreground text-[12px] leading-[18px]"
+          >
+            Enter a quantity, then choose the rack to take it from.
+          </p>
+        )}
+        <ul className={plain ? 'grid gap-0.5' : 'mt-1 grid gap-0.5'}>
           {shown.map((o, i) => (
             <li
               key={o.locationId}
               className="flex items-center gap-2.5 text-[12.5px] leading-[18px]"
               data-testid="pick-rack-resting-row"
             >
-              <span
-                aria-hidden="true"
-                className="size-3.5 shrink-0 rounded-full border border-[var(--ed-ink-4)] opacity-50"
-              />
+              {plain ? null : (
+                <span
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 rounded-full border border-[var(--ed-ink-4)] opacity-50"
+                />
+              )}
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 <span className="font-medium">{pickRackPlaceLabel(o)}</span>
                 {i === 0 && firstSuggested ? (
@@ -175,7 +195,11 @@ export function PickRackChooser({
           ))}
           {more > 0 ? (
             <li
-              className="text-muted-foreground pl-6 text-[12px] leading-[18px]"
+              className={
+                plain
+                  ? 'text-muted-foreground text-[12px] leading-[18px]'
+                  : 'text-muted-foreground pl-6 text-[12px] leading-[18px]'
+              }
               data-testid="pick-rack-resting-more"
             >
               and {more} more
@@ -237,7 +261,7 @@ export function PickRackChooser({
           Take {qty(picking)} of {itemName} from
         </span>
         <div className="flex items-center gap-1">
-          {effective?.mode !== 'split' ? (
+          {effective?.mode !== 'split' && ordered.length > 1 ? (
             <Button
               type="button"
               variant="ghost"

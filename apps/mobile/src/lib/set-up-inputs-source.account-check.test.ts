@@ -16,6 +16,7 @@ import {
   requestAccountCheck,
 } from './set-up-inputs';
 import { classifyOwnProfileRead, connectSetUpInputs } from './set-up-inputs-source';
+import { clearSignInNotice } from './sign-in-notice';
 
 /**
  * THE ACCOUNT CHECK (set-up-inputs-source.ts checkAccountNow), after the
@@ -150,6 +151,9 @@ connectSetUpInputs();
 describe('the account check reads the account own profile row, once, with its own token', () => {
   beforeEach(() => {
     __resetSessionEndedForTests();
+    // The sentence an earlier test's disabled sign-out kept: a signed-in
+    // member has had a SIGNED_IN since, which ends it (auth-context.tsx).
+    clearSignInNotice();
     setAccountGateState('ok');
     clock += 24 * 60 * 60_000;
     setMonotonicClockForTests(() => clock);

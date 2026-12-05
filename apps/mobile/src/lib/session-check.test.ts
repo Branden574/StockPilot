@@ -43,10 +43,11 @@ describe('sessionCheckFromAuthAnswer: only the Auth server’s own codes say the
     [401, { code: 'session_expired' }, 'gone'],
     [400, { code: 'refresh_token_not_found' }, 'gone'],
     [403, { code: 'user_banned' }, 'gone'],
-    // Not about the session: an expired or unreadable token, an account the
-    // server cannot find, the gateway refusing the request, a server failure.
+    // The account was deleted: its sessions went with it (docket B159).
+    [403, { code: 'user_not_found' }, 'gone'],
+    // Not about the session: an expired or unreadable token, the gateway
+    // refusing the request, a server failure.
     [401, { code: 'bad_jwt' }, 'no-answer'],
-    [403, { code: 'user_not_found' }, 'no-answer'],
     [401, { message: 'Invalid authentication credentials' }, 'no-answer'],
     [500, { code: 'unexpected_failure' }, 'no-answer'],
     [502, null, 'no-answer'],

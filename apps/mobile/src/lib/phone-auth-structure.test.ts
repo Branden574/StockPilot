@@ -525,9 +525,10 @@ describe('Sign in: every control, word and path', () => {
   });
 
   it('errors read in the refusal colour of the mode (the fixed red was 3.09:1 on the dark card) and are said aloud', () => {
-    expect(signIn).toContain('<Body size={13} color={c.critText}> {error} </Body>');
+    // The screen's own error, else why the phone was signed out (sign-in-notice.test.ts).
+    expect(signIn).toContain('<Body size={13} color={c.critText}> {shownError} </Body>');
     expect(src).not.toContain('#b03a3a');
-    expect(signIn).toContain('if (error) AccessibilityInfo.announceForAccessibility(error);');
+    expect(signIn).toContain('if (shownError) AccessibilityInfo.announceForAccessibility(shownError);');
   });
 
   it('Face ID sign-in, the opt-in sheet, autofill and the keyboard behaviour are unchanged', () => {

@@ -1,8 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { signOutDisabledAccount } from './account-disabled-sign-out';
+import {
+  readUserReadSubject,
+  settleRefusedUserRead,
+  signOutDisabledAccount,
+} from './account-disabled-sign-out';
 import { PROBE_TIMEOUT_MS, withTimeout } from './account-eviction';
 import { readSessionForMembership, signedInSessionId } from './membership-read-session';
+import { classifyOwnProfileRead } from './own-profile-read';
 import { handOverLiveUser } from './mfa-reconcile';
 import { noteSavedHoldWorkspace } from './set-up-hold';
 import {
@@ -43,6 +48,8 @@ const MEMBERSHIP_READ_TIMEOUT_MS = 15_000;
  */
 async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   const readSeq = beginSetUpRead();
+  // The session this read is made for, before it goes out (settleRefusedUserRead).
+  const subject = await readUserReadSubject();
   const answer = await withTimeout(
     supabase.auth.getUser().then(handOverLiveUser),
     PROBE_TIMEOUT_MS,
@@ -51,6 +58,10 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   const user = answer && !answer.error ? answer.data.user : null;
   if (!user) {
     noteSetUpReadOutcome(forUserId, readSeq, answeredWithError(answer) ? 'failed' : 'no-answer');
+    // A session the Auth server says is gone signs out here (docket B159).
+    // Never awaited: the settle can wait on the auth lock, and this read must
+    // end (readInFlight) whatever it does.
+    void settleRefusedUserRead(answer, subject);
     return;
   }
   noteServerReadUser(user, readSeq);
@@ -60,29 +71,9 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   if (orgs === null) noteSetUpReadOutcome(user.id, readSeq, 'no-answer');
 }
 
-/** What the account check found (classifyOwnProfileRead). */
-export type AccountCheckFinding = 'live' | 'disabled' | 'unknown';
-
-/**
- * The account's own profile row as the check read it: `{ data, error }` from
- * `.maybeSingle()`, or null when no answer came in time.
- *   'live'     the row is this account's and `disabled_at` is null;
- *   'disabled' the row is this account's and `disabled_at` holds a time;
- *   'unknown'  anything else: no answer, an error (a refused or expired
- *              token, a 5xx), no row (a read that did not go out as this
- *              account reads none), another account's row, or a value of
- *              another type. Nothing is decided on it.
- */
-export function classifyOwnProfileRead(
-  res: { data?: unknown; error?: unknown } | null | undefined,
-  userId: string,
-): AccountCheckFinding {
-  if (!res || res.error) return 'unknown';
-  const row = res.data as { id?: unknown; disabled_at?: unknown } | null | undefined;
-  if (!row || typeof row !== 'object' || row.id !== userId) return 'unknown';
-  if (row.disabled_at === null) return 'live';
-  return typeof row.disabled_at === 'string' && row.disabled_at ? 'disabled' : 'unknown';
-}
+// The own-profile classification is shared with the check made when the auth
+// server refuses the session (own-profile-read.ts); exported here as before.
+export { classifyOwnProfileRead, type AccountCheckFinding } from './own-profile-read';
 
 /**
  * THE ACCOUNT CHECK (set-up-inputs.ts requestAccountCheck), asked for when a

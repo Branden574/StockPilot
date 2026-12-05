@@ -16,6 +16,7 @@ import {
   pickRackRefusalSentence,
   pickRacksTotal,
   roundPickQuantity,
+  sameItemLineIds,
   type OrderReadinessResult,
   type PickRackLineChoice,
   type PickRackOption,
@@ -73,8 +74,11 @@ interface DigitalPickProps {
    * pick page for a viewer who picks. A line with racks shows where it will be
    * taken from (the suggested rack first and preselected) and lets the picker
    * choose another or split it; a line left alone is drawn in the automatic
-   * order, as before. null: the read failed (the pick still works, and says
-   * so). Left out: no rack choice on this screen.
+   * order, as before. A line whose item is on another line of the order
+   * (core sameItemLineIds) only lists what each rack holds: no choice, and
+   * nothing sent, so it is always drawn in the usual order. null: the read
+   * failed (the pick still works, and says so). Left out: no rack choice on
+   * this screen.
    */
   rackOptions?: PickRackOption[] | null;
 }
@@ -99,6 +103,12 @@ export function DigitalPick({
     }
     return m;
   }, [rackOptions]);
+  // Lines sharing their item with another line: no rack choice (what a later
+  // line finds depends on what the earlier ones take, which no read can know).
+  const sameItemLines = React.useMemo(
+    () => sameItemLineIds(initialLines.map((l) => ({ lineId: l.id, itemId: l.item_id }))),
+    [initialLines],
+  );
   const [rackChoice, setRackChoice] = React.useState<Record<string, PickRackLineState | undefined>>({});
   const [picked, setPicked] = React.useState<Record<string, number>>(() => {
     const out: Record<string, number> = {};
@@ -151,7 +161,7 @@ export function DigitalPick({
     for (const line of initialLines) {
       const state = rackChoice[line.id];
       const picking = linePicking(line);
-      if (!state || !(picking > 0)) continue;
+      if (!state || !(picking > 0) || sameItemLines.has(line.id)) continue;
       const takes = pickRackTakes(state, picking);
       const name = orderLineItemName(line.item);
       const chosen = pickRacksTotal(takes);
@@ -406,6 +416,7 @@ export function DigitalPick({
                   state={rackChoice[line.id]}
                   onChange={(next) => setRackChoice((c) => ({ ...c, [line.id]: next }))}
                   disabled={completing}
+                  choice={!sameItemLines.has(line.id)}
                 />
               ) : null}
               {lotSerial?.enabled && line.item?.tracking_type === 'lot' && (

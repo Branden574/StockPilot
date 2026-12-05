@@ -11,6 +11,17 @@ import {
   setAccountGateState,
 } from './account-disabled-state';
 import {
+  beginDeliberateSignOut,
+  checkDisabledAtSessionRefusal,
+  forgetRefusedUserReadSignOut,
+  forTheSessionProbed,
+  readUserReadSubject,
+  settleRefusalNotice,
+  settleRefusedUserRead,
+  stillTheSessionProbed,
+  subjectOfSession,
+} from './account-disabled-sign-out';
+import {
   accountScopedStorageKeys,
   clearSessionEnded,
   isInvoluntarySessionEnd,
@@ -69,6 +80,7 @@ import {
 } from './set-up-hold';
 import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
+import { clearSignInNotice } from './sign-in-notice';
 import {
   endSession,
   runSignOutFlow,
@@ -78,7 +90,7 @@ import {
   type SignOutScope,
   type UnsyncedChoice,
 } from './sign-out-flow';
-import { supabase } from './supabase';
+import { setSessionRefusalCheck, supabase } from './supabase';
 import { isOnline, syncNow } from './sync';
 
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
@@ -176,7 +188,13 @@ const MFA_NO_AUTHENTICATOR_COPY =
  */
 function readLiveUser(): Promise<User | null> {
   return withTimeout(
-    supabase.auth.getUser().then(({ data, error }) => (error ? null : (data.user ?? null))),
+    readUserReadSubject().then((subject) =>
+      supabase.auth.getUser().then(({ data, error }) => {
+        // A session the Auth server says is gone signs out (docket B159).
+        if (error) void settleRefusedUserRead({ data, error }, subject);
+        return error ? null : (data.user ?? null);
+      }),
+    ),
     PROBE_TIMEOUT_MS,
     null,
   );
@@ -320,6 +338,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setLiveUserHandler(null);
   }, []);
 
+  // The auth server's refusal of this phone's session (a disable revokes the
+  // account's sessions) is signed out by auth-js itself, the moment it is
+  // answered. Before that, one bounded check says why when the account is
+  // disabled (account-disabled-sign-out.ts checkDisabledAtSessionRefusal,
+  // session-refusal.ts), held pending until the SIGNED_OUT that follows
+  // (settleRefusalNotice in the listener below). Registered before the
+  // hydrate below starts its probe.
+  React.useEffect(() => {
+    setSessionRefusalCheck(checkDisabledAtSessionRefusal);
+    return () => setSessionRefusalCheck(null);
+  }, []);
+
   // The two edges of the gate.
   //   UP: ask the server for the account's factors once, detached and bounded.
   //   A session whose copy lists a factor that was since removed (a reset, a
@@ -394,16 +424,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           //
           // The user it reads is handed to the code gate's reconcile on the
           // way through (handOverLiveUser, mfa-reconcile.ts).
+          //
+          // Only for this session (`probed`): an answer that lands after it was
+          // replaced by another neither signs that one out nor raises the
+          // disabled gate for it (account-disabled-sign-out.ts
+          // stillTheSessionProbed).
+          const probed = subjectOfSession(s);
           void probeAndSettle(
             getAccountGateState(),
             () => supabase.auth.getUser().then(handOverLiveUser),
             async () => {
+              if (!(await stillTheSessionProbed(probed))) return;
               await supabase.auth.signOut({ scope: 'local' });
             },
-          ).then(({ gate }) => {
-            if (cancelled || !gate) return;
-            setAccountGateState(gate);
-          });
+          )
+            .then((settled) => forTheSessionProbed(probed, settled))
+            .then(({ gate }) => {
+              if (cancelled || !gate) return;
+              setAccountGateState(gate);
+            });
 
           // Refresh this device's memory of who holds a session on it — the
           // sign-in path's user_banned rejection compares a later typed
@@ -442,6 +481,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       setSession(s);
+      // A sentence held pending for a refused session is kept on the
+      // SIGNED_OUT that follows it, or dropped (account-disabled-sign-out.ts).
+      settleRefusalNotice(event, Boolean(s?.user));
+      // A new session: no late answer about the one signed out before it
+      // raises anything (account-disabled-sign-out.ts).
+      forgetRefusedUserReadSignOut(event);
       // When the user signs out (event = SIGNED_OUT), drop locked +
       // the biometricEnabled UI flag so the sign-in screen renders
       // immediately. The actual SecureStore opt-in flag for that
@@ -497,6 +542,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // a session restored from refresh-token doesn't briefly expose
       // the app before we prompt.
       if (event === 'SIGNED_IN') {
+        // Signed in again: why the last session ended is no longer news
+        // (sign-in-notice.ts), whichever way this one started.
+        clearSignInNotice();
         const enabled = await isBiometricEnabledForUser(s.user.id);
         setBiometricEnabledState(enabled);
         // Don't lock on a fresh interactive sign-in — they just
@@ -541,20 +589,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(({ data: sess }) => {
           if (!sess.session) return null;
           const current = sess.session.user?.email;
-          return supabase.auth.getUser().then(async ({ data, error }) => {
-            const liveUser = data.user;
-            if (error || !liveUser) return null;
-            const live = liveUser.email;
-            if (current && live && live.toLowerCase() !== current.toLowerCase()) {
-              // The profile cache is keyed by id AND email (use-profile.ts), so
-              // the refreshed session user misses it and refetches on its own.
-              await supabase.auth.refreshSession();
-            }
-            // After the address refresh, which brings the factors too: the
-            // reconcile then finds nothing left to do, or tries again if that
-            // refresh failed.
-            return reconcileCodeGate(liveUser);
-          });
+          return readUserReadSubject().then((subject) =>
+            supabase.auth.getUser().then(async ({ data, error }) => {
+              const liveUser = data.user;
+              // A session the Auth server says is gone signs out (docket B159).
+              if (error) void settleRefusedUserRead({ data, error }, subject);
+              if (error || !liveUser) return null;
+              const live = liveUser.email;
+              if (current && live && live.toLowerCase() !== current.toLowerCase()) {
+                // The profile cache is keyed by id AND email (use-profile.ts), so
+                // the refreshed session user misses it and refetches on its own.
+                await supabase.auth.refreshSession();
+              }
+              // After the address refresh, which brings the factors too: the
+              // reconcile then finds nothing left to do, or tries again if that
+              // refresh failed.
+              return reconcileCodeGate(liveUser);
+            }),
+          );
         })
         .catch(() => {
           // best-effort — an offline device keeps its last known identity
@@ -705,6 +757,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unbindTimeoutMs: SIGN_OUT_UNBIND_TIMEOUT_MS,
       note: sendSignedOutNote,
     });
+    // A deliberate exit: the sign-in screen's sentence goes, and no refused
+    // session held meanwhile keeps one (account-disabled-sign-out.ts).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       // Refresh this device's remembered identity BEFORE the session goes —
       // this is a deliberate exit, but the record must stay current for
@@ -776,6 +831,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // The backstop: a hold the flow did not release (a throw) never keeps
       // this phone from registering again.
       deviceSteps.release();
+      endDeliberate();
       signingOut.current = false;
     }
   };
@@ -805,6 +861,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       unbindTimeoutMs: FALLBACK_UNBIND_TIMEOUT_MS,
     });
+    // Deliberate too (the disabled screen's and the biometric lock's Sign out).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       await deviceSteps.beforeSessionEnds();
       // Local-only sign-out: clears the on-device session so the
@@ -841,6 +899,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     } finally {
       deviceSteps.release();
+      endDeliberate();
     }
   };
 

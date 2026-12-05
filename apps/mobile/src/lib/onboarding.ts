@@ -43,42 +43,93 @@ export interface MobileTourState {
  * again when it mounts once the app opens.
  */
 export async function getTourState(): Promise<MobileTourState> {
+  // Fail open: worst case a tour is offered once more.
+  return (await readTourStateForOffer()) ?? { completed: {}, dismissed: {} };
+}
+
+/**
+ * The saved tour state as the tour's OFFER reads it (mobile-tour.tsx): as
+ * getTourState, but null when the read failed (no connection, an error
+ * answer, a throw) instead of "nothing seen". Offline, that answer offered a
+ * tour the member had already finished or waved off, at every cold start
+ * (simulator walk N, step 6: "The tour was offered again while offline").
+ * The tour then offers nothing until a read answers, when the connection
+ * comes back. Not signed in, still owing the authenticator code, or held for
+ * set-up: "nothing seen" without a request, as before (the tour is not on
+ * screen then).
+ */
+export async function readTourStateForOffer(): Promise<MobileTourState | null> {
   try {
     const { userId, stepUpOwed } = await liveOutboxScope();
     if (!userId || stepUpOwed || setUpHoldIn(userId)) return { completed: {}, dismissed: {} };
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('user_onboarding')
       .select('completed_tours, dismissed_tours')
       .eq('user_id', userId)
       .maybeSingle();
+    if (error) return null;
     return {
       completed: (data?.completed_tours as MobileTourState['completed']) ?? {},
       dismissed: (data?.dismissed_tours as MobileTourState['dismissed']) ?? {},
     };
   } catch {
-    // Fail open: worst case a tour is offered once more.
-    return { completed: {}, dismissed: {} };
+    return null;
   }
 }
 
+/** Whether the saved state says this tour (at this version or later) was finished or waved off. */
+export function tourSeen(state: MobileTourState, tourId: string, version: number): boolean {
+  const done = state.completed[tourId];
+  const waved = state.dismissed[tourId];
+  return Boolean((done && (done.v ?? 0) >= version) || (waved && (waved.v ?? 0) >= version));
+}
+
+/**
+ * Whether the tour reads its saved state now (mobile-tour.tsx): not yet read
+ * well, and not offline (isOfflineState). A read that fails leaves it unread,
+ * so the next return of the connection reads again.
+ */
+export function tourStateReadDue(readWell: boolean, offline: boolean): boolean {
+  return !readWell && !offline;
+}
+
+/**
+ * Whether an OFFER is held off the screen: offline, the offer waits (its "No
+ * thanks" could not be saved, recordTourOutcome needs the connection, so it
+ * would be offered again). It comes back with the connection. A tour started
+ * from the Tour button or a link runs offline as before.
+ */
+export function tourOfferHeld(phase: 'idle' | 'offer' | 'running', offline: boolean): boolean {
+  return phase === 'offer' && offline;
+}
+
+/**
+ * Saves a tour's outcome (mobile-tour.tsx finish) for the account the app is
+ * open for, asking the same questions as readTourStateForOffer: the row is
+ * read before it is written, so nothing is read or saved while the stored
+ * session still owes its authenticator code, or while the authenticator
+ * set-up hold is up. The navigator can be on screen while a relaunch still
+ * owes the code (RootGate draws it while `loading`), so an offer answered then
+ * sends nothing.
+ */
 export async function recordTourOutcome(
   tourId: string,
   version: number,
   outcome: 'completed' | 'dismissed',
 ): Promise<void> {
   try {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) return;
+    const { userId, stepUpOwed } = await liveOutboxScope();
+    if (!userId || stepUpOwed || setUpHoldIn(userId)) return;
     const field = outcome === 'completed' ? 'completed_tours' : 'dismissed_tours';
     const { data: row } = await supabase
       .from('user_onboarding')
       .select('completed_tours, dismissed_tours')
-      .eq('user_id', auth.user.id)
+      .eq('user_id', userId)
       .maybeSingle();
     const current = (row?.[field] as Record<string, unknown> | null) ?? {};
     await supabase.from('user_onboarding').upsert(
       {
-        user_id: auth.user.id,
+        user_id: userId,
         [field]: {
           ...current,
           [tourId]: { v: version, at: new Date().toISOString(), platform: 'mobile' },

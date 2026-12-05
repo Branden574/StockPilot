@@ -211,7 +211,15 @@ export const RELEASES: Release[] = [
     // unsent work release below is dated 2026-12-04T02:45:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-picking-rack-choice (2026-12-04; was: '2026-12-04T02:45:00Z'): the choosing the rack
     // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T02:58:00Z',
+    // Moved again by docs/whats-new-racks-visible (2026-12-04; was: '2026-12-04T02:58:00Z'): the racks shown first on the
+    // pick page release below is dated 2026-12-04T04:47:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-rack-choice (2026-12-04; was: '2026-12-04T04:47:00Z'): the phone rack choice
+    // release below is dated 2026-12-04T09:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-followup (2026-12-04; was: '2026-12-04T09:45:00Z'): the phone workspace and
+    // sign-in release below is dated 2026-12-04T17:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-tour-fix (2026-12-04; was: '2026-12-04T17:45:00Z'): the phone tour and sign-out
+    // release below is dated 2026-12-04T22:54:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T22:54:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -296,6 +304,255 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-tour-and-sign-out-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: tapping Start tour no longer shows nothing and freezes the app when
+    // a What's New is waiting (the tour starts and What's New opens after it), and a deleted account is signed out the next
+    // time the phone checks in, without affecting someone who signs in right after on the same phone.
+    // publishedAt is the placeholder minute until the real one is set.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'The phone tour starts again, and a deleted account is signed out',
+    summary:
+      'On the phone, tapping Start tour now starts the tour even when a What\'s New is waiting, and a deleted account is signed out the next time the phone checks in. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T22:54:00Z',
+    entries: [
+      {
+        id: 'phone-start-tour-with-whats-new',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'Start tour works when a What\'s New is waiting',
+        whatChanged:
+          'Tapping "Start tour" could show nothing and leave the app not responding to taps until it was closed and reopened. This happened when a What\'s New was waiting at the same time. The tour now starts, and What\'s New opens after it.',
+        whyItMatters:
+          'The tour starts when you ask for it, and the app keeps responding.',
+        howItAffectsYou:
+          'People who tap Start tour while a What\'s New is waiting see the tour, then What\'s New.',
+        whatToDo:
+          'Update the phone app when it asks.',
+      },
+      {
+        id: 'phone-deleted-account-signs-out',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A deleted account is signed out on the phone',
+        whatChanged:
+          'If your account is deleted, the phone now signs you out the next time it checks in, for example when you pull down on Home or come back to the app, instead of staying on empty screens. Signing out on one phone no longer affects someone who signs in right after on the same phone.',
+        whyItMatters:
+          'You are not left on empty screens, and the next person on the phone is not signed out by mistake.',
+        howItAffectsYou:
+          'Anyone whose account is deleted is signed out of the phone. Everyone else sees no change.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-workspace-and-sign-in-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: a plain message when you are in no workspace and a pull down on Home
+    // that checks your workspaces again, a disabled account is signed out with the reason shown, the app tour waits for the
+    // connection, clearer rack messages on the pick screen, and a plain message when the connection drops while picking.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'Clearer messages on the phone when you have no workspace, and when picking loses its connection',
+    summary:
+      'On the phone, Home, Inventory and the books tab now say plainly when you are not in a workspace, and pulling down on Home checks your workspaces again. A disabled account is signed out with the reason shown, the app tour waits for a connection, and the pick screen has clearer messages. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T17:45:00Z',
+    entries: [
+      {
+        id: 'phone-no-workspace-message',
+        category: 'improved',
+        area: 'Workspaces',
+        title: 'The phone says when you are not in a workspace',
+        whatChanged:
+          'If you are not in any workspace, for example after being removed from your last one, Home, Inventory and the books tab now say "You\'re not in a workspace right now. Ask an admin to add you, then pull down to refresh." Pulling down on Home now also checks your workspaces again, so a workspace you were added back to returns without signing out.',
+        whyItMatters:
+          'You can see why the screens are empty and what to do next.',
+        howItAffectsYou:
+          'Anyone who is in no workspace sees this message instead of an empty screen.',
+        whatToDo:
+          'Update the phone app when it asks. If you see the message, ask an admin to add you, then pull down on Home.',
+      },
+      {
+        id: 'phone-disabled-account-sign-in',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A disabled account is signed out with the reason shown',
+        whatChanged:
+          'If your account is disabled, the phone signs you out and the sign-in screen tells you why.',
+        whyItMatters:
+          'You are told what happened instead of being left guessing.',
+        howItAffectsYou:
+          'Anyone whose account is disabled sees the reason on the sign-in screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-app-tour-waits-for-connection',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'The app tour waits until you are back online',
+        whatChanged:
+          'The app tour is no longer offered while you are offline. It is offered when the connection is back, if you have not seen it.',
+        whyItMatters:
+          'The tour is shown when it can work, and you do not miss it.',
+        howItAffectsYou:
+          'People who have not seen the tour and open the app offline see it once they are back online.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-rack-messages',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Clearer rack messages on the pick screen',
+        whatChanged:
+          'If a rack you chose cannot be used, the message now tells you the racks on screen are up to date and to choose again, instead of "Reload the page". If the racks cannot be refreshed, your rack choices are kept and checked when you complete picking. A line whose item is on another line of the order now explains why its rack cannot be chosen.',
+        whyItMatters:
+          'You know what to do next, and a short loss of connection does not undo your rack choices.',
+        howItAffectsYou:
+          'Pickers on the phone see these messages on the pick screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-connection-message',
+        category: 'improved',
+        area: 'Picking',
+        title: 'A plain message when the connection drops while picking',
+        whatChanged:
+          'When the connection drops while completing, saving a line or loading the lines, the pick screen now says "Could not reach the server. Check your connection and try again." instead of technical text.',
+        whyItMatters:
+          'You can tell the problem is the connection and try again.',
+        howItAffectsYou:
+          'Pickers on the phone see this message when the connection drops.',
+        whatToDo:
+          'Check your connection and try again.',
+      },
+    ],
+  },
+  {
+    id: 'phone-rack-choice-2026-12',
+    revision: 1,
+    // The phone pick screen lists the racks holding each item and lets the picker choose the rack or split across racks;
+    // Complete picking says where the stock will come from first (phone, arrives with the phone app's update). Also on web
+    // and phone: an item on more than one line of the order is taken in the usual order, and an item on one rack has no split.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking on the phone',
+    summary:
+      'On the phone, the pick screen now lists the racks holding each item, so you can take stock from a different rack or split it across racks. Complete picking now shows where the stock will come from before it completes. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T09:45:00Z',
+    entries: [
+      {
+        id: 'phone-pick-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'The phone pick screen lists the racks and lets you choose',
+        whatChanged:
+          'The pick screen on the phone now lists the racks holding each item, with the suggested rack first. After you enter a quantity, tap a different rack, or use "Split across racks" to take whole units from more than one rack. If you choose nothing, stock is taken in the usual order, as before. If the racks cannot be loaded, picking still works and stock is taken in the usual order.',
+        whyItMatters:
+          'The stock comes from the rack it was really taken from, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers on the phone see the racks for every item they pick.',
+        whatToDo:
+          'Update the phone app when it asks. Then choose the rack you took the stock from, or leave it as suggested.',
+      },
+      {
+        id: 'phone-complete-picking-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Complete picking says where the stock will come from',
+        whatChanged:
+          '"Complete picking" on the phone now always asks first and shows "Where the stock will come from:". "Change racks" takes you back.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken.',
+        howItAffectsYou:
+          'Pickers on the phone now see this confirmation each time they complete picking.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing.',
+      },
+      {
+        id: 'phone-pick-quantities-and-large-text',
+        category: 'fixed',
+        area: 'Picking',
+        title: 'Decimal quantities show as saved, and rack rows fit large text',
+        whatChanged:
+          'A picked quantity saved with a decimal, for example 2.5, now shows exactly as saved. At the largest text sizes the rack rows stack so nothing is cut off.',
+        whyItMatters:
+          'What you see on the pick screen matches what was saved, and nothing is hidden.',
+        howItAffectsYou:
+          'Pickers on the phone see the saved quantity and the whole rack row.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'pick-same-item-on-more-lines-and-one-rack',
+        category: 'improved',
+        area: 'Picking',
+        title: 'An item on more than one line, and an item on one rack',
+        whatChanged:
+          'When one order has the same item on more than one line, those lines list their racks but the rack is not chosen. They are taken in the usual order, and the confirmation says so. A line whose item is on only one rack no longer offers "Split across racks". This applies on the web and on the phone.',
+        whyItMatters:
+          'The pick page only offers a choice where there is one to make.',
+        howItAffectsYou:
+          'You see the racks for these lines, but choose none, and the confirmation says the usual order is used.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-racks-shown-first-2026-12',
+    revision: 1,
+    // The pick page lists the racks holding each item as soon as it opens, and Mark picking complete says where the stock
+    // will come from before it completes (web).
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'The pick page shows the racks first',
+    summary:
+      'On the web, the pick page now lists the racks holding each item as soon as it opens, before you enter a quantity. Marking picking complete now shows which racks the stock will be taken from, and lets you change the racks first.',
+    publishedAt: '2026-12-04T04:47:00Z',
+    entries: [
+      {
+        id: 'pick-page-racks-first',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick page shows the racks before you enter a quantity',
+        whatChanged:
+          'The pick page now lists the racks holding each item as soon as it opens, with how many each holds and the suggested rack marked. A line says "Enter a quantity, then choose the rack to take it from." An item on many racks shows the first four, then "and N more". The full list appears once you enter a quantity.',
+        whyItMatters:
+          'The rack choice is easy to find, because you see the racks before you start.',
+        howItAffectsYou:
+          'You see where each item is held without entering anything first.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'mark-picking-complete-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Mark picking complete says where the stock will come from',
+        whatChanged:
+          'Before it completes, a confirmation lists each item and the racks it will be taken from, for example "Notebook: 30 from RC-A, 15 from RC-B". "Change racks" opens the digital pick if the picker pulled from somewhere else. Completing works as before.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers now see this confirmation each time they mark picking complete.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing, so each rack\'s count stays right.',
       },
     ],
   },

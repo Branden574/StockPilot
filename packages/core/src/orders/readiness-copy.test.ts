@@ -901,7 +901,8 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
       ],
       racks: { lines: ['Pens: taken in the usual order, which can include places not listed here.'] },
     });
-    // Saved quantities are each line's own: named per line, as before.
+    // Saved quantities: the total is known, but an item on two lines is taken
+    // in the usual order, so no rack is named (core sameItemLineIds).
     const saved = assess('picking_in_progress', [
       { item: 'pen', requested: 20, picked: 20 },
       { item: 'pen', requested: 40, picked: 10 },
@@ -910,7 +911,7 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
       paragraphs: [
         'Not everything will be picked. Pens: 10 of 40. It will be owed at hand-over, or you can remove it from the order first.',
       ],
-      racks: { lines: ['Pens: 30 from RC-A'] },
+      racks: { lines: ['Pens: 30, taken in the usual order, which can include places not listed here.'] },
     });
   });
 

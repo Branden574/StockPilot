@@ -22,10 +22,15 @@ vi.mock('@/server/services/public-catalog', () => svc);
 
 vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_SUPABASE_URL: 'https://lab.supabase.test' } }));
 
-/** The admin client's two reads: eligible warehouses and their delivery sites. */
+/**
+ * The admin client's two reads: eligible warehouses and their delivery sites.
+ * As PostgREST, a read answers at most 1000 rows (max_rows), and a ranged read
+ * answers its window of them. `charterError` fails the delivery-site read.
+ */
 const db = vi.hoisted(() => ({
   warehouses: [] as Array<Record<string, unknown>>,
   charterPairs: [] as Array<Record<string, unknown>>,
+  charterError: null as { message: string } | null,
   calls: [] as string[],
 }));
 vi.mock('@/lib/supabase/admin', () => ({
@@ -33,16 +38,27 @@ vi.mock('@/lib/supabase/admin', () => ({
     from: (table: string) => {
       db.calls.push(table);
       const rows = table === 'warehouses' ? db.warehouses : db.charterPairs;
+      let window: [number, number] = [0, 999];
       const chain = {
         select: () => chain,
         eq: () => chain,
         order: () => chain,
-        then: (resolve: (v: { data: unknown }) => unknown) => resolve({ data: rows }),
+        range: (from: number, to: number) => {
+          window = [from, Math.min(to, from + 999)];
+          return chain;
+        },
+        then: (resolve: (v: { data: unknown; error: unknown }) => unknown) =>
+          table !== 'warehouses' && db.charterError
+            ? resolve({ data: null, error: db.charterError })
+            : resolve({ data: rows.slice(window[0], window[1] + 1), error: null }),
       };
       return chain;
     },
   }),
 }));
+
+const reportError = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 class NotFound extends Error {}
 vi.mock('next/navigation', () => ({
@@ -138,6 +154,8 @@ beforeEach(() => {
     { id: 'wh-n', name: 'North DC', address: '1 Dock Rd', internal_code: 'NDC' },
     { id: 'wh-s', name: 'South DC', address: '9 Yard Ln', internal_code: 'SDC' },
   ];
+  db.charterError = null;
+  reportError.mockClear();
   db.charterPairs = [
     { charter: { id: 'ch-1', name: 'Harbor Academy', code: 'HA', status: 'active' } },
     { charter: [{ id: 'ch-2', name: 'Old Campus', code: null, status: 'inactive' }] },
@@ -277,6 +295,45 @@ describe('/r/<token>: an open link', () => {
     expect(screen.getByRole('img', { name: 'Lincoln Unified logo' })).toHaveAttribute(
       'src',
       allowed,
+    );
+  });
+});
+
+describe('/r/<token>: the delivery sites of the active warehouse', () => {
+  it('lists every active site past 1000 links, by name then id', async () => {
+    db.charterPairs = Array.from({ length: 1200 }, (_, i) => ({
+      charter: {
+        id: `ch-${String(i).padStart(4, '0')}`,
+        name: `Site ${String(1199 - i).padStart(4, '0')}`,
+        code: null,
+        status: 'active',
+      },
+    }));
+    await renderPage();
+    const sites = captured.props!.chartersForWarehouse as Array<{ id: string; name: string }>;
+    expect(sites).toHaveLength(1200);
+    expect(sites[0]).toEqual({ id: 'ch-1199', name: 'Site 0000', code: null });
+    expect(sites[1199]).toEqual({ id: 'ch-0000', name: 'Site 1199', code: null });
+  });
+
+  it('orders two sites of one name by id', async () => {
+    db.charterPairs = [
+      { charter: { id: 'ch-b', name: 'Harbor Academy', code: null, status: 'active' } },
+      { charter: { id: 'ch-a', name: 'Harbor Academy', code: null, status: 'active' } },
+    ];
+    await renderPage();
+    expect(
+      (captured.props!.chartersForWarehouse as Array<{ id: string }>).map((c) => c.id),
+    ).toEqual(['ch-a', 'ch-b']);
+  });
+
+  it('a failed read lists no sites, never part of them, and is reported', async () => {
+    db.charterError = { message: 'canceling statement due to statement timeout' };
+    await renderPage();
+    expect(captured.props!.chartersForWarehouse).toEqual([]);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'public_request.delivery_sites' }),
     );
   });
 });
