@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { throwCodeWriteError } from './lib/duplicate-code';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
@@ -214,7 +215,7 @@ export class ChartersService {
       })
       .select('id')
       .single();
-    if (error) throw new ServiceError('internal_error', error.message);
+    if (error) throwCodeWriteError(error);
     await audit({ event: 'charter.created', entityType: 'charter', entityId: data.id as string, after: input }, this.ctx);
     return { id: data.id as string };
   }
@@ -246,7 +247,7 @@ export class ChartersService {
         .eq('id', id)
         .select('id')
         .maybeSingle();
-      if (error) throw new ServiceError('internal_error', error.message);
+      if (error) throwCodeWriteError(error);
       if (!row) throw new ServiceError('not_found', 'Charter not found.');
       await audit(
         { event: 'charter.updated', entityType: 'charter', entityId: id, after: patch },
