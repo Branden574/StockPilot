@@ -51,6 +51,8 @@ const rememberedIdentitySrc = read('./remembered-identity.ts');
 const queueSrc = read('./queue.ts');
 const rejectedWorkScreen = read('../../app/(drawer)/settings/rejected-work.tsx');
 
+const signOutSrc = read('./account-disabled-sign-out.ts');
+
 describe('the eviction listener is mounted where every screen can see it', () => {
   it('RootGate owns useSessionRevocation', () => {
     expect(rootLayout).toContain(
@@ -101,13 +103,43 @@ describe('a revoked device can still find out what happened', () => {
 
   it('the gate believes the reason only when the probe corroborates it', () => {
     expect(gate).toContain("import { isDisableRevocation } from '@stockpilot/core'");
-    expect(gate).toContain('gateForRevocation(');
+    // gateForRevocation, through revocationRaisesDisabled
+    // (account-disabled-sign-out.ts), which also asks that the probed
+    // session still stands.
+    expect(gate).toContain('revocationRaisesDisabled(claimsDisable, result, probed)');
+    expect(code(signOutSrc)).toContain(
+      "if (gateForRevocation(claimsDisable, result) !== 'disabled') return false;",
+    );
     // A bare `if (isDisableRevocation(payload)) setAccountGateState('disabled')`
     // would let anyone holding the shipped anon key and a user's uuid forge a
     // disabled screen AND a terminal rejection of that user's queued work.
     expect(flat(gate)).not.toMatch(
       /if \(isDisableRevocation\([a-zA-Z]+\)\) \{? ?setAccountGateState\('disabled'\)/,
     );
+  });
+
+  it('both probes sign out, and raise the disabled gate, only for the session they probed', () => {
+    const g = flat(gate);
+    expect(g).toContain('const probed = await readUserReadSubject();');
+    expect(g).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(g).toContain(
+      'const { result, gate } = await forTheSessionProbed(probed, settled); if (gate) setAccountGateState(gate); return { result, probed };',
+    );
+    expect(g).toContain(
+      'if (!(await revocationRaisesDisabled(claimsDisable, result, probed))) return false; setAccountGateState(\'disabled\'); return true;',
+    );
+    const a = flat(authContext);
+    expect(a).toContain('const probed = subjectOfSession(s);');
+    expect(a).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(a).toContain(
+      '.then((settled) => forTheSessionProbed(probed, settled)) .then(({ gate }) => { if (cancelled || !gate) return; setAccountGateState(gate); });',
+    );
+    // A new session forgets the last refused read's sign-out.
+    expect(a).toContain('forgetRefusedUserReadSignOut(event);');
   });
 
   it('a dead session signs out locally and asks for a sign-in', () => {
@@ -583,7 +615,9 @@ describe('a 401 probes; a 401 naming a disabled account signs out; nothing force
     expect(src).toContain(
       'setUnauthorizedHandler((signal) => { if (signal.accountDisabled && signal.userId) { void signOutDisabledAccount(signal.userId); return; } void probeNow(); });',
     );
-    expect(src).toContain("import { signOutDisabledAccount } from './account-disabled-sign-out';");
+    expect(src).toMatch(
+      /import \{[^}]*\bsignOutDisabledAccount\b[^}]*\} from '\.\/account-disabled-sign-out';/,
+    );
   });
 
   it('the disabled sign-out is the involuntary one: local scope, the queue kept, nothing wiped', () => {

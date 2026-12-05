@@ -138,6 +138,11 @@ export interface SaveSharedExportPresetInput {
 export async function saveSharedExportPresetAction(
   input: SaveSharedExportPresetInput,
 ): Promise<ActionResult<SharedExportPresetDto>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Preset names are 1 to 60 characters.');
+  }
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (name.length === 0 || name.length > 60) {
     return err('validation_error', 'Preset names are 1 to 60 characters.');
@@ -222,6 +227,11 @@ export async function saveSharedExportPresetAction(
 export async function deleteSharedExportPresetAction(input: {
   id: string;
 }): Promise<ActionResult<{ id: string }>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Missing preset id.');
+  }
   if (typeof input.id !== 'string' || input.id.length === 0) {
     return err('validation_error', 'Missing preset id.');
   }

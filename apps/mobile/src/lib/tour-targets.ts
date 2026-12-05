@@ -104,6 +104,23 @@ export function setTourVisible(id: string, visible: boolean): void {
   visibilityListeners.forEach((fn) => fn());
 }
 
+/**
+ * A tour's broadcast of `shown` (its Modal on screen, offer or running) into
+ * the lock. It says "not visible" only when the tour really leaves the screen
+ * or unmounts, never for an instant between two visible states: What's New
+ * waits on this lock and opens on the first notice that no tour is visible.
+ * An effect keyed on the phase and cleared in its cleanup said so at Start
+ * tour (offer -> running); What's New opened in that instant, the tour's
+ * Modal hid for it, and neither was drawn while the app took no taps
+ * (simulator walk F7 step 6).
+ */
+export function useBroadcastTourVisible(id: string, shown: boolean): void {
+  React.useEffect(() => {
+    setTourVisible(id, shown);
+  }, [id, shown]);
+  React.useEffect(() => () => setTourVisible(id, false), [id]);
+}
+
 export function isAnyTourVisible(): boolean {
   return visibleTours.size > 0;
 }

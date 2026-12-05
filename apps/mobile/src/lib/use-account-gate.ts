@@ -11,7 +11,6 @@ import {
 import {
   accountScopedStorageKeys,
   evictedAccountId,
-  gateForRevocation,
   probeAndSettle,
   PROBE_TIMEOUT_MS,
   runAccountEviction,
@@ -20,7 +19,14 @@ import {
   unverifiedRetryDelayMs,
   withTimeout,
 } from './account-eviction';
-import { signOutDisabledAccount } from './account-disabled-sign-out';
+import {
+  forTheSessionProbed,
+  readUserReadSubject,
+  revocationRaisesDisabled,
+  signOutDisabledAccount,
+  stillTheSessionProbed,
+  type UserReadSubject,
+} from './account-disabled-sign-out';
 import { endAccountEpoch } from './account-epoch';
 import { holdDeviceOrderSends } from './order-storefront/services';
 import { wipeForEviction } from './db';
@@ -128,7 +134,10 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
    * handler can reason about 'signed-out' — the answer a revoked device
    * actually gets — rather than only about "was it a confirmed ban".
    */
-  const runProbe = React.useCallback(async (): Promise<AuthProbeResult> => {
+  const probeOnce = React.useCallback(async (): Promise<{
+    result: AuthProbeResult;
+    probed: UserReadSubject | null;
+  }> => {
     // getUser() is the ONLY authority here: /api/v1 answers a disabled caller
     // with the same uniform 401 an anonymous caller gets, on purpose. A
     // rejected call (offline, DNS, timeout) classifies as 'unknown' and
@@ -138,16 +147,30 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
     // through (mfa-reconcile.ts handOverLiveUser): a request refused because
     // an authenticator was turned on elsewhere ends in this probe, and its
     // answer is what brings the code screen up.
-    const { result, gate } = await probeAndSettle(
+    //
+    // Only for the session stored as it starts (`probed`): an answer that
+    // lands after that session was replaced by another neither signs that
+    // one out nor changes the gate at all, and reads as 'unknown'
+    // (account-disabled-sign-out.ts stillTheSessionProbed,
+    // forTheSessionProbed).
+    const probed = await readUserReadSubject();
+    const settled = await probeAndSettle(
       getAccountGateState(),
       () => withTimeout(supabase.auth.getUser().then(handOverLiveUser), PROBE_TIMEOUT_MS, null),
       async () => {
+        if (!(await stillTheSessionProbed(probed))) return;
         await supabase.auth.signOut({ scope: 'local' });
       },
     );
+    const { result, gate } = await forTheSessionProbed(probed, settled);
     if (gate) setAccountGateState(gate);
-    return result;
+    return { result, probed };
   }, []);
+
+  const runProbe = React.useCallback(
+    async (): Promise<AuthProbeResult> => (await probeOnce()).result,
+    [probeOnce],
+  );
 
   const probeNow = React.useCallback(async (): Promise<boolean> => {
     return (await runProbe()) === 'disabled';
@@ -168,12 +191,14 @@ export function useAccountGate(options: { onEvicted: () => void }): AccountGate 
   const onSessionRevoked = React.useCallback(
     async (payload: unknown): Promise<boolean> => {
       const claimsDisable = isDisableRevocation(payload);
-      const probe = await runProbe();
-      if (gateForRevocation(claimsDisable, probe) !== 'disabled') return false;
+      const { result, probed } = await probeOnce();
+      // gateForRevocation, and only while the probed session still stands
+      // (another account signed in meanwhile is never evicted by it).
+      if (!(await revocationRaisesDisabled(claimsDisable, result, probed))) return false;
       setAccountGateState('disabled');
       return true;
     },
-    [runProbe],
+    [probeOnce],
   );
 
   // Any 401, anywhere in the app, gets ONE throttled probe. Registered here so
