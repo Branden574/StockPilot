@@ -1737,7 +1737,9 @@ select is(
        ('public.assign_order_request_number()',                       '03097df3cded3d0ea42676855abc6a25'),
        -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
        -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
-       ('public.complete_picking(uuid)',                              '52486d2d1661a8667ab3153c8b4e914a'),
+       -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
+       -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
+       ('public.complete_picking(uuid)',                              '9d9eb27f250340a129eb121ae13b1c2a'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
