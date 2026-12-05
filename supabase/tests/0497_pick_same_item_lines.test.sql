@@ -313,9 +313,10 @@ begin
   return 'no error';
 end $$;
 -- A body minus its same-item lines, with the loop's 'for update of ii' put
--- back (P1 proves this is 0496's body).
+-- back (P1 proves this is 0496's body). Re-pinned by 0499 (S88): the S88
+-- lookup block 0499 adds before the row lock is removed first.
 create function pg_temp.back(p_src text) returns text language sql immutable as $$
-  select replace(regexp_replace(p_src, '\n[^\n]*-- same-item[^\n]*', '', 'g'),
+  select replace(regexp_replace(regexp_replace(p_src, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'),
                  E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop')
 $$;
 -- Runs p_sql under the live bodies ('0497') or under 0496's (both pick
@@ -397,7 +398,9 @@ select is(
 select is(
   (select string_agg(md5(prosrc), ',' order by proname) from pg_proc
     where oid in ('public.complete_picking(uuid)'::regprocedure, 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)),
-  '9d9eb27f250340a129eb121ae13b1c2a,7ae7dcb184f062e4cc5606ab09fcaf4b',
+  -- Re-pinned by 0499 (S88; was 9d9eb27f...,7ae7dcb1...): 0499 adds its lookup
+  -- block to both; 0499's test R1 proves taking it out gives these files' bodies.
+  '5fa9ac1daa95f6d803287baf478c3f79,e0c4f78444e5e07789b529574216826f',
   'P4: the two bodies are this file''s');
 
 -- ══ A. Posture ════════════════════════════════════════════════════════════

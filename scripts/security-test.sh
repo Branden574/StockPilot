@@ -861,6 +861,28 @@ PGTAP_TESTS=(
   # user_can_see_item_category answers service_role only. The lock footprint
   # is scripts/db-concurrency/0421_migration_lock_footprint.sh.
   supabase/tests/0421_categories_select_category_sets.test.sql
+  # Cycle count assignment lookups (docket S87; no check reads the number):
+  # release_cycle_count, assign_cycle_count and force_reassign_cycle_count
+  # look the count up in the organizations the caller is an active member of
+  # (is_org_member) first, and answer a count outside them as an id that does
+  # not exist (P0002 cycle_count_not_found, no detail, no hint); a member of
+  # the count's organization gets every answer they got before. Each body is the one it replaced plus one block
+  # tagged S87 (taking it out gives the body it replaced; a mutation line
+  # shows the answers above depend on it), and the migration's preflight is
+  # replayed from the recorded statements.
+  supabase/tests/0498_cycle_count_assignment_member_lookup.test.sql
+  # Order function lookups (docket S88): thirteen order functions look the
+  # order (or order line) up in the organizations the caller is an active
+  # member of first and answer one outside them as an id that does not exist
+  # (P0002 order_request_not_found / order_request_line_not_found); a member
+  # gets every answer they got before (each body against itself without the
+  # S88 block).
+  supabase/tests/0499_order_functions_member_lookup.test.sql
+  # Invite charter list and first-stock lookup (docket S100): the invite
+  # insert rule checks every charter_ids element against the organization;
+  # the first-stock trigger uses a warehouse's Unplaced location only for a
+  # warehouse of the item's own organization.
+  supabase/tests/0500_invite_charter_list_and_seed_lookup.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current

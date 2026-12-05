@@ -304,12 +304,13 @@ select is(
     where p.oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
   '9c3301fedd607398dccc72c7b4cfe371',
   'P1: the engine minus its pick-rack lines (and 0496''s pick-local lines) IS the 0373 body (md5 9c3301fe): with no flag every draw is unchanged');
+-- Re-pinned by 0499 (S88): the S88 lookup block 0499 adds is removed first.
 -- Re-pinned by 0497: both bodies are first taken back to 0496's (the lines
 -- tagged -- same-item removed and the loop's for update of ii put back; 0497 P1).
 select is(
-  (select md5(regexp_replace(replace(regexp_replace(p.prosrc, '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(replace(regexp_replace(regexp_replace(p.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- (pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure)
-  || '|' || (select md5(regexp_replace(replace(regexp_replace(p.prosrc, '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- pick-local[^\n]*', '', 'g')) from pg_proc p
+  || '|' || (select md5(regexp_replace(replace(regexp_replace(regexp_replace(p.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), '\n[^\n]*-- pick-local[^\n]*', '', 'g')) from pg_proc p
               where p.oid = 'public.complete_picking(uuid)'::regprocedure),
   'b8f1ef1fb01efa5c04c916c178129541|b8f1ef1fb01efa5c04c916c178129541',
   'P2: complete_picking_with_racks minus its pick-rack lines IS complete_picking(uuid)''s live body, and that body is still 0365''s (both minus 0496''s pick-local lines and 0497''s same-item lines)');
@@ -571,8 +572,10 @@ select is(
   (select string_agg(a.who || '=' || a.answer, ' ; ' order by a.who)
      from fx_gate a where a.fn = 'with_racks'),
   'approved order=P0001:invalid_status_transition:approved ; not the picker=42501:not_assigned_picker ; '
-  'other org=42501:forbidden ; other warehouse=42501:forbidden ; signed out=42501:unauthenticated ; viewer=42501:forbidden',
-  'E1: signed out, not the assigned picker, another warehouse, another organization, an order not being picked, a viewer of the order''s warehouse: refused');
+  -- Re-pinned by 0499 (S88; was other org=42501:forbidden): an order outside
+  -- the caller's organizations is answered as not found.
+  'other org=P0002:order_request_not_found ; other warehouse=42501:forbidden ; signed out=42501:unauthenticated ; viewer=42501:forbidden',
+  'E1: signed out, not the assigned picker, another warehouse, an order not being picked, a viewer of the order''s warehouse: refused; another organization''s order: not found');
 select is(
   (select count(*)::int from fx_gate a join fx_gate b on b.who = a.who and b.fn = 'complete_picking'
     where a.fn = 'with_racks' and a.answer is distinct from b.answer),

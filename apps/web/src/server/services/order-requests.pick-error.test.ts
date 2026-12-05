@@ -170,3 +170,29 @@ describe('owed has one definition (pattern #26)', () => {
     expect(src).not.toContain('Not enough PUT-AWAY stock');
   });
 });
+
+/**
+ * 0499: complete_picking and complete_picking_with_racks answer an order
+ * outside the caller's organizations as not found (P0002
+ * order_request_not_found). The service maps it to the sentence the other
+ * picking calls use, never a 500.
+ */
+describe('completePicking: order_request_not_found', () => {
+  it.each(['complete_picking', 'complete_picking_with_racks'])('%s: a 404 with "Order not found."', async (fn) => {
+    const stub = makeSupabaseStub({
+      'order_requests.select.maybeSingle': { data: { warehouse_id: 'wh-1' }, error: null },
+      [`rpc:${fn}`]: { data: null, error: { message: 'order_request_not_found', code: 'P0002' } },
+    });
+    const racks =
+      fn === 'complete_picking_with_racks'
+        ? [{ lineId: 'c0499000-0000-4000-8000-000000000002', racks: [{ locationId: 'c0499000-0000-4000-8000-000000000003', quantity: 1 }] }]
+        : undefined;
+    const err = await svc(stub)
+      .completePicking('c0499000-0000-4000-8000-000000000001', racks as never)
+      .then(
+        () => null,
+        (e: unknown) => e as { code: string; message: string },
+      );
+    expect(err).toMatchObject({ code: 'not_found', message: 'Order not found.' });
+  });
+});
