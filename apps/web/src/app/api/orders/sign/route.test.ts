@@ -479,7 +479,10 @@ describe('POST /api/orders/sign — answers the resulting status (L87)', () => {
       totalFulfilled: 5,
     });
     const res = await POST(request());
-    expect(await res.json()).toEqual({ ok: true, data: { id: 'ord-1', status: 'completed' } });
+    expect(await res.json()).toEqual({
+      ok: true,
+      data: { id: 'ord-1', status: 'completed', signerReceipt: true },
+    });
   });
 
   it('a hand-over that leaves units owed answers backordered', async () => {
@@ -804,6 +807,8 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
     expect(res.status).toBe(200);
 
     expect(sentTo()).toEqual([]);
+    // B98: the sign page is told, so it promises no receipt.
+    expect((await res.json()).data.signerReceipt).toBe(false);
   });
 
   it('their own address entered as the signer email gets no partial receipt', async () => {
@@ -876,9 +881,10 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
       ownAddressReadFails: true,
     });
 
-    await POST(request('dock.signer@example.com'));
+    const res = await POST(request('dock.signer@example.com'));
 
     expect(sentTo()).toEqual([]);
+    expect((await res.json()).data.signerReceipt).toBe(false);
   });
 
   it('both profile reads fail, so the member check cannot answer either: no receipt, each failed read reported', async () => {
