@@ -1,9 +1,10 @@
 import { redirect } from 'next/navigation';
 
+import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { ItemForm } from '@/components/inventory/item-form';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { forcedWarehouseId } from '@/lib/auth/warehouse';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
@@ -26,6 +27,10 @@ import { can, resolveTerminology, type TrackingMode } from '@stockpilot/core';
 // matches it (styles/liquid-glass/glass-scope.guard.test.ts).
 import '@/styles/liquid-glass/pages/ops.css';
 
+/** The page box the form draws, for the blocked state too (B96). */
+const BLOCKED_PAGE =
+  'mx-auto flex min-h-full w-full max-w-3xl flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7';
+
 export default async function NewRentalItemPage() {
   const ctx = await requireOrgContext();
   if (!can(ctx, 'items:create')) {
@@ -44,7 +49,7 @@ export default async function NewRentalItemPage() {
     whChartersSvc,
     inventorySvc,
     customFieldsSvc,
-    forced,
+    forcedAnswer,
     activeFilter,
     orgRow,
   ] = await Promise.all([
@@ -57,10 +62,29 @@ export default async function NewRentalItemPage() {
     WarehouseChartersService.forCurrentUser(),
     InventoryService.forCurrentUser(),
     CustomFieldsService.forCurrentUser(),
-    forcedWarehouseId(),
+    forcedWarehouseForPage(),
     getActiveWarehouseFilter(),
     supabase.from('organizations').select('terminology').eq('id', ctx.organizationId).maybeSingle(),
   ]);
+  // A staff member with no warehouse, or one whose access could not be read,
+  // sees why instead of the form (forcedWarehouseForPage); the writes behind
+  // the form keep forcedWarehouseId's refusal.
+  if (forcedAnswer.blocked) {
+    return (
+      <WarehouseBlockedPage
+        className={BLOCKED_PAGE}
+        title="New rental item"
+        back={
+          <PageHeaderBackLink href="/dashboard/rentals/items">
+            ← Back to rental items
+          </PageHeaderBackLink>
+        }
+        reason={forcedAnswer.reason}
+        message={forcedAnswer.message}
+      />
+    );
+  }
+  const forced = forcedAnswer.forced;
 
   const [
     categories,

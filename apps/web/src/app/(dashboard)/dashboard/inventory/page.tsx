@@ -67,6 +67,7 @@ import { loadCountingUnits, loadCountingUnitsForOrg } from '@/server/services/si
 import { SuppliersService } from '@/server/services/suppliers';
 import { TagsService } from '@/server/services/tags';
 import { requireOrgContext } from '@/lib/auth/session';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import {
   getWarehousesForRequest,
@@ -215,18 +216,21 @@ export default async function InventoryPage({
   // plain async function called here, the table's reads run alongside the
   // header's, and the page (one reveal: it streams nothing until all of it is
   // ready) waits for the slower of the two instead of their sum.
-  const [sessionCtx, heading, racks, table] = await Promise.all([
+  const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/inventory', 'Inventory'),
     InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: rackScope })),
     inventoryTableSection({ params, lifecycleStatus, itemType }),
+    hasNoWarehouseToAddTo(),
   ]);
 
   // Gate the create / import buttons on `items:create`. Viewers (read-
   // only role) and stock-adjust-only roles should NOT see entry points
   // for new items — the underlying page action also enforces this, but
-  // hiding the button is the user-facing fix.
-  const canCreate = can(sessionCtx, 'items:create');
+  // hiding the button is the user-facing fix. A staff member with no
+  // warehouse cannot add an item either (B96): the pages behind these
+  // buttons only say so.
+  const canCreate = can(sessionCtx, 'items:create') && !noWarehouse;
 
   return (
     // The page box every redesigned dashboard page shares (max 1320, 28 / 32
@@ -459,6 +463,10 @@ async function inventoryTableSection({
       });
   // Observed now for the same reason as savedViewsPromise.
   scopePromise.catch(() => {});
+  // A staff member with no warehouse is not offered "Add your first item"
+  // (B96). The context has resolved here, so it never rejects; started now
+  // so it runs beside the data path.
+  const noWarehousePromise = hasNoWarehouseToAddTo();
   // The name of the warehouse the VIEW is narrowed to, when the visitor chose
   // one. The scoped note above covers the other case — a staff/viewer whose ACCESS
   // is narrowed — and is null for anyone with all access, which is exactly the
@@ -644,7 +652,11 @@ async function inventoryTableSection({
   }
 
   if (instantData) {
-    const [savedViews, scope] = await Promise.all([savedViewsPromise, scopePromise]);
+    const [savedViews, scope, noWarehouse] = await Promise.all([
+      savedViewsPromise,
+      scopePromise,
+      noWarehousePromise,
+    ]);
     const { items: instantItems, lookups } = instantData;
     // Sports counting units for whatever groups this dataset touches — ONE
     // batched, module-gated lookup that costs an org with no grouped rows
@@ -665,7 +677,7 @@ async function inventoryTableSection({
       total: derived.total,
       params,
       lifecycleStatus,
-      canCreate,
+      canCreate: canCreate && !noWarehouse,
       scope,
       filteredWarehouseName,
       // Instant mode holds the WHOLE dataset for this warehouse only, so the
@@ -696,7 +708,7 @@ async function inventoryTableSection({
           locations: new Map(lookups.locations.map((l) => [l.id, { name: l.name }])),
           charters: charterCellLookup(lookups.charters, lookups.unlistedCharters),
         }}
-        canCreate={canCreate}
+        canCreate={canCreate && !noWarehouse}
         canSetPublicVisibility={canSetPublicVisibility}
         canUngroup={canUngroup}
         canUnlinkFamilies={canUnlinkFamilies}
@@ -1001,7 +1013,11 @@ async function inventoryTableSection({
     };
   }
 
-  const [savedViews, scope] = await Promise.all([savedViewsPromise, scopePromise]);
+  const [savedViews, scope, noWarehouse] = await Promise.all([
+    savedViewsPromise,
+    scopePromise,
+    noWarehousePromise,
+  ]);
   // Only the columns the table reads (lib/inventory/client-row.ts), the same
   // shape the instant dataset carries.
   const itemsWithImages = toInventoryClientRows(data.items);
@@ -1024,7 +1040,7 @@ async function inventoryTableSection({
     total: data.total,
     params,
     lifecycleStatus,
-    canCreate,
+    canCreate: canCreate && !noWarehouse,
     scope,
     filteredWarehouseName,
     otherWarehouseMatches:
@@ -1071,7 +1087,7 @@ async function inventoryTableSection({
       total={data.total}
       valueOnHand={data.valueOnHand}
       lookups={lookups}
-      canCreate={canCreate}
+      canCreate={canCreate && !noWarehouse}
       canSetPublicVisibility={canSetPublicVisibility}
       canUngroup={canUngroup}
       canUnlinkFamilies={canUnlinkFamilies}
@@ -1244,4 +1260,24 @@ function inventoryEmptyState({
       />
     </>
   );
+}
+
+/**
+ * True only for a staff member forcedWarehouseForPage answers as having no
+ * warehouse: New item and Import CSV would only tell them so, so the page
+ * does not offer them (B96). A failed access read, or any failure, answers
+ * false: the buttons stay, and the pages behind them say what went wrong.
+ * Anyone not narrowed to one warehouse resolves without a read.
+ */
+async function hasNoWarehouseToAddTo(): Promise<boolean> {
+  // Asks for the member context first (request-cached, so no second read):
+  // nothing is read for a session the context turns away, and its redirect
+  // is the page's own (it is asked beside this in the same Promise.all).
+  const ctx = await requireOrgContext();
+  try {
+    const answer = await forcedWarehouseForPage(ctx);
+    return answer.blocked && answer.reason === 'none';
+  } catch {
+    return false;
+  }
 }

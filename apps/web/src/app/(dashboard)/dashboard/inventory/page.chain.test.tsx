@@ -55,6 +55,10 @@ const h = vi.hoisted(() => ({
   planRows: null as null | { rows: unknown[]; total: number; valueOnHand: number },
   /** The request's cookies (the Table / Grid choice, redesign P3.2). */
   cookies: {} as Record<string, string>,
+  /** forcedWarehouseForPage's answer (B96). */
+  pageWarehouse: { blocked: false, forced: null } as
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string },
 }));
 
 const m = vi.hoisted(() => ({
@@ -134,6 +138,9 @@ vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilter: vi.fn(async () => h.filter),
 }));
 vi.mock('@/lib/auth/warehouse', () => ({ getWarehouseAccess: m.getWarehouseAccess }));
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => h.pageWarehouse),
+}));
 vi.mock('@/lib/dashboard/request-cache', () => ({
   getWarehousesForRequest: m.getWarehousesForRequest,
   // The same cached read with its outcome kept; answered from the list mock
@@ -262,6 +269,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   events.length = 0;
   h.cookies = {};
+  h.pageWarehouse = { blocked: false, forced: null };
   h.role = 'manager';
   h.ctxGate = null;
   h.racksGate = null;
@@ -1441,5 +1449,58 @@ describe('Items page: the table receives reduced rows and a packed dataset', () 
     render(await callPage());
     const props = m.tableProps.mock.calls[0]![0] as { items: Array<Record<string, unknown>> };
     expectReduced(props.items);
+  });
+});
+
+/**
+ * B96: a staff member with no warehouse could not add an item, yet Items
+ * offered + New item, Import CSV and Add your first item, whose pages then
+ * failed. They are not offered now. A failed access read keeps them: the
+ * pages behind them say the access could not be checked.
+ */
+describe('Items page: no add buttons for staff with no warehouse', () => {
+  const NONE = {
+    blocked: true as const,
+    reason: 'none' as const,
+    message:
+      'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+  };
+
+  it('staff with no warehouse: no + New item and no Import CSV', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = NONE;
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).toBeNull();
+    expect(container.querySelector('a[href="/dashboard/inventory/import"]')).toBeNull();
+    // The table's own + New item under the rows.
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canCreate: false });
+  });
+
+  it('staff with no warehouse and an empty list: "No items yet" without Add your first item', async () => {
+    h.role = 'staff';
+    h.listTotal = 0;
+    h.pageWarehouse = NONE;
+    render(await callPage());
+    const props = m.emptyStateProps.mock.calls[0]![0] as { title: string; cta?: unknown };
+    expect(props.title).toBe('No items yet');
+    expect(props.cta).toBeUndefined();
+  });
+
+  it('staff with a warehouse keep every add button', async () => {
+    h.role = 'staff';
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/dashboard/inventory/import"]')).not.toBeNull();
+  });
+
+  it('a failed access read keeps the buttons (the pages behind them say so)', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = {
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    };
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).not.toBeNull();
   });
 });
