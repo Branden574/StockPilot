@@ -905,6 +905,20 @@ PGTAP_TESTS=(
   # given, taken away or moved writes an audit row in its own transaction,
   # through the Data API and through set_user_category_access alike.
   supabase/tests/0503_category_access_recorded.test.sql
+  # Organization logo (0504, docket S18): an API role writes an empty logo
+  # link or one file in the organization's own folder of the logo bucket, at
+  # the address its sign-in token was issued by.
+  supabase/tests/0504_org_logo_own_storage.test.sql
+  # Act-as seat expiry (0505, docket S47): the subject-scoped access gates,
+  # their two siblings and ledger._seal's warehouse arm refuse an expired
+  # seat; a maintenance request and its photos change only for a manage
+  # holder or the request's own requester.
+  supabase/tests/0505_act_as_expiry_in_access_gates.test.sql
+  # Retry keys (0506, docket S104): read by managers and above only.
+  supabase/tests/0506_retry_keys_read_by_managers.test.sql
+  # Product group size scale (0507): a group names only its organization's
+  # size scale or a system scale; a stored scale may be kept.
+  supabase/tests/0507_product_group_size_scale.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current

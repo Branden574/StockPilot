@@ -1753,7 +1753,9 @@ select is(
        ('public._notify_recipients(uuid)',                            '7b53d7d107211e42620800cb1de7d476'),
        ('public._dispatch_push_for_notification()',                   '17f00da160feb6a7d6609cca4fb6337e'),
        ('public.has_permission(uuid,text)',                           'cc0accdad7e2fdf4f88aa82aa887e85f'),
-       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      '8a214b77e32a052ca3bf07a2be39a8ae'),
+       -- Re-pinned by 0505 (was 8a214b77e32a052ca3bf07a2be39a8ae): the act-as expiry term
+       -- in its member CTE (docket S47); real members are answered as before.
+       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      'f80f6ad98ba24e160661117f2c146091'),
        ('public.is_org_member(uuid)',                                 '76492a6556e9f6a7c33d942aa9726f9f'),
        -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
