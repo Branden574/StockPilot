@@ -431,7 +431,6 @@ type LineRow = {
   previewUrl: string | null;
 };
 
-/** Received against ordered, 0-100 (an over-receipt fills the bar). */
 /**
  * The Summary's Bill to value (B56): the charter's name, with '(archived)' or
  * '(inactive)' when it is no longer active, or "Could not be loaded" when its
@@ -448,6 +447,7 @@ function billToLabel(
   return { text: `${row.name}${mark}`, unreadable: false };
 }
 
+/** Received against ordered, 0-100 (an over-receipt fills the bar). */
 function receivedPercent(received: number, ordered: number): number {
   if (!(ordered > 0)) return received > 0 ? 100 : 0;
   return Math.min(100, Math.max(0, (received / ordered) * 100));
