@@ -11,6 +11,7 @@ import { reportError } from '@/lib/error-reporter';
 import { nonErrorText } from '@/lib/error-text';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { ListReadError, listRows } from '@/server/services/lib/list-rows';
+import { fetchAllRows } from '@/server/services/lib/paginate';
 import { postgrestErrorText, postgrestMessageText } from '@/server/services/lib/postgrest-error';
 
 import { MappingReadError } from './mapping-read-error';
@@ -208,11 +209,25 @@ export async function runDrain(
     deadlineAt !== undefined && deadlineAt - clock() < CONNECTOR_START_RESERVE_MS;
   // 1. active connections. Fail-closed (throw) on a query error so a DB outage
   //    surfaces as a 500 instead of a silent {processed:0}.
-  const { data: conns, error: connsErr } = await admin
-    .from('org_connections')
-    .select('*')
-    .eq('status', 'active');
-  if (connsErr) throw new Error(`org_connections select: ${nonErrorText(connsErr)}`);
+  //    Every active connection, page by page in id order: one read with no
+  //    range answered at most 1000 (PostgREST max_rows) in no set order, so
+  //    past that some connections were never drained. Reading them all keeps
+  //    the turns (connectionsInTurn) over the whole set; the run's deadline
+  //    already bounds how many are drained in one tick. Under 1000 active
+  //    connections this is the same single read. Any failed page throws.
+  let conns: any[];
+  try {
+    conns = await fetchAllRows<any>((from, to) =>
+      admin
+        .from('org_connections')
+        .select('*')
+        .eq('status', 'active')
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+  } catch (err) {
+    throw new Error(`org_connections select: ${rawErrorText(err)}`);
+  }
 
   // 1b. Module-enabled gate. An admin who connected a provider and later
   //     disabled the 'integrations' module in Settings -> Modules must stop
@@ -439,10 +454,22 @@ export async function runDrain(
               },
             );
           }
-          await admin
+          const { error: lastSyncedErr } = await admin
             .from('org_connections')
             .update({ last_synced_at: now.toISOString(), last_error: null })
             .eq('id', conn.id);
+          if (lastSyncedErr) {
+            // The export is recorded above; only the connection's "last
+            // synced" and its cleared last error are behind until the next
+            // success. Reported so the failed write is not silent.
+            void reportError(
+              new Error(`org_connections last_synced_at update: ${nonErrorText(lastSyncedErr)}`),
+              {
+                tag: 'cron.drain-outbox.last-synced',
+                extra: { connectionId: conn.id },
+              },
+            );
+          }
           res.succeeded++;
         } else {
           // A connector that explicitly returns retryable:false is signalling a

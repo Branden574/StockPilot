@@ -217,7 +217,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-04T09:45:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-phone-followup (2026-12-04; was: '2026-12-04T09:45:00Z'): the phone workspace and
     // sign-in release below is dated 2026-12-04T17:45:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-04T17:45:00Z',
+    // Moved again by docs/whats-new-tour-fix (2026-12-04; was: '2026-12-04T17:45:00Z'): the phone tour and sign-out
+    // release below is dated 2026-12-04T22:54:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-04T22:54:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -302,6 +304,51 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-tour-and-sign-out-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: tapping Start tour no longer shows nothing and freezes the app when
+    // a What's New is waiting (the tour starts and What's New opens after it), and a deleted account is signed out the next
+    // time the phone checks in, without affecting someone who signs in right after on the same phone.
+    // publishedAt is the placeholder minute until the real one is set.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'The phone tour starts again, and a deleted account is signed out',
+    summary:
+      'On the phone, tapping Start tour now starts the tour even when a What\'s New is waiting, and a deleted account is signed out the next time the phone checks in. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T22:54:00Z',
+    entries: [
+      {
+        id: 'phone-start-tour-with-whats-new',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'Start tour works when a What\'s New is waiting',
+        whatChanged:
+          'Tapping "Start tour" could show nothing and leave the app not responding to taps until it was closed and reopened. This happened when a What\'s New was waiting at the same time. The tour now starts, and What\'s New opens after it.',
+        whyItMatters:
+          'The tour starts when you ask for it, and the app keeps responding.',
+        howItAffectsYou:
+          'People who tap Start tour while a What\'s New is waiting see the tour, then What\'s New.',
+        whatToDo:
+          'Update the phone app when it asks.',
+      },
+      {
+        id: 'phone-deleted-account-signs-out',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A deleted account is signed out on the phone',
+        whatChanged:
+          'If your account is deleted, the phone now signs you out the next time it checks in, for example when you pull down on Home or come back to the app, instead of staying on empty screens. Signing out on one phone no longer affects someone who signs in right after on the same phone.',
+        whyItMatters:
+          'You are not left on empty screens, and the next person on the phone is not signed out by mistake.',
+        howItAffectsYou:
+          'Anyone whose account is deleted is signed out of the phone. Everyone else sees no change.',
+        whatToDo:
+          'No action needed.',
       },
     ],
   },
