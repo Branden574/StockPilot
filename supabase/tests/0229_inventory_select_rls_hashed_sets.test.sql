@@ -477,8 +477,12 @@ select is(
     where id::text like 'ac022900%'
       and public.user_can_access_inventory('ac022900-0000-0000-0000-000000000109'::uuid, warehouse_id, charter_id, 'read')
       and public.user_can_see_item_category('ac022900-0000-0000-0000-000000000109'::uuid, organization_id, category_id)),
-  5::bigint,
-  'OLD: the pre-0229 predicate LEAKED all 5 items to the expired impersonator (the gap 0229 closes)');
+  -- Re-pinned by 0505 (docket S47; was 5, "the pre-0229 predicate LEAKED all
+  -- 5 items to the expired impersonator"): the two helpers the old per-row
+  -- predicate calls now refuse an expired act-as seat too, as the new policy
+  -- does.
+  0::bigint,
+  'OLD: the pre-0229 predicate now refuses the expired impersonator too (0505 gave user_can_access_inventory and user_can_see_item_category the expiry term): the same answer as NEW');
 
 -- ═════════════════════════════════════════════════════════════════════════════
 -- stock_movements: org membership is necessary but, since 0321, NOT sufficient.

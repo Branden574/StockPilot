@@ -117,12 +117,15 @@ select is(
 );
 select is(
   md5(pg_get_functiondef('public.my_warehouse_ids()'::regprocedure)),
-  '32d1893e28697e6f562cfa521102b4c1',
+  -- Re-pinned by 0505 (was 32d1893e28697e6f562cfa521102b4c1): refuses an expired act-as
+  -- seat (docket S47); the digest never reads for a seat.
+  '71163f73e74f47b8f6680be386a1d0af',
   'my_warehouse_ids: manager and up every warehouse, staff and viewers their assignments'
 );
 select is(
   md5(pg_get_functiondef('public.user_can_access_warehouse(uuid, uuid, text)'::regprocedure)),
-  '30151be2664af7b12f12da8ee82eaf85',
+  -- Re-pinned by 0505 (was 30151be2664af7b12f12da8ee82eaf85): the same expiry term.
+  'ceb49d9f0edc7ef39302237de350e93c',
   'user_can_access_warehouse: manager and up, or staff and viewers with an assignment'
 );
 select is(

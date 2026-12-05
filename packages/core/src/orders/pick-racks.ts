@@ -518,15 +518,19 @@ function automaticSplit(rows: readonly PickRackOption[], batch: number): PickRac
  * worked it out. Items that take nothing are left out (the short-line
  * sentence names them).
  *
- * An item on more than one line is listed once, combined: complete_picking
- * draws an order's lines ordered by item only, so which of them comes first
- * (and so which one a one-click shortfall lands on) is not fixed. The item's
- * draw is the same either way: one walk of its total through its places.
- * Its one-click total is certain only when nothing is short: complete_picking
- * reads on hand once for all of an item's lines (its loop fetches them
- * before drawing), so when other orders' holds limit the first line a later
- * one can take more than the projection. Otherwise neither a quantity nor a
- * split is claimed.
+ * An item on more than one line is listed once, combined: before 0497
+ * complete_picking drew an order's lines ordered by item only, so which of
+ * them came first (and so which one a one-click shortfall landed on) was not
+ * fixed; since 0497 it is the line with the lower id, which is not the order
+ * the projection uses. The item's draw is the same either way: one walk of
+ * its total through its places.
+ * Its one-click total is certain only when nothing is short: before 0497,
+ * complete_picking read on hand once for all of an item's lines (its loop
+ * fetches them before drawing), so when other orders' holds limit the first
+ * line a later one can take more than the projection. Otherwise neither a
+ * quantity nor a split is claimed. 0497 re-reads on hand for each line, so
+ * the projection's total is then what is drawn; this rule can be dropped
+ * once 0497 is live, never before.
  *
  * Nothing is listed when the pick would be refused (it takes nothing at all:
  * stock waiting in Staging, say), when the order is past the line cap, or

@@ -1,4 +1,7 @@
 -- supabase/tests/0383_revise_order_needed_by.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, partial_pick_line b52a9877->9e5f2eb1, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0383 (F2-4: revise_order_needed_by).
 --
 -- G. Grants and gates: SECURITY DEFINER, VOLATILE, search_path and
@@ -797,13 +800,13 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  E'approve_order_request(uuid)|0fb614dd15db280a97641ae0ac2673b0|true|{search_path=public}|postgres\n'
+  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 64bb847ffc8681adeed4b881c1b6a4ab): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|897c53295f88b0bac7dcc03edd07211f|true|{search_path=public}|postgres\n'
+  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true|{search_path=public}|postgres\n'
   'caller_can_read_item(uuid)|80523d2cc0fafe7fc6b3599903d7f014|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 7a2302dec888970054738b0dad420fd3): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
@@ -815,24 +818,30 @@ select is(
   -- nobody's own, and gives the requester's cancel only to someone who may still place
   -- orders in the organization (0416 R6: removing the three gives this body exactly); the
   -- cancel and its restocks are unchanged.
-  'cancel_order_request(uuid,text)|dfbd31ed1083df82ae6de3cbb13b6c27|true|{"search_path=public, extensions"}|postgres\n'
+  'cancel_order_request(uuid,text)|bf4aefeecb77b031edfda0414a507be8|true|{"search_path=public, extensions"}|postgres\n'
   -- Re-pinned by 0390 (was 2d873a049a5584df7d3a168fb2b45e34): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
+  'close_partial(uuid)|f0097da454213eaad6e384b3b0e59e4a|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
   -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
   -- a pick takes only live places in the order's warehouse or at organization
   -- level, and a one-click batch stops at what live places there hold, the
   -- rest backordered (0496 P2: removing them gives the 0365 body exactly);
   -- gates, entered batches, stamps, hold release and status unchanged.
-  'complete_picking(uuid)|52486d2d1661a8667ab3153c8b4e914a|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a, 0496's body): lines
+  -- tagged -- same-item lock the order's items in id order just before the line loop
+  -- (which no longer locks) and re-read on hand for each one-click line, so a second
+  -- line of one item sees what the first took and no line is skipped (0497 P1: removing
+  -- them and putting the loop's for update of ii back gives 0496's body exactly); for
+  -- an order whose items are each on one line the pick is unchanged (0497 S5).
+  'complete_picking(uuid)|5fa9ac1daa95f6d803287baf478c3f79|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
-  'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c|true|{search_path=public}|postgres\n'
+  'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612|true|{search_path=public}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was c38fe9b12af77fdaa2d372f4fd324a43): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
@@ -853,7 +862,7 @@ select is(
   -- readiness counts exactly the places a pick draws (0496 P3: taking that one
   -- line out gives 0390's body); gate, columns and posture unchanged.
   'order_readiness_facts(uuid)|3939dd4a28f21d25850dd700b6d029ca|true|{"search_path=public, pg_temp"}|postgres\n'
-  'partial_pick_line(uuid,numeric)|b52a9877d54f13fb17ba44dafe5645c9|true|{search_path=public}|postgres\n'
+  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was efc01e2e0ea98531c92c7db27f17695c): the wrapper refuses a direct
   -- call without stock:adjust before raising the flag (0395 R9); its body and
   -- what a posted receipt writes are unchanged.
@@ -865,13 +874,13 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R5:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'reopen_picking(uuid,text)|b62fbb68ee0d0eb44a9e641921a757e5|true|{"search_path=public, extensions"}|postgres\n'
+  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6|true|{"search_path=public, extensions"}|postgres\n'
   -- Re-pinned by 0390 (was e0f2ae5d7d3564cdad3b36ba4cf5aa8c): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R4:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'resume_fulfillment(uuid)|ce593a9203c41c1a7311b1af27d4cbd3|true|{search_path=public}|postgres\n'
+  'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb|true|{search_path=public}|postgres\n'
   'save_purchase_order_draft(uuid,uuid,text,uuid,uuid,uuid,timestamp with time zone,text,jsonb,uuid[],uuid,boolean)|2b6eefbefb914cc71ecde820f215b477|false|{"search_path=public, pg_temp"}|postgres\n'
   'tg_order_request_lines_guard()|d899924c0f8fc1dfae4e8be7bd4c5cad|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
@@ -958,7 +967,10 @@ select is(
   -- body, and 0491 C10, which swaps the engine back to 9c3301fe, still gets
   -- 7e62f415|18; was 3c22fa51e8e2e502c9f6db1c5b45d47d|18 after 0495). Computed
   -- on the local stack with 0491-0493, 0495 and 0496 applied.
-  'ledger.*|de59c8e1a6e3c0835c8623e9854d341b|18\n'
+  -- Re-pinned by 0505 (was de59c8e1a6e3c0835c8623e9854d341b|18): ledger._seal's
+  -- warehouse arm gained the act-as expiry term (docket S47); header, owner and
+  -- ACL unchanged.
+  'ledger.*|efb6e2af44be53607676d4baed0126a3|18\n'
   -- Re-pinned by 0384 (was c388801c0cca0196bed7d51dc7df2096): the
   -- schedule_events insert and update WITH CHECK gained
   -- order_request_in_org(order_request_id, organization_id); every earlier

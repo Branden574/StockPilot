@@ -122,10 +122,10 @@ PGTAP_TESTS=(
   # Function privilege posture (the P0 class).
   supabase/tests/0318_secdef_grants.test.sql
   supabase/tests/0329_function_grants_and_search_path.test.sql
-  # 0341 also carries the behaviour change, but the SECURITY DEFINER
-  # self-authorization inside publish_outbox is the security property: before it,
-  # every non-admin's outbox event was silently dropped by RLS inside a
-  # best-effort try/catch, so connectors only ever heard admins.
+  # 0341 also carries the behaviour change. It made publish_outbox SECURITY
+  # DEFINER so that a member's outbox event was no longer dropped by the
+  # admin-only table rule; since 0501 (docket S67) only the service role
+  # executes it, and its tests 8-10 pin that.
   supabase/tests/0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql
   # Stock writers: post_shipment_shipped (no caller since Shipments was
   # removed) and putaway_transfer (never had a caller) closed to every user
@@ -861,6 +861,64 @@ PGTAP_TESTS=(
   # user_can_see_item_category answers service_role only. The lock footprint
   # is scripts/db-concurrency/0421_migration_lock_footprint.sh.
   supabase/tests/0421_categories_select_category_sets.test.sql
+  # Cycle count assignment lookups (docket S87; no check reads the number):
+  # release_cycle_count, assign_cycle_count and force_reassign_cycle_count
+  # look the count up in the organizations the caller is an active member of
+  # (is_org_member) first, and answer a count outside them as an id that does
+  # not exist (P0002 cycle_count_not_found, no detail, no hint); a member of
+  # the count's organization gets every answer they got before. Each body is the one it replaced plus one block
+  # tagged S87 (taking it out gives the body it replaced; a mutation line
+  # shows the answers above depend on it), and the migration's preflight is
+  # replayed from the recorded statements.
+  supabase/tests/0498_cycle_count_assignment_member_lookup.test.sql
+  # Order function lookups (docket S88): thirteen order functions look the
+  # order (or order line) up in the organizations the caller is an active
+  # member of first and answer one outside them as an id that does not exist
+  # (P0002 order_request_not_found / order_request_line_not_found); a member
+  # gets every answer they got before (each body against itself without the
+  # S88 block).
+  supabase/tests/0499_order_functions_member_lookup.test.sql
+  # Invite charter list and first-stock lookup (docket S100): the invite
+  # insert rule checks every charter_ids element against the organization;
+  # the first-stock trigger uses a warehouse's Unplaced location only for a
+  # warehouse of the item's own organization.
+  supabase/tests/0500_invite_charter_list_and_seed_lookup.test.sql
+  # Connector export events (0501, docket S67, the database half):
+  # publish_outbox executes for the service role only and its body refuses
+  # every other caller; outbox_events keeps its manager read rule, has no
+  # member write rule, anon holds no privilege on it and authenticated
+  # SELECT alone. The web app records every event through its service client
+  # (src/test/outbox-publish-sites.guard.test.ts).
+  supabase/tests/0501_publish_outbox_service_role_only.test.sql
+  # Who may write the connector tables: no function anon or authenticated may
+  # execute writes or names one, and the member write rules on them are
+  # exactly a named list (each with its reason); planted probes prove each
+  # detector.
+  supabase/tests/0501_export_queue_writers.test.sql
+  # Small rule terms (0502, docket S103): a member updates only read_at of a
+  # notification and only body, edited_at and deleted_at of a procedure
+  # comment; a category names only its organization's size scale or a
+  # system scale; category access records the signed-in person as
+  # assigned_by.
+  supabase/tests/0502_small_rule_terms.test.sql
+  # Category access recorded by the database (0503, docket S111): every grant
+  # given, taken away or moved writes an audit row in its own transaction,
+  # through the Data API and through set_user_category_access alike.
+  supabase/tests/0503_category_access_recorded.test.sql
+  # Organization logo (0504, docket S18): an API role writes an empty logo
+  # link or one file in the organization's own folder of the logo bucket, at
+  # the address its sign-in token was issued by.
+  supabase/tests/0504_org_logo_own_storage.test.sql
+  # Act-as seat expiry (0505, docket S47): the subject-scoped access gates,
+  # their two siblings and ledger._seal's warehouse arm refuse an expired
+  # seat; a maintenance request and its photos change only for a manage
+  # holder or the request's own requester.
+  supabase/tests/0505_act_as_expiry_in_access_gates.test.sql
+  # Retry keys (0506, docket S104): read by managers and above only.
+  supabase/tests/0506_retry_keys_read_by_managers.test.sql
+  # Product group size scale (0507): a group names only its organization's
+  # size scale or a system scale; a stored scale may be kept.
+  supabase/tests/0507_product_group_size_scale.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current
