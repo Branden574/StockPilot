@@ -22,6 +22,7 @@ export type AuditEvent =
   | 'user.driver.unmarked'
   | 'user.warehouse.changed'
   | 'user.category_access.updated'
+  | 'user.category_access.changed'
   | 'permissions.role_override'
   | 'permissions.user_override'
   | 'permissions.auditor_preset'

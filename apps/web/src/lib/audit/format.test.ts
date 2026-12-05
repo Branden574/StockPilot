@@ -25,6 +25,12 @@ describe('audit labels', () => {
     expect(formatEntityType('recurring_po_template')).toBe('Recurring PO template');
   });
 
+  it('words the database category access row as "Category access changed"', () => {
+    expect(formatAuditEvent('user.category_access.changed')).toBe('Category access changed');
+    // The web's own row keeps its generic reading.
+    expect(formatAuditEvent('user.category_access.updated')).toBe('User Category Access · Updated');
+  });
+
   it('keeps the existing labels', () => {
     expect(formatAuditEvent('purchase_order.status_changed')).toBe(
       'Purchase Order · Status Changed',

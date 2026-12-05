@@ -42,6 +42,15 @@ const ENTITY_OVERRIDES: Record<string, string> = {
   api_key: 'API key',
 };
 
+/**
+ * Whole-event labels for events whose generic "Subject · Action" reading is
+ * not what the row means. user.category_access.changed is written by the
+ * database (0503), one row per category grant given, taken away or moved.
+ */
+const EVENT_LABELS: Readonly<Record<string, string>> = {
+  'user.category_access.changed': 'Category access changed',
+};
+
 function titleCase(s: string): string {
   return s
     .split(/[_\s]+/)
@@ -56,6 +65,9 @@ function titleCase(s: string): string {
  */
 export function formatAuditEvent(event: string): string {
   if (!event) return '—';
+  if (Object.prototype.hasOwnProperty.call(EVENT_LABELS, event)) {
+    return EVENT_LABELS[event] as string;
+  }
   const parts = event.split('.');
   if (parts.length === 1) return titleCase(parts[0] ?? event);
   const action = parts[parts.length - 1] ?? '';
