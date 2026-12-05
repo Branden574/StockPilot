@@ -4185,6 +4185,10 @@ export class OrderRequestsService {
         );
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError('validation_error', 'Order is no longer being picked.');
+      // 0499: an order outside the caller's organizations (for example an
+      // "act as" seat that expired after the read above) is not found.
+      if (msg.includes('order_request_not_found'))
+        throw new ServiceError('not_found', 'Order not found.');
       if (msg.includes('not_assigned_picker'))
         throw new ServiceError(
           'forbidden',

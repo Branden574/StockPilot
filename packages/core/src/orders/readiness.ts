@@ -1483,13 +1483,15 @@ export interface CompletionProjection {
  * min(owed, available, here), where available is on hand net of other
  * orders' and rentals' holds and here (0496) what live places in the order's
  * warehouse or at organization level hold, Staging included, both consumed
- * in line order (the RPC re-reads per line, and there
- * are no duplicate-item lines in production: the parity fixture excludes them
- * from the exact claim). Otherwise min(picked, owed). The draw fails when an
- * item's batch exceeds its pickable holdings here, in the order's warehouse
- * or at organization level (Staging never counts, and since 0496 neither
- * another warehouse nor an archived place does), or its on hand: since 0496
- * one-click fails only for stock waiting in Staging here.
+ * in line order (the RPC re-reads both per line, on hand since 0497, so an
+ * item's total is exact; which of an item's lines gets a shortfall can
+ * differ, the RPC reads an item's lines by line id since 0497 and by item
+ * only before, and the parity fixture excludes duplicate-item lines from the
+ * exact claim). Otherwise min(picked, owed).
+ * The draw fails when an item's batch exceeds its pickable holdings here, in
+ * the order's warehouse or at organization level (Staging never counts, and
+ * since 0496 neither another warehouse nor an archived place does), or its on
+ * hand: since 0496 one-click fails only for stock waiting in Staging here.
  */
 export function projectCompletePicking(
   assessment: OrderReadinessAssessment,

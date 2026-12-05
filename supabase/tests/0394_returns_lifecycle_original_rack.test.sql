@@ -1,4 +1,7 @@
 -- supabase/tests/0394_returns_lifecycle_original_rack.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0394 (returns and exchanges, slice RX-1): every
 -- RMA transition runs through a gated SECURITY DEFINER function, the database
 -- follows returns:manage, raw API writes keep only the old tabs' shapes, and a
@@ -1737,25 +1740,29 @@ select is(
        ('public.assign_order_request_number()',                       '03097df3cded3d0ea42676855abc6a25'),
        -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
        -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
-       ('public.complete_picking(uuid)',                              '52486d2d1661a8667ab3153c8b4e914a'),
+       -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
+       -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
+       ('public.complete_picking(uuid)',                              '5fa9ac1daa95f6d803287baf478c3f79'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
-       ('public.confirm_physical_signature(uuid,text)',               'c0d1c11d31dd86e072f05b72f299535c'),
+       ('public.confirm_physical_signature(uuid,text)',               '2954db8b4084e9700afa224bfda85612'),
        -- Re-pinned by the notice audience migration (S36a; was
        -- 679e6193e3dbe5644055e835e8209043): one added line leaves an Act-as seat
        -- out; no check in this suite reads who is told.
        ('public._notify_recipients(uuid)',                            '7b53d7d107211e42620800cb1de7d476'),
        ('public._dispatch_push_for_notification()',                   '17f00da160feb6a7d6609cca4fb6337e'),
        ('public.has_permission(uuid,text)',                           'cc0accdad7e2fdf4f88aa82aa887e85f'),
-       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      '8a214b77e32a052ca3bf07a2be39a8ae'),
+       -- Re-pinned by 0505 (was 8a214b77e32a052ca3bf07a2be39a8ae): the act-as expiry term
+       -- in its member CTE (docket S47); real members are answered as before.
+       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      'f80f6ad98ba24e160661117f2c146091'),
        ('public.is_org_member(uuid)',                                 '76492a6556e9f6a7c33d942aa9726f9f'),
        -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R2: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. The replacement issuer calls it only after asking write
        -- access to the original order's warehouse itself, where it places the replacement.
-       ('public.approve_partial(uuid)',                               '897c53295f88b0bac7dcc03edd07211f'),
+       ('public.approve_partial(uuid)',                               '155e9e7985033b6030248760261a6a9c'),
        -- Re-pinned by 0395 (was 47cabcd1fe4f52fb7b2b6b6b64b68da1): the requester's
        -- window and the restock link (0395 R1); the linked restocks are 'return'
        -- movements, which the pick reads ('transfer', quantity < 0) never match.
@@ -1767,7 +1774,7 @@ select is(
        -- RMA cancel of a replacement runs as an approver who passed the RMA's own write
        -- check on the original order's warehouse, where the replacement is placed and the
        -- header guard keeps it.
-       ('public.cancel_order_request(uuid,text)',                     'dfbd31ed1083df82ae6de3cbb13b6c27'),
+       ('public.cancel_order_request(uuid,text)',                     'bf4aefeecb77b031edfda0414a507be8'),
        ('public.hold_order_stock(uuid)',                              '3b0691d604823164daaa7f248616f00f'),
        -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2): archived places no longer
        -- count as here or elsewhere (0496 P3); nothing here reads an archived place.
@@ -1779,12 +1786,12 @@ select is(
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R5: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
-       ('public.reopen_picking(uuid,text)',                           'b62fbb68ee0d0eb44a9e641921a757e5'),
+       ('public.reopen_picking(uuid,text)',                           '83afabedd62b92a87569d1fd31dbdeb6'),
        -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R4: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
-       ('public.resume_fulfillment(uuid)',                            'ce593a9203c41c1a7311b1af27d4cbd3'),
+       ('public.resume_fulfillment(uuid)',                            '2358dd33a5230f3719bb9d72c52f01fb'),
        ('public.order_items_orderable(uuid,uuid[])',                  'b4df95d74e32850923a430769f96f246')
      ) x(sig, want)
      left join pg_proc p on p.oid = to_regprocedure(x.sig)

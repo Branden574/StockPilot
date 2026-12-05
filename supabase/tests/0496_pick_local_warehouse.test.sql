@@ -389,14 +389,18 @@ select is(
      from pg_proc where oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
   '6a9420130554a73e02d6578c2845d46b|9c3301fedd607398dccc72c7b4cfe371',
   'P1: the engine minus its pick-local lines IS 0495''s body, and minus 0495''s too the 0373 body: without the flag every draw is unchanged');
+-- Re-pinned by 0497: both bodies are first taken back to 0496's (the lines
+-- tagged -- same-item removed and the loop's for update of ii put back; 0497 P1).
+-- Re-pinned by 0499 (S88): each body is first taken back to 0497's by removing
+-- the S88 lookup block 0499 adds before the row lock (0499's test R1).
 select is(
-  (select md5(pg_temp.strip(c.prosrc, 'pick-local')) || '|' || md5(pg_temp.strip(w.prosrc, 'pick-local')) || '|'
+  (select md5(pg_temp.strip(replace(regexp_replace(regexp_replace(c.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|' || md5(pg_temp.strip(replace(regexp_replace(regexp_replace(w.prosrc, '  -- S88: the order is looked up first.*?\n  end if;\n', ''), '\n[^\n]*-- same-item[^\n]*', '', 'g'), E'\n    order by l.item_id\n  loop', E'\n    order by l.item_id\n    for update of ii\n  loop'), 'pick-local')) || '|'
           || (pg_temp.strip(w.prosrc, 'pick-rack') = c.prosrc)::text
      from pg_proc c, pg_proc w
     where c.oid = 'public.complete_picking(uuid)'::regprocedure
       and w.oid = 'public.complete_picking_with_racks(uuid,jsonb)'::regprocedure),
   'b8f1ef1fb01efa5c04c916c178129541|21c1c86c683bf16f99be25ed8953b50a|true',
-  'P2: complete_picking minus its pick-local lines IS the 0365 body; complete_picking_with_racks minus them IS 0495''s, and minus its pick-rack lines it is complete_picking''s new body exactly');
+  'P2: complete_picking minus its pick-local lines (and 0497''s same-item lines) IS the 0365 body; complete_picking_with_racks minus them IS 0495''s, and minus its pick-rack lines it is complete_picking''s new body exactly');
 select is(
   (select md5(pg_temp.strip(prosrc, 'pick-local')) from pg_proc where oid = 'public.pick_rack_options(uuid)'::regprocedure)
   || '|' || (select md5(pg_temp.strip(prosrc, 'pick-local')) from pg_proc where oid = 'public.order_readiness_facts(uuid)'::regprocedure),

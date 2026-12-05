@@ -156,6 +156,18 @@ describe('UserCategoriesService.setUserCategoryAccess', () => {
       svc.setUserCategoryAccess('user-2', ['cat-a']),
     ).rejects.toMatchObject({ code: 'forbidden' });
   });
+
+  it('maps the RPC refusal of a category outside the organization to validation_error, not forbidden', async () => {
+    const { ctx } = makeCtx({
+      targetUserOrgId: 'org-1',
+      rpcError: { code: '42501', message: 'A category is not part of this organization.' },
+    });
+    const svc = new UserCategoriesService(ctx);
+    await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'One of these categories is not part of this organization. Reload the page and try again.',
+    });
+  });
 });
 
 describe('UserCategoriesService.getAccessibleCategoryIds', () => {

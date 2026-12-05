@@ -1,4 +1,7 @@
 -- supabase/tests/0387_order_workflow_guard.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0387 (S0): an order is approved, and moved along
 -- every stock-bearing status edge, only by the order RPCs. A signed-in caller
 -- keeps the six edges the app writes through the user client (four since
@@ -883,11 +886,11 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  E'approve_order_request(uuid)|0fb614dd15db280a97641ae0ac2673b0|true\n'
+  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true\n'
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|897c53295f88b0bac7dcc03edd07211f|true\n'
+  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
   -- insert guard also refuses an admin-client (service_role) insert carrying
   -- a return token, a track token or a signature image (0392 suite G23);

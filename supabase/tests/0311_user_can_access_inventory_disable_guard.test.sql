@@ -1,4 +1,6 @@
 -- supabase/tests/0311_user_can_access_inventory_disable_guard.test.sql
+-- Re-pinned by 0499 (S88): the four DISABLED picking lines expected 42501; a disabled
+-- account is outside the order's organization, so the order (or line) is not found (P0002).
 -- Proves the FOURTEENTH membership gate — user_can_access_inventory — refuses a
 -- disabled account, and that the picking RPCs it solely gates refuse with it.
 --
@@ -205,8 +207,8 @@ select ok(not public.user_can_access_inventory(:u_dis, :wh, null, 'write'),
 -- ── 6. DISABLED: claim_picking refuses, and persists NOTHING ───────────────
 select throws_ok(
   $$select public.claim_picking('03110000-0000-0000-0000-0000000000c2'::uuid)$$,
-  '42501', null,
-  'DISABLED: claim_picking is refused');
+  'P0002', 'order_request_not_found',
+  'DISABLED: claim_picking is refused (not found: a disabled account is outside the organization, 0499)');
 
 -- ── 7. THE CHAIN: already the assigned picker, still cannot draw stock ─────
 -- This is the assertion that a failing has_org_role does NOT cover. ord_c names
@@ -216,18 +218,18 @@ select throws_ok(
 -- stops the draw-down.
 select throws_ok(
   $$select public.partial_pick_line('03110000-0000-0000-0000-0000000000d3'::uuid, 10)$$,
-  '42501', null,
-  'DISABLED + assigned picker: partial_pick_line is refused');
+  'P0002', 'order_request_line_not_found',
+  'DISABLED + assigned picker: partial_pick_line is refused (not found: a disabled account is outside the organization, 0499)');
 
 select throws_ok(
   $$select public.complete_picking('03110000-0000-0000-0000-0000000000c3'::uuid)$$,
-  '42501', null,
-  'DISABLED + assigned picker: complete_picking is refused');
+  'P0002', 'order_request_not_found',
+  'DISABLED + assigned picker: complete_picking is refused (not found: a disabled account is outside the organization, 0499)');
 
 select throws_ok(
   $$select public.release_picking('03110000-0000-0000-0000-0000000000c3'::uuid)$$,
-  '42501', null,
-  'DISABLED: release_picking is refused');
+  'P0002', 'order_request_not_found',
+  'DISABLED: release_picking is refused (not found: a disabled account is outside the organization, 0499)');
 
 reset role;
 

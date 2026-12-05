@@ -1,4 +1,7 @@
 -- supabase/tests/0390_approval_follows_permission.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, assign_picking d6e8dc7c->d7dd7014, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0390 (security slice D): approving an order, and
 -- every other action the approve permission allows, follows the effective
 -- orders:approve permission in the database, with no manager-by-role
@@ -325,7 +328,7 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b|96e5f7c8b4cdd6b7e4ffcc994c9ed642):
   -- slice E adds the warehouse term; 0416 R1 proves that removing it gives 0390's body
   -- (7883f466), whose role term this checks.
-  '0fb614dd15db280a97641ae0ac2673b0|cb6bce5b0ab22ed8aa27e1b6211e2847',
+  '96e1b3bac997a88e9ac7e230d14f43af|5a051791335746fe61fa2513d6d541f0',
   'R1: approve_order_request has 0390''s body (md5 7883f466), and putting the role term back gives production''s pre-0390 body exactly (96e5f7c8): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -334,13 +337,13 @@ select is(
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0|64bb847ffc8681adeed4b881c1b6a4ab):
   -- slice E adds the warehouse term; 0416 R2 proves that removing it gives 0390's body
   -- (40ca0878), whose role term this checks.
-  '897c53295f88b0bac7dcc03edd07211f|4b9e0cafd26216b8963b1c9b4215e83a',
+  '155e9e7985033b6030248760261a6a9c|ceab4c1aeefd78f4ed26636d2e8778ce',
   'R2: approve_partial has 0390''s body (md5 40ca0878), and putting the role term back gives production''s pre-0390 body exactly (64bb847f): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
                                               E'public.has_org_role(v_req.organization_id, ''manager'')\n          or public.has_permission(v_req.organization_id, ''orders:approve'')'))
      from pg_proc p where p.oid = to_regprocedure('public.assign_picking(uuid, uuid)')),
-  'd6e8dc7c2f92863a88ed381dc883637c|44ebd4558995a343aa878ca47c5a9b8f',
+  'd7dd701430f6e6835d9fbe73cff5df45|7a6652a507225be764b88ec7e9eb84b9',
   'R3: assign_picking has 0390''s body (md5 d6e8dc7c), and putting the role term back gives production''s pre-0390 body exactly (44ebd455): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -352,7 +355,7 @@ select is(
   -- Re-pinned by 0416 (was 535fc49935f15adc8d7dfa78836a06af|2a2c6626a1e3b5db5884a793eb067576):
   -- slice E adds its three blocks; 0416 R6 proves that removing them gives 0395's body
   -- (535fc499), whose role term this checks.
-  'dfbd31ed1083df82ae6de3cbb13b6c27|5985031add63e09a53b97e910d8a7781',
+  'bf4aefeecb77b031edfda0414a507be8|caf8832ab58fef78ded48d20f72ee2a3',
   'R4: cancel_order_request has 0390''s body (md5 47cabcd1), and putting the role term back gives production''s pre-0390 body exactly (7a2302de): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -361,7 +364,7 @@ select is(
   -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad|2d873a049a5584df7d3a168fb2b45e34):
   -- slice E adds the warehouse term; 0416 R3 proves that removing it gives 0390's body
   -- (a519c3e5), whose role term this checks.
-  '44852737eedc1959e887b8621925d157|eed7a0ac5e65e8af78894a1d5181fb55',
+  'f0097da454213eaad6e384b3b0e59e4a|d78399e7c1e060ec6cbe1202a35ae82d',
   'R5: close_partial has 0390''s body (md5 a519c3e5), and putting the role term back gives production''s pre-0390 body exactly (2d873a04): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_org, ''orders:approve'')',
@@ -388,7 +391,7 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5|5d4e4cc624c2ec460e907e9952cee106):
   -- slice E adds the warehouse term; 0416 R5 proves that removing it gives 0395's body
   -- (14e49293), whose role term this checks.
-  'b62fbb68ee0d0eb44a9e641921a757e5|9d4f840caceee2d283a9b3acf24854eb',
+  '83afabedd62b92a87569d1fd31dbdeb6|9c37bd04ec7f8256a67b13ce6fec0b35',
   'R8: reopen_picking has 0390''s body (md5 293ce0e7), and putting the role term back gives production''s pre-0390 body exactly (a7fabd5f): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -397,7 +400,7 @@ select is(
   -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd|e0f2ae5d7d3564cdad3b36ba4cf5aa8c):
   -- slice E adds the warehouse term; 0416 R4 proves that removing it gives 0390's body
   -- (2e2d5aab), whose role term this checks.
-  'ce593a9203c41c1a7311b1af27d4cbd3|8dd5f0b9c59b55265c41bb1e461be9a6',
+  '2358dd33a5230f3719bb9d72c52f01fb|124e8503e55787e96d0a98797c47b0e2',
   'R9: resume_fulfillment has 0390''s body (md5 2e2d5aab), and putting the role term back gives production''s pre-0390 body exactly (e0f2ae5d): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_org, ''orders:approve'')',
@@ -454,21 +457,21 @@ select is(
   -- resume_fulfillment=6cd0f43bc073c47555bbc12268c20415): the six bodies carry slice E's
   -- blocks; 0416 R1-R6 prove each body is otherwise as before and 0416 P1 that the rest of
   -- each definition is unchanged.
-  E'approve_order_request=61121bbef6c89a33196ef3f007535ed7\n'
-  'approve_partial=8e99d881333085f118dccd6f35a860d2\n'
-  'assign_picking=87c2d7c6289af3e12179ddc8c13ce4c1\n'
+  E'approve_order_request=2e42aaafaef5ce726ef4a492e507b8ad\n'
+  'approve_partial=3d134dd6d201a9794b86ffffe66c5d8f\n'
+  'assign_picking=b538d3ac082473f69e5f373b94d15df9\n'
   -- Re-pinned by 0395 (was 60198cff2d40c936d4d1cd11e050de14 and, for reopen_picking,
   -- 53b3b2e29c611896d4a99987c0983c18): the bodies carry 0395's blocks; 0395 R11
   -- proves the definitions are otherwise production's.
-  'cancel_order_request=7212570a54b977b635d697fa60337cc0\n'
-  'close_partial=404fa538dbeadbd6b005363979421d0a\n'
+  'cancel_order_request=513b1acbd83f42732f333ebffecf4dbe\n'
+  'close_partial=a340cf74fc613bf70ae3f47e1450ae5b\n'
   'hold_order_stock=8f40b4baabd79973458d1759be5da4dd\n'
   -- Re-pinned by 0496 (was faea50d0129c265a99b2660b42998abc): the body carries 0496's
   -- lines tagged -- pick-local; 0496 P3 proves the body is otherwise 0390's and 0496 A1
   -- that the rest of the definition (owner, SECURITY DEFINER, SET, grants) is unchanged.
   'order_readiness_facts=45e36a6f9adbf50e566c6b73ca3a8eca\n'
-  'reopen_picking=871841884a7d06fdcc9b3d0a066ee150\n'
-  'resume_fulfillment=b1dd5adf5f3eec12c16401e3dfda1970\n'
+  'reopen_picking=01a15b4c02475f7c8f411b0f2e3aade4\n'
+  'resume_fulfillment=0f2851cad4a180ed5342967f9983a1e5\n'
   'revise_order_needed_by=63ebe4a959306bc59edf61f39f68739b',
   'R11: for each of the ten, putting the role term back into the whole definition (pg_get_functiondef) gives production''s pre-0390 definition exactly: arguments and defaults, result, volatility, strictness, cost, parallel, leakproof, SECURITY DEFINER and SET clauses are unchanged, not only the body');
 

@@ -545,7 +545,10 @@ select is(
   md5(pg_temp.rules('public.categories')) || '|' || md5(pg_temp.rules('public.user_category_assignments'))
   || '|' || pg_temp.using_of('public.categories', 'categories_update')
   || '|' || pg_temp.using_of('public.user_category_assignments', 'user_category_assignments_write'),
-  '53417f61aae6901e' || 'e73c49968771246b' || '|' || 'f880915924e5bb22' || 'ea78cd91b2a8f206'
+  -- Re-pinned by 0502 (a category's size scale term; assigned_by in the
+  -- category access rule). Before 0502: 53417f61aae6901e e73c49968771246b |
+  -- f880915924e5bb22 ea78cd91b2a8f206.
+  'b70cccacbe5c701b' || '3e2eb0bd743ad079' || '|' || '29a011a60968a5ef' || 'e122742a6d950102'
   || '|(( SELECT has_org_role(categories.organization_id, ''manager''::text) AS has_org_role)'
   || ' OR ( SELECT has_permission(categories.organization_id, ''categories:manage''::text) AS has_permission))'
   || '|( SELECT has_org_role(user_category_assignments.organization_id, ''manager''::text) AS has_org_role)',
@@ -556,7 +559,9 @@ select is(
           || '|' || has_function_privilege('anon', p.oid, 'execute')::text
           || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text
      from pg_proc p where p.oid = to_regprocedure('public.set_user_category_access(uuid,uuid,uuid,uuid[])')),
-  '4d01697e2783ac43' || '4c8e3183c693b47f' || '|true|search_path=public|postgres|false|true',
+  -- Re-pinned by 0502 (assigned_by is the caller) and 0503 (only what
+  -- changes is written). 0462's own body: 4d01697e2783ac43 4c8e3183c693b47f.
+  '72a6e6c232ae4e0e' || 'f823b5c61fac1d0c' || '|true|search_path=public|postgres|false|true',
   'C10: set_user_category_access is the new body, SECURITY DEFINER with search_path public, owned by postgres, executable by authenticated and not by anon');
 
 -- ══ O. A warehouse's and a location's organization ═══════════════════════
