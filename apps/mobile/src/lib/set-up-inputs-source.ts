@@ -1,6 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { signOutDisabledAccount } from './account-disabled-sign-out';
+import {
+  readUserReadSubject,
+  settleRefusedUserRead,
+  signOutDisabledAccount,
+} from './account-disabled-sign-out';
 import { PROBE_TIMEOUT_MS, withTimeout } from './account-eviction';
 import { readSessionForMembership, signedInSessionId } from './membership-read-session';
 import { classifyOwnProfileRead } from './own-profile-read';
@@ -44,6 +48,8 @@ const MEMBERSHIP_READ_TIMEOUT_MS = 15_000;
  */
 async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   const readSeq = beginSetUpRead();
+  // The session this read is made for, before it goes out (settleRefusedUserRead).
+  const subject = await readUserReadSubject();
   const answer = await withTimeout(
     supabase.auth.getUser().then(handOverLiveUser),
     PROBE_TIMEOUT_MS,
@@ -52,6 +58,10 @@ async function readSetUpInputsNow(forUserId?: string | null): Promise<void> {
   const user = answer && !answer.error ? answer.data.user : null;
   if (!user) {
     noteSetUpReadOutcome(forUserId, readSeq, answeredWithError(answer) ? 'failed' : 'no-answer');
+    // A session the Auth server says is gone signs out here (docket B159).
+    // Never awaited: the settle can wait on the auth lock, and this read must
+    // end (readInFlight) whatever it does.
+    void settleRefusedUserRead(answer, subject);
     return;
   }
   noteServerReadUser(user, readSeq);

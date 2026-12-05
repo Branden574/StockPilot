@@ -428,8 +428,16 @@ export async function bulkUpdateInventoryAction(input: {
     failed?: number;
   }>
 > {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'No items selected');
+  }
   if (!Array.isArray(input.ids) || input.ids.length === 0) {
     return err('validation_error', 'No items selected');
+  }
+  if (typeof input.op !== 'object' || input.op === null || typeof input.op.kind !== 'string') {
+    return err('validation_error', 'Invalid input');
   }
   if (input.ids.some((id) => typeof id !== 'string' || id.length === 0)) {
     return err('validation_error', 'Invalid item id in selection');

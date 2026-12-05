@@ -74,6 +74,11 @@ function normalize(input: EmailRoutingRecipientsInput): OrgEmailRoutingRecipient
 export async function setOrgEmailRoutingAction(
   input: SetOrgEmailRoutingInput,
 ): Promise<ActionResult<{ feature: OrgEmailRoutingFeature; recipients: OrgEmailRoutingRecipientsDto | null }>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Unknown email-routing feature.');
+  }
   if (!ORG_EMAIL_ROUTING_FEATURES.includes(input.feature)) {
     return err('validation_error', 'Unknown email-routing feature.');
   }

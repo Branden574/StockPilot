@@ -425,8 +425,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // not offered while offline, and a read of its saved state that fails offers nothing; the state
   // is read when the connection comes back, and an offer made before the connection went waits
   // off the screen until it returns). Before this the pin was 0cafe97a...241b.
+  // Re-pinned with the owner's yes for the tour freeze (Classic is meant to change: Start tour no
+  // longer lets go of the one-at-a-time lock for an instant, so a waiting What's New no longer
+  // opens under it and leaves the app drawing nothing and taking no taps; the tour draws).
+  // Before this the pin was 0b839ac4...dd75.
   'src/components/onboarding/mobile-tour.tsx':
-    '0b839ac4d52e6d2c60cce2faef4c96692a31dfdb7cb93bf8c20406eb1417dd75',
+    'd7d766766cff0013ed68a4cd41d0cd1ab95c68187709b5a7958da3398836c030',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,

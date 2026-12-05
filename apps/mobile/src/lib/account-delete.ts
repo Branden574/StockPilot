@@ -444,9 +444,20 @@ export function appAccountDeleteDeps(opts: {
     signOutAfterDeleted: () => opts.signOut({ afterAccountDeleted: true }),
     announceDeleted: opts.announceDeleted,
     rereadFactors: () => {
-      void Promise.all([import('./supabase'), import('./mfa-reconcile')])
-        .then(([{ supabase }, { handOverLiveUser }]) =>
-          supabase.auth.getUser().then(handOverLiveUser),
+      void Promise.all([
+        import('./supabase'),
+        import('./mfa-reconcile'),
+        import('./account-disabled-sign-out'),
+      ])
+        .then(([{ supabase }, { handOverLiveUser }, { readUserReadSubject, settleRefusedUserRead }]) =>
+          // A session the Auth server says is gone signs out (docket B159),
+          // only the session the read was made for.
+          readUserReadSubject().then((subject) =>
+            supabase.auth
+              .getUser()
+              .then(handOverLiveUser)
+              .then((answer) => settleRefusedUserRead(answer, subject)),
+          ),
         )
         .catch(() => undefined);
     },

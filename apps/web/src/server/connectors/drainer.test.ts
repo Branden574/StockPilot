@@ -77,7 +77,12 @@ function makeFakeAdmin(opts: {
     opts.errors?.[key] ? { message: opts.errors[key] } : null;
 
   function builder(table: string) {
-    const state: { filters: Record<string, any> } = { filters: {} };
+    // As PostgREST: a read answers at most 1000 rows (max_rows); a ranged
+    // read answers its window of them.
+    const state: { filters: Record<string, any>; window: [number, number] } = {
+      filters: {},
+      window: [0, 999],
+    };
     const self: any = {
       select() {
         return self;
@@ -99,7 +104,8 @@ function makeFakeAdmin(opts: {
       order() {
         return self;
       },
-      range() {
+      range(from: number, to: number) {
+        state.window = [from, Math.min(to, from + 999)];
         return self;
       },
       limit() {
@@ -134,13 +140,19 @@ function makeFakeAdmin(opts: {
       // org_connections terminal select (.eq('status','active'))
       then(resolve: any) {
         if (table === 'org_connections') {
-          return resolve({ data: opts.conns ?? [], error: err('org_connections:select') });
+          const e = err('org_connections:select');
+          return resolve({
+            data: e ? null : (opts.conns ?? []).slice(state.window[0], state.window[1] + 1),
+            error: e,
+          });
         }
         // organization_modules module-enabled gate (migration 0144): return the
         // enabled org ids as rows, or inject an error to exercise fail-closed.
         if (table === 'organization_modules') {
           return resolve({
-            data: enabledOrgIds.map((organization_id) => ({ organization_id })),
+            data: enabledOrgIds
+              .map((organization_id) => ({ organization_id }))
+              .slice(state.window[0], state.window[1] + 1),
             error: err('organization_modules:select'),
           });
         }
@@ -1735,5 +1747,65 @@ describe('runDrain: every connection gets its turn', () => {
       (call) => ((call as unknown[])[1] as { id: string }).id,
     );
     expect(new Set(drained)).toEqual(new Set(['conn-a', 'conn-b', 'conn-c']));
+  });
+});
+
+describe('runDrain: a failed last-synced write after a success is reported', () => {
+  it('reports the org_connections write error and still counts the export as delivered', async () => {
+    vi.mocked(reportError).mockClear();
+    const admin = makeFakeAdmin({
+      conns: [
+        {
+          id: 'conn-1',
+          organization_id: 'org-1',
+          provider_id: 'quickbooks',
+          status: 'active',
+          secret_id: 'sec-1',
+          settings: {},
+        },
+      ],
+      events: [
+        {
+          id: 'evt-1',
+          organization_id: 'org-1',
+          topic: 'receipt.posted',
+          aggregate_type: 'receipt',
+          aggregate_id: 'r1',
+          payload: {},
+          created_at: new Date().toISOString(),
+        },
+      ],
+      errors: { 'org_connections:update': 'connection reset' },
+    });
+    const res = await runDrain(admin as any, { quickbooks: okConnector() } as any, new Date());
+    expect(res.succeeded).toBe(1);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'org_connections last_synced_at update: connection reset',
+      }),
+      expect.objectContaining({
+        tag: 'cron.drain-outbox.last-synced',
+        extra: { connectionId: 'conn-1' },
+      }),
+    );
+  });
+});
+
+describe('runDrain: past 1000 active connections', () => {
+  it('reads every active connection, so each one is drained', async () => {
+    const conns = Array.from({ length: 1200 }, (_, i) => ({
+      id: `conn-${String(i).padStart(4, '0')}`,
+      organization_id: `org-${i}`,
+      provider_id: 'quickbooks',
+      status: 'active',
+      secret_id: `sec-${i}`,
+      settings: {},
+    }));
+    const admin = makeFakeAdmin({ conns, events: [] });
+
+    await runDrain(admin as any, { quickbooks: okConnector() } as any, new Date());
+
+    const calls = (admin as any).__candidateCalls as Array<{ args: any }>;
+    expect(new Set(calls.map((c) => c.args.p_connection_id)).size).toBe(1200);
   });
 });
