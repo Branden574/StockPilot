@@ -77,7 +77,7 @@ export default async function OrganizationSettingsPage() {
 
       <SettingsPanel
         title="Logo"
-        description="Square or wordmark, max 5 MB. Shown in the sidebar and on outbound emails."
+        description="Square or wordmark, max 5 MB. Shown in the sidebar, on printed orders and shared order links."
       >
         <OrgLogoUploader
           organizationId={ctx.organizationId}

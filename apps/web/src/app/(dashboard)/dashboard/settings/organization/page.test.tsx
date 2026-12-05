@@ -183,3 +183,17 @@ describe('organization settings read', () => {
     });
   });
 });
+
+describe('logo help text', () => {
+  it('names where the logo really shows and never promises it on emails', async () => {
+    render(await OrganizationSettingsPage());
+    expect(
+      screen.getByText(
+        'Square or wordmark, max 5 MB. Shown in the sidebar, on printed orders and shared order links.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Shown in the sidebar and on outbound emails/),
+    ).not.toBeInTheDocument();
+  });
+});
