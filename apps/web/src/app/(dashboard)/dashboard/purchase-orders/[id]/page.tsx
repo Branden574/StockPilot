@@ -287,6 +287,10 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
             poId={id}
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
             hasUnreceivableDestination={po.destination_location_id != null}
+            // B11: the action asks purchase_orders:manage (the page has
+            // already asked purchase_orders:read); without it the banner
+            // says who sets the destination instead of a refused picker.
+            canSet={canManagePo}
           />
         )}
 
