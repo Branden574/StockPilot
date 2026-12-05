@@ -5,6 +5,7 @@ import {
   forcedWarehouseId,
   ForbiddenError,
 } from '@/lib/auth/warehouse';
+import { ASSISTANT_ISBN_LIMIT } from '@/lib/books/assistant-isbn-limit';
 import { COVER_HOST_ALLOWLIST } from '@/lib/books/cover-hosts';
 import { lookupIsbn, normalizeIsbn, type BookMetadata } from '@/lib/books/lookup';
 import { reportError } from '@/lib/error-reporter';
@@ -230,7 +231,7 @@ async function rehostCover(
  * `barcode = <isbn>`. (Bulk imports use the ISBN as the barcode.)
  */
 
-const MAX_PER_BATCH = 50;
+const MAX_PER_BATCH = ASSISTANT_ISBN_LIMIT;
 
 export type PreviewStatus =
   | 'ready'

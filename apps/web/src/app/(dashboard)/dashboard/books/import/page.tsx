@@ -2,8 +2,9 @@ import { redirect } from 'next/navigation';
 
 import { BackfillCoversButton } from '@/components/books/backfill-covers-button';
 import { BulkIsbnImport } from '@/components/books/bulk-isbn-import';
+import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
-import { forcedWarehouseId } from '@/lib/auth/warehouse';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { ChartersService } from '@/server/services/charters';
@@ -23,6 +24,10 @@ export const metadata = { title: 'Bulk ISBN import' };
 // through and leave partial state in inventory.
 export const maxDuration = 60;
 
+/** The page box the form draws, for the blocked state too (B96). */
+const BLOCKED_PAGE =
+  'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7';
+
 export default async function BulkIsbnImportPage() {
   const ctx = await requireOrgContext();
   if (!can(ctx, 'items:import')) {
@@ -30,17 +35,32 @@ export default async function BulkIsbnImportPage() {
   }
   const supabase = await createClient();
 
-  const [warehousesSvc, chartersSvc, whChartersSvc, forced, orgRow] = await Promise.all([
+  const [warehousesSvc, chartersSvc, whChartersSvc, forcedAnswer, orgRow] = await Promise.all([
     WarehousesService.forCurrentUser(),
     ChartersService.forCurrentUser(),
     WarehouseChartersService.forCurrentUser(),
-    forcedWarehouseId(),
+    forcedWarehouseForPage(),
     supabase
       .from('organizations')
       .select('terminology')
       .eq('id', ctx.organizationId)
       .maybeSingle(),
   ]);
+  // A staff member with no warehouse, or one whose access could not be read,
+  // sees why instead of the form (forcedWarehouseForPage); the writes behind
+  // the form keep forcedWarehouseId's refusal.
+  if (forcedAnswer.blocked) {
+    return (
+      <WarehouseBlockedPage
+        className={BLOCKED_PAGE}
+        title="Bulk ISBN import"
+        back={<PageHeaderBackLink href="/dashboard/books">← Back to books</PageHeaderBackLink>}
+        reason={forcedAnswer.reason}
+        message={forcedAnswer.message}
+      />
+    );
+  }
+  const forced = forcedAnswer.forced;
 
   const [warehouses, charters, warehouseCharters] = await Promise.all([
     warehousesSvc.listNames(),

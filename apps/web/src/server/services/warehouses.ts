@@ -6,6 +6,7 @@ import { formatLimit, MAX_PICKED_IDS } from '@stockpilot/core';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { throwCodeWriteError } from './lib/duplicate-code';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
@@ -302,12 +303,7 @@ export class WarehousesService {
       })
       .select('id')
       .single();
-    if (error) {
-      if (error.code === '23505') {
-        throw new ServiceError('conflict', `A warehouse with code "${input.code}" already exists.`);
-      }
-      throw new ServiceError('internal_error', error.message);
-    }
+    if (error) throwCodeWriteError(error);
     const newId = data.id as string;
 
     if (input.charterIds && input.charterIds.length > 0) {
@@ -377,7 +373,7 @@ export class WarehousesService {
         .eq('id', id)
         .select('id')
         .maybeSingle();
-      if (error) throw new ServiceError('internal_error', error.message);
+      if (error) throwCodeWriteError(error);
       if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
     }
 

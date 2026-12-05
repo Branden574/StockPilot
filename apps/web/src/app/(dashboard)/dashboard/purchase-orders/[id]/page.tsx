@@ -39,6 +39,8 @@ import { loadSizeRunGroups } from '@/server/services/size-run-display';
 import { LocationsService } from '@/server/services/locations';
 import { PoAttachmentsService } from '@/server/services/po-attachments';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
+import { ChartersService } from '@/server/services/charters';
+import { readCharterLabels } from '@/server/services/lib/unoffered-choices';
 import { ReceivingService } from '@/server/services/receiving';
 import { SuppliersService } from '@/server/services/suppliers';
 import { WarehousesService } from '@/server/services/warehouses';
@@ -143,7 +145,24 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
   const referencedIds = Array.from(new Set([...lineItemIds, ...receiptItemIds]));
   // includeDeleted: this is historical display — a since-deleted (e.g. auto-
   // cleaned-up) item should still show its name on past lines/receipts.
-  const referencedItems = await inventorySvc.byIds(referencedIds, { includeDeleted: true });
+  // B56: the charter this PO is billed to, as the PDF prints it. A label read
+  // at any status (an archived charter still names a past PO), only when the
+  // PO has one, beside the items read: no extra round trip, and a failed read
+  // is reported and shows "Could not be loaded", never an error page.
+  const billToCharterId = (po.charter_id as string | null | undefined) ?? null;
+  const [referencedItems, billToRows] = await Promise.all([
+    inventorySvc.byIds(referencedIds, { includeDeleted: true }),
+    billToCharterId
+      ? ChartersService.forCurrentUser().then((svc) =>
+          readCharterLabels(
+            (ids) => svc.namesByIds(ids),
+            [billToCharterId],
+            'purchase_orders.detail.bill_to',
+          ),
+        )
+      : Promise.resolve([]),
+  ]);
+  const billTo = billToCharterId ? billToLabel(billToCharterId, billToRows) : null;
   const itemsById = new Map(referencedItems.map((i) => [i.id, i]));
 
   const supplier = suppliers.find((s) => s.id === po.supplier_id);
@@ -287,6 +306,10 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
             poId={id}
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
             hasUnreceivableDestination={po.destination_location_id != null}
+            // B11: the action asks purchase_orders:manage (the page has
+            // already asked purchase_orders:read); without it the banner
+            // says who sets the destination instead of a refused picker.
+            canSet={canManagePo}
           />
         )}
 
@@ -356,6 +379,15 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
             <DetailSection title="Summary" flush>
               <KeyValueList>
                 <KeyValueRow label="Supplier">{supplierName ?? '—'}</KeyValueRow>
+                {billTo ? (
+                  <KeyValueRow label="Bill to">
+                    {billTo.unreadable ? (
+                      <span className="text-muted-foreground">{billTo.text}</span>
+                    ) : (
+                      billTo.text
+                    )}
+                  </KeyValueRow>
+                ) : null}
                 <KeyValueRow label="Destination">{(location?.name as string) ?? '—'}</KeyValueRow>
                 {/* A DAY stored as its UTC midnight, read in UTC: in the server's
                     zone it was the day before on any server west of UTC. */}
@@ -398,6 +430,22 @@ type LineRow = {
   imageUrl: string | null;
   previewUrl: string | null;
 };
+
+/**
+ * The Summary's Bill to value (B56): the charter's name, with '(archived)' or
+ * '(inactive)' when it is no longer active, or "Could not be loaded" when its
+ * label read answered nothing (a charter is never deleted, and clearing it
+ * clears the PO's column, so no row means the read failed).
+ */
+function billToLabel(
+  charterId: string,
+  rows: ReadonlyArray<{ id: string; name: string; status: string }>,
+): { text: string; unreadable: boolean } {
+  const row = rows.find((r) => r.id.toLowerCase() === charterId.toLowerCase());
+  if (!row) return { text: 'Could not be loaded', unreadable: true };
+  const mark = row.status === 'archived' || row.status === 'inactive' ? ` (${row.status})` : '';
+  return { text: `${row.name}${mark}`, unreadable: false };
+}
 
 /** Received against ordered, 0-100 (an over-receipt fills the bar). */
 function receivedPercent(received: number, ordered: number): number {

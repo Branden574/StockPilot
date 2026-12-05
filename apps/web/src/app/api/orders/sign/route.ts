@@ -670,8 +670,14 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // The resulting status, so the sign page says what happened (L87).
-  return NextResponse.json({ ok: true, data: { id: order.id, status: newStatus } }, { status: 200 });
+  // The resulting status, so the sign page says what happened (L87), and
+  // whether the signer's address was sent the completion receipt above (B98):
+  // the page promises "A digital receipt is on its way" only then.
+  const signerReceipt = isCompleted && !signerGetsNoReceipt;
+  return NextResponse.json(
+    { ok: true, data: { id: order.id, status: newStatus, signerReceipt } },
+    { status: 200 },
+  );
 }
 
 /**

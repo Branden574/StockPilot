@@ -200,10 +200,16 @@ describe('Sage50ImportWizard: the session ends between chunks', () => {
   it('an ordinary failure still shows what landed on the page, and leaves nothing behind', async () => {
     h.importSage50
       .mockResolvedValueOnce(chunkSummary(250, 250))
-      .mockRejectedValueOnce(new Error('Failed to fetch'));
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
     await importThreeHundredItems();
-    await waitFor(() => expect(h.toastError).toHaveBeenCalledWith('Failed to fetch'));
+    // The app's own sentence, never the browser's words (B107).
+    await waitFor(() =>
+      expect(h.toastError).toHaveBeenCalledWith(
+        "We couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    expect(h.toastError).not.toHaveBeenCalledWith('Failed to fetch');
     expect(screen.getByText(/250 created · 0 failed \(of 250\)/)).toBeInTheDocument();
     expect(screen.queryByText(STOPPED)).toBeNull();
     expect(sessionStorage.length).toBe(0);

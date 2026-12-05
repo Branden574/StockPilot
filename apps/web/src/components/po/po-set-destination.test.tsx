@@ -43,3 +43,42 @@ describe('PoSetDestination', () => {
     );
   });
 });
+
+/**
+ * B11: the picker was offered to everyone who can read the PO, and
+ * setPoDestinationWarehouseAction refused anyone without
+ * purchase_orders:manage. They read who sets it instead.
+ */
+describe('PoSetDestination for someone who may not set it (B11)', () => {
+  it('with no destination: the sentence, and no picker or button', () => {
+    const { container } = render(
+      <PoSetDestination poId="po-1" warehouses={WAREHOUSES} canSet={false} />,
+    );
+    expect(container.textContent).toBe(
+      'No destination set. A manager needs to set where this order is received.',
+    );
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('with a destination that has no warehouse: why Receive is hidden, then the sentence', () => {
+    const { container } = render(
+      <PoSetDestination
+        poId="po-1"
+        warehouses={WAREHOUSES}
+        hasUnreceivableDestination
+        canSet={false}
+      />,
+    );
+    expect(container.textContent).toBe(
+      "This PO's destination isn't linked to a warehouse. Received stock has nowhere to go, so the Receive button is hidden. A manager needs to set where this order is received.",
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('with no warehouses at all: the sentence, not the admin instruction', () => {
+    const { container } = render(<PoSetDestination poId="po-1" warehouses={[]} canSet={false} />);
+    expect(container.textContent).toContain('A manager needs to set where this order is received.');
+    expect(container.textContent).not.toContain('Admin → Warehouses');
+  });
+});

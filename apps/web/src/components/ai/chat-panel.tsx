@@ -8,6 +8,10 @@ import { filterChipClass } from '@/components/patterns/chip';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { Button } from '@/components/ui/button';
+import {
+  ASSISTANT_ISBN_LIMIT,
+  ASSISTANT_ISBN_LIST_TOO_LONG,
+} from '@/lib/books/assistant-isbn-limit';
 import { cn } from '@/lib/utils';
 
 interface ChatTurn {
@@ -382,6 +386,13 @@ export function ChatPanel() {
       const isbns = json.isbns ?? [];
       if (isbns.length === 0) {
         toast.warning(`No ISBNs found in "${file.name}".`);
+        return;
+      }
+      // B76: the assistant previews and imports at most ASSISTANT_ISBN_LIMIT
+      // per call, so a longer list is never sent (it used to be echoed as the
+      // person's message, then refused with raw text).
+      if (isbns.length > ASSISTANT_ISBN_LIMIT) {
+        toast.warning(ASSISTANT_ISBN_LIST_TOO_LONG);
         return;
       }
       const synthetic = [
