@@ -840,7 +840,9 @@ select is(
      from pg_trigger t join pg_class c on c.oid = t.tgrelid
     where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and c.relname in ('purchase_orders', 'purchase_order_items')
       and t.tgname <> 'trg_po_destination_write_guard'),
-  '7e62f415c0fee59d829acffae47f602c|18 b8cf49572ed3d9556416e8d4b89a7094|4',
+  -- Re-pinned by 0505 (was 7e62f415c0fee59d829acffae47f602c|18): ledger._seal's warehouse
+  -- arm gained the act-as expiry term (docket S47).
+  'ec4bb36a9cb4a70a6515377603aef19e|18 b8cf49572ed3d9556416e8d4b89a7094|4',
   'C10: ledger.* with ledger.reverse_receipt (and 0495''s draw engine) at its old text, and the PO triggers without trg_po_destination_write_guard, are main''s at 0490, so the re-pins elsewhere move by this file''s changes alone');
 
 -- Every write policy of the three tables asks write access

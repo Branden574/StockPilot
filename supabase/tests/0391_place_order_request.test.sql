@@ -954,7 +954,9 @@ select is(
   -- order, so the update guard's new rules do not touch it (it runs as
   -- postgres, which neither guard's secret rule holds).
   'tg_order_requests_workflow_guard()|55bceafc13d599f8d77d6a4180c28140|false|{search_path=public}|postgres\n'
-  'user_can_access_warehouse(uuid,uuid,text)|76b4170f3d393e8a1f293ca3d4895955|true|{search_path=public}|postgres',
+  -- Re-pinned by 0505 (was 76b4170f3d393e8a1f293ca3d4895955): the act-as expiry term
+  -- (docket S47); place_order_request asks it about the caller, never an expired seat.
+  'user_can_access_warehouse(uuid,uuid,text)|c3e618bb3c05d227e1f61686e5a1848f|true|{search_path=public}|postgres',
   'Z1: the functions place_order_request relies on are the text (production md5 read at build start), SECURITY mode, search_path and owner this build was proven against');
 select is(
   (select md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '')
@@ -988,7 +990,9 @@ select is(
       where c.relnamespace = 'public'::regnamespace
         and c.relname in ('order_requests', 'order_request_lines', 'idempotency_keys', 'warehouses', 'warehouse_charters')
       group by c.relname) x),
-  E'idempotency_keys=7c0b897aca77ae4e04596b5f08a6f58b|2\n'
+  -- Re-pinned by 0506 (was 7c0b897aca77ae4e04596b5f08a6f58b|2): idempotency_keys_select
+  -- reads for managers and above only (docket S104).
+  E'idempotency_keys=b134d7545298362141321567e6ccdaf0|2\n'
   -- Re-pinned by 0395 (was 3741951ce4f5bce8394bfe6e5d7a8378|4 and
   -- 28cf8d6f9b07075076b13a24c2d3d984|4): order_request_lines_insert refuses a kit
   -- and order_requests_update requires write access to the order's warehouse
