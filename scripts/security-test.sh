@@ -1508,6 +1508,10 @@ PGTAP_TESTS=(
   # Exception Center's recount facts come from exception_recount_facts, for
   # an exception the caller may see and that exception's item only.
   supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
+  # Count reads by helper functions follow the same rules (0513): the
+  # functions that hand back a count's id or row answer only what
+  # cycle_counts_select lets the caller read.
+  supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

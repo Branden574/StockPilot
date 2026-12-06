@@ -254,6 +254,8 @@ export async function getDigestSource(
 //       OR (warehouse_id IS NULL AND (assigned_to = auth.uid()
 //           OR id IN rls_cc_unheaded_count_ids())) )
 //           -- a no-warehouse count with a line in one of my warehouses
+//           (since 0513 the helper also asks the two permissions, which the
+//           rule asks already, so the answer mirrored here is unchanged)
 //   cycle_count_lines_select (S48, S93): the count is readable, its
 //     organization is in either permission set above, AND (
 //         its organization IN rls_manager_org_ids()   -- owner/admin/manager

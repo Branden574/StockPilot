@@ -158,8 +158,10 @@ select is(
 );
 select is(
   md5(pg_get_functiondef('public.rls_cc_unheaded_count_ids()'::regprocedure)),
-  '3ac4f7f261cef29b4892f45eb6b55e33',
-  'rls_cc_unheaded_count_ids: no-warehouse counts with a line in one of my warehouses'
+  -- Re-pinned by 0513 (was 3ac4f7f261cef29b4892f45eb6b55e33): it also asks
+  -- cycle_counts:read or stock:adjust, which cycle_counts_select asks already.
+  '7a2983eb26ac21ff17b1fd713934f5c2',
+  'rls_cc_unheaded_count_ids: no-warehouse counts with a line in one of my warehouses, where I hold a count permission'
 );
 
 select * from finish();

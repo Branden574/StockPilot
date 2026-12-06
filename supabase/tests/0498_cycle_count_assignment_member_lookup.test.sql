@@ -229,8 +229,15 @@ $$;
 -- The M-section's mutation: the live definition with p_cut taken out,
 -- re-created (always inside an undone attempt). Refuses when the text is not
 -- there, so a mutation can never pass by cutting nothing.
+-- 0513 (docket S101) added lines tagged '-- S101' to the three assignment
+-- functions; taking them out gives the 0498 body exactly (0513's suite
+-- 0513_cycle_count_helpers_follow_count_reads tests those lines). The pins
+-- below are about the body without them.
+create function pg_temp.before_0513(p_src text) returns text language sql immutable as $$
+  select regexp_replace(p_src, E'[^\\n]*-- S101\\n', '', 'g')
+$$;
 create function pg_temp.unpatch(p_sig text, p_cut text) returns void language plpgsql as $$
-declare v_def text := pg_get_functiondef(to_regprocedure(p_sig));
+declare v_def text := pg_temp.before_0513(pg_get_functiondef(to_regprocedure(p_sig)));
 begin
   if position(p_cut in v_def) = 0 then
     raise exception 'unpatch: the text to cut is not in %', p_sig;
@@ -419,7 +426,7 @@ select is(
 
 -- ══ R. One change per function: the S87 block ════════════════════════════
 select is(
-  (select string_agg(p.proname || '=' || md5(p.prosrc) || '|' || md5(replace(p.prosrc, (select t from blk), ''))
+  (select string_agg(p.proname || '=' || md5(pg_temp.before_0513(p.prosrc)) || '|' || md5(replace(pg_temp.before_0513(p.prosrc), (select t from blk), ''))
                      || '|' || ((length(p.prosrc) - length(replace(p.prosrc, (select t from blk), ''))) / length((select t from blk)))::text,
                      ', ' order by p.proname)
      from pg_proc p

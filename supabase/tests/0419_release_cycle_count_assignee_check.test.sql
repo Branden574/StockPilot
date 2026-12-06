@@ -414,9 +414,16 @@ create function pg_temp.state() returns text language sql stable as $$
 $$;
 create temp table snap as select pg_temp.state() as v;
 
+-- 0513 (docket S101) added lines tagged '-- S101' to the three assignment
+-- functions; taking them out gives the 0498 body exactly (0513's suite
+-- 0513_cycle_count_helpers_follow_count_reads tests those lines). The pins
+-- below are about the body without them.
+create function pg_temp.before_0513(p_src text) returns text language sql immutable as $$
+  select regexp_replace(p_src, E'[^\\n]*-- S101\\n', '', 'g')
+$$;
 -- ══ R. One change: the two S42 blocks ════════════════════════════════════
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(replace(p.prosrc, $b0$  -- S42: a count nobody is assigned to is nobody's own. The check below
+  (select md5(pg_temp.before_0513(p.prosrc)) || '|' || md5(replace(replace(pg_temp.before_0513(p.prosrc), $b0$  -- S42: a count nobody is assigned to is nobody's own. The check below
   -- compares assigned_to with the caller, which is NULL for such a count,
   -- and an IF treats NULL as false, so that check refused no one: any
   -- signed-in caller, of any organization, who knew the count's id could
