@@ -7,6 +7,8 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 
+import { ASSISTANT_ISBN_LIST_TOO_LONG } from '@/lib/books/assistant-isbn-limit';
+
 import { ChatPanel, jumpLinkFor } from './chat-panel';
 
 /**
@@ -354,6 +356,7 @@ function fakeServer({
   gone = [],
   noAnswer = [],
   chatAnswers = [],
+  extractIsbns = ISBNS,
 }: {
   chats?: string[];
   holdList?: boolean;
@@ -361,6 +364,7 @@ function fakeServer({
   gone?: string[];
   noAnswer?: string[];
   chatAnswers?: ChatAnswer[];
+  extractIsbns?: string[];
 } = {}) {
   const stored = new Map(chats.map((id) => [id, structuredClone(PAST_CHATS[id]!)]));
   const gates = new Map(hold.map((name) => [name, deferred()]));
@@ -420,7 +424,7 @@ function fakeServer({
     }
     if (url === '/api/books/extract-isbns-ai') {
       await gates.get('extract')?.promise;
-      return json({ ok: true, isbns: ISBNS });
+      return json({ ok: true, isbns: extractIsbns });
     }
     if (url === '/api/ai/chat') {
       const body = JSON.parse(String(init?.body)) as { message: string; sessionId?: string };
@@ -1211,6 +1215,31 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
   });
 
   describe('a file being read', () => {
+    it('a list over 50 with New chat pressed during the read gives the over-50 sentence, not "Attach it again", and the composer comes back (U8)', async () => {
+      window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
+      const tooMany = Array.from(
+        { length: 51 },
+        (_, i) => `978000000${String(i).padStart(4, '0')}`,
+      );
+      const server = fakeServer({
+        chats: [CHAT_A, CHAT_B],
+        hold: ['extract'],
+        extractIsbns: tooMany,
+      });
+      render(<ChatPanel />);
+      await screen.findByText('Two shelves are low.');
+      attachFile();
+      await screen.findByPlaceholderText('Reading file…');
+      pressNewChat();
+      await act(async () => server.release('extract'));
+      await fileReadEnded();
+      await settle();
+      expect(server.chatBodies).toHaveLength(0);
+      expect(toast.warning).toHaveBeenCalledWith(ASSISTANT_ISBN_LIST_TOO_LONG);
+      expect(toast.warning).not.toHaveBeenCalledWith(NOT_SENT);
+      expect(screen.queryByPlaceholderText('Reading file…')).toBeNull();
+    });
+
     it('New chat while a file is read sends nothing, and says so (U1)', async () => {
       window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
       const server = fakeServer({ chats: [CHAT_A, CHAT_B], hold: ['extract'] });

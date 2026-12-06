@@ -440,6 +440,14 @@ export function ChatPanel() {
         toast.warning(`No ISBNs found in "${file.name}".`);
         return;
       }
+      // B76: the assistant previews and imports at most ASSISTANT_ISBN_LIMIT
+      // per call, so a longer list is never sent (it used to be echoed as the
+      // person's message, then refused with raw text). It comes before the chat-change check: a list over the limit
+      // fails in any chat, so "Attach it again" would point to a retry that cannot work.
+      if (isbns.length > ASSISTANT_ISBN_LIMIT) {
+        toast.warning(ASSISTANT_ISBN_LIST_TOO_LONG);
+        return;
+      }
       // Another chat was opened, New chat chosen, or the open chat deleted
       // while the file was read: its ISBNs are not sent into a chat it was
       // not attached in (B84).
@@ -447,13 +455,6 @@ export function ChatPanel() {
         toast.warning(
           `The ISBNs from "${file.name}" were not sent because you changed chats while the file was being read. Attach it again.`,
         );
-        return;
-      }
-      // B76: the assistant previews and imports at most ASSISTANT_ISBN_LIMIT
-      // per call, so a longer list is never sent (it used to be echoed as the
-      // person's message, then refused with raw text).
-      if (isbns.length > ASSISTANT_ISBN_LIMIT) {
-        toast.warning(ASSISTANT_ISBN_LIST_TOO_LONG);
         return;
       }
       const synthetic = [
