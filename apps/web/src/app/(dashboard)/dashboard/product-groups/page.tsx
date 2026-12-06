@@ -42,9 +42,10 @@ const PAGE = 'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 
  *
  * PAGES (docket B90, part 3): 100 groups a page, with the total. The page
  * showed the first 100 and stopped there with no notice, so a later group
- * could not be opened, archived or restored here. Past 100, the first page
- * says so in the owner-approved words (B55) and the shared pager links to the
- * rest, keeping the view and the search; a page past the end (Archive or
+ * could not be opened, archived or restored here. Past 100, the shared pager
+ * says which rows show and of how many ("Showing 1–100 of 340"; the owner
+ * chose it over a separate line) and links to the rest, keeping the view and
+ * the search; a page past the end (Archive or
  * Restore on the last page's only group refreshes the same URL) shows the
  * last page instead.
  */
@@ -183,11 +184,6 @@ export default async function ProductGroupsPage(props: {
       ) : (
         <>
           <ProductGroupRollupList groups={rows} archived={showArchived} />
-          {total > pageSize && currentPage === 1 ? (
-            <p className="text-muted-foreground text-[12.5px]">
-              Showing the first 100 product groups.
-            </p>
-          ) : null}
           {total > pageSize ? (
             <Pagination
               page={currentPage}

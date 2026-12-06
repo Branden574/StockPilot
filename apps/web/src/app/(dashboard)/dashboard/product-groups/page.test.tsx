@@ -5,8 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // page header with the archived view and the review tool as its actions, the
 // roll-up list, its three empty states, and both gates (the sports module,
 // then sports:manage). Two reads for the whole page: one page of 100 groups
-// with its total, then their roll-ups. Past 100 groups the page says so and
-// links to the other pages (docket B90, part 3: it stopped at 100 silently).
+// with its total, then their roll-ups. Past 100 groups the shared pager says
+// which rows show of how many and links to the other pages (docket B90, part
+// 3: it stopped at 100 silently).
 
 const ctxHolder = vi.hoisted(() => ({
   current: { role: 'manager' as 'owner' | 'manager' | 'staff' },
@@ -139,10 +140,12 @@ describe('Product groups page', () => {
     expect(screen.getByText('No archived product groups')).toBeInTheDocument();
   });
 
-  it('past 100 groups, says the page shows the first 100 and links to the other pages', async () => {
+  it('past 100 groups, the pager says which rows show of how many and links to the other pages', async () => {
     listPage.mockResolvedValue(onePage([GROUP], 340));
     render(await page({ q: 'peg' }));
-    expect(screen.getByText('Showing the first 100 product groups.')).toBeInTheDocument();
+    // The pager's own line is the only one (owner, #775): no separate
+    // "Showing the first 100 product groups." line under the list.
+    expect(screen.queryByText('Showing the first 100 product groups.')).toBeNull();
     // The shared pager: its own range line and links that keep the search.
     const pager = document.querySelector('[data-glass="pager"]') as HTMLElement;
     expect(pager.textContent).toMatch(/Showing\s*1–100\s*of\s*340/);
@@ -156,14 +159,13 @@ describe('Product groups page', () => {
     expect(listPage).toHaveBeenCalledWith({ search: undefined, status: 'archived', page: 2 });
     const next = screen.getByRole('link', { name: /Next/ });
     expect(next).toHaveAttribute('href', '/dashboard/product-groups?status=archived&page=3');
-    // Not the first 100 on page 2: the pager alone says which rows these are.
-    expect(screen.queryByText('Showing the first 100 product groups.')).toBeNull();
+    const pager = document.querySelector('[data-glass="pager"]') as HTMLElement;
+    expect(pager.textContent).toMatch(/Showing\s*101–200\s*of\s*340/);
   });
 
-  it('shows no notice and no pager at 100 groups or fewer', async () => {
+  it('shows no pager at 100 groups or fewer', async () => {
     listPage.mockResolvedValue(onePage([GROUP], 100));
     render(await page());
-    expect(screen.queryByText('Showing the first 100 product groups.')).toBeNull();
     expect(document.querySelector('[data-glass="pager"]')).toBeNull();
   });
 
