@@ -1042,8 +1042,8 @@ end $$;
 
 select is(
   pg_temp.mig_count('$pre_s11a$')::text || '/' || pg_temp.mig_count('$lock_s11a$')::text,
-  '1/1',
-  'A1: the CLI recorded the preflight and the lock prelude exactly once each (this section runs that text)');
+  '2/1',
+  'A1: the CLI recorded the preflight''s two blocks and the lock prelude, each exactly once (this section runs that text)');
 
 select is(
   pg_temp.try_pre(null),

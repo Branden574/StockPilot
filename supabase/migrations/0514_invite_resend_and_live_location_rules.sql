@@ -76,7 +76,9 @@
 --    assigned driver and an in-transit delivery before it upserts, so no app
 --    path changes.
 --
---   0. Preflight: refuse (55000, hint s11a_preflight, nothing applied) unless
+--   0. Preflight, in two blocks (catalog reads; then the EXECUTE check, which
+--      reads no catalog table): refuse (55000, hint s11a_preflight, nothing
+--      applied) unless
 --      the helpers the rules call (has_permission among them) are the bodies
 --      this file was written against (md5 of prosrc), SECURITY DEFINER, owned by postgres and
 --      executable by authenticated (INV-C1: the rules run as the writer);
@@ -140,11 +142,11 @@ declare
   r     record;
 begin
   -- The helpers the rules call: the bodies this file was written against,
-  -- definer, owned by postgres, and executable by authenticated.
+  -- definer and owned by postgres. That authenticated may call them is
+  -- checked in the next block, which reads no catalog table.
   for r in
     select v.sig, v.want, p.oid as poid, md5(p.prosrc) as got, p.prosecdef,
-           pg_get_userbyid(p.proowner) as owner,
-           case when p.oid is null then false else has_function_privilege('authenticated', p.oid, 'execute') end as auth_x
+           pg_get_userbyid(p.proowner) as owner
       from (values
         ('public.has_org_role(uuid,text)',      '10422b29a6e15acd003d4f11ed28e90c'),
         ('public.is_org_member(uuid)',          '76492a6556e9f6a7c33d942aa9726f9f'),
@@ -157,9 +159,9 @@ begin
   loop
     if r.poid is null then
       v_bad := v_bad || format(' %s missing;', r.sig);
-    elsif r.got <> r.want or not r.prosecdef or r.owner <> 'postgres' or not r.auth_x then
-      v_bad := v_bad || format(' %s drifted (md5 %s, definer %s, owner %s, authenticated %s);',
-                               r.sig, r.got, r.prosecdef, r.owner, r.auth_x);
+    elsif r.got <> r.want or not r.prosecdef or r.owner <> 'postgres' then
+      v_bad := v_bad || format(' %s drifted (md5 %s, definer %s, owner %s);',
+                               r.sig, r.got, r.prosecdef, r.owner);
     end if;
   end loop;
 
@@ -225,6 +227,31 @@ begin
     end if;
   end loop;
 
+  if v_bad <> '' then
+    raise exception 's11a_preflight:%', v_bad using errcode = '55000', hint = 's11a_preflight';
+  end if;
+end
+$pre_s11a$;
+
+-- The preflight's second part: authenticated may call each helper (INV-C1:
+-- the rules run as the writer). The block above has found every one of them.
+do $pre_s11a$
+declare
+  v_bad text := '';
+  v_sig text;
+begin
+  foreach v_sig in array array[
+    'public.has_org_role(uuid,text)',
+    'public.is_org_member(uuid)',
+    'public.module_enabled(uuid,text)',
+    'public.warehouse_in_org(uuid,uuid)',
+    'public.charter_in_org(uuid,uuid)',
+    'public.has_permission(uuid,text)']
+  loop
+    if not has_function_privilege('authenticated', v_sig::regprocedure, 'execute') then
+      v_bad := v_bad || format(' %s drifted (authenticated may not call it);', v_sig);
+    end if;
+  end loop;
   if v_bad <> '' then
     raise exception 's11a_preflight:%', v_bad using errcode = '55000', hint = 's11a_preflight';
   end if;
