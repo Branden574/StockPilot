@@ -393,8 +393,8 @@ select is(
 select is(
   pg_temp.each(array['asg', 'stf', 'vwr', 'noAdj', 'rmv', 'dis', 'exp', 'outZ', 'nobody'],
                format('select 1 from public.cycle_counts where id = %L', :cUn)),
-  'asg=ok:1, stf=ok:1, vwr=ok:1, noAdj=ok:1, rmv=ok:0, dis=ok:0, exp=ok:0, outZ=ok:0, nobody=ok:0',
-  'F3: row level security (cycle_counts_select, is_org_member) shows cUn to organization A''s members and to no one else: a row release_cycle_count returns to an outsider is read past it');
+  'asg=ok:1, stf=ok:1, vwr=ok:0, noAdj=ok:1, rmv=ok:0, dis=ok:0, exp=ok:0, outZ=ok:0, nobody=ok:0',
+  'F3: row level security (cycle_counts_select) shows cUn to organization A''s members who hold a count permission (noAdj holds cycle_counts:read) and to no one else: a row release_cycle_count returns to an outsider is read past it');
 
 -- Everything below must leave this unchanged (Z1): every attempt is undone.
 create function pg_temp.state() returns text language sql stable as $$
@@ -414,9 +414,16 @@ create function pg_temp.state() returns text language sql stable as $$
 $$;
 create temp table snap as select pg_temp.state() as v;
 
+-- 0513 (docket S101) added lines tagged '-- S101' to the three assignment
+-- functions; taking them out gives the 0498 body exactly (0513's suite
+-- 0513_cycle_count_helpers_follow_count_reads tests those lines). The pins
+-- below are about the body without them.
+create function pg_temp.before_0513(p_src text) returns text language sql immutable as $$
+  select regexp_replace(p_src, E'[^\\n]*-- S101\\n', '', 'g')
+$$;
 -- ══ R. One change: the two S42 blocks ════════════════════════════════════
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(replace(p.prosrc, $b0$  -- S42: a count nobody is assigned to is nobody's own. The check below
+  (select md5(pg_temp.before_0513(p.prosrc)) || '|' || md5(replace(replace(pg_temp.before_0513(p.prosrc), $b0$  -- S42: a count nobody is assigned to is nobody's own. The check below
   -- compares assigned_to with the caller, which is NULL for such a count,
   -- and an IF treats NULL as false, so that check refused no one: any
   -- signed-in caller, of any organization, who knew the count's id could

@@ -1,8 +1,8 @@
 /**
  * The answer PostgREST gives while the database does not have
- * exception_recount_facts yet (migration 0460 not pushed): the function is not
+ * exception_recount_facts yet (migration 0513 not pushed): the function is not
  * in its schema cache. Spread first into a stub's results so a test reads the
- * Exception Center's counts directly, exactly as before 0460; a test that
+ * Exception Center's counts directly, exactly as before 0513; a test that
  * gives the function its own answer overrides it.
  */
 export const RECOUNT_FACTS_NOT_YET = {

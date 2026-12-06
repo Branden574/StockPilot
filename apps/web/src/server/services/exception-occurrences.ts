@@ -135,7 +135,7 @@ const TIMELINE_CAP = 2_000;
 const COUNT_LINKS_CAP = 5_000;
 /** Counts whose outcome one read works out at once. */
 const OUTCOME_CONCURRENCY = 4;
-/** exception_recount_facts (0460) answers at most this many ids a call. */
+/** exception_recount_facts (0513) answers at most this many ids a call. */
 const RECOUNT_FACTS_BATCH = 500;
 const RECOUNT_FACTS_FN = 'exception_recount_facts';
 /** Lines of in-progress counts read for one item (countConfirm): one per
@@ -620,7 +620,7 @@ function outcomeFromStatus(status: string): RecountOutcome {
 }
 
 /**
- * One row of exception_recount_facts (0460): one count an exception names
+ * One row of exception_recount_facts (0513): one count an exception names
  * (its open recount, a count its timeline names, the count that confirmed
  * it), with the line of the exception's own item for its open and closed
  * recounts, and the progress of an open one.
@@ -976,7 +976,7 @@ export class ExceptionOccurrencesService {
           return null;
         },
       ),
-      // Its recounts as the Exception Center shows them (0460), read beside
+      // Its recounts as the Exception Center shows them (0513), read beside
       // the row; a failed read fails the detail, never "no recount".
       this.readRecountFacts([id]),
     ]);
@@ -1705,7 +1705,9 @@ export class ExceptionOccurrencesService {
    * the Physical count card makes: the latest count as of now, its counter
    * and poster, whether the item can be counted, the stock on record now),
    * with the two people named; and the item's lines in counts that are in
-   * progress (every member reads every count). The act gate is judged
+   * progress, as far as the reader may read them (cycle_count_lines_select:
+   * the lines of the reader's warehouses, every line for a manager). The
+   * summary's count facts follow the same line rule. The act gate is judged
    * against the item's live warehouse. NEVER THROWS: a failed read is
    * reported and answers null, which the state reads as `unavailable`.
    */
@@ -1767,7 +1769,7 @@ export class ExceptionOccurrencesService {
       rows: ReadonlyArray<{ id: string; confirmed_cycle_count_id?: string | null }>;
       truncated: boolean;
     },
-    /** The open recount's facts (0460): undefined when the database has no
+    /** The open recount's facts (0513): undefined when the database has no
      *  exception_recount_facts yet, null when they name none. */
     activeFact?: RecountFactRow | null,
   ): Promise<CountConfirmBlock | null> {
@@ -1805,7 +1807,7 @@ export class ExceptionOccurrencesService {
           status: o.recount.status,
           // A recount in progress that no longer holds the item cannot settle
           // it (exception_confirm_count agrees); unknown when unread. Its own
-          // facts answer when the database has them (0460).
+          // facts answer when the database has them (0513).
           lineRechecks: activeFact
             ? activeFact.line_found
               ? typeof activeFact.rechecks === 'boolean'
@@ -2015,7 +2017,7 @@ export class ExceptionOccurrencesService {
   }
 
   /**
-   * The recount facts of these exceptions (exception_recount_facts, 0460),
+   * The recount facts of these exceptions (exception_recount_facts, 0513),
    * read through the caller's own client in batches of 500: per exception the
    * counts it names, with its item's line in its open and closed recounts and
    * an open recount's progress, for the exceptions the caller may see. One
@@ -2061,7 +2063,7 @@ export class ExceptionOccurrencesService {
     const withRecount = occurrences.filter((o) => o.recount !== null);
     if (withRecount.length === 0) return;
     if (facts !== null) {
-      // exception_recount_facts (0460) answered: no direct read of counts.
+      // exception_recount_facts (0513) answered: no direct read of counts.
       for (const o of withRecount) {
         const f = facts.get(o.id)?.get(o.recount!.cycleCountId);
         if (f) o.recount!.outcome = outcomeFromFact(f);

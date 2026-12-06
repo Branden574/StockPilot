@@ -529,7 +529,10 @@ select is(
        -- check the stored answer names the key's count (0466 P1: removing them gives
        -- the earlier body exactly).
        ('recount',   'public.start_targeted_recount(uuid, uuid[], uuid[], text, text)',    '5096548529d92d7a7e8aec2b4791e305'),
-       ('summaries', 'public.item_verification_summaries(uuid, uuid[])',                   '833809196500b7846ce7999e37e6e144'),
+       -- 0512's body (S48: count facts only from count lines the caller may read),
+       -- re-pinned by 0513 (was b9a012cc1c4eb5e2667fff8f40922c0b): it asks the line
+       -- in hand instead of rls_cc_unheaded_count_ids, the same answer for every caller.
+       ('summaries', 'public.item_verification_summaries(uuid, uuid[])',                   '7555113f42af225e8e1aa2dde6b4b1ce'),
        ('visible',   'public._exc_occurrence_visible(uuid, uuid, uuid)',                   '62662f8300373203ad06b7a64d147c0c')
      ) v(fn, sig, want)
      join pg_proc p on p.oid = v.sig::regprocedure),

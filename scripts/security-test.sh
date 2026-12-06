@@ -391,8 +391,9 @@ PGTAP_TESTS=(
   # warehouse names; no org B row in an org A answer.
   supabase/tests/0380_report_rpcs_caller_scope.test.sql
   # The weekly digest's reader (services/digest.ts) restates the SELECT
-  # policies of items, purchase orders and warehouses, and the helpers they
-  # call, for a cron that reads with the service role. Hash pins: a changed
+  # policies of items, purchase orders, warehouses, cycle counts and count
+  # lines, and the helpers they call, for a cron that reads with the service
+  # role. Hash pins: a changed
   # policy or helper fails here until the reader is changed to match.
   supabase/tests/digest_reader_policies.test.sql
   # Change an order's needed-by (F2-4, 0383): revise_order_needed_by writes
@@ -1483,6 +1484,36 @@ PGTAP_TESTS=(
   # grants and comment are 0360's, and its body is 0360's text plus the two
   # marked additions.
   supabase/tests/0493_po_import_approval_follows_purchase_order_access.test.sql
+  # Cycle counts follow what the member may see (0512, docket S48 and S52):
+  # counts by warehouse (every warehouse for managers and all-warehouses
+  # members), count lines also by item, AI scans for their creator and
+  # managers, scan photos for managers by their own token and written only by
+  # the service role; progress parity per persona; a counter recounts a line
+  # another person recorded from an AI scan; an AI scan row is filed by a
+  # manager, or by staff holding stock:adjust on a count assigned to them or
+  # to no one; the item page's last count and open count come only from a
+  # count line in the caller's warehouses (0512's line rule; 0513 adds no
+  # count permission to the card, so a viewer's card is not a direct read),
+  # and its movement counts are read past the caller's movement rule. The
+  # lock footprint is
+  # scripts/db-concurrency/0512_migration_lock_footprint.sh.
+  supabase/tests/0512_cycle_count_warehouse_scope.test.sql
+  supabase/tests/0512_cycle_count_item_scope.test.sql
+  supabase/tests/0512_cycle_count_ai_scan_recount.test.sql
+  supabase/tests/0512_cycle_count_edges.test.sql
+  supabase/tests/0512_cycle_count_item_page_parity.test.sql
+
+  # Cycle count rows are read by members who hold a count permission
+  # (0513, docket S93): both read rules also ask cycle_counts:read or
+  # stock:adjust, as hashed sets once per statement; progress follows; the
+  # Exception Center's recount facts come from exception_recount_facts, for
+  # an exception the caller may see and that exception's item only. The
+  # lock footprint is scripts/db-concurrency/0513_migration_lock_footprint.sh.
+  supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
+  # Count reads by helper functions follow the same rules (0513): the
+  # functions that hand back a count's id or row answer only what
+  # cycle_counts_select lets the caller read.
+  supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
@@ -1557,7 +1588,7 @@ WEB_TESTS=(
   src/server/services/exception-occurrences.confirm.test.ts
   src/app/api/v1/exceptions/confirm-count-route.test.ts
   src/server/actions/exceptions.confirm.test.ts
-  # Exception recount facts (0460): one function read with the active
+  # Exception recount facts (0513): one function read with the active
   # organization; only "function missing" (PGRST202 or 42883 naming it) takes
   # the direct read; any other error, or an answer that is not a list, fails
   # the list and the detail.
@@ -2350,13 +2381,19 @@ WEB_TESTS=(
   # The weekly digest (2026-10-05): the cron reads each org with the service
   # role, so it builds every recipient's email with that recipient's reader,
   # a restatement of inventory_items_select (warehouse, charter, category),
-  # purchase_orders_select (purchase_orders:read, destination warehouse) and
-  # warehouses_select; the role is read at send time, an item with no
+  # purchase_orders_select (purchase_orders:read, destination warehouse),
+  # warehouses_select, and (S48) cycle_counts_select and
+  # cycle_count_lines_select; the role and the all-warehouses flag are read at
+  # send time, an item with no
   # warehouse goes to nobody, and a failed read of what decides a view sends
   # the org nothing. The route test: a disabled account and a platform
   # admin's "act as" grant are not recipients, and the CRON_SECRET gate.
   src/app/api/cron/weekly-digest/route.scope.test.ts
   src/app/api/cron/weekly-digest/route.test.ts
+  # The whole-count gate (S48): a no-warehouse count's line warehouses are
+  # read with the service role, since row level security shows a member only
+  # their own warehouses' lines; a failed read never passes.
+  src/server/services/cycle-counts.session-access.test.ts
   # The embeddings sweep (2026-10-13): the hourly cron embeds items left
   # without a search embedding, on the service role, so the organization
   # filters are its only tenant boundary. It works only for organizations
