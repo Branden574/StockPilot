@@ -37,9 +37,11 @@ function group(i: number, over: Record<string, unknown> = {}) {
 
 const groups = (n: number) => Array.from({ length: n }, (_, i) => group(i + 1));
 
+const SPORTS = new Set(['inventory', 'sports']);
+
 function svcFor(rows: Array<Record<string, unknown>>, ctxOver: Record<string, unknown> = {}) {
   const stub = makeSupabaseStub({ 'product_groups.select': countedLikePostgrest(rows) });
-  const ctx = { ...makeServiceContext(stub.client), ...ctxOver };
+  const ctx = { ...makeServiceContext(stub.client), enabledModules: SPORTS, ...ctxOver };
   return { stub, svc: new ProductGroupsService(ctx as never) };
 }
 
@@ -136,7 +138,10 @@ describe('ProductGroupsService.listPage', () => {
     const stub = makeSupabaseStub({
       'product_groups.select': { data: null, error: { message: 'boom' } },
     });
-    const svc = new ProductGroupsService(makeServiceContext(stub.client) as never);
+    const svc = new ProductGroupsService({
+      ...makeServiceContext(stub.client),
+      enabledModules: SPORTS,
+    } as never);
     await expect(svc.listPage({ page: 1 })).rejects.toMatchObject({ code: 'internal_error' });
   });
 });
