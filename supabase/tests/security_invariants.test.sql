@@ -3386,7 +3386,12 @@ select is(
 -- false: a missed notice or a refused assignment. Every call in every
 -- first-party function body (any schema but the system ones) and every
 -- policy must pass the caller: auth.uid() in any wrapping, or a variable the
--- same body declares as `<name> uuid := auth.uid()` and never assigns again.
+-- same body declares once, as `<name> uuid := auth.uid()`, and never assigns
+-- again (no `:=`, no `<name> = ...` statement, no INTO, no FOR or FOREACH
+-- loop over it, no second declaration of the name in a nested block).
+-- Read from text, so it fails closed: a form it cannot tell apart (a
+-- `<name> = ...` inside a SQL CASE, a declaration-like phrase) counts as not
+-- the caller, and the call must then move to a twin or into allowlist N.
 -- Code that asks about another member calls the definer-only twins,
 -- public._subject_can_access_warehouse and _subject_can_access_inventory.
 -- Read from the code skeleton (_sec_inv_strip_re), so a call in a comment or
@@ -3424,7 +3429,11 @@ create temporary view _sec_inv_subject_gate_calls as
               and c.sk ~* ('\m' || c.arg || '\s+uuid\s*:=\s*auth\.uid\(\)\s*;')
               and c.sk !~* ('\m' || c.arg || '\s*:=')
               and c.sk !~* ('\minto\s+(strict\s+)?([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
-              and c.sk !~* ('\mfor\s+' || c.arg || '\s+in\M'));
+              and c.sk !~* ('\mfor(each)?\s+([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+              and c.sk !~* ('(;|\mbegin|\mthen|\melse|\mloop|>>)\s*' || c.arg || '\s*=[^=>]')
+              and (select count(*) from regexp_matches(c.sk,
+                     '\m' || c.arg || '\s+(constant\s+)?(?!(is|and|or|not|in|then|into|from|as|loop|else|end)\M)'
+                     || '[a-z_][a-z0-9_.]*(\s*%\s*(row)?type)?(\s+not\s+null)?\s*(;|:=|=[^=]|\mdefault\M)', 'gi')) = 1);
 
 select is(
   (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')

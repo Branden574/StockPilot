@@ -13,7 +13,10 @@
 --    list); auth.uid() and auth.role() exist; the twins' names are free; and
 --    the census of calls that pass the public gates someone other than the
 --    caller (the INV-43 rule, read from every first-party sql and plpgsql
---    body in every schema but the system ones, and from every policy) is
+--    body in every schema but the system ones, and from every policy; a
+--    variable counts as the caller only if the body declares it once as
+--    `<name> uuid := auth.uid()` and never assigns it again, by :=, by a
+--    `<name> = ...` statement, by INTO or by a FOR or FOREACH loop) is
 --    exactly the three callers of section 3. Else 55000 (hint s53_pre)
 --    before anything changes. A second run stops here too.
 -- 1. Two new functions, public._subject_can_access_warehouse(uuid, uuid,
@@ -51,7 +54,7 @@
 --      member read this purchase order):
 --                                   d3c06c1a371ffb4a25fcca6069a92a1d
 --                                -> 3bba33e7684ec641bfd39114094d04e6
---    Every other caller (the 13 policies on 9 tables that pass auth.uid(),
+--    Every other caller (the 21 policies on 12 tables that pass auth.uid(),
 --    and every other function body, which passes auth.uid() or a variable
 --    set from it once) is untouched; it gets the same answer as before.
 -- 4. Comments on the two gates (what they answer since S53, and that code
@@ -94,7 +97,8 @@
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
 -- The preflight and the post-check read the catalogs, and their census reads
 -- pg_policies, whose expression text takes AccessShareLock on every table
--- that has a policy, held until commit (about a second). The four
+-- that has a policy, for the census only: it runs in a block that is always
+-- undone, which releases those locks when it ends. The four
 -- SQL-language bodies (the two gates and their twins) are parsed when
 -- created, which takes
 -- AccessShareLock on public.warehouses, organization_members, user_profiles
@@ -212,7 +216,11 @@ begin
                 and c.sk ~* ('\m' || c.arg || '\s+uuid\s*:=\s*auth\.uid\(\)\s*;')
                 and c.sk !~* ('\m' || c.arg || '\s*:=')
                 and c.sk !~* ('\minto\s+(strict\s+)?([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
-                and c.sk !~* ('\mfor\s+' || c.arg || '\s+in\M'));
+                and c.sk !~* ('\mfor(each)?\s+([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+                and c.sk !~* ('(;|\mbegin|\mthen|\melse|\mloop|>>)\s*' || c.arg || '\s*=[^=>]')
+                and (select count(*) from regexp_matches(c.sk,
+                       '\m' || c.arg || '\s+(constant\s+)?(?!(is|and|or|not|in|then|into|from|as|loop|else|end)\M)'
+                       || '[a-z_][a-z0-9_.]*(\s*%\s*(row)?type)?(\s+not\s+null)?\s*(;|:=|=[^=]|\mdefault\M)', 'gi')) = 1);
     raise exception using errcode = 'XXS53', message = 'undo';
   exception when sqlstate 'XXS53' then
     null;
@@ -864,7 +872,11 @@ begin
                 and c.sk ~* ('\m' || c.arg || '\s+uuid\s*:=\s*auth\.uid\(\)\s*;')
                 and c.sk !~* ('\m' || c.arg || '\s*:=')
                 and c.sk !~* ('\minto\s+(strict\s+)?([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
-                and c.sk !~* ('\mfor\s+' || c.arg || '\s+in\M'));
+                and c.sk !~* ('\mfor(each)?\s+([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+                and c.sk !~* ('(;|\mbegin|\mthen|\melse|\mloop|>>)\s*' || c.arg || '\s*=[^=>]')
+                and (select count(*) from regexp_matches(c.sk,
+                       '\m' || c.arg || '\s+(constant\s+)?(?!(is|and|or|not|in|then|into|from|as|loop|else|end)\M)'
+                       || '[a-z_][a-z0-9_.]*(\s*%\s*(row)?type)?(\s+not\s+null)?\s*(;|:=|=[^=]|\mdefault\M)', 'gi')) = 1);
     raise exception using errcode = 'XXS5P', message = 'undo';
   exception when sqlstate 'XXS5P' then
     null;
