@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { aalFromJwt, withApiContext } from '@/lib/auth/api-context';
+import {
+  aalFromJwt,
+  accountContextWithoutMembership,
+  withApiContext,
+  type ApiAccountContext,
+} from '@/lib/auth/api-context';
 import { bearerTokenFrom } from '@/lib/auth/cross-site-request';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
@@ -56,6 +61,15 @@ export const runtime = 'nodejs';
  * standard mobile bearer-token flow (withApiContext) instead of a
  * Next.js session cookie.
  *
+ * An account with no accepted membership (invited and never accepted, or
+ * removed from its last organization) is served too (B157): withApiContext
+ * answers it null, and accountContextWithoutMembership then gives the
+ * verified account with no organization. No policy requires an authenticator
+ * of it, so it is answered as a member whose policy requires none: the
+ * password or the code by the web's rule, an authenticator at aal2, or the
+ * typed word alone from an account with no authenticator (the installed
+ * phone's Settings). Every other null is answered as before.
+ *
  * Apple App Store Review Guideline 5.1.1(v) requires apps with
  * account creation to also expose account deletion inside the app —
  * not just on a website. This route is what the mobile Settings →
@@ -102,7 +116,8 @@ export const runtime = 'nodejs';
  * web Team page (O-A3-8), so the phone's last-owner sentence points there.
  */
 export async function POST(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  let ctx: ApiAccountContext | null = await withApiContext(req);
+  if (!ctx) ctx = await accountContextWithoutMembership(req);
   if (!ctx) {
     return signedOutAnswer(req, { error: 'unauthenticated' });
   }

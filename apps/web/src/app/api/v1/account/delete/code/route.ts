@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import {
+  accountContextWithoutMembership,
+  withApiContext,
+  type ApiAccountContext,
+} from '@/lib/auth/api-context';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import {
@@ -30,9 +34,14 @@ export const runtime = 'nodejs';
  *
  * `expiresAt` is whole UTC seconds. The challenge holds no code; the code is
  * only in the email.
+ *
+ * An account with no accepted membership is served too, as by the delete
+ * route (B157, accountContextWithoutMembership); the web's action asks for the
+ * session only.
  */
 export async function POST(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  let ctx: ApiAccountContext | null = await withApiContext(req);
+  if (!ctx) ctx = await accountContextWithoutMembership(req);
   if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {
