@@ -67,6 +67,11 @@ function mockFetch({ stored }: { stored: boolean }) {
 
 beforeEach(() => {
   window.localStorage.clear();
+  // Every test starts with no toast recorded, so a toast from one test is
+  // never counted in the next (the B76 block used to leak them).
+  vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.warning).mockClear();
+  vi.mocked(toast.success).mockClear();
   // jsdom has no scrollTo on elements.
   Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
 });
@@ -203,7 +208,6 @@ describe('ChatPanel: an uploaded ISBN list over 50 (B76)', () => {
   }
 
   it('51 ISBNs: the plain sentence, and nothing is sent to the assistant or echoed', async () => {
-    const { toast } = await import('sonner');
     const fetchMock = mockUpload(isbns(51));
     const { container } = render(<ChatPanel />);
     await attach(container);
@@ -213,8 +217,6 @@ describe('ChatPanel: an uploaded ISBN list over 50 (B76)', () => {
   });
 
   it('50 ISBNs are still sent to the assistant', async () => {
-    const { toast } = await import('sonner');
-    vi.mocked(toast.warning).mockClear();
     const fetchMock = mockUpload(isbns(50));
     const { container } = render(<ChatPanel />);
     await attach(container);
@@ -222,6 +224,29 @@ describe('ChatPanel: an uploaded ISBN list over 50 (B76)', () => {
       expect(fetchMock.mock.calls.some(([url]) => url === '/api/ai/chat')).toBe(true),
     );
     expect(toast.warning).not.toHaveBeenCalledWith(OVER);
+  });
+
+  it('after the over-50 sentence the composer comes back: typed text kept, Attach and Send usable', async () => {
+    const fetchMock = mockUpload(isbns(51));
+    const { container } = render(<ChatPanel />);
+    const box = screen.getByRole('textbox', { name: 'Ask the inventory assistant' });
+    fireEvent.change(box, { target: { value: 'For the new term.' } });
+    await attach(container);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(OVER));
+    await waitFor(() => expect(box).toBeEnabled());
+    expect(box).not.toHaveAttribute('placeholder', 'Reading file…');
+    expect(box).toHaveValue('For the new term.');
+    expect(screen.getByRole('button', { name: 'Attach a file with ISBNs' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    // A second file can be attached straight away.
+    await attach(container);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(2));
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/books/extract-isbns-ai'),
+    ).toHaveLength(2);
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/ai/chat')).toBe(false);
   });
 });
 
@@ -338,13 +363,19 @@ function answerStream(sessionId: string) {
 }
 
 type ChatAnswer = 'stream' | 'no answer' | { status: number; message: string };
+/**
+ * How the file read answers: the ISBNs found, a refusal (a JSON message, or
+ * no message and a body that is not JSON), or no answer (a dropped connection).
+ */
+type ExtractAnswer = 'isbns' | 'no answer' | { status: number; message?: string };
 
 /**
  * Stubs fetch with the panel's server. `hold` names requests that wait for
  * release(name): a chat's id (its read), `reread:<id>` (that chat's later
  * reads, answered with the chat as it was when asked, as a read the server
  * finished before a delete but that arrives after it), `delete:<id>`,
- * `extract` (the file read) or `chat` (every message). `gone` chats are listed
+ * `extract` (the file read) or `chat` (every message). `extractAnswer` says how
+ * the file read is answered (the ISBNs if unset). `gone` chats are listed
  * but answer 404, as a chat deleted elsewhere does; `noAnswer` reads fail as a
  * dropped connection does. `chatAnswers` says how each message is answered (a
  * stream if unset).
@@ -357,6 +388,7 @@ function fakeServer({
   noAnswer = [],
   chatAnswers = [],
   extractIsbns = ISBNS,
+  extractAnswer = 'isbns',
 }: {
   chats?: string[];
   holdList?: boolean;
@@ -365,6 +397,7 @@ function fakeServer({
   noAnswer?: string[];
   chatAnswers?: ChatAnswer[];
   extractIsbns?: string[];
+  extractAnswer?: ExtractAnswer;
 } = {}) {
   const stored = new Map(chats.map((id) => [id, structuredClone(PAST_CHATS[id]!)]));
   const gates = new Map(hold.map((name) => [name, deferred()]));
@@ -424,6 +457,12 @@ function fakeServer({
     }
     if (url === '/api/books/extract-isbns-ai') {
       await gates.get('extract')?.promise;
+      if (extractAnswer === 'no answer') throw new TypeError('Failed to fetch');
+      if (extractAnswer !== 'isbns') {
+        return extractAnswer.message === undefined
+          ? new Response('<html>Gateway Timeout</html>', { status: extractAnswer.status })
+          : json({ ok: false, message: extractAnswer.message }, extractAnswer.status);
+      }
       return json({ ok: true, isbns: extractIsbns });
     }
     if (url === '/api/ai/chat') {
@@ -508,11 +547,6 @@ const settle = () =>
   });
 
 describe('ChatPanel while an answer is arriving (B84)', () => {
-  beforeEach(() => {
-    vi.mocked(toast.error).mockClear();
-    vi.mocked(toast.warning).mockClear();
-  });
-
   describe('changing chats during an answer', () => {
     it('an answer nobody interrupts binds its new chat, as before (S0)', async () => {
       const server = fakeServer();
@@ -754,6 +788,46 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
       expect(toast.error).not.toHaveBeenCalled();
       expect(screen.getByText('Two receipts came in this week.')).toBeInTheDocument();
       expect(screen.queryByText('The assistant could not finish that answer.')).toBeNull();
+    });
+
+    it('a click on the open chat while its answer arrives changes nothing: the rest of the answer still shows (R8)', async () => {
+      window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
+      const server = fakeServer({ chats: [CHAT_A, CHAT_B] });
+      render(<ChatPanel />);
+      await screen.findByText('Two shelves are low.');
+      typeAndSend('Which aisle is that shelf in?');
+      const answer = await answerTo(server, 1);
+      expect(server.chatBodies[0]!.sessionId).toBe(CHAT_A);
+      await act(async () => answer.text('Aisle '));
+      await screen.findByText('Aisle');
+      openChat('Chat A');
+      await settle();
+      await act(async () => {
+        answer.text('three.');
+        answer.done();
+      });
+      await answerEnded();
+      expect(screen.getByText('Aisle three.')).toBeInTheDocument();
+      // The chat is not read again: the saved chat, which has the question but
+      // not yet the answer, does not replace the answer on screen.
+      expect(server.count(`GET /api/ai/sessions/${CHAT_A}`)).toBe(1);
+      expect(userTurns()).toEqual(['Which shelf is low?', 'Which aisle is that shelf in?']);
+      expect(railRow('Chat A')).toHaveAttribute('aria-current', 'true');
+      expect(window.localStorage.getItem(ACTIVE_CHAT_ITEM)).toBe(CHAT_A);
+      typeAndSend('And the one after?');
+      await waitFor(() => expect(server.chatBodies).toHaveLength(2));
+      expect(server.chatBodies[1]!.sessionId).toBe(CHAT_A);
+    });
+
+    it('a click on the open chat once its answer has ended reads it again, as before (R8b)', async () => {
+      window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
+      const server = fakeServer({ chats: [CHAT_A, CHAT_B] });
+      render(<ChatPanel />);
+      await screen.findByText('Two shelves are low.');
+      openChat('Chat A');
+      await waitFor(() => expect(server.count(`GET /api/ai/sessions/${CHAT_A}`)).toBe(2));
+      await settle();
+      expect(screen.getByText('Two shelves are low.')).toBeInTheDocument();
     });
 
     it('a past chat deleted elsewhere, opened during a first answer, leaves a new chat the answer stays out of (R7)', async () => {
@@ -1368,6 +1442,66 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
       await act(async () => server.release('extract'));
       await waitFor(() => expect(server.chatBodies).toHaveLength(1));
       expect(server.chatBodies[0]!.sessionId).toBe(CHAT_C);
+    });
+
+    it.each([
+      [
+        'refused with a message',
+        { status: 422, message: 'This file type is not supported.' },
+        'This file type is not supported.',
+      ],
+      [
+        'refused with no message',
+        { status: 504 },
+        'Couldn\'t read "isbn-list.csv" (504). Try a different file.',
+      ],
+      // Today the browser's own words for a dropped connection are shown as
+      // they are, not the "Check your network" sentence.
+      ['not answered', 'no answer', 'Failed to fetch'],
+    ] as const)(
+      'a file read %s: one error toast, nothing sent, the chat kept, the composer back (U9)',
+      async (_, extractAnswer, said) => {
+        window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
+        const server = fakeServer({ chats: [CHAT_A, CHAT_B], hold: ['extract'], extractAnswer });
+        render(<ChatPanel />);
+        await screen.findByText('Two shelves are low.');
+        attachFile();
+        await screen.findByPlaceholderText('Reading file…');
+        await act(async () => server.release('extract'));
+        await fileReadEnded();
+        await settle();
+        expect(toast.error).toHaveBeenCalledTimes(1);
+        expect(toast.error).toHaveBeenCalledWith(said);
+        expect(toast.warning).not.toHaveBeenCalled();
+        expect(server.chatBodies).toHaveLength(0);
+        expect(userTurns()).toEqual(['Which shelf is low?']);
+        expect(railRow('Chat A')).toHaveAttribute('aria-current', 'true');
+        expect(messageBox()).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Attach a file with ISBNs' })).toBeEnabled();
+      },
+    );
+
+    it('a file read that fails after New chat is still said, and the new chat stays empty (U9b)', async () => {
+      window.localStorage.setItem(ACTIVE_CHAT_ITEM, CHAT_A);
+      const server = fakeServer({
+        chats: [CHAT_A, CHAT_B],
+        hold: ['extract'],
+        extractAnswer: { status: 422, message: 'This file type is not supported.' },
+      });
+      render(<ChatPanel />);
+      await screen.findByText('Two shelves are low.');
+      attachFile();
+      await screen.findByPlaceholderText('Reading file…');
+      pressNewChat();
+      await act(async () => server.release('extract'));
+      await fileReadEnded();
+      await settle();
+      // The failure is checked before the chat change, so it is said, not
+      // "Attach it again".
+      expect(toast.error).toHaveBeenCalledWith('This file type is not supported.');
+      expect(toast.warning).not.toHaveBeenCalled();
+      expect(server.chatBodies).toHaveLength(0);
+      expect(emptyChat()).toBeInTheDocument();
     });
   });
 });

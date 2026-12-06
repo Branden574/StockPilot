@@ -720,8 +720,10 @@ export function ChatPanel() {
                         onClick={() => {
                           // While a file is read, a click on the chat already
                           // open changes no chat, so the file's ISBNs still go
-                          // to it (B84).
-                          if (uploading && active) return;
+                          // to it (B84). The same while an answer arrives: a
+                          // reload would replace the screen and hide the rest
+                          // of the answer until the chat is opened again.
+                          if ((uploading || busy) && active) return;
                           void loadSession(s.id);
                         }}
                         aria-current={active ? 'true' : undefined}
