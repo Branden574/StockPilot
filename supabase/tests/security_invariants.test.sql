@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(67);
+select plan(69);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -166,6 +166,15 @@ insert into _sec_inv_anon_secdef_allow (proname, why) values
 -- exemption it held is the reason to distrust attribute-returning entries —
 -- "reading past RLS is the point" justified the SECURITY DEFINER, never the
 -- missing authorization check.
+--
+-- user_can_access_warehouse and user_can_access_inventory are gone from it
+-- too (S53): they answered for any person a signed-in caller named, and the
+-- reason they were listed (policies evaluate them AS THE USER) justified
+-- keeping EXECUTE, never letting the caller choose the subject. Since S53
+-- they answer only for auth.uid(), an admin of the warehouse's organization
+-- or the service role, a check in their own code, so INV-25 judges them on
+-- their bodies; the code that asks about another member calls the
+-- definer-only twins, and INV-43 below holds every caller to that.
 create temporary table _sec_inv_auth_secdef_nogate_allow (proname text primary key, why text not null);
 insert into _sec_inv_auth_secdef_nogate_allow (proname, why) values
   ('item_in_org',                 'boolean FK-org predicate used by write RLS (0201-0206); null-tolerant by design'),
@@ -182,9 +191,7 @@ insert into _sec_inv_auth_secdef_nogate_allow (proname, why) values
   ('product_group_in_org',        'boolean FK-org predicate used by write RLS (0294+)'),
   ('module_enabled',              'boolean entitlement read (organization_modules row, OR organizations.all_modules_comp answered only to that org''s members, 0354) evaluated inside RLS/RPCs'),
   ('org_can_enable_module',       'boolean entitlement read (plan tier) used by module settings'),
-  ('org_effective_tier',          'returns the org plan tier string; no tenant data'),
-  ('user_can_access_inventory',   'boolean warehouse/charter access predicate used by inventory RLS'),
-  ('user_can_access_warehouse',   'boolean warehouse access predicate used by RLS');
+  ('org_effective_tier',          'returns the org plan tier string; no tenant data');
 
 -- ── B. Tables in `public` allowed to run without RLS ───────────────────────
 -- Intentionally EMPTY. Every table in this schema has RLS enabled today, and
@@ -3370,6 +3377,115 @@ select is(
   'row_security=off -> neither',
   'INV-41e control: the SET-clause forms name role, session_authorization, request.jwt.* and a stockpilot.* flag, and no other setting'
 );
+
+-- INV-43. The two subject gates are asked about the caller only (S53).
+-- public.user_can_access_warehouse and public.user_can_access_inventory
+-- answer false when the person they are asked about is not the caller
+-- (unless the caller is an admin of the warehouse's organization or the
+-- service role), so code that asks them about anyone else silently gets
+-- false: a missed notice or a refused assignment. Every call in every
+-- first-party function body (any schema but the system ones) and every
+-- policy must pass the caller: auth.uid() in any wrapping, or a variable the
+-- same body declares as `<name> uuid := auth.uid()` and never assigns again.
+-- Code that asks about another member calls the definer-only twins,
+-- public._subject_can_access_warehouse and _subject_can_access_inventory.
+-- Read from the code skeleton (_sec_inv_strip_re), so a call in a comment or
+-- a string does not count. Allowlist N holds (function, argument, why) for a
+-- caller that passes something else that is always the caller; it is empty
+-- today, and a stale entry is named. Offenders are named.
+create temporary table _sec_inv_subject_gate_allow (fn text not null, arg text not null, why text not null,
+                                                    primary key (fn, arg));
+create temporary view _sec_inv_subject_gate_calls as
+  with src as (
+    select n.nspname || '.' || p.proname || '('
+           || array_to_string(array(select format_type(t.typ, null)
+                                      from unnest(p.proargtypes::oid[]) with ordinality t(typ, o) order by t.o), ',')
+           || ')' as fn,
+           regexp_replace(p.prosrc, (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g') as sk
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname not in ('pg_catalog', 'information_schema')
+       and p.prolang in (select l.oid from pg_language l where l.lanname in ('sql', 'plpgsql'))
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     union all
+    select 'policy ' || pl.schemaname || '.' || pl.tablename || '.' || pl.policyname,
+           coalesce(pl.qual, '') || ' ' || coalesce(pl.with_check, '')
+      from pg_policies pl
+  ),
+  calls as (
+    select s.fn, s.sk, btrim(m[2]) as arg
+      from src s, regexp_matches(s.sk, '\muser_can_access_(warehouse|inventory)\s*\(\s*([^,]*?)\s*,', 'g') m
+  )
+  select c.fn, c.arg
+    from calls c
+   where c.arg !~* '^\(?\s*(select\s+)?auth\.uid\(\)(\s+as\s+uid)?\s*\)?$'
+     and not (c.arg ~ '^[a-z_][a-z0-9_]*$'
+              and c.sk ~* ('\m' || c.arg || '\s+uuid\s*:=\s*auth\.uid\(\)\s*;')
+              and c.sk !~* ('\m' || c.arg || '\s*:=')
+              and c.sk !~* ('\minto\s+(strict\s+)?([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+              and c.sk !~* ('\mfor\s+' || c.arg || '\s+in\M'));
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select distinct c.fn || ' passes ' || c.arg as x
+         from _sec_inv_subject_gate_calls c
+        where not exists (select 1 from _sec_inv_subject_gate_allow a where a.fn = c.fn and a.arg = c.arg)
+       union all
+       select 'stale allowlist N entry ' || a.fn || ' / ' || a.arg
+         from _sec_inv_subject_gate_allow a
+        where not exists (select 1 from _sec_inv_subject_gate_calls c where c.fn = a.fn and c.arg = a.arg)
+     ) v),
+  '',
+  'INV-43: every function body and policy asks user_can_access_warehouse and user_can_access_inventory about the caller only (auth.uid() or a variable set from it once); code that asks about another member calls the definer-only twins'
+);
+
+-- INV-43b. VACUITY + MUTATION CONTROL for INV-43: there are calls to judge
+-- (in function bodies and in policies), and planted functions are read
+-- right: one passing a parameter, one passing a variable assigned from a
+-- parameter, one whose variable is set from auth.uid() and then reassigned,
+-- one selecting into it, and one passing a record field are named; one
+-- passing auth.uid(), one passing (select auth.uid()), one passing a
+-- variable set from auth.uid() once, and one naming the gate in a comment and
+-- a string only are not. The probes are dropped at once.
+create function public.zz_inv43_param(p uuid) returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_warehouse(p, null, 'read') $f$;
+create function public.zz_inv43_var(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_x uuid; begin v_x := p; return public.user_can_access_inventory(v_x, null, null, 'read'); end $f$;
+create function public.zz_inv43_reassigned(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_u uuid := auth.uid(); begin v_u := p; return public.user_can_access_warehouse(v_u, null, 'read'); end $f$;
+create function public.zz_inv43_into(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_w uuid := auth.uid(); begin select p into v_w; return public.user_can_access_warehouse(v_w, null, 'read'); end $f$;
+create function public.zz_inv43_field() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare r record; begin for r in select auth.uid() as user_id loop return public.user_can_access_warehouse(r.user_id, null, 'read'); end loop; return false; end $f$;
+create function public.zz_inv43_ok_uid() returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_warehouse(auth.uid(), null, 'read') $f$;
+create function public.zz_inv43_ok_sel() returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_inventory(( select auth.uid() ), null, null, 'write') $f$;
+create function public.zz_inv43_ok_var() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_me uuid := auth.uid(); begin return public.user_can_access_warehouse(v_me, null, 'read'); end $f$;
+create function public.zz_inv43_ok_text() returns text language sql stable set search_path = public
+  as $f$ select 'public.user_can_access_warehouse(p, w, r)' -- user_can_access_inventory(p, w, c, r)
+  $f$;
+
+select is(
+  (select (select count(*) from pg_policies pl
+                where coalesce(pl.qual, '') || coalesce(pl.with_check, '') ~ '\muser_can_access_(warehouse|inventory)\(') > 0
+          and (select count(*) from pg_proc p
+                where p.prosrc ~ '\muser_can_access_(warehouse|inventory)\s*\('
+                  and p.pronamespace = 'public'::regnamespace and p.proname !~ '^zz_inv43_') > 0
+       )::text || ' ' ||
+  (select coalesce(string_agg(c.fn || ' ' || c.arg, ', ' order by c.fn collate "C"), '')
+     from _sec_inv_subject_gate_calls c where c.fn like 'public.zz_inv43_%'),
+  'true public.zz_inv43_field() r.user_id, public.zz_inv43_into(uuid) v_w, public.zz_inv43_param(uuid) p, '
+  'public.zz_inv43_reassigned(uuid) v_u, public.zz_inv43_var(uuid) v_x',
+  'INV-43b control: policies and function bodies call the gates, and the census names a parameter, a variable taken from a parameter, a reassigned or selected-into variable and a record field, and leaves auth.uid(), (select auth.uid()), a variable set from it once and a mention in a comment or a string alone'
+);
+
+drop function public.zz_inv43_param(uuid), public.zz_inv43_var(uuid), public.zz_inv43_reassigned(uuid),
+              public.zz_inv43_into(uuid), public.zz_inv43_field(), public.zz_inv43_ok_uid(),
+              public.zz_inv43_ok_sel(), public.zz_inv43_ok_var(), public.zz_inv43_ok_text();
 
 select * from finish();
 rollback;

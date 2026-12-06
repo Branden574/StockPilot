@@ -919,6 +919,11 @@ PGTAP_TESTS=(
   # Product group size scale (0507): a group names only its organization's
   # size scale or a system scale; a stored scale may be kept.
   supabase/tests/0507_product_group_size_scale.test.sql
+  # Subject gates (0508, docket S53): user_can_access_warehouse and
+  # user_can_access_inventory answer only for the caller, an admin of the
+  # warehouse's organization or the service role; the code that asks about
+  # another member calls the definer-only twins (INV-43 holds every caller).
+  supabase/tests/0508_subject_gates_answer_for_the_caller.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current
