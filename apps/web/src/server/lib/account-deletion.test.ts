@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { reportErrorMock, insertAuditRowReportedMock } = vi.hoisted(() => ({
   reportErrorMock: vi.fn(async () => undefined),
@@ -7,8 +7,11 @@ const { reportErrorMock, insertAuditRowReportedMock } = vi.hoisted(() => ({
 
 vi.mock('@/lib/error-reporter', () => ({ reportError: reportErrorMock }));
 vi.mock('@/server/services/audit', () => ({ insertAuditRowReported: insertAuditRowReportedMock }));
+const requestHeaders = vi.hoisted(() => ({
+  current: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'user-agent': 'UA/1' } as Record<string, string>,
+}));
 vi.mock('next/headers', () => ({
-  headers: vi.fn(async () => new Headers({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'user-agent': 'UA/1' })),
+  headers: vi.fn(async () => new Headers(requestHeaders.current)),
 }));
 
 import {
@@ -317,8 +320,28 @@ describe('settleFailedDelete', () => {
 });
 
 describe('auditAccountDeleted', () => {
+  beforeEach(() => {
+    requestHeaders.current = { 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'user-agent': 'UA/1' };
+    // Production: Vercel sets x-forwarded-for.
+    vi.stubEnv('VERCEL', '1');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('the ip is read by the one rule (lib/client-ip): off Vercel x-forwarded-for is not read', async () => {
+    vi.stubEnv('VERCEL', '');
+    await auditAccountDeleted({ userId: 'u-1', organizationId: 'org-1', reason: 'self_deletion', confirmedBy: 'password' });
+    expect(insertAuditRowReportedMock).toHaveBeenLastCalledWith(expect.objectContaining({ ip: null }));
+    requestHeaders.current = { 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '198.51.100.2' };
+    await auditAccountDeleted({ userId: 'u-1', organizationId: 'org-1', reason: 'self_deletion', confirmedBy: 'password' });
+    expect(insertAuditRowReportedMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ip: '198.51.100.2' }),
+    );
+  });
+
   it('writes user.deactivated with user_id null, the entity id, the reason, ip and user agent', async () => {
-    await auditAccountDeleted({ userId: 'u-1', organizationId: 'org-1', reason: 'self_deletion' });
+    await auditAccountDeleted({ userId: 'u-1', organizationId: 'org-1', reason: 'self_deletion', confirmedBy: 'password' });
     expect(insertAuditRowReportedMock).toHaveBeenCalledWith({
       organization_id: 'org-1',
       user_id: null,
@@ -332,6 +355,7 @@ describe('auditAccountDeleted', () => {
         before: null,
         after: null,
         reason: 'self_deletion',
+        confirmed_by: 'password',
       },
       // 0393: the row's actor is the person who deleted their account.
       deleted_users: { user_id: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) },
@@ -343,6 +367,7 @@ describe('auditAccountDeleted', () => {
       userId: 'u-1',
       organizationId: 'org-1',
       reason: 'self_deletion',
+      confirmedBy: 'emailed_code',
       createdStillActive: { apiKeys: 1, webhooks: 2, publicRequestLinks: 3, shareLinks: 4 },
     });
     expect(insertAuditRowReportedMock).toHaveBeenCalledWith(
@@ -355,8 +380,22 @@ describe('auditAccountDeleted', () => {
     );
   });
 
+  it('records how the deletion was confirmed, each way', async () => {
+    for (const confirmedBy of ['authenticator', 'password', 'emailed_code', 'none'] as const) {
+      await auditAccountDeleted({
+        userId: 'u-1',
+        organizationId: 'org-1',
+        reason: 'self_deletion',
+        confirmedBy,
+      });
+      expect(insertAuditRowReportedMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ metadata: expect.objectContaining({ confirmed_by: confirmedBy }) }),
+      );
+    }
+  });
+
   it('a person with no organization (SP-129) is written with organization_id null', async () => {
-    await auditAccountDeleted({ userId: 'u-2', organizationId: null, reason: 'self_deletion_mobile' });
+    await auditAccountDeleted({ userId: 'u-2', organizationId: null, reason: 'self_deletion_mobile', confirmedBy: 'none' });
     expect(insertAuditRowReportedMock).toHaveBeenCalledWith(
       expect.objectContaining({ organization_id: null, user_id: null }),
     );

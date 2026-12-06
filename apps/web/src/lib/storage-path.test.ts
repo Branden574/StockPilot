@@ -12,6 +12,7 @@ import {
   isValidStoragePath,
   itemImageAnyPathShape,
   itemImagePathShape,
+  itemPhotoUploadPathShape,
   maintenanceAttachmentPathShape,
   MAX_STORAGE_PATH_LENGTH,
   orderAttachmentPathShape,
@@ -73,6 +74,20 @@ const SHAPES = [
     legit: [
       `${ORG}/items/${ENTITY}/${FILE}`,
       `${ORG}/items/${ENTITY}/33333333-3333-4333-8333-333333333333-thumb.webp`,
+    ],
+    wrongOrg: `${OTHER_ORG}/items/${ENTITY}/${FILE}`,
+    wrongEntity: `${ORG}/items/${OTHER_ENTITY}/${FILE}`,
+  },
+  {
+    // Stage 6c-1a: the phone finalize takes only what its mint makes.
+    name: 'itemPhotoUploadPathShape',
+    shape: () => itemPhotoUploadPathShape(ORG, ENTITY),
+    dir: `${ORG}/items/${ENTITY}`,
+    legit: [
+      `${ORG}/items/${ENTITY}/${FILE}`,
+      `${ORG}/items/${ENTITY}/33333333-3333-4333-8333-333333333333.jpg`,
+      `${ORG}/items/${ENTITY}/33333333-3333-4333-8333-333333333333.jpeg`,
+      `${ORG}/items/${ENTITY}/33333333-3333-4333-8333-333333333333.png`,
     ],
     wrongOrg: `${OTHER_ORG}/items/${ENTITY}/${FILE}`,
     wrongEntity: `${ORG}/items/${OTHER_ENTITY}/${FILE}`,
@@ -438,6 +453,31 @@ describe('filename segment rules', () => {
     expect(isValidStoragePath(`${ORG}/logo-1.png`, orgLogoPathShape(ORG))).toBe(true);
     expect(isValidStoragePath(`${ORG}/${ENTITY}/logo-1.png`, orgLogoPathShape(ORG))).toBe(false);
     expect(isValidStoragePath('logo-1.png', orgLogoPathShape(ORG))).toBe(false);
+  });
+});
+
+describe('itemPhotoUploadPathShape (stage 6c-1a): only the name the phone mint makes', () => {
+  const shape = () => itemPhotoUploadPathShape(ORG, ENTITY);
+  const U = '33333333-3333-4333-8333-333333333333';
+  it('refuses a name the phone chose (the base36 names of older builds) and any other name', () => {
+    expect(isValidStoragePath(`${ORG}/items/${ENTITY}/k3j4h5g6f7d8.jpg`, shape())).toBe(false);
+    expect(isValidStoragePath(`${ORG}/items/${ENTITY}/photo.jpg`, shape())).toBe(false);
+  });
+  it('refuses the thumbnail name, other types and a nested folder', () => {
+    expect(isValidStoragePath(`${ORG}/items/${ENTITY}/${U}-thumb.webp`, shape())).toBe(false);
+    for (const ext of ['heic', 'gif', 'avif', 'svg', 'html', 'jpg.png']) {
+      expect(isValidStoragePath(`${ORG}/items/${ENTITY}/${U}.${ext}`, shape()), ext).toBe(false);
+    }
+    expect(isValidStoragePath(`${ORG}/items/${ENTITY}/x/${U}.jpg`, shape())).toBe(false);
+  });
+  it('refuses the shorter folder without items/ and an uppercase uuid', () => {
+    expect(isValidStoragePath(`${ORG}/${ENTITY}/${U}.jpg`, shape())).toBe(false);
+    expect(isValidStoragePath(`${ORG}/items/${ENTITY}/33333333-3333-4333-8333-33333333333A.jpg`, shape())).toBe(false);
+  });
+  it('accepts exactly what the shared path builder makes for a fresh uuid', () => {
+    const minted = itemPhotoPath(ORG, ENTITY, `${U}.webp`);
+    expect(isValidStoragePath(minted, shape())).toBe(true);
+    expect(isValidStoragePath(itemPhotoThumbPath(ORG, ENTITY, U), shape())).toBe(false);
   });
 });
 

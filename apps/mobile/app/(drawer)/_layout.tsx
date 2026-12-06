@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 
 import { DrawerContent } from '@/components/drawer-content';
 import { useTheme } from '@/lib/use-theme';
+import { useWorkspaceSwitchCount } from '@/lib/use-workspace';
 
 /**
  * Drawer wrapper around the bottom-tabs navigator. Holds the full web
@@ -27,9 +28,17 @@ import { useTheme } from '@/lib/use-theme';
  * own panel turns transparent and the drawer content draws the glass surface
  * itself (GlassView, BlurView or the opaque --chrome, by material), over the
  * glass scrim. Classic keeps every option below exactly as it was.
+ *
+ * Keyed by the workspace switches (use-workspace.ts workspaceSwitchCount,
+ * docket B127): when the workspace shown is replaced, every screen under the
+ * side menu is mounted again and starts from the new workspace, instead of
+ * keeping the previous one's rows in its own state. The first workspace at
+ * launch or sign-in does not count, so nothing mounts twice at start. The
+ * detail screens over the side menu (the root Stack) are not under it.
  */
 export default function DrawerLayout() {
   const { c, mode, g, material } = useTheme();
+  const workspaceSwitches = useWorkspaceSwitchCount();
   const glassOptions = React.useMemo(
     () =>
       g === null
@@ -47,6 +56,7 @@ export default function DrawerLayout() {
   );
   return (
     <Drawer
+      key={`workspace-${workspaceSwitches}`}
       drawerContent={(props) => <DrawerContent {...props} />}
       screenOptions={{
         headerShown: false,

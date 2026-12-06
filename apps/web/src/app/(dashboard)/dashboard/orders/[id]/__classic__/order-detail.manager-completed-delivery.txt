@@ -71,7 +71,7 @@
             <h2 class="text-foreground min-w-0 text-[13.5px] font-medium leading-5">
               "Timeline"
           <div class="p-[18px]" data-slot="detail-section-body">
-      <aside class="flex min-w-0 flex-col gap-4">
+      <aside aria-label="Order details" class="flex min-w-0 flex-col gap-4">
         <section class="border-border bg-card text-card-foreground min-w-0 overflow-hidden rounded-lg border" data-slot="detail-section">
           <div class="border-border flex min-h-[49px] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-[18px] py-2.5" data-slot="detail-section-header">
             <h2 class="text-foreground min-w-0 text-[13.5px] font-medium leading-5">

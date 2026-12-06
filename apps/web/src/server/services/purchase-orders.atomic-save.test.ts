@@ -47,15 +47,13 @@ vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('./lib/inventory-list-cache', () => ({ invalidateInventoryListAfterWrite: invalidate }));
 vi.mock('./notifications', () => ({ createNotification: vi.fn(async () => 'n') }));
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          in: () => ({ not: () => ({ is: async () => ({ data: [], error: null }) }) }),
-        }),
-      }),
-    }),
-  }),
+  // The update notice's recipient lookup: no members, no overrides.
+  createAdminClient: () =>
+    makeSupabaseStub({
+      'organization_members.select': { data: [], error: null },
+      'role_permission_overrides.select': { data: [], error: null },
+      'user_permission_overrides.select': { data: [], error: null },
+    }).client,
 }));
 vi.mock('./item-images', () => ({
   ItemImagesService: class {

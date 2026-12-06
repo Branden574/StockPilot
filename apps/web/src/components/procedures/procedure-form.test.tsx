@@ -46,6 +46,8 @@ vi.mock('@/server/actions/procedures', () => ({
   deleteProcedureVideoAction: vi.fn(),
 }));
 
+import { toast } from 'sonner';
+
 import { ProcedureForm } from './procedure-form';
 
 function makeFile(name: string, type = 'video/mp4', size = 1024): File {
@@ -281,5 +283,55 @@ describe('ProcedureForm — create mode submit flow', () => {
     expect(uploadMasterMock).not.toHaveBeenCalled();
     expect(recordProcedureVideoActionMock).not.toHaveBeenCalled();
     expect(pushMock).not.toHaveBeenCalled();
+  });
+});
+
+// B107: an upload step that gets no answer says so, never the browser's or
+// the XHR's own words; a step that got an answer keeps its words.
+describe('ProcedureForm — an upload that gets no answer', () => {
+  async function createWithOneVideo() {
+    createProcedureActionMock.mockResolvedValue({ ok: true, data: { id: 'p-900' } });
+    render(
+      <ProcedureForm
+        mode="create"
+        categories={[]}
+        warehouses={[]}
+        userId="user-1"
+        organizationId="org-1"
+      />,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Title/i), 'SOP');
+    const input = document.getElementById('video-upload') as HTMLInputElement;
+    await dropFiles(input, [makeFile('clip.mp4')]);
+    await user.click(screen.getByRole('button', { name: /Create procedure/i }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  }
+
+  it("says the server couldn't be reached when the presign call rejects", async () => {
+    createVideoUploadActionMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await createWithOneVideo();
+    expect(toast.error).toHaveBeenCalledWith(
+      `Couldn't upload "clip": We couldn't reach the server. Check your connection and try again.`,
+    );
+  });
+
+  it("says the server couldn't be reached when the upload itself gets no answer", async () => {
+    uploadMasterMock.mockRejectedValue(new Error('Network error during upload'));
+    await createWithOneVideo();
+    expect(toast.error).toHaveBeenCalledWith(
+      `Couldn't upload "clip": We couldn't reach the server. Check your connection and try again.`,
+    );
+  });
+
+  it('keeps the words of a step that answered with a refusal', async () => {
+    createVideoUploadActionMock.mockResolvedValue({
+      ok: false,
+      error: { code: 'forbidden', message: 'You cannot add videos to this procedure.' },
+    });
+    await createWithOneVideo();
+    expect(toast.error).toHaveBeenCalledWith(
+      `Couldn't upload "clip": You cannot add videos to this procedure.`,
+    );
   });
 });

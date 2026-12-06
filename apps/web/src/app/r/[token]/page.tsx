@@ -7,7 +7,11 @@ import { ExternalShell, ExternalStatusCard } from '@/components/auth/external-sh
 import { PublicOrdersV2 } from '@/components/orders/public-v2/public-orders-v2';
 import type { PublicCatalogItem } from '@/components/orders/public-v2/types';
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ServiceError } from '@/server/services/context';
+import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
+import { fetchAllRows } from '@/server/services/lib/paginate';
 import {
   getPublicCatalogForLink,
   isLinkOpen,
@@ -67,7 +71,12 @@ interface WarehouseSummary {
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const resolved = token && token.length >= 16 ? await resolvePublicRequestToken(token) : null;
+  // The title only: when the link could not be checked (the resolver throws
+  // PublicLinkUnavailableError rather than answer "not found" or an earlier
+  // answer) the plain title is kept here, and the page below reaches its
+  // error state with Try again.
+  const resolved =
+    token && token.length >= 16 ? await resolvePublicRequestToken(token).catch(() => null) : null;
   const orgName = resolved?.org.name ?? 'Order request';
   return {
     title: `${orgName} · Place an order`,
@@ -152,11 +161,46 @@ export default async function PublicOrderRequestPage({
   // 'active' so the dropdown never shows archived/inactive sites. The
   // warehouse switcher does a hard reload, so this list refreshes for
   // free on warehouse change (no client-side refetch needed).
-  const { data: charterPairs } = await admin
-    .from('warehouse_charters')
-    .select('charter:charters!inner (id, name, code, status)')
-    .eq('warehouse_id', activeWarehouse.id);
-  const chartersForWarehouse = (charterPairs ?? [])
+  //
+  // Every link, page by page in charter order (the table's key is warehouse
+  // + charter), as Orders > New reads them (loadChartersForWarehouse): one
+  // read with no range answered at most 1000 links, in no set order, so a
+  // warehouse past that lost sites. Up to LOOKUP_ROW_CEILING links, reported
+  // when reached. A failed read lists no sites, never part of them, and is
+  // reported; the site is still checked at submit.
+  let charterPairs: Array<{ charter: unknown }> = [];
+  try {
+    charterPairs = await fetchAllRows<{ charter: unknown }>(
+      (from, to) =>
+        admin
+          .from('warehouse_charters')
+          .select('charter:charters!inner (id, name, code, status)')
+          .eq('warehouse_id', activeWarehouse.id)
+          .order('charter_id', { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: Array<{ charter: unknown }> | null;
+          error: { message: string } | null;
+        }>,
+      { cap: LOOKUP_ROW_CEILING },
+    );
+  } catch (err) {
+    const cause =
+      err instanceof ServiceError
+        ? (err.internalDetail ?? err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    void reportError(new Error(`warehouse charters read failed: ${cause}`), {
+      tag: 'public_request.delivery_sites',
+      organizationId: org.id,
+      extra: { warehouseId: activeWarehouse.id },
+    });
+    charterPairs = [];
+  }
+  if (charterPairs.length >= LOOKUP_ROW_CEILING) {
+    reportLookupCeiling('public_request.delivery_sites', { warehouseId: activeWarehouse.id });
+  }
+  const chartersForWarehouse = charterPairs
     .map((p) => {
       const c = Array.isArray((p as { charter?: unknown }).charter)
         ? ((p as { charter: unknown[] }).charter[0] as Record<string, unknown>)
@@ -174,7 +218,10 @@ export default async function PublicOrderRequestPage({
       (c): c is { id: string; name: string; code: string | null; status: string } =>
         c !== null && c.status === 'active',
     )
-    .map(({ id, name, code }) => ({ id, name, code }));
+    .map(({ id, name, code }) => ({ id, name, code }))
+    // By name, then id, as Orders > New and the phone list a warehouse's
+    // sites (a charter id is a random uuid).
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   return (
     <div className="sp-storefront sf-public">

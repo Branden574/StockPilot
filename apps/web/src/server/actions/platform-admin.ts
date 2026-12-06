@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { confirmLinkUrl } from '@/lib/auth/confirm-link';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { checkPlatformAdmin, isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { hashPassphrase, verifyPassphrase } from '@/lib/auth/platform-passphrase';
 import { renderWorkspaceReadyEmail } from '@/lib/email/es/families/invites';
@@ -112,7 +113,6 @@ export async function createOrgForCustomerAction(
   if (inviteErr || !invited?.user) {
     await reportError(inviteErr ?? new Error('invite_user_no_data'), {
       tag: 'platform-admin.invite',
-      extra: { email: parsed.data.email },
     });
     const msg = inviteErr?.message ?? 'Failed to invite user';
     // Surface "already exists" cleanly so the operator knows to use a
@@ -158,7 +158,7 @@ export async function createOrgForCustomerAction(
   if (orgErr || !org) {
     await reportError(orgErr ?? new Error('org_insert_no_data'), {
       tag: 'platform-admin.org-insert',
-      extra: { email: parsed.data.email, slug },
+      extra: { slug },
     });
     return err('internal_error', 'Failed to create organization.');
   }
@@ -179,7 +179,8 @@ export async function createOrgForCustomerAction(
     await admin.from('organizations').delete().eq('id', orgId);
     await reportError(memberErr, {
       tag: 'platform-admin.member-insert',
-      extra: { orgId, newUserId },
+      userIdHash: accountIdHash(newUserId),
+      extra: { orgId },
     });
     return err('internal_error', 'Failed to assign ownership; org rolled back.');
   }
@@ -293,7 +294,7 @@ export async function createOrgForCustomerAction(
   if (!sent.ok) {
     await reportError(new Error(sent.error ?? 'invite email send failed'), {
       tag: 'platform-admin.invite-email',
-      extra: { orgId, email: parsed.data.email },
+      extra: { orgId },
     });
     return err(
       'internal_error',
@@ -301,7 +302,7 @@ export async function createOrgForCustomerAction(
     );
   }
 
-  revalidatePath('/dashboard/admin/orgs');
+  revalidatePath('/platform');
   return ok({ organizationId: orgId, slug: orgSlug, userId: newUserId });
 }
 

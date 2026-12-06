@@ -31,8 +31,15 @@ const rpc = vi.fn();
 // vi.hoisted: this spy is touched INSIDE a vi.mock factory (which vitest hoists
 // above the module body), so a plain `const` would still be in its temporal
 // dead zone when the factory runs.
-const { verifyPasswordSideChannel, cookieGetAll, cookieSet, revokeAllSessionsForUser } = vi.hoisted(
+const {
+  verifyPasswordSideChannel,
+  cookieGetAll,
+  cookieSet,
+  revokeAllSessionsForUser,
+  cancelEmailChangeAfterPasswordSet,
+} = vi.hoisted(
   () => ({
+    cancelEmailChangeAfterPasswordSet: vi.fn(async (_args: unknown) => 'none'),
     verifyPasswordSideChannel: vi.fn(),
     cookieGetAll: vi.fn((): Array<{ name: string; value: string }> => []),
     cookieSet: vi.fn(),
@@ -57,7 +64,7 @@ vi.mock('next/headers', () => ({
     delete: () => {},
   })),
 }));
-vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
+vi.mock('next/navigation', () => ({ redirect: vi.fn(), unstable_rethrow: vi.fn() }));
 vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/auth/login-device', () => ({ noteLoginDevice: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
@@ -73,13 +80,17 @@ vi.mock('@/lib/realtime/broadcast', () => ({
 vi.mock('@/lib/auth/verify-password', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/auth/verify-password')>();
   return {
-    verifyPasswordSideChannel: (...args: [string, string]) => {
+    verifyPasswordSideChannel: (...args: [string, string, string]) => {
       const stubbed = verifyPasswordSideChannel(...args);
       return stubbed === undefined ? actual.verifyPasswordSideChannel(...args) : stubbed;
     },
   };
 });
 vi.mock('@/server/services/audit', () => ({ audit: vi.fn() }));
+// S121 N2: the pending email change a password change cancels.
+vi.mock('@/server/services/email-change', () => ({
+  cancelEmailChangeAfterPasswordSet: (args: unknown) => cancelEmailChangeAfterPasswordSet(args),
+}));
 // The by-user-id revoke behind a failed global sign-out (auth.ts
 // endSessionsAfterFailedGlobalSignOut).
 vi.mock('@/server/services/platform/sessions', () => ({
@@ -146,7 +157,7 @@ describe('changePasswordAction — account status', () => {
     vi.clearAllMocks();
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -212,7 +223,10 @@ describe('changePasswordAction — account status', () => {
 
     expect(res.ok).toBe(true);
     expect(signInWithPassword).toHaveBeenCalledTimes(1);
-    expect(updateUser).toHaveBeenCalledWith({ password: INPUT.newPassword });
+    expect(updateUser).toHaveBeenCalledWith({
+      password: INPUT.newPassword,
+      current_password: INPUT.currentPassword,
+    });
   });
 });
 
@@ -243,7 +257,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     });
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -345,6 +359,7 @@ describe('changePasswordAction — session revocation + shared password check', 
     expect(verifyPasswordSideChannel).toHaveBeenCalledWith(
       'u@example.com',
       INPUT.currentPassword,
+      'u-1',
     );
   });
 
@@ -389,7 +404,7 @@ describe('changePasswordAction — the update acts only as the account it checke
     rpc.mockResolvedValue({ data: [{ id: 'sess-1' }], error: null });
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -557,7 +572,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     vi.clearAllMocks();
     getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
     checkRateLimit.mockResolvedValue({ allowed: true });
-    signInWithPassword.mockResolvedValue({ error: null });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
     listFactors.mockResolvedValue({ data: { totp: [] } });
     getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
     updateUser.mockResolvedValue({ error: null });
@@ -589,7 +604,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'ok' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'ok', email_change: 'none' },
       }),
     );
     expect(reportError).toHaveBeenCalledWith(
@@ -609,7 +624,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
 
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'failed' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'failed', email_change: 'none' },
       }),
     );
   });
@@ -628,7 +643,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(revokeCalls()).toEqual([]);
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'no_session_id' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'no_session_id', email_change: 'none' },
       }),
     );
   });
@@ -643,7 +658,246 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
-        extra: { revoke_error: null, database_revoke: 'not_needed' },
+        extra: { revoke_error: null, database_revoke: 'not_needed', email_change: 'none' },
+      }),
+    );
+  });
+});
+
+/**
+ * GoTrue's "Require current password when updating" (docket D3a): the change
+ * sends the current password with the new one, and every refusal GoTrue gives
+ * is read by its code only (auth-error-classify.ts) and answered in fixed
+ * plain words, never GoTrue's text (S31). A code the classifier does not know
+ * is reported and answers the fixed sentence.
+ */
+describe('changePasswordAction — current password and plain-word refusals', () => {
+  const PROVIDER_TEXT = 'Provider text that must never reach the person';
+  const UNEXPECTED = { code: 'internal_error', message: 'Something went wrong. Please try again.' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    rpc.mockResolvedValue({ data: [{ id: 'sess-1' }], error: null });
+    getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
+    checkRateLimit.mockResolvedValue({ allowed: true });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+    listFactors.mockResolvedValue({ data: { totp: [] } });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
+    updateUser.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+    signOut.mockResolvedValue({ error: null });
+    getSession.mockResolvedValue({ data: { session: { access_token: STORED_ACCESS } } });
+    getClaims.mockResolvedValue({ data: { claims: VERIFIED_CLAIMS }, error: null });
+    maybeSingle.mockResolvedValue({ data: { disabled_at: null }, error: null });
+  });
+
+  it('sends the current password with the new one, after the app-side check', async () => {
+    const res = await changePasswordAction(INPUT);
+    expect(res.ok).toBe(true);
+    expect(updateUser).toHaveBeenCalledTimes(1);
+    expect(updateUser.mock.calls[0]![0]).toEqual({
+      password: NEW_VALUE,
+      current_password: OLD_VALUE,
+    });
+    // The app's own check still runs first.
+    expect(verifyPasswordSideChannel).toHaveBeenCalledWith('u@example.com', OLD_VALUE, 'u-1');
+  });
+
+  type Row = [string, Record<string, unknown>, { code: string; message: string }];
+  const REAUTH_WORDS =
+    'Your sign-in needs to be confirmed again before your password can change. Sign out, sign back in, and try again.';
+  it.each<Row>([
+    [
+      'weak_password',
+      {
+        name: 'AuthWeakPasswordError',
+        code: 'weak_password',
+        status: 422,
+        reasons: ['characters'],
+      },
+      {
+        code: 'validation_error',
+        message: 'This password does not meet the password rules. Choose a stronger one.',
+      },
+    ],
+    [
+      'weak_password (pwned)',
+      { name: 'AuthWeakPasswordError', code: 'weak_password', status: 422, reasons: ['pwned'] },
+      {
+        code: 'validation_error',
+        message: 'This password has appeared in a known data breach. Choose a different one.',
+      },
+    ],
+    [
+      'same_password',
+      { code: 'same_password', status: 422 },
+      {
+        code: 'validation_error',
+        message: 'Choose a password that is different from your current one.',
+      },
+    ],
+    [
+      'insufficient_aal',
+      { code: 'insufficient_aal', status: 403 },
+      {
+        code: 'forbidden',
+        message:
+          'Complete the MFA challenge before changing your password. Sign out and sign back in to step up.',
+      },
+    ],
+    [
+      'reauthentication_needed',
+      { code: 'reauthentication_needed', status: 400 },
+      { code: 'forbidden', message: REAUTH_WORDS },
+    ],
+    [
+      'reauthentication_not_valid',
+      { code: 'reauthentication_not_valid', status: 400 },
+      { code: 'forbidden', message: REAUTH_WORDS },
+    ],
+    [
+      'reauth_nonce_missing',
+      { code: 'reauth_nonce_missing', status: 400 },
+      { code: 'forbidden', message: REAUTH_WORDS },
+    ],
+    [
+      'session_not_found',
+      { code: 'session_not_found', status: 403 },
+      { code: 'unauthenticated', message: 'Sign in again, then try again.' },
+    ],
+    // GoTrue's "Require current password" check (on in production since
+    // 2026-12-01): the same words as the form's own and the app's own check.
+    [
+      'current_password_required',
+      { name: 'AuthApiError', code: 'current_password_required', status: 400 },
+      { code: 'validation_error', message: 'Enter your current password' },
+    ],
+    [
+      'current_password_invalid',
+      { name: 'AuthApiError', code: 'current_password_invalid', status: 400 },
+      { code: 'forbidden', message: 'Current password is incorrect' },
+    ],
+  ])('%s answers fixed plain words, never the provider text', async (_label, refusal, answer) => {
+    updateUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: { ...refusal, message: PROVIDER_TEXT },
+    });
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: false, error: answer });
+    expect(JSON.stringify(res)).not.toContain(PROVIDER_TEXT);
+    expect(reportError).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an unknown code', { code: 'some_future_code', status: 400 }],
+    ['no code at all', { status: 400 }],
+  ])('%s answers the fixed sentence and is reported', async (_label, refusal) => {
+    updateUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: { ...refusal, message: PROVIDER_TEXT },
+    });
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: false, error: UNEXPECTED });
+    expect(JSON.stringify(res)).not.toContain(PROVIDER_TEXT);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportError).mock.calls[0]![1]).toMatchObject({
+      tag: 'actions.auth.change_password',
+    });
+    expect(JSON.stringify(vi.mocked(reportError).mock.calls)).not.toContain(OLD_VALUE);
+    expect(JSON.stringify(vi.mocked(reportError).mock.calls)).not.toContain(NEW_VALUE);
+  });
+});
+
+/**
+ * Docket S121 follow-up N2: a password change cancels a pending email change.
+ * The Auth server clears only its request time and tokens, so the Settings
+ * card offered "Expired, Resend" for an address chosen by whoever knew the
+ * OLD password. The cancel runs after the new password is set, for the
+ * account it was set for; it never undoes or blocks the change.
+ */
+describe('changePasswordAction — a pending email change is cancelled (S121 N2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('cancelled');
+    rpc.mockResolvedValue({ data: [{ id: 'sess-1' }], error: null });
+    getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
+    checkRateLimit.mockResolvedValue({ allowed: true });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+    listFactors.mockResolvedValue({ data: { totp: [] } });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
+    updateUser.mockResolvedValue({ error: null });
+    signOut.mockResolvedValue({ error: null });
+    getSession.mockResolvedValue({ data: { session: { access_token: STORED_ACCESS } } });
+    getClaims.mockResolvedValue({ data: { claims: VERIFIED_CLAIMS }, error: null });
+    maybeSingle.mockResolvedValue({ data: { disabled_at: null }, error: null });
+  });
+
+  it('after the new password is set, the pending email change of that account is cancelled', async () => {
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u-1',
+      reason: 'password_changed',
+    });
+    expect(updateUser.mock.invocationCallOrder[0]!).toBeLessThan(
+      cancelEmailChangeAfterPasswordSet.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a cancel that failed does not change the answer: the password is changed', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'user.password.changed' }));
+  });
+
+  it.each(['cancelled', 'none', 'failed'] as const)(
+    "the password row records the cancel's answer (%s)",
+    async (outcome) => {
+      cancelEmailChangeAfterPasswordSet.mockResolvedValue(outcome);
+      await changePasswordAction(INPUT);
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'user.password.changed',
+          extra: expect.objectContaining({ email_change: outcome }),
+        }),
+      );
+    },
+  );
+
+  it('a refused password change cancels nothing', async () => {
+    updateUser.mockResolvedValue({ error: { message: 'weak', code: 'weak_password' } });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it('a wrong current password cancels nothing', async () => {
+    verifyPasswordSideChannel.mockResolvedValueOnce({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Password is incorrect.',
+    });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it('an update that answers for another account cancels that account\'s pending change', async () => {
+    updateUser.mockResolvedValue({
+      data: { user: { id: 'u-9', email: 'other@example.com' } },
+      error: null,
+    });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u-9',
+      reason: 'password_changed',
+    });
+    expect(emitAuthAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u-9',
+        extra: expect.objectContaining({ email_change: 'cancelled' }),
       }),
     );
   });

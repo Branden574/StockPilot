@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-count-notes-and-maintenance (2026-12-02): the count
+ * notes and maintenance release is published at the top, directly below the
+ * Liquid Glass draft and above the rack and crate release. Its first entry
+ * reaches whoever opens cycle counts, its second whoever can submit a
+ * maintenance request, its third whoever can open a request and its fourth
+ * whoever moves stock or enters a count on the phone. None carries a link, and
+ * each says what changed in plain words.
+ */
+const ID = 'count-notes-and-maintenance-2026-12';
+const CRATE_ID = 'crate-on-rack-and-assistant-2026-12';
+const AT = '2026-12-02T02:39:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the count notes and maintenance release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the rack and crate release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[23]?.id).toBe(ID);
+    expect(RELEASES[24]?.id).toBe(CRATE_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:23:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === CRATE_ID)!.publishedAt),
+    );
+  });
+
+  it('has the four entries in order, with their categories, audiences and no links', () => {
+    expect(release().entries.map((e) => [e.id, e.category])).toEqual([
+      ['finished-cycle-count-notes', 'improved'],
+      ['new-maintenance-request-where-and-who', 'improved'],
+      ['maintenance-photos-open-larger', 'improved'],
+      ['phone-move-sheet-and-count-large-text', 'fixed'],
+    ]);
+    for (const entry of release().entries) expect(entry.link).toBeUndefined();
+    const [notes, request, photos, text] = release().entries;
+    expect(notes!.audience).toEqual({
+      anyPermission: ['cycle_counts:read', 'stock:adjust'],
+      modules: ['cycle_counts'],
+    });
+    expect(request!.audience).toEqual({
+      anyPermission: ['maintenance_requests:submit'],
+      modules: ['maintenance_requests'],
+    });
+    expect(photos!.audience).toEqual({
+      anyPermission: [
+        'maintenance_requests:submit',
+        'maintenance_requests:read_all',
+        'maintenance_requests:manage',
+      ],
+      modules: ['maintenance_requests'],
+    });
+    expect(text!.audience).toEqual({ anyPermission: ['stock:adjust', 'stock:transfer'] });
+  });
+
+  it('says what changed, in the words given, and tells phone users how to get the update', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Add notes to a finished cycle count',
+      'Each note is stamped with the date, time and name',
+      'Earlier notes cannot be edited.',
+      'Room or area, Department and Contact phone',
+      'If a photo does not upload, the request names it and you can try it again.',
+      'use previous and next to move between them',
+      'no longer overlap or get cut off at large text sizes',
+      'tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    ]) {
+      expect(text.toLowerCase(), words).toContain(words.toLowerCase());
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic', 'supabase']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

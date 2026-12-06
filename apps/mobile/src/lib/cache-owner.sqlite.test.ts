@@ -249,11 +249,16 @@ vi.mock('./supabase', () => {
           device.dropAfterMemberships = false;
           device.online = false;
         }
+        // Each organization embedded as the real read selects it (name,
+        // mfa_policy). 'optional' asks nothing of staff, so the authenticator
+        // set-up hold (set-up-hold.ts) never holds these accounts; a row
+        // whose policy cannot be read is its could-not-check, which pulls
+        // nothing while it is up.
         return {
           data: ids.map((id) => ({
             role: 'staff',
             organization_id: id,
-            organizations: { name: id },
+            organizations: { name: id, mfa_policy: 'optional' },
           })),
           error: null,
         };
@@ -266,6 +271,7 @@ vi.mock('./supabase', () => {
     };
     const query = {
       select: () => query,
+      setHeader: () => query,
       eq: (column: string, value: unknown) => {
         filters[column] = value;
         return query;
@@ -281,7 +287,16 @@ vi.mock('./supabase', () => {
     supabase: {
       from: table,
       auth: {
-        getSession: async () => ({ data: { session: null }, error: null }),
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: device.userId
+              ? { access_token: 'token', expires_at: 4_102_444_800, user: { id: device.userId } }
+              : null,
+          },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof device.authListener) => {
           device.authListener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };

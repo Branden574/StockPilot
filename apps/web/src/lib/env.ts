@@ -180,6 +180,46 @@ const serverSchema = z.object({
 
   // Google Books API key (optional — keyless works at low volume; set to raise quota).
   GOOGLE_BOOKS_API_KEY: optionalSecret.transform((s) => s.trim()),
+
+  // A Supabase access token limited to one project and Logs: Read, for the
+  // hourly job that counts refused sign-ins in Supabase's gateway log
+  // (/api/cron/security-events-auth-logs, server/security/auth-logs.ts).
+  // Optional: unset, the job answers { skipped: 'no_token' } and does
+  // nothing. Sent only to api.supabase.com; never logged.
+  SUPABASE_LOGS_READ_TOKEN: optionalSecret.transform((s) => s.trim()),
+  // The passkey bridge's own sealing key (lib/auth/bridge-secret.ts): 32
+  // random bytes, base64, never derived from any other secret. _V2 is set
+  // only during a rotation (rows are sealed again with the newest on use).
+  // Optional and FAIL-CLOSED: with no key, passkeys are neither offered nor
+  // accepted, exactly as with the platform kill switch off. Never printed,
+  // logged or committed; tests make up their own.
+  PASSKEY_BRIDGE_KEY_V1: optionalSecret.transform((s) => s.trim()),
+  PASSKEY_BRIDGE_KEY_V2: optionalSecret.transform((s) => s.trim()),
+  // More local origins a passkey answer may come from on a developer machine
+  // or the lab (lib/auth/passkey-relying-party.ts): a comma list of
+  // http://localhost:<port>, refused unless every entry is one. Ignored on
+  // Vercel and whenever the Supabase URL is not a loopback address.
+  PASSKEY_LOCAL_ORIGINS: optionalSecret.transform((s) => s.trim()),
+  // The known-malware scanner (part 6, stage 6e; server/security/
+  // upload-scan-client.ts): its https address and the secret it shares with
+  // this server. Both optional, and read as plain text here so a bad value can
+  // never stop the app: unset, no file is sent anywhere; set but unusable (one
+  // missing, not https, a short secret), each file is recorded as not
+  // scanned. Never printed, logged or committed; tests make up their own.
+  UPLOAD_SCANNER_URL: optionalSecret.transform((s) => s.trim()),
+  UPLOAD_SCANNER_SECRET: optionalSecret.transform((s) => s.trim()),
+  // The scanner project's Vercel deploy hook (server/security/
+  // scanner-library-refresh.ts): the daily ssl-check cron POSTs to it so the
+  // scanner is rebuilt with a fresh virus library. Optional: unset, nothing is
+  // sent. Anyone who has it can start a build, so it is checked to be a deploy
+  // hook address before use and never printed, logged, answered or committed;
+  // tests make up their own.
+  SCANNER_LIBRARY_REFRESH_HOOK_URL: optionalSecret.transform((s) => s.trim()),
+  // The record of sign-ins from a published list of anonymizing-network exit
+  // addresses (server/security/anonymizing-network-list.ts): "off" turns it
+  // off (no list is loaded, nothing is recorded). Unset or any other value,
+  // it is on. Read as plain text so a bad value can never stop the app.
+  SECURITY_SIGN_IN_NETWORK_FLAG: optionalSecret.transform((s) => s.trim()),
 });
 
 const clientSchema = z.object({

@@ -526,9 +526,10 @@ describe.skipIf(!ENABLED)('Manage order items on the local stack (0413, step 2b 
     expect(hideMark()).not.toBe(markBefore);
     expect(hideMark()).not.toBe('<null>');
     // Only the warehouse the three records sit in (0413 review fix round F1).
+    // The public link catalogs are kept in server memory now and dropped
+    // with no tag (expireOrgPublicCatalogs).
     expect(hoisted.revalidateTag.mock.calls).toEqual([
       [`orders-new-v2-catalog:${ORG}:${WH}`, { expire: 0 }],
-      [`public-catalog-${LNK}`, { expire: 0 }],
     ]);
     expect(hoisted.revalidateTag.mock.calls.flat()).not.toContain('max');
     expect(hoisted.afterCallbacks).toHaveLength(0);

@@ -34,6 +34,8 @@ const broadcastToChannel = vi.fn();
 const revokeAllSessionsForUser = vi.fn();
 const cookieSet = vi.fn();
 const cookieGetAll = vi.fn((): Array<{ name: string; value: string }> => []);
+// S121 N2: the pending email change the reset's last step cancels.
+const cancelEmailChangeAfterPasswordSet = vi.fn(async (_args: unknown) => 'none');
 
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers()),
@@ -59,6 +61,9 @@ vi.mock('@/lib/rate-limit', () => ({
 vi.mock('@/lib/email/resend', () => ({
   sendEmail: (...args: unknown[]) => sendEmail(...args),
 }));
+vi.mock('@/server/services/email-change', () => ({
+  cancelEmailChangeAfterPasswordSet: (args: unknown) => cancelEmailChangeAfterPasswordSet(args),
+}));
 vi.mock('@/lib/realtime/broadcast', () => ({
   broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...args),
 }));
@@ -66,13 +71,13 @@ vi.mock('@/server/services/platform/sessions', () => ({
   revokeAllSessionsForUser: (...args: unknown[]) => revokeAllSessionsForUser(...args),
 }));
 vi.mock('@/lib/supabase/admin', () => {
-  // resolveDefaultOrgAndRole chains .select().eq()[.eq()][.not()][.limit()]
+  // resolveDefaultOrgAndRole chains .select().eq()[.eq()][.not()][.is()][.limit()]
   // .maybeSingle(); a permissive self-returning chain keeps it honest without
   // pinning the exact call order (it is try/catch-wrapped in the action, so a
   // missing link would silently degrade to a null-org audit row instead of
   // failing the test).
   const chain: Record<string, unknown> = {};
-  for (const k of ['select', 'eq', 'not', 'limit', 'order']) chain[k] = () => chain;
+  for (const k of ['select', 'eq', 'not', 'is', 'limit', 'order']) chain[k] = () => chain;
   chain.maybeSingle = async () => ({ data: null, error: null });
   return {
     createAdminClient: () => ({
@@ -343,6 +348,62 @@ describe('completePasswordResetAction', () => {
     expect(broadcastToChannel).not.toHaveBeenCalled();
   });
 
+  // Docket S121 follow-up N2: the reset's last step cancels a pending email
+  // change, after the new password is set and for the account it was set for.
+  // The Auth server clears only its request time and tokens, so the Settings
+  // card offered Resend for an address chosen by whoever knew the OLD password.
+  it('after the new password is set, the pending email change of that account is cancelled', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('cancelled');
+    const res = await completePasswordResetAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'password_reset',
+    });
+    expect(updateUser.mock.invocationCallOrder[0]!).toBeLessThan(
+      cancelEmailChangeAfterPasswordSet.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a cancel that failed does not change the answer: the password is reset, and its row says so', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
+    const res = await completePasswordResetAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'user.password.reset_completed',
+        user_id: 'u1',
+        metadata: expect.objectContaining({ email_change: 'failed' }),
+      }),
+    );
+  });
+
+  it('a refused new password cancels nothing', async () => {
+    updateUser.mockResolvedValue({ error: { message: 'weak password' } });
+    expect((await completePasswordResetAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it("an update that answers for another account cancels that account's pending change", async () => {
+    updateUser.mockResolvedValue({
+      data: { user: { id: 'u9', email: 'other@example.test' } },
+      error: null,
+    });
+    expect((await completePasswordResetAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u9',
+      reason: 'password_reset',
+    });
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 'u9',
+        metadata: expect.objectContaining({ email_change: 'none' }),
+      }),
+    );
+  });
+
   // S31: a refusal B50 does not name answered GoTrue's own text, which the
   // reset page showed as it is, and was not reported.
   it("answers a refusal it does not know with the fixed sentence, never GoTrue's text, and reports it", async () => {
@@ -368,6 +429,36 @@ describe('completePasswordResetAction', () => {
     expect(context).toEqual({ tag: 'actions.auth.password_reset' });
     expect(signOut).not.toHaveBeenCalled();
   });
+
+  // A reset link's session is not asked for the current password (GoTrue
+  // exempts a session made by an emailed link's verify). Should it be asked
+  // anyway, the reset page has no current password to offer: the fixed
+  // sentence, reported, and nobody signed out.
+  it.each(['current_password_required', 'current_password_invalid'])(
+    'answers %s on a reset with the fixed sentence and reports it',
+    async (code) => {
+      updateUser.mockResolvedValue({
+        error: {
+          name: 'AuthApiError',
+          status: 400,
+          code,
+          message: 'Current password required when setting new password.',
+        },
+      });
+
+      const res = await completePasswordResetAction(INPUT);
+
+      expect(res).toEqual({
+        ok: false,
+        error: { code: 'internal_error', message: 'Something went wrong. Please try again.' },
+      });
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(reportError).mock.calls[0]![1]).toEqual({
+        tag: 'actions.auth.password_reset',
+      });
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
 
   // ── SP-014: TOTP-enrolled users could never finish a reset ──────────────
   it('steps the AAL1 recovery session up to AAL2 BEFORE updating the password', async () => {

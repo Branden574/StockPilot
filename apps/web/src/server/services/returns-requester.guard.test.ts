@@ -14,7 +14,8 @@ import { describe, expect, it } from 'vitest';
  *     replacement search (any orderable item), plan RX-3 tests;
  *   • none of them signs a storage path itself or runs inside a cached
  *     function: photos go through ItemImagesService (chunked at 1,000
- *     paths, the per-path cache its own), pattern 13;
+ *     paths, the per-path cache its own), or on the token page through
+ *     lib/item-image-signing.ts without the shared data cache, pattern 13;
  *   • none reads the order row's own token column (tokens live in
  *     order_request_secrets, read only by the resolver), sec-orders 0392.
  *
@@ -43,6 +44,7 @@ function requesterHalfOfReturnsService(): string {
 
 const REQUESTER_FILES = [
   'server/services/returns-requester.ts',
+  'server/services/returns-requester-cached-photos.ts',
   'app/api/v1/public/returns/route.ts',
   'app/api/v1/public/returns/options/route.ts',
   'app/api/v1/orders/[id]/return-request/route.ts',

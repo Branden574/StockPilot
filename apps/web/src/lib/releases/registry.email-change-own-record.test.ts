@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-email-change-1206 (2026-12-06): the email changes started in StockPilot release
+ * (#785, with the assistant fix #788) is published at the top, directly below the Liquid Glass draft and
+ * above the AI Assistant chat on screen release.
+ */
+const ID = 'email-change-own-record-2026-12';
+const BELOW_ID = 'ai-assistant-chat-on-screen-2026-11';
+const AT = '2026-12-06T16:06:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the email changes started in StockPilot release', () => {
+  it('is published once, at revision 1, directly below the phone delete account release and above the AI Assistant release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(BELOW_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:23:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === BELOW_ID)!.publishedAt),
+    );
+  });
+
+  it('has its two entries: the email change record and the assistant fix', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['email-change-own-record', 'improved', 'Security'],
+      ['assistant-open-chat-click-keeps-answer', 'fixed', 'AI Assistant'],
+    ]);
+    expect(release().entries[0]!.audience).toBeUndefined();
+    expect(release().entries[1]!.audience).toEqual({
+      anyPermission: ['items:update'],
+      modules: ['ai'],
+    });
+  });
+
+  it('quotes the two messages as the app shows them', () => {
+    const t = release().entries[0]!.whatChanged + release().entries[0]!.howItAffectsYou;
+    expect(t).toContain('This change was not started in StockPilot and will not be completed.');
+    expect(t).toContain(
+      'This email change was not started in StockPilot, so it cannot be sent again. Cancel it, or start a new change.',
+    );
+  });
+
+  it('uses no angle brackets and says what to do', () => {
+    for (const e of release().entries) {
+      for (const t of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+        expect(t, e.id).not.toMatch(/[<>]/);
+      }
+      expect(e.whatToDo.length, e.id).toBeGreaterThan(8);
+    }
+    expect(release().summary).not.toMatch(/[<>]/);
+  });
+});

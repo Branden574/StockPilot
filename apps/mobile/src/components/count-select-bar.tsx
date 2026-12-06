@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { ClipboardCheck } from 'lucide-react-native';
 import * as React from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { GROUP_COPY, UNGROUP_COPY } from '@stockpilot/core';
 
@@ -10,6 +10,7 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Mono } from '@/components/ui/text';
 import { countSelectOffers } from '@/lib/count-select-offers';
 import { groupSelectedHref, phoneGroupingCheck } from '@/lib/display-groups';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { isOnline } from '@/lib/sync';
 import { SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -72,6 +73,15 @@ export function CountSelectBar({
   // One read of who may do what here (B42): Review only for someone who can
   // start a count, Group and Ungroup by their own rules, unchanged.
   const offers = countSelectOffers({ role, permissions, enabledModules });
+  // A live text-size change left the count and the actions at their old
+  // measured size, cut off (the same stale measurement as docket B10, React
+  // Native's). The words inside the bar carry this key, so a new size
+  // remounts and measures them afresh. The bar itself stays mounted: its
+  // role, permission and module hooks would start a workspace load on a
+  // remount. Its frame keeps onLayout, so the height it reports follows the
+  // re-measured words.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   const canGroup = offers.group;
   const canUngroup = phoneUngroupOffer(picks, {
     editItems: offers.group,
@@ -133,6 +143,7 @@ export function CountSelectBar({
           the right edge and the whole selection flow dead-ended with no way to
           submit the count. */}
       <Mono
+        key={`count-${scaleKey}`}
         size={13}
         color={c.ink}
         style={{ fontVariant: ['tabular-nums'], flexShrink: 1, minWidth: 0 }}
@@ -142,7 +153,7 @@ export function CountSelectBar({
       {/* The actions wrap onto a second line inside the bar rather than run
           off its edge (maxWidth): at large Dynamic Type sizes Clear, Group and
           Review together are wider than a phone. */}
-      <View style={styles.actions}>
+      <View key={`actions-${scaleKey}`} style={styles.actions}>
         {/* A button with a name now (VoiceOver read the word with no role). */}
         <Pressable
           onPress={() => countSelection.clear()}

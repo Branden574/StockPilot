@@ -108,6 +108,29 @@ describe('drainIntegrationDeliveries — endpoint read', () => {
     expect(updates).toHaveLength(1);
     expect(updates[0]?.[0]?.[0]).toEqual({ status: 'dead', error: 'endpoint removed' });
   });
+
+  it('a failed write marking removed-endpoint deliveries dead is reported', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('ok', { status: 200 })),
+    );
+    const stub = makeSupabaseStub({
+      'integration_deliveries.select': { data: [DUE_ROWS[1]], error: null },
+      'integration_endpoints.select': { data: [], error: null },
+      'integration_deliveries.update': {
+        data: null,
+        error: { message: 'canceling statement due to statement timeout' },
+      },
+    });
+
+    await drainIntegrationDeliveries(stub.client, new Date('2026-09-23T12:00:00Z'));
+
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [err, context] = reportError.mock.calls[0] as unknown as [Error, unknown];
+    expect(err.message).toContain('integration_deliveries endpoint-removed update');
+    expect(err.message).toContain('statement timeout');
+    expect(context).toEqual({ tag: 'integration-events.drain', extra: { deliveries: 1 } });
+  });
 });
 
 /**

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
-import { exchangeOptionsForMember } from '@/server/services/returns-requester';
+import { exchangeOptionsForMember } from '@/server/services/returns-requester-cached-photos';
 
 import { NO_STORE, returnsErrorResponse } from '../../../../returns/http';
 import { memberRequesterGate, orderNotAvailable } from '../http';

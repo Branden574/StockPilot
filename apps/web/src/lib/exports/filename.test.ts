@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildExportFilename, sanitizeFilenameSegment } from './filename';
+import {
+  buildExportFilename,
+  contentDispositionHeader,
+  safeFilenameFragment,
+  sanitizeFilenameSegment,
+} from './filename';
 
 const AUG_3 = new Date('2026-08-03T18:30:00.000Z');
 
@@ -125,5 +130,42 @@ describe('sanitizeFilenameSegment', () => {
 
   it('drops non-ASCII rather than emitting bytes a Content-Disposition cannot carry', () => {
     expect(sanitizeFilenameSegment('libros españoles 2026')).toBe('libros-espa-oles-2026');
+  });
+});
+
+describe('contentDispositionHeader', () => {
+  const opts = { base: 'po-', suffix: '.pdf', fallback: 'purchase-order' };
+
+  it('answers an ASCII name plus the encoded real name', () => {
+    expect(contentDispositionHeader('inline', 'po-', 'Заказ 7', '.pdf', 'purchase-order')).toBe(
+      "inline; filename=\"po-_7.pdf\"; filename*=UTF-8''po-%D0%97%D0%B0%D0%BA%D0%B0%D0%B7%207.pdf",
+    );
+  });
+
+  it('never lets a quote, backslash, semicolon or line break into the header', () => {
+    for (const bad of ['a"b', 'a\\b', 'a;b', 'a\r\nb', 'a\u2028b', '\u0000', 'a\ud800b']) {
+      const h = contentDispositionHeader('attachment', opts.base, bad, opts.suffix, opts.fallback);
+      expect(h).toMatch(/^attachment; filename="[A-Za-z0-9._-]+"(; filename\*=UTF-8''[A-Za-z0-9%._~-]+)?$/);
+      expect(() => new Headers({ 'content-disposition': h })).not.toThrow();
+    }
+  });
+
+  it('uses the fallback when nothing usable remains', () => {
+    expect(contentDispositionHeader('inline', 'po-', '"\\;', '.pdf', 'purchase-order')).toBe(
+      'inline; filename="po-purchase-order.pdf"',
+    );
+  });
+
+  it('caps a very long name', () => {
+    const h = contentDispositionHeader('inline', 'po-', 'x'.repeat(500), '.pdf', 'purchase-order');
+    expect(h.length).toBeLessThan(400);
+  });
+});
+
+describe('safeFilenameFragment', () => {
+  it('keeps the whitelist and caps the length', () => {
+    expect(safeFilenameFragment('PO 1/2')).toBe('PO_1_2');
+    expect(safeFilenameFragment('')).toBe('file');
+    expect(safeFilenameFragment('a'.repeat(200))).toHaveLength(120);
   });
 });

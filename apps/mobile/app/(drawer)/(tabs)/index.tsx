@@ -19,6 +19,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
@@ -36,6 +37,7 @@ import { Card } from '@/components/ui/card';
 import { Pill } from '@/components/ui/pill';
 import { IconChip, Row } from '@/components/ui/row';
 import { StatCard } from '@/components/ui/stat-card';
+import { StatGrid } from '@/components/ui/stat-grid';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { Thumb } from '@/components/ui/thumb';
 import { SceneBackground } from '@/components/ui/glass/scene-background';
@@ -52,13 +54,19 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { useAuth } from '@/lib/auth-context';
 import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { homeGreeting, nextDayPartChange } from '@/lib/greeting';
+import { refreshHome } from '@/lib/home-refresh';
+import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
+import { readSetUpInputsForHold } from '@/lib/set-up-inputs';
+import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
 import { useProfile } from '@/lib/use-profile';
 import { supabase } from '@/lib/supabase';
 import { syncBadgeState } from '@/lib/sync-badge';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
+import { useDrawerEntryAccess } from '@/lib/use-screen-access';
 import { MobileTour } from '@/components/onboarding/mobile-tour';
 import { useTourTarget } from '@/lib/tour-targets';
 import { MOBILE_HOME_TOUR } from '@/lib/onboarding';
@@ -170,12 +178,27 @@ export default function Home() {
   const navigation = useNavigation();
   const { user } = useAuth();
   const { activeOrgId, activeOrgName, loading: workspaceLoading } = useWorkspace();
+  const accountInNoWorkspace = useNotInWorkspace();
   const { c } = useTheme();
   // Liquid Glass (iOS-Home.dc.html): the board's top bar, large title and
   // grouped sections over the scene; every Classic part keeps its data.
   const lg = useGlass();
   const profile = useProfile();
   const tabBarHeight = useBottomTabBarHeight();
+  // A live text-size change left the greeting, the figures, the scan card and
+  // the recent movements at their old measured size with the text drawn at
+  // the new one, so they clipped until Home was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The
+  // scroll keeps its place and nothing is read again (the avatar's profile is
+  // served from its cache); the tour and the one-time new-look card are left
+  // mounted (a remount resets them; the card re-lays its own words).
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
+  // The Bundles card shows by the side menu's own rule: the bundles module on
+  // and bundles:read or bundles:distribute held, once the saved permissions
+  // and modules are read (screen-access.ts).
+  const bundlesOffered = useDrawerEntryAccess('/bundles') === 'allowed';
   const [summary, setSummary] = React.useState<Summary | null>(null);
   const scanTargetRef = useTourTarget('home-scan');
   const [recent, setRecent] = React.useState<RecentMovement[]>([]);
@@ -373,9 +396,16 @@ export default function Home() {
     setNow(new Date());
     setRefreshing(true);
     try {
-      // No workspace (a launch offline): ask for it again; its arrival loads.
-      if (activeOrgId) await Promise.all([load(), refreshUnread()]);
-      else await retryWorkspace();
+      // The figures, and the member's list of workspaces (a workspace they
+      // were added back to returns to the switcher). No workspace (a launch
+      // offline, or none at all): ask for it again; its arrival loads.
+      await refreshHome({
+        workspaceShown: !!activeOrgId,
+        userId: user?.id ?? null,
+        reload: () => Promise.all([load(), refreshUnread()]),
+        rereadWorkspaces: readSetUpInputsForHold,
+        retryWorkspace: () => retryWorkspace(),
+      });
     } finally {
       setRefreshing(false);
     }
@@ -384,6 +414,9 @@ export default function Home() {
   // Without a workspace, once loading it has ended, nothing can be read: the
   // figures and the movements say so instead of a spinner that never stops.
   const noWorkspace = !activeOrgId && !workspaceLoading;
+  // The member is in no workspace at all (not a read that failed): one line
+  // says so in place of the figures, the scan card and the movements.
+  const notInWorkspace = noWorkspace && accountInNoWorkspace;
   const figures = noWorkspace ? null : summary;
   const recentUnavailable = noWorkspace || recentFailed;
 
@@ -414,6 +447,7 @@ export default function Home() {
           >
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
             <Avatar
+              key={`avatar-${scaleKey}`}
               size={38}
               onPress={() => router.push('/settings')}
               accessibilityLabel="Account settings"
@@ -421,7 +455,9 @@ export default function Home() {
           </View>
           <View style={lg ? GLASS_HOME.navGroup : { flexDirection: 'row', gap: 2 }}>
             {/* The board's sync capsule; Classic says it in the line under the greeting. */}
-            {lg ? <GlassSyncCapsule label={sync.label} tone={sync.tone} /> : null}
+            {lg ? (
+              <GlassSyncCapsule key={`sync-${scaleKey}`} label={sync.label} tone={sync.tone} />
+            ) : null}
             <IconChip
               icon={Bell}
               badge={unread}
@@ -433,9 +469,10 @@ export default function Home() {
           </View>
         </View>
         <View style={lg ? GLASS_HOME.head : styles.head}>
-          {lg ? null : <Eyebrow>{dateLabel}</Eyebrow>}
+          {lg ? null : <Eyebrow key={`date-${scaleKey}`}>{dateLabel}</Eyebrow>}
           {/* The greeting is Home's own title: the board's large title (34/41 700). */}
           <Display
+            key={`greeting-${scaleKey}`}
             size={lg ? 34 : 32}
             style={lg ? GLASS_HOME.title : { marginTop: 12 }}
             accessibilityRole={lg ? 'header' : undefined}
@@ -444,10 +481,18 @@ export default function Home() {
             {lg ? ' ' : '\n'}
             <Em>{firstName}.</Em>
           </Display>
-          {lg ? (
-            <GlassHomeSubline orgName={orgName} now={now} />
+          {/* A member in no workspace: no workspace line here; the one line
+              under it says they are in none. */}
+          {notInWorkspace ? null : lg ? (
+            <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
           ) : (
-            <Mono size={13.5} tracking={0.02} color={c.ink3} style={{ marginTop: 10 }}>
+            <Mono
+              key={`subline-${scaleKey}`}
+              size={13.5}
+              tracking={0.02}
+              color={c.ink3}
+              style={{ marginTop: 10 }}
+            >
               {orgName} ·{' '}
               <Mono size={13.5} tracking={0.02} color={syncColor}>
                 {sync.label}
@@ -473,34 +518,28 @@ export default function Home() {
         {/* Liquid Glass is the default: a one-time card says the classic
             design is one tap away (R13). Draws nothing in classic. */}
         <AppearanceIntroNotice />
-        {loading && !noWorkspace ? (
+        {notInWorkspace ? (
+          <View key={`none-${scaleKey}`} style={lg ? GLASS_HOME.block : styles.figuresFailed}>
+            <Card padding={16}>
+              <Body size={14.5}>{NOT_IN_WORKSPACE_COPY}</Body>
+            </Card>
+          </View>
+        ) : loading && !noWorkspace ? (
           <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} />
         ) : (
-          <>
+          <React.Fragment key={`content-${scaleKey}`}>
             {/* Liquid Glass draws the figures under the hero card, as grouped tiles. */}
             {lg ? null : figures ? (
-              <View style={styles.statGrid}>
-                <View style={styles.statCol}>
-                  <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard label="VALUE" value={value.value} unit={value.unit} />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard
-                    label="LOW"
-                    value={figures.lowStockCount.toLocaleString()}
-                    unit="SKUs"
-                  />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard
-                    label="OUT"
-                    value={figures.outOfStockCount.toLocaleString()}
-                    unit="SKUs"
-                  />
-                </View>
-              </View>
+              <StatGrid gap={12} style={styles.statGrid}>
+                <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
+                <StatCard label="VALUE" value={value.value} unit={value.unit} />
+                <StatCard label="LOW" value={figures.lowStockCount.toLocaleString()} unit="SKUs" />
+                <StatCard
+                  label="OUT"
+                  value={figures.outOfStockCount.toLocaleString()}
+                  unit="SKUs"
+                />
+              </StatGrid>
             ) : (
               // Where the four figures sit: said, never four zeros.
               <View style={styles.figuresFailed}>
@@ -625,27 +664,29 @@ export default function Home() {
               )}
             </View>
 
-            <View style={lg ? GLASS_HOME.section : styles.section}>
-              <View style={lg ? GLASS_HOME.sectionHead : styles.sectionHead}>
-                {lg ? <GlassHeading>Bundles</GlassHeading> : <Eyebrow>BUNDLES</Eyebrow>}
+            {bundlesOffered ? (
+              <View style={lg ? GLASS_HOME.section : styles.section}>
+                <View style={lg ? GLASS_HOME.sectionHead : styles.sectionHead}>
+                  {lg ? <GlassHeading>Bundles</GlassHeading> : <Eyebrow>BUNDLES</Eyebrow>}
+                </View>
+                <Pressable
+                  onPress={() => router.push('/bundles')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
+                >
+                  <Card>
+                    <Row
+                      leading={<Thumb size={40} icon={Link2} pip={c.accent} />}
+                      title="Bundles"
+                      subtitle={HOME_BUNDLES_SUBTITLE}
+                      trailing={<Pill status="ok">OPEN</Pill>}
+                      chevron
+                    />
+                  </Card>
+                </Pressable>
               </View>
-              <Pressable
-                onPress={() => router.push('/bundles')}
-                accessibilityRole="button"
-                style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
-              >
-                <Card>
-                  <Row
-                    leading={<Thumb size={40} icon={Link2} pip={c.accent} />}
-                    title="Bundles"
-                    subtitle={HOME_BUNDLES_SUBTITLE}
-                    trailing={<Pill status="ok">OPEN</Pill>}
-                    chevron
-                  />
-                </Card>
-              </Pressable>
-            </View>
-          </>
+            ) : null}
+          </React.Fragment>
         )}
       </ScrollView>
     </View>
@@ -800,16 +841,10 @@ const styles = StyleSheet.create({
     paddingTop: 9,
     paddingBottom: 16,
   },
+  // The cards' rows and the 12pt gaps are StatGrid's (B70: no percentage basis).
   statGrid: {
     paddingHorizontal: 20,
     paddingTop: 4,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCol: {
-    flexBasis: '48%',
-    flexGrow: 1,
   },
   figuresFailed: {
     paddingHorizontal: 20,

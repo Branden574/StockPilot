@@ -2,6 +2,9 @@ import 'server-only';
 
 import type { ConnectorSecrets } from '@stockpilot/core';
 
+import { nonErrorText } from '@/lib/error-text';
+import { postgrestMessageText } from '@/server/services/lib/postgrest-error';
+
 /**
  * Minimal shape of a Supabase service-role admin client needed to call the
  * connector secret RPCs. These SECURITY DEFINER RPCs are granted to
@@ -28,7 +31,7 @@ export async function putConnectionSecret(
     p_secret: secret,
     p_name: name,
   });
-  if (error) throw new Error(`connector_secret_put: ${error.message}`);
+  if (error) throw new Error(`connector_secret_put: ${postgrestMessageText(error)}`);
   return data as string;
 }
 
@@ -43,7 +46,7 @@ export async function getConnectionSecret(
   const { data, error } = await admin.rpc('connector_secret_get', {
     p_secret_id: secretId,
   });
-  if (error) throw new Error(`connector_secret_get: ${error.message}`);
+  if (error) throw new Error(`connector_secret_get: ${postgrestMessageText(error)}`);
   if (!data) throw new Error('connector secret not found');
   return data as ConnectorSecrets;
 }
@@ -56,5 +59,5 @@ export async function deleteConnectionSecret(
   const { error } = await admin.rpc('connector_secret_delete', {
     p_secret_id: secretId,
   });
-  if (error) throw new Error(`connector_secret_delete: ${error.message}`);
+  if (error) throw new Error(`connector_secret_delete: ${nonErrorText(error)}`);
 }

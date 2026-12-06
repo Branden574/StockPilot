@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { createAdminClientMock, createSignedUrlMock, createSignedUrlsMock, fetchObjectPrefixMock } = vi.hoisted(() => ({
+const { createAdminClientMock, createSignedUrlMock, createSignedUrlsMock, fetchObjectWindowMock } = vi.hoisted(() => ({
   createAdminClientMock: vi.fn(),
   createSignedUrlMock: vi.fn(),
   createSignedUrlsMock: vi.fn(),
-  fetchObjectPrefixMock: vi.fn(),
+  fetchObjectWindowMock: vi.fn(),
 }));
 
 // Pass-through so the wrapped per-path signer runs on every call (i.e.
@@ -18,14 +18,24 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: createAdminClientMock,
 }));
 
-// record() sniffs the just-uploaded object via a RANGE READ of its leading
-// bytes (fetchObjectPrefix) instead of a full download(). The helper is the
-// seam — its own suite (lib/storage-object-prefix.test.ts) proves the
-// range/streaming mechanics; here it defaults to a genuine png prefix so the
-// audit-capture tests below exercise the ordinary "an image was uploaded"
-// path (mirrors supabase-mock's old download() default and its rationale).
+// record() checks the just-uploaded object from a RANGE READ of its leading
+// bytes (fetchObjectWindow, part 6's upload check) instead of a full
+// download(). The helper is the seam — its own suite
+// (lib/storage-object-prefix.test.ts) proves the range/streaming mechanics;
+// here it defaults to a genuine png that fits the window, so the audit-capture
+// tests below exercise the ordinary "an image was uploaded" path and no whole
+// read is made.
 vi.mock('@/lib/storage-object-prefix', () => ({
-  fetchObjectPrefix: fetchObjectPrefixMock,
+  fetchObjectWindow: fetchObjectWindowMock,
+  fetchObjectWhole: vi.fn(async () => null),
+}));
+// The record's own per-person limit and its look for a recorded object
+// (part 6) are tested in item-images.upload-checks.test.ts.
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(async () => ({ allowed: true, failed: false })),
+}));
+vi.mock('@/server/services/upload-still-named', () => ({
+  uploadObjectsStillNamed: vi.fn(async () => false),
 }));
 
 vi.mock('./context', () => ({
@@ -122,7 +132,7 @@ beforeEach(() => {
     },
   });
   const png = mockPngPrefix();
-  fetchObjectPrefixMock.mockResolvedValue({ prefix: png, totalSize: png.byteLength });
+  fetchObjectWindowMock.mockResolvedValue({ prefix: png, totalSize: png.byteLength });
 });
 
 /**
@@ -673,7 +683,7 @@ describe('ItemImagesService.record — thumb sidecar verification (SP-135)', () 
    *  call, so a `remove` spy taken from it can never be asserted against.
    *  Pin one bucket for the whole call. */
   function pinBucket(stub: ReturnType<typeof makeSupabaseStub>) {
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     const bucket = {
       remove,
       createSignedUrl: vi.fn(async () => ({
@@ -696,7 +706,7 @@ describe('ItemImagesService.record — thumb sidecar verification (SP-135)', () 
     const remove = pinBucket(stub);
     const png = mockPngPrefix();
     const html = new TextEncoder().encode('<html><script>alert(1)</script></html>');
-    fetchObjectPrefixMock.mockImplementation(async (_bucket: unknown, path: string) =>
+    fetchObjectWindowMock.mockImplementation(async (_bucket: unknown, path: string) =>
       path === THUMB
         ? { prefix: html, totalSize: html.byteLength }
         : { prefix: png, totalSize: png.byteLength },
@@ -711,7 +721,8 @@ describe('ItemImagesService.record — thumb sidecar verification (SP-135)', () 
 
     expect(remove).toHaveBeenCalledWith([MASTER, THUMB]);
     expect(stub.chains.has('item_images.insert')).toBe(false);
-    expect(audit).not.toHaveBeenCalled();
+    // No item change is audited; the removal leaves its one line (part 6).
+    expect(vi.mocked(audit).mock.calls.map(([p]) => p.event)).toEqual(['security.upload_refused_removed']);
   });
 
   it('treats a MISSING thumb object as "no thumb" — records thumb_path null and still succeeds', async () => {
@@ -724,7 +735,7 @@ describe('ItemImagesService.record — thumb sidecar verification (SP-135)', () 
     });
     const remove = pinBucket(stub);
     const png = mockPngPrefix();
-    fetchObjectPrefixMock.mockImplementation(async (_bucket: unknown, path: string) =>
+    fetchObjectWindowMock.mockImplementation(async (_bucket: unknown, path: string) =>
       path === THUMB ? null : { prefix: png, totalSize: png.byteLength },
     );
     const svc = new ItemImagesService(
@@ -777,7 +788,7 @@ describe('ItemImagesService.remove — thumb sidecar cleanup (SP-135)', () => {
       },
       'item_images.delete': { data: null, error: null },
     });
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     stub.client.storage.from = vi.fn(() => ({ remove }));
     const svc = new ItemImagesService(
       makeServiceContext(stub.client, { organizationId: 'org-1' }),
@@ -802,7 +813,7 @@ describe('ItemImagesService.remove — thumb sidecar cleanup (SP-135)', () => {
       },
       'item_images.delete': { data: null, error: null },
     });
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     stub.client.storage.from = vi.fn(() => ({ remove }));
     const svc = new ItemImagesService(
       makeServiceContext(stub.client, { organizationId: 'org-1' }),
@@ -831,7 +842,7 @@ describe('ItemImagesService.remove — objects shared with a duplicated item (L6
       },
       'item_images.delete': { data: null, error: null },
     });
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     stub.client.storage.from = vi.fn(() => ({ remove }));
     return { stub, remove };
   }
@@ -1023,7 +1034,7 @@ describe('ItemImagesService — item-level authorization of every image read', (
   it('remove(): the image of an item the caller cannot read is "not found", and nothing is deleted', async () => {
     const w = world();
     const { stub, service } = serviceFor(STAFF, w);
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     stub.client.storage.from = vi.fn(() => ({ remove }));
     const outImage = w.images.find((r) => r.item_id === w.items.otherWarehouse.id)!;
 
@@ -1037,7 +1048,7 @@ describe('ItemImagesService — item-level authorization of every image read', (
     const { stub, service } = serviceFor(STAFF, w, {
       'item_images.delete': { data: null, error: null },
     });
-    const remove = vi.fn(async () => ({ data: null, error: null }));
+    const remove = vi.fn(async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }));
     stub.client.storage.from = vi.fn(() => ({ remove }));
     const inImage = w.images.find((r) => r.item_id === w.items.inScope.id)!;
 
@@ -1211,15 +1222,23 @@ describe('ItemImagesService — no item_images read without the item embed', () 
     );
   });
 
-  it('SOURCE: every item_images read in item-images.ts is one chain whose literal select carries the embed', () => {
-    const { problems, embeddedReads } = itemImagesReadProblems(
-      readFileSync(join(__dirname, 'item-images.ts'), 'utf8'),
+  it('SOURCE: every item_images read in item-images.ts and lib/item-image-signing.ts is one chain whose literal select carries the embed', () => {
+    const service = itemImagesReadProblems(readFileSync(join(__dirname, 'item-images.ts'), 'utf8'));
+    expect(service.problems).toEqual([]);
+    // Ten reads today: list, primaryImagesForItems, resolvePrimaryImageUrls,
+    // primaryMasterUrlsForItems, remove, and the phone finalize's five
+    // (stage 6c-1a): finalizePhoneUpload's main-photo look, the two of
+    // writeReplacingMainPhoto (the main photos before, and after its row is
+    // written), stillMainPhoto and requireOnlyMainPhoto (a Replace sent again).
+    expect(service.embeddedReads).toBe(10);
+    // The eleventh, primaryImagesWithThumbsForItems's read, is
+    // primaryImageRowsWithThumbs in the signing module (shared with the link
+    // pages' signer, which has no data cache).
+    const signing = itemImagesReadProblems(
+      readFileSync(join(__dirname, 'lib/item-image-signing.ts'), 'utf8'),
     );
-    expect(problems).toEqual([]);
-    // Six reads today: list, primaryImagesForItems,
-    // primaryImagesWithThumbsForItems, resolvePrimaryImageUrls,
-    // primaryMasterUrlsForItems, remove.
-    expect(embeddedReads).toBe(6);
+    expect(signing.problems).toEqual([]);
+    expect(signing.embeddedReads).toBe(1);
   });
 
   it('SOURCE: the check refuses every other way of writing a read, and passes the embedded ones', () => {

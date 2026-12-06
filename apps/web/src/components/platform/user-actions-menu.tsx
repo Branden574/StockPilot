@@ -1,6 +1,7 @@
 'use client';
 
 import { MoreHorizontal } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
@@ -114,6 +115,12 @@ function isPartial(res: ActionResult<unknown>): boolean {
  * current state (`orderItemsAccess`): the save is a compare-and-set against
  * it, so a row whose state could not be read has nothing honest to send. The
  * dialog shares this row's step-up prompt.
+ *
+ * "Security details" (part 5, stage 5, release S5-R2a) is a link, not an
+ * action: it opens the member's security details on the organization's page
+ * (?tab=security&member=<id>), read only. Never prefetched, because opening
+ * that view writes a viewed_org row to the platform audit trail. Offered only
+ * when the row hands its address.
  */
 export function UserActionsMenu({
   userId,
@@ -121,6 +128,7 @@ export function UserActionsMenu({
   disabledAt,
   protectedAdmin,
   orderItemsAccess = null,
+  securityDetailsHref = null,
 }: {
   userId: string;
   email: string | null;
@@ -128,6 +136,8 @@ export function UserActionsMenu({
   protectedAdmin: boolean;
   /** This member's Order items access as the Users tab read it; null when unread. */
   orderItemsAccess?: OrderItemsAccessTarget | null;
+  /** Where this member's security details open (read only); null offers no link. */
+  securityDetailsHref?: string | null;
 }) {
   const router = useRouter();
   const { ensure, modal } = useStepUp();
@@ -255,6 +265,13 @@ export function UserActionsMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {securityDetailsHref ? (
+            <DropdownMenuItem asChild>
+              <Link href={securityDetailsHref} prefetch={false}>
+                Security details
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={onReset}>Send password reset...</DropdownMenuItem>
           {accessItem}
           {isDisabled ? (

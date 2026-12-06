@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * SP-051 — signInAction is the unauthenticated front door, and until this file
@@ -28,27 +28,37 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const signInWithPassword = vi.fn();
 const getAuthenticatorAssuranceLevel = vi.fn();
 const cookieSet = vi.fn();
+// The verified read of the new session's token (lib/auth/verified-claims):
+// unanswered unless a test says otherwise.
+const getClaims = vi.fn(async (_token?: string) => ({
+  data: null as { claims: Record<string, unknown> } | null,
+  error: { name: 'AuthInvalidJwtError', message: 'no' } as unknown,
+}));
 
-const { checkRateLimit, auditInsert, noteLoginDevice, noteDisabledAccountBlocked } = vi.hoisted(
-  () => ({
+const { checkRateLimit, auditInsert, noteLoginDevice, noteDisabledAccountBlocked, request } =
+  vi.hoisted(() => ({
     checkRateLimit: vi.fn(),
     auditInsert: vi.fn(),
     noteLoginDevice: vi.fn(),
     noteDisabledAccountBlocked: vi.fn(),
-  }),
-);
+    /** The request's headers; null is the default pair below. */
+    request: { headers: null as Record<string, string> | null },
+  }));
 
-// A real header bag: getClientIp takes the FIRST entry of x-forwarded-for, and
-// that value becomes the second rate-limit key. Returning an empty Headers (as
+// A real header bag: on Vercel the address is the FIRST entry of
+// x-forwarded-for (lib/client-ip), and that value becomes the second
+// rate-limit key. Returning an empty Headers (as
 // the sibling auth tests do) would collapse the ip key to the literal
 // 'unknown' and hide a regression in the extraction itself.
 vi.mock('next/headers', () => ({
   headers: vi.fn(
     async () =>
-      new Headers({
-        'x-forwarded-for': '203.0.113.7, 10.0.0.1',
-        'user-agent': 'vitest-agent',
-      }),
+      new Headers(
+        request.headers ?? {
+          'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+          'user-agent': 'vitest-agent',
+        },
+      ),
   ),
   cookies: vi.fn(async () => ({ get: () => undefined, set: cookieSet, delete: () => {} })),
 }));
@@ -97,7 +107,7 @@ vi.mock('@/lib/supabase/admin', () => ({
         return { insert: (row: unknown) => auditInsert(row) };
       }
       const chain: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'not', 'limit', 'order']) {
+      for (const method of ['select', 'eq', 'not', 'is', 'limit', 'order']) {
         chain[method] = () => chain;
       }
       chain.maybeSingle = async () => ({ data: null, error: null });
@@ -106,13 +116,18 @@ vi.mock('@/lib/supabase/admin', () => ({
   }),
 }));
 
+const createClientCalls: unknown[] = [];
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({
+  createClient: async (options?: unknown) => {
+    createClientCalls.push(options);
+    return {
     auth: {
       signInWithPassword,
+      getClaims,
       mfa: { getAuthenticatorAssuranceLevel },
     },
-  }),
+    };
+  },
 }));
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -121,7 +136,19 @@ vi.mock('@supabase/supabase-js', () => ({
 
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
 
+import { after } from 'next/server';
+
 import { signInAction } from './auth';
+
+beforeEach(() => {
+  request.headers = null;
+  // Production: Vercel sets x-forwarded-for.
+  vi.stubEnv('VERCEL', '1');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const INPUT = { email: 'User@Example.com', password: 'Passw0rd!', rememberMe: true };
 
@@ -132,6 +159,20 @@ function auditMetadata(callIndex = 0): Record<string, unknown> {
     | undefined;
   return row?.metadata ?? {};
 }
+
+describe('signInAction — the browser agent reaches Auth (Active sessions label)', () => {
+  it('creates the sign-in client with the request user agent, so the session is not recorded as the server', async () => {
+    checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: 'aal1', nextLevel: 'aal1' },
+    });
+    auditInsert.mockResolvedValue({ error: null });
+    createClientCalls.length = 0;
+    await signInAction(INPUT);
+    expect(createClientCalls[0]).toMatchObject({ userAgent: 'vitest-agent' });
+  });
+});
 
 describe('signInAction — brute-force gates', () => {
   beforeEach(() => {
@@ -157,6 +198,28 @@ describe('signInAction — brute-force gates', () => {
     await signInAction(INPUT);
 
     expect(checkRateLimit).toHaveBeenNthCalledWith(2, 'signin-ip:203.0.113.7', 30, 60_000, 'closed');
+  });
+
+  it('off Vercel the per-IP gate does not read x-forwarded-for: x-real-ip, else unknown', async () => {
+    vi.stubEnv('VERCEL', '');
+    request.headers = { 'x-forwarded-for': '203.0.113.7', 'user-agent': 'vitest-agent' };
+    await signInAction(INPUT);
+    expect(checkRateLimit).toHaveBeenNthCalledWith(2, 'signin-ip:unknown', 30, 60_000, 'closed');
+
+    checkRateLimit.mockClear();
+    request.headers = { 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '198.51.100.2' };
+    await signInAction(INPUT);
+    expect(checkRateLimit).toHaveBeenNthCalledWith(2, 'signin-ip:198.51.100.2', 30, 60_000, 'closed');
+  });
+
+  it('the device note gets the address only as an IP literal, never the limiter\'s unknown bucket', async () => {
+    vi.stubEnv('VERCEL', '');
+    request.headers = { 'x-forwarded-for': '203.0.113.7', 'user-agent': 'vitest-agent' };
+    await signInAction(INPUT);
+    const deferred = vi.mocked(after).mock.calls.at(-1)?.[0] as (() => unknown) | undefined;
+    expect(deferred).toBeTypeOf('function');
+    await deferred!();
+    expect(noteLoginDevice).toHaveBeenCalledWith(expect.objectContaining({ ip: null }));
   });
 
   it('refuses without ever touching GoTrue when the email gate is spent', async () => {
@@ -286,5 +349,81 @@ describe('signInAction — AAL routing', () => {
 
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.data.next).toBe('/dashboard');
+  });
+});
+
+describe('signInAction — the sign-in alert gets its place, its session and its client (part 3)', () => {
+  const SESSION = '5e551011-0000-4000-8000-0000000000a1';
+  const TOKEN = 'header.payload.signature';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    checkRateLimit.mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+    signInWithPassword.mockResolvedValue({
+      data: { user: { id: 'u1' }, session: { access_token: TOKEN } },
+      error: null,
+    });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: 'aal1', nextLevel: 'aal1' },
+    });
+    auditInsert.mockResolvedValue({ error: null });
+    getClaims.mockResolvedValue({
+      data: { claims: { sub: 'u1', session_id: SESSION } },
+      error: null,
+    });
+  });
+
+  it('everything new runs after the response: nothing is read or noted before it, and the answer is the same', async () => {
+    request.headers = {
+      'x-forwarded-for': '203.0.113.7',
+      'user-agent': 'vitest-agent',
+      'x-vercel-ip-country': 'MX',
+      'x-vercel-ip-city': 'Tijuana',
+    };
+    const res = await signInAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { next: '/dashboard' } });
+    expect(getClaims).not.toHaveBeenCalled();
+    expect(noteLoginDevice).not.toHaveBeenCalled();
+
+    const deferred = vi.mocked(after).mock.calls.at(-1)?.[0] as (() => unknown) | undefined;
+    await deferred!();
+    expect(getClaims).toHaveBeenCalledWith(TOKEN);
+    expect(noteLoginDevice).toHaveBeenCalledWith({
+      userId: 'u1',
+      // signInSchema lower-cases the address.
+      email: 'user@example.com',
+      userAgent: 'vitest-agent',
+      ip: '203.0.113.7',
+      place: { country: 'MX', city: 'Tijuana' },
+      sessionId: SESSION,
+      client: 'web',
+    });
+  });
+
+  it('a token whose claims name another account gives no session id', async () => {
+    getClaims.mockResolvedValue({ data: { claims: { sub: 'someone-else', session_id: SESSION } }, error: null });
+    await signInAction(INPUT);
+    const deferred = vi.mocked(after).mock.calls.at(-1)?.[0] as (() => unknown) | undefined;
+    await deferred!();
+    expect(noteLoginDevice).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+  });
+
+  it('a token that cannot be read gives no session id, and the device is still noted', async () => {
+    getClaims.mockRejectedValue(new Error('no key set'));
+    await signInAction(INPUT);
+    const deferred = vi.mocked(after).mock.calls.at(-1)?.[0] as (() => unknown) | undefined;
+    await deferred!();
+    expect(noteLoginDevice).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));
+  });
+
+  it('off Vercel there is no place', async () => {
+    vi.stubEnv('VERCEL', '');
+    request.headers = { 'user-agent': 'vitest-agent', 'x-vercel-ip-country': 'MX' };
+    await signInAction(INPUT);
+    const deferred = vi.mocked(after).mock.calls.at(-1)?.[0] as (() => unknown) | undefined;
+    await deferred!();
+    expect(noteLoginDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ place: { country: null, city: null } }),
+    );
   });
 });

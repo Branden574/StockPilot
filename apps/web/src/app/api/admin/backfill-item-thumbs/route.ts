@@ -3,11 +3,19 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 import { env } from '@/lib/env';
-import { isSniffedKindAllowedInBucket, sniffImage } from '@/lib/image-signature';
-import { makeItemPhotoThumbnail } from '@/lib/item-photo-thumbnail';
-import { isValidStoragePath, itemImageAnyPathShape } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import {
+  countMissingThumbnails,
+  countThumbnailOutcomes,
+  readThumbnailCandidates,
+  readThumbnailCandidatesByIds,
+  runThumbnailBatch,
+  THUMBNAIL_BATCH_DEFAULT,
+  THUMBNAIL_BATCH_MAX,
+  type ThumbnailCandidateRow,
+  type ThumbnailRowResult,
+} from '@/server/services/platform/item-thumbnails-backfill';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,28 +48,15 @@ export const maxDuration = 300;
  * a caller asks it first, because the build before B31 ignored `ids` and
  * `dryRun` and wrote on every call.
  *
- * Per row:
- *   1. The thumbnail's name is the web uploader's: the photo's folder, its
- *      name without the extension, then `-thumb.webp`.
- *   2. An object ALREADY at that name (a thumbnail that was stored but whose
- *      row was never pointed at it) is LINKED, never replaced, and only if
- *      its bytes are an image the bucket accepts.
- *   3. Otherwise the photo is downloaded, must be an image the bucket
- *      accepts, and the thumbnail is made from it here
- *      (lib/item-photo-thumbnail.ts: the web uploader's 200 px WEBP, aspect
- *      kept). It is uploaded at that name without overwriting anything.
- *   4. The row is pointed at it, guarded `.is('thumb_path', null)` and with
- *      row proof, so a re-run or a concurrent call changes nothing twice and
- *      a row changed meanwhile is reported, not overwritten.
- * Per-row outcomes are reported (with the path written, for the plan's
- * reversal), never thrown. A thumbnail uploaded for a row that then changed
- * is left in place: it is harmless, and another row may name it by then.
+ * The per-row work (name, link-never-replace, make, guarded update) and the
+ * batch are the shared engine in
+ * server/services/platform/item-thumbnails-backfill.ts, which the platform
+ * console's "Make missing thumbnails" uses too; this route is its
+ * secret-holder door, unchanged.
  */
 
-const BUCKET = 'item-images';
-const CONCURRENCY = 5;
-const DEFAULT_LIMIT = 40;
-const MAX_LIMIT = 60;
+const DEFAULT_LIMIT = THUMBNAIL_BATCH_DEFAULT;
+const MAX_LIMIT = THUMBNAIL_BATCH_MAX;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -73,152 +68,6 @@ function secretsEqual(a: string, b: string): boolean {
   const bb = Buffer.from(b);
   if (ab.length !== bb.length) return false;
   return timingSafeEqual(ab, bb);
-}
-
-/** `<same dir>/<master basename without extension>-thumb.webp` */
-function thumbPathFor(storagePath: string): string {
-  const slash = storagePath.lastIndexOf('/');
-  const dir = slash >= 0 ? storagePath.slice(0, slash) : '';
-  const file = slash >= 0 ? storagePath.slice(slash + 1) : storagePath;
-  const dot = file.lastIndexOf('.');
-  const base = dot > 0 ? file.slice(0, dot) : file;
-  return `${dir ? dir + '/' : ''}${base}-thumb.webp`;
-}
-
-interface CandidateRow {
-  id: string;
-  storage_path: string | null;
-  thumb_path: string | null;
-}
-
-type RowResult =
-  | { id: string; outcome: 'created' | 'linked' | 'would-create' | 'would-link'; thumbPath: string }
-  | { id: string; outcome: 'skipped'; reason: string }
-  | { id: string; outcome: 'failed'; error: string };
-
-type AdminClient = ReturnType<typeof createAdminClient>;
-type AdminBucket = ReturnType<AdminClient['storage']['from']>;
-
-/** The whole object, or null when it cannot be read. */
-async function download(store: AdminBucket, path: string): Promise<Uint8Array | null> {
-  try {
-    const { data, error } = await store.download(path);
-    if (error || !data) return null;
-    return new Uint8Array(await data.arrayBuffer());
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Is there an object at `path`? null when storage could not say. storage-js
- * answers `{ data: false }` for a 400 or 404 (no object) and THROWS for
- * anything else. A wrong "no" is still safe: the upload below never
- * overwrites, so it is refused instead.
- */
-async function objectExists(store: AdminBucket, path: string): Promise<boolean | null> {
-  try {
-    const { data } = await store.exists(path);
-    return data === true;
-  } catch {
-    return null;
-  }
-}
-
-/** The bytes are an image the item-images bucket accepts (magic bytes, not a name or a header). */
-function isAcceptedImage(bytes: Uint8Array): boolean {
-  const sniffed = sniffImage(bytes);
-  return !!sniffed && isSniffedKindAllowedInBucket(sniffed.kind, 'item-images');
-}
-
-async function pointRowAt(
-  admin: AdminClient,
-  id: string,
-  thumbPath: string,
-): Promise<{ ok: true } | { ok: false; why: string }> {
-  const { data, error } = await admin
-    .from('item_images')
-    .update({ thumb_path: thumbPath })
-    .eq('id', id)
-    .is('thumb_path', null)
-    .select('id')
-    .maybeSingle();
-  if (error) return { ok: false, why: `update: ${error.message}` };
-  if (!data) return { ok: false, why: 'the row changed or was removed meanwhile' };
-  return { ok: true };
-}
-
-async function backfillRow(
-  admin: AdminClient,
-  row: CandidateRow,
-  dryRun: boolean,
-): Promise<RowResult> {
-  const id = row.id;
-  if (row.thumb_path) return { id, outcome: 'skipped', reason: 'already has a thumbnail' };
-  const master = row.storage_path;
-  if (!master) return { id, outcome: 'skipped', reason: 'no photo path' };
-  // The service role can read the whole bucket, so a path that is not an item
-  // photo's shape is never handed to storage (HI-8; item-images.ts signs only
-  // these shapes too).
-  if (!isValidStoragePath(master, itemImageAnyPathShape())) {
-    return { id, outcome: 'failed', error: 'the photo path is not an item photo path' };
-  }
-  if (/-thumb\.[A-Za-z0-9]+$/.test(master)) {
-    return { id, outcome: 'skipped', reason: 'the photo path is itself a thumbnail' };
-  }
-  const target = thumbPathFor(master);
-  // The derived name must be an item photo path too: the web signs only those
-  // (item-images.ts isSignableItemImagePath), so a row pointed at any other
-  // name shows no photo at all. A photo named with two dots (`a.v2.jpg`)
-  // derives `a.v2-thumb.webp`, which is not one.
-  if (!isValidStoragePath(target, itemImageAnyPathShape())) {
-    return { id, outcome: 'failed', error: 'the thumbnail name would not be an item photo path' };
-  }
-  const store = admin.storage.from(BUCKET);
-
-  // 2. A thumbnail already stored at the name: link it, never replace it.
-  const present = await objectExists(store, target);
-  if (present === null)
-    return { id, outcome: 'failed', error: 'could not tell whether a thumbnail exists' };
-  if (present) {
-    const existing = await download(store, target);
-    if (!existing)
-      return { id, outcome: 'failed', error: 'the existing thumbnail could not be read' };
-    if (!isAcceptedImage(existing)) {
-      return {
-        id,
-        outcome: 'failed',
-        error: 'an object that is not an accepted image sits at the thumbnail name',
-      };
-    }
-    if (dryRun) return { id, outcome: 'would-link', thumbPath: target };
-    const linked = await pointRowAt(admin, id, target);
-    return linked.ok
-      ? { id, outcome: 'linked', thumbPath: target }
-      : { id, outcome: 'failed', error: linked.why };
-  }
-
-  // 3. Make it from the photo.
-  const photo = await download(store, master);
-  if (!photo) return { id, outcome: 'failed', error: 'the photo could not be read' };
-  if (!isAcceptedImage(photo))
-    return { id, outcome: 'failed', error: 'the photo is not an accepted image' };
-  const thumb = await makeItemPhotoThumbnail(photo);
-  if (!thumb) return { id, outcome: 'failed', error: 'the photo could not be decoded' };
-  if (dryRun) return { id, outcome: 'would-create', thumbPath: target };
-  // Never over an existing object (upsert false): one stored since the check
-  // above is refused here, and the next run links it instead.
-  const { error: upErr } = await store.upload(target, thumb, {
-    contentType: 'image/webp',
-    upsert: false,
-  });
-  if (upErr) return { id, outcome: 'failed', error: `upload: ${upErr.message}` };
-
-  // 4. Point the row at it.
-  const pointed = await pointRowAt(admin, id, target);
-  return pointed.ok
-    ? { id, outcome: 'created', thumbPath: target }
-    : { id, outcome: 'failed', error: pointed.why };
 }
 
 /** `ids` from the query: null when absent, an error string when malformed. */
@@ -284,78 +133,50 @@ export async function POST(req: Request) {
   try {
     const admin = createAdminClient();
 
-    let rows: CandidateRow[];
-    const results: RowResult[] = [];
+    let rows: ThumbnailCandidateRow[];
+    const results: ThumbnailRowResult[] = [];
     if (ids) {
-      const { data, error } = await admin
-        .from('item_images')
-        .select('id, storage_path, thumb_path')
-        // in-list-bound: at most MAX_LIMIT (60) ids; parseIds refuses more.
-        .in('id', ids);
-      if (error) {
-        return internalErrorResponse(new Error(error.message), 'admin.backfill-item-thumbs', {
+      // in-list-bound: at most MAX_LIMIT (60) ids; parseIds refuses more.
+      const read = await readThumbnailCandidatesByIds(admin, ids);
+      if (!read.ok) {
+        return internalErrorResponse(new Error(read.message), 'admin.backfill-item-thumbs', {
           extra: { step: 'row_read' },
         });
       }
-      rows = (data ?? []) as CandidateRow[];
+      rows = read.rows;
       // Every id asked for is answered: one that matches no row says so.
       const found = new Set(rows.map((r) => r.id));
       for (const id of ids) {
         if (!found.has(id)) results.push({ id, outcome: 'skipped', reason: 'no such row' });
       }
     } else {
-      const { data, error } = await admin
-        .from('item_images')
-        .select('id, storage_path, thumb_path')
-        .is('thumb_path', null)
-        .not('storage_path', 'is', null)
-        .order('id', { ascending: true })
-        .limit(limit);
-      if (error) {
-        return internalErrorResponse(new Error(error.message), 'admin.backfill-item-thumbs', {
+      const read = await readThumbnailCandidates(admin, { limit });
+      if (!read.ok) {
+        return internalErrorResponse(new Error(read.message), 'admin.backfill-item-thumbs', {
           extra: { step: 'candidates' },
         });
       }
-      rows = (data ?? []) as CandidateRow[];
+      rows = read.rows;
     }
 
     // Bounded worker pool — per-row failures are recorded, never thrown.
-    let cursor = 0;
-    async function worker() {
-      while (cursor < rows.length) {
-        const row = rows[cursor++]!;
-        try {
-          results.push(await backfillRow(admin, row, dryRun));
-        } catch (err) {
-          results.push({
-            id: row.id,
-            outcome: 'failed',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, rows.length) }, () => worker()));
+    results.push(...(await runThumbnailBatch(admin, rows, dryRun)));
 
     // How many rows, in every organization, still have a photo and no thumbnail.
-    const { count: remaining } = await admin
-      .from('item_images')
-      .select('id', { count: 'exact', head: true })
-      .is('thumb_path', null)
-      .not('storage_path', 'is', null);
+    const remaining = await countMissingThumbnails(admin);
 
-    const tally = (o: RowResult['outcome']) => results.filter((r) => r.outcome === o).length;
+    const counts = countThumbnailOutcomes(results);
     return NextResponse.json({
       dryRun,
       processed: rows.length,
-      created: tally('created'),
-      linked: tally('linked'),
-      wouldCreate: tally('would-create'),
-      wouldLink: tally('would-link'),
-      skipped: tally('skipped'),
-      failed: tally('failed'),
+      created: counts.created,
+      linked: counts.linked,
+      wouldCreate: counts.wouldCreate,
+      wouldLink: counts.wouldLink,
+      skipped: counts.skipped,
+      failed: counts.failed,
       results,
-      remaining: remaining ?? null,
+      remaining,
     });
   } catch (err) {
     // The run's own failures are reported, never answered (S16). A row's

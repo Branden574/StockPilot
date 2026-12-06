@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { renderToStream } from '@react-pdf/renderer';
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { sanitizeFilenameSegment } from '@/lib/exports/filename';
@@ -77,8 +77,10 @@ const PDF_COVER_EDGE_PX = 240;
  * that read fails, the file names it from the answer's echo.
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return bookReportUnauthenticatedResponse();
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return bookReportUnauthenticatedResponse(req);
   try {
     assertPermission(ctx, 'reports:export');
     const svc = new BookOrderTotalsService(ctx);
@@ -138,6 +140,7 @@ export async function GET(req: NextRequest) {
         lookupFailed = lookup.unresolved.length;
         coverByItem = await prefetchImagesAsDataUris(Object.entries(lookup.urls), {
           maxEdgePx: PDF_COVER_EDGE_PX,
+          signal: req.signal,
         });
       }
       const withinCap = Math.min(ids.length, BOOK_REPORT_PDF_COVER_CAP);
@@ -153,7 +156,9 @@ export async function GET(req: NextRequest) {
         cover: coverByItem.get(row.itemId) ?? null,
       }));
       const logo = org.logoUrl
-        ? ((await prefetchImagesAsDataUris([['logo', org.logoUrl] as const])).get('logo') ?? null)
+        ? ((
+            await prefetchImagesAsDataUris([['logo', org.logoUrl] as const], { signal: req.signal })
+          ).get('logo') ?? null)
         : null;
       await auditExport(ctx, 'pdf', photos, input, query.category, query.q, coverCounts);
       const stream = await renderToStream(

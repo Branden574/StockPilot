@@ -7,19 +7,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * write each sent every id in one `.in()`: past ~215 uuids the local gateway
  * answers 414, past ~395 production fails after ~7 s of retries. Both now go
  * 100 at a time; the write stops at the first failed batch, and what DID
- * commit is invalidated, audited and revalidated before the partial failure is
- * reported.
+ * commit is invalidated, audited and dropped from the public link catalogs
+ * kept on this instance before the partial failure is reported.
  */
 
-const { adminRef, audit, invalidate, reportError, revalidateTag } = vi.hoisted(() => ({
+const { adminRef, audit, invalidate, reportError, forgetOrgPublicCatalogs } = vi.hoisted(() => ({
   adminRef: { current: null as unknown },
   audit: vi.fn(async () => undefined),
   invalidate: vi.fn(),
   reportError: vi.fn(async () => {}),
-  revalidateTag: vi.fn(),
+  forgetOrgPublicCatalogs: vi.fn(() => 0),
 }));
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+vi.mock('@/server/services/lib/public-catalog-memory', () => ({ forgetOrgPublicCatalogs }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminRef.current }));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('@/server/services/audit', () => ({ audit }));
@@ -46,12 +47,11 @@ const inList = (call: MockCall) => (inFilters(call).find(([c]) => c === 'id')?.[
 function stubWith(opts: {
   failRead?: number;
   failWrite?: number;
-  failLinksRead?: number;
   visibilityOf?: (id: string) => string;
 }) {
   const readLists: string[][] = [];
   const writeLists: string[][] = [];
-  let linkReads = 0;
+  const linkReads = { n: 0 };
   const stub = makeSupabaseStub({
     'inventory_items.select': (call) => {
       const list = inList(call);
@@ -74,15 +74,12 @@ function stubWith(opts: {
       return { data: list.map((id) => ({ id })), error: null };
     },
     'public_request_links.select': () => {
-      linkReads += 1;
-      if (linkReads === opts.failLinksRead) {
-        return { data: null, error: { message: 'fetch failed' } };
-      }
+      linkReads.n += 1;
       return { data: [{ id: 'link-1' }], error: null };
     },
   });
   adminRef.current = stub.client;
-  return { readLists, writeLists, linkReads: () => linkReads };
+  return { readLists, writeLists, linkReads: () => linkReads.n };
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -103,7 +100,7 @@ describe('bulkSetItemPublicVisibilityAction with 250 items', () => {
     );
   });
 
-  it('a failed second write batch: says how many changed, and still invalidates, audits and revalidates the 100 that did', async () => {
+  it('a failed second write batch: says how many changed, and still invalidates, audits and drops the kept link catalogs for the 100 that did', async () => {
     const { writeLists } = stubWith({ failWrite: 2 });
     const r = await bulkSetItemPublicVisibilityAction({ itemIds: ids, visibility: 'hidden' });
     expect(r.ok).toBe(false);
@@ -121,7 +118,7 @@ describe('bulkSetItemPublicVisibilityAction with 250 items', () => {
       }),
       expect.anything(),
     );
-    expect(revalidateTag).toHaveBeenCalled();
+    expect(forgetOrgPublicCatalogs).toHaveBeenCalledWith('org-1');
     expect(reportError).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({
@@ -149,15 +146,16 @@ describe('bulkSetItemPublicVisibilityAction with 250 items', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('revalidates the link catalogs once on success, so a second read cannot fail a finished change', async () => {
-    // The link read inside the revalidation throws on error. Called twice, a
-    // failure on the second call answered "failed" after every item had been
-    // changed, audited and revalidated.
-    const { linkReads } = stubWith({ failLinksRead: 2 });
+  it("drops the organization's kept link catalogs once on success, with no read that could fail a finished change", async () => {
+    // The links used to be read to name their cache tags, and that read could
+    // answer "failed" after every item had been changed and audited. The kept
+    // catalogs are dropped by organization now, with no read at all.
+    const { linkReads } = stubWith({});
     const r = await bulkSetItemPublicVisibilityAction({ itemIds: ids, visibility: 'public' });
     expect(r).toEqual({ ok: true, data: { updated: 250, visibility: 'public' } });
-    expect(linkReads()).toBe(1);
-    expect(revalidateTag).toHaveBeenCalledTimes(1);
+    expect(linkReads()).toBe(0);
+    expect(forgetOrgPublicCatalogs).toHaveBeenCalledTimes(1);
+    expect(forgetOrgPublicCatalogs).toHaveBeenCalledWith('org-1');
   });
 
   it('a partial write audits the before-counts of the items it wrote, not of every item asked for', async () => {

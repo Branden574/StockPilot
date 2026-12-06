@@ -2,50 +2,25 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 
 import { notifyUnauthorized } from './account-eviction';
+import { resolveApiUrl } from './api-host';
+import { appVersionHeaders } from './app-version-headers';
 import { readErrorBody, statusSentence } from './api-error-body';
 import { REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import { OutboxSessionChangedError } from './outbox-scope';
 import { registerInFlight } from './request-cancellation';
+import { askForSetUpReadOnRefusal } from './set-up-inputs';
 import { supabase } from './supabase';
 import { trackWrite } from './update-prompt-holds';
 import { readSavedWorkspace, savedWorkspaceFor } from './workspace-keys';
 
-/**
- * Resolve the API base URL once at module load. We deliberately fall
- * through three sources and ONLY accept localhost in dev (`__DEV__`):
- *   1. Expo runtime config `extra.apiUrl` (set in app.config.ts at
- *      build time)
- *   2. EXPO_PUBLIC_API_URL inlined into the bundle
- *   3. localhost — only when `__DEV__` is true
- *
- * Without the dev-only gate, a release build that forgot the env var
- * would ship with `http://localhost:3000` baked in and try to talk
- * to the developer's machine. Better to crash loudly at startup than
- * to silently fail every API call (or worse, to actually reach a
- * local dev server on the user's network).
- */
-// Hardcoded production fallback. A release build/OTA must NEVER talk to
-// localhost — this guards the OTA footgun where `eas update` is run WITHOUT
-// EXPO_PUBLIC_API_URL set, so app.config.ts defaults extra.apiUrl to
-// http://localhost:3000 and bakes it into the JS bundle. That broke every API
-// call (and the scan→/orders/sign URL) on prod devices until republished.
-const PROD_API_FALLBACK = 'https://stockpilotusa.com';
-
-function resolveApiUrl(): string {
-  const fromExtra = (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl;
-  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
-  const candidate = (fromExtra || fromEnv || '').trim();
-  const isLocalhost = /\/\/(localhost|127\.0\.0\.1)/i.test(candidate);
-
-  // In a release, a missing OR localhost candidate is a misconfiguration —
-  // use the known prod host instead of poisoning the bundle with localhost.
-  if (!__DEV__ && (!candidate || isLocalhost)) return PROD_API_FALLBACK;
-  if (candidate.length > 0) return candidate;
-  if (__DEV__) return 'http://localhost:3000';
-  return PROD_API_FALLBACK;
-}
-
-const API_URL = resolveApiUrl();
+// The host, resolved once at module load (api-host.ts: localhost only in
+// development, the production host for a release with none set).
+// process.env.EXPO_PUBLIC_API_URL is written out here so the bundler inlines it.
+const API_URL = resolveApiUrl({
+  fromExtra: (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl,
+  fromEnv: process.env.EXPO_PUBLIC_API_URL,
+  dev: __DEV__,
+});
 
 /**
  * Typed API failure. The app used to throw a bare Error with the message only,
@@ -199,6 +174,9 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
   const auth = await authHeader(opts.asUserId);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    // Which app sent this, for the server's counts only (app-version-headers.ts).
+    // First, so it can never stand in for the bearer or the workspace below.
+    ...appVersionHeaders(),
     ...auth.headers,
     ...(opts.orgId ? { 'X-Organization-Id': opts.orgId } : await orgHeader(auth.userId)),
   };
@@ -244,16 +222,24 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       const body = readErrorBody(raw);
       // `details` is carried through UNINSPECTED — the shape is the caller's
       // business, and every consumer narrows it before rendering.
-      const { code, details } = body;
+      const { code, details, reason } = body;
       let message = body.message ?? code;
       if (!message) message = statusSentence(res.status);
       // A 401 is the app's earliest reliable signal that the account was
-      // disabled while the device was offline or missed the broadcast — but the
-      // server will NOT say so (it answers a uniform 401 on purpose), so this
-      // only ASKS for a probe. The bus filters to 401 (a 403 is a permission
-      // answer, not an identity one), throttles to one getUser() per burst, and
-      // never throws back into this path.
-      notifyUnauthorized({ status: res.status });
+      // disabled while the device was offline or missed the broadcast. Its
+      // body says so only when the server verified this request's own token
+      // and found the account disabled (`reason: 'account_disabled'`); the
+      // bus then signs the phone out at once. Any other 401 only ASKS for a
+      // probe. The bus filters to 401 (a 403 is a permission answer, not an
+      // identity one), throttles to one getUser() per burst, and never throws
+      // back into this path. `userId` is the account whose bearer this
+      // request carried, so the answer is never applied to another.
+      notifyUnauthorized({ status: res.status, reason, userId: auth.userId });
+      // A 403 whose details.reason is 'mfa_required': this account must set
+      // up an authenticator in this workspace. That only ASKS for the set-up
+      // inputs to be read again (set-up-inputs.ts); the holding screen comes
+      // up only if the read finds it owed.
+      askForSetUpReadOnRefusal(res.status, details);
       throw new ApiError(message, res.status, code, details);
     }
     return (await res.json()) as T;

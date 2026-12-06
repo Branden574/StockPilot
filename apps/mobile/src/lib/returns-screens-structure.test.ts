@@ -450,7 +450,7 @@ describe('Returns list', () => {
         'const emptyState = returnsEmptyState(answered, returnsQueryKey(filter, q));',
       );
       expect(code).toContain(
-        "ListEmptyComponent={ emptyState === 'empty' ? ( <View style={styles.empty}>",
+        "ListEmptyComponent={ emptyState === 'empty' ? ( <View key={`empty-${scaleKey}`} style={styles.empty}>",
       );
       expect(code).toContain(
         ') : ( <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} /> ) } ListFooterComponent=',

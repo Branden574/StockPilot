@@ -108,6 +108,70 @@ export const maintenanceRequestFormSchema = z
   })
   .strict();
 
+/**
+ * The sentences the web form shows when a required place or contact field is
+ * missing. Plain words; the same text is what the server answers.
+ */
+export const MAINTENANCE_FORM_REQUIRED_MESSAGES = {
+  site: 'Choose the site.',
+  category: 'Choose a category.',
+  building: 'Enter the building.',
+  roomOrArea: 'Enter the room or area.',
+  department: 'Enter the department.',
+  requesterPhone: 'Enter a phone number where you can be reached (at least 7 digits).',
+} as const;
+
+const MIN_PHONE_DIGITS = 7;
+
+function requiredText(message: string, max: number) {
+  return z
+    .string({ required_error: message, invalid_type_error: message })
+    .trim()
+    .min(1, message)
+    .max(max);
+}
+
+/**
+ * The stricter rule for a request made on the WEB form (the web create
+ * action and the form itself). The phone's create route keeps using
+ * `maintenanceRequestFormSchema` above, unchanged, because installed phone
+ * builds do not send these fields.
+ *
+ * Required here: site (`charterId`), category, building, room or area,
+ * department and contact phone (at least 7 digits once trimmed). Each is
+ * non-empty after trimming, with the same maximum length as the base schema.
+ * Priority and the two text fields were already required; the access
+ * instructions stay optional.
+ *
+ * `requireSite: false` is for an organization with no active sites: the
+ * Site list would be empty and the form could never be saved, so the field
+ * is left optional there (it is then exactly the base schema's rule).
+ */
+export function buildMaintenanceRequestWebFormSchema(opts: { requireSite?: boolean } = {}) {
+  const requireSite = opts.requireSite ?? true;
+  return maintenanceRequestFormSchema.extend({
+    category: requiredText(MAINTENANCE_FORM_REQUIRED_MESSAGES.category, 80),
+    charterId: requireSite
+      ? z
+          .string({
+            required_error: MAINTENANCE_FORM_REQUIRED_MESSAGES.site,
+            invalid_type_error: MAINTENANCE_FORM_REQUIRED_MESSAGES.site,
+          })
+          .uuid(MAINTENANCE_FORM_REQUIRED_MESSAGES.site)
+      : z.string().uuid().nullish(),
+    building: requiredText(MAINTENANCE_FORM_REQUIRED_MESSAGES.building, 200),
+    roomOrArea: requiredText(MAINTENANCE_FORM_REQUIRED_MESSAGES.roomOrArea, 200),
+    department: requiredText(MAINTENANCE_FORM_REQUIRED_MESSAGES.department, 200),
+    requesterPhone: requiredText(MAINTENANCE_FORM_REQUIRED_MESSAGES.requesterPhone, 40).refine(
+      (v) => (v.match(/\d/g) ?? []).length >= MIN_PHONE_DIGITS,
+      MAINTENANCE_FORM_REQUIRED_MESSAGES.requesterPhone,
+    ),
+  });
+}
+
+/** The web form's rule with every field required (an organization with sites). */
+export const createMaintenanceRequestFormSchema = buildMaintenanceRequestWebFormSchema();
+
 export type MaintenanceRequestFormValues = z.infer<typeof maintenanceRequestFormSchema>;
 /** What the form holds BEFORE parsing (transforms/defaults not yet applied). */
 export type MaintenanceRequestFormInput = z.input<typeof maintenanceRequestFormSchema>;

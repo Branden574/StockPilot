@@ -6,6 +6,7 @@ import { ExternalHeader, ExternalStatusCard } from '@/components/auth/external-s
 import { SignatureCollector } from '@/components/orders/signature-collector';
 import { alreadySignedMessage } from '@/lib/orders/sign-outcome';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ownAddressVerdict } from '@/server/lib/current-member';
 import { resolveSignatureToken, SIGNATURE_TOKEN_RE } from '@/server/lib/order-secrets';
 import {
   isActiveOrgMember,
@@ -38,6 +39,13 @@ export interface OrderSignSummary {
   status: string;
   requesterName: string | null;
   requesterEmail: string | null;
+  /**
+   * Whether the requester hears about a hand-over made on their behalf (B98):
+   * false for a requester who deleted their account (A3) or is no longer a
+   * current member of the order's organization (docket S36), who are sent
+   * nothing.
+   */
+  requesterNotified: boolean;
   fulfillmentType: 'pickup' | 'delivery';
   warehouseName: string | null;
   charterName: string | null;
@@ -113,7 +121,28 @@ export default async function OrderSignPage({ params }: { params: Promise<{ toke
   // as the default (the person signing types their own).
   let resolvedRequesterEmail = order.requester_deleted_at ? null : order.requester_email;
 
-  if (order.requester_user_id && (!resolvedRequesterName || !resolvedRequesterEmail)) {
+  // B98: an order a member placed for themselves (no address recorded on it)
+  // names them from their profile only while they are a current member of the
+  // order's organization, the rule the sign route applies to every email
+  // (resolveRequesterContact, docket S36). For someone who has left, been
+  // removed or disabled, or whose membership could not be checked, the name
+  // and email start blank: the person at the door types their own, and the
+  // route would send no receipt to the former member's address anyway. Such a
+  // requester is not told about the hand-over either, so the page does not
+  // say they will be.
+  const formerRequester =
+    Boolean(order.requester_user_id) &&
+    !order.requester_email &&
+    !order.requester_deleted_at &&
+    (await ownAddressVerdict(
+      admin,
+      { organizationId: order.organization_id, userId: order.requester_user_id },
+      { tag: 'orders.sign_page.requester_member_check', extra: { orderId: order.id } },
+    )) !== 'current';
+  if (formerRequester) {
+    resolvedRequesterName = null;
+    resolvedRequesterEmail = null;
+  } else if (order.requester_user_id && (!resolvedRequesterName || !resolvedRequesterEmail)) {
     const { data: profile } = await admin
       .from('user_profiles')
       .select('full_name, email')
@@ -159,6 +188,7 @@ export default async function OrderSignPage({ params }: { params: Promise<{ toke
     status: order.status,
     requesterName: resolvedRequesterName,
     requesterEmail: resolvedRequesterEmail,
+    requesterNotified: !formerRequester && !order.requester_deleted_at,
     fulfillmentType: order.fulfillment_type,
     warehouseName: (whRes.data as { name?: string } | null)?.name ?? null,
     charterName: (charterRes.data as { name?: string } | null)?.name ?? null,

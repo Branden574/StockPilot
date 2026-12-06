@@ -75,12 +75,43 @@ const ENTRY = 'lib/auth/api-context.ts';
  *     in, a string or an Error out. It loads lib/redact-urls.ts, already listed.
  *   lib/chat-text.ts  the text of a report as a chat channel shows it
  *     (error-reporter-core.ts): strings in, strings out. It imports nothing.
+ *   lib/modules/module-state.ts  the module set held when a module read failed
+ *     (docket S81): a Set subclass and an error class, in memory only. It
+ *     loads @stockpilot/core (the module registry) and, in this app, only
+ *     lib/known-error-states.ts.
+ *   lib/known-error-states.ts  the fixed digest the module-state error class
+ *     carries, so an error card can name the state: string constants, a
+ *     lookup table and one function that reads an error's `digest`. In
+ *     memory only; it imports nothing.
+ *   lib/auth/membership-unavailable.ts  the refusal of a membership read that
+ *     did not answer (docket S90): an error class, in memory only. It imports
+ *     nothing.
+ *   lib/security/csp.ts  the Content Security Policies as strings, and a
+ *     nonce from crypto.getRandomValues (docket B17), loaded by
+ *     lib/supabase/middleware.ts (already listed) for the proxy's report-only
+ *     header. Strings in, strings out, in memory only; it imports nothing. The proxy's one Headers
+ *     delete it adds is listed below.
+ *   lib/auth/api-refusal.ts  why withApiContext answered null, for the two
+ *     answers a route's 401 must not hide (the auth server gave no verdict;
+ *     a verified account is disabled): a WeakMap keyed by the request, an
+ *     error's name and status read, and a token's `exp` claim decoded. In
+ *     memory only; it imports nothing. Its one `.delete(` is on that WeakMap
+ *     and is listed below.
+ *   lib/supabase/auth-cookie.ts  the access token in the auth cookie, read as
+ *     @supabase/ssr reads it (its chunk and base64url readers, then
+ *     JSON.parse), so the cookie path can judge the token's shape and expiry
+ *     when the auth server gave no verdict. No client, no network call, no
+ *     cookie written; strings in, a string or null out. It imports only
+ *     @supabase/ssr. Moved here from server/lib/sign-page-session.ts, which
+ *     uses it too.
  */
 const REVIEWED_CLOSURE = [
   'lib/auth/account-status.ts',
   'lib/auth/api-context.ts',
+  'lib/auth/api-refusal.ts',
   'lib/auth/cross-site-request.ts',
   'lib/auth/effective-permissions.ts',
+  'lib/auth/membership-unavailable.ts',
   'lib/auth/mfa-policy.ts',
   'lib/auth/request-context-bundle.ts',
   'lib/auth/verified-claims.ts',
@@ -89,9 +120,14 @@ const REVIEWED_CLOSURE = [
   'lib/error-reporter-core.ts',
   'lib/error-reporter.ts',
   'lib/error-text.ts',
+  'lib/known-error-states.ts',
   'lib/modules/effective-modules.ts',
+  'lib/modules/module-state.ts',
   'lib/redact-urls.ts',
+  'lib/security/csp.ts',
   'lib/share-paths.ts',
+  'lib/supabase/auth-cookie.ts',
+  'lib/supabase/forwarded-user-agent.ts',
   'lib/supabase/middleware.ts',
   'lib/supabase/server.ts',
   'lib/supabase/session-cookies.ts',
@@ -100,11 +136,18 @@ const REVIEWED_CLOSURE = [
   'server/services/lib/defer.ts',
 ];
 
-/** The three reviewed `.delete(` calls, none on a database: a Set and two Headers. */
+/**
+ * The five reviewed `.delete(` calls, none on a database: a Set, three
+ * Headers (the third, docket B17, drops a client's CSP request header on a
+ * signed-in route in the proxy) and the WeakMap of refusal marks
+ * (lib/auth/api-refusal.ts forgetApiRefusal).
+ */
 const ALLOWED_DELETES = new Set([
   "hosts.delete('')",
   'requestHeaders.delete(SESSION_HEADER_USER_ID)',
   'requestHeaders.delete(SESSION_HEADER_USER_EMAIL)',
+  "requestHeaders.delete('content-security-policy')",
+  'causes.delete(req)',
 ]);
 
 /**
@@ -400,7 +443,7 @@ describe('withApiContext writes nothing: what it loads (static)', () => {
             needle.test(line) && !/^\s*(\*|\/\/)/.test(line) ? [`${file}:${i + 1}`] : [],
           ),
       );
-    expect(all(/\.delete\(/)).toHaveLength(3);
+    expect(all(/\.delete\(/)).toHaveLength(5);
     expect(all(/\.rpc\('get_request_context', undefined, \{ get: true \}\)/)).toHaveLength(2);
     // Every read on the auth list is one these modules really make.
     for (const read of AUTH_READS) {
@@ -635,10 +678,16 @@ function answerFor(table: string): { single: unknown; list: unknown[]; error: un
   if (table === 'user_profiles') {
     return world.statusReadFails
       ? failed
-      : { single: { default_organization_id: ORG, disabled_at: null }, list: [], error: null };
+      : {
+          single: { default_organization_id: ORG, disabled_at: null },
+          list: [{ default_organization_id: ORG, disabled_at: null }],
+          error: null,
+        };
   }
+  // The membership choice reads lists (one row at most), the status read a single row.
   if (table === 'organization_members') {
-    return { single: { organization_id: ORG, role: world.role }, list: [], error: null };
+    const row = { organization_id: ORG, role: world.role };
+    return { single: row, list: [row], error: null };
   }
   if (table === 'organizations') {
     return { single: { mfa_policy: 'optional', all_modules_comp: false }, list: [], error: null };

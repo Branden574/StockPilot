@@ -65,6 +65,25 @@ export function isBannedUserAuthError(
  *   session_not_found,        the link's session is gone: spent, expired, or
  *   session_expired,          ended by a reset finished in another tab
  *   refresh_token_not_found
+ *   reauthentication_needed,  GoTrue wants the sign-in confirmed again before
+ *   reauthentication_not_valid, the password changes (its "Secure password
+ *   reauth_nonce_missing      change" check); the signed-in change answers
+ *                             sign in again
+ *   current_password_required its "Require current password" check: a
+ *                             password session sent no current password
+ *   current_password_invalid  the same check: the current password sent did
+ *                             not match
+ *
+ * The codes up to reauth_nonce_missing are the ones @supabase/auth-js 2.116.0
+ * lists in src/lib/error-codes.ts. That list does not name the two
+ * current-password codes; they are GoTrue's own (internal/api/apierrors
+ * ErrorCodeCurrentPasswordRequired and ErrorCodeCurrentPasswordMismatch, both
+ * a 400 from PUT /user, GoTrue v2.188.1), and auth-js passes the body's
+ * error_code through as `code`. GoTrue asks for the current password only
+ * when the account already has a password and the session did not come from
+ * an emailed link (its amr holds neither 'otp' nor 'magiclink'), so a reset
+ * link's session is not asked; the lab walk of 2026-12-01 saw both codes and
+ * a reset link completing with the switch on.
  *
  * The one exception is the SDK's own session-missing error. auth-js turns
  * GoTrue's session_not_found into AuthSessionMissingError, and raises it itself
@@ -79,7 +98,26 @@ export type PasswordUpdateRefusal =
   | { kind: 'aal' }
   | { kind: 'same' }
   | { kind: 'weak'; breached: boolean }
-  | { kind: 'session_gone' };
+  | { kind: 'session_gone' }
+  | { kind: 'reauth' }
+  | { kind: 'current_required' }
+  | { kind: 'current_invalid' };
+
+/**
+ * The reset flow's words for GoTrue's weak_password refusal (docket B50),
+ * shared with the signed-in change and the invite sign-up so all three say
+ * the same thing.
+ */
+export const PASSWORD_BREACHED_COPY =
+  'This password has appeared in a known data breach. Choose a different one.';
+export const PASSWORD_RULES_COPY =
+  'This password does not meet the password rules. Choose a stronger one.';
+
+const REAUTH_CODES: ReadonlySet<unknown> = new Set([
+  'reauthentication_needed',
+  'reauthentication_not_valid',
+  'reauth_nonce_missing',
+]);
 
 const SESSION_GONE_CODES: ReadonlySet<unknown> = new Set([
   'session_not_found',
@@ -103,6 +141,9 @@ export function classifyPasswordUpdateError(
   if (SESSION_GONE_CODES.has(code) || error?.name === 'AuthSessionMissingError') {
     return { kind: 'session_gone' };
   }
+  if (REAUTH_CODES.has(code)) return { kind: 'reauth' };
+  if (code === 'current_password_required') return { kind: 'current_required' };
+  if (code === 'current_password_invalid') return { kind: 'current_invalid' };
   return null;
 }
 

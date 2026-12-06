@@ -1,17 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { claudeGenerateText } from '@/lib/ai/claude';
 import { resolveAiProvider } from '@/lib/ai/provider';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { lookupUpc, buildAiDescriptionPrompt } from '@/lib/upc-lookup';
 import {
   assertModuleEnabled,
   assertPermission,
   ServiceError,
 } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,9 +37,11 @@ export const maxDuration = 60;
  *   400 → { error: 'upc is required' }
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
   // MED-20, part 1: permission gate. This endpoint exists to PRE-FILL a new
@@ -65,11 +69,18 @@ export async function GET(req: NextRequest) {
   // the AI entitlement from reaching a model. assertModuleEnabled stays the
   // single source of truth for the decision (it also honours core-tier
   // modules); only the response to a failure differs.
+  //
+  // An AI module state that could not be read (docket S81) is closed for the
+  // paid call the same way: no AI description this time, and the local and
+  // catalogue lookup still answers.
   let aiModuleEnabled = true;
   try {
     assertModuleEnabled(ctx, 'ai');
   } catch (e) {
-    if (e instanceof ServiceError && e.code === 'module_disabled') {
+    if (
+      (e instanceof ServiceError && e.code === 'module_disabled') ||
+      e instanceof ModulesUnavailableError
+    ) {
       aiModuleEnabled = false;
     } else {
       throw e;

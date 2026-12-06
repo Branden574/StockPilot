@@ -80,7 +80,8 @@ export interface PhotoPanelEndpoints {
  * it for the SAME path, instead of uploading the photo a second time. A
  * backend throws it for a refusal that did not look at the upload (a rate
  * limit), and throws PhotoAnswerLostError when the answer was lost.
- * Maintenance never throws either (its Retry starts again from the mint).
+ * Maintenance throws it only for a 503 (the server was busy and kept the
+ * upload); any other failed finalize starts again from the mint on Retry.
  */
 export class PhotoFinalizePendingError extends Error {}
 
@@ -160,8 +161,22 @@ function extFromMime(mime: string): string {
  * for those cases), and the UI must say so plainly instead of a generic
  * failure message.
  */
+/**
+ * The maintenance finalize answers every refused photo with the code word
+ * `invalid_image` (the phone turns it into its own sentence, and older phones
+ * read it, so the route keeps it). A person is told this sentence instead,
+ * never the code word (lab walk 5, F5): it covers a photo our checks refused,
+ * one that could not be checked and one that is not a photo this takes, and
+ * says what to do without saying what the check looks for.
+ */
+const MAINTENANCE_PHOTO_NOT_ADDED =
+  'This photo could not be added. Use a JPEG, PNG or WEBP photo up to 10 MB, or take it again.';
+
 async function humanizeUploadError(res: Response, fallback: string): Promise<string> {
   const body = (await res.json().catch(() => null)) as { message?: string } | null;
+  if (body?.message === 'invalid_image') return MAINTENANCE_PHOTO_NOT_ADDED;
+  // Any other code word (lower case and underscores only) is not a sentence.
+  if (body?.message && /^[a-z0-9_]+$/.test(body.message)) return fallback;
   if (body?.message) return body.message;
   if (res.status === 409) return 'Too many uploads. Please wait a moment and try again.';
   return fallback;
@@ -205,6 +220,14 @@ export function maintenancePhotoEndpoints(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path, originalFilename, declaredMime, kind }),
       });
+      if (finRes.status === 503) {
+        // The server was too busy to finish it and wrote nothing (it keeps
+        // the upload and gave back its claim): Retry resends this finalize
+        // for the same upload instead of uploading the photo again.
+        throw new PhotoFinalizePendingError(
+          await humanizeUploadError(finRes, 'Something went wrong. Please try again.'),
+        );
+      }
       if (!finRes.ok) {
         throw new Error(await humanizeUploadError(finRes, 'That file is not a supported photo.'));
       }
@@ -218,7 +241,28 @@ export function maintenancePhotoEndpoints(
   };
 }
 
-async function uploadOne(endpoints: PhotoPanelEndpoints, file: File, note: string | null): Promise<void> {
+/** The file types the picker offers (the panel's, and the New request form's). */
+export const MAINTENANCE_PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+
+/**
+ * One photo, from the browser to a saved attachment: resize / HEIC to JPEG,
+ * mint, PUT, finalize. The panel uses it for each upload, and the New request
+ * form uses the same function for the photos chosen before the request has an
+ * id (so there is one upload path). Throws an Error whose message is plain.
+ */
+export async function uploadMaintenancePhoto(
+  endpoints: PhotoPanelEndpoints,
+  file: File,
+  note: string | null = null,
+): Promise<void> {
+  return uploadOne(endpoints, file, note);
+}
+
+async function uploadOne(
+  endpoints: PhotoPanelEndpoints,
+  file: File,
+  note: string | null,
+): Promise<void> {
   // 1) Client-side resize + HEIC->JPEG transcode + thumb generation. The
   // real return shape is { master: File, thumbBlob: Blob | null, lqip }
   // (`ImageVariants` in lib/image-variants.ts) — thumbBlob can be null when transcoding
@@ -394,7 +438,9 @@ export function MaintenancePhotosPanel(props: Props) {
   }
 
   async function runUpload(item: QueuedUpload) {
-    setUploads((prev) => prev.map((u) => (u.key === item.key ? { ...u, status: 'uploading', message: undefined } : u)));
+    setUploads((prev) =>
+      prev.map((u) => (u.key === item.key ? { ...u, status: 'uploading', message: undefined } : u)),
+    );
     try {
       if (item.pendingFinalize) {
         // The photo is already up; only its finalize is unsettled.
@@ -580,7 +626,7 @@ export function MaintenancePhotosPanel(props: Props) {
         <input
           ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+          accept={MAINTENANCE_PHOTO_ACCEPT}
           capture="environment"
           multiple
           hidden
@@ -588,7 +634,11 @@ export function MaintenancePhotosPanel(props: Props) {
         />
       )}
       {photos.length > 0 ? (
-        <ul className={card ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-3 gap-3 sm:grid-cols-4'}>
+        <ul
+          className={
+            card ? 'grid grid-cols-2 gap-3 sm:grid-cols-3' : 'grid grid-cols-3 gap-3 sm:grid-cols-4'
+          }
+        >
           {photos.map((p) => {
             const removable = p.canRemove !== false;
             const shown = p.thumbUrl ?? p.url;

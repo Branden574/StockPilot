@@ -3,12 +3,22 @@ import { useIsFocused, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { LogOut } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   SafeAreaView,
   initialWindowMetrics,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+
+import { POLICY_MEMBER_COPY } from '@stockpilot/core';
 
 import { BrandLockup } from '@/components/brand/mark';
 import { GlassSurface } from '@/components/ui/glass/glass-surface';
@@ -21,11 +31,14 @@ import {
   WorkspaceSwitcherSheet,
 } from '@/components/workspace-switcher';
 import { useAuth } from '@/lib/auth-context';
-import { drawerSectionsFor, type DrawerNavItem } from '@/lib/drawer-nav';
+import { drawerSectionsFor, withPoliciesItem, type DrawerNavItem } from '@/lib/drawer-nav';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
 import { usePermissionsRealtime } from '@/lib/use-permissions-realtime';
+import { noteDrawerOpen } from '@/lib/policies-state';
+import { usePoliciesInMenu } from '@/lib/use-policies-menu';
 import { useRole } from '@/lib/use-role';
 import { useWorkspace } from '@/lib/use-workspace';
 import { FONT, TYPE_CEILING, capTo, type ThemeMode } from '@/lib/theme';
@@ -103,6 +116,15 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   usePermissionsRealtime({ organizationId: activeOrgId, userId: user?.id ?? null, role: role ?? null });
   const router = useRouter();
   const segments = useSegments();
+  // A live text-size change left the menu's words, rows and footer at their
+  // old measured size with the text drawn at the new one, so labels were cut
+  // and the rows' tap areas no longer matched the words drawn over them, until
+  // the app was opened again (the same stale measurement as docket B10, React
+  // Native's). What is laid out at one size carries this key, so a new size
+  // remounts and measures it afresh. The workspace chip is left mounted: its
+  // workspace hook starts a workspace load on every mount.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   // Force-logout lives in RootGate now (app/_layout.tsx) so it is mounted on
   // every screen, not only behind the drawer.
 
@@ -112,16 +134,30 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   }, [segments]);
 
   // Drawer is derived from the shared @stockpilot/core registry:
-  // resolveSurface filters the admin section out for non-admins (mirroring
-  // web's navForRole()) and drops items for modules the org hasn't enabled.
-  // While the role is still loading we treat the user as 'staff' — that
-  // yields exactly the non-admin drawer the old code showed while isAdmin
-  // was false, so there's no flicker for the admin section. enabledModules
+  // resolveSurface shows the Admin links only to a member who holds
+  // organization:update (the web sidebar's rule too) and drops items for
+  // modules the org hasn't enabled. While the role is still loading we treat
+  // the user as 'staff', whose defaults lack that permission, so the Admin
+  // section does not flicker in before the saved permissions say so. enabledModules
   // defaults to DEFAULT_MODULE_IDS until a snapshot persists, so the
   // grandfathered all-modules-on org renders its full drawer offline too.
-  const sections = React.useMemo(
+  const registrySections = React.useMemo(
     () => drawerSectionsFor(role ?? 'staff', enabledModules, permissions),
     [role, enabledModules, permissions],
+  );
+  // Policies (security tools part 8): a phone-only row at the end of
+  // WORKSPACE, once this member has had a policy in this workspace
+  // (drawer-nav.ts withPoliciesItem, policies-state.ts).
+  const showPolicies = usePoliciesInMenu();
+  // The policy prompt is drawn over the whole app: it steps aside while this
+  // menu is open, and comes back when it closes or goes away.
+  React.useEffect(() => {
+    noteDrawerOpen(drawerOpen);
+  }, [drawerOpen]);
+  React.useEffect(() => () => noteDrawerOpen(false), []);
+  const sections = React.useMemo(
+    () => withPoliciesItem(registrySections, showPolicies, POLICY_MEMBER_COPY.pageTitle),
+    [registrySections, showPolicies],
   );
 
   const navigate = (item: DrawerNavItem) => {
@@ -141,7 +177,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
         <StatusBar hidden animated hideTransitionAnimation="fade" style="dark" />
       ) : null}
       <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <BrandLockup size={26} />
+        <BrandLockup key={`brand-${scaleKey}`} size={26} />
         <View style={{ marginTop: 12 }}>
           <WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />
         </View>
@@ -156,7 +192,10 @@ export function DrawerContent(props: DrawerContentComponentProps) {
         showsVerticalScrollIndicator={false}
       >
         {sections.map((section, sIdx) => (
-          <View key={section.label ?? `section-${sIdx}`} style={{ marginTop: sIdx === 0 ? 0 : 20 }}>
+          <View
+            key={`${section.label ?? `section-${sIdx}`}-${scaleKey}`}
+            style={{ marginTop: sIdx === 0 ? 0 : 20 }}
+          >
             {section.label ? (
               <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
                 {glass ? (
@@ -245,7 +284,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
           footer takes the bottom inset itself (16pt where there is none). */}
       <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) }}>
         <Hair />
-        <View style={styles.profile}>
+        <View key={`profile-${scaleKey}`} style={styles.profile}>
           <Avatar size={36} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Body size={14} color={c.ink} style={{ fontFamily: FONT.display }}>
@@ -257,6 +296,7 @@ export function DrawerContent(props: DrawerContentComponentProps) {
           </View>
         </View>
         <Pressable
+          key={`sign-out-${scaleKey}`}
           onPress={() => void signOut()}
           accessibilityRole="button"
           style={({ pressed }) => [

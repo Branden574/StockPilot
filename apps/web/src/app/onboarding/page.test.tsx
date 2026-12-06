@@ -62,7 +62,10 @@ vi.mock('@/server/actions/organization', () => ({ createOrganizationAction: vi.f
 // SignOutForm and DeleteAccountButton are the real client components; only the
 // Server Actions behind them are stand-ins.
 vi.mock('@/server/actions/auth', () => ({ signOutAction: vi.fn() }));
-vi.mock('@/server/actions/profile', () => ({ deleteOwnAccountAction: vi.fn() }));
+vi.mock('@/server/actions/profile', () => ({
+  deleteOwnAccountAction: vi.fn(),
+  requestAccountDeletionCodeAction: vi.fn(),
+}));
 vi.mock('@/components/theme/theme-toggle', () => ({
   ThemeToggle: () => <button type="button">Theme</button>,
 }));
@@ -144,7 +147,7 @@ describe('/onboarding', () => {
     expect(checkPlatformAdmin).not.toHaveBeenCalled();
     expect(screen.getByText('Workspace access')).toBeInTheDocument();
     expect(
-      screen.getByText('We could not check your workspaces just now. Try again in a moment.'),
+      screen.getByText("We couldn't load your workspace. Check your connection and try again."),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/dashboard');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
@@ -212,5 +215,35 @@ describe('/onboarding', () => {
     expect(screen.queryByRole('link', { name: 'Platform > Provision' })).toBeNull();
     expect(container.querySelector('a[href^="/platform"]')).toBeNull();
     expectNoCreateForm();
+  });
+});
+
+describe('/onboarding?workspace=unreadable: a page whose membership read failed (B133)', () => {
+  const unreadable = () =>
+    OnboardingPage({ searchParams: Promise.resolve({ workspace: 'unreadable' }) });
+
+  it('says the workspace did not load and offers Try again, never the no-workspace card', async () => {
+    render(await unreadable());
+    expect(
+      screen.getByText("We couldn't load your workspace. Check your connection and try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/dashboard');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expectNoCreateForm();
+    expect(screen.queryByText(/isn't part of a workspace/)).toBeNull();
+    expect(screen.queryByText(/invite-only/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+  });
+
+  it('decides nothing else: no admin check, even for a platform admin', async () => {
+    gate = { ok: true, session: {} };
+    render(await unreadable());
+    expect(checkPlatformAdmin).not.toHaveBeenCalled();
+    expectNoCreateForm();
+  });
+
+  it('any other value is the ordinary page', async () => {
+    render(await OnboardingPage({ searchParams: Promise.resolve({ workspace: 'other' }) }));
+    expect(screen.queryByRole('link', { name: 'Try again' })).toBeNull();
   });
 });

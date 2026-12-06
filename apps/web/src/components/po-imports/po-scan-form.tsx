@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 
 import { PO_IMPORT_DISPLAY_NAME_MAX } from '@stockpilot/core';
 
@@ -41,6 +42,9 @@ export function PoScanForm() {
    */
   const [names, setNames] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
+  // Optional PO number typed BEFORE the scan. When filled it is the number the
+  // purchase order gets; the number the scan reads is kept for comparison.
+  const [poNumber, setPoNumber] = React.useState('');
   const [dragOver, setDragOver] = React.useState(false);
   // When 2+ files are attached: true = each file is its OWN PO import (default);
   // false = combine them as pages of ONE PO. Ignored for a single file.
@@ -132,6 +136,9 @@ export function PoScanForm() {
       // Only meaningful for 2+ files; the server ignores it otherwise.
       const mode = files.length > 1 && separate ? 'separate' : 'combined';
       fd.append('mode', mode);
+      // One typed number belongs to one purchase order: combined mode only,
+      // never when each file becomes its own import (the box is off then).
+      if (mode === 'combined' && poNumber.trim()) fd.append('poNumber', poNumber.trim());
       // `displayNames` — ONE JSON array entry per IMPORT, in file order. See
       // the contract in app/api/po-imports/scan/route.ts for why this is a JSON
       // array and not repeated form fields: "this file has no name" has to
@@ -184,12 +191,10 @@ export function PoScanForm() {
         toast.success('Scan extracted cleanly. Ready to approve.');
       }
       router.push(`/dashboard/purchase-orders/imports/${json.id}`);
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? e.message
-          : "Couldn't reach the scan service. Check your network and try again.",
-      );
+    } catch {
+      // Only the request itself rejects here (its answer is read with a
+      // catch): no answer, never the browser's words (B107).
+      toast.error(SERVER_UNREACHABLE_COPY);
     } finally {
       stopProgress();
       setBusy(false);
@@ -219,6 +224,24 @@ export function PoScanForm() {
           </p>
         </div>
       )}
+
+      <div className="space-y-1.5">
+        <Label htmlFor="scan-po-number">PO number</Label>
+        <Input
+          id="scan-po-number"
+          value={poNumber}
+          onChange={(e) => setPoNumber(e.target.value)}
+          maxLength={64}
+          placeholder="Example: ABC-000123"
+          disabled={busy || (files.length > 1 && separate)}
+        />
+        <p className="text-muted-foreground text-[12.5px]">
+          Optional. If you type the PO number here, the purchase order keeps it. Left empty, the
+          number printed on the document is used. {files.length > 1 && separate
+            ? 'Not available while each file becomes its own import.'
+            : ''}
+        </p>
+      </div>
 
       <div
         onDragOver={(e) => {

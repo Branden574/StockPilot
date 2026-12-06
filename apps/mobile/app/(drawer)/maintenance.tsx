@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -38,6 +39,7 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { showWriteCta } from '@/lib/cta-gating';
 import { createDebouncedScheduler, createSequenceGuard } from '@/lib/debounced-list-load';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import {
   listMaintenanceRequests,
@@ -94,6 +96,15 @@ export default function MaintenanceListScreen() {
     showWriteCta(perms, 'maintenance_requests:read_all') ||
     showWriteCta(perms, 'maintenance_requests:manage');
   const canSubmit = showWriteCta(perms, 'maintenance_requests:submit');
+  // A live text-size change left New, the title, the switch, the chips, the
+  // search box and the rows at their old measured size with the text drawn
+  // at the new one, so they clipped until the screen was opened again (the
+  // same stale measurement as docket B10, React Native's). What is laid out
+  // at one size carries this key, so a new size remounts and measures it
+  // afresh. The list keeps its place; the scope, the chip and the search
+  // words are this screen's state, and nothing is read again.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
 
   const [scope, setScope] = React.useState<'mine' | 'all'>('mine');
   const [q, setQ] = React.useState('');
@@ -177,6 +188,7 @@ export default function MaintenanceListScreen() {
             // frame (it took hitSlop before). The frame is 3pt taller than the
             // 38pt button, as the chips' frames are.
             <Pressable
+              key={`new-${scaleKey}`}
               onPress={() => router.push('/maintenance/new' as Href)}
               accessibilityRole="button"
               accessibilityLabel="New maintenance request"
@@ -194,7 +206,7 @@ export default function MaintenanceListScreen() {
             </Pressable>
           ) : null}
         </View>
-        <View style={lg ? GLASS_LIST.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
           {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
           {lg ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -218,7 +230,7 @@ export default function MaintenanceListScreen() {
       </SafeAreaView>
 
       {!enabled ? (
-        <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}>
+        <View key={`off-${scaleKey}`} style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}>
           <Card padding={16}>
             <Body size={14.5}>
               Maintenance requests aren’t enabled for this workspace. Ask an admin to enable it in
@@ -228,7 +240,10 @@ export default function MaintenanceListScreen() {
         </View>
       ) : (
         <>
-          <View style={lg ? [styles.toolbar, GLASS_OPS.controls] : styles.toolbar}>
+          <View
+            key={`toolbar-${scaleKey}`}
+            style={lg ? [styles.toolbar, GLASS_OPS.controls] : styles.toolbar}
+          >
             {/* My / All requests: the reference's segmented control (DESIGN-SPEC
                 6.5), each segment a button that says it is selected. */}
             <View
@@ -279,7 +294,10 @@ export default function MaintenanceListScreen() {
           </View>
 
           {loadError ? (
-            <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}>
+            <View
+              key={`error-${scaleKey}`}
+              style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}
+            >
               <Card padding={16}>
                 <Body size={14.5} accessibilityRole="alert">
                   {loadError}
@@ -302,12 +320,12 @@ export default function MaintenanceListScreen() {
                 <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink} />
               }
               ListHeaderComponent={
-                <Body muted size={12.5} style={{ marginBottom: 12 }}>
+                <Body key={`header-${scaleKey}`} muted size={12.5} style={{ marginBottom: 12 }}>
                   {SECTION_22_NOTE}
                 </Body>
               }
               ListEmptyComponent={
-                <View style={styles.empty}>
+                <View key={`empty-${scaleKey}`} style={styles.empty}>
                   <Wrench size={32} color={c.ink4} strokeWidth={1.3} style={{ marginBottom: 12 }} />
                   <Display size={18}>No maintenance requests</Display>
                   <Body muted style={{ marginTop: 6, textAlign: 'center', maxWidth: 320 }}>
@@ -319,6 +337,7 @@ export default function MaintenanceListScreen() {
               }
               renderItem={({ item }) => (
                 <MaintenanceRow
+                  key={`row-${scaleKey}`}
                   row={item}
                   showRequester={scope === 'all'}
                   onPress={() => router.push(`/maintenance/${item.id}` as Href)}

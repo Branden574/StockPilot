@@ -240,7 +240,8 @@ export function BorrowerPicker({
         </div>
 
         {open && (
-          <div className="border-border bg-popover text-popover-foreground absolute z-50 mt-1 w-full overflow-hidden rounded-md border shadow-lg">
+          // Solid (the popover triplet), not bg-popover: that is a translucent fill in the glass look.
+          <div className="border-border text-popover-foreground absolute z-50 mt-1 w-full overflow-hidden rounded-md border bg-[hsl(var(--popover))] shadow-lg">
             <ul
               id={listId}
               className="max-h-64 overflow-y-auto py-1 text-sm"

@@ -2,11 +2,54 @@ import 'server-only';
 
 import { z } from 'zod';
 
+import { reportError } from '@/lib/error-reporter';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
+import { throwCodeWriteError } from './lib/duplicate-code';
+import { storedUnderPatchKeys } from './lib/edit-audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
+import { WarehouseChartersService } from './warehouse-charters';
+
+/** Each field of an edit and the column it is stored in, for the audit row's before. */
+const CHARTER_PATCH_COLUMNS: Readonly<Record<string, string>> = {
+  name: 'name',
+  code: 'code',
+  description: 'description',
+  notes: 'notes',
+  status: 'status',
+  address: 'address',
+  contactName: 'contact_name',
+  contactEmail: 'contact_email',
+  contactPhone: 'contact_phone',
+};
+
+/**
+ * The charter as it stands, for the audit row's before in update(): without
+ * it a cleared field read "—" on both sides and the Audit log's drawer did not
+ * list it (B158 d). It only describes the row; update() proves the charter is
+ * of this organization by asking its own write's row back and refusing a miss
+ * (S41), so a miss here is left to that write. Kept out of update() so the S41
+ * guard keeps holding update() to that proof rather than to this read.
+ */
+async function readCharterBefore(
+  ctx: Pick<ServiceContext, 'supabase' | 'organizationId'>,
+  id: string,
+): Promise<Record<string, unknown> | null> {
+  const { data, error } = await ctx.supabase
+    .from('charters')
+    .select(
+      'id, name, code, description, notes, status, address, contact_name, contact_email, contact_phone',
+    )
+    .eq('organization_id', ctx.organizationId)
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new ServiceError('internal_error', error.message);
+  return (data as Record<string, unknown> | null) ?? null;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,8 +97,10 @@ export interface CharterRow {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
-  warehouse_count: number;
-  user_count: number;
+  /** Warehouses linked. Only with `withCounts`; null when not known. */
+  warehouse_count: number | null;
+  /** Distinct people assigned. Only with `withCounts`; null when not known. */
+  user_count: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -111,8 +156,18 @@ export class ChartersService {
    * Admin > Warehouses and the Charters page (B47). One request still answers
    * an organization under 1000 charters. It stops at LOOKUP_ROW_CEILING rows
    * (the first by name, then id), reported once.
+   *
+   * COUNTS (docket B90, part 2): only `withCounts` (Admin > Charters) reads
+   * them; every other caller gets null counts and pays for no count read.
+   * They were to-many embeds counted here, cut at max_rows (1000) like any
+   * PostgREST response. Warehouses now comes from every link (listPairs) and
+   * Users from every assignment (readAssignmentUserCounts). A read that fails
+   * or reaches its ceiling makes that column's cells null (reported); the
+   * page still renders.
    */
-  async list(opts: { includeArchived?: boolean } = {}): Promise<CharterRow[]> {
+  async list(
+    opts: { includeArchived?: boolean; withCounts?: boolean } = {},
+  ): Promise<CharterRow[]> {
     const targetStatus = opts.includeArchived ? 'archived' : 'active';
     const rows = await fetchAllRows(
       (from, to) =>
@@ -120,9 +175,7 @@ export class ChartersService {
           .from('charters')
           .select(
             `id, name, code, description, notes, status, created_at, updated_at,
-             address, contact_name, contact_email, contact_phone,
-             warehouses:warehouse_charters!charter_id (warehouse_id),
-             users:user_warehouse_assignments!charter_id (user_id)`,
+             address, contact_name, contact_email, contact_phone`,
           )
           .eq('organization_id', this.ctx.organizationId)
           .eq('status', targetStatus)
@@ -135,9 +188,9 @@ export class ChartersService {
       reportLookupCeiling('charters.list', { organizationId: this.ctx.organizationId });
     }
 
+    const counts = opts.withCounts ? await this.readCounts() : null;
+
     return rows.map((r) => {
-      const warehouses = (r as { warehouses?: unknown }).warehouses;
-      const users = (r as { users?: unknown }).users;
       return {
         id: r.id as string,
         name: r.name as string,
@@ -149,14 +202,51 @@ export class ChartersService {
         contact_name: (r.contact_name as string | null) ?? null,
         contact_email: (r.contact_email as string | null) ?? null,
         contact_phone: (r.contact_phone as string | null) ?? null,
-        warehouse_count: Array.isArray(warehouses) ? warehouses.length : 0,
-        user_count: Array.isArray(users)
-          ? new Set(users.map((u) => (u as { user_id: string }).user_id)).size
-          : 0,
+        warehouse_count: counts?.warehouses ? (counts.warehouses.get(r.id as string) ?? 0) : null,
+        user_count: counts?.users ? (counts.users.get(r.id as string) ?? 0) : null,
         created_at: r.created_at as string,
         updated_at: r.updated_at as string,
       };
     });
+  }
+
+  /**
+   * The Warehouses and Users counts of list({ withCounts }), per charter.
+   * Each column is null as a whole when its read fails or reaches its
+   * ceiling (listPairs stops at LOOKUP_ROW_CEILING links and reports it; at
+   * that many a charter's count may be short). No read fans out per charter:
+   * two paged reads, each bounded by the ceiling, and both stop at one shared
+   * ADMIN_COUNTS_TIME_LIMIT_MS limit (a stopped read is a null column, a
+   * dash). Other callers of listPairs pass no signal and are unchanged.
+   */
+  private async readCounts(): Promise<{
+    warehouses: Map<string, number> | null;
+    users: Map<string, number> | null;
+  }> {
+    const report = (tag: string) => (e: unknown) => {
+      void reportError(e, { tag, level: 'warning', organizationId: this.ctx.organizationId });
+      return null;
+    };
+    const signal = AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS);
+    const [pairs, users] = await Promise.all([
+      new WarehouseChartersService(this.ctx)
+        .listPairs({ signal })
+        .catch(report('admin_counts.charter_warehouses')),
+      readAssignmentUserCounts(this.ctx, 'charters.list.assignments', signal).catch(
+        report('admin_counts.charter_users'),
+      ),
+    ]);
+    let warehouses: Map<string, number> | null = null;
+    if (pairs && pairs.length < LOOKUP_ROW_CEILING) {
+      const sets = new Map<string, Set<string>>();
+      for (const p of pairs) {
+        const set = sets.get(p.charter_id) ?? new Set<string>();
+        set.add(p.warehouse_id);
+        sets.set(p.charter_id, set);
+      }
+      warehouses = new Map([...sets].map(([k, v]) => [k, v.size] as const));
+    }
+    return { warehouses, users: users?.byCharter ?? null };
   }
 
   /**
@@ -201,7 +291,8 @@ export class ChartersService {
       .insert({
         organization_id: this.ctx.organizationId,
         name: input.name,
-        code: input.code ?? null,
+        // A code is unique per organization when present, so a blank one is null.
+        code: input.code || null,
         description: input.description ?? null,
         notes: input.notes ?? null,
         status: input.status,
@@ -213,25 +304,28 @@ export class ChartersService {
       })
       .select('id')
       .single();
-    if (error) throw new ServiceError('internal_error', error.message);
+    if (error) throwCodeWriteError(error);
     await audit({ event: 'charter.created', entityType: 'charter', entityId: data.id as string, after: input }, this.ctx);
     return { id: data.id as string };
   }
 
   async update(id: string, patch: UpdateCharterInput) {
     assertPermission(this.ctx, 'organization:update');
+    // A key left out keeps its column; an emptied field ('') is stored as null
+    // (a code is unique per organization when present, so never '').
     const updates: Record<string, unknown> = {};
     if (patch.name !== undefined) updates.name = patch.name;
-    if (patch.code !== undefined) updates.code = patch.code ?? null;
-    if (patch.description !== undefined) updates.description = patch.description ?? null;
-    if (patch.notes !== undefined) updates.notes = patch.notes ?? null;
+    if (patch.code !== undefined) updates.code = patch.code || null;
+    if (patch.description !== undefined) updates.description = patch.description || null;
+    if (patch.notes !== undefined) updates.notes = patch.notes || null;
     if (patch.status !== undefined) updates.status = patch.status;
     if (patch.address !== undefined) updates.address = normalizeAddress(patch.address);
-    if (patch.contactName !== undefined) updates.contact_name = patch.contactName ?? null;
+    if (patch.contactName !== undefined) updates.contact_name = patch.contactName || null;
     if (patch.contactEmail !== undefined)
       updates.contact_email = patch.contactEmail ? patch.contactEmail.toLowerCase() : null;
-    if (patch.contactPhone !== undefined) updates.contact_phone = patch.contactPhone ?? null;
+    if (patch.contactPhone !== undefined) updates.contact_phone = patch.contactPhone || null;
     if (Object.keys(updates).length > 0) {
+      const prior = await readCharterBefore(this.ctx, id);
       // The changed row is asked back, as archive() and restore() below do
       // (S41): a filtered update that matches no row is not an error, so only
       // the returned row proves a charter of this organization changed. No row
@@ -243,10 +337,16 @@ export class ChartersService {
         .eq('id', id)
         .select('id')
         .maybeSingle();
-      if (error) throw new ServiceError('internal_error', error.message);
+      if (error) throwCodeWriteError(error);
       if (!row) throw new ServiceError('not_found', 'Charter not found.');
       await audit(
-        { event: 'charter.updated', entityType: 'charter', entityId: id, after: patch },
+        {
+          event: 'charter.updated',
+          entityType: 'charter',
+          entityId: id,
+          before: storedUnderPatchKeys(prior, patch, CHARTER_PATCH_COLUMNS),
+          after: patch,
+        },
         this.ctx,
       );
       return;

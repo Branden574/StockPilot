@@ -3,11 +3,13 @@ import { z } from 'zod';
 
 import { orderLineItemName } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { answerModuleState } from '@/server/lib/api-error-response';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { resolveSignatureToken, SIGNATURE_TOKEN_RE } from '@/server/lib/order-secrets';
 import { isModuleEnabled } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,8 +40,14 @@ function notFound() {
 }
 
 export async function POST(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  // A read by POST (the token rides in the body): a member who must set up an
+  // authenticator first is held before the body is read
+  // (server/lib/api-read-context.ts). Only a signed-in member reaches this
+  // route; anyone else is the 401 below.
+  const read = await apiReadContext(req, 'read');
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   let body: unknown;
   try {
@@ -49,7 +57,15 @@ export async function POST(req: NextRequest) {
   }
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return notFound();
-  if (!isModuleEnabled(ctx, 'orders')) return notFound();
+  let ordersOn: boolean;
+  try {
+    ordersOn = isModuleEnabled(ctx, 'orders');
+  } catch (e) {
+    // A module state that could not be read (docket S81): the fixed
+    // try-again answer, never the not-found an off module gets.
+    return answerModuleState(e, 'orders.signature-lookup.module_state');
+  }
+  if (!ordersOn) return notFound();
 
   try {
     const match = await resolveSignatureToken<{ id: string; organization_id: string }>(

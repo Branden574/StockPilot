@@ -11,6 +11,7 @@ import { liquidGlassRollout } from '@/components/theme/appearance-flag';
 import { AppearanceProvider } from '@/components/theme/appearance-provider';
 import { appearanceScript } from '@/components/theme/appearance-script';
 import { ThemeProvider } from '@/components/theme/theme-provider';
+import { THEME_FIRST_PAINT_SCRIPT } from '@/components/theme/theme-script';
 
 import { APP_DESCRIPTION, APP_NAME } from '@stockpilot/core';
 
@@ -131,12 +132,22 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         is unchanged. It is the only thing glass adds to <head>: the scene
         illustration is named by the glass stylesheet alone
         (styles/liquid-glass/scene.css), never by an element or a preload.
+
+        Then the light/dark first-paint script (components/theme/theme-script.ts),
+        in every rollout: our own copy of what next-themes' script did, whose
+        copy the ThemeProvider now renders inert (type="text/plain").
+
+        CSP (docket B17 step 2): this layout cannot read the request's nonce
+        (that would make every public page dynamic), so the stricter policy
+        allows these two scripts by their sha256 (FIRST_PAINT_SCRIPT_HASHES in
+        lib/security/csp.ts; layout.csp-hashes.test.tsx fails if either text
+        changes without its hash). The enforced policy still allows
+        'unsafe-inline' and carries no hash.
       */}
-      {glassScript ? (
-        <head>
-          <script dangerouslySetInnerHTML={{ __html: glassScript }} />
-        </head>
-      ) : null}
+      <head>
+        {glassScript ? <script dangerouslySetInnerHTML={{ __html: glassScript }} /> : null}
+        <script dangerouslySetInnerHTML={{ __html: THEME_FIRST_PAINT_SCRIPT }} />
+      </head>
       <body className="bg-background min-h-screen font-sans antialiased">
         <ThemeProvider>
           {/*

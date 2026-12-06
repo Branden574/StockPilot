@@ -182,7 +182,7 @@ describe('item screen: the card', () => {
     );
     // A hook: above the screen's early return for a missing item.
     expect(item.indexOf('useItemVerification(')).toBeLessThan(
-      item.indexOf('if (!item) {\n    return ('),
+      item.indexOf('if (!item || item.organization_id !== orgId) {\n    return ('),
     );
   });
 

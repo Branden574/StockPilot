@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { internalErrorResponse, unreadableRequestResponse } from '@/server/lib/api-error-response';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService } from '@/server/services/po-imports';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { ServiceError } from '@/server/services/context';
 
-import { optionalPoImportDisplayNameSchema } from '@stockpilot/core';
+import { checkPoNumber, optionalPoImportDisplayNameSchema, poNumberRefusal } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -141,7 +145,7 @@ function parseDisplayNames(
  */
 export async function POST(req: Request) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // PO scan extraction is the heaviest Gemini call in the app — up to
   // 5 files * 8 MB each * multi-second vision runs. The cap exists ONLY to stop
@@ -229,6 +233,17 @@ export async function POST(req: Request) {
   const warehouseId =
     typeof form.get('warehouseId') === 'string' ? (form.get('warehouseId') as string) : null;
 
+  // Optional PO number typed before the scan. It wins over what the scan reads.
+  // Same check as the review box and the number read off the document.
+  const typedCheck = checkPoNumber(form.get('poNumber'));
+  if (!typedCheck.ok) {
+    return NextResponse.json(
+      { error: 'validation_error', message: poNumberRefusal(typedCheck.reason) },
+      { status: 400 },
+    );
+  }
+  const poNumber = typedCheck.value;
+
   // Read every file's bytes upfront so Gemini gets all frames in one call.
   const files = await Promise.all(
     fileEntries.map(async (f) => ({
@@ -263,6 +278,18 @@ export async function POST(req: Request) {
 
   const svc = new PoImportsService(ctx);
 
+  // One typed number cannot belong to several purchase orders.
+  if (poNumber && mode === 'separate') {
+    return NextResponse.json(
+      {
+        error: 'validation_error',
+        message:
+          'A typed PO number belongs to one purchase order. Scan one file at a time, or combine the pages into one PO, or clear the PO number.',
+      },
+      { status: 400 },
+    );
+  }
+
   if (mode === 'separate') {
     // One import per file, extracted independently. A file that isn't a
     // readable PO is skipped and reported — it must not sink the whole batch.
@@ -290,6 +317,16 @@ export async function POST(req: Request) {
           lowConfidenceLines: r.lowConfidenceLines,
         });
       } catch (e) {
+        // A module state that could not be read (docket S81) is no verdict on
+        // the file: the whole request answers a 5xx and can be sent again. The
+        // module check runs before the first file's work, so no import of this
+        // batch exists yet when it refuses.
+        if (e instanceof ModulesUnavailableError) {
+          return internalErrorResponse(e, 'po-imports.scan.separate', {
+            organizationId: ctx.organizationId,
+            userIdHash: accountIdHash(ctx.userId),
+          });
+        }
         const message =
           e instanceof ServiceError
             ? e.message
@@ -298,7 +335,7 @@ export async function POST(req: Request) {
           void reportError(e, {
             tag: 'po-imports.scan.separate',
             organizationId: ctx.organizationId,
-            userIdHash: ctx.userId,
+            userIdHash: accountIdHash(ctx.userId),
           });
         }
         failed.push({ fileName: file.fileName, message });
@@ -326,6 +363,7 @@ export async function POST(req: Request) {
       vendorId,
       warehouseId,
       displayName: displayNames[0] ?? null,
+      poNumber,
     });
     return NextResponse.json({
       ok: true,
@@ -334,20 +372,12 @@ export async function POST(req: Request) {
       lowConfidenceLines: result.lowConfidenceLines,
     });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      // Use the shared mapper rather than a hand-rolled ladder: the local one
-      // had no 'conflict' case, so a legitimate 409 (concurrent re-import of
-      // the same file) reached the browser as a 500 with a red console error,
-      // making an ordinary "someone beat you to it" look like a crash.
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // Storage, the vision call or a database write: reported, never answered.
-    return internalErrorResponse(e, 'po-imports.scan', {
+    // A refusal keeps its own status (a concurrent re-import of the same file
+    // is a 409). Storage, the vision call or a database write: reported,
+    // never answered.
+    return serviceErrorResponse(e, 'po-imports.scan', {
       organizationId: ctx.organizationId,
-      userIdHash: ctx.userId,
+      userIdHash: accountIdHash(ctx.userId),
     });
   }
 }

@@ -163,6 +163,10 @@ describe('routes that rely on the late skeleton', () => {
       'orders/manage-items/page.tsx',
       'orders/page.tsx',
       'page.tsx',
+      // Policy sign-off (security tools part 8): no loading.tsx on purpose; the
+      // late skeleton draws the generic page shape.
+      'policies/[id]/page.tsx',
+      'policies/page.tsx',
       'support/page.tsx',
     ]);
   });

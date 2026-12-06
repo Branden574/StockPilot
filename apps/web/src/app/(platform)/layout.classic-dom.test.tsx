@@ -44,6 +44,9 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/platform' }));
 vi.mock('@/lib/auth/platform-admin', () => ({
   requirePlatformAdmin: vi.fn(async () => ({ userId: 'god', email: 'operator@example.test' })),
 }));
+vi.mock('@/server/security/auto-response/admin-network', () => ({
+  noteAdminNetworkAfterConsoleGate: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: () => ({

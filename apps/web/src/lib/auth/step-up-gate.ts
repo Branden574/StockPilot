@@ -5,15 +5,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { factorsOf, type MfaFactorList } from '@/lib/auth/mfa-factors';
+import { readOrganizationMfaPolicy } from '@/lib/auth/mfa-policy';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
+import { orgRowFromMembership, type BundleMembership } from '@/lib/auth/request-context-bundle';
 import { orSessionEnded } from '@/lib/auth/session-ended';
 import {
   getVerifiedSessionClaimsForRequest,
   readVerifiedSessionClaimsOf,
   type VerifiedSessionClaims,
 } from '@/lib/auth/verified-claims';
-import { getMfaFactorsForRequest } from '@/lib/dashboard/request-cache';
+import { getMfaFactorsForRequest, getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 
-import { stepUpOwed } from '@stockpilot/core';
+import { authenticatorSetUpOwed, stepUpOwed, type Role } from '@stockpilot/core';
 
 /**
  * Does the signed-in member's session still owe its authenticator code?
@@ -25,8 +28,8 @@ import { stepUpOwed } from '@stockpilot/core';
  * /signin/mfa until the session is at aal2. The rule itself is the one copy in
  * @stockpilot/core (stepUpOwed), which the API context and the phone read too.
  * Whether an organization's policy requires a factor from a member who has
- * none is not asked here: the dashboard layout and assertPermission answer
- * that, as before.
+ * none is the second question, authenticatorSetUpIsOwed below, which
+ * requireOrgContext() asks once the organization and the role are resolved.
  *
  * WHAT IT READS, AND WHAT THAT COSTS.
  *   1. The session's verified claims (lib/auth/verified-claims): a local
@@ -124,6 +127,133 @@ export async function stepUpIsOwed(reads: StepUpReads, userId: string): Promise<
   if (aal === 'aal2') return false;
   const own = factorsOf(await orSessionEnded(reads.factors()), userId);
   return own ? stepUpOwed(own, aal) : true;
+}
+
+/**
+ * Does the member the context resolved owe authenticator SET-UP: does their
+ * organization's policy require an authenticator of their role while they have
+ * no verified one (authenticatorSetUpOwed in @stockpilot/core)? Asked by
+ * requireOrgContext() after stepUpIsOwed() above, on the same reads.
+ *
+ * WHAT IT READS. Nothing new for the sessions that matter:
+ *   - at aal2 (this member's own claims) the answer is no, from the claims
+ *     alone. Such a session entered a code, so it had a factor. Reading the
+ *     list here too would add an Auth round trip to every page and action of
+ *     such a session that does not already have one under way. If its last
+ *     verified factor was removed since, that session's reads and writes are
+ *     refused where the services ask for an authenticator (they read the
+ *     list). The dashboard layout, which has the list in hand on a full page
+ *     load or a refresh, also shows it a set-up prompt where the page would
+ *     be; that is a prompt, not a data stop (the page still runs), and the
+ *     layout never redirects. One exception reads more: when the membership
+ *     does not carry the organization's policy (aal2SessionHeldForUnreadPolicy
+ *     below);
+ *   - otherwise the factor list is the one stepUpIsOwed() already awaited
+ *     (the same promise), and a verified factor there means the code was owed
+ *     and the member never got this far;
+ *   - the policy comes from the membership that resolved the context
+ *     (`held`), and only without one from the request-cached organization
+ *     row the dashboard layout reads too. A read that FAILED throws, the
+ *     "could not check your access" state, as it does in the layout; so does
+ *     a row that came back empty or with a value that is not a policy, for a
+ *     member with no verified factor (policyNotRead below).
+ */
+export async function authenticatorSetUpIsOwed(
+  reads: StepUpReads,
+  member: { userId: string; organizationId: string; role: Role },
+  held: BundleMembership | null,
+): Promise<boolean> {
+  const claims = await reads.claims;
+  if (claims?.userId === member.userId && claims.aal === 'aal2') {
+    return aal2SessionHeldForUnreadPolicy(reads, member, held);
+  }
+  const own = factorsOf(await orSessionEnded(reads.factors()), member.userId);
+  // Another account's list: stepUpIsOwed() already sent this session to the
+  // code page, so this is never reached with one; no answer, no set-up.
+  if (!own) return false;
+  return authenticatorSetUpIsOwedByUser(member, held, own);
+}
+
+/**
+ * A SESSION AT AAL2, which owes no set-up: it entered a code, so it had a
+ * factor. Answered from the membership's policy with no read when it carries
+ * one, which is every request whose context came back in one round trip with
+ * its organization: false, as for every session at aal2.
+ *
+ * When the policy was not read (the membership carries no organization row,
+ * or no membership was held), the request-cached organization row is asked
+ * (the one the dashboard layout reads too). A policy read there: false. Not
+ * read: the member's own factor list decides. A verified factor passes, as
+ * at aal2 in every state. None left (it was removed after this token was
+ * issued), or a list that is not this member's: the could-not-check error
+ * (policyNotRead below), so the page and every action refuse on their own,
+ * before any work, whatever they read; the layout shows its could-not-check
+ * panel in place of the page. A read that fails throws its own could-not-check
+ * error. These reads happen only on that path; a session at aal2 whose
+ * membership carries its policy reads nothing here.
+ */
+async function aal2SessionHeldForUnreadPolicy(
+  reads: StepUpReads,
+  member: { userId: string; organizationId: string },
+  held: BundleMembership | null,
+): Promise<false> {
+  if (readOrganizationMfaPolicy(orgRowFromMembership(held)) !== null) return false;
+  const orgRow = await getOrgRowForRequest(member.organizationId);
+  if (readOrganizationMfaPolicy(orgRow) !== null) return false;
+  const own = factorsOf(await orSessionEnded(reads.factors()), member.userId);
+  if (own?.some((f) => f.status === 'verified')) return false;
+  throw policyNotRead(orgRow);
+}
+
+/**
+ * The same set-up question for a funnel that validated its own user with
+ * getUser() instead of asking requireOrgContext(): the sign-in email change
+ * (server/actions/email-change.ts), which must still work for an account with
+ * no organization. `factors` are that account's own, from that same getUser()
+ * answer; `member` and `held` are the organization requireOrgContext()
+ * resolves for this request and the membership it came from
+ * (readSessionOrganization in lib/auth/session.ts).
+ *
+ * The policy is read as above: from the membership when it carries the
+ * organization row, else the request-cached row. A read that FAILED throws
+ * OrganizationRowUnavailableError, the "could not check your access" state,
+ * and so does a row that came back empty or with a value that is not a policy
+ * (policyNotRead below). A verified factor reads nothing.
+ */
+export async function authenticatorSetUpIsOwedByUser(
+  member: { organizationId: string; role: Role },
+  held: BundleMembership | null,
+  factors: ReadonlyArray<{ readonly status?: string | null }> | null | undefined,
+): Promise<boolean> {
+  if ((factors ?? []).some((f) => f.status === 'verified')) return false;
+  const orgRow = orgRowFromMembership(held) ?? (await getOrgRowForRequest(member.organizationId));
+  const policy = readOrganizationMfaPolicy(orgRow);
+  if (policy === null) throw policyNotRead(orgRow);
+  return authenticatorSetUpOwed(policy, member.role, factors);
+}
+
+/**
+ * THE POLICY WAS NOT READ: the organization row came back hidden from this
+ * member, or with a value that is not a policy. Held to the strictest policy
+ * (enforcedMfaPolicy), a member with no verified authenticator would owe
+ * set-up, but whether their organization asks for one is not known, so
+ * "set up an authenticator" would be a guess. They are told what is true:
+ * their access could not be checked, try again. The error is
+ * OrganizationRowUnavailableError, the state a row read that FAILED is in
+ * already: a page shows its "couldn't check your access" card, a Server
+ * Action answers the class's try-again sentence, and nothing is written (it
+ * is thrown where the set-up redirect would have been). Nothing passes that
+ * the strictest policy refuses: the member gets no context. A verified factor
+ * never reaches here (it reads nothing, above).
+ *
+ * One log line with the cause code, never a value from the row.
+ */
+function policyNotRead(orgRow: unknown): OrganizationRowUnavailableError {
+  console.warn(
+    '[step-up-gate] authenticator policy not read:',
+    orgRow ? 'not_a_policy' : 'hidden_row',
+  );
+  return new OrganizationRowUnavailableError();
 }
 
 /**

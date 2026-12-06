@@ -34,22 +34,31 @@
 
 import { redactTokens } from './redact-urls';
 
-const MESSAGE_MAX = 500;
-const PART_MAX = 200;
+/** The longest message a report carries. */
+export const MESSAGE_MAX = 500;
+/** The longest hint or cause a report carries. */
+export const PART_MAX = 200;
 const CODE_RE = /^[A-Za-z0-9_]{1,32}$/;
 const CAUSE_PREFIX = 'Caused by: ';
 
 /** The text for a value that has neither a message nor a text of its own. */
 export const NO_MESSAGE_TEXT = 'Non-Error object with no message';
 
-/** Redact first, then cut: a cut can never leave part of a credential behind. */
-function clip(text: string, max: number): string {
+/**
+ * Redact first, then cut: a cut can never leave part of a credential behind.
+ * Also postgrestErrorText's rule for each piece of its text
+ * (server/services/lib/postgrest-error.ts).
+ */
+export function clip(text: string, max: number): string {
   const redacted = redactTokens(text);
   return redacted.length > max ? `${redacted.slice(0, max)}…` : redacted;
 }
 
-/** postgrest-js's network-failure details: the first "Caused by:" line only. */
-function causeOf(details: unknown): string | null {
+/**
+ * postgrest-js's network-failure details: the first "Caused by:" line only.
+ * Also postgrestErrorText's rule (server/services/lib/postgrest-error.ts).
+ */
+export function causeOf(details: unknown): string | null {
   if (typeof details !== 'string') return null;
   const line = details.split('\n').find((l) => l.startsWith(CAUSE_PREFIX));
   const cause = line?.slice(CAUSE_PREFIX.length).trim();

@@ -6,20 +6,21 @@ import { z } from 'zod';
 
 import { currentUserIsPlatformAdmin } from '@/lib/auth/platform-admin';
 import { requireOrgContext, requireSession } from '@/lib/auth/session';
+import { clientIpFromHeaders } from '@/lib/client-ip';
+import { rethrowControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { isValidStoragePath, supportAttachmentPathShape } from '@/lib/storage-path';
+import { ServiceError } from '@/server/services/context';
 import {
-  OBJECT_FILENAME_SEGMENT,
-  escapeRegExpLiteral,
-  isValidStoragePath,
-} from '@/lib/storage-path';
-import {
+  SUPPORT_SCREENSHOT_UNREADABLE_MESSAGE,
   TICKET_CATEGORIES,
   TICKET_PRIORITIES,
   TICKET_STATUSES,
   createSupportTicket,
   updateSupportTicket,
 } from '@/server/services/support-tickets';
+import { verifyStoredDocumentOrDelete } from '@/server/services/upload-verification';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
@@ -49,10 +50,8 @@ export async function createSupportTicketAction(
   if (data.company && data.company.trim().length > 0) return ok({ id: 'received' });
 
   const h = await headers();
-  // Only trust x-forwarded-for on Vercel (it strips client-supplied XFF there).
-  const onVercel = process.env.VERCEL === '1';
-  const xff = onVercel ? h.get('x-forwarded-for') : null;
-  const ip = xff?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
+  // The one rule (lib/client-ip.ts): x-forwarded-for only on Vercel.
+  const ip = clientIpFromHeaders(h);
   const userAgent = h.get('user-agent') ?? null;
 
   // Fail-CLOSED: this is an unauthenticated surface, so a limiter outage must
@@ -95,15 +94,16 @@ const dashboardSchema = z.object({
 
 export type DashboardTicketResult = { ok: true } | { ok: false; error: string };
 
-/**
+/*
  * `{userId}/{file}` — the ONLY shape a support screenshot is ever minted as,
  * on either platform:
  *   web    `${userId}/${crypto.randomUUID()}.${ext}`  support-ticket-form.tsx
  *   mobile `${user.id}/${base36x12}.${ext}`           (drawer)/support.tsx
  *
  * Two segments, like `orgLogoPathShape` — a support attachment has no parent
- * entity below the user. Not exported: a `'use server'` module may only export
- * async functions.
+ * entity below the user. The shape lives in lib/storage-path.ts
+ * (supportAttachmentPathShape) since part 6, so the phone route checks the
+ * same shape.
  *
  * WHY A SHAPE AND NOT A PREFIX (SP-142): this gate used to be
  * `attachmentPath.startsWith(`${ctx.userId}/`)`, which is exactly the negative
@@ -120,9 +120,6 @@ export type DashboardTicketResult = { ok: true } | { ok: false; error: string };
  * turned a stored row into a service-role-signed read of another org's
  * object in another bucket. Store only paths that cannot mean that.
  */
-function supportAttachmentPathShape(userId: string): RegExp {
-  return new RegExp(`^${escapeRegExpLiteral(userId)}/${OBJECT_FILENAME_SEGMENT}$`);
-}
 
 /**
  * In-app "Support & feedback" submission. Unlike the public marketing action
@@ -160,6 +157,24 @@ export async function submitDashboardTicketAction(
   const limit = await checkRateLimit(`support:user:${ctx.userId}`, 10, 60 * 60 * 1000, 'closed');
   if (!limit.allowed) {
     return { ok: false, error: 'Too many tickets in the last hour. Please try again later.' };
+  }
+
+  // Part 6: the screenshot's finalize. Nothing had read its bytes (the
+  // bucket's allowed_mime_types only see the browser's Content-Type). The
+  // one upload check reads it; a refusal removes it, records a security
+  // event in this organization, and the ticket is not sent, with a plain
+  // sentence, so the person can attach a real screenshot and send again.
+  if (data.attachmentPath) {
+    try {
+      await verifyStoredDocumentOrDelete(ctx, 'support-attachments', data.attachmentPath, {
+        unreadableMessage: SUPPORT_SCREENSHOT_UNREADABLE_MESSAGE,
+      });
+    } catch (e) {
+      rethrowControlFlow(e);
+      if (e instanceof ServiceError) return { ok: false, error: e.message };
+      void reportError(e, { tag: 'support-tickets.dashboard-screenshot' });
+      return { ok: false, error: 'Could not submit your request. Please try again.' };
+    }
   }
 
   try {

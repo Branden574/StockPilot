@@ -536,7 +536,12 @@ export class ConnectionsService {
     }
     try {
       await new ZendeskClient({ subdomain, email, apiToken }).validateToken();
-    } catch {
+    } catch (e) {
+      // A check stopped by its timeout (ZENDESK_REQUEST_TIMEOUT_MS) got no
+      // answer from Zendesk, so it says nothing about the credentials.
+      if ((e as { name?: unknown } | null)?.name === 'TimeoutError') {
+        throw new ServiceError('validation_error', 'Zendesk did not answer in time. Try again.');
+      }
       throw new ServiceError('validation_error', 'Zendesk rejected these credentials. Check the subdomain, agent email, and API token.');
     }
 

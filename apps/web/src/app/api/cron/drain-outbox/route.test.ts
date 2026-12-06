@@ -69,6 +69,7 @@ vi.mock('@/server/connectors/secret-store', () => ({
   putConnectionSecret: vi.fn(async () => 'secret-1'),
 }));
 
+import { reportError } from '@/lib/error-reporter';
 import { CONNECTOR_START_RESERVE_MS, DRAIN_OUTBOX_DEADLINE_MS } from '@/server/connectors/drainer';
 import { WEBHOOK_DRAIN_SHARE_MS } from '@/server/services/integration-events';
 
@@ -115,6 +116,54 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+/**
+ * docket B113: the expired "act as" sweep ran last, inside the same try as
+ * the export drain, so a drain that threw skipped it for that run. It now runs
+ * first, in its own try: neither one's failure stops the other.
+ */
+describe('GET /api/cron/drain-outbox: the impersonation sweep runs whatever the drain does', () => {
+  beforeEach(() => {
+    vi.mocked(reportError).mockClear();
+    sweepExpiredImpersonations.mockClear();
+  });
+
+  it('runs first, before any drain stage, with the run start as its clock', async () => {
+    adminWithOneQuickBooksConnection();
+
+    const res = await GET(cronRequest());
+
+    expect(res.status).toBe(200);
+    expect(sweepExpiredImpersonations).toHaveBeenCalledTimes(1);
+    expect(sweepExpiredImpersonations).toHaveBeenCalledWith(START.getTime());
+    expect(sweepExpiredImpersonations.mock.invocationCallOrder[0]).toBeLessThan(
+      drainIntegrationDeliveries.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('still runs when the export drain throws', async () => {
+    adminWithOneQuickBooksConnection();
+    runDrain.mockRejectedValueOnce(new Error('connector_drain_candidates: statement timeout'));
+
+    const res = await GET(cronRequest());
+
+    expect(res.status).toBe(500);
+    expect(sweepExpiredImpersonations).toHaveBeenCalledTimes(1);
+  });
+
+  it('a sweep that throws is reported, and the drain still runs and answers', async () => {
+    adminWithOneQuickBooksConnection();
+    const failure = new Error('platform_impersonation_sessions: statement timeout');
+    sweepExpiredImpersonations.mockRejectedValueOnce(failure);
+
+    const res = await GET(cronRequest());
+
+    expect(res.status).toBe(200);
+    expect(runDrain).toHaveBeenCalledTimes(1);
+    expect(drainIntegrationDeliveries).toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledWith(failure, { tag: 'cron.impersonation-sweep' });
+  });
 });
 
 describe('GET /api/cron/drain-outbox: one deadline for the whole run', () => {
@@ -241,8 +290,8 @@ describe('GET /api/cron/drain-outbox: work left for the next tick is said', () =
     expect(drainIntegrationDeliveries).toHaveBeenNthCalledWith(2, stub.client, START, undefined, {
       deadlineAt: START.getTime() + DRAIN_OUTBOX_DEADLINE_MS,
     });
-    // After the exports, the valuation and the impersonation sweep: the sweep
-    // never waits on deliveries.
+    // After the exports and the valuation (the impersonation sweep ran first,
+    // so it never waits on deliveries).
     const second = drainIntegrationDeliveries.mock.invocationCallOrder[1] ?? 0;
     expect(runDrain.mock.invocationCallOrder[0]).toBeLessThan(second);
     expect(maybePostMonthlyValuation.mock.invocationCallOrder[0]).toBeLessThan(second);

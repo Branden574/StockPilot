@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-racks-visible (2026-12-04): the racks shown first on the
+ * pick page release is published at the top, directly below the Liquid Glass
+ * draft and above the choosing the rack when picking release. It has two entries
+ * for every member (no audience, no link): the pick page lists the racks before a
+ * quantity is entered, and Mark picking complete says where the stock will come
+ * from. It says nothing about how anything could be misused.
+ */
+const ID = 'picking-racks-shown-first-2026-12';
+const PICK_ID = 'picking-rack-choice-2026-12';
+const AT = '2026-12-04T04:47:00Z';
+const PLACEHOLDER_AT = '2026-12-06T16:23:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the racks shown first on the pick page release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the choosing the rack release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[10]?.id).toBe(ID);
+    expect(RELEASES[11]?.id).toBe(PICK_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PICK_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for every member, with no audience, no link and at most 600 characters changed', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['pick-page-racks-first', 'improved', 'Picking'],
+      ['mark-picking-complete-shows-racks', 'improved', 'Picking'],
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.audience).toBeUndefined();
+      expect(entry.link).toBeUndefined();
+      expect(entry.whatChanged.length).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it('says what changed in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'lists the racks holding each item as soon as it opens',
+      'with how many each holds and the suggested rack marked',
+      'Enter a quantity, then choose the rack to take it from.',
+      'shows the first four, then \\"and N more\\"',
+      'The full list appears once you enter a quantity',
+      'lists each item and the racks it will be taken from',
+      'Notebook: 30 from RC-A, 15 from RC-B',
+      '\\"Change racks\\" opens the digital pick',
+      'Completing works as before',
+      'Pickers now see this confirmation each time they mark picking complete',
+      'choose \\"Change racks\\" before completing, so each rack\'s count stays right',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, nothing about misuse', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    expect(text).not.toMatch(/\bbook/);
+    for (const word of ['!', 'secur', 'attack', 'bypass', 'vulnerab', 'exploit', 'leak', 'abuse', 'misuse']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

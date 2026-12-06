@@ -39,6 +39,7 @@ function parseStub(opts: {
         source_type: opts.sourceType,
         storage_path: `org-test/po-imports/imp.${opts.sourceType}`,
         vendor_id: null,
+        parsed_json: { enteredPoNumber: 'XYZ-777' },
       },
       error: null,
     },
@@ -122,5 +123,54 @@ describe("PoImportsService.parseImport stores the app's words for a file it coul
     expect((vi.mocked(reportError).mock.calls[0]![0] as Error).message).toContain(
       'Object not found',
     );
+  });
+});
+
+describe('the parse reads the stored file with a signal of its own (review round 3, R3-6)', () => {
+  it('the download is handed a signal, aborted once it has answered, so no second copy is kept', async () => {
+    const handed: unknown[][] = [];
+    const stub = parseStub({
+      sourceType: 'pdf',
+      download: async (...args: unknown[]) => {
+        handed.push(args);
+        return { data: bytes('PK\u0003\u0004 a zip, not a pdf'), error: null };
+      },
+    });
+    await new PoImportsService(makeServiceContext(stub.client) as never).parseImport(IMPORT_ID);
+    expect(handed).toHaveLength(1);
+    const [path, , parameters] = handed[0] as [string, unknown, { signal?: AbortSignal } | undefined];
+    expect(path).toBe('org-test/po-imports/imp.pdf');
+    expect(parameters?.signal).toBeInstanceOf(AbortSignal);
+    expect(parameters!.signal!.aborted).toBe(true);
+  });
+});
+
+
+describe('a re-read of the file keeps the number typed before the import', () => {
+  it('writes the typed number back beside the freshly parsed header', async () => {
+    mockParsePoFile.mockResolvedValueOnce({
+      poNumber: 'ABC-000123',
+      vendorName: 'Acme',
+      poDate: null,
+      description: null,
+      preparedBy: null,
+      workflow: null,
+      reason: null,
+      comments: null,
+      shippingAddress: null,
+      contactName: null,
+      contactPhone: null,
+      totalAmount: null,
+      lines: [],
+    });
+    const stub = parseStub({
+      sourceType: 'csv',
+      download: async () => ({ data: bytes('a,b\n1,2\n'), error: null }),
+    });
+    await new PoImportsService(makeServiceContext(stub.client) as never).parseImport(IMPORT_ID);
+    const updates = (stub.chainArgsAll.get('po_imports.update') ?? []).map((a) => a[0]?.[0] as Record<string, unknown>);
+    const parsedWrite = updates.find((u) => u && 'parsed_json' in u) as { parsed_json: Record<string, unknown> };
+    expect(parsedWrite.parsed_json.enteredPoNumber).toBe('XYZ-777');
+    expect(parsedWrite.parsed_json.poNumber).toBe('ABC-000123');
   });
 });

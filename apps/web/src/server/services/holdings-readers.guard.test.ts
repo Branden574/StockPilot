@@ -80,7 +80,7 @@ const READERS: Record<string, Entry> = {
   'server/services/inventory.ts::holdingsForItemIds': {
     classification: 'folds-hidden',
     count: 1,
-    why: 'The shared batched reader. Every caller that adds up or decides folds the hidden totals: list, the bulk archive guard, the crate rule input and bulk Set rack. placementBreakdown lines are completed by list()\'s elsewhere_quantity on the Items page.',
+    why: 'The shared batched reader. Every caller that adds up or decides folds the hidden totals: list, the bulk archive guard, the crate rule input and bulk Set rack. placementBreakdown lines are completed by list()\'s elsewhere_quantity on the Items page. placedHoldingsForItems (the Staging put-away dialog\'s rack-to-crate switch) is complete-by-scope: it neither adds up nor judges emptiness, it only offers a crate the caller can already see and place into, and the page drops any holding whose location is not an offered destination.',
     foldedBy: [
       'list',
       'assertBulkArchivableOrThrow',
@@ -91,7 +91,7 @@ const READERS: Record<string, Entry> = {
   'server/services/inventory.ts::resolveAdjustLocation': {
     classification: 'complete-by-scope',
     count: 1,
-    why: 'Picks the location an adjust lands in; it must be one the caller can write, which is what they can see (0371 design: now falls back to their own Unplaced instead of a 403).',
+    why: 'Picks the location an adjust lands in; it must be one the caller can write, which is what they can see (0371 design: now falls back to their own Unplaced instead of a 403). The same read also carries each location\'s rack position and warehouse so a crate on the dominant rack can be chosen instead (crateOnRackInstead reads nothing itself); that crate is in the rack\'s own warehouse, so it is in scope too.',
   },
   'server/services/inventory.ts::removeStockFromLocation': {
     classification: 'complete-by-scope',

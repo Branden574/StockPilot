@@ -75,6 +75,44 @@ describe('MaintenancePhotosPanel endpoints', () => {
     });
   });
 
+  it('a finalize the server was too busy to finish (503) keeps its upload: Retry resends that finalize, never a second upload', async () => {
+    const onChange = vi.fn();
+    const base = fetchSpy.getMockImplementation() as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    let finalizes = 0;
+    fetchSpy.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/attachments/finalize')) {
+        finalizes += 1;
+        if (finalizes === 1) {
+          return {
+            ok: false,
+            status: 503,
+            json: async () => ({
+              error: 'server_busy',
+              message: 'Something went wrong. Please try again.',
+            }),
+          } as Response;
+        }
+      }
+      return base(url, init);
+    });
+    render(<MaintenancePhotosPanel requestId="r1" photos={[]} onChange={onChange} />);
+    await userEvent.upload(fileInput(), jpeg());
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry leak.jpg' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(urls).toEqual([
+      '/api/v1/maintenance-requests/r1/attachments',
+      'https://storage.example.test/master',
+      '/api/v1/maintenance-requests/r1/attachments/finalize',
+      '/api/v1/maintenance-requests/r1/attachments/finalize',
+    ]);
+    expect(fetchSpy.mock.calls[3]![1]).toEqual(fetchSpy.mock.calls[2]![1]);
+  });
+
   it('the maintenance default removes at once (no dialog), and a failed DELETE says so', async () => {
     fetchSpy.mockImplementation(async () => {
       throw new TypeError('Failed to fetch');

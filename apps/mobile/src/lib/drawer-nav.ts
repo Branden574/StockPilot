@@ -85,3 +85,50 @@ export function drawerSectionsFor(
     })),
   }));
 }
+
+/**
+ * POLICIES (security tools part 8): a phone-only row, not in the registry
+ * (the web lists its member page on the Security page and in its banner, not
+ * in the sidebar). It goes at the end of WORKSPACE, after Settings and the
+ * registry's own rows there, and only for a member who has had a policy in
+ * this workspace on this phone (policies-state.ts policiesInMenu: the first
+ * list read that held one). Every member may read their own policies, so it
+ * asks no role, module or permission. The label is core's
+ * (POLICY_MEMBER_COPY.pageTitle), never typed in the drawer.
+ */
+export const POLICIES_DRAWER_HREF = '/policies';
+
+export function withPoliciesItem(
+  sections: DrawerNavSection[],
+  show: boolean,
+  label: string,
+): DrawerNavSection[] {
+  if (!show) return sections;
+  const item: DrawerNavItem = {
+    id: `policies:${POLICIES_DRAWER_HREF}`,
+    href: POLICIES_DRAWER_HREF,
+    label,
+    icon: NAV_ICONS.FileCheck ?? NAV_ICONS.Box,
+  };
+  const at = sections.findIndex((s) => s.label === SECTION_LABEL.workspace);
+  if (at === -1) return [...sections, { label: SECTION_LABEL.workspace, items: [item] }];
+  return sections.map((s, i) => (i === at ? { ...s, items: [...s.items, item] } : s));
+}
+
+/**
+ * Whether the side menu lists `href` for this member: the very rule that draws
+ * the menu (drawerSectionsFor, core resolveSurface on the mobile_drawer
+ * surface). A screen reached another way (a Home card, a deep link, a
+ * notification) asks this, so it never opens for a member the menu hides it
+ * from, and the two can never disagree (screen-access.ts).
+ */
+export function drawerOffers(
+  href: string,
+  role: Role,
+  enabledModules: Set<ModuleId>,
+  permissions?: ReadonlySet<Permission>,
+): boolean {
+  return drawerSectionsFor(role, enabledModules, permissions).some((section) =>
+    section.items.some((item) => item.href === href),
+  );
+}
