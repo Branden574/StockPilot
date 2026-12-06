@@ -412,3 +412,13 @@ describe('store and simulator builds embed default from eas.json', () => {
     expect(eas.build['simulator-ota-test']?.extends).toBe('simulator');
   });
 });
+
+describe('the source map upload pins the Sentry CLI', () => {
+  it('runs @sentry/cli at exactly 3.8.2, never unpinned or a range', () => {
+    const text = readFileSync(SCRIPT, 'utf8');
+    const lines = text.split('\n').filter((l) => l.includes('@sentry/cli'));
+    const uploads = lines.filter((l) => l.includes('pnpm dlx'));
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]!.trim()).toMatch(/^pnpm dlx @sentry\/cli@3\.8\.2 sourcemaps upload/);
+  });
+});
