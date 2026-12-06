@@ -9,8 +9,8 @@
 --        production's own keys) and no composite key or column-list SET NULL
 --        to a person;
 --    K2  no RESTRICT or NO ACTION key to a person in any schema;
---    K3  the CASCADE person keys in public are exactly the 27 personal ones (0399
---        and 0418 add one each, 0474 two, 0475 three, 0482 one) (delivery_locations
+--    K3  the CASCADE person keys in public are exactly the 28 personal ones (0399
+--        and 0418 add one each, 0474 two, 0475 three, 0482 one, 0511 one) (delivery_locations
 --        and order_submissions added, invites gone);
 --    K4  the tables carrying deleted_users are exactly the 16 of the narrow
 --        scope, and each table's trigger arguments are exactly its SET NULL
@@ -354,9 +354,13 @@ select is(
   -- held_uploads.uploaded_by>user_profiles:n and
   -- held_uploads.closed_by>user_profiles:n, and the person of a history row,
   -- held_upload_events.actor_user_id>user_profiles:n (the local census
-  -- through 0482 gave 2de375f5...|149; with 0483 applied it gives this).
-  '889b8a4b7303a399d9be98cb70143483|152|0/0',
-  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log, 0418''s appearance, 0474''s sign-in alerts and countries, 0475''s passkeys, bridge and challenges, 0481''s reviewer, item owner, item changer, item acceptor and history actor, 0482''s policy publisher, acknowledgement person and reminders and 0483''s held file uploader, closer and history person (152 keys), and no key to a person is composite or names SET NULL columns');
+  -- through 0482 gave 2de375f5...|149; with 0483 applied it gave
+  -- 889b8a4b...|152). 0511 (the app's record of the email change it
+  -- started) adds one: email_change_requests.user_id>auth.users:c:NN (the
+  -- local census through 0510 gave 889b8a4b...|152; with 0511 applied it
+  -- gives this).
+  '70ac68ff5125b3c740966d9871c3711c|153|0/0',
+  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log, 0418''s appearance, 0474''s sign-in alerts and countries, 0475''s passkeys, bridge and challenges, 0481''s reviewer, item owner, item changer, item acceptor and history actor, 0482''s policy publisher, acknowledgement person and reminders and 0483''s held file uploader, closer and history person and 0511''s email change record (153 keys), and no key to a person is composite or names SET NULL columns');
 select is(
   (select coalesce(string_agg(c.conrelid::regclass::text || '.' || c.conname || ':' || c.confdeltype::text, ',' order by 1), '')
      from pg_constraint c
@@ -369,7 +373,9 @@ select is(
      from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.user_profiles'::regclass)
       and c.connamespace = 'public'::regnamespace and c.confdeltype = 'c'),
-  'ai_chat_sessions.user_id,customer_users.user_id,delivery_locations.driver_user_id,import_jobs.user_id,'
+  'ai_chat_sessions.user_id,customer_users.user_id,delivery_locations.driver_user_id,'
+  'email_change_requests.user_id,'
+  'import_jobs.user_id,'
   'item_grouping_requests.user_id,'
   'member_passkeys.user_id,'
   'mfa_recovery_codes.user_id,notification_preferences.user_id,notifications.user_id,order_submissions.user_id,'
@@ -381,7 +387,7 @@ select is(
   'user_appearance.user_id,'
   'user_category_assignments.user_id,user_login_devices.user_id,user_onboarding.user_id,user_permission_overrides.user_id,'
   'user_profiles.id,user_release_state.user_id,user_sign_in_countries.user_id,user_warehouse_assignments.user_id',
-  'K3: the person keys in public that cascade are exactly the 27 personal ones (0393 adds the driver''s live position and the placer''s submission log; invites move to SET NULL; 0399 adds the grouping request log; 0418 adds the chosen appearance; 0474 adds the sign-in alerts and countries; 0475 adds the passkeys, the bridge and the ceremony challenges; 0482 adds the policy reminders)');
+  'K3: the person keys in public that cascade are exactly the 28 personal ones (0393 adds the driver''s live position and the placer''s submission log; invites move to SET NULL; 0399 adds the grouping request log; 0418 adds the chosen appearance; 0474 adds the sign-in alerts and countries; 0475 adds the passkeys, the bridge and the ceremony challenges; 0482 adds the policy reminders; 0511 adds the email change record)');
 select is(
   (select string_agg(c.relname, ',' order by c.relname collate "C")
      from pg_attribute a join pg_class c on c.oid = a.attrelid
