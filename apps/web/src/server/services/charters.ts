@@ -23,6 +23,30 @@ const CHARTER_PATCH_COLUMNS: Readonly<Record<string, string>> = {
   contactPhone: 'contact_phone',
 };
 
+/**
+ * The charter as it stands, for the audit row's before in update(): without
+ * it a cleared field read "—" on both sides and the Audit log's drawer did not
+ * list it (B158 d). It only describes the row; update() proves the charter is
+ * of this organization by asking its own write's row back and refusing a miss
+ * (S41), so a miss here is left to that write. Kept out of update() so the S41
+ * guard keeps holding update() to that proof rather than to this read.
+ */
+async function readCharterBefore(
+  ctx: Pick<ServiceContext, 'supabase' | 'organizationId'>,
+  id: string,
+): Promise<Record<string, unknown> | null> {
+  const { data, error } = await ctx.supabase
+    .from('charters')
+    .select(
+      'id, name, code, description, notes, status, address, contact_name, contact_email, contact_phone',
+    )
+    .eq('organization_id', ctx.organizationId)
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new ServiceError('internal_error', error.message);
+  return (data as Record<string, unknown> | null) ?? null;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -250,18 +274,7 @@ export class ChartersService {
       updates.contact_email = patch.contactEmail ? patch.contactEmail.toLowerCase() : null;
     if (patch.contactPhone !== undefined) updates.contact_phone = patch.contactPhone || null;
     if (Object.keys(updates).length > 0) {
-      // The charter as it stands, for the audit row's before: without it a
-      // cleared field read "—" on both sides and the Audit log's drawer did
-      // not list it (B158 d). A miss is answered by the update below.
-      const { data: prior, error: readError } = await this.ctx.supabase
-        .from('charters')
-        .select(
-          'id, name, code, description, notes, status, address, contact_name, contact_email, contact_phone',
-        )
-        .eq('organization_id', this.ctx.organizationId)
-        .eq('id', id)
-        .maybeSingle();
-      if (readError) throw new ServiceError('internal_error', readError.message);
+      const prior = await readCharterBefore(this.ctx, id);
       // The changed row is asked back, as archive() and restore() below do
       // (S41): a filtered update that matches no row is not an error, so only
       // the returned row proves a charter of this organization changed. No row
@@ -281,7 +294,7 @@ export class ChartersService {
           entityType: 'charter',
           entityId: id,
           before: storedUnderPatchKeys(
-            prior as Record<string, unknown> | null,
+            prior,
             patch,
             CHARTER_PATCH_COLUMNS,
           ),
