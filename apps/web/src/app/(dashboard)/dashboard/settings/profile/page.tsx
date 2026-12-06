@@ -49,7 +49,7 @@ export default async function ProfileSettingsPage({
   let status: EmailChangeStatus | null = null;
   try {
     await reconcileProfileEmail(session.userId);
-    status = await getEmailChangeStatus(session.userId);
+    status = await getEmailChangeStatus(session.userId, 'web');
   } catch (e) {
     void reportError(e, { tag: 'settings.profile.email_status_failed', level: 'warning' });
   }
@@ -99,6 +99,7 @@ export default async function ProfileSettingsPage({
           sentAt={status?.sentAt ?? null}
           expiresAt={status?.expiresAt ?? null}
           expired={status?.expired ?? false}
+          startedHere={status?.startedHere ?? false}
           justChanged={justChanged}
         />
       </SettingsPanel>

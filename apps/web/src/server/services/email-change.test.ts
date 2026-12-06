@@ -31,7 +31,34 @@ const auditRows: { metadata: Record<string, unknown>; created_at: string }[] = [
 const updates: { table: string; payload: Record<string, unknown> }[] = [];
 const inserts: { table: string; payload: Record<string, unknown> }[] = [];
 
+// The app's own record of the change it started (0511, docket S121); its
+// behaviour is proved in email-change.own-record.test.ts. Here a request or a
+// resend writes it, and the change pending in the auth server is the app's.
+const ownRecord: { new_email: string | null } = { new_email: null };
+
 function fromStub(table: string) {
+  if (table === 'email_change_requests') {
+    return {
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: ownRecord.new_email ? { new_email: ownRecord.new_email } : null,
+            error: null,
+          }),
+        }),
+      }),
+      upsert: async (payload: { new_email: string }) => {
+        ownRecord.new_email = payload.new_email;
+        return { error: null };
+      },
+      delete: () => ({
+        eq: async () => {
+          ownRecord.new_email = null;
+          return { error: null };
+        },
+      }),
+    };
+  }
   return {
     select: () => ({
       eq: () => ({
@@ -124,6 +151,8 @@ beforeEach(() => {
   auditRows.length = 0;
   updates.length = 0;
   inserts.length = 0;
+  // Every change these tests hold was started by the app.
+  ownRecord.new_email = NEW;
 
   tables.user_profiles = {
     email: OLD,
@@ -535,7 +564,7 @@ describe('getEmailChangeStatus / resend / cancel', () => {
   it('reports pending state straight from GoTrue, with a one-hour expiry', async () => {
     const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
     getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: sentAt }));
-    const s = await getEmailChangeStatus(USER_ID);
+    const s = await getEmailChangeStatus(USER_ID, 'web');
     expect(s).toMatchObject({ email: OLD, pendingEmail: NEW, sentAt, expired: false });
     expect(new Date(s.expiresAt!).getTime() - new Date(sentAt).getTime()).toBe(60 * 60 * 1000);
   });
@@ -543,7 +572,7 @@ describe('getEmailChangeStatus / resend / cancel', () => {
   it('marks a change whose links are older than an hour as expired', async () => {
     const sentAt = new Date(Date.now() - 61 * 60_000).toISOString();
     getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: sentAt }));
-    expect((await getEmailChangeStatus(USER_ID)).expired).toBe(true);
+    expect((await getEmailChangeStatus(USER_ID, 'web')).expired).toBe(true);
   });
 
   it.each([
@@ -554,22 +583,24 @@ describe('getEmailChangeStatus / resend / cancel', () => {
     // What the auth server holds after a password change made while a change
     // is waiting: the pending address, and no request time.
     getUserById.mockResolvedValue(authUser({ new_email: NEW, ...fields }));
-    await expect(getEmailChangeStatus(USER_ID)).resolves.toEqual({
+    await expect(getEmailChangeStatus(USER_ID, 'web')).resolves.toEqual({
       email: OLD,
       pendingEmail: NEW,
       sentAt: null,
       expiresAt: null,
       expired: true,
+      startedHere: true,
     });
   });
 
   it('nothing pending is never expired', async () => {
-    await expect(getEmailChangeStatus(USER_ID)).resolves.toEqual({
+    await expect(getEmailChangeStatus(USER_ID, 'web')).resolves.toEqual({
       email: OLD,
       pendingEmail: null,
       sentAt: null,
       expiresAt: null,
       expired: false,
+      startedHere: false,
     });
   });
 

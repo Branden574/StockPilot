@@ -9,7 +9,9 @@ export const runtime = 'nodejs';
 
 /**
  * GET /api/v1/account/email — the mobile twin of Settings → Profile → Email.
- *   200: { email, pendingEmail, sentAt, expiresAt, expired }
+ *   200: { email, pendingEmail, sentAt, expiresAt, expired, startedHere }
+ *        startedHere: the pending change is one the app started (docket S121);
+ *        Resend refuses any other (409), Cancel still removes it.
  *   503 check_failed (context_unavailable): the caller's access could not be read, so nothing ran
  * Reconciles the profile projection first (idempotent), so a phone that
  * opens this screen also repairs a projection that ever lagged the auth
@@ -25,7 +27,7 @@ export async function GET(req: NextRequest) {
   if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   try {
     await reconcileProfileEmail(ctx.userId);
-    return NextResponse.json(await getEmailChangeStatus(ctx.userId));
+    return NextResponse.json(await getEmailChangeStatus(ctx.userId, 'mobile'));
   } catch (e) {
     return emailChangeErrorResponse(e);
   }

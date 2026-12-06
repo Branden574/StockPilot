@@ -59,10 +59,25 @@ import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
  *
  * ═══ WHAT "PENDING" MEANS ═══
  *
- * Pending state lives in GoTrue only (user.new_email, email_change_sent_at).
+ * Pending state lives in GoTrue (user.new_email, email_change_sent_at).
  * Until BOTH links are used, auth.users.email, the projection, every
  * notification and every sign-in keep the current address. The unverified
  * address receives exactly one thing: its own confirmation link.
+ *
+ * ═══ WHICH PENDING CHANGE IS OURS (docket S121, migration 0511) ═══
+ *
+ * GoTrue's pending state does not say who asked for it. The app keeps
+ * its own record of each change it starts (public.email_change_requests, one
+ * row per account, service role only): written right BEFORE the links are
+ * minted (a record that cannot be written stops the request), refreshed by a
+ * Resend, removed by Cancel and by completion. A pending change is the app's
+ * (`startedHere`) only when that record names the address GoTrue holds.
+ * Status still reports every pending address, so it can always be cancelled;
+ * Resend sends links only for a change the app started; and the first time
+ * status, resend or cancel meets one it did not start, one
+ * `user.email.change_not_started_here` audit row is written (once per
+ * change). A change the app started before it kept records is still its own
+ * (EMAIL_CHANGE_RECORDS_SINCE below).
  *
  * ═══ THE EXISTENCE ORACLE (SP-101) — KNOWN, MEASURED, KEPT ═══
  *
@@ -103,6 +118,24 @@ export const EMAIL_CHANGE_LINK_TTL_MS = 60 * 60 * 1000;
 /** Where the completing confirmation lands. Hard-coded — never from a query. */
 export const EMAIL_CHANGE_RETURN_PATH = '/dashboard/settings/profile';
 
+/**
+ * When the app began keeping its own record of the changes it starts (the
+ * release of this code, after migration 0511). GoTrue keeps a pending address
+ * until it is cancelled, completed or replaced, so a change the app started
+ * before then has no record. Such a change still counts as started here when
+ * GoTrue holds a readable request time for it that is older than this
+ * instant, and there is no record at all; a Resend on it then writes its
+ * record. GoTrue stamps that time itself when a change is asked for, a change
+ * with no request time never gets the pass, and a record for another address
+ * wins over it. RELEASE STEP: set to the instant this code
+ * goes live (never later), so no change started after it can take the pass.
+ */
+export const EMAIL_CHANGE_RECORDS_SINCE = '2026-12-06T00:00:00.000Z';
+
+/** Resend's answer for a pending change the app did not start (conflict). */
+export const RESEND_NOT_STARTED_HERE_MESSAGE =
+  'This email change was not started in StockPilot, so it cannot be sent again. Cancel it, or start a new change.';
+
 export interface EmailChangeStatus {
   /** The verified, canonical sign-in email right now. */
   email: string;
@@ -122,6 +155,13 @@ export interface EmailChangeStatus {
    * continues it; Cancel drops it.
    */
   expired: boolean;
+  /**
+   * True when the pending change is one the app started (its own record names
+   * the pending address; see "WHICH PENDING CHANGE IS OURS"). False when it
+   * is not, and when nothing is pending. A change the app did not start can
+   * only be cancelled: Resend refuses it.
+   */
+  startedHere: boolean;
 }
 
 /**
@@ -169,6 +209,10 @@ function rateLimited(message: string): ServiceError {
 
 function sha224Hex(input: string): string {
   return createHash('sha224').update(input).digest('hex');
+}
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input).digest('hex');
 }
 
 function isoPlus(iso: string, ms: number): string {
@@ -257,6 +301,97 @@ async function writeAudit(
   } catch (e) {
     void reportError(e, { tag: 'audit.email_change_emit_failed', level: 'warning', extra: { event } });
   }
+}
+
+/**
+ * The address of the change the app last started for this account, or null
+ * when it holds no record. A read that fails is reported and answered with a
+ * generic internal error: nothing that depends on it may go on unchecked.
+ */
+async function readOwnRecord(userId: string): Promise<string | null> {
+  const { data, error } = await createAdminClient()
+    .from('email_change_requests')
+    .select('new_email')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) {
+    void reportError(new Error('the email change record could not be read'), {
+      tag: 'email_change.record_read_failed',
+    });
+    throw new ServiceError('internal_error', 'Something went wrong. Please try again.');
+  }
+  const address = (data as { new_email?: unknown } | null)?.new_email;
+  return typeof address === 'string' ? address : null;
+}
+
+/**
+ * Records that the app is starting (or re-sending) a change to `newEmail`.
+ * Called right before the links are minted; a write that fails stops the
+ * request before anything is minted or sent.
+ */
+async function writeOwnRecord(userId: string, newEmail: string, source: 'web' | 'mobile'): Promise<void> {
+  const { error } = await createAdminClient()
+    .from('email_change_requests')
+    .upsert(
+      { user_id: userId, new_email: newEmail, source, requested_at: new Date().toISOString() },
+      { onConflict: 'user_id' },
+    );
+  if (error) {
+    void reportError(new Error('the email change record could not be written'), {
+      tag: 'email_change.record_write_failed',
+    });
+    throw new ServiceError('internal_error', 'Could not start the email change. Please try again in a moment.');
+  }
+}
+
+/** Removes the record once the change is cancelled or completed. Best-effort: reported, never thrown. */
+async function removeOwnRecord(userId: string): Promise<void> {
+  try {
+    const { error } = await createAdminClient().from('email_change_requests').delete().eq('user_id', userId);
+    if (error) throw new Error('the email change record could not be removed');
+  } catch (e) {
+    void reportError(e, { tag: 'email_change.record_remove_failed', level: 'warning' });
+  }
+}
+
+/**
+ * Whether the pending change is the app's own: its record names the pending
+ * address (any case), or (no record at all) GoTrue's request time for it is
+ * readable and older than EMAIL_CHANGE_RECORDS_SINCE.
+ */
+function startedHereFor(record: string | null, pending: string, sentAt: string | null): boolean {
+  if (record !== null) return record.trim().toLowerCase() === pending.trim().toLowerCase();
+  if (sentAt === null) return false;
+  return new Date(sentAt).getTime() < new Date(EMAIL_CHANGE_RECORDS_SINCE).getTime();
+}
+
+/**
+ * One `user.email.change_not_started_here` row per change the app did not
+ * start, whichever of status, resend or cancel meets it first. Held once per
+ * account, request time and address by a closed limiter (a limiter that
+ * cannot count writes nothing); the address is in the key only as a hash.
+ */
+async function noteNotStartedHere(args: {
+  userId: string;
+  from: string | null;
+  to: string;
+  sentAt: string | null;
+  source: 'web' | 'mobile';
+}): Promise<void> {
+  const addressKey = sha256Hex(args.to.trim().toLowerCase()).slice(0, 32);
+  const gate = await checkRateLimit(
+    `emailchange-notstarted:${args.userId}:${args.sentAt ?? 'none'}:${addressKey}`,
+    1,
+    24 * 60 * 60_000,
+    'closed',
+  );
+  if (!gate.allowed) return;
+  await writeAudit('user.email.change_not_started_here', args.userId, {
+    from: args.from,
+    to: args.to,
+    sent_at: args.sentAt,
+    source: args.source,
+  });
 }
 
 /**
@@ -409,8 +544,14 @@ async function deliverEmailChangeLinks(args: {
   }
 }
 
-/** Current state, read from GoTrue (the only place pending state lives). */
-export async function getEmailChangeStatus(userId: string): Promise<EmailChangeStatus> {
+/**
+ * Current state, read from GoTrue, and whether its pending change is the
+ * app's own. `source` is the surface that asked (the audit row's source).
+ */
+export async function getEmailChangeStatus(
+  userId: string,
+  source: 'web' | 'mobile',
+): Promise<EmailChangeStatus> {
   const user = await loadAuthUser(userId);
   const pendingEmail = user.new_email?.trim() ? user.new_email : null;
   // Read as the confirmation page reads it (authServerTime): a time that is
@@ -422,12 +563,20 @@ export async function getEmailChangeStatus(userId: string): Promise<EmailChangeS
       ? (user.email_change_sent_at as string)
       : null;
   const expiresAt = sentAt ? isoPlus(sentAt, EMAIL_CHANGE_LINK_TTL_MS) : null;
+  let startedHere = false;
+  if (pendingEmail) {
+    startedHere = startedHereFor(await readOwnRecord(userId), pendingEmail, sentAt);
+    if (!startedHere) {
+      await noteNotStartedHere({ userId, from: user.email ?? null, to: pendingEmail, sentAt, source });
+    }
+  }
   return {
     email: user.email ?? '',
     pendingEmail,
     sentAt,
     expiresAt,
     expired: pendingEmail ? !expiresAt || Date.now() > new Date(expiresAt).getTime() : false,
+    startedHere,
   };
 }
 
@@ -449,7 +598,8 @@ export interface RequestEmailChangeResult {
  * Starts a change. Order of refusals matters and is tested:
  *   authenticator set-up owed → account status → same-address no-op → rate
  *   limits (user AND target, closed) → MFA step-up when enrolled → current
- *   password (side-channel) → duplicate → mint → deliver → audit.
+ *   password (side-channel) → duplicate → the app's own record → mint →
+ *   deliver → audit.
  * Rate limits come BEFORE the password check so this endpoint cannot be used
  * as a password oracle; the AAL check comes before it so an enrolled user is
  * asked to step up without spending a GoTrue sign-in.
@@ -519,6 +669,9 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
     throw new ServiceError('conflict', 'This email address cannot be used.');
   }
 
+  // The app's own record of this change, before anything is minted: a
+  // record that cannot be written stops the request here.
+  await writeOwnRecord(args.userId, newEmail, args.source);
   const links = await mintEmailChangeLinks(currentEmail, newEmail, args.userId);
   await deliverEmailChangeLinks({ currentEmail, newEmail, links, firstName: guard.firstName });
 
@@ -539,7 +692,9 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
  * GoTrue. The target comes from GoTrue's own state, never from the caller,
  * so a resend can never redirect the change. Previous links stop working.
  * A member who must set up an authenticator first is refused before anything
- * else, as for a request.
+ * else, as for a request. Only a change the app started is re-sent: any
+ * other is refused with `conflict` (RESEND_NOT_STARTED_HERE_MESSAGE) before
+ * anything is minted or sent, and its one audit row is written.
  */
 export async function resendEmailChange(args: {
   userId: string;
@@ -558,12 +713,21 @@ export async function resendEmailChange(args: {
   if (!rl.allowed) {
     throw rateLimited('Too many resend requests. Try again in a few minutes.');
   }
+
+  const sentAt = authServerTime(user.email_change_sent_at) !== null ? (user.email_change_sent_at as string) : null;
+  if (!startedHereFor(await readOwnRecord(args.userId), pending, sentAt)) {
+    await noteNotStartedHere({ userId: args.userId, from: user.email, to: pending, sentAt, source: args.source });
+    throw new ServiceError('conflict', RESEND_NOT_STARTED_HERE_MESSAGE);
+  }
+
   if (args.mfa.enrolled && !args.mfa.aal2) {
     throw new ServiceError('forbidden', 'Re-authenticate with MFA before resending.', {
       reason: 'aal2_required',
     });
   }
 
+  // Refreshes the record (and writes it for a change from before records).
+  await writeOwnRecord(args.userId, pending, args.source);
   const links = await mintEmailChangeLinks(user.email, pending, args.userId);
   await deliverEmailChangeLinks({ currentEmail: user.email, newEmail: pending, links, firstName: guard.firstName });
   await writeAudit('user.email.change_resent', args.userId, {
@@ -588,11 +752,26 @@ export async function cancelEmailChange(args: {
   const pending = user.new_email?.trim() ? user.new_email : null;
   if (!pending) throw new ServiceError('not_found', 'No email change is pending.');
 
+  // Cancel works for any pending change; the record only decides whether
+  // this is the first time the app meets one it did not start. A record that
+  // cannot be read is reported (readOwnRecord) and does not stop the cancel.
+  let record: string | null | undefined;
+  try {
+    record = await readOwnRecord(args.userId);
+  } catch {
+    record = undefined;
+  }
+  const sentAt = authServerTime(user.email_change_sent_at) !== null ? (user.email_change_sent_at as string) : null;
+  if (record !== undefined && !startedHereFor(record, pending, sentAt)) {
+    await noteNotStartedHere({ userId: args.userId, from: user.email ?? null, to: pending, sentAt, source: args.source });
+  }
+
   const admin = createAdminClient();
   const { data, error } = await admin.rpc('cancel_pending_email_change', { p_user_id: args.userId });
   if (error) {
     throw new ServiceError('internal_error', error.message);
   }
+  await removeOwnRecord(args.userId);
   await writeAudit('user.email.change_cancelled', args.userId, {
     from: user.email ?? null,
     to: pending,
@@ -654,6 +833,8 @@ export async function completeEmailChange(args: {
   userId: string;
 }): Promise<{ email: string | null; notifiedPreviousEmail: string | null }> {
   const reconciled = await reconcileProfileEmail(args.userId);
+  // The change is done: the app's record of it goes.
+  await removeOwnRecord(args.userId);
   const email = reconciled.email;
   if (!email) return { email: null, notifiedPreviousEmail: null };
 

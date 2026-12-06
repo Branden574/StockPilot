@@ -63,12 +63,26 @@ vi.mock('@/server/services/auth-audit', () => ({
   resolveDefaultOrgAndRole: vi.fn(async () => ({ organizationId: ORG, role: 'staff' })),
 }));
 vi.mock('@/lib/supabase/admin', () => {
+  // The profile read, and the app's own record of the change it started
+  // (0511, docket S121): a request or a resend writes it, so the change the
+  // account then holds is the app's.
+  let recorded: string | null = null;
   const chain = {
     select: () => chain,
     eq: () => chain,
     maybeSingle: async () => ({
-      data: { full_name: 'Example Person', disabled_at: null, deleted_at: null },
+      data: { full_name: 'Example Person', disabled_at: null, deleted_at: null, new_email: recorded },
       error: null,
+    }),
+    upsert: async (payload: { new_email: string }) => {
+      recorded = payload.new_email;
+      return { error: null };
+    },
+    delete: () => ({
+      eq: async () => {
+        recorded = null;
+        return { error: null };
+      },
     }),
   };
   return {
