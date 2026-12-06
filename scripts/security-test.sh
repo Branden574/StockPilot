@@ -1514,6 +1514,14 @@ PGTAP_TESTS=(
   # functions that hand back a count's id or row answer only what
   # cycle_counts_select lets the caller read.
   supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql
+  # Write rules follow the app's checks, part A (0514,
+  # docket S11, slice S11-A): an admin's Resend renews an open invite (an
+  # UPDATE rule on organization_invites, and a pin trigger that lets an API
+  # member role change only the expiry, within 7 days); a delivery's live
+  # point is written by its assigned driver with live_tracking on; and
+  # rls_orgs_with_module, the module helper later slices call. The lock
+  # footprint is scripts/db-concurrency/0514_migration_lock_footprint.sh.
+  supabase/tests/0514_invite_resend_and_live_location_rules.test.sql
   # Member removal releases open work (0515, B94): an
   # AFTER DELETE trigger on organization_members (SECURITY DEFINER, owned by
   # postgres, EXECUTE for nobody) releases the deleted row's person's counts

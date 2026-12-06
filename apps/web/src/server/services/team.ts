@@ -50,6 +50,9 @@ function formatInviteExpiry(iso: string): string {
   });
 }
 
+const INVITE_CANNOT_BE_RESENT = 'This invite can no longer be resent. Send a new invite.';
+const INVITE_COULD_NOT_BE_RENEWED = 'Could not renew this invite, so nothing was sent. Try again.';
+
 /**
  * B94 review: a withdrawn invitation (revoked_at set by a removal, 0515, or
  * an account deletion, 0393) is terminal, whatever its expiry says. Resend
@@ -516,11 +519,13 @@ export class TeamService {
 
     // Refresh the expiry so a recipient who acts on a re-sent email
     // doesn't immediately hit "invite expired". The reminder email states
-    // this NEW expiry (registry: invite-reminder).
+    // this NEW expiry (registry: invite-reminder). The renewed row is asked
+    // back (pattern #2): the database renews only an open invite of this
+    // organization, for an admin who holds members:invite (S11-A,
+    // organization_invites_update; the same permission asked above), and a
+    // filtered update that matches no row is not an error. With no row back,
+    // nothing is sent and nothing is audited.
     const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    // Only a row still open: the invitation can be withdrawn or accepted
-    // between the read above and this write. 0 rows is not a success
-    // (pattern #2), and nothing is sent then.
     const { data: renewed, error: updErr } = await this.ctx.supabase
       .from('organization_invites')
       .update({
@@ -528,17 +533,42 @@ export class TeamService {
       })
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', inviteId)
+      // Only a row still open: the write itself decides, so an invite
+      // accepted or revoked between the read above and this write is not
+      // renewed (no row back).
       .is('accepted_at', null)
       .is('revoked_at', null)
-      .select('id')
+      .select('id, expires_at')
       .maybeSingle();
-    if (updErr) throw new ServiceError('internal_error', updErr.message);
-    if (!renewed) {
-      throw new ServiceError(
-        'conflict',
-        'This invite is no longer pending: it was accepted, withdrawn or revoked. Refresh the page.',
-      );
+    // No database text reaches the admin on any error of this write. A
+    // refusal by the database's rules (42501: the row is not this admin's to
+    // renew, or the change is more than the expiry; 22023: the expiry is out
+    // of range) answers the same fixed sentence as no row back; a 42501 is
+    // also reported as a warning, so a privilege denial is recorded. Any
+    // other error is reported and answers that nothing was sent.
+    if (updErr && (updErr.code === '42501' || updErr.code === '22023')) {
+      if (updErr.code === '42501') {
+        void reportError(new Error(`invite renew refused: ${postgrestErrorText(updErr)}`), {
+          tag: 'team.invite.resend_renew',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+          extra: { inviteId },
+        });
+      }
+      throw new ServiceError('conflict', INVITE_CANNOT_BE_RESENT);
     }
+    if (updErr) {
+      void reportError(new Error(`invite renew failed: ${postgrestErrorText(updErr)}`), {
+        tag: 'team.invite.resend_renew',
+        organizationId: this.ctx.organizationId,
+        extra: { inviteId },
+      });
+      throw new ServiceError('conflict', INVITE_COULD_NOT_BE_RENEWED);
+    }
+    if (!renewed) {
+      throw new ServiceError('conflict', INVITE_CANNOT_BE_RESENT);
+    }
+    const renewedExpiresAt = (renewed.expires_at as string | null) ?? newExpiresAt;
 
     // Inviter name: prefer current user's full_name, fallback to email.
     const { data: profile } = await this.ctx.supabase
@@ -569,7 +599,7 @@ export class TeamService {
       inviterEmail: (profile?.email as string | null) ?? null,
       role: (invite.role as Role | null) ?? 'staff',
       acceptUrl,
-      expiresOn: formatInviteExpiry(newExpiresAt),
+      expiresOn: formatInviteExpiry(renewedExpiresAt),
       appUrl: env.NEXT_PUBLIC_APP_URL,
     });
     const sent = await sendEmail({
@@ -1386,21 +1416,59 @@ export class TeamService {
 }
 
 /**
- * Marks an accepted invite used so its link cannot be pressed again. A failed
- * write is reported, not thrown: the person's outcome is the same either way,
- * and the report shows a link that stays pressable.
+ * Claims an invite for this acceptance: marks it used so its link cannot be
+ * pressed again, in one write that matches the invite only while it is still
+ * open (not accepted, not revoked, not expired), with the row asked back
+ * (pattern #2). It runs before anything else is written, so an invite that
+ * was withdrawn or accepted after it was read gives no row, and the
+ * acceptance stops with the closed-invite answer. A failed write refuses too:
+ * nothing has been written yet, so trying again is safe.
  */
-async function markInviteUsed(
+async function claimInvite(
   admin: ReturnType<typeof createAdminClient>,
   inviteId: string,
   organizationId: string,
   now: string,
 ): Promise<void> {
-  const res = await admin.from('organization_invites').update({ accepted_at: now }).eq('id', inviteId);
+  const res = await admin
+    .from('organization_invites')
+    .update({ accepted_at: now })
+    .eq('id', inviteId)
+    .is('accepted_at', null)
+    .is('revoked_at', null)
+    .gt('expires_at', now)
+    .select('id')
+    .maybeSingle();
   if (res.error) {
     void reportError(
       new Error(`invite mark used failed: ${postgrestErrorText(res.error, res)}`),
       { tag: 'team.invite.accept_mark_used', organizationId, extra: { inviteId } },
+    );
+    throw new ServiceError('internal_error', res.error.message);
+  }
+  if (!res.data) throw new ServiceError('validation_error', 'Invite has expired');
+}
+
+/**
+ * Gives a claim back when the membership could not be written, so the link
+ * can be pressed again. Only this acceptance's own claim is cleared. A failed
+ * write is reported, not thrown: the membership error is the answer.
+ */
+async function releaseInviteClaim(
+  admin: ReturnType<typeof createAdminClient>,
+  inviteId: string,
+  organizationId: string,
+  claimedAt: string,
+): Promise<void> {
+  const res = await admin
+    .from('organization_invites')
+    .update({ accepted_at: null })
+    .eq('id', inviteId)
+    .eq('accepted_at', claimedAt);
+  if (res.error) {
+    void reportError(
+      new Error(`invite claim release failed: ${postgrestErrorText(res.error, res)}`),
+      { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
     );
   }
 }
@@ -1475,8 +1543,10 @@ export async function acceptInviteWithToken(
     .eq('user_id', userId)
     .maybeSingle();
   if (existingErr) throw new ServiceError('internal_error', existingErr.message);
+  // The invite is claimed before anything is written (see claimInvite).
+  await claimInvite(admin, invite.id as string, orgId, now);
+
   if (existingMembership?.accepted_at || existingMembership?.role === 'owner') {
-    await markInviteUsed(admin, invite.id as string, orgId, now);
     await insertAuditRowReported({
       organization_id: orgId,
       user_id: userId,
@@ -1507,7 +1577,10 @@ export async function acceptInviteWithToken(
       },
       { onConflict: 'organization_id,user_id' },
     );
-  if (memberErr) throw new ServiceError('internal_error', memberErr.message);
+  if (memberErr) {
+    await releaseInviteClaim(admin, invite.id as string, orgId, now);
+    throw new ServiceError('internal_error', memberErr.message);
+  }
 
   // For warehouse-scoped roles, create the user_warehouse_assignment row.
   // For manager+ roles, the assignment is informational (they have implicit
@@ -1624,9 +1697,6 @@ export async function acceptInviteWithToken(
       { organizationId: orgId, userId } as Parameters<typeof audit>[1],
     );
   }
-
-  // Mark invite accepted.
-  await markInviteUsed(admin, invite.id as string, orgId, now);
 
   // If user has no default org, set this as default.
   const { data: prof2 } = await admin

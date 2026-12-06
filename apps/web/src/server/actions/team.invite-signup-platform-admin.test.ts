@@ -265,6 +265,33 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
   });
 });
 
+describe('acceptInviteWithSignupAction refuses a revoked invite before any account is created (S11-A)', () => {
+  const TOKEN_REVOKED = 'invite-token-revoked-1';
+
+  it('answers a revoked invite with a future expiry as expired, and creates no account', async () => {
+    h.invites.push({
+      id: 'invite-revoked',
+      organization_id: INVITE_ORG,
+      email: 'withdrawn.person@example.com',
+      accepted_at: null,
+      expires_at: IN_A_WEEK(),
+      revoked_at: '2026-01-02T03:04:05.000Z',
+      token: TOKEN_REVOKED,
+    });
+
+    const res = await acceptInviteWithSignupAction({ token: TOKEN_REVOKED, password: PASSWORD });
+
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'validation_error', message: 'Invite has expired' },
+    });
+    expect(String(stub.chainArgs.get('organization_invites.select')?.[0]?.[0])).toContain(
+      'revoked_at',
+    );
+    expectNoAccount();
+  });
+});
+
 describe('acceptInviteWithSignupAction refuses a withdrawn invitation (B94 review)', () => {
   // Removing a member (0515) or deleting an account (0393) withdraws the
   // invitations the person sent: revoked_at is set. A Resend from a page
