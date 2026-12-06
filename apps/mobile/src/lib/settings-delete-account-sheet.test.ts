@@ -52,6 +52,17 @@ describe('Settings: Delete my account', () => {
 
   it('never sends the typed word alone: Settings posts no deletion of its own', () => {
     expect(flat).not.toMatch(/account\/delete/);
+    // Nor can it build one from the flow's own path (REVIEW-1 N5): Settings
+    // never imports the flow's module, and api() is reached once, inside
+    // Send test push, for the test push route only.
+    expect(raw).not.toMatch(/['"]@\/lib\/account-delete['"]/);
+    expect(raw).not.toMatch(/ACCOUNT_DELETE_/);
+    expect(raw).not.toMatch(/from '@\/lib\/api'/);
+    expect(flat.match(/import\('@\/lib\/api'\)/g)).toHaveLength(1);
+    expect(flat.match(/\bapi\s*[<(]/g)).toHaveLength(1);
+    expect(flat).toContain(
+      "const { api } = await import('@/lib/api'); const res = await api<{ delivered: number }>( '/api/v1/push/test',",
+    );
     expect(flat).not.toMatch(/confirm: 'DELETE'/);
     expect(flat).not.toMatch(/performDelete|promptDeleteConfirmation|confirmDeleteAccount/);
     expect(flat).not.toMatch(/Alert\.prompt\(/);

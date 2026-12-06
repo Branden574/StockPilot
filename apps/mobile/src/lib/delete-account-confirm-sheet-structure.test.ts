@@ -123,6 +123,37 @@ describe("the words are core's", () => {
   });
 });
 
+describe('the answer line is brought into view (REVIEW-1 S1)', () => {
+  const code = codeOnly(sheetSource);
+  const scrolls = named('ScrollView');
+
+  it('the answer line is still the last thing in the scroll view (scrolling to the end shows it)', () => {
+    expect(scrolls).toHaveLength(1);
+    const scroll = scrolls[0]!;
+    const notice = named('Text').find((el) => a(el, 'accessibilityRole') === 'alert')!;
+    expect(notice.getEnd()).toBeLessThan(scroll.getEnd());
+    const after = sheetSource.slice(notice.getEnd(), scroll.getEnd());
+    expect(after.replace(/\s+/g, '')).toBe('):null}</ScrollView>');
+  });
+
+  it('a new line scrolls to it, and the scroll view keeps it in view while its layout settles', () => {
+    const scroll = scrolls[0]!;
+    expect(a(scroll, 'ref')).toBe('scrollRef');
+    expect(a(scroll, 'onContentSizeChange')).toBe('noticeScroller.layoutChanged');
+    expect(a(scroll, 'onLayout')).toBe('noticeScroller.layoutChanged');
+    expect(code).toContain('const scrollRef = React.useRef<ScrollView>(null);');
+    expect(code).toContain(
+      'createNoticeScroller(() => scrollRef.current?.scrollToEnd({ animated: true }))',
+    );
+    expect(code).toContain(
+      'if (s.notice) noticeScroller.noticeShown();\n  }, [s.notice, noticeScroller]);',
+    );
+    expect(code).toContain(
+      'React.useEffect(() => () => noticeScroller.dispose(), [noticeScroller]);',
+    );
+  });
+});
+
 describe('one flow per open, closed only through the flow', () => {
   it('a new content, and so a new flow, per open', () => {
     expect(sheetSource).toContain('key={String(visible)}');
