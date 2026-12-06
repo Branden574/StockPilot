@@ -138,6 +138,33 @@ describe('ScheduleStatusActions', () => {
     expect(h.push).not.toHaveBeenCalled();
   });
 
+  // B158 (n, q): the completion is saved when the answer is "Event marked
+  // complete, but ...". The page was not drawn again, so it still offered Mark
+  // complete, and a second press said "Event marked complete." and handed
+  // nothing out. Now the buttons show the saved status at once (Reopen) and
+  // the page is drawn again.
+  it('after a "marked complete, but" answer it shows Reopen at once and redraws the page', async () => {
+    const message =
+      "Event marked complete, but the bundle could not be distributed. Ask a manager to hand it out from the kit's page.";
+    h.update.mockResolvedValue({
+      ok: false,
+      error: { code: 'conflict', message, details: { savedStatus: 'completed' } },
+    });
+    const user = userEvent.setup();
+    const view = render(<ScheduleStatusActions eventId="ev-1" currentStatus="in_progress" />);
+    await user.click(screen.getByRole('button', { name: 'Mark complete' }));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(message));
+    expect(names()).toEqual(['Reopen']);
+    expect(screen.queryByRole('button', { name: 'Mark complete' })).toBeNull();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.success).not.toHaveBeenCalled();
+    // The redrawn page brings the saved status; a later change of it is followed.
+    view.rerender(<ScheduleStatusActions eventId="ev-1" currentStatus="completed" />);
+    expect(names()).toEqual(['Reopen']);
+    view.rerender(<ScheduleStatusActions eventId="ev-1" currentStatus="scheduled" />);
+    expect(names()).toEqual(['Cancel', 'Start']);
+  });
+
   it('a kit id that is not an id gets no link', async () => {
     h.update.mockResolvedValue({
       ok: false,

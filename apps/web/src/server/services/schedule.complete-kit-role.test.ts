@@ -341,6 +341,17 @@ describe('a kit the row gains between the check and the save', () => {
 describe('the "marked complete, but" sentence', () => {
   const FAULT = { code: 'XX000', message: 'some database fault' };
 
+  // B158 (n, q): the answer says the completion was saved, so the event page
+  // shows the saved status at once instead of offering Mark complete again.
+  it('says in details that the event was saved as completed', async () => {
+    const svc = signIn('manager', { rpcError: FAULT }, ['bundles:distribute']);
+    const err = await svc.update(EVENT, { status: 'completed' }).catch((e: unknown) => e);
+    expect((err as ServiceError).details).toEqual({ savedStatus: 'completed' });
+    const manager = signIn('manager', { rpcError: FAULT });
+    const err2 = await manager.update(EVENT, { status: 'completed' }).catch((e: unknown) => e);
+    expect((err2 as ServiceError).details).toEqual({ kitId: KIT, savedStatus: 'completed' });
+  });
+
   it('names no path or id; for a manager it says to hand the kit out from its page and names the kit in details', async () => {
     const svc = signIn('manager', { rpcError: FAULT });
     const err = await svc.update(EVENT, { status: 'completed' }).catch((e: unknown) => e);
