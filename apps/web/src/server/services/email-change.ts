@@ -74,7 +74,8 @@ import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
  * record that cannot be written stops the request; a mint that fails puts
  * the earlier record back), written again after the mint when GoTrue holds
  * that address (so two requests racing end on what GoTrue holds), refreshed
- * by a Resend, removed by Cancel and by completion. A pending change is the
+ * by a Resend (with the same put-back and the same second write), removed by
+ * Cancel and by completion. A pending change is the
  * app's (`startedHere`) only when that record names the address GoTrue holds
  * AND GoTrue's request time is empty or falls within a minute after the
  * record's (RECORD_MATCH_*_MS below), so a later direct change to the same
@@ -397,30 +398,43 @@ async function removeOwnRecord(userId: string): Promise<void> {
   }
 }
 
-/** The address GoTrue holds as pending for the account right now, or null (unreadable or none). */
-async function pendingAtAuthServer(userId: string): Promise<string | null | undefined> {
+/**
+ * What GoTrue holds as pending for the account right now: the address (null
+ * when nothing is pending) and its request time (null when missing or not a
+ * time, read as status reads it); undefined when the account cannot be read.
+ */
+async function pendingAtAuthServer(
+  userId: string,
+): Promise<{ pending: string | null; sentAt: string | null } | undefined> {
   try {
     const { data, error } = await createAdminClient().auth.admin.getUserById(userId);
     if (error || !data?.user) return undefined;
-    const pending = (data.user as { new_email?: unknown }).new_email;
-    return typeof pending === 'string' && pending.trim() ? pending : null;
+    const user = data.user as { new_email?: unknown; email_change_sent_at?: unknown };
+    const pending = typeof user.new_email === 'string' && user.new_email.trim() ? user.new_email : null;
+    const sentAt =
+      pending && authServerTime(user.email_change_sent_at) !== null ? (user.email_change_sent_at as string) : null;
+    return { pending, sentAt };
   } catch {
     return undefined;
   }
 }
 
 /**
- * After a request's mint failed: unless GoTrue already holds the new address
- * (the mint got that far), the record goes back to what it was before this
- * request (the earlier record, or no row), so the person's own earlier change
- * is not reported as one the app did not start. Never throws: a put-back that
- * cannot be done is reported, and the request's own error is the answer.
+ * After a mint failed (request or Resend): unless GoTrue now matches the
+ * record this attempt wrote (its address AND its request time, startedHereFor),
+ * the record goes back to what it was before the attempt (the earlier record,
+ * or no row), so the person's own change is not reported as one the app did
+ * not start. A mint that failed on its first call leaves GoTrue's earlier
+ * request time, which the new record's time does not match, so the earlier
+ * record comes back even when the address is the same. Never throws: a
+ * put-back that cannot be done is reported, and the attempt's own error is
+ * the answer.
  */
 async function putBackOwnRecord(userId: string, previous: OwnRecord | null, mine: OwnRecord): Promise<void> {
   try {
-    const pending = await pendingAtAuthServer(userId);
-    if (pending === undefined) throw new Error('the account could not be read to put the record back');
-    if (pending !== null && emailChangeAddressHash(pending) === mine.hash) return;
+    const now = await pendingAtAuthServer(userId);
+    if (now === undefined) throw new Error('the account could not be read to put the record back');
+    if (now.pending !== null && startedHereFor(mine, now.pending, now.sentAt)) return;
     if (previous) await writeOwnRecord(userId, previous);
     else await removeOwnRecord(userId);
   } catch (e) {
@@ -432,16 +446,16 @@ async function putBackOwnRecord(userId: string, previous: OwnRecord | null, mine
 }
 
 /**
- * After a request's mint: when GoTrue holds this request's address, the
- * record names it again. Two requests of one person racing can write their
- * records in one order and mint in the other; whichever mints last ends with
- * its own record. Best-effort: a record left naming the other request only
- * makes the change show as not started here (it refuses, never allows).
+ * After a mint (request or Resend): when GoTrue holds this attempt's address,
+ * the record names it again. Two attempts of one person racing can write
+ * their records in one order and mint in the other; whichever mints last ends
+ * with its own record. Best-effort: a record left naming the other attempt
+ * only makes the change show as not started here (it refuses, never allows).
  */
 async function settleOwnRecord(userId: string, mine: OwnRecord): Promise<void> {
   try {
-    const pending = await pendingAtAuthServer(userId);
-    if (pending == null || emailChangeAddressHash(pending) !== mine.hash) return;
+    const now = await pendingAtAuthServer(userId);
+    if (!now?.pending || emailChangeAddressHash(now.pending) !== mine.hash) return;
     await writeOwnRecord(userId, mine);
   } catch {
     // writeOwnRecord has reported it.
@@ -849,14 +863,25 @@ export async function resendEmailChange(args: {
   }
 
   const sentAt = authServerTime(user.email_change_sent_at) !== null ? (user.email_change_sent_at as string) : null;
-  if (!startedHereFor(await readOwnRecord(args.userId), pending, sentAt)) {
+  const previous = await readOwnRecord(args.userId);
+  if (!startedHereFor(previous, pending, sentAt)) {
     await noteNotStartedHere({ userId: args.userId, from: user.email, to: pending, sentAt, source: args.source });
     throw new ServiceError('conflict', RESEND_NOT_STARTED_HERE_MESSAGE);
   }
 
-  // Refreshes the record (its time, so it matches the new request time).
-  await writeOwnRecord(args.userId, recordNow(pending, args.source));
-  const links = await mintEmailChangeLinks(user.email, pending, args.userId);
+  // Refreshes the record (its time, so it matches the new request time). A
+  // mint that fails puts the earlier record back; after a mint, the record
+  // names this address again if GoTrue holds it (a request racing this).
+  const mine = recordNow(pending, args.source);
+  await writeOwnRecord(args.userId, mine);
+  let links: MintedEmailChangeLinks;
+  try {
+    links = await mintEmailChangeLinks(user.email, pending, args.userId);
+  } catch (e) {
+    await putBackOwnRecord(args.userId, previous, mine);
+    throw e;
+  }
+  await settleOwnRecord(args.userId, mine);
   await deliverEmailChangeLinks({ currentEmail: user.email, newEmail: pending, links, firstName: guard.firstName });
   await writeAudit('user.email.change_resent', args.userId, {
     from: user.email,

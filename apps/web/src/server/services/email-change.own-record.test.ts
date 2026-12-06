@@ -11,10 +11,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     of the address (trimmed, lower-cased), never the address itself, the
  *     surface and the time; a record that cannot be written stops the
  *     request before anything is minted or sent;
- *   * a request whose mint fails puts the record back as it was (the earlier
- *     record, or no row), unless the Auth server already holds the new
- *     address; and two requests racing end with a record that names what the
- *     Auth server holds;
+ *   * a request or a Resend whose mint fails puts the record back as it was
+ *     (the earlier record, or no row), unless the Auth server now matches the
+ *     new record (its address AND its request time), so the person's own
+ *     change is never disowned by a failed mint, asking again for the address
+ *     already pending included; and two requests racing (or a request racing
+ *     a Resend) end with a record that names what the Auth server holds;
  *   * a session that has not stepped up is asked to before a request or a
  *     Resend spends any limiter, reads or writes the record, or writes an
  *     audit row;
@@ -377,6 +379,99 @@ describe('a request whose mint fails puts the record back', () => {
       expect.anything(),
       expect.objectContaining({ tag: 'email_change.record_restore_failed' }),
     );
+  });
+});
+
+describe("a failed mint never disowns the person's own change (address and request time)", () => {
+  /** An own change to `address` asked for `mins` minutes ago: record and Auth server agree. */
+  function ownChangeAgo(address: string, mins: number) {
+    const at = minutesAgo(mins);
+    holds(address, at);
+    records[USER_ID] = recordFor(address, at);
+  }
+
+  it('a Resend whose first mint fails puts the earlier record back: still started here, no row, Resend works again', async () => {
+    ownChangeAgo(NEW, 20);
+    const before = { ...records[USER_ID]! };
+    mintFault.current = true;
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
+    ).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect(records[USER_ID]).toEqual(before);
+    expect(sendEmail).not.toHaveBeenCalled();
+
+    expect(await getEmailChangeStatus(USER_ID, 'web')).toMatchObject({
+      pendingEmail: NEW,
+      startedHere: true,
+    });
+    expect(notStartedRows()).toEqual([]);
+
+    mintFault.current = false;
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
+    ).resolves.toMatchObject({
+      pendingEmail: NEW,
+    });
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
+  });
+
+  it('a Resend whose second mint fails (the Auth server stamped the new time) keeps the new record', async () => {
+    ownChangeAgo(NEW, 20);
+    mintFault.next = true;
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
+    ).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
+    expect(notStartedRows()).toEqual([]);
+  });
+
+  it('asking again for the address already pending, first mint failing: the earlier record comes back', async () => {
+    ownChangeAgo(NEW, 20);
+    const before = { ...records[USER_ID]! };
+    mintFault.current = true;
+    await expect(ask(NEW)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(records[USER_ID]).toEqual(before);
+    expect(await getEmailChangeStatus(USER_ID, 'web')).toMatchObject({
+      pendingEmail: NEW,
+      startedHere: true,
+    });
+    expect(notStartedRows()).toEqual([]);
+  });
+
+  it('a request racing a Resend: the Resend that mints last ends with its own record', async () => {
+    // The Resend (for NEW) writes its record, then waits at its mint; a
+    // request for OTHER runs to the end; then the Resend mints NEW.
+    ownChangeAgo(NEW, 20);
+    let releaseR!: () => void;
+    let reachedR!: () => void;
+    const rWaiting = new Promise<void>((r) => {
+      reachedR = r;
+    });
+    const rGo = new Promise<void>((r) => {
+      releaseR = r;
+    });
+    let held = false;
+    beforeMint[NEW] = async () => {
+      if (held) return;
+      held = true;
+      reachedR();
+      await rGo;
+    };
+    const r = resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' });
+    await rWaiting;
+    await ask(OTHER);
+    releaseR();
+    await r;
+    expect(auth.pending).toBe(NEW);
+    expect(await getEmailChangeStatus(USER_ID, 'web')).toMatchObject({
+      pendingEmail: NEW,
+      startedHere: true,
+    });
+    expect(notStartedRows()).toEqual([]);
   });
 });
 

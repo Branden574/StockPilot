@@ -573,8 +573,9 @@ describe('the email change release: the code the words rest on', () => {
 
   it('resend sends both links again for the waiting address, and cancel clears the change', () => {
     const service = source('server/services/email-change.ts');
+    // Resend mints inside the block that puts the record back if it fails.
     expect(service).toContain(
-      'const links = await mintEmailChangeLinks(user.email, pending, args.userId);',
+      'links = await mintEmailChangeLinks(user.email, pending, args.userId);',
     );
     expect(service).toContain(
       "admin.rpc('cancel_pending_email_change', { p_user_id: args.userId })",
