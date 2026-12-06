@@ -188,7 +188,7 @@ export class TeamService {
       .select('id, email, role, token, expires_at, created_at')
       .eq('organization_id', this.ctx.organizationId)
       .is('accepted_at', null)
-      // A withdrawn invitation (revoked_at: a removal, 0429, or an account
+      // A withdrawn invitation (revoked_at: a removal, 0515, or an account
       // deletion, 0393) is never pending, whatever its expiry says.
       .is('revoked_at', null)
       .gt('expires_at', new Date().toISOString())
