@@ -2237,7 +2237,11 @@ export default async function OrderDetailPage({
           {/* The facts rail (the tour's `main aside`): label and value rows
             (DESIGN-SPEC 6.7). Below the two-column width it follows the main
             column, as before. */}
-          <aside data-glass="order-detail-aside" className="flex min-w-0 flex-col gap-4">
+          <aside
+            aria-label="Order details"
+            data-glass="order-detail-aside"
+            className="flex min-w-0 flex-col gap-4"
+          >
             <DetailSection title="Dates" flush>
               <KeyValueList>
                 {(neededBy || neededByChangeInDates) && (
