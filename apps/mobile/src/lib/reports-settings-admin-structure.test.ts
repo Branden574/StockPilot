@@ -805,7 +805,7 @@ describe('Settings: the account screen', () => {
     expect(settings).toContain('const [countsFailed, setCountsFailed] = React.useState(false);');
   });
 
-  it('keeps every row, web page, confirmation and the account deletion with the typed DELETE', () => {
+  it('keeps every row, web page, confirmation and the account deletion through the delete sheet', () => {
     for (const words of [
       '<Eyebrow>SETTINGS</Eyebrow>',
       'Account<Em>.</Em>',
@@ -830,16 +830,15 @@ describe('Settings: the account screen', () => {
       "router.push('/settings/rejected-work' as never)",
       'title="Offline cache" detail="Tap to clear"',
       'title="Delete my account" detail="Permanent"',
-      'onPress={() => confirmDeleteAccount(signOut)}',
+      // Delete my account opens the password-or-code sheet
+      // (settings-delete-account-sheet.test.ts).
+      'onPress={deleteAccount.open}',
+      'const deleteAccount = useDeleteAccountConfirm({ signOut });',
+      '{deleteAccount.sheet}',
       "Linking.openURL('mailto:hello@stockpilot.app?subject=StockPilot%20mobile%20support')",
       "Linking.openURL(webLink('/privacy'))",
       "Linking.openURL(webLink('/terms'))",
       'title="What\'s new" detail={`v${APP_VERSION}`}',
-      "'Type DELETE to confirm'",
-      "if ((input ?? '').trim() !== 'DELETE') {",
-      "body: { confirm: 'DELETE' },",
-      "'Delete forever'",
-      'DELETE_ACCOUNT_CONFIRM_COPY',
       "const canManageIntegrations = usePermissionAccess('integrations:manage') === 'allowed';",
       "const showIntegrations = enabledModules.has('integrations') && canManageIntegrations;",
     ]) {

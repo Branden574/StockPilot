@@ -41,7 +41,9 @@ describe('Settings: Delete my account', () => {
 
   it('the row opens the sheet, in Classic and in Liquid Glass alike (one row, one handler)', () => {
     expect(flat.match(/title="Delete my account"/g)).toHaveLength(1);
-    expect(flat).toContain('title="Delete my account" detail="Permanent" chevron onPress={deleteAccount.open}');
+    expect(flat).toContain(
+      'title="Delete my account" detail="Permanent" chevron onPress={deleteAccount.open}',
+    );
     // Classic runs the same row and handler.
     const classic = classicFlat(raw, SETTINGS);
     expect(classic).toContain('onPress={deleteAccount.open}');
