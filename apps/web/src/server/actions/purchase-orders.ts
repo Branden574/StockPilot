@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { assertWarehouseAccess } from '@/lib/auth/warehouse';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
+import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import {
@@ -103,8 +104,18 @@ export async function setPoDestinationWarehouseAction(input: {
     // this recovery action can't re-point a PO to a warehouse the user can't
     // actually receive into. Map the ForbiddenError to a clean 'forbidden'
     // ServiceError (toResult only special-cases ServiceError).
+    // B96: when the refusal comes from a failed read of the caller's own
+    // access (ForbiddenError's accessUnreadable), it is not a statement about
+    // the warehouse. It gets the sentence the add and edit pages show for the
+    // same failure, as a retryable answer; nothing has been written yet.
     await assertWarehouseAccess(parsed.data.warehouseId, 'write', ctx).catch((e: unknown) => {
       rethrowControlFlow(e);
+      if (e instanceof ForbiddenError && e.accessUnreadable) {
+        throw new ServiceError('conflict', WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE, {
+          reason: 'failed',
+          retryable: true,
+        });
+      }
       throw new ServiceError('forbidden', 'You do not have access to receive into that warehouse.');
     });
 
