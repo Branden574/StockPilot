@@ -50,26 +50,132 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
    kept outside the repository) and sets `EXPO_PUBLIC_SENTRY_DSN` and
    `SENTRY_AUTH_TOKEN`, then loads it into the shell, so its `EXPO_PUBLIC_*`
    values are bundled.
-3. Publishes:
-   `pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive`
+3. Checks, before anything is published:
+   - `SENTRY_ORG` and `SENTRY_PROJECT` are set (the upload after the first
+     publish needs them; a missing one used to stop the script between the
+     two publishes);
+   - the EAS `production` environment does not name `OTA_LEGACY_RUNTIME` or
+     `EXPO_PUBLIC_LIQUID_GLASS` (`eas update --environment production` layers
+     server variables over your shell). It lists both the project's variables
+     (`eas env:list production`) and the account-wide ones
+     (`--scope account`): `eas update` reads the app's variables for the
+     environment (`environmentVariablesIncludingSensitive`), and checking both
+     scopes covers whichever of them that includes. The check reads names
+     only and prints no value. An environment with no variables passes; a
+     listing that fails or cannot be read refuses. Limit: it checks names in
+     the `production` environment as `eas env:list` shows them, so a variable
+     the listing could not show would not be seen;
+   - both runtimes. Every update goes to two runtimes until phones on the
+     1.4.0 binary have upgraded (owner decision 2026-12-06): the store runtime
+     (`STORE_VERSION` in `app.config.ts`, 1.5.0) and `LEGACY_RUNTIME` in the
+     script (1.4.0). It reads both from `app.config.ts` as eas-cli will
+     (`scripts/ota-legacy/native-set.mjs runtime`; `OTA_LEGACY_RUNTIME=1.4.0`
+     makes the config resolve 1.4.0, and only the script sets it: it is
+     refused from your shell and from `.env.local`);
+   - the native surface: autolinked native modules with their versions, every
+     config plugin with its options, the introspected Info.plist and
+     entitlements (`expo config --type introspect`), scheme, bundle id,
+     associated domains, `updates` and `runtimeVersion`, against the 1.4.0
+     binary's in `scripts/ota-legacy/runtime-1.4.0.json` (iOS build 54, commit
+     79e126619). A difference not listed under `accepted` there refuses; a
+     native module that binary lacks is never accepted. The config is read
+     with `EXPO_NO_DOTENV=1` and without `SENTRY_*` or `EXPO_PUBLIC_*`, so
+     `.env.local` (which `expo config` would otherwise load itself, and which
+     sets `SENTRY_ORG` / `SENTRY_PROJECT` on the release Mac) changes nothing;
+   - the JavaScript: the accepted module version differences are proven only
+     for the JavaScript that already ran on build 54 (`provenThrough` in the
+     same file: the commit of the last production 1.4.0 update checked). A
+     shipped file under `apps/mobile/app` or `apps/mobile/src` (tests excluded)
+     changed since then, committed or not, that imports a module on the
+     record's `jsGated` list refuses, with the list. Re-prove it (below) and
+     pass `--legacy-proven-at <commit>`.
+     `jsGated` is the accepted version changes whose native API the app's
+     JavaScript calls directly: the `expo-*` native modules
+     (`expo-notifications`, `expo-image-picker`, `expo-image-manipulator`,
+     `expo-updates`, `expo-modules-core`, `expo-camera` and the rest), each
+     with its reason. `jsNotGated` lists `react-native`, `expo` and
+     `expo-router` (decision 2026-12-06, under the owner's delegation): their
+     JavaScript ships inside the update itself, their native side differs from
+     build 54 only by a patch release in the same minor, and every 1.4.0
+     update since 2026-12-03 ran on build 54 with them. Every accepted module
+     version change must be on exactly one of the two lists, or the check
+     refuses to run; a new accepted module goes on `jsGated` unless there is a
+     reason like those. The exemption limits itself: a `jsNotGated` module
+     whose difference from build 54 is more than a patch bump in the same
+     major.minor (for example `react-native` 0.86 to 0.87) refuses the check
+     until it moves to `jsGated`. And whatever the package, a changed file
+     that reaches native code directly refuses too: `NativeModules`,
+     `TurboModuleRegistry`, `requireNativeComponent`,
+     `codegenNativeComponent`, `requireNativeModule`,
+     `requireOptionalNativeModule`, or a deep import of `expo/*` (such as
+     `expo/fetch`; plain `expo` is not one). The match is by name, so a
+     comment that names one of these counts too.
+   A refusal stops both publishes. `--skip-legacy-if-refused` publishes for
+   the store runtime only instead, and says that 1.4.0 phones will not get the
+   update.
+4. Publishes, twice, with the same arguments:
+   `pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json`
    with your `-m "..."`, or with `--auto` (the last commit's message) when you
-   gave no arguments.
+   gave no arguments; first for the store runtime, then with
+   `OTA_LEGACY_RUNTIME=1.4.0`. After each, the runtime eas-cli reports must be
+   the one checked, or the script stops.
    - `--channel production` publishes on the branch the `production` channel
      points to (the `production` branch), the channel every store build
      listens to (`eas.json`).
    - `--environment production` is required; see the next section.
    - No `--platform` flag: with this Expo SDK, eas-cli 20.3.0 exports iOS and
      Android (never web), so one update group carries both.
-4. Uploads that update's source maps from `dist/_expo/static/js` to Sentry
-   (`@sentry/cli sourcemaps upload`). It needs `SENTRY_ORG` and
-   `SENTRY_PROJECT` as well, and checks them only here, after the publish. The
-   maps exist only in this checkout's `dist/`, right after the publish;
+5. After each publish, uploads that update's source maps from
+   `dist/_expo/static/js` to Sentry (`@sentry/cli@3.8.2 sourcemaps upload`).
+   The maps exist only in this checkout's `dist/`, right after the publish;
    without them every crash from the update is unreadable.
 
-It ends with `OTA published + source maps uploaded.` If it stops after the
-publish but before the upload, the update is already live: run only the
-script's last command (the Sentry upload) with the same settings, before
-anything changes `dist/`. Do not publish again to get the maps.
+It ends with both runtimes and both update groups, then
+`OTA published for runtimes 1.5.0 and 1.4.0 + source maps uploaded.`
+
+When it stops after an `eas update` succeeded, that update is LIVE. The script
+says so, lists every live runtime and update group (`LIVE: runtime ...,
+update group ...`), keeps the eas output when the group could not be read
+(with the `update:list` command to find it), prints the source map upload
+command, and says what is left to publish. Do NOT run `pnpm release:ota` again
+then: a second run publishes a second update group, and phones are offered a
+second restart. If the 1.4.0 leg is what is left, publish it alone with the
+command the script prints:
+
+```bash
+EXPO_PUBLIC_LIQUID_GLASS=<rollout> pnpm release:ota --legacy-only -m "the same message"
+```
+
+`--legacy-only` runs every check and publishes only for 1.4.0. Only when the
+first `eas update` itself failed was nothing published, and running again is
+safe (the script says which).
+
+### Re-prove the 1.4.0 leg (`--legacy-proven-at`)
+
+When the check lists changed files that import a `jsGated` module (for example
+a screen that now uses `expo-camera` in a new way), prove that JavaScript on build 54's native code before it reaches 1.4.0
+phones:
+
+1. A simulator build of commit 79e126619 (build 54's commit) on the `ota-test`
+   channel, from a throwaway worktree of that commit (its `eas.json` predates
+   the `simulator-ota-test` profile: add the profile there only).
+2. From the commit under test, publish to that channel for runtime 1.4.0:
+   `OTA_LEGACY_RUNTIME=1.4.0 EXPO_PUBLIC_LIQUID_GLASS=<rollout> bash scripts/release-ota-test.sh ota-test --message 'Proof <commit>'`.
+3. Launch it, take the update, walk every listed file's screens; no crash, no
+   red box.
+4. Publish from that commit with
+   `EXPO_PUBLIC_LIQUID_GLASS=<rollout> pnpm release:ota --legacy-proven-at <commit> -m "..."`.
+   The flag changes no file: it only tells the check to look for changes since
+   `<commit>`. Then record the new `provenThrough` (commit and evidence) in
+   `scripts/ota-legacy/runtime-1.4.0.json` in a pull request.
+
+### Retiring the 1.4.0 leg
+
+Retire it once 1.4.0 phones have upgraded: when iOS insights (EAS Insights or
+App Store Connect, active devices by app version) show 1.5.0 as the large
+majority. Set `readonly LEGACY_RUNTIME=""` in `scripts/release-ota.sh` (the
+script header says how); the script then publishes for the store runtime only,
+with no native check. Phones left on 1.4.0 keep their last update.
 
 Never publish with a hand-typed `eas update` or the older
 `eas update --branch production`: they skip the checks above and the source
@@ -94,6 +200,10 @@ bundles without the production environment.
   in `eas.json`; `.env.local` supplies those values.)
 - An update published under another environment, or none, is how a value such
   as the API base can change under a shipped app.
+- No server-side variable of the `production` environment may set
+  `OTA_LEGACY_RUNTIME` or `EXPO_PUBLIC_LIQUID_GLASS`: either would win over
+  the script (`OTA_LEGACY_RUNTIME` would publish the store update for 1.4.0).
+  `pnpm release:ota` checks the variable names before it publishes anything.
 
 ## Before you publish
 
@@ -120,8 +230,10 @@ bundles without the production environment.
    ```
 
    Note its group id, message and creation time, and its iOS launch hash (as
-   in "Verify after publishing", step 2). `1.4.0` stands for `version` in
-   `apps/mobile/app.config.ts`, the runtime version this publish is for.
+   in "Verify after publishing", step 2). Do it for `--runtime-version 1.5.0`
+   too: each publish goes to both runtimes (`STORE_VERSION` in
+   `apps/mobile/app.config.ts` and `LEGACY_RUNTIME` in
+   `scripts/release-ota.sh`), and each has its own rollback anchor.
 
 ## Verify after publishing
 
@@ -248,9 +360,9 @@ the older bundle reads what the newer one wrote.
   `pnpm release:ota` publishes there through `--channel production`.
 - `runtimeVersion.policy` is `appVersion` (`app.config.ts`): an update reaches
   only installed builds whose app version equals `version` when it was
-  published (1.4.0 now). Phones on an older app version keep receiving their
-  own version's latest update, so a fix for them must be published from a
-  checkout whose `version` matches theirs.
+  published (1.5.0 now, `STORE_VERSION`). `pnpm release:ota` also publishes
+  each update for the 1.4.0 binary (see "Publish"). Phones on any older app
+  version keep receiving their own version's latest update.
 
 ## Prove phone-update behaviour on a simulator (test channel)
 

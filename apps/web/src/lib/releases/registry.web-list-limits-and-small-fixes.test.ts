@@ -19,19 +19,21 @@ describe('the web list limits and small fixes releases', () => {
     expect(RELEASES.filter((r) => r.id === LIMITS_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === FIXES_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(LIMITS_ID);
-    expect(RELEASES[2]?.id).toBe(FIXES_ID);
-    expect(RELEASES[3]?.id).toBe(PPM_ID);
+    // Re-pinned by docs/whats-new-b84 (2026-12-06; was: RELEASES[1] to RELEASES[3]): the AI Assistant chat on screen release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[2]?.id).toBe(LIMITS_ID);
+    expect(RELEASES[3]?.id).toBe(FIXES_ID);
+    expect(RELEASES[4]?.id).toBe(PPM_ID);
     for (const r of [limits(), fixes()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);
     }
   });
 
-  it('are dated whole minutes in the past, the newest taking the Liquid Glass placeholder', () => {
+  it('are dated whole minutes in the past, the newest below the AI Assistant chat on screen release', () => {
     expect(limits().publishedAt).toBe(LIMITS_AT);
     expect(fixes().publishedAt).toBe(FIXES_AT);
-    expect(RELEASES[0]!.publishedAt).toBe(LIMITS_AT);
+    // Re-pinned by docs/whats-new-b84 (2026-12-06; was: LIMITS_AT): the Liquid Glass placeholder now takes the AI Assistant chat on screen release's minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T04:14:00Z');
     expect(Date.parse(LIMITS_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(LIMITS_AT)).toBeGreaterThan(Date.parse(FIXES_AT));
     expect(Date.parse(FIXES_AT)).toBeGreaterThan(
