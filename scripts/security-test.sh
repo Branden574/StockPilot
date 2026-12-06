@@ -2794,6 +2794,16 @@ WEB_TESTS=(
   # has recorded the request's time.
   src/server/services/email-change.test.ts
   src/components/settings/email-settings-card.test.tsx
+  # The app's own record of the email changes it starts (docket S121, 0511):
+  # only a change the record names is re-sent (Resend refuses any other with
+  # 409 and sends nothing), status says startedHere, one audit row per change
+  # it did not start, and a session that has not stepped up is asked to before
+  # anything is read or written. The guard checks on the syntax tree that every
+  # function minting email-change links writes the record first and (except the
+  # request) checks it.
+  src/server/services/email-change.own-record.test.ts
+  src/app/api/v1/account/email/own-record.routes.test.ts
+  src/test/email-change-own-record.guard.test.ts
 
   # Member role and category access over /api/v1 (routes the phone can
   # call). PATCH /api/v1/members/[id]/role changes a role through
