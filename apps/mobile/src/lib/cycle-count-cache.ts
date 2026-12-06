@@ -1,6 +1,8 @@
 import { clearCountPayload } from './cycle-count-clear';
 import {
+  CACHED_CYCLE_COUNTS_FOR_ACCOUNT_LIST_SQL,
   CACHED_CYCLE_COUNTS_LIST_SQL,
+  COUNT_STORED_FOR_ACCOUNT_SQL,
   CYCLE_COUNT_CACHE_HEADER_SQL,
   UNCONFIRMED_LINES_RELEASE_ONE_COUNT_SQL,
 } from './cycle-count-snapshot-sql';
@@ -394,16 +396,18 @@ async function queueLineEdit(
   // Set by the insert; still 0 when a clear found nothing to clear.
   let outboxId = 0;
   await withDbTransaction(db, async () => {
-    if (edit.kind === 'clear') {
-      // A clear needs a saved count to clear. Read here, not before the
-      // transaction: a count of this line saved a moment earlier may still
-      // be waiting its turn, and must be seen (and cleared).
-      const current = await db.getFirstAsync<{ counted: number | null }>(
-        'select counted from cycle_count_lines where id = ?',
-        [lineId],
-      );
-      if (!current || current.counted === null) return;
-    }
+    // The line is read again here, where the edits of a line take turns: a
+    // wipe or a pull can remove it after the read above. Gone, nothing is
+    // written or queued, and null comes back (the screens say the number was
+    // not saved). A clear also needs a saved count to clear: a count of this
+    // line saved a moment earlier may still be waiting its turn, and must be
+    // seen (and cleared).
+    const current = await db.getFirstAsync<{ counted: number | null }>(
+      'select counted from cycle_count_lines where id = ?',
+      [lineId],
+    );
+    if (!current) return;
+    if (edit.kind === 'clear' && current.counted === null) return;
     await db.runAsync(
       `update cycle_count_lines
          set counted = ?, local_dirty = 1
@@ -418,8 +422,9 @@ async function queueLineEdit(
     // under that organization, and only while that account is signed in.
     const result = await db.runAsync(
       `insert into pending_actions
-         (kind, idempotency_key, payload_json, created_at, organization_id, user_id)
-       values (?, ?, ?, ?, ?, ?)`,
+         (kind, idempotency_key, payload_json, created_at, organization_id, user_id,
+          sends_open, sends_refused)
+       values (?, ?, ?, ?, ?, ?, 0, 0)`,
       [
         'record_count',
         idempotencyKey,
@@ -591,6 +596,27 @@ export async function totalPendingCount(): Promise<number> {
   return row?.n ?? 0;
 }
 
+/**
+ * The holding screen's tally (authenticator-set-up-screen.tsx): the live
+ * account's unsynced rows (and legacy ones, as the badge counts them) that
+ * are sent under `orgId`: its own rows, and rows with no workspace of their
+ * own while `orgId` is the account's saved workspace (outbox-scope.ts sends
+ * those under it). Never another workspace's.
+ */
+export async function pendingCountInWorkspace(orgId: string): Promise<number> {
+  const db = await getDb();
+  const { userId, orgId: savedOrgId } = await liveOutboxScope();
+  const row = await db.getFirstAsync<{ n: number }>(
+    `select count(*) as n from pending_actions
+       where status in ('pending','failed','sending')
+         and ${OWNED_BY_USER_SQL}
+         and (organization_id = ?
+              or (? = 1 and (organization_id is null or organization_id = '')))`,
+    [userId, orgId, savedOrgId === orgId ? 1 : 0],
+  );
+  return row?.n ?? 0;
+}
+
 export interface OutboxRow {
   id: number;
   kind: string;
@@ -606,6 +632,10 @@ export interface OutboxRow {
   /** Enqueue time (ms since epoch, device clock). A record_count row queued
    *  before capturedAt was stamped into its payload falls back to this. */
   createdAt?: number | null;
+  /** Sends that went out with no refusal answer; NULL when not recorded (parked-access-words.ts SendRecord). */
+  sendsOpen?: number | null;
+  /** Sends answered with a refusal; NULL when not recorded. */
+  sendsRefused?: number | null;
 }
 
 /** A queued outbox row, and whether its retry backoff has elapsed. */
@@ -640,9 +670,12 @@ export async function outboxQueued(now: number = Date.now()): Promise<QueuedOutb
     organization_id: string | null;
     user_id: string | null;
     created_at: number | null;
+    sends_open: number | null;
+    sends_refused: number | null;
   }>(
     `select id, kind, idempotency_key, payload_json, attempts,
-            last_attempt_at, status, organization_id, user_id, created_at
+            last_attempt_at, status, organization_id, user_id, created_at,
+            sends_open, sends_refused
        from pending_actions
       where status in ('pending','failed')
       order by created_at asc`,
@@ -658,6 +691,8 @@ export async function outboxQueued(now: number = Date.now()): Promise<QueuedOutb
     organizationId: r.organization_id ?? null,
     userId: r.user_id ?? null,
     createdAt: r.created_at ?? null,
+    sendsOpen: r.sends_open ?? null,
+    sendsRefused: r.sends_refused ?? null,
     due: isDue(r.attempts, r.last_attempt_at, r.status, now),
   }));
 }
@@ -755,7 +790,13 @@ export async function outboxReject(id: number, error: string): Promise<void> {
   });
 }
 
-export async function outboxBumpFailure(id: number, error: string): Promise<void> {
+/**
+ * The send failed and will be retried. `refused`: the server answered it with
+ * a refusal (drain-failure.ts answeredWithRefusal), recorded as a send that
+ * changed nothing; any other failure leaves it open (queue.ts markFailed).
+ */
+export async function outboxBumpFailure(id: number, error: string, refused = false): Promise<void> {
+  const answered = refused ? 1 : 0;
   // Queued like every outbox write (db.ts queuedWrite): a plain statement
   // inside another flow's open transaction is undone by that flow's ROLLBACK.
   await queuedWrite((db) =>
@@ -764,9 +805,11 @@ export async function outboxBumpFailure(id: number, error: string): Promise<void
           set status = 'failed',
               attempts = attempts + 1,
               last_attempt_at = ?,
-              last_error = ?
+              last_error = ?,
+              sends_open = sends_open - ?,
+              sends_refused = sends_refused + ?
         where id = ?`,
-      [Date.now(), error.slice(0, 1000), id],
+      [Date.now(), error.slice(0, 1000), answered, answered, id],
     ),
   );
 }
@@ -775,6 +818,7 @@ export async function outboxBumpFailure(id: number, error: string): Promise<void
  * The row is going on the wire now. A legacy row missing its organization or
  * user is stamped with the send's scope in the same statement (see queue.ts
  * markSending): it is only ever sent under the first account that sent it.
+ * The send is counted open, as queue.ts markSending does.
  */
 export async function outboxMarkSending(
   id: number,
@@ -785,6 +829,7 @@ export async function outboxMarkSending(
       `update pending_actions
           set status = 'sending',
               last_attempt_at = ?,
+              sends_open = sends_open + 1,
               organization_id = coalesce(organization_id, ?),
               user_id = coalesce(user_id, ?)
         where id = ?`,
@@ -838,7 +883,46 @@ export async function dirtyLineCounts(): Promise<Map<string, number>> {
   return out;
 }
 
+/**
+ * Whether this stored count was fetched from the server by the signed-in
+ * account in its saved workspace (cycle-count-snapshot-sql.ts
+ * COUNT_STORED_FOR_ACCOUNT_SQL): the one stored count a screen may show while
+ * the member's access is 'not-synced' (screen-access.ts).
+ */
+export async function countStoredForLiveAccount(id: string): Promise<boolean> {
+  const orgId = await storedForAccountWorkspace();
+  if (!orgId) return false;
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ ok: number }>(COUNT_STORED_FOR_ACCOUNT_SQL, [id, orgId]);
+  return row !== null;
+}
+
+/** listCachedCycleCounts, narrowed to the counts countStoredForLiveAccount accepts. */
+export async function listCountsStoredForLiveAccount(): Promise<CachedCycleCountHeader[]> {
+  const orgId = await storedForAccountWorkspace();
+  if (!orgId) return [];
+  return readCachedHeaders(CACHED_CYCLE_COUNTS_FOR_ACCOUNT_LIST_SQL, [orgId]);
+}
+
+/**
+ * The live workspace, when the cache is recorded as the signed-in account's
+ * (db.ts getCacheOwner); otherwise null, and no stored count is this
+ * member's.
+ */
+async function storedForAccountWorkspace(): Promise<string | null> {
+  const { userId, orgId } = await liveOutboxScope();
+  if (!userId || !orgId) return null;
+  return (await getCacheOwner()) === userId ? orgId : null;
+}
+
 export async function listCachedCycleCounts(): Promise<CachedCycleCountHeader[]> {
+  return readCachedHeaders(CACHED_CYCLE_COUNTS_LIST_SQL, []);
+}
+
+async function readCachedHeaders(
+  sql: string,
+  params: string[],
+): Promise<CachedCycleCountHeader[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<{
     id: string;
@@ -852,7 +936,7 @@ export async function listCachedCycleCounts(): Promise<CachedCycleCountHeader[]>
     cached_at: number | null;
     count_number: number | null;
     notes: string | null;
-  }>(CACHED_CYCLE_COUNTS_LIST_SQL);
+  }>(sql, params);
   return rows.map((r) => ({
     id: r.id,
     organizationId: r.organization_id,

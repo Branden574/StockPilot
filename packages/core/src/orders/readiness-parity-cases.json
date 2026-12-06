@@ -4,7 +4,8 @@
     "Core (readiness.parity.test.ts) derives the facts order_readiness_facts would return for it (scripts/gen-readiness-parity-sql.mjs caseFacts) and checks assessOrderReadiness, readinessStockFlags and projectCompletePicking against `expect`.",
     "pgTAP (supabase/tests/0377_order_readiness_facts.test.sql) builds the same rows, checks that the real facts function returns those facts, and runs the FROZEN RPCs (approve_order_request, approve_partial, resume_fulfillment, complete_picking) against `expect`, each call rolled back.",
     "After editing this file run: node scripts/gen-readiness-parity-sql.mjs (a vitest guard fails while the SQL block is stale).",
-    "Holdings are [kind, warehouse, quantity]: kind rack | crate | site (NULL kind) | unplaced | staging; warehouse home (the order's) | other | org (no warehouse). On hand is the sum of the holdings unless `onHand` is given (records that disagree).",
+    "Holdings are [kind, warehouse, quantity]: kind rack | crate | site (NULL kind) | unplaced | staging; warehouse home (the order's) | other | org (no warehouse) | home_archived (an archived rack in the order's warehouse: 0496 counts it nowhere in the facts, and a pick never draws it). On hand is the sum of the holdings unless `onHand` is given (records that disagree).",
+    "localPickShort (core only): per approval step at the case's status (approve and approve_partial when pending, resume when backordered), the items the approval warning names, as [pickable here, needed, transfer | put_away]; a step left out names none.",
     "Holds: own (this order), otherOrder (an approved order holding exactly what it owes, so it adds nothing to committedOtherShortfall), rental (no order).",
     "Duplicate-item lines are excluded from the completion parity claim (complete_picking reads on hand from its cursor; 0 duplicate lines in production), so no picking case has one.",
     "draftableCases (F2-5, 0385): each starts from a case's facts (`base`) and changes only what drafting reads: `supply` per item (open-PO and draft remaining per PO, units on POs the reader can't open or past the 10-row cap, other orders' committed shortfall), `hidden` items, `deleted` items, `poModule` false. Core (readiness.parity.test.ts) checks assessOrderReadiness' draftable against `draftable`; pgTAP (supabase/tests/0385_order_shortfall_po.test.sql, section P) checks order_shortfall_draftable against the same numbers, and against every case's expect.draftable."
@@ -30,6 +31,7 @@
         "flags": { "isShortStock": false },
         "approveSucceeds": true,
         "approvePartialHolds": { "a": 5, "b": 6 },
+        "localPickShort": { "approve": { "b": [4, 6, "put_away"] }, "approve_partial": { "b": [4, 6, "put_away"] } },
         "draftable": { "a": 0, "b": 0 }
       }
     },
@@ -138,30 +140,45 @@
     },
     {
       "id": "C6",
-      "title": "rack 6 + Staging 4, own hold 10: needs put-away 4, and the one-click pick raises insufficient_placed_stock",
+      "title": "rack 6 + Staging 4, own hold 10: needs put-away 4, and the one-click pick raises pick_short_in_warehouse (0496; insufficient_placed_stock before it)",
       "status": "pick_slip_generated",
       "items": { "a": { "holdings": [["rack", "home", 6], ["staging", "home", 4]], "holds": { "own": 10 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 10 }],
       "expect": {
         "lines": { "l1": { "state": "needs_put_away", "ready": 6, "putAway": 4, "hold": "held" } },
         "completeFails": true,
-        "completeError": "insufficient_placed_stock",
+        "completeError": "pick_short_in_warehouse",
         "completeNeedPutAway": { "a": 4 },
+        "completeInOtherWarehouses": { "a": 0 },
         "completeUnaccounted": { "a": 0 },
         "draftable": { "a": 0 }
       }
     },
     {
       "id": "C6c",
-      "title": "on record 10, a rack of 7 and nothing in Staging, own hold 10: can't confirm, and the one-click pick raises insufficient_placed_stock with nothing to put away (3 on record that no location holds)",
+      "title": "on record 10, a rack of 7 and nothing in Staging, own hold 10: can't confirm, and since 0496 the one-click pick takes the 7 and the rest is owed (one-click takes at most what live places here hold)",
       "status": "pick_slip_generated",
       "items": { "a": { "onHand": 10, "holdings": [["rack", "home", 7]], "holds": { "own": 10 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 10 }],
       "expect": {
         "lines": { "l1": { "state": "unknown", "ready": 7, "gap": 3, "hold": "held" } },
+        "projectedPicked": { "l1": 7 },
+        "completeFails": false,
+        "draftable": { "a": 0 }
+      }
+    },
+    {
+      "id": "C6d",
+      "title": "C6c with 10 entered: complete_picking raises pick_short_in_warehouse with nothing to put away (3 on record that no location holds)",
+      "status": "picking_in_progress",
+      "items": { "a": { "onHand": 10, "holdings": [["rack", "home", 7]], "holds": { "own": 10 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 10, "picked": 10 }],
+      "expect": {
+        "lines": { "l1": { "state": "unknown", "ready": 7, "gap": 3, "hold": "held" } },
         "completeFails": true,
-        "completeError": "insufficient_placed_stock",
+        "completeError": "pick_short_in_warehouse",
         "completeNeedPutAway": { "a": 0 },
+        "completeInOtherWarehouses": { "a": 0 },
         "completeUnaccounted": { "a": 3 },
         "draftable": { "a": 0 }
       }
@@ -181,14 +198,30 @@
     },
     {
       "id": "C7",
-      "title": "holdings only in another warehouse: complete_picking draws them today (the gap is pinned) while readiness says held elsewhere",
+      "title": "holdings only in another warehouse: readiness says held elsewhere, and since 0496 the one-click pick takes none of them (picked 0, the rest owed; before 0496 it drew them)",
       "status": "pick_slip_generated",
       "items": { "a": { "holdings": [["rack", "other", 5]], "holds": { "own": 5 } } },
       "lines": [{ "id": "l1", "item": "a", "requested": 5 }],
       "expect": {
         "lines": { "l1": { "state": "unknown", "gap": 5, "hold": "held" } },
-        "projectedPicked": { "l1": 5 },
+        "projectedPicked": { "l1": 0 },
         "completeFails": false,
+        "draftable": { "a": 0 }
+      }
+    },
+    {
+      "id": "C7b",
+      "title": "C7 with 5 entered: complete_picking raises pick_short_in_warehouse and names the other warehouse's 5",
+      "status": "picking_in_progress",
+      "items": { "a": { "holdings": [["rack", "other", 5]], "holds": { "own": 5 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 5, "picked": 5 }],
+      "expect": {
+        "lines": { "l1": { "state": "unknown", "gap": 5, "hold": "held" } },
+        "completeFails": true,
+        "completeError": "pick_short_in_warehouse",
+        "completeNeedPutAway": { "a": 0 },
+        "completeInOtherWarehouses": { "a": 5 },
+        "completeUnaccounted": { "a": 0 },
         "draftable": { "a": 0 }
       }
     },
@@ -294,6 +327,63 @@
         "approveError": "insufficient_stock",
         "approvePartialHolds": { "k": 2 },
         "draftable": { "k": 0 }
+      }
+    },
+    {
+      "id": "C14",
+      "title": "an organization-level Site and another warehouse's rack: since 0496 the one-click pick takes the organization-level Site (never foreign, 0343) and leaves the other warehouse alone",
+      "status": "pick_slip_generated",
+      "items": { "a": { "holdings": [["site", "org", 3], ["rack", "other", 4]], "holds": { "own": 3 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 3 }],
+      "expect": {
+        "lines": { "l1": { "state": "ready", "ready": 3, "noRack": 3, "hold": "held" } },
+        "projectedPicked": { "l1": 3 },
+        "completeFails": false,
+        "draftable": { "a": 0 }
+      }
+    },
+    {
+      "id": "C15",
+      "title": "an archived rack in the order's warehouse holds 4 and a live rack 1, own hold 5: since 0496 the facts count the archived rack nowhere, so readiness can't confirm 4, and the one-click pick takes the live 1 and the rest is owed",
+      "status": "pick_slip_generated",
+      "items": { "a": { "holdings": [["rack", "home_archived", 4], ["rack", "home", 1]], "holds": { "own": 5 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 5 }],
+      "expect": {
+        "lines": { "l1": { "state": "unknown", "ready": 1, "gap": 4, "hold": "held" } },
+        "projectedPicked": { "l1": 1 },
+        "completeFails": false,
+        "draftable": { "a": 0 }
+      }
+    },
+    {
+      "id": "C15b",
+      "title": "C15 with 5 entered: complete_picking raises pick_short_in_warehouse; the archived rack's 4 are on record but in no live place",
+      "status": "picking_in_progress",
+      "items": { "a": { "holdings": [["rack", "home_archived", 4], ["rack", "home", 1]], "holds": { "own": 5 } } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 5, "picked": 5 }],
+      "expect": {
+        "lines": { "l1": { "state": "unknown", "ready": 1, "gap": 4, "hold": "held" } },
+        "completeFails": true,
+        "completeError": "pick_short_in_warehouse",
+        "completeNeedPutAway": { "a": 0 },
+        "completeInOtherWarehouses": { "a": 0 },
+        "completeUnaccounted": { "a": 4 },
+        "draftable": { "a": 0 }
+      }
+    },
+    {
+      "id": "C16",
+      "title": "pending approval, 5 asked: 2 on a live rack here, 3 in another warehouse, 4 on an archived rack here: approve succeeds as before (on record covers it) while readiness counts 2 pickable here (the approval warning's number)",
+      "status": "pending_approval",
+      "items": { "a": { "holdings": [["rack", "home", 2], ["rack", "other", 3], ["rack", "home_archived", 4]] } },
+      "lines": [{ "id": "l1", "item": "a", "requested": 5 }],
+      "expect": {
+        "lines": { "l1": { "state": "unknown", "ready": 2, "gap": 3 } },
+        "flags": { "isShortStock": false },
+        "approveSucceeds": true,
+        "approvePartialHolds": { "a": 5 },
+        "localPickShort": { "approve": { "a": [2, 5, "transfer"] }, "approve_partial": { "a": [2, 5, "transfer"] } },
+        "draftable": { "a": 0 }
       }
     }
   ],

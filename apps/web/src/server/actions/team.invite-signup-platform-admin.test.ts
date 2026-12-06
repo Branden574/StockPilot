@@ -51,6 +51,9 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => h.adminClient),
 }));
 const signInWithPassword = vi.fn(async (_creds: unknown) => ({ data: {}, error: null }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'user-agent': 'vitest-agent' }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: { signInWithPassword } })),
 }));
@@ -91,6 +94,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { reportError } from '@/lib/error-reporter';
+import { createClient } from '@/lib/supabase/server';
 import { acceptInviteWithToken } from '@/server/services/team';
 import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test/supabase-mock';
 
@@ -98,7 +102,7 @@ import { acceptInviteAction, acceptInviteWithSignupAction } from './team';
 
 const INVITE_ORG = h.inviteOrg;
 const ADMIN_EMAIL = 'platform-admin@example.com';
-const PASSWORD = 'chosen-by-the-token-holder';
+const PASSWORD = 'Chosen-by-the-token-holder1';
 // Invite tokens are 22 characters (16 random bytes, base64url); acceptInviteSchema needs 20 or more.
 const TOKEN_MEMBER = 'invite-token-member-01';
 const TOKEN_EXISTING = 'invite-token-exists-01';
@@ -164,6 +168,11 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
     );
     expect(acceptInviteWithToken).toHaveBeenCalledWith(TOKEN_MEMBER, 'new-user');
     expect(reportError).not.toHaveBeenCalled();
+    // The invite sign-up's session is recorded with the browser's agent.
+    expect(vi.mocked(createClient)).toHaveBeenCalledWith({
+      rememberSession: true,
+      userAgent: 'vitest-agent',
+    });
   });
 
   it.each([
@@ -199,6 +208,26 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
       expectNoAccount();
     },
   );
+
+  it("tells an address that already has an account to use the page's own Sign in link (B77)", async () => {
+    h.accounts.add('existing.person@example.com');
+    invite(TOKEN_EXISTING, 'existing.person@example.com');
+
+    const res = await acceptInviteWithSignupAction({ token: TOKEN_EXISTING, password: PASSWORD });
+
+    // The invite page has no "I already have an account" option; its footer
+    // reads "Already have an account? Sign in" (app/invite/[token]/page.test.tsx
+    // pins the footer to this sentence).
+    expect(res).toEqual({
+      ok: false,
+      error: {
+        code: 'conflict',
+        message:
+          'An account already exists for this email. Use "Already have an account? Sign in" on this page, then accept the invite.',
+      },
+    });
+    expectNoAccount();
+  });
 
   it('reports the refusal for the operator, naming the workspace and never the address', async () => {
     invite(TOKEN_ADMIN, ADMIN_EMAIL);

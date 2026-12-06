@@ -936,10 +936,12 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
         attrText(el, 'disabled', sf),
       ]),
     ).toEqual([
-      ['−1', '() => void adjust(-1)', 'busy'],
-      ['+1', '() => void adjust(1)', 'busy'],
-      ['+5', '() => void adjust(5)', 'busy'],
-      ['+25', '() => void adjust(25)', 'busy'],
+      // 2026-12: each opens the reason sheet with its change filled in (every
+      // by-hand change needs a reason); the sheet saves through adjust().
+      ['−1', '() => setAdjustDelta(-1)', 'busy'],
+      ['+1', '() => setAdjustDelta(1)', 'busy'],
+      ['+5', '() => setAdjustDelta(5)', 'busy'],
+      ['+25', '() => setAdjustDelta(25)', 'busy'],
     ]);
     // All four sit together under the gate.
     expect(code).toMatch(
@@ -1091,7 +1093,8 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
       expect(attrText(el, 'result', sf)).toBe(card === 'AddBookCard' ? 'addBook' : 'addItem');
       expect(attrText(el, 'onCancel', sf)).toBe('reset');
       expect(codeOnly(attrText(el, 'onCreated', sf)!)).toMatch(
-        /const found = await loadItemById\(id\);\s*if \(found\) showScannedItem\(found\);\s*else reset\(\);/,
+        // A read that failed ('failed', B124) resets, as an empty one did.
+        /const found = await loadItemById\(id\);\s*if \(found && found !== 'failed'\) showScannedItem\(found\);\s*else reset\(\);/,
       );
     }
   });
@@ -1849,12 +1852,17 @@ describe('scanner tip: defects fixed in this package', () => {
       chains.push(
         ancestors.map((a) => {
           const content = attrText(a, 'contentContainerStyle', sf);
-          return content ? `${tagOf(a, sf)} ${content}` : tagOf(a, sf);
+          return content ? `${tagOf(a, sf)} ${content.replace(/\s+/g, ' ')}` : tagOf(a, sf);
         }),
       );
     });
+    // Liquid Glass sets the card at the foot as the iOS sheet (the same
+    // scroll, so it still reaches its button); Classic keeps both ends.
     expect(chains).toEqual([
-      ['Modal', 'ScrollView [styles.centerWrap, { paddingVertical: edge }]'],
+      [
+        'Modal',
+        'ScrollView [ styles.centerWrap, lg ? { paddingTop: edge, paddingBottom: 0 } : { paddingVertical: edge }, ]',
+      ],
     ]);
     const src = sourceOf(SCANNER_TIP);
     expect(styleBlock(src, 'centerWrap')).toMatch(/flexGrow: 1,[\s\S]*justifyContent: 'center',/);

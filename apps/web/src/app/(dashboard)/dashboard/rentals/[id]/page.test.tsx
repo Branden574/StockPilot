@@ -339,6 +339,15 @@ describe('rentals/[id] host: the borrower emails card (2026-09-25)', () => {
 // the items card with every column; Notes still hides below sm and its words
 // then ride under the item's name (the accessible alternative), and an
 // unreadable item still shows its raw id.
+describe('rentals/[id]: the side column is named (B7)', () => {
+  it('is one complementary landmark named "Rental details"', async () => {
+    await renderPage();
+    const asides = screen.getAllByRole('complementary');
+    expect(asides).toHaveLength(1);
+    expect(asides[0]).toHaveAccessibleName('Rental details');
+  });
+});
+
 describe('rentals/[id]: header and items card', () => {
   it('one h1, the plain back link, and the items with SKU, Qty and Notes', async () => {
     rentalGet.mockResolvedValue({

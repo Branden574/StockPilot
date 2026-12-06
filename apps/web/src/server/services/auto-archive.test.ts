@@ -190,7 +190,23 @@ describe('archiveExpiredZeroStockItems', () => {
     expect(res.ids).toEqual(['i1']);
     expect(auditedRows()).toHaveLength(1);
   });
+
+  it('selects only items that have not been deleted', async () => {
+    const stub = makeSupabaseStub({ 'inventory_items.select': { data: [], error: null } });
+    const ctx = makeServiceContext(stub.client) as never;
+
+    await archiveExpiredZeroStockItems(ctx, 7);
+
+    expect(isCalls(stub, 'inventory_items.select')).toContainEqual(['deleted_at', null]);
+  });
 });
+
+/** The `.is(column, value)` calls one recorded chain made. */
+function isCalls(stub: ReturnType<typeof makeSupabaseStub>, key: string): unknown[][] {
+  const chain = stub.chains.get(key) ?? [];
+  const args = stub.chainArgs.get(key) ?? [];
+  return chain.flatMap((method, i) => (method === 'is' ? [args[i] as unknown[]] : []));
+}
 
 describe('countEligibleForAutoArchive', () => {
   it('counts eligible candidates using the same predicate as archiveExpiredZeroStockItems, excluding reserved items', async () => {
@@ -251,6 +267,15 @@ describe('countEligibleForAutoArchive', () => {
 
     expect(count).toBe(0);
   });
+
+  it('counts only items that have not been deleted', async () => {
+    const stub = makeSupabaseStub({ 'inventory_items.select': { data: [], error: null } });
+    const ctx = makeServiceContext(stub.client) as never;
+
+    await countEligibleForAutoArchive(ctx, 7);
+
+    expect(isCalls(stub, 'inventory_items.select')).toContainEqual(['deleted_at', null]);
+  });
 });
 
 describe('notifyAutoArchived', () => {
@@ -309,6 +334,23 @@ describe('notifyAutoArchived', () => {
       expect(['item-1', 'item-2']).toContain(itemId);
       expect(call.link).toBe(`/dashboard/inventory/${itemId}`);
     }
+  });
+
+  it('reads accepted owners, admins and managers, never a support Act-as seat (docket S36)', async () => {
+    const stub = makeSupabaseStub({
+      'organization_members.select': { data: [], error: null },
+    });
+
+    await notifyAutoArchived(stub.client, 'org-test', items);
+
+    const chain = stub.chains.get('organization_members.select')!;
+    const args = stub.chainArgs.get('organization_members.select')!;
+    expect(args[chain.indexOf('eq')]).toEqual(['organization_id', 'org-test']);
+    expect(args[chain.indexOf('in')]).toEqual(['role', ['owner', 'admin', 'manager']]);
+    expect(args[chain.indexOf('not')]).toEqual(['accepted_at', 'is', null]);
+    // An Act-as seat is a real owner membership for 45 minutes: without this
+    // the platform admin's own account is told about the organization's items.
+    expect(args[chain.indexOf('is')]).toEqual(['impersonation_expires_at', null]);
   });
 
   it('skips the notify pass with zero createNotification calls when there are no owner/admin/manager recipients', async () => {

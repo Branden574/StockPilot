@@ -420,9 +420,11 @@ describe('auth-context wiring', () => {
     // The SQLite cache, then the photos this account saw, whether or not the
     // SQLite wipe succeeded (photo-cache-wipe.ts).
     expect(body).toMatch(/wipeCache: \(\) => wipeWithPhotoCaches\(wipeForSignOut\),/);
-    // The keys an eviction removes (account-eviction.ts accountScopedStorageKeys).
+    // The keys an eviction removes (account-eviction.ts accountScopedStorageKeys),
+    // after the authenticator policy inputs held this run are forgotten, so
+    // nothing saves them back (set-up-inputs.ts).
     expect(body).toMatch(
-      /clearAccountStorage: async \(\) => \{\s*const keys = accountScopedStorageKeys\(await AsyncStorage\.getAllKeys\(\)\);\s*if \(keys\.length > 0\) await AsyncStorage\.multiRemove\(keys\);\s*\},/,
+      /clearAccountStorage: async \(\) => \{\s*await forgetSetUpInputs\(\);\s*forgetPoliciesState\(\);\s*const keys = accountScopedStorageKeys\(await AsyncStorage\.getAllKeys\(\)\);\s*if \(keys\.length > 0\) await AsyncStorage\.multiRemove\(keys\);\s*\},/,
     );
     expect(body).toContain('countUnsynced: () => totalPendingCount()');
     expect(body).toContain('await cycleCountSync.forceSync()');
@@ -503,10 +505,13 @@ describe('auth-context wiring', () => {
     const body = fn('signIn');
     const refused = body.indexOf('return { error: error.message };');
     const note = body.indexOf('void sendSignedInNote();');
-    const code = body.indexOf('await checkMfa();');
     expect(refused).toBeGreaterThan(-1);
     expect(note).toBeGreaterThan(refused);
-    expect(code).toBeGreaterThan(note);
+    // The note goes on the password step, before the code. Sign-in waits on
+    // nothing after it: the code gate is worked out from the session the
+    // grant stored (docket S43b, code-gate-wiring.test.ts).
+    expect(body).not.toMatch(/checkMfa|listFactors|getAuthenticatorAssuranceLevel/);
+    expect(body.slice(note)).not.toMatch(/\bawait\b/);
     expect(body.split('sendSignedInNote').length - 1).toBe(1);
     expect(body).not.toMatch(/await sendSignedInNote/);
   });

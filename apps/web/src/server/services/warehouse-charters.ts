@@ -4,6 +4,7 @@ import { reportError } from '@/lib/error-reporter';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
@@ -42,17 +43,22 @@ export class WarehouseChartersService {
    * a list cut there: Team's member Charters save refuses
    * (TeamService.setMemberCharterAssignments), and the item and Books edit
    * forms leave the charter to the server's own check.
+   *
+   * `signal` (optional; only Admin > Charters' counts pass one, B90) stops
+   * every page at the caller's time limit: an aborted page fails the read.
    */
-  async listPairs(): Promise<WarehouseCharterPair[]> {
+  async listPairs(opts: { signal?: AbortSignal } = {}): Promise<WarehouseCharterPair[]> {
     const pairs = await fetchAllRows<WarehouseCharterPair>(
-      (from, to) =>
-        this.ctx.supabase
+      (from, to) => {
+        const q = this.ctx.supabase
           .from('warehouse_charters')
           .select('warehouse_id, charter_id')
           .eq('organization_id', this.ctx.organizationId)
           .order('warehouse_id', { ascending: true })
           .order('charter_id', { ascending: true })
-          .range(from, to),
+          .range(from, to);
+        return opts.signal ? q.abortSignal(opts.signal) : q;
+      },
       { cap: LOOKUP_ROW_CEILING },
     );
     if (pairs.length >= LOOKUP_ROW_CEILING) {
@@ -99,6 +105,10 @@ export class WarehouseChartersService {
     charterIds: string[],
   ): Promise<() => Promise<void>> {
     assertPermission(this.ctx, 'organization:update');
+    // S41: the warehouse is read in THIS organization first, and a miss
+    // refuses. The links below are read, inserted and deleted by warehouse id,
+    // and the audit row names it.
+    await readInActiveOrg(this.ctx, 'warehouses', warehouseId, 'Warehouse not found.');
 
     // Every current link, page by page, ordered by charter (B47 part C). One
     // read with no range stopped at 1000 links on the warehouse, so a save

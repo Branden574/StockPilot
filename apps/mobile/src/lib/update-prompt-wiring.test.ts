@@ -4,11 +4,9 @@ import * as path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import {
-  LAUNCH_SCREEN_GROUND,
-  UPDATE_PROMPT_LATER,
-  UPDATE_PROMPT_RESTART,
-} from './ota-update-prompt';
+import { ICON_LAUNCH_GROUND, PLAIN_LAUNCH_GROUND } from './launch-look';
+import { UPDATE_PROMPT_LATER, UPDATE_PROMPT_RESTART } from './ota-update-prompt';
+import { palette } from './theme';
 
 /**
  * The phone update pop-up's wiring across the app (B44), read with the
@@ -44,7 +42,18 @@ function read(file: string): string {
   return readFileSync(path.isAbsolute(file) ? file : path.join(MOBILE_ROOT, file), 'utf8');
 }
 
+// Parsed once per file: several tests walk every source, and the trees are only read.
+const parsed = new Map<string, ts.SourceFile>();
+
 function parse(file: string): ts.SourceFile {
+  const hit = parsed.get(file);
+  if (hit) return hit;
+  const sf = parseFresh(file);
+  parsed.set(file, sf);
+  return sf;
+}
+
+function parseFresh(file: string): ts.SourceFile {
   return ts.createSourceFile(
     file,
     read(file),
@@ -121,6 +130,10 @@ function isInsideCallTo(node: ts.Node, name: string): boolean {
   return false;
 }
 
+// The tests that walk every source file parse the whole app, which is CPU-bound and
+// slow under CI load (5685 ms against the 5 s default), so they get explicit room.
+const SCAN_TIMEOUT = 30_000;
+
 describe('sheets hold the pop-up', () => {
   it('every Modal is the shared one, which holds the pop-up while it is visible', () => {
     const fromReactNative: string[] = [];
@@ -161,15 +174,16 @@ describe('sheets hold the pop-up', () => {
     const modal = flatCode('src/components/ui/modal.tsx');
     expect(modal).toContain("import { Modal as NativeModal } from 'react-native';");
     expect(modal).toContain(
-      "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); return <NativeModal {...props} />; }",
+      "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); const { splashOnScreen } = useColdLaunchGate(); return <NativeModal {...props} visible={(props.visible ?? true) && !splashOnScreen} />; }",
     );
-  });
+  }, SCAN_TIMEOUT);
 
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(tour).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
     );
   });
 
@@ -271,8 +285,22 @@ describe('the host hands the controller the real screen, and covers a restart', 
     expect(host).toContain('accessible accessibilityViewIsModal');
     expect(host).toContain('accessibilityLabel={RESTARTING_LABEL}');
     expect(tight(host)).toContain(
-      tight('overlay: { backgroundColor: LAUNCH_SCREEN_GROUND, zIndex: 1000, elevation: 1000, },'),
+      tight('overlay: { backgroundColor: RESTART_GROUND, zIndex: 1000, elevation: 1000, },'),
     );
+  });
+
+  it('draws the cover in the restart screen’s look: its ground, and the icon only where the launch screen has it', () => {
+    expect(host).toContain(
+      "import { LAUNCH_ICON, RESTART_GROUND, RESTART_SHOWS_ICON } from '@/lib/restart-screen';",
+    );
+    expect(tight(host)).toContain(
+      tight(
+        '{RESTART_SHOWS_ICON ? ( <Image source={LAUNCH_ICON} resizeMode="contain" style={styles.icon} accessibilityIgnoresInvertColors /> ) : null}',
+      ),
+    );
+    expect(tight(host)).toContain(tight("icon: { width: '100%', height: '100%' }"));
+    // The only Image the cover draws is that one.
+    expect(host.match(/<Image\b/g)).toHaveLength(1);
   });
 });
 
@@ -288,7 +316,7 @@ describe('the one restart', () => {
       'src/components/error-boundary.tsx handleReload',
       'src/lib/use-ota-updates.ts restartIntoUpdate',
     ]);
-  });
+  }, SCAN_TIMEOUT);
 
   it('restartIntoUpdate is private, shows the launch screen, and is used only as the restart', () => {
     const sf = parse('src/lib/use-ota-updates.ts');
@@ -315,13 +343,13 @@ describe('the one restart', () => {
         expect(read(file), rel(file)).not.toContain('restartIntoUpdate');
       }
     }
-  });
+  }, SCAN_TIMEOUT);
 
   it('no screen reads expo-updates’ useUpdates (the controller reads the native state once)', () => {
     for (const file of SOURCES) {
       expect(callsNamed(parse(file), 'useUpdates'), rel(file)).toEqual([]);
     }
-  });
+  }, SCAN_TIMEOUT);
 
   it('expo-updates keeps its defaults: only the url is set, so it checks at every open from closed and never waits for the download', () => {
     const sf = parse('app.config.ts');
@@ -338,7 +366,7 @@ describe('the one restart', () => {
     expect(keys).toEqual(['url']);
   });
 
-  it('the restart and its cover use the launch screen’s colour', () => {
+  it('the restart and its cover use the installed binary’s launch screen', () => {
     const sf = parse('app.config.ts');
     let splashGround: string | null = null;
     walk(sf, (n) => {
@@ -361,15 +389,35 @@ describe('the one restart', () => {
         }
       }
     });
-    expect(splashGround).toBe(LAUNCH_SCREEN_GROUND);
+    // The launch screen this config builds is the plain one, the loading
+    // animation's ground.
+    expect(splashGround).toBe(PLAIN_LAUNCH_GROUND);
+    expect(PLAIN_LAUNCH_GROUND).toBe(palette('dark').paper);
+    // Binaries up to 1.4.0 launch with the icon on this ground.
+    expect(ICON_LAUNCH_GROUND).toBe('#0a0f1f');
 
     const screen = flatCode('src/lib/restart-screen.ts');
     expect(screen).toContain(
-      `export const RESTART_SCREEN = { backgroundColor: '${LAUNCH_SCREEN_GROUND}', image: LAUNCH_ICON, imageResizeMode: 'contain', imageFullScreen: false, spinner: { enabled: false }, fade: true, } as const satisfies ReloadScreenOptions;`,
-    );
-    expect(screen).toContain(
       "export const LAUNCH_ICON: number = require('../../assets/icon.png');",
     );
+    // The look comes from the binary's own runtime version.
+    expect(screen).toContain("import * as Updates from 'expo-updates';");
+    expect(screen).toContain('export const LAUNCH_LOOK = launchLookFor(Updates.runtimeVersion);');
+    // The icon look, for binaries with the icon launch screen.
+    expect(screen).toContain(
+      "const ICON_RESTART_SCREEN = { backgroundColor: ICON_LAUNCH_GROUND, image: LAUNCH_ICON, imageResizeMode: 'contain', imageFullScreen: false, spinner: { enabled: false }, fade: true, } as const satisfies ReloadScreenOptions;",
+    );
+    // The plain look, for every later binary: the ground alone.
+    expect(screen).toContain(
+      'const GROUND_RESTART_SCREEN = { backgroundColor: PLAIN_LAUNCH_GROUND, spinner: { enabled: false }, fade: true, } as const satisfies ReloadScreenOptions;',
+    );
+    expect(screen).toContain(
+      "export const RESTART_SCREEN: ReloadScreenOptions = LAUNCH_LOOK === 'icon' ? ICON_RESTART_SCREEN : GROUND_RESTART_SCREEN;",
+    );
+    expect(screen).toContain(
+      "export const RESTART_GROUND: string = LAUNCH_LOOK === 'icon' ? ICON_LAUNCH_GROUND : PLAIN_LAUNCH_GROUND;",
+    );
+    expect(screen).toContain("export const RESTART_SHOWS_ICON: boolean = LAUNCH_LOOK === 'icon';");
   });
 });
 
@@ -382,12 +430,15 @@ describe('alerts hold the pop-up', () => {
       }
     }
     expect(calls).toEqual(['app/_layout.tsx (module)']);
-  });
+  }, SCAN_TIMEOUT);
 });
 
 describe('work in progress holds the pop-up', () => {
   const HOLDS: Record<string, string[]> = {
-    'src/components/digital-pick.tsx': ["useHoldUpdatePrompt((lines ?? []).some(isDirty), 'pick')"],
+    // A rack chosen (0495) lives only on the pick until Complete sends it.
+    'src/components/digital-pick.tsx': [
+      "useHoldUpdatePrompt((lines ?? []).some(isDirty) || rackChoiceHoldsUpdate(rackChoice, pickLines()), 'pick')",
+    ],
     'app/po/[id].tsx': [
       "useHoldUpdatePrompt(Object.values(draft).some((l) => l.received.trim() !== '' || l.rejected.trim() !== '') || notes.trim() !== '', 'receive')",
     ],
@@ -415,7 +466,7 @@ describe('work in progress holds the pop-up', () => {
       Object.entries(HOLDS).map(([file, calls]) => [file, calls.map(squeeze)]),
     );
     expect(found).toEqual(expected);
-  });
+  }, SCAN_TIMEOUT);
 
   // A picker, its resize, upload and save are one flow the pop-up cannot see.
   const PICKER = /^(?:ImagePicker\.launch\w+|DocumentPicker\.getDocumentAsync|scanDocumentPages)$/;
@@ -464,7 +515,7 @@ describe('work in progress holds the pop-up', () => {
       });
     }
     expect(shares).toBeGreaterThanOrEqual(1);
-  });
+  }, SCAN_TIMEOUT);
 });
 
 describe('writes in flight are counted, and the drains stop for a restart', () => {
@@ -475,7 +526,12 @@ describe('writes in flight are counted, and the drains stop for a restart', () =
   });
 
   it('the supabase client counts its writes', () => {
-    expect(flatCode('src/lib/supabase.ts')).toContain('global: { fetch: writeTrackingFetch },');
+    // Every request goes through writeTrackingFetch; the wrapper around it
+    // only looks at the auth server's refusals (session-refusal.ts, whose
+    // test runs this client).
+    expect(flatCode('src/lib/supabase.ts')).toContain(
+      'global: { fetch: createSessionRefusalFetch(writeTrackingFetch, {',
+    );
   });
 
   it('the upload transports count their uploads', () => {

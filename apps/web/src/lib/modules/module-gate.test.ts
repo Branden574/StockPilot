@@ -54,6 +54,17 @@ vi.mock('react', async (importOriginal) => {
 });
 const newRequest = () => pass.memo.clear();
 
+// requireOrgContext() also asks whether the session still owes its
+// authenticator code (lib/auth/step-up-gate), on the session's claims and,
+// below aal2, the factor list. That gate has its own suite
+// (lib/auth/session.step-up.test.ts) and is taken out here, so every read
+// counted below is the module gate's and the session loader's alone.
+vi.mock('@/lib/auth/step-up-gate', () => ({
+  startStepUpReads: () => ({}),
+  stepUpIsOwed: async () => false,
+  authenticatorSetUpIsOwed: async () => false,
+}));
+
 vi.mock('next/headers', () => ({
   headers: vi.fn(
     async () =>
@@ -379,10 +390,16 @@ describe('fails closed', () => {
         canManage: false,
       });
     }
+    // The read's error code (never its message) is logged where it failed;
+    // the gate logs the could-not-check error it caught.
+    expect(consoleError).toHaveBeenCalledWith(
+      '[getOrgRowForRequest] organizations read failed:',
+      expect.anything(),
+    );
     expect(consoleError).toHaveBeenCalledWith(
       '[module-gate] module set unreadable, denying access',
       NON_CORE[0],
-      expect.stringContaining('getOrgRowForRequest'),
+      'Your access could not be checked. Please try again.',
     );
   });
 

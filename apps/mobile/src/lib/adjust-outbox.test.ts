@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { contextUnavailableBody } from '@stockpilot/core';
+
 import {
   adjustDrainVerdict,
   createAdjustSendGate,
@@ -69,6 +71,76 @@ describe('the queued row carries the online body, plus what the operator needs',
     });
   });
 
+  // 2026-12: a row queued by a build that asks for a reason carries the code
+  // and the details, so the server checks them (and applies the open purchase
+  // order warning) when the row is sent. The row above, with no code, is one
+  // an older build queued: it reads back without one and is sent as before.
+  it('carries the chosen reason code and details, and reads them back', () => {
+    const p = queuedAdjustPayload({
+      itemId: 'item-1',
+      body: {
+        quantityChange: 3,
+        movementType: 'add',
+        reason: 'Found during a count: On the top shelf',
+        reasonCode: 'found_in_count',
+        reasonText: 'On the top shelf',
+      },
+      itemLabel: 'Polo S (POLO-S)',
+      queuedAt: QUEUED_AT,
+    });
+    expect(p).toMatchObject({ reasonCode: 'found_in_count', reasonText: 'On the top shelf' });
+    expect(p).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+    expect(parseQueuedAdjust(p).body).toEqual({
+      quantityChange: 3,
+      movementType: 'add',
+      reason: 'Found during a count: On the top shelf',
+      notes: p.notes,
+      reasonCode: 'found_in_count',
+      reasonText: 'On the top shelf',
+    });
+  });
+
+  // "Add by hand anyway" made offline: the row keeps the orders the person
+  // was shown, and the server compares them with what is open when it is sent.
+  it('carries the acknowledged orders and reads them back; a bare yes is never carried', () => {
+    const ids = ['aaaaaaaa-0000-4000-8000-000000001001', 'aaaaaaaa-0000-4000-8000-000000001002'];
+    const p = queuedAdjustPayload({
+      itemId: 'item-1',
+      body: {
+        quantityChange: 6,
+        movementType: 'add',
+        reasonCode: 'delivery_without_po',
+        acknowledgedPurchaseOrderIds: ids,
+      },
+      queuedAt: QUEUED_AT,
+    });
+    expect(p.acknowledgedPurchaseOrderIds).toEqual(ids);
+    expect(parseQueuedAdjust(p).body.acknowledgedPurchaseOrderIds).toEqual(ids);
+
+    const bare = parseQueuedAdjust({
+      ...p,
+      acknowledgedPurchaseOrderIds: undefined,
+      acknowledgeOpenPo: true,
+    });
+    expect(bare.body).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+    expect(bare.body).not.toHaveProperty('acknowledgeOpenPo');
+  });
+
+  it.each([
+    ['not a list', 'po'],
+    ['an empty list', []],
+    ['a list with a non-string', ['aaaaaaaa-0000-4000-8000-000000001001', 7]],
+    ['more ids than one warning names', Array.from({ length: 6 }, () => 'aaaaaaaa-0000-4000-8000-000000001001')],
+  ])('drops a stored acknowledgement that is %s (never acknowledges more)', (_label, raw) => {
+    const parsed = parseQueuedAdjust({
+      itemId: 'item-1',
+      quantityChange: 2,
+      reasonCode: 'found_in_count',
+      acknowledgedPurchaseOrderIds: raw,
+    });
+    expect(parsed.body).not.toHaveProperty('acknowledgedPurchaseOrderIds');
+  });
+
   it.each([
     [{ quantityChange: 1 }, 'no item'],
     [{ itemId: '  ', quantityChange: 1 }, 'no item'],
@@ -90,7 +162,7 @@ describe('the queued row carries the online body, plus what the operator needs',
 });
 
 describe('adjustDrainVerdict — AT MOST ONCE', () => {
-  const live = { accountDisabled: false, handedOff: true };
+  const live = { accountDisabled: false, handedOff: true, setUp: 'clear' as const };
 
   it('a request never handed to fetch is retried, whatever the error', () => {
     expect(adjustDrainVerdict(new Error('Network request failed'), { ...live, handedOff: false })).toBe(
@@ -107,6 +179,20 @@ describe('adjustDrainVerdict — AT MOST ONCE', () => {
 
   it.each([400, 403, 409, 422])('a definitive %i refusal is rejected (nothing was written)', (s) => {
     expect(adjustDrainVerdict(httpError(s, 'forbidden'), live)).toBe('rejected');
+  });
+
+  it('a 403 that is not final is kept for set-up, never "Not confirmed": the route refused before writing', () => {
+    const setUp = Object.assign(httpError(403, 'forbidden'), { details: { reason: 'mfa_required' } });
+    for (const answer of ['clear', 'owed', 'unknown'] as const) {
+      expect(adjustDrainVerdict(setUp, { ...live, setUp: answer })).toBe('held-for-set-up');
+    }
+    for (const answer of ['owed', 'unknown'] as const) {
+      expect(adjustDrainVerdict(httpError(403, 'forbidden'), { ...live, setUp: answer })).toBe(
+        'held-for-set-up',
+      );
+    }
+    // Before the hand-off nothing left the phone: an ordinary retry.
+    expect(adjustDrainVerdict(setUp, { ...live, handedOff: false })).toBe('failed');
   });
 
   it("a 404 carrying our code (the item is gone) is rejected; a framework 404 is retried", () => {
@@ -138,6 +224,57 @@ describe('adjustDrainVerdict — AT MOST ONCE', () => {
       adjustDrainVerdict(new Error('Request timed out. Check your connection and try again.'), live),
     ).toBe('unconfirmed');
     expect(adjustDrainVerdict(null, live)).toBe('unconfirmed');
+  });
+});
+
+// Docket S26. The server's API context gate answers a 503 marked as
+// written-nothing when it refused the request before any work, because the
+// caller's access could not be checked. A queued adjustment that meets it is
+// provably not written, so it stays queued and is sent again, where a bare
+// 5xx is parked as not confirmed.
+describe('adjustDrainVerdict: a refusal marked as before any write', () => {
+  const live = { accountDisabled: false, handedOff: true, setUp: 'clear' as const };
+  const body = contextUnavailableBody();
+  const marker = (o: { status?: number; code?: unknown; details?: unknown } = {}) =>
+    Object.assign(new Error(body.message), {
+      name: 'ApiError',
+      status: 503,
+      code: body.error,
+      details: { ...body.details },
+      ...o,
+    });
+
+  it("is 'refused-before-write', on a live account and on a disabled one", () => {
+    expect(adjustDrainVerdict(marker(), live)).toBe('refused-before-write');
+    // The disabled flag decides a 401 only; a disabled account's rows are
+    // rejected in bulk by the eviction (drain-failure.ts), never here.
+    expect(adjustDrainVerdict(marker(), { ...live, accountDisabled: true })).toBe(
+      'refused-before-write',
+    );
+  });
+
+  it("before the hand-off it is still 'failed', and a malformed row is still rejected", () => {
+    expect(adjustDrainVerdict(marker(), { ...live, handedOff: false })).toBe('failed');
+    expect(adjustDrainVerdict(new QueuedAdjustInvalidError('no item'), live)).toBe('rejected');
+  });
+
+  it.each([
+    ['500', { status: 500 }],
+    ['502', { status: 502 }],
+    ['504', { status: 504 }],
+    ['no details (unreadable warehouse access, account delete)', { details: undefined }],
+    ['nothingWritten missing', { details: { reason: 'context_unavailable', retryable: true } }],
+    [
+      'retryable false',
+      { details: { reason: 'context_unavailable', retryable: false, nothingWritten: true } },
+    ],
+    [
+      'another reason',
+      { details: { reason: 'warehouse_access', retryable: true, nothingWritten: true } },
+    ],
+    ['another code', { code: 'busy' }],
+  ])('a near miss (%s) is unconfirmed, as any 5xx', (_label, o) => {
+    expect(adjustDrainVerdict(marker(o), live)).toBe('unconfirmed');
   });
 });
 

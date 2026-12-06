@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
+import { confirmLinkUrl } from '@/lib/auth/confirm-link';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { checkPlatformAdmin, isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { hashPassphrase, verifyPassphrase } from '@/lib/auth/platform-passphrase';
 import { renderWorkspaceReadyEmail } from '@/lib/email/es/families/invites';
@@ -18,6 +20,7 @@ import {
   removeAvatarObjects,
   settleFailedDelete,
 } from '@/server/lib/account-deletion';
+import { NOT_SET_UP_MESSAGE, unexpectedActionError } from '@/server/lib/action-error-result';
 import { recordPlatformAudit } from '@/server/services/platform/audit';
 import { insertAuditRowReported } from '@/server/services/audit';
 
@@ -81,11 +84,13 @@ export async function createOrgForCustomerAction(
   let admin;
   try {
     admin = createAdminClient();
-  } catch {
-    return err(
-      'internal_error',
-      'Server is missing SUPABASE_SERVICE_ROLE_KEY. Check Vercel env config.',
-    );
+  } catch (e) {
+    // Only a server without the service-role key throws here: never the
+    // setting's name to the operator (S31); the report names it.
+    return unexpectedActionError(e, 'actions.platform_admin.create_org_for_customer', {
+      message: NOT_SET_UP_MESSAGE,
+      level: 'warning',
+    });
   }
 
   // 1. Invite the user. generateLink({type:'invite'}) creates the auth row
@@ -108,7 +113,6 @@ export async function createOrgForCustomerAction(
   if (inviteErr || !invited?.user) {
     await reportError(inviteErr ?? new Error('invite_user_no_data'), {
       tag: 'platform-admin.invite',
-      extra: { email: parsed.data.email },
     });
     const msg = inviteErr?.message ?? 'Failed to invite user';
     // Surface "already exists" cleanly so the operator knows to use a
@@ -154,7 +158,7 @@ export async function createOrgForCustomerAction(
   if (orgErr || !org) {
     await reportError(orgErr ?? new Error('org_insert_no_data'), {
       tag: 'platform-admin.org-insert',
-      extra: { email: parsed.data.email, slug },
+      extra: { slug },
     });
     return err('internal_error', 'Failed to create organization.');
   }
@@ -175,7 +179,8 @@ export async function createOrgForCustomerAction(
     await admin.from('organizations').delete().eq('id', orgId);
     await reportError(memberErr, {
       tag: 'platform-admin.member-insert',
-      extra: { orgId, newUserId },
+      userIdHash: accountIdHash(newUserId),
+      extra: { orgId },
     });
     return err('internal_error', 'Failed to assign ownership; org rolled back.');
   }
@@ -238,23 +243,39 @@ export async function createOrgForCustomerAction(
   // (PKCE-only, lib/supabase/client.test.ts), so the owner would land on
   // /signin, not signed in, with live tokens in the address bar. With no
   // hashed token there is no link of ours to send.
-  const inviteHashedToken = invited.properties?.hashed_token;
-  if (!inviteHashedToken) {
-    await reportError(new Error('generateLink(invite) returned no hashed_token'), {
-      tag: 'platform-admin.invite-link',
-      extra: { orgId },
-    });
-    return err(
-      'internal_error',
-      'Org created, but no invite link could be made, so no email was sent. Open the org in the platform console and choose Send password reset for the owner.',
-    );
-  }
+  //
   // next=/reset/complete, NOT /dashboard: the invite creates a
   // PASSWORD-LESS auth user. Landing them on the dashboard leaves them
   // with no credential — once that session expires, their only way back
   // in is guessing to use "Forgot password". Force the set-a-password
   // form while the invite session is live.
-  const inviteUrl = `${env.NEXT_PUBLIC_APP_URL}/auth/confirm?token_hash=${encodeURIComponent(inviteHashedToken)}&type=invite&next=${encodeURIComponent('/reset/complete')}`;
+  //
+  // The link names the new owner's account (`r`, docket S25), so the page
+  // shows whose invite it is before anyone presses. One that cannot be
+  // signed (no key, or no usable id from GoTrue) is not sent either.
+  const inviteHashedToken = invited.properties?.hashed_token;
+  const inviteUrl = inviteHashedToken
+    ? confirmLinkUrl({
+        tokenHash: inviteHashedToken,
+        type: 'invite',
+        next: '/reset/complete',
+        userId: newUserId,
+      })
+    : null;
+  if (!inviteUrl) {
+    await reportError(
+      new Error(
+        inviteHashedToken
+          ? 'the invite link could not be signed for its account'
+          : 'generateLink(invite) returned no hashed_token',
+      ),
+      { tag: 'platform-admin.invite-link', extra: { orgId } },
+    );
+    return err(
+      'internal_error',
+      'Org created, but no invite link could be made, so no email was sent. Open the org in the platform console and choose Send password reset for the owner.',
+    );
+  }
   // ws-ready (es invitations family) — previously reused the generic
   // invite template; now renders the dedicated workspace-ready design.
   const message = renderWorkspaceReadyEmail({
@@ -273,7 +294,7 @@ export async function createOrgForCustomerAction(
   if (!sent.ok) {
     await reportError(new Error(sent.error ?? 'invite email send failed'), {
       tag: 'platform-admin.invite-email',
-      extra: { orgId, email: parsed.data.email },
+      extra: { orgId },
     });
     return err(
       'internal_error',
@@ -281,7 +302,7 @@ export async function createOrgForCustomerAction(
     );
   }
 
-  revalidatePath('/dashboard/admin/orgs');
+  revalidatePath('/platform');
   return ok({ organizationId: orgId, slug: orgSlug, userId: newUserId });
 }
 
@@ -344,8 +365,11 @@ export async function setOrgDeletionPassphraseAction(
   let admin;
   try {
     admin = createAdminClient();
-  } catch {
-    return err('internal_error', 'Server is missing SUPABASE_SERVICE_ROLE_KEY.');
+  } catch (e) {
+    return unexpectedActionError(e, 'actions.platform_admin.set_org_deletion_passphrase', {
+      message: NOT_SET_UP_MESSAGE,
+      level: 'warning',
+    });
   }
   // Fail-closed brute-force guard: the currentPassphrase check below is a secret
   // oracle, so throttle rotate attempts per-actor exactly like the delete path —
@@ -360,12 +384,21 @@ export async function setOrgDeletionPassphraseAction(
     return err('rate_limited', 'Too many attempts — wait a minute and try again.');
   }
   // If a passphrase already exists, the caller must prove they know it before
-  // rotating it — a stolen session cannot silently swap it out.
-  const { data: existing } = await admin
+  // rotating it — a stolen session cannot silently swap it out. A read that
+  // answers an error refuses: only a read that succeeded and found no
+  // passphrase is the first-ever set.
+  const { data: existing, error: readErr } = await admin
     .from('platform_settings')
     .select('org_deletion_passphrase_hash, org_deletion_passphrase_salt')
     .eq('id', true)
     .maybeSingle();
+  if (readErr) {
+    await reportError(new Error(readErr.message), { tag: 'platform-admin.passphrase-read' });
+    return err(
+      'internal_error',
+      'Could not read the current deletion passphrase, so it was not changed. Try again.',
+    );
+  }
   const cur = existing as
     | { org_deletion_passphrase_hash: string | null; org_deletion_passphrase_salt: string | null }
     | null;
@@ -435,16 +468,24 @@ export async function removeOrgAction(
   let admin;
   try {
     admin = createAdminClient();
-  } catch {
-    return err('internal_error', 'Server is missing SUPABASE_SERVICE_ROLE_KEY.');
+  } catch (e) {
+    return unexpectedActionError(e, 'actions.platform_admin.remove_org', {
+      message: NOT_SET_UP_MESSAGE,
+      level: 'warning',
+    });
   }
 
-  // 1. A passphrase must be configured, and it must match.
-  const { data: settings } = await admin
+  // 1. A passphrase must be configured, and it must match. A read that
+  //    answers an error says so; it is never "no passphrase set".
+  const { data: settings, error: settingsErr } = await admin
     .from('platform_settings')
     .select('org_deletion_passphrase_hash, org_deletion_passphrase_salt')
     .eq('id', true)
     .maybeSingle();
+  if (settingsErr) {
+    await reportError(new Error(settingsErr.message), { tag: 'platform-admin.remove-org-passphrase-read' });
+    return err('internal_error', 'Could not read the deletion passphrase, so nothing was removed. Try again.');
+  }
   const s = settings as
     | { org_deletion_passphrase_hash: string | null; org_deletion_passphrase_salt: string | null }
     | null;
@@ -460,12 +501,20 @@ export async function removeOrgAction(
     return err('forbidden', 'Incorrect deletion passphrase.');
   }
 
-  // 2. Load the org + require an exact name re-type.
-  const { data: org } = await admin
+  // 2. Load the org + require an exact name re-type. A read that answers an
+  //    error says so; it is never "not found".
+  const { data: org, error: orgErr } = await admin
     .from('organizations')
     .select('id, name, slug')
     .eq('id', parsed.data.orgId)
     .maybeSingle();
+  if (orgErr) {
+    await reportError(new Error(orgErr.message), {
+      tag: 'platform-admin.remove-org-read',
+      extra: { orgId: parsed.data.orgId },
+    });
+    return err('internal_error', 'Could not read the organization, so nothing was removed. Try again.');
+  }
   const o = org as { id: string; name: string; slug: string } | null;
   if (!o) return err('not_found', 'Organization not found.');
   if (o.name !== parsed.data.confirmName.trim()) {
@@ -475,22 +524,46 @@ export async function removeOrgAction(
   // 3. Collect members whose ONLY membership is this org BEFORE the cascade
   //    removes the membership rows (so we can optionally delete those orphan
   //    accounts — the common "created under the wrong email" case).
+  //    A read that answers an error (or a count with no number) is never "no
+  //    other organization": a member list or a member's count that could not
+  //    be read removes nothing, so the operator can simply try again (once the
+  //    cascade runs, that list is gone).
   const orphanUserIds: string[] = [];
   if (parsed.data.alsoDeleteOrphanedUsers) {
-    const { data: members } = await admin
+    const { data: members, error: membersErr } = await admin
       .from('organization_members')
       .select('user_id')
       .eq('organization_id', parsed.data.orgId);
+    if (membersErr) {
+      await reportError(new Error(membersErr.message), {
+        tag: 'platform-admin.orphan-members-read',
+        extra: { orgId: parsed.data.orgId },
+      });
+      return err(
+        'internal_error',
+        "Could not read the organization's members, so nothing was removed. Try again.",
+      );
+    }
     for (const m of (members ?? []) as Array<{ user_id: string }>) {
       // NEVER delete the acting admin's own account, even if they happen to be
       // the sole member of a throwaway org.
       if (m.user_id === gate.session.userId) continue;
-      const { count } = await admin
+      const { count, error: countErr } = await admin
         .from('organization_members')
         .select('organization_id', { count: 'exact', head: true })
         .eq('user_id', m.user_id)
         .neq('organization_id', parsed.data.orgId);
-      if ((count ?? 0) === 0) orphanUserIds.push(m.user_id);
+      if (countErr || typeof count !== 'number') {
+        await reportError(new Error(countErr?.message ?? 'membership count answered no count'), {
+          tag: 'platform-admin.orphan-membership-read',
+          extra: { orgId: parsed.data.orgId, uid: m.user_id },
+        });
+        return err(
+          'internal_error',
+          'Could not read whether each member belongs to another organization, so nothing was removed. Try again.',
+        );
+      }
+      if (count === 0) orphanUserIds.push(m.user_id);
     }
   }
 
@@ -514,17 +587,26 @@ export async function removeOrgAction(
   //    deleteUser `{ error }` is read and settled: if GoTrue no longer has the
   //    user, the delete happened and only its reply failed (review R7). An
   //    account already gone is neither. After each deleted orphan its avatar
-  //    files are removed (O-A3-9).
+  //    files are removed (O-A3-9). A count that could not be read here keeps
+  //    the account and counts it as FAILED, reported.
   let deletedUsers = 0;
   let keptUsers = 0;
   let failedUsers = 0;
   for (const uid of orphanUserIds) {
     try {
-      const { count } = await admin
+      const { count, error: countErr } = await admin
         .from('organization_members')
         .select('organization_id', { count: 'exact', head: true })
         .eq('user_id', uid);
-      if ((count ?? 0) > 0) continue; // gained another org in the meantime — keep
+      if (countErr || typeof count !== 'number') {
+        failedUsers += 1;
+        await reportError(new Error(countErr?.message ?? 'membership count answered no count'), {
+          tag: 'platform-admin.orphan-membership-read',
+          extra: { uid },
+        });
+        continue;
+      }
+      if (count > 0) continue; // gained another org in the meantime — keep
       const orphanAuth = await readAuthEmail(admin, uid);
       if (orphanAuth.kind === 'gone') continue; // already deleted elsewhere: neither
       if (orphanAuth.kind === 'failed') {

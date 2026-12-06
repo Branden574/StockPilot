@@ -2,16 +2,31 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
+  canSettleOutbox,
   HELD_FOR_OTHER_SQL,
+  heldForSetUp,
   isOwnedBy,
   outboxSendDecision,
   OWNED_BY_USER_SQL,
   type OutboxRowOwner,
   type OutboxSendDecision,
 } from './outbox-scope';
+import { setMonotonicClockForTests } from './monotonic-clock';
+import {
+  beginSetUpRead,
+  noteAccountLive,
+  noteMembershipReadFailed,
+  noteServerReadUser,
+  recordMembershipInputs,
+  REMOVAL_CONFIRM_AFTER_MS,
+  removalRecheckDue,
+  resetSetUpInputsForTests,
+  workspaceAccessIn,
+  workspaceRemovalConfirmed,
+} from './set-up-inputs';
 
 /**
  * The one scope rule for queued work (S4a, owner decision D4). Pure cases,
@@ -21,7 +36,7 @@ import {
  */
 
 describe('outboxSendDecision', () => {
-  const live = { orgId: 'org-b', userId: 'u1' };
+  const live = { orgId: 'org-b', userId: 'u1', stepUpOwed: false };
 
   it('own row: sent under ITS organization, not the active one', () => {
     expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toEqual({
@@ -41,13 +56,13 @@ describe('outboxSendDecision', () => {
 
   it('nobody signed in: nothing is sent, not even a legacy row', () => {
     expect(
-      outboxSendDecision({ organizationId: null, userId: null }, { orgId: 'org-b', userId: null }),
+      outboxSendDecision({ organizationId: null, userId: null }, { orgId: 'org-b', userId: null, stepUpOwed: false }),
     ).toEqual({
       send: false,
       reason: 'signed-out',
     });
     expect(
-      outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, { orgId: null, userId: null }),
+      outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, { orgId: null, userId: null, stepUpOwed: false }),
     ).toEqual({
       send: false,
       reason: 'signed-out',
@@ -76,6 +91,92 @@ describe('outboxSendDecision', () => {
 });
 
 /**
+ * docket S43b. While the live session still owes its authenticator code,
+ * nothing is sent under it: every row is held, left as it is, and goes out
+ * once the code is entered.
+ */
+describe('a session that still owes its authenticator code sends nothing', () => {
+  const owing = { orgId: 'org-b', userId: 'u1', stepUpOwed: true };
+  const HELD = { send: false, reason: 'step-up-owed' };
+
+  it("the account's own row is held, with its own workspace or without", () => {
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, owing)).toEqual(HELD);
+    expect(outboxSendDecision({ organizationId: null, userId: 'u1' }, owing)).toEqual(HELD);
+  });
+
+  it('a legacy row is held too: it is not adopted by a session that has not entered its code', () => {
+    expect(outboxSendDecision({ organizationId: null, userId: null }, owing)).toEqual(HELD);
+    expect(outboxSendDecision({}, owing)).toEqual(HELD);
+  });
+
+  it("another account's row is held for the same reason: nothing about the queue is decided yet", () => {
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u2' }, owing)).toEqual(HELD);
+  });
+
+  it('while the workspace is not saved either, the code is still what holds the row', () => {
+    expect(
+      outboxSendDecision(
+        { organizationId: null, userId: 'u1' },
+        { orgId: null, userId: 'u1', stepUpOwed: true },
+      ),
+    ).toEqual(HELD);
+  });
+
+  it('nobody signed in is still "signed out", whatever the scope says about a code', () => {
+    expect(
+      outboxSendDecision(
+        { organizationId: 'org-a', userId: 'u1' },
+        { orgId: 'org-b', userId: null, stepUpOwed: true },
+      ),
+    ).toEqual({ send: false, reason: 'signed-out' });
+  });
+
+  it('once the code is entered the same rows go, exactly as before', () => {
+    const entered = { ...owing, stepUpOwed: false };
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, entered)).toEqual({
+      send: true,
+      orgId: 'org-a',
+      userId: 'u1',
+      adopt: false,
+    });
+    expect(outboxSendDecision({ organizationId: null, userId: null }, entered)).toEqual({
+      send: true,
+      orgId: 'org-b',
+      userId: 'u1',
+      adopt: true,
+    });
+  });
+
+  it('nothing queued is settled either: not signed out, and not before the code', () => {
+    expect(canSettleOutbox({ orgId: 'org-b', userId: 'u1', stepUpOwed: false })).toBe(true);
+    expect(canSettleOutbox({ orgId: null, userId: 'u1', stepUpOwed: false })).toBe(true);
+    expect(canSettleOutbox(owing)).toBe(false);
+    expect(canSettleOutbox({ orgId: 'org-b', userId: null, stepUpOwed: false })).toBe(false);
+    expect(canSettleOutbox({ orgId: 'org-b', userId: null, stepUpOwed: true })).toBe(false);
+  });
+
+  it('no row is ever sent under a scope that owes its code', () => {
+    const rows: OutboxRowOwner[] = [
+      {},
+      { organizationId: null, userId: null },
+      { organizationId: '', userId: null },
+      { organizationId: null, userId: 'u1' },
+      { organizationId: 'org-a', userId: 'u1' },
+      { organizationId: 'org-a', userId: null },
+      { organizationId: 'org-a', userId: 'u2' },
+    ];
+    for (const row of rows) {
+      for (const orgId of [null, '', 'org-b']) {
+        for (const userId of [null, 'u1']) {
+          const decision = outboxSendDecision(row, { orgId, userId, stepUpOwed: true });
+          expect(decision.send, JSON.stringify({ row, orgId, userId })).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+/**
  * docket B10, integrator decision 3. A row with no workspace of its own (an
  * older build's legacy row, or one queued before any workspace was saved) is
  * sent under the live account's OWN saved workspace (session-scope.ts
@@ -87,7 +188,7 @@ describe('outboxSendDecision', () => {
  */
 describe("a row with no workspace of its own waits for its account's own", () => {
   /** Signed in, the account's own workspace not saved yet. */
-  const loading = { orgId: null, userId: 'u1' };
+  const loading = { orgId: null, userId: 'u1', stepUpOwed: false };
   const HELD = { send: false, reason: 'workspace-loading' };
 
   it('a legacy row (an older build: no account, no workspace) is held, never sent with no workspace', () => {
@@ -114,7 +215,7 @@ describe("a row with no workspace of its own waits for its account's own", () =>
       reason: 'other-account',
     });
     expect(
-      outboxSendDecision({ organizationId: null, userId: null }, { orgId: null, userId: null }),
+      outboxSendDecision({ organizationId: null, userId: null }, { orgId: null, userId: null, stepUpOwed: false }),
     ).toEqual({ send: false, reason: 'signed-out' });
   });
 
@@ -122,7 +223,7 @@ describe("a row with no workspace of its own waits for its account's own", () =>
     expect(
       outboxSendDecision(
         { organizationId: null, userId: null },
-        { orgId: 'org-own', userId: 'u1' },
+        { orgId: 'org-own', userId: 'u1', stepUpOwed: false },
       ),
     ).toEqual({ send: true, orgId: 'org-own', userId: 'u1', adopt: true });
   });
@@ -132,10 +233,10 @@ describe("a row with no workspace of its own waits for its account's own", () =>
     // falls back to the saved one, so '' must never reach it as a workspace.
     expect(outboxSendDecision({ organizationId: '', userId: 'u1' }, loading)).toEqual(HELD);
     expect(
-      outboxSendDecision({ organizationId: '', userId: 'u1' }, { orgId: 'org-b', userId: 'u1' }),
+      outboxSendDecision({ organizationId: '', userId: 'u1' }, { orgId: 'org-b', userId: 'u1', stepUpOwed: false }),
     ).toEqual({ send: true, orgId: 'org-b', userId: 'u1', adopt: true });
     expect(
-      outboxSendDecision({ organizationId: null, userId: 'u1' }, { orgId: '', userId: 'u1' }),
+      outboxSendDecision({ organizationId: null, userId: 'u1' }, { orgId: '', userId: 'u1', stepUpOwed: false }),
     ).toEqual(HELD);
   });
 
@@ -149,10 +250,10 @@ describe("a row with no workspace of its own waits for its account's own", () =>
       { organizationId: 'org-a', userId: null },
     ];
     const lives = [
-      { orgId: null, userId: 'u1' },
-      { orgId: '', userId: 'u1' },
-      { orgId: 'org-b', userId: 'u1' },
-      { orgId: null, userId: null },
+      { orgId: null, userId: 'u1', stepUpOwed: false },
+      { orgId: '', userId: 'u1', stepUpOwed: false },
+      { orgId: 'org-b', userId: 'u1', stepUpOwed: false },
+      { orgId: null, userId: null, stepUpOwed: false },
     ];
     let sends = 0;
     for (const row of rows) {
@@ -168,6 +269,249 @@ describe("a row with no workspace of its own waits for its account's own", () =>
 
   it('the type says it too: a decision to send always carries a workspace', () => {
     expectTypeOf<Extract<OutboxSendDecision, { send: true }>['orgId']>().toEqualTypeOf<string>();
+  });
+});
+
+/**
+ * Authenticator set-up is owed per WORKSPACE: its policy and this account's
+ * role there (set-up-inputs.ts). A row is held while ITS OWN workspace answers
+ * 'owed', whichever workspace is active, and left exactly as it is.
+ */
+describe('a row whose own workspace owes authenticator set-up is held', () => {
+  const live = { orgId: 'org-optional', userId: 'u1', stepUpOwed: false };
+  const HELD = { send: false, reason: 'set-up-owed' };
+
+  beforeEach(() => {
+    resetSetUpInputsForTests();
+    recordMembershipInputs(
+      'u1',
+      [
+        { organizationId: 'org-optional', role: 'staff', organization: { name: 'Opt', mfa_policy: 'optional' } },
+        // The embed as an array of one, as some answers give it.
+        { organizationId: 'org-all', role: 'staff', organization: [{ name: 'All', mfa_policy: 'all_required' }] },
+        { organizationId: 'org-admins', role: 'staff', organization: { name: 'Adm', mfa_policy: 'admins_required' } },
+        { organizationId: 'org-hidden', role: 'staff', organization: null },
+      ],
+      beginSetUpRead(),
+    );
+    noteServerReadUser({ id: 'u1', factors: [] });
+  });
+  afterEach(() => resetSetUpInputsForTests());
+
+  it('a row queued in a requiring workspace while an Optional one is active: held', () => {
+    expect(outboxSendDecision({ organizationId: 'org-all', userId: 'u1' }, live)).toEqual(HELD);
+  });
+
+  it('the active Optional workspace and a policy that does not ask this role: sent', () => {
+    expect(outboxSendDecision({ organizationId: 'org-optional', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+      orgId: 'org-optional',
+    });
+    expect(outboxSendDecision({ organizationId: 'org-admins', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+      orgId: 'org-admins',
+    });
+  });
+
+  it('a legacy row is decided by the workspace it would be sent under', () => {
+    expect(
+      outboxSendDecision({ organizationId: null, userId: null }, { ...live, orgId: 'org-all' }),
+    ).toEqual(HELD);
+    expect(outboxSendDecision({ organizationId: null, userId: null }, live)).toMatchObject({ send: true });
+  });
+
+  it('a hidden workspace row or an unknown answer is not a hold: the drain rule keeps a refusal', () => {
+    expect(outboxSendDecision({ organizationId: 'org-hidden', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+    });
+    resetSetUpInputsForTests();
+    expect(outboxSendDecision({ organizationId: 'org-all', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+    });
+  });
+
+  it('once the account has a verified authenticator the same row goes, once', () => {
+    noteServerReadUser({ id: 'u1', factors: [{ status: 'verified' }] });
+    expect(outboxSendDecision({ organizationId: 'org-all', userId: 'u1' }, live)).toEqual({
+      send: true,
+      orgId: 'org-all',
+      userId: 'u1',
+      adopt: false,
+    });
+  });
+
+  it('decided after whose row it is: another account and a code still owed come first', () => {
+    expect(outboxSendDecision({ organizationId: 'org-all', userId: 'u2' }, live)).toEqual({
+      send: false,
+      reason: 'other-account',
+    });
+    expect(
+      outboxSendDecision({ organizationId: 'org-all', userId: 'u1' }, { ...live, stepUpOwed: true }),
+    ).toEqual({ send: false, reason: 'step-up-owed' });
+  });
+
+  it('heldForSetUp says the same for a row, for the count drain to settle nothing it holds', () => {
+    expect(heldForSetUp({ organizationId: 'org-all', userId: 'u1' }, live)).toBe(true);
+    expect(heldForSetUp({ organizationId: 'org-optional', userId: 'u1' }, live)).toBe(false);
+    expect(heldForSetUp({ organizationId: null, userId: 'u1' }, { ...live, orgId: 'org-all' })).toBe(true);
+    expect(heldForSetUp({ organizationId: 'org-all', userId: 'u1' }, { ...live, userId: null })).toBe(false);
+    // Only the live account's own rows (and legacy ones) are held for its
+    // set-up: another account's row takes the path it always took.
+    expect(heldForSetUp({ organizationId: 'org-all', userId: 'u2' }, live)).toBe(false);
+    expect(heldForSetUp({ organizationId: 'org-all', userId: null }, live)).toBe(true);
+  });
+});
+
+/**
+ * docket B170 (N7). A workspace a membership read ANSWERED this run without
+ * is "removed" for this account: the member was taken out of it, or the
+ * account was disabled (its read answers with no workspace at all). A row of
+ * that workspace is never sent; the drains park it. A read that failed, did
+ * not answer, or an earlier run's saved copy, is never "removed".
+ */
+describe('a row of a workspace the membership answer no longer lists is never sent', () => {
+  const live = { orgId: 'org-b', userId: 'u1', stepUpOwed: false };
+  const membership = (organizationId: string) => ({
+    organizationId,
+    role: 'staff',
+    organization: { name: organizationId, mfa_policy: 'optional' },
+  });
+
+  /** The monotonic clock (monotonic-clock.ts), in milliseconds. */
+  let clock = 0;
+  /** A membership answer read under sign-in `signInId`, starting now. */
+  const answer = (orgIds: string[], signInId = 'sign-in-1') =>
+    recordMembershipInputs('u1', orgIds.map(membership), beginSetUpRead(), {
+      signInId,
+      startedAt: clock,
+    });
+
+  beforeEach(() => {
+    resetSetUpInputsForTests();
+    clock = 1_000_000;
+    setMonotonicClockForTests(() => clock);
+    answer(['org-a', 'org-b']);
+    noteServerReadUser({ id: 'u1', factors: [] });
+  });
+  afterEach(() => {
+    resetSetUpInputsForTests();
+    setMonotonicClockForTests(null);
+  });
+
+  it('the answer lists the workspace: sent, as before', () => {
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+      orgId: 'org-a',
+    });
+  });
+
+  it('removed from it: HELD, never sent and not parked, on one answer', () => {
+    answer(['org-b']);
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toEqual({
+      send: false,
+      reason: 'workspace-removed',
+      userId: 'u1',
+      orgId: 'org-a',
+      park: false,
+    });
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
+    expect(workspaceAccessIn('u1', 'org-b')).toBe('member');
+  });
+
+  it('a second answer read ten minutes after the first, in the same sign-in, still without it: parked', () => {
+    answer(['org-b']);
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    // Under ten minutes: still held, and no read is due yet.
+    clock += REMOVAL_CONFIRM_AFTER_MS - 1;
+    expect(removalRecheckDue('u1', 'org-a')).toBe(false);
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    // Ten minutes after the first answer: the read that may confirm is due.
+    clock += 1;
+    expect(removalRecheckDue('u1', 'org-a')).toBe(true);
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({
+      send: false,
+      reason: 'workspace-removed',
+      park: true,
+    });
+    expect(workspaceRemovalConfirmed('u1', 'org-a')).toBe(true);
+    expect(removalRecheckDue('u1', 'org-a')).toBe(false);
+  });
+
+  it('listed again before the second answer: the state clears, and the row is sent as usual', () => {
+    answer(['org-b']);
+    clock += 5 * 60_000;
+    answer(['org-a', 'org-b']);
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('member');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: true, orgId: 'org-a' });
+    // Dropped again later: ten minutes from THAT answer, not the first.
+    clock += 60_000;
+    answer(['org-b']);
+    clock += REMOVAL_CONFIRM_AFTER_MS - 60_000;
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += 60_000;
+    answer(['org-b']);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
+  });
+
+  it('an answer of another sign-in starts the ten minutes again', () => {
+    answer(['org-b']);
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b'], 'sign-in-2');
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b'], 'sign-in-2');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
+  });
+
+  it('an answer with no workspace at all is could-not-check, sent as before, until the account check finds the account live', () => {
+    const row = { organizationId: 'org-a', userId: 'u1' };
+    answer([]);
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: true, orgId: 'org-a' });
+    // A check that started BEFORE the answer speaks for nothing.
+    noteAccountLive('u1', beginSetUpRead() - 1);
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('unknown');
+    // One that started after it: the answer stands; held, then parked as above.
+    noteAccountLive('u1', beginSetUpRead());
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('removed');
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: false });
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer([]);
+    expect(outboxSendDecision(row, live)).toMatchObject({ send: false, park: true });
+  });
+
+  it('a read that failed or did not answer is never removed, and never stops a send', () => {
+    noteMembershipReadFailed('u1', beginSetUpRead(), true);
+    noteMembershipReadFailed('u1', beginSetUpRead(), false);
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, live)).toMatchObject({
+      send: true,
+    });
+    expect(workspaceAccessIn('u1', 'org-a')).toBe('member');
+    // Nothing read this run for another account: unknown, never removed.
+    expect(workspaceAccessIn('u2', 'org-a')).toBe('unknown');
+  });
+
+  it('a row with no workspace of its own is not parked: it waits for the account to save another', () => {
+    answer(['org-b']);
+    expect(
+      outboxSendDecision({ organizationId: null, userId: 'u1' }, { ...live, orgId: 'org-a' }),
+    ).toEqual({ send: false, reason: 'workspace-loading' });
+  });
+
+  it('decided after whose row it is: another account and a code still owed come first', () => {
+    answer(['org-b']);
+    expect(outboxSendDecision({ organizationId: 'org-a', userId: 'u2' }, live)).toEqual({
+      send: false,
+      reason: 'other-account',
+    });
+    expect(
+      outboxSendDecision({ organizationId: 'org-a', userId: 'u1' }, { ...live, stepUpOwed: true }),
+    ).toEqual({ send: false, reason: 'step-up-owed' });
   });
 });
 

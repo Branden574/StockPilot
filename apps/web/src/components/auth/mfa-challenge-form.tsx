@@ -6,6 +6,11 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import {
+  RECOVERY_CODE_WORDS,
+  recoveryCodeDoneReportsProblem,
+  recoveryCodeDoneWords,
+} from '@/lib/auth/recovery-code-words';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
 import {
   Dialog,
@@ -17,6 +22,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { forgetAppearanceAccount } from '@/components/theme/appearance-cookie';
 import { purgeInterruptedRuns } from '@/lib/interrupted-run';
 import { challengeFactorAction } from '@/server/actions/mfa';
 import { signOutAction } from '@/server/actions/auth';
@@ -85,9 +91,14 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
       toast.error(res.error.message);
       return;
     }
-    toast.success(
-      `Recovery code accepted. ${res.data.unenrolled} factor${res.data.unenrolled === 1 ? '' : 's'} removed — re-enroll a new device on the next page.`,
-    );
+    // A used code removed the methods and ended the other sessions (Q6);
+    // the words say which happened. Words that report a problem (a method
+    // left, the other devices not signed out) are a warning, never a success.
+    if (recoveryCodeDoneReportsProblem(res.data)) {
+      toast.warning(recoveryCodeDoneWords(res.data));
+    } else {
+      toast.success(recoveryCodeDoneWords(res.data));
+    }
     setRecoveryOpen(false);
     setRecoveryPassword('');
     router.replace('/dashboard/settings/security');
@@ -98,9 +109,89 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
     // A sign-out on purpose leaves nothing an interrupted run kept in this tab
     // (lib/interrupted-run). Before the request, which answers with a redirect.
     purgeInterruptedRuns();
+    forgetAppearanceAccount();
     await signOutAction();
     router.replace('/signin');
     router.refresh();
+  }
+
+  const recoveryDialog = (
+    <Dialog open={recoveryOpen} onOpenChange={setRecoveryOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Use a recovery code</DialogTitle>
+          <DialogDescription>{RECOVERY_CODE_WORDS.dialogBody}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={recover} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="recovery-code">Recovery code</Label>
+            <Input
+              id="recovery-code"
+              value={recoveryCode}
+              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+              className="font-mono tracking-widest"
+              maxLength={32}
+              autoFocus
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="recovery-password">Confirm your password</Label>
+            <Input
+              id="recovery-password"
+              type="password"
+              autoComplete="current-password"
+              value={recoveryPassword}
+              onChange={(e) => setRecoveryPassword(e.target.value)}
+              placeholder="Your account password"
+            />
+            <p className="text-muted-foreground text-xs">
+              Required so a stolen sign-in cookie can't strip your MFA on its own.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRecoveryOpen(false)}
+              disabled={recoveryPending}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={recoveryPending}>
+              {recoveryPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Use recovery code'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+
+  // No authenticator app to offer (an account whose only second step is a
+  // passkey this page cannot take yet): no code box, so no code is sent; the
+  // recovery code and sign-out stay.
+  if (factors.length === 0) {
+    return (
+      <>
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md px-2 text-center text-xs focus-visible:outline-none focus-visible:ring-2 sm:min-h-8"
+            onClick={() => setRecoveryOpen(true)}
+          >
+            <KeyRound className="h-3 w-3" aria-hidden /> Use a recovery code
+          </button>
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 items-center justify-center rounded-md px-2 text-center text-xs focus-visible:outline-none focus-visible:ring-2 sm:min-h-8"
+            onClick={cancel}
+          >
+            Cancel and sign out
+          </button>
+        </div>
+        {recoveryDialog}
+      </>
+    );
   }
 
   // The recovery dialog renders BESIDE the code form, never inside it: the
@@ -186,64 +277,7 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
         </div>
       </form>
 
-      <Dialog open={recoveryOpen} onOpenChange={setRecoveryOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Use a recovery code</DialogTitle>
-            <DialogDescription>
-              Enter one of the recovery codes you saved when you set up
-              two-factor authentication. The code will be consumed and your
-              authenticator factor will be removed so you can re-enroll a new
-              device.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={recover} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="recovery-code">Recovery code</Label>
-              <Input
-                id="recovery-code"
-                value={recoveryCode}
-                onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
-                placeholder="XXXX-XXXX-XXXX-XXXX"
-                className="font-mono tracking-widest"
-                maxLength={32}
-                autoFocus
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="recovery-password">Confirm your password</Label>
-              <Input
-                id="recovery-password"
-                type="password"
-                autoComplete="current-password"
-                value={recoveryPassword}
-                onChange={(e) => setRecoveryPassword(e.target.value)}
-                placeholder="Your account password"
-              />
-              <p className="text-muted-foreground text-xs">
-                Required so a stolen sign-in cookie can't strip your MFA on its own.
-              </p>
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRecoveryOpen(false)}
-                disabled={recoveryPending}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={recoveryPending}>
-                {recoveryPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  'Use recovery code'
-                )}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {recoveryDialog}
     </>
   );
 }

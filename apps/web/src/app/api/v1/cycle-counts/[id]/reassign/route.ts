@@ -5,9 +5,9 @@ import { isUuid } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { CycleCountsService } from '@/server/services/cycle-counts';
-import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,7 @@ export async function POST(
 ) {
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
   if (!isUuid(id)) {
@@ -66,22 +66,12 @@ export async function POST(
     const row = await svc.forceReassign(id, parsed.data.assignedTo, parsed.data.reason);
     return NextResponse.json({ ok: true, cycleCount: row });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status =
-        e.code === 'forbidden'
-          ? 403
-          : e.code === 'not_found'
-            ? 404
-            : e.code === 'conflict'
-              ? 409
-              : e.code === 'validation_error'
-                ? 400
-                : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
-    }
-    // Anything else is the fixed sentence, and reported (S16); a warehouse
-    // refusal is answered as the count routes answer it.
-    return forbiddenOrInternalResponse(e, 'api.v1.cycle_counts.reassign', {
+    // A refusal keeps its status (serviceErrorStatus, plan limit included),
+    // words and details; a fault is reported and answered with the fixed
+    // sentence (S16). forceReassign makes no warehouse check of its own (the
+    // RPC decides), so no warehouse refusal reaches here today. The phone's
+    // sheet shows only the message.
+    return serviceErrorResponse(e, 'api.v1.cycle_counts.reassign', {
       organizationId: ctx.organizationId,
     });
   }

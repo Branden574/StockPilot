@@ -3,6 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { reportError } from '@/lib/error-reporter';
+import { publishOutboxEvent } from '@/server/lib/outbox-events';
 import { audit, auditMany } from './audit';
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
@@ -15,8 +16,9 @@ import {
 } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import { assertCanReverseReceipt, assertRoleCanPostReceipt } from './lib/receipt-post-rule';
 
-import { DELETED_USER_LABEL, isDeletedPerson } from '@stockpilot/core';
+import { DELETED_USER_LABEL, isDeletedPerson, REVERSE_MANAGER_ONLY_COPY } from '@stockpilot/core';
 import type {
   PostReceiptInput,
   ReverseReceiptInput,
@@ -95,6 +97,34 @@ export function hashReceiptRequest(input: PostReceiptInput): string {
       })),
   });
   return createHash('sha256').update(normalized).digest('hex');
+}
+
+/**
+ * True when post_receipt_v2's answer is a receipt this request posted: of its
+ * purchase order and warehouse (ids compared in lower case, as the database
+ * returns them), in the caller's organization, recorded with
+ * its key (receipts.idempotency_key, written with the receipt) by the caller
+ * (received_by = auth.uid() at insert). A missing receipt answers a row of
+ * nulls, which fails on the id.
+ */
+function isReceiptOfRequest(
+  receipt: ReceiptRow | null,
+  input: PostReceiptInput,
+  ctx: Pick<ServiceContext, 'organizationId' | 'userId'>,
+): receipt is ReceiptRow {
+  return (
+    receipt !== null &&
+    typeof receipt === 'object' &&
+    typeof receipt.id === 'string' &&
+    receipt.id.length > 0 &&
+    receipt.organization_id === ctx.organizationId &&
+    typeof receipt.purchase_order_id === 'string' &&
+    receipt.purchase_order_id.toLowerCase() === input.purchaseOrderId.toLowerCase() &&
+    typeof receipt.warehouse_id === 'string' &&
+    receipt.warehouse_id.toLowerCase() === input.warehouseId.toLowerCase() &&
+    receipt.idempotency_key === input.idempotencyKey &&
+    receipt.received_by === ctx.userId
+  );
 }
 
 export class ReceivingService {
@@ -219,7 +249,15 @@ export class ReceivingService {
    */
   async postReceipt(input: PostReceiptInput): Promise<ReceiptRow> {
     assertModuleEnabled(this.ctx, 'receiving');
+    // The rule post_receipt_v2 applies (core canPostReceipt: manager or above
+    // with stock:adjust and purchase_orders:read), before anything is read.
+    // The receive-line route asks the same checks (assertCanPostReceipt). A
+    // purchase order is received only by someone who may read it: the
+    // database answers anyone else po_not_found, so the refusal names the
+    // permission here.
     assertPermission(this.ctx, 'stock:adjust');
+    assertRoleCanPostReceipt(this.ctx);
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     const requestHash = hashReceiptRequest(input);
 
@@ -299,18 +337,7 @@ export class ReceivingService {
       // 40001, which PostgREST < 16 retried forever). Matched on the message,
       // never the code.
       if (error.message.includes('idempotency_conflict')) {
-        await audit(
-          {
-            event: 'idempotency.conflict',
-            entityType: 'receipt',
-            extra: { purchaseOrderId: input.purchaseOrderId },
-          },
-          this.ctx,
-        );
-        throw new ServiceError(
-          'conflict',
-          'A different receipt was already submitted with this idempotency key. Refresh and try again.',
-        );
+        throw await this.receiptKeyConflict(input);
       }
       if (error.message.includes('po_already_closed')) {
         throw new ServiceError(
@@ -391,12 +418,61 @@ export class ReceivingService {
       }
       throw new ServiceError('internal_error', error.message);
     }
-    // post_receipt_v2 put the accepted units into stock (adjust_stock).
+
+    // A key the function has seen is answered with the receipt its stored
+    // row names (0013). That answer is used only when it is what a retry of
+    // THIS request gets back: a receipt of this purchase order, into this
+    // warehouse, in this organization, recorded with this key by this
+    // person. A first post always returns its own new receipt, which matches.
+    // Anything else is the same conflict as a key sent with other lines (the
+    // receipts route tags it idempotency_conflict); the function wrote
+    // nothing for it, so no receipt audit row, outbox event, webhook or cache
+    // step runs (the refusal itself is audited).
+    const receipt = data as unknown as ReceiptRow | null;
+    if (!isReceiptOfRequest(receipt, input, this.ctx)) {
+      throw await this.receiptKeyConflict(input);
+    }
+
+    // post_receipt_v2 put the accepted units into stock (adjust_stock), or,
+    // for a key it has seen, nothing; a list read again then costs nothing.
     invalidateInventoryListAfterWrite(this.ctx.organizationId, 'receipt.post');
 
-    const receipt = data as unknown as ReceiptRow;
     const totalAccepted = input.lines.reduce((s, l) => s + l.qtyAccepted, 0);
     const totalRejected = input.lines.reduce((s, l) => s + (l.qtyRejected ?? 0), 0);
+
+    // Once per receipt. post_receipt_v2 answers a first post and a retry of
+    // it with the same receipt row, so the answer cannot say which this is.
+    // The export event can: its key (receipt.posted:<receipt id>) is unique
+    // per organization, and publish_outbox returns the new event's id only
+    // to the one call that records it and null to every other one, two calls
+    // at once included (the unique index lets one insert). So the event is recorded
+    // first, and the audit row, the webhook / Slack / Teams messages and the
+    // auto-unarchive follow only for the call that recorded it. A retry,
+    // even one that arrives while the first post is still running, writes
+    // nothing again. When the event's write fails or its answer is not
+    // known, the rest still runs (a second audit row is better than none).
+    // The one gap: if this process stops after the event is recorded and
+    // before the audit row below (one await), every retry answers false and
+    // that receipt keeps no audit row or po.received message; its stock and
+    // its QuickBooks Bill are unaffected (the restock trigger unarchives).
+    //
+    // The QuickBooks Bill is made from this event. Recorded through the
+    // service client by the one export-event helper
+    // (server/lib/outbox-events.ts), after the receipt posted; it never
+    // throws, so a failed write does not undo the receipt, and it reports one.
+    const firstAnswer = await publishOutboxEvent(this.ctx, {
+      topic: 'receipt.posted',
+      aggregateId: receipt.id,
+      payload: {
+        purchaseOrderId: input.purchaseOrderId,
+        warehouseId: receipt.warehouse_id,
+        receiptNumber: receipt.receipt_number,
+        lineCount: input.lines.length,
+        totalAccepted,
+        totalRejected,
+      },
+    });
+    if (firstAnswer === false) return receipt;
 
     await audit(
       {
@@ -414,30 +490,6 @@ export class ReceivingService {
       },
       this.ctx,
     );
-
-    // Publish to outbox for downstream consumers (notifications, analytics).
-    // Best-effort: a failure here doesn't undo the receipt.
-    // Await so the request actually fires — a bare `void`ed PostgREST builder
-    // is a lazy thenable that never sends. Best-effort: swallow failures.
-    try {
-      await this.ctx.supabase.rpc('publish_outbox', {
-        p_org_id: this.ctx.organizationId,
-        p_topic: 'receipt.posted',
-        p_aggregate_type: 'receipt',
-        p_aggregate_id: receipt.id,
-        p_payload: {
-          purchaseOrderId: input.purchaseOrderId,
-          warehouseId: receipt.warehouse_id,
-          receiptNumber: receipt.receipt_number,
-          lineCount: input.lines.length,
-          totalAccepted,
-          totalRejected,
-        },
-        p_dedupe_key: `receipt.posted:${receipt.id}`,
-      });
-    } catch {
-      /* best-effort: a failed outbox publish must not undo the receipt */
-    }
 
     // Fan out to configured webhooks / Slack / Teams (best-effort, no-op when
     // the org has no endpoints).
@@ -466,6 +518,23 @@ export class ReceivingService {
     );
 
     return receipt;
+  }
+
+  /** The one refusal for a key that does not belong to this request: audited,
+   *  and worded as the receipts route and the phone already read it. */
+  private async receiptKeyConflict(input: PostReceiptInput): Promise<ServiceError> {
+    await audit(
+      {
+        event: 'idempotency.conflict',
+        entityType: 'receipt',
+        extra: { purchaseOrderId: input.purchaseOrderId },
+      },
+      this.ctx,
+    );
+    return new ServiceError(
+      'conflict',
+      'A different receipt was already submitted with this idempotency key. Refresh and try again.',
+    );
   }
 
   /**
@@ -594,8 +663,14 @@ export class ReceivingService {
    * 'reversed' but its row is preserved for audit history.
    */
   async reverseReceipt(input: ReverseReceiptInput): Promise<ReceiptRow> {
-    assertModuleEnabled(this.ctx, 'receiving');
-    assertPermission(this.ctx, 'stock:adjust');
+    // The module, then the rule reverse_receipt applies, the same as a post's
+    // (core canPostReceipt: manager or above with stock:adjust), before
+    // anything is read, so a real and a made-up receipt id get the same
+    // answer. One helper, so the parity test checks what runs here.
+    // The helper asks View purchase orders last: the database refuses the
+    // whole reversal (po_not_found) for anyone who may not read the purchase
+    // order, so the refusal names the permission first.
+    assertCanReverseReceipt(this.ctx);
 
     // S39: the receipt is read in THIS organization first, and a miss refuses
     // before the function, which decides on the receipt's own organization:
@@ -613,11 +688,18 @@ export class ReceivingService {
       if (error.message.includes('receipt_already_reversed')) {
         throw new ServiceError('conflict', 'This receipt has already been reversed.');
       }
-      if (error.message.includes('forbidden')) {
-        throw new ServiceError('forbidden', 'You cannot reverse this receipt.');
+      if (error.code === '42501' && error.message === 'forbidden') {
+        // The body's own has_org_role(org, 'manager') check, matched exactly.
+        throw new ServiceError('forbidden', REVERSE_MANAGER_ONLY_COPY);
       }
       if (error.message.includes('receipt_not_found')) {
         throw new ServiceError('not_found', 'Receipt not found.');
+      }
+      // The reversal locks the purchase order as the caller first, so a
+      // purchase order (or line) the caller cannot read refuses the whole
+      // reversal (P0002), and nothing is changed. Same words as a post.
+      if (error.message.includes('po_not_found') || error.message.includes('po_line_not_found')) {
+        throw new ServiceError('not_found', 'PO or line not found.');
       }
       // adjust_stock raises this when the reversal would push on-hand below 0 —
       // i.e. some of the received stock was already shipped/used. The most

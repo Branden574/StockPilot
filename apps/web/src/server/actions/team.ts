@@ -1,12 +1,14 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 
+import { INVITE_ACCOUNT_EXISTS_COPY } from '@/app/invite/[token]/invite-copy';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import {
   assertCurrentAal2,
   assertPermission,
-  ServiceError,
+  mfaGateError,
   withContext,
 } from '@/server/services/context';
 import { audit } from '@/server/services/audit';
@@ -25,12 +27,24 @@ import { inviteIsClosed } from '@/lib/people/invite-closed';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import {
+  actionErrorResult,
+  NOT_SET_UP_MESSAGE,
+  unexpectedActionError,
+} from '@/server/lib/action-error-result';
+import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
+  classifyPasswordUpdateError,
+} from '@/server/actions/auth-error-classify';
+import { SESSION_CHANGED } from '@/server/services/step-up-held';
 
 import {
   acceptInviteSchema,
   err,
   inviteMemberSchema,
   ok,
+  passwordSchema,
   setMemberChartersSchema,
   setMemberWarehouseAccessSchema,
   updateMemberRoleSchema,
@@ -46,9 +60,7 @@ import { z } from 'zod';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
-  if (error instanceof ServiceError) return err(error.code, error.message);
-  console.error(error);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  return actionErrorResult(error, 'actions.team');
 }
 
 export async function inviteMemberAction(
@@ -61,18 +73,26 @@ export async function inviteMemberAction(
   // of truth — owner is only reassigned via the ownership-transfer flow.
 
   try {
+    // The invitation is created in the organization the context resolves from
+    // the inviter's accepted memberships, and the email names that same
+    // organization (never the profile's default read on its own).
+    const ctx = await withContext();
+    const svc = new TeamService(ctx);
     const session = await requireSession();
-    const supabase = await createClient();
+    // The inviter's name and email come from this second load: it must be the
+    // account the context resolved, or the action is refused.
+    if (session.userId !== ctx.userId) {
+      return err('unauthenticated', SESSION_CHANGED, { reason: 'session_changed' });
+    }
 
-    const { data: orgRow } = await supabase
+    const { data: orgRow } = await ctx.supabase
       .from('organizations')
       .select('name')
-      .eq('id', session.defaultOrganizationId ?? '')
+      .eq('id', ctx.organizationId)
       .maybeSingle();
     const orgName = (orgRow?.name as string | undefined) ?? 'StockPilot';
     const inviter = session.fullName ?? session.email;
 
-    const svc = await TeamService.forCurrentUser();
     const result = await svc.invite({
       email: parsed.data.email,
       role: parsed.data.role as Exclude<Role, 'owner'>,
@@ -197,9 +217,13 @@ const sendMemberPasswordResetSchema = z.object({ targetUserId: z.string().uuid()
  * accept a raw email from the client, because a recovery link is an
  * account-takeover primitive — org membership is the security boundary.
  *
- * Rate limit shares the self-serve key family (`pwreset-req:<email>`,
- * 3/15min, closed) so an admin can't blast a user past the budget the
- * public forgot-password form already enforces. Unlike the public form
+ * Rate limits have keys of their own, apart from the self-serve forgot-password
+ * form's shared per-address key (`pwreset-req:<email>`), so a stranger typing a
+ * member's address there cannot use up this action, and this action cannot
+ * use up the member's own request. Both are closed (a DB outage refuses):
+ * `pwreset-admin:<org id>:<member user id>` 3/15min for one member of one organization,
+ * and `pwreset-admin-by:<admin user id>` 20/15min for one acting admin. They
+ * are checked only AFTER the caller is authorized for this member. Unlike the public form
  * there is NO anti-enumeration theater here — the admin already knows the
  * member exists, so rate-limit and send failures are surfaced verbatim.
  */
@@ -218,7 +242,9 @@ export async function sendMemberPasswordResetAction(
       .eq('organization_id', ctx.organizationId)
       .eq('user_id', parsed.data.targetUserId)
       .maybeSingle();
-    if (memberErr) return err('internal_error', memberErr.message);
+    if (memberErr) {
+      return unexpectedActionError(memberErr, 'actions.team.send_member_password_reset');
+    }
     if (!member) return err('not_found', 'Member not found in this organization.');
     if (!member.accepted_at) {
       return err(
@@ -232,21 +258,35 @@ export async function sendMemberPasswordResetAction(
       .select('email')
       .eq('id', parsed.data.targetUserId)
       .maybeSingle();
-    if (profileErr) return err('internal_error', profileErr.message);
+    if (profileErr) {
+      return unexpectedActionError(profileErr, 'actions.team.send_member_password_reset');
+    }
     const email = (profile?.email as string | null | undefined) ?? null;
     if (!email) return err('validation_error', 'That member has no email on file.');
 
-    const rl = await checkRateLimit(
-      `pwreset-req:${email.toLowerCase()}`,
+    // The acting admin's own limit first, so an admin over it does not spend
+    // the member's allowance; then the member's, per organization and by user
+    // id (no address in the key).
+    const adminRl = await checkRateLimit(
+      `pwreset-admin-by:${ctx.userId}`,
+      20,
+      15 * 60_000,
+      'closed',
+    );
+    if (!adminRl.allowed) {
+      return err(
+        'rate_limited',
+        'You have sent too many reset emails. Try again in a few minutes.',
+      );
+    }
+    const targetRl = await checkRateLimit(
+      `pwreset-admin:${ctx.organizationId}:${parsed.data.targetUserId}`,
       3,
       15 * 60_000,
       'closed',
     );
-    if (!rl.allowed) {
-      return err(
-        'rate_limited',
-        'Too many reset emails for this member. Try again in 15 minutes.',
-      );
+    if (!targetRl.allowed) {
+      return err('rate_limited', 'Too many reset emails for this member. Try again in 15 minutes.');
     }
 
     const sent = await sendPasswordResetEmail(email);
@@ -327,6 +367,34 @@ const transferOwnershipSchema = z.object({
   password: z.string().min(1, 'Confirm your password').max(128),
 });
 
+const TRANSFER_NOT_OWNER = 'Only the current owner can transfer ownership.';
+const TRANSFER_TARGET_NOT_FOUND = 'Target member not found in this organization.';
+const TRANSFER_TO_SELF = 'You cannot transfer ownership to yourself.';
+const TRANSFER_ALREADY_OWNER = 'That member is already the owner.';
+
+/**
+ * transfer_org_ownership's own refusals (0393), matched on SQLSTATE and the
+ * exact text it raises, as the action's own sentences; null for anything
+ * else. Never the function's text itself (S31).
+ */
+function transferRefusal(error: { code?: string; message?: string }): ActionResult<never> | null {
+  const raised = error.message ?? '';
+  if (error.code === '42501' && raised === 'caller is not the current owner') {
+    return err('forbidden', TRANSFER_NOT_OWNER);
+  }
+  if (error.code !== '22023') return null;
+  switch (raised) {
+    case 'cannot transfer ownership to yourself':
+      return err('validation_error', TRANSFER_TO_SELF);
+    case 'target user is not an active member of this organization':
+      return err('not_found', TRANSFER_TARGET_NOT_FOUND);
+    case 'target is already the owner':
+      return err('validation_error', TRANSFER_ALREADY_OWNER);
+    default:
+      return null;
+  }
+}
+
 /**
  * Transfers organization ownership from the calling user to another
  * active member. This is the ONLY supported path to change the owner
@@ -334,6 +402,9 @@ const transferOwnershipSchema = z.object({
  * from an admin or even a non-bypassing definer function).
  *
  * Defense-in-depth gates the action layer enforces BEFORE the swap:
+ *   0. Under a policy that requires an authenticator, a session that has
+ *      not satisfied it gets the answer assertPermission gives
+ *      (mfaGateError), before anything else is checked.
  *   1. Caller must currently hold the `owner` role in the request's org.
  *   2. Caller's session MUST satisfy AAL2 (proven MFA this session) if
  *      they have any verified MFA factor. Stripping/handing off the
@@ -359,11 +430,20 @@ export async function transferOwnershipAction(input: {
 
   try {
     const ctx = await withContext();
+    // The authenticator answer first, as assertPermission gives it: under a
+    // policy that requires an authenticator, a session that has not satisfied
+    // it is refused before the role, the rate limit and the password check.
+    if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
     if (ctx.role !== 'owner') {
-      return err('forbidden', 'Only the current owner can transfer ownership.');
+      return err('forbidden', TRANSFER_NOT_OWNER);
     }
 
     const session = await requireSession();
+    // The password below is checked for this second load's email: it must be
+    // the account the context resolved, or the action is refused.
+    if (session.userId !== ctx.userId) {
+      return err('unauthenticated', SESSION_CHANGED, { reason: 'session_changed' });
+    }
 
     // Rate-limit BEFORE the password verify so a leaked cookie can't
     // brute-force the password.
@@ -408,7 +488,11 @@ export async function transferOwnershipAction(input: {
     }
 
     // Password re-confirm.
-    const pwRes = await verifyPasswordSideChannel(session.email, parsed.data.password);
+    const pwRes = await verifyPasswordSideChannel(
+      session.email,
+      parsed.data.password,
+      session.userId,
+    );
     if (!pwRes.ok) {
       return err(
         pwRes.reason === 'invalid_password' ? 'forbidden' : 'internal_error',
@@ -426,10 +510,14 @@ export async function transferOwnershipAction(input: {
       .eq('organization_id', ctx.organizationId)
       .eq('id', parsed.data.targetMemberId)
       .maybeSingle();
-    if (targetErr) return err('internal_error', targetErr.message);
-    if (!target) return err('not_found', 'Target member not found in this organization.');
+    if (targetErr) {
+      return unexpectedActionError(targetErr, 'actions.team.transfer_ownership', {
+        organizationId: ctx.organizationId,
+      });
+    }
+    if (!target) return err('not_found', TRANSFER_TARGET_NOT_FOUND);
     if ((target.user_id as string) === ctx.userId) {
-      return err('validation_error', 'You cannot transfer ownership to yourself.');
+      return err('validation_error', TRANSFER_TO_SELF);
     }
     if (!target.accepted_at) {
       return err(
@@ -438,7 +526,7 @@ export async function transferOwnershipAction(input: {
       );
     }
     if ((target.role as string) === 'owner') {
-      return err('validation_error', 'That member is already the owner.');
+      return err('validation_error', TRANSFER_ALREADY_OWNER);
     }
 
     const { error: rpcErr } = await admin.rpc('transfer_org_ownership', {
@@ -446,7 +534,17 @@ export async function transferOwnershipAction(input: {
       p_caller_user_id: ctx.userId,
       p_target_user_id: target.user_id as string,
     });
-    if (rpcErr) return err('internal_error', rpcErr.message);
+    if (rpcErr) {
+      // The function's own refusals (0393): the checks above, lost to a race
+      // (another tab transferred first, the member left). They say the
+      // action's sentences and are not reported; anything else is unexpected.
+      return (
+        transferRefusal(rpcErr) ??
+        unexpectedActionError(rpcErr, 'actions.team.transfer_ownership', {
+          organizationId: ctx.organizationId,
+        })
+      );
+    }
 
     await audit(
       {
@@ -468,14 +566,18 @@ export async function transferOwnershipAction(input: {
   }
 }
 
-export async function acceptInviteAction(input: AcceptInviteInput): Promise<ActionResult<{ organizationId: string }>> {
+export async function acceptInviteAction(
+  input: AcceptInviteInput,
+): Promise<ActionResult<{ organizationId: string; alreadyMember: boolean }>> {
   const parsed = acceptInviteSchema.safeParse(input);
   if (!parsed.success) return err('validation_error', 'Invalid token');
   try {
     const session = await requireSession();
     const result = await acceptInviteWithToken(parsed.data.token, session.userId);
     revalidatePath('/dashboard');
-    return ok({ organizationId: result.organizationId });
+    // alreadyMember: the person was already a member, and their membership
+    // was left as it was (the button says so instead of "Welcome").
+    return ok({ organizationId: result.organizationId, alreadyMember: result.alreadyMember });
   } catch (e) {
     return toResult(e);
   }
@@ -483,13 +585,11 @@ export async function acceptInviteAction(input: AcceptInviteInput): Promise<Acti
 
 const acceptInviteWithSignupSchema = z.object({
   token: z.string().min(1),
-  password: z.string().min(8).max(128),
+  // The shared rule (packages/core schemas/common.ts), as the reset and the
+  // change: the invite form checks the same schema before it sends.
+  password: passwordSchema,
   fullName: z.string().min(1).max(120).optional(),
 });
-
-/** The one answer for an invite whose address cannot get a new account here. */
-const INVITE_ACCOUNT_EXISTS_COPY =
-  'An account already exists for this email. Use the "I already have an account" option instead.';
 
 /**
  * Combined sign-up + invite-acceptance flow.
@@ -522,11 +622,13 @@ export async function acceptInviteWithSignupAction(input: {
   let admin;
   try {
     admin = createAdminClient();
-  } catch {
-    return err(
-      'internal_error',
-      'Server is missing SUPABASE_SERVICE_ROLE_KEY. Set it in Vercel env vars.',
-    );
+  } catch (e) {
+    // Only a server without the service-role key throws here: the invitee
+    // reads that the feature is not set up, never the setting (S31).
+    return unexpectedActionError(e, 'actions.team.invite_signup', {
+      message: NOT_SET_UP_MESSAGE,
+      level: 'warning',
+    });
   }
 
   // 1. Validate the invite first so we never create an auth user we'll have
@@ -536,7 +638,7 @@ export async function acceptInviteWithSignupAction(input: {
     .select('id, organization_id, email, accepted_at, expires_at, revoked_at')
     .eq('token', parsed.data.token)
     .maybeSingle();
-  if (inviteErr) return err('internal_error', inviteErr.message);
+  if (inviteErr) return unexpectedActionError(inviteErr, 'actions.team.invite_signup');
   if (!invite) return err('not_found', 'Invite not found');
   if (invite.accepted_at) return err('conflict', 'Invite already accepted');
   // Withdrawn (revoked_at) or past its expiry: both answer as expired
@@ -549,7 +651,7 @@ export async function acceptInviteWithSignupAction(input: {
 
   // 2. Check if an auth user already exists for this email. If so, this is
   //    actually the "I have an account, sign me in" path — return a clear
-  //    error directing them to the sign-in option.
+  //    error directing them to the invite page's Sign in link.
   //
   //    Implemented via the SECURITY DEFINER function
   //    `public.auth_user_exists_by_email` (migration 0097), which does a single
@@ -559,7 +661,11 @@ export async function acceptInviteWithSignupAction(input: {
     'auth_user_exists_by_email',
     { p_email: email },
   );
-  if (existsErr) return err('internal_error', existsErr.message);
+  if (existsErr) {
+    return unexpectedActionError(existsErr, 'actions.team.invite_signup', {
+      organizationId: invite.organization_id as string,
+    });
+  }
   const alreadyExists = existsData === true;
   if (alreadyExists) {
     return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
@@ -592,8 +698,29 @@ export async function acceptInviteWithSignupAction(input: {
     email_confirm: true,
     user_metadata: parsed.data.fullName ? { full_name: parsed.data.fullName } : {},
   });
-  if (createErr || !created.user) {
-    return err('internal_error', createErr?.message ?? 'Failed to create user');
+  if (createErr || !created?.user) {
+    // GoTrue's refusal in plain words, read by its code only (the reset's
+    // classifier, auth-error-classify.ts), never its text (S31): a password the
+    // provider's rules or breach check refuse says the reset's sentences; an
+    // address that got an account since the check above says the
+    // existing-account answer; anything else is reported and says the fixed
+    // sentence.
+    const code = (createErr as { code?: unknown } | null)?.code;
+    if (code === 'email_exists' || code === 'user_already_exists') {
+      return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
+    }
+    const refusal = classifyPasswordUpdateError(createErr);
+    if (refusal?.kind === 'weak') {
+      return err(
+        'validation_error',
+        refusal.breached ? PASSWORD_BREACHED_COPY : PASSWORD_RULES_COPY,
+      );
+    }
+    return unexpectedActionError(
+      createErr ?? new Error('createUser returned no user'),
+      'actions.team.invite_signup',
+      { organizationId: invite.organization_id as string },
+    );
   }
 
   // 4. Optionally create a user_profiles row matching the new auth user. The
@@ -610,12 +737,19 @@ export async function acceptInviteWithSignupAction(input: {
     );
 
   // 5. Sign the user in so subsequent server actions have a session cookie.
-  const supabase = await createClient({ rememberSession: true });
+  const supabase = await createClient({
+    rememberSession: true,
+    userAgent: (await headers()).get('user-agent'),
+  });
   const { error: signInErr } = await supabase.auth.signInWithPassword({
     email,
     password: parsed.data.password,
   });
-  if (signInErr) return err('internal_error', signInErr.message);
+  if (signInErr) {
+    return unexpectedActionError(signInErr, 'actions.team.invite_signup', {
+      organizationId: invite.organization_id as string,
+    });
+  }
 
   // 6. Accept the invite (creates membership + assignment + audits).
   try {

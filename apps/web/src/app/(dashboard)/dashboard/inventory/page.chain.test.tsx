@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { classicMarkup, glassOnlyElements } from '@/test/classic-parity';
+
 /**
  * The Items page starts its table's reads in the SAME Promise.all as the
  * header, not after it.
@@ -53,6 +55,10 @@ const h = vi.hoisted(() => ({
   planRows: null as null | { rows: unknown[]; total: number; valueOnHand: number },
   /** The request's cookies (the Table / Grid choice, redesign P3.2). */
   cookies: {} as Record<string, string>,
+  /** forcedWarehouseForPage's answer (B96). */
+  pageWarehouse: { blocked: false, forced: null } as
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string },
 }));
 
 const m = vi.hoisted(() => ({
@@ -74,6 +80,7 @@ const m = vi.hoisted(() => ({
   tableProps: vi.fn(),
   emptyStateProps: vi.fn(),
   noticeProps: vi.fn(),
+  charterLabels: vi.fn(),
 }));
 
 vi.mock('next/link', async () => {
@@ -131,6 +138,9 @@ vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilter: vi.fn(async () => h.filter),
 }));
 vi.mock('@/lib/auth/warehouse', () => ({ getWarehouseAccess: m.getWarehouseAccess }));
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => h.pageWarehouse),
+}));
 vi.mock('@/lib/dashboard/request-cache', () => ({
   getWarehousesForRequest: m.getWarehousesForRequest,
   // The same cached read with its outcome kept; answered from the list mock
@@ -211,9 +221,13 @@ vi.mock('@/server/services/suppliers', () => ({
   SuppliersService: lookupSvc('listForLookups'),
 }));
 vi.mock('@/server/services/tags', () => ({ TagsService: lookupSvc('list') }));
-vi.mock('@/server/services/charters', () => ({ ChartersService: lookupSvc('list') }));
+vi.mock('@/server/services/charters', () => ({
+  ChartersService: {
+    forCurrentUser: async () => ({ list: async () => [], listLabels: m.charterLabels }),
+  },
+}));
 
-import { ELSEWHERE_UNAVAILABLE_NOTE } from '@stockpilot/core';
+import { effectivePermissions, ELSEWHERE_UNAVAILABLE_NOTE } from '@stockpilot/core';
 
 import { getModulesForRequest } from '@/lib/dashboard/request-cache';
 import { createClient } from '@/lib/supabase/server';
@@ -228,7 +242,14 @@ const ROW = {
   quantity_on_hand: 5,
   awaiting_first_receipt: false,
 };
-const LOOKUPS = { categories: [], locations: [], suppliers: [], tags: [], charters: [] };
+const LOOKUPS = {
+  categories: [],
+  locations: [],
+  suppliers: [],
+  tags: [],
+  charters: [],
+  unlistedCharters: [],
+};
 
 function logged<T>(name: string, fn: () => Promise<T>): Promise<T> {
   events.push(`${name}:start`);
@@ -248,6 +269,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   events.length = 0;
   h.cookies = {};
+  h.pageWarehouse = { blocked: false, forced: null };
   h.role = 'manager';
   h.ctxGate = null;
   h.racksGate = null;
@@ -297,6 +319,7 @@ beforeEach(() => {
     logged('dataset', async () => (h.datasetGate ? h.datasetGate : null)),
   );
   m.loadInventoryLookups.mockImplementation(async () => LOOKUPS);
+  m.charterLabels.mockImplementation(async () => []);
   m.loadInventoryTrendBuckets.mockImplementation(async () => ({}));
   m.inventoryList.mockImplementation(() =>
     logged('liveList', async () => ({
@@ -343,6 +366,72 @@ afterEach(() => {
 function callPage(params: Record<string, string> = {}) {
   return InventoryPage({ searchParams: Promise.resolve(params) });
 }
+
+/**
+ * B97 part 1: the table's charter lookup also names the archived and inactive
+ * charters (marked with their status), so a record tagged to one is no longer
+ * called "Generic"; the Charter filter (`charters`) keeps the active ones.
+ */
+describe('Items page: the Charter cell names archived charters (B97)', () => {
+  const ACTIVE = { id: 'ch-1', name: 'North Campus', code: 'NC' };
+  const ARCHIVED = { id: 'ch-9', name: 'Old Campus', code: 'OC', status: 'archived' as const };
+  const charterLookup = () =>
+    (m.tableProps.mock.calls[0]![0] as { lookups: { charters: Map<string, unknown> } }).lookups
+      .charters;
+
+  it('manager, default view: from the cached lookups', async () => {
+    const withCharters = { ...LOOKUPS, charters: [ACTIVE], unlistedCharters: [ARCHIVED] };
+    m.loadInventoryList.mockImplementation(async () => ({
+      items: [ROW],
+      total: 1,
+      valueOnHand: 10,
+      ...withCharters,
+      trends: {},
+      placement: {},
+      expectedCount: 0,
+    }));
+    render(await callPage());
+    expect(charterLookup().get('ch-9')).toEqual({
+      name: 'Old Campus',
+      code: 'OC',
+      status: 'archived',
+    });
+    expect(charterLookup().get('ch-1')).toEqual({ name: 'North Campus', code: 'NC' });
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ charters: [ACTIVE] });
+  });
+
+  it('a deep link (the awaited instant table): from the cached lookups', async () => {
+    m.loadInventoryLookups.mockImplementation(async () => ({
+      ...LOOKUPS,
+      charters: [ACTIVE],
+      unlistedCharters: [ARCHIVED],
+    }));
+    h.datasetGate = Promise.resolve({ items: [ROW], placement: {} });
+    render(await callPage({ sort: 'name_asc' }));
+    expect(m.tableProps.mock.calls[0]![0]).toHaveProperty('instant');
+    expect(charterLookup().get('ch-9')).toMatchObject({ status: 'archived' });
+    // The Charter filter keeps offering active charters only.
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ charters: [ACTIVE] });
+  });
+
+  it("staff, live path: from the member's own read of the archived and inactive charters", async () => {
+    h.role = 'staff';
+    m.charterLabels.mockImplementation(async () => [ARCHIVED]);
+    render(await callPage());
+    expect(m.charterLabels).toHaveBeenCalledWith({ exceptActive: true });
+    expect(charterLookup().get('ch-9')).toMatchObject({ name: 'Old Campus', status: 'archived' });
+  });
+
+  it('staff, live path: a failed label read names none, and the page still renders', async () => {
+    h.role = 'staff';
+    m.charterLabels.mockImplementation(async () => {
+      throw new Error('statement timeout');
+    });
+    render(await callPage());
+    expect(m.tableProps).toHaveBeenCalledTimes(1);
+    expect(charterLookup().has('ch-9')).toBe(false);
+  });
+});
 
 describe('Items page: the table starts with the header, not after it', () => {
   it('manager, default view: saved views, the cached list and image signing start while the racks read is still open', async () => {
@@ -1146,6 +1235,67 @@ describe('Items page: the Table / Grid choice comes from its cookie', () => {
 });
 
 /**
+ * B68: Export (the toolbar menu and the bulk bar's button) showed to every
+ * member, while the export, its sample and export.csv answer only
+ * items:export, which staff and viewers lack by default. The page passes the
+ * member's EFFECTIVE permission (core can() over the request's set) at both of
+ * its table calls, so a grant and a revoke both count.
+ */
+describe('Items page: Export only for a member who holds items:export', () => {
+  /** Signs in as `role`, with a user-level override of items:export if given. */
+  function signedInAs(role: 'manager' | 'staff', granted?: boolean) {
+    h.role = role;
+    const permissions = effectivePermissions(
+      role,
+      [],
+      granted === undefined ? [] : [{ permission: 'items:export', granted }],
+    );
+    m.requireOrgContext.mockImplementation(() =>
+      logged('ctx', async () => ({ organizationId: 'org-1', userId: 'u-1', role, permissions })),
+    );
+  }
+
+  it('a manager is offered it (the default view)', async () => {
+    signedInAs('manager');
+    render(await callPage());
+    expect(m.tableProps).toHaveBeenCalledTimes(1);
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: true });
+  });
+
+  it('a manager is offered it (a deep link, the instant table)', async () => {
+    signedInAs('manager');
+    h.datasetGate = Promise.resolve({ items: [ROW], placement: {} });
+    render(await callPage({ sort: 'name_asc' }));
+    expect(m.tableProps.mock.calls[0]![0]).toHaveProperty('instant');
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: true });
+  });
+
+  it('staff are not: they do not hold it by default', async () => {
+    signedInAs('staff');
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: false });
+  });
+
+  it('staff granted items:export are', async () => {
+    signedInAs('staff', true);
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: true });
+  });
+
+  it('a manager whose items:export was revoked is not, at either table call', async () => {
+    signedInAs('manager', false);
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: false });
+
+    m.tableProps.mockClear();
+    h.datasetGate = Promise.resolve({ items: [ROW], placement: {} });
+    render(await callPage({ sort: 'name_asc' }));
+    expect(m.tableProps.mock.calls[0]![0]).toHaveProperty('instant');
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canExport: false });
+  });
+});
+
+/**
  * CONFLICTS D5 (fixed in redesign P3.2): the Archived view told people to
  * restore an item by editing it and setting its status to Active, but the
  * item form has no status field. The way back is Restore on the selection.
@@ -1199,5 +1349,158 @@ describe('Items page: Cycle count in the bulk bar only for someone who can start
     vi.mocked(getModulesForRequest).mockImplementation(async () => new Set(['orders']) as never);
     render(await callPage());
     expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canStartCount: false });
+  });
+});
+
+/**
+ * CLASSIC PARITY (Liquid Glass stage 3, items lane; IMPLEMENTATION-PLAN.md
+ * 4.6 and 4.7 item 3). The page's own markup (its frame, header and notices;
+ * the table is mocked here and has its own parity file in
+ * components/inventory/items.classic-parity.test.tsx), every inert hook
+ * stripped, must stay the file written before the stage 3 hooks went in.
+ */
+describe('Items page: classic parity of its own markup', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("the off rollout renders no glass-only element and today's markup", async () => {
+    const { container } = render(await callPage());
+    expect(glassOnlyElements(container)).toEqual([]);
+    await expect(classicMarkup(container)).toMatchFileSnapshot('./__parity__/items-page.html');
+  });
+
+  it("the default rollout's markup, inert hooks stripped, is the same", async () => {
+    vi.stubEnv('NEXT_PUBLIC_LIQUID_GLASS', 'default');
+    const { container } = render(await callPage());
+    await expect(classicMarkup(container)).toMatchFileSnapshot('./__parity__/items-page.html');
+  });
+});
+
+/**
+ * The table receives only the columns it reads, and a manager's full dataset
+ * travels packed (lib/inventory/client-row.ts). A page that hands the table
+ * whole loader rows, or the dataset unpacked, fails here.
+ */
+describe('Items page: the table receives reduced rows and a packed dataset', () => {
+  const WIDE_ROW = {
+    ...ROW,
+    description: 'A long description the list never shows',
+    supplier_id: 'sup-1',
+    created_by: 'u-9',
+    custom_fields: { author: 'Someone', rack_number: '12', rack_row: 'B' },
+  };
+  const UNREAD = ['description', 'supplier_id', 'created_by'];
+
+  function expectReduced(rows: Array<Record<string, unknown>>) {
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      for (const k of UNREAD) expect(r).not.toHaveProperty(k);
+      expect(r.custom_fields).toEqual({ rack_number: '12', rack_row: 'B' });
+    }
+  }
+
+  function expectPacked(items: unknown) {
+    const packed = items as { packed?: string; fields?: string[]; values?: unknown[][] };
+    expect(packed.packed).toBe('inventory-rows-v1');
+    expect(packed.values).toHaveLength(1);
+    for (const k of UNREAD) expect(packed.fields).not.toContain(k);
+  }
+
+  it('manager, default view: the page rows are reduced and the streamed dataset is packed', async () => {
+    m.loadInventoryList.mockImplementation(async () => ({
+      items: [WIDE_ROW],
+      total: 1,
+      valueOnHand: 10,
+      ...LOOKUPS,
+      trends: {},
+      placement: {},
+      expectedCount: 0,
+    }));
+    h.datasetGate = Promise.resolve({ items: [WIDE_ROW], placement: {} });
+    render(await callPage());
+    const props = m.tableProps.mock.calls[0]![0] as {
+      items: Array<Record<string, unknown>>;
+      instantPromise: Promise<{ items: unknown } | null>;
+    };
+    expectReduced(props.items);
+    const payload = await props.instantPromise;
+    expectPacked(payload!.items);
+  });
+
+  it('manager, a deep link: the awaited dataset is packed and the page rows are reduced', async () => {
+    h.datasetGate = Promise.resolve({ items: [WIDE_ROW], placement: {} });
+    render(await callPage({ sort: 'name_asc' }));
+    const props = m.tableProps.mock.calls[0]![0] as {
+      items: Array<Record<string, unknown>>;
+      instant: { items: unknown };
+    };
+    expectPacked(props.instant.items);
+    expectReduced(props.items);
+  });
+
+  it('staff, live path: the page rows are reduced', async () => {
+    h.role = 'staff';
+    m.inventoryList.mockImplementation(async () => ({
+      items: [WIDE_ROW],
+      total: 1,
+      valueOnHand: 10,
+    }));
+    render(await callPage());
+    const props = m.tableProps.mock.calls[0]![0] as { items: Array<Record<string, unknown>> };
+    expectReduced(props.items);
+  });
+});
+
+/**
+ * B96: a staff member with no warehouse could not add an item, yet Items
+ * offered + New item, Import CSV and Add your first item, whose pages then
+ * failed. They are not offered now. A failed access read keeps them: the
+ * pages behind them say the access could not be checked.
+ */
+describe('Items page: no add buttons for staff with no warehouse', () => {
+  const NONE = {
+    blocked: true as const,
+    reason: 'none' as const,
+    message:
+      'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+  };
+
+  it('staff with no warehouse: no + New item and no Import CSV', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = NONE;
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).toBeNull();
+    expect(container.querySelector('a[href="/dashboard/inventory/import"]')).toBeNull();
+    // The table's own + New item under the rows.
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canCreate: false });
+  });
+
+  it('staff with no warehouse and an empty list: "No items yet" without Add your first item', async () => {
+    h.role = 'staff';
+    h.listTotal = 0;
+    h.pageWarehouse = NONE;
+    render(await callPage());
+    const props = m.emptyStateProps.mock.calls[0]![0] as { title: string; cta?: unknown };
+    expect(props.title).toBe('No items yet');
+    expect(props.cta).toBeUndefined();
+  });
+
+  it('staff with a warehouse keep every add button', async () => {
+    h.role = 'staff';
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/dashboard/inventory/import"]')).not.toBeNull();
+  });
+
+  it('a failed access read keeps the buttons (the pages behind them say so)', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = {
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    };
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/inventory/new"]')).not.toBeNull();
   });
 });

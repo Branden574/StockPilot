@@ -2,6 +2,14 @@ import { createHash } from 'node:crypto';
 
 import type { NextConfig } from 'next';
 
+import {
+  glassSiteRedirects,
+  liquidGlassRollout,
+  marketingRewrites,
+} from './src/components/theme/appearance-flag';
+import { enforcedContentSecurityPolicy, supabaseOrigins } from './src/lib/security/csp';
+import { probeRewrites } from './src/lib/security/probe-paths';
+
 // ── Build identity (update detection) ────────────────────────────────────────
 // "Which build is THIS bundle?" has to be answered at BUILD time and baked into
 // the bundle, because every runtime source of it lies to an old tab:
@@ -33,54 +41,12 @@ const SP_BUILD = BUILD_SOURCE
 const SP_BUILT_AT = BUILD_SOURCE ? new Date().toISOString() : '';
 
 // ── Supabase origin pinning (security wave E, MED-27) ────────────────────────
-// The CSP used to allow `https://*.supabase.co` + `wss://*.supabase.co` (and
-// `*.supabase.in`), which permits EVERY Supabase project on the planet, not
-// just ours: a stored-XSS payload could exfiltrate to an attacker's own free
-// Supabase project and the CSP would wave it through. Narrow to this project's
-// single host.
-//
-// Everything the browser talks to lives on ONE host — `<ref>.supabase.co`
-// serves REST (`/rest/v1`), auth (`/auth/v1`), storage (`/storage/v1`) and
-// realtime (`wss://…/realtime/v1/websocket`); the only Supabase subdomain that
-// would differ is `<ref>.functions.supabase.co`, and this app deploys no edge
-// functions (no `functions.invoke` call anywhere in web or mobile). So one
-// origin for http(s) plus its wss twin is the complete set.
-//
-// Derived from `NEXT_PUBLIC_SUPABASE_URL` so a preview/branch/local stack
-// pins ITS OWN host rather than needing a config edit — including the local
-// `http://127.0.0.1:54321` stack, which the old wildcard never covered at all.
-// Next.js loads `.env*` before evaluating this file, so the var is present for
-// `next build` / `next dev`; the fallback is the production project so a build
-// with no env at all still emits a NARROW policy rather than a wildcard.
-const SUPABASE_FALLBACK_URL = 'https://xizpqmhhslgzbuqtjubv.supabase.co';
-
-function resolveSupabaseOrigins(): {
-  /** e.g. `https://xizpqmhhslgzbuqtjubv.supabase.co` */
-  http: string;
-  /** e.g. `wss://xizpqmhhslgzbuqtjubv.supabase.co` */
-  ws: string;
-  protocol: 'http' | 'https';
-  hostname: string;
-  port: string;
-} {
-  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  let url: URL;
-  try {
-    url = new URL(raw && raw.length > 0 ? raw : SUPABASE_FALLBACK_URL);
-  } catch {
-    url = new URL(SUPABASE_FALLBACK_URL);
-  }
-  const secure = url.protocol === 'https:';
-  return {
-    http: url.origin,
-    ws: `${secure ? 'wss:' : 'ws:'}//${url.host}`,
-    protocol: secure ? 'https' : 'http',
-    hostname: url.hostname,
-    port: url.port,
-  };
-}
-
-const SUPABASE = resolveSupabaseOrigins();
+// This project's single Supabase host, from NEXT_PUBLIC_SUPABASE_URL (the
+// production project when unset): never a `*.supabase.co` wildcard. The why is
+// at supabaseOrigins in src/lib/security/csp.ts, which the CSP below and the
+// proxy's report-only candidate share. Next.js loads `.env*` before evaluating
+// this file, so the var is present for `next build` / `next dev`.
+const SUPABASE = supabaseOrigins(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
 // Paths whose bytes are embedded by third-party origins BY DESIGN, and so must
 // stay exempt from the global `Cross-Origin-Resource-Policy: same-origin`
@@ -220,55 +186,52 @@ const nextConfig: NextConfig = {
 
   transpilePackages: ['@stockpilot/core'],
 
-  // No rewrites. /ingest (PostHog) is proxied by a route handler that copies
-  // no cookie, never by a rewrite: see the skipTrailingSlashRedirect note
-  // above.
+  // Two sets of rewrites, both beforeFiles: the Liquid Glass marketing twins'
+  // first, then the scanner paths' (lib/security/probe-paths.ts), which send
+  // /.env, /wp-login.php and the like to /api/security/probe/<kind>, a 404
+  // that records the request as a security event. No probe rule takes an
+  // address the app serves (lib/security/probe-paths.test.ts).
+  //
+  // The marketing twins: components/theme/appearance-flag.ts,
+  // plans/REVISION-DEFAULT.md R8. /ingest (PostHog) is
+  // never rewritten: a route handler that copies no cookie proxies it (see
+  // the skipTrailingSlashRedirect note above; src/test/ingest-proxy.guard.
+  // test.ts fails on an /ingest rewrite).
+  //
+  // Each of the 7 marketing paths (/, /contact, /pricing, /privacy, /security,
+  // /support, /terms) is served from its twin under app/(site-glass)/
+  // glass-site when the rollout and the sp_style cookie select glass:
+  //   default  unless sp_style=classic (no cookie, a crawler included: glass);
+  //   opt-in   only with sp_style=liquid-glass;
+  //   off      no rewrite at all (MARKETING_TWINS_BUILT is true there).
+  // beforeFiles, so the rewrite resolves before the filesystem and the cache:
+  // both variants stay static, each cached under its own destination. The
+  // rollout is read when this file is evaluated, at build time.
+  async rewrites() {
+    return {
+      beforeFiles: [...marketingRewrites(liquidGlassRollout()), ...probeRewrites()],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
+
+  // Liquid Glass (components/theme/appearance-flag.ts): a direct
+  // /glass-site/* URL redirects to its public path in every rollout, so a
+  // twin URL is never indexed and never forces glass. Redirects run before
+  // rewrites and only on the address asked for, so the rewrites above still
+  // reach the twins. No other redirect exists.
+  async redirects() {
+    return glassSiteRedirects();
+  },
 
   async headers() {
-    // CSP — see SECURITY.md for the full rationale. Notable choices:
-    //   • script-src includes 'unsafe-inline' + 'unsafe-eval' because
-    //     Next.js's hydration runtime needs them. A previous attempt
-    //     to add 'strict-dynamic' broke the dashboard — the directive
-    //     causes browsers to IGNORE 'unsafe-inline', which blocks
-    //     Next.js's nonce-less inline bootstrap script. Re-introduce
-    //     only via a proper middleware-nonce CSP, never by adding
-    //     'strict-dynamic' alone.
-    //   • img-src lists explicit origins so stored XSS can't exfil
-    //     via <img src="evil.com/?...">.
-    //   • script-src origin allowlist still pins where off-domain
-    //     scripts can come from, which catches the most common
-    //     stored-XSS payloads.
-    const csp = [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "object-src 'none'",
-      "frame-ancestors 'none'",
-      "form-action 'self'",
-      // tile.openstreetmap.org + api.maptiler.com power the live delivery-tracking
-      // basemap (MapLibre). Without them the customer's tracking map is blank.
-      // External book-cover hosts (books.google.com … tile.loc.gov) mirror
-      // images.remotePatterns above + COVER_HOST_ALLOWLIST in
-      // server/services/books-import.ts — bulk-imported covers are plain
-      // <img>/next-image loads from these origins.
-      `img-src 'self' data: blob: ${SUPABASE.http} https://images.unsplash.com https://avatars.githubusercontent.com https://q.stripe.com https://www.googletagmanager.com https://tile.openstreetmap.org https://api.maptiler.com https://books.google.com https://books.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.loc.gov https://tile.loc.gov`,
-      // Supabase storage signed URLs power procedure video playback —
-      // without them in media-src the <video> tag is blocked by CSP
-      // and the user sees a black box on the procedure detail page.
-      `media-src 'self' blob: data: ${SUPABASE.http}`,
-      "font-src 'self' data:",
-      "style-src 'self' 'unsafe-inline'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://*.vercel-scripts.com https://va.vercel-scripts.com",
-      // tile.openstreetmap.org + api.maptiler.com: MapLibre fetches raster/vector
-      // map tiles (and MapTiler style/glyphs/sprite) via fetch() → connect-src.
-      // `SUPABASE.ws` is the realtime socket (wss://<ref>.supabase.co/realtime
-      // /v1/websocket) — dropping it would kill every live subscription and the
-      // permission/force-logout broadcast channel, so the two always ship as a
-      // pair.
-      `connect-src 'self' ${SUPABASE.http} ${SUPABASE.ws} https://api.resend.com https://api.stripe.com https://*.vercel-insights.com https://generativelanguage.googleapis.com https://tile.openstreetmap.org https://api.maptiler.com`,
-      "frame-src 'self' https://js.stripe.com",
-      "worker-src 'self' blob:",
-      ...(process.env.NODE_ENV === 'production' ? ['upgrade-insecure-requests'] : []),
-    ].join('; ');
+    // CSP — see SECURITY.md for the full rationale, and
+    // src/lib/security/csp.ts for the policy itself and its notable choices.
+    // This header is ENFORCED, the same for every path: script-src still
+    // allows 'unsafe-inline' and 'unsafe-eval'. The stricter nonce policy is a
+    // report-only candidate that the proxy adds on signed-in routes only
+    // (lib/supabase/middleware.ts); it changes nothing here.
+    const csp = enforcedContentSecurityPolicy(SUPABASE, process.env.NODE_ENV === 'production');
 
     return [
       {
@@ -328,6 +291,17 @@ const nextConfig: NextConfig = {
         // and BOTH rules would then emit a CORP header for that one path.
         source: '/email/:path+',
         headers: [{ key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' }],
+      },
+      {
+        // The Liquid Glass scene illustrations (public/liquid-glass). The glass
+        // stylesheet (styles/liquid-glass/scene.css) names each one with
+        // ?v= and the start of the SHA-256 the scene manifest pins, and a test
+        // ties the two together, so a changed file is a new address. Without
+        // this rule a public file is served with `public, max-age=0`, and every
+        // hard load of a glass page waits a round trip to revalidate the scene
+        // before it can draw it.
+        source: '/liquid-glass/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
       },
     ];
   },

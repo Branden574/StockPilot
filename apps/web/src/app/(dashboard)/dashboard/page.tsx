@@ -38,6 +38,8 @@ import { OrderRequestsService } from '@/server/services/order-requests';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { ReportsService } from '@/server/services/reports';
 import { requireOrgContext } from '@/lib/auth/session';
+import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { moduleAnswer } from '@/lib/modules/module-state';
 import { movementTypeLabel } from '@/lib/movements/movement-type';
 import { ORDERS_AWAITING_SIGNATURE_HREF } from '@/lib/orders/export';
 import { OVERDUE_PO_ATTENTION_DETAIL } from '@/lib/purchase-orders/tabs';
@@ -93,17 +95,20 @@ function buildGreeting(timezone: string | null): { word: string; dateLabel: stri
 // with the NeedsAttentionHero it feeds) and is imported above.
 
 export default async function DashboardHome() {
-  // Resolve the topbar warehouse filter once and pass it into every
-  // summary call so the dashboard tiles, low-stock list, and shift-
-  // command counts all narrow to the same scope.
-  const warehouseFilter = await getActiveWarehouseFilter();
-
   // SECURITY-CRITICAL: org/auth context stays BLOCKING in the shell (never
   // behind Suspense) so an unauthenticated/unauthorized request is rejected
   // before any chrome paints. requireOrgContext + orgRow + the active
   // warehouse name are all request-cached/cheap, so the header (greeting,
   // action buttons) paints immediately while the heavy data sections stream.
+  // FIRST, before anything else is awaited: the page asks for the member's
+  // context itself (no session, no organization, an authenticator code still
+  // owed), whatever the layout above it did for this request.
   const ctx = await requireOrgContext();
+
+  // Resolve the topbar warehouse filter once and pass it into every
+  // summary call so the dashboard tiles, low-stock list, and shift-
+  // command counts all narrow to the same scope.
+  const warehouseFilter = await getActiveWarehouseFilter();
 
   const supabaseShell = await createClient();
   const [orgRow, activeWhNameRes] = await Promise.all([
@@ -219,6 +224,16 @@ async function DashboardBody({
   // signature card is unchanged and keeps canApproveOrders (a viewer who is an
   // order's assigned driver still hands that order over).
   const approvesOrders = canApproveOrders && ctx.role !== 'viewer';
+  // Both order cards open an Orders page, and with the Orders module off that
+  // page is the module-unavailable panel (can() reads no module; approve()
+  // refuses through assertModuleEnabled), so neither card shows, and neither
+  // count is read, while the module is off (B72). Request-cached: the module
+  // set came with the membership, so this adds no round trip, and it starts
+  // with the fan-out below rather than ahead of it.
+  // A state that could not be read is not "off" (moduleAnswer throws
+  // ModulesUnavailableError): the page reaches its error state with Try again
+  // rather than leaving both cards out as if Orders were switched off.
+  const ordersModuleOn = checkModuleAccess('orders').then(moduleAnswer);
 
   // Single parallel fan-out — was two serial Promise.all blocks (15
   // queries total, the second waiting on the first to complete). With
@@ -293,12 +308,19 @@ async function DashboardBody({
     // counted: a staff approver assigned to some warehouses is refused in the
     // others (approve() and deny() ask write access to the request's
     // warehouse), so theirs are counted, not the organization's (B11 review).
-    approvesOrders
-      ? OrderRequestsService.forCurrentUser().then((svc) => svc.approvablePendingCount())
-      : Promise.resolve(0),
-    canApproveOrders
-      ? OrderRequestsService.forCurrentUser().then((svc) => svc.awaitingSignatureCount())
-      : Promise.resolve(0),
+    ordersModuleOn.then((on) =>
+      on && approvesOrders
+        ? OrderRequestsService.forCurrentUser().then((svc) => svc.approvablePendingCount())
+        : 0,
+    ),
+    // The signature card keeps orders:approve, the gate of the list it opens
+    // (a viewer granted it who drives an order still hands that order over);
+    // the count is the waiting orders this reader could hand over (B72).
+    ordersModuleOn.then((on) =>
+      on && canApproveOrders
+        ? OrderRequestsService.forCurrentUser().then((svc) => svc.awaitingSignatureCount())
+        : 0,
+    ),
     supabase
       .from('organization_members')
       .select('id', { count: 'exact', head: true })

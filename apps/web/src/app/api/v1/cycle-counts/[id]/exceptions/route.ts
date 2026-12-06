@@ -2,8 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { exceptionsErrorResponse } from '@/app/api/v1/exceptions/error-response';
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { ExceptionOccurrencesService } from '@/server/services/exception-occurrences';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,12 +23,16 @@ export const dynamic = 'force-dynamic';
  * varianceDestination). `active` is true while this count is the exception's
  * current recount.
  *
- * 404 when the count does not exist or is not visible. A failed read is a
- * 500, never an empty list: the screen must say "unavailable", not "none".
+ * 404 when the count does not exist or is not one the caller reads (the one
+ * count read rule, lib/auth/count-read-scope.ts: the same answer for both).
+ * A failed read is a 500, never an empty list: the screen must say
+ * "unavailable", not "none".
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

@@ -28,6 +28,11 @@ import { cn } from '@/lib/utils';
 import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 
+// The Liquid Glass settings and administration composition (stage 4:
+// pages/admin.css): every rule is scoped to this area's [data-glass-page] root
+// and to glass, so Classic never matches it (glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/admin.css';
+
 interface GroupedRow {
   group: string;
   permissions: Array<{ id: Permission; label: string; description: string }>;
@@ -259,6 +264,7 @@ export default async function RolesPage() {
           </div>
           <p className="text-muted-foreground border-border border-t px-[18px] py-3 text-[12px]">
             Need a role changed? Owners and Admins can update roles from the{' '}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full page load, as before; the rule matches every /dashboard address since app/(unmatched) has a catch-all there (B17) */}
             <a href="/dashboard/team" className="text-foreground font-medium hover:underline">
               team page
             </a>

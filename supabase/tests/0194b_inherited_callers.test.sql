@@ -5,7 +5,10 @@
 -- Three scenarios:
 --   1. complete_picking draws from PLACED: rack level drops; Σ = on_hand.
 --   2. complete_picking raises insufficient_placed_stock (P0001) when stock
---      is ONLY in Staging (no placed locations hold any quantity).
+--      is ONLY in Staging (no placed locations hold any quantity). Since 0496
+--      a pick names its own code for this, pick_short_in_warehouse (its
+--      warehouse's pickable places hold less than the draw; Staging never
+--      counts), still P0001 and still nothing moved.
 --   3. cancel_order_request restores into Staging; Σ = on_hand restored.
 --
 -- Wrapped in begin/rollback — nothing leaks.
@@ -165,8 +168,8 @@ select is(
 select throws_ok(
   $$ select public.complete_picking('b194b000-0000-0000-0000-000000000009'::uuid) $$,
   'P0001',
-  'insufficient_placed_stock',
-  'S2: complete_picking raises insufficient_placed_stock for staging-only item');
+  'pick_short_in_warehouse',
+  'S2: complete_picking refuses a staging-only item (pick_short_in_warehouse since 0496; insufficient_placed_stock before)');
 
 -- ════════════════════════════════════════════════════════════════════════════════
 -- SCENARIO 3: cancel_order_request restores into Staging.

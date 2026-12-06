@@ -18,6 +18,10 @@ const listForPurchaseOrder = vi.fn(async () => ({ receipts: [], lines: [] }));
 const attachmentsList = vi.fn(async () => []);
 let role = 'owner';
 
+// The page's own module is on: the page checks it before it reads (B66).
+vi.mock('@/lib/modules/module-gate', () => ({
+  checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: true })),
+}));
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     organizationId: 'org-1',
@@ -81,6 +85,14 @@ vi.mock('@/components/items/item-thumb', () => ({
     <span data-testid="thumb" data-alt={alt} data-src={imageUrl ?? ''} data-size={size ?? ''} />
   ),
 }));
+
+// B56: the bill-to charter's label read.
+const namesByIds = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/charters', () => ({
+  ChartersService: { forCurrentUser: vi.fn(async () => ({ namesByIds })) },
+}));
+const reportDegradedRead = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/lib/fetch-by-ids', () => ({ reportDegradedRead }));
 
 vi.mock('@/server/services/purchase-orders', () => ({
   PurchaseOrdersService: { forCurrentUser: vi.fn(async () => ({ get: poGet })) },
@@ -370,5 +382,65 @@ describe('PO page: an id that is not a uuid', () => {
     expect(listForPurchaseOrder).not.toHaveBeenCalled();
     expect(attachmentsList).not.toHaveBeenCalled();
     expect(requireOrgContext).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * B56: the PDF prints the charter a PO is billed to, and the page did not
+ * show it anywhere. Summary now names it after the supplier, as the PDF's
+ * "Bill to" does, only when the PO has one.
+ */
+describe('the PO page: Bill to (B56)', () => {
+  const CHARTER = '0c000000-0000-4000-8000-0000000000c1';
+
+  function summaryRows() {
+    const summary = screen.getByRole('heading', { name: 'Summary' }).closest('section')!;
+    return Array.from(summary.querySelectorAll('dt')).map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]);
+  }
+
+  function billedTo(charterId: string | null) {
+    const row = po();
+    poGet.mockResolvedValue({ ...row, po: { ...row.po, charter_id: charterId } });
+  }
+
+  it('names the charter after the supplier', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockResolvedValue([{ id: CHARTER, name: 'North Campus', status: 'active' }]);
+    await renderPage();
+    expect(namesByIds).toHaveBeenCalledWith([CHARTER]);
+    expect(summaryRows().slice(0, 3)).toEqual([
+      ['Supplier', 'Lantern Peak School Supply'],
+      ['Bill to', 'North Campus'],
+      ['Destination', 'North DC Building'],
+    ]);
+  });
+
+  it('names an archived charter as archived', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockResolvedValue([{ id: CHARTER, name: 'North Campus', status: 'archived' }]);
+    await renderPage();
+    expect(summaryRows()).toContainEqual(['Bill to', 'North Campus (archived)']);
+  });
+
+  it('a read that fails says it could not be loaded, reports it, and keeps the page', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockRejectedValue(new Error('connection reset'));
+    await renderPage();
+    expect(summaryRows()).toContainEqual(['Bill to', 'Could not be loaded']);
+    expect(reportDegradedRead).toHaveBeenCalledWith(
+      'purchase_orders.detail.bill_to',
+      expect.any(Error),
+      { ids: 1 },
+    );
+  });
+
+  it('a PO billed to no charter has no Bill to row and reads nothing for it', async () => {
+    billedTo(null);
+    await renderPage();
+    expect(summaryRows().map(([label]) => label)).not.toContain('Bill to');
+    expect(namesByIds).not.toHaveBeenCalled();
   });
 });

@@ -9,9 +9,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     STORES — and never the hashed_token generateLink returns for that side;
  *   * the current address is still canonical after a request: nothing writes
  *     user_profiles, and the unverified address gets exactly one message;
- *   * the refusal order: same-address → rate limit → MFA step-up → password
- *     → duplicate, each stopping before the next spends anything;
- *   * reconcile is idempotent and complete() tells the OLD address once.
+ *   * the refusal order: authenticator set-up owed → same-address → rate
+ *     limit → MFA step-up → password → duplicate, each stopping before the
+ *     next spends anything;
+ *   * reconcile is idempotent and complete() tells the OLD address once;
+ *   * (docket S25) both links carry `r`, signed for the account whose change
+ *     it is, and a link that cannot be signed stops the request before
+ *     anything is sent.
  */
 
 const generateLink = vi.fn();
@@ -27,7 +31,43 @@ const auditRows: { metadata: Record<string, unknown>; created_at: string }[] = [
 const updates: { table: string; payload: Record<string, unknown> }[] = [];
 const inserts: { table: string; payload: Record<string, unknown> }[] = [];
 
+// The app's own record of the change it started (0511, docket S121); its
+// behaviour is proved in email-change.own-record.test.ts. Here a request or a
+// resend writes it, and the change pending in the auth server is the app's.
+// It stores a SHA-256 digest of the address and the time it was written.
+const ownRecord: { new_email_hash: string | null; requested_at: string | null } = {
+  new_email_hash: null,
+  requested_at: null,
+};
+const addressDigest = (a: string) => createHash('sha256').update(a.trim().toLowerCase()).digest('hex');
+
 function fromStub(table: string) {
+  if (table === 'email_change_requests') {
+    return {
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: ownRecord.new_email_hash
+              ? { new_email_hash: ownRecord.new_email_hash, source: 'web', requested_at: ownRecord.requested_at }
+              : null,
+            error: null,
+          }),
+        }),
+      }),
+      upsert: async (payload: { new_email_hash: string; requested_at: string }) => {
+        ownRecord.new_email_hash = payload.new_email_hash;
+        ownRecord.requested_at = payload.requested_at;
+        return { error: null };
+      },
+      delete: () => ({
+        eq: async () => {
+          ownRecord.new_email_hash = null;
+          ownRecord.requested_at = null;
+          return { error: null };
+        },
+      }),
+    };
+  }
   return {
     select: () => ({
       eq: () => ({
@@ -69,10 +109,25 @@ vi.mock('@/lib/auth/verify-password', () => ({
 vi.mock('@/lib/email/resend', () => ({
   sendEmail: (args: unknown) => sendEmail(args),
 }));
-vi.mock('@/lib/env', () => ({
-  env: { NEXT_PUBLIC_APP_URL: 'https://app.example.com' },
-}));
+// The signing value is a dull one under a neutral name, restored from a copy
+// (src/test/secret-shaped-fixtures.guard.test.ts).
+const envState = vi.hoisted(() => {
+  const SIGNING_INPUT = 'test-only-signing-input';
+  return {
+    NEXT_PUBLIC_APP_URL: 'https://app.example.com',
+    SUPABASE_SERVICE_ROLE_KEY: SIGNING_INPUT,
+  };
+});
+vi.mock('@/lib/env', () => ({ env: envState }));
+const INITIAL_ENV = { ...envState };
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+import * as reporter from '@/lib/error-reporter';
+// The organization an audit row is filed under is the membership rule's
+// answer (docket S74); that rule is tested over real membership rows in
+// email-change.audit-organization.test.ts. Here the person is a member of org-1.
+vi.mock('@/server/services/auth-audit', () => ({
+  resolveDefaultOrgAndRole: vi.fn(async () => ({ organizationId: 'org-1', role: 'staff' })),
+}));
 
 import {
   cancelEmailChange,
@@ -84,7 +139,11 @@ import {
   resendEmailChange,
 } from './email-change';
 
-const USER_ID = 'u-1';
+import { emailedConfirmLink } from '@/test/confirm-link-check';
+
+const USER_ID = '44444444-4444-4444-8444-444444444444';
+/** What generateLink returns for the current side: a sha224 in hex, 56 characters. */
+const CURRENT_SIDE_HASH = 'cd'.repeat(28);
 const OLD = 'old@example.com';
 const NEW = 'new@example.com';
 const OTP_NEW = '12345678';
@@ -96,10 +155,14 @@ function authUser(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(envState, INITIAL_ENV);
   for (const k of Object.keys(tables)) delete tables[k];
   auditRows.length = 0;
   updates.length = 0;
   inserts.length = 0;
+  // Every change these tests hold was started by the app.
+  ownRecord.new_email_hash = addressDigest(NEW);
+  ownRecord.requested_at = new Date().toISOString();
 
   tables.user_profiles = {
     email: OLD,
@@ -108,7 +171,13 @@ beforeEach(() => {
     disabled_at: null,
     deleted_at: null,
   };
-  getUserById.mockResolvedValue(authUser());
+  // Before a mint the account holds no change; once both links are minted it
+  // holds the change with the time the auth server recorded for the request.
+  getUserById.mockImplementation(async () =>
+    generateLink.mock.calls.length >= 2
+      ? authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() })
+      : authUser(),
+  );
   checkRateLimit.mockResolvedValue({ allowed: true });
   verifyPasswordSideChannel.mockResolvedValue({ ok: true });
   sendEmail.mockResolvedValue({ ok: true, id: 'msg' });
@@ -119,7 +188,10 @@ beforeEach(() => {
   });
   generateLink.mockImplementation(async (params: { type: string }) => {
     if (params.type === 'email_change_current') {
-      return { data: { properties: { hashed_token: 'CURRENT-HASH', email_otp: '00000000' } }, error: null };
+      return {
+        data: { properties: { hashed_token: CURRENT_SIDE_HASH, email_otp: '00000000' } },
+        error: null,
+      };
     }
     // The GoTrue bug: the returned hash is computed with the CURRENT email.
     return {
@@ -133,32 +205,153 @@ const REQUEST = {
   userId: USER_ID,
   newEmail: NEW,
   currentPassword: 'test-only-current-password',
-  mfa: { enrolled: false, aal2: false },
+  mfa: { enrolled: false, aal2: false, setUpOwed: false },
   source: 'web' as const,
 };
 
 describe('mintEmailChangeLinks — the GoTrue new-side hash bug', () => {
   it('builds the new-side link from sha224(newEmail + otp), NOT the returned hashed_token', async () => {
-    const links = await mintEmailChangeLinks(OLD, NEW);
+    const links = await mintEmailChangeLinks(OLD, NEW, USER_ID);
     const expectedNew = sha224(`${NEW}${OTP_NEW}`);
-    expect(links.newUrl).toBe(
-      `https://app.example.com/auth/confirm?token_hash=${expectedNew}&type=email_change`,
+    expect(links.newUrl).toMatch(
+      new RegExp(
+        `^https://app\\.example\\.com/auth/confirm\\?token_hash=${expectedNew}&type=email_change&r=v1\\.[^&]+$`,
+      ),
     );
     // The returned value (sha224(OLD + otp)) must not appear anywhere.
     expect(links.newUrl).not.toContain(sha224(`${OLD}${OTP_NEW}`));
-    expect(links.currentUrl).toBe(
-      'https://app.example.com/auth/confirm?token_hash=CURRENT-HASH&type=email_change',
+    expect(links.currentUrl).toMatch(
+      new RegExp(
+        `^https://app\\.example\\.com/auth/confirm\\?token_hash=${CURRENT_SIDE_HASH}&type=email_change&r=v1\\.[^&]+$`,
+      ),
     );
     // No `next` on either: the route hard-codes its destination.
     expect(links.newUrl).not.toContain('next=');
     expect(links.currentUrl).not.toContain('next=');
   });
 
+  it('both links name the account whose change it is (S25), each signed for its own token', async () => {
+    const links = await mintEmailChangeLinks(OLD, NEW, USER_ID);
+    const current = emailedConfirmLink(links.currentUrl);
+    const next = emailedConfirmLink(links.newUrl);
+    expect(current).toMatchObject({
+      type: 'email_change',
+      tokenHash: CURRENT_SIDE_HASH,
+      recipient: USER_ID,
+    });
+    expect(next).toMatchObject({
+      type: 'email_change',
+      tokenHash: sha224(`${NEW}${OTP_NEW}`),
+      recipient: USER_ID,
+    });
+    expect(current.r).not.toBe(next.r);
+  });
+
+  it('mints nothing it cannot sign: no service key, or an account id that is not a UUID', async () => {
+    await expect(mintEmailChangeLinks(OLD, NEW, 'u-1')).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    envState.SUPABASE_SERVICE_ROLE_KEY = '';
+    await expect(mintEmailChangeLinks(OLD, NEW, USER_ID)).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+  });
+
   it('mints both sides with the CURRENT email as `email` and the target as `newEmail`', async () => {
-    await mintEmailChangeLinks(OLD, NEW);
+    await mintEmailChangeLinks(OLD, NEW, USER_ID);
     expect(generateLink).toHaveBeenCalledTimes(2);
     expect(generateLink).toHaveBeenNthCalledWith(1, { type: 'email_change_current', email: OLD, newEmail: NEW });
     expect(generateLink).toHaveBeenNthCalledWith(2, { type: 'email_change_new', email: OLD, newEmail: NEW });
+  });
+});
+
+describe('mintEmailChangeLinks: the auth server recorded the request (its time is what tells one request\'s links from the next)', () => {
+  const reportError = vi.mocked(reporter.reportError);
+
+  it('reads the account back once after both links are minted, and returns the links when the change has a readable request time', async () => {
+    getUserById.mockResolvedValue(
+      authUser({ new_email: NEW, email_change_sent_at: '2026-11-14T09:00:00.123456Z' }),
+    );
+    const links = await mintEmailChangeLinks(OLD, NEW, USER_ID);
+    expect(links.currentUrl).toContain(CURRENT_SIDE_HASH);
+    expect(getUserById).toHaveBeenCalledTimes(1);
+    expect(getUserById).toHaveBeenCalledWith(USER_ID);
+    // After the mint, not before it.
+    expect(getUserById.mock.invocationCallOrder[0]).toBeGreaterThan(
+      generateLink.mock.invocationCallOrder[1]!,
+    );
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['none at all', {}],
+    ['null', { email_change_sent_at: null }],
+    ['empty', { email_change_sent_at: '' }],
+    ['not a time', { email_change_sent_at: 'not a time' }],
+    ['a number', { email_change_sent_at: 1794636584 }],
+  ])('a change recorded with a request time that is %s: no links, and one report that names no account', async (_label, fields) => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW, ...fields }));
+    await expect(mintEmailChangeLinks(OLD, NEW, USER_ID)).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [error, context] = reportError.mock.calls[0]!;
+    expect(context).toMatchObject({ tag: 'email_change.request_time_missing' });
+    const reported = `${(error as Error).message} ${JSON.stringify(context)}`;
+    for (const secret of [USER_ID, OLD, NEW, CURRENT_SIDE_HASH, OTP_NEW]) {
+      expect(reported).not.toContain(secret);
+    }
+  });
+
+  it('the public words of that refusal say nothing about the auth server, an address or the account', async () => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW }));
+    // An internal error's public words are the generic ones (ServiceError).
+    await expect(mintEmailChangeLinks(OLD, NEW, USER_ID)).rejects.toMatchObject({
+      message: 'An internal error occurred. Please try again.',
+    });
+  });
+
+  it('a request refused that way sends nothing and writes no "sent" audit row', async () => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW }));
+    await expect(requestEmailChange(REQUEST)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(inserts.filter((i) => i.table === 'audit_logs')).toEqual([]);
+  });
+
+  it('a resend refused that way sends nothing either', async () => {
+    // A pending change with no request time is no longer the app's to re-send
+    // (S121 N2 round 1: only a password change empties it), so Resend refuses
+    // it before anything is minted, rather than failing at the time check.
+    getUserById.mockResolvedValue(authUser({ new_email: NEW }));
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false, setUpOwed: false }, source: 'web' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('a read-back that fails does not stop the request: the links are returned, with a warning that it could not be checked', async () => {
+    for (const answer of [
+      { data: { user: null }, error: { status: 500, message: 'boom' } },
+      { data: { user: null }, error: null },
+    ]) {
+      reportError.mockClear();
+      getUserById.mockResolvedValue(answer);
+      const links = await mintEmailChangeLinks(OLD, NEW, USER_ID);
+      expect(links.newUrl).toContain('type=email_change');
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(reportError.mock.calls[0]![1]).toMatchObject({
+        tag: 'email_change.request_time_unchecked',
+        level: 'warning',
+      });
+      expect(JSON.stringify(reportError.mock.calls[0])).not.toContain(USER_ID);
+    }
+    reportError.mockClear();
+    getUserById.mockRejectedValue(new Error('network'));
+    await expect(mintEmailChangeLinks(OLD, NEW, USER_ID)).resolves.toMatchObject({
+      sentAt: expect.any(String),
+    });
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -175,9 +368,12 @@ describe('requestEmailChange — the happy path leaves the current address canon
     expect(byTo[NEW]!.subject).toBe('Confirm your new StockPilot email');
     expect(byTo[NEW]!.text).toContain(`token_hash=${sha224(`${NEW}${OTP_NEW}`)}`);
     expect(byTo[OLD]!.subject).toBe(`Approve changing your StockPilot email to ${NEW}`);
-    expect(byTo[OLD]!.text).toContain('token_hash=CURRENT-HASH');
+    expect(byTo[OLD]!.text).toContain(`token_hash=${CURRENT_SIDE_HASH}`);
     // The new address must never receive the current-side (approval) token.
-    expect(byTo[NEW]!.html).not.toContain('CURRENT-HASH');
+    expect(byTo[NEW]!.html).not.toContain(CURRENT_SIDE_HASH);
+    // S25: each email's link names this account.
+    expect(emailedConfirmLink(byTo[NEW]!.text).recipient).toBe(USER_ID);
+    expect(emailedConfirmLink(byTo[OLD]!.text).recipient).toBe(USER_ID);
 
     // THE canonical-until-verified guarantee: no profile write of any kind.
     expect(updates.filter((u) => u.table === 'user_profiles')).toHaveLength(0);
@@ -196,6 +392,55 @@ describe('requestEmailChange — the happy path leaves the current address canon
     const res = await requestEmailChange({ ...REQUEST, newEmail: '  New@Example.COM ' });
     expect(res.pendingEmail).toBe(NEW);
     expect(generateLink).toHaveBeenNthCalledWith(1, expect.objectContaining({ newEmail: NEW }));
+  });
+});
+
+describe('a member who must set up an authenticator first', () => {
+  const OWES = { enrolled: false, aal2: false, setUpOwed: true };
+  const SET_UP_ANSWER = {
+    code: 'forbidden',
+    message: 'Multi-factor authentication required. Enroll in MFA before performing this action.',
+    details: { reason: 'mfa_required' },
+  };
+
+  it('request: the name and avatar answer, before the account is read, a limit is spent, the password is tried or anything is sent', async () => {
+    await expect(requestEmailChange({ ...REQUEST, mfa: OWES })).rejects.toMatchObject(SET_UP_ANSWER);
+    expect(getUserById).not.toHaveBeenCalled();
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(inserts).toEqual([]);
+  });
+
+  it('resend: the same, with a change pending', async () => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: OWES, source: 'mobile' }),
+    ).rejects.toMatchObject(SET_UP_ANSWER);
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(inserts).toEqual([]);
+  });
+
+  it('the answer is mfaGateError for an account with no authenticator, the one the profile actions give', async () => {
+    const { mfaGateError } = await import('./context');
+    const expected = mfaGateError({ mfaEnrolled: false });
+    const got = await requestEmailChange({ ...REQUEST, mfa: OWES }).catch((e: unknown) => e);
+    expect(got).toMatchObject({ code: expected.code, message: expected.message, details: expected.details });
+  });
+
+  it('cancel takes no posture and still removes the pending change', async () => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
+    await expect(cancelEmailChange({ userId: USER_ID, source: 'web' })).resolves.toEqual({ cancelled: true });
+  });
+
+  it('owing nothing changes nothing: the request goes on to the limits and the password', async () => {
+    await expect(requestEmailChange(REQUEST)).resolves.toMatchObject({ pendingEmail: NEW });
+    expect(checkRateLimit).toHaveBeenCalled();
+    expect(verifyPasswordSideChannel).toHaveBeenCalled();
   });
 });
 
@@ -223,16 +468,27 @@ describe('requestEmailChange — refusal order (each stops before the next spend
 
   it('an enrolled user at AAL1 gets aal2_required before the password is even tried', async () => {
     await expect(
-      requestEmailChange({ ...REQUEST, mfa: { enrolled: true, aal2: false } }),
+      requestEmailChange({ ...REQUEST, mfa: { enrolled: true, aal2: false, setUpOwed: false } }),
     ).rejects.toMatchObject({ code: 'forbidden', details: { reason: 'aal2_required' } });
     expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
     expect(generateLink).not.toHaveBeenCalled();
   });
 
   it('an enrolled user at AAL2 proceeds', async () => {
-    await expect(requestEmailChange({ ...REQUEST, mfa: { enrolled: true, aal2: true } })).resolves.toMatchObject({
+    await expect(requestEmailChange({ ...REQUEST, mfa: { enrolled: true, aal2: true, setUpOwed: false } })).resolves.toMatchObject({
       pendingEmail: NEW,
     });
+  });
+
+  it('the password check is told where the request came from: the phone API says phone, the website says web', async () => {
+    await requestEmailChange({ ...REQUEST, source: 'mobile' });
+    await requestEmailChange(REQUEST);
+    expect(verifyPasswordSideChannel.mock.calls.map((call) => call[3])).toEqual(['phone', 'web']);
+    expect(verifyPasswordSideChannel.mock.calls[0]!.slice(0, 3)).toEqual([
+      expect.any(String),
+      REQUEST.currentPassword,
+      USER_ID,
+    ]);
   });
 
   it('a wrong password is refused and mints nothing', async () => {
@@ -305,6 +561,13 @@ describe('requestEmailChange — refusal order (each stops before the next spend
     expect(generateLink).not.toHaveBeenCalled();
   });
 
+  it('a link that cannot be signed stops the request before anything is sent (S25)', async () => {
+    envState.SUPABASE_SERVICE_ROLE_KEY = '';
+    await expect(requestEmailChange(REQUEST)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(inserts.filter((i) => i.table === 'audit_logs')).toHaveLength(0);
+  });
+
   it('a failed delivery to EITHER address is an error (both confirmations are required)', async () => {
     sendEmail.mockImplementation(async (args: { to: string }) => ({ ok: args.to !== OLD }));
     await expect(requestEmailChange(REQUEST)).rejects.toMatchObject({ code: 'internal_error' });
@@ -315,7 +578,7 @@ describe('getEmailChangeStatus / resend / cancel', () => {
   it('reports pending state straight from GoTrue, with a one-hour expiry', async () => {
     const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
     getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: sentAt }));
-    const s = await getEmailChangeStatus(USER_ID);
+    const s = await getEmailChangeStatus(USER_ID, 'web');
     expect(s).toMatchObject({ email: OLD, pendingEmail: NEW, sentAt, expired: false });
     expect(new Date(s.expiresAt!).getTime() - new Date(sentAt).getTime()).toBe(60 * 60 * 1000);
   });
@@ -323,13 +586,55 @@ describe('getEmailChangeStatus / resend / cancel', () => {
   it('marks a change whose links are older than an hour as expired', async () => {
     const sentAt = new Date(Date.now() - 61 * 60_000).toISOString();
     getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: sentAt }));
-    expect((await getEmailChangeStatus(USER_ID)).expired).toBe(true);
+    expect((await getEmailChangeStatus(USER_ID, 'web')).expired).toBe(true);
+  });
+
+  it.each([
+    ['none', {}],
+    ['null', { email_change_sent_at: null }],
+    ['not a time', { email_change_sent_at: 'not a time' }],
+  ])('a pending address with a request time that is %s is still reported, as waiting with its links expired', async (_label, fields) => {
+    // What the auth server holds after a password change made while a change
+    // is waiting: the pending address, and no request time. Shown so it can
+    // be cancelled, and not the app's (S121 N2 round 1), so no Resend.
+    getUserById.mockResolvedValue(authUser({ new_email: NEW, ...fields }));
+    await expect(getEmailChangeStatus(USER_ID, 'web')).resolves.toEqual({
+      email: OLD,
+      pendingEmail: NEW,
+      sentAt: null,
+      expiresAt: null,
+      expired: true,
+      startedHere: false,
+    });
+  });
+
+  it('nothing pending is never expired', async () => {
+    await expect(getEmailChangeStatus(USER_ID, 'web')).resolves.toEqual({
+      email: OLD,
+      pendingEmail: null,
+      sentAt: null,
+      expiresAt: null,
+      expired: false,
+      startedHere: false,
+    });
+  });
+
+  it('a pending address without a request time can be cancelled', async () => {
+    getUserById.mockResolvedValue(authUser({ new_email: NEW }));
+    await expect(cancelEmailChange({ userId: USER_ID, source: 'web' })).resolves.toEqual({
+      cancelled: true,
+    });
+    expect(rpc).toHaveBeenCalledWith('cancel_pending_email_change', { p_user_id: USER_ID });
   });
 
   it('resend re-mints for the address GoTrue holds — never one supplied by the caller', async () => {
     getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
-    const r = await resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false }, source: 'web' });
+    const r = await resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false, setUpOwed: false }, source: 'web' });
     expect(r.pendingEmail).toBe(NEW);
+    // Both re-sent links name this account (S25).
+    for (const call of sendEmail.mock.calls) {
+      expect(emailedConfirmLink((call[0] as { text: string }).text).recipient).toBe(USER_ID);
+    }
     expect(generateLink).toHaveBeenNthCalledWith(1, { type: 'email_change_current', email: OLD, newEmail: NEW });
     expect(checkRateLimit).toHaveBeenCalledWith(`emailchange-resend:${USER_ID}`, 3, 15 * 60_000, 'closed');
     expect(inserts.find((i) => i.table === 'audit_logs')?.payload).toMatchObject({ event: 'user.email.change_resent' });
@@ -337,7 +642,7 @@ describe('getEmailChangeStatus / resend / cancel', () => {
 
   it('resend with nothing pending is not_found and mints nothing', async () => {
     await expect(
-      resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false }, source: 'web' }),
+      resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false, setUpOwed: false }, source: 'web' }),
     ).rejects.toMatchObject({ code: 'not_found' });
     expect(generateLink).not.toHaveBeenCalled();
   });

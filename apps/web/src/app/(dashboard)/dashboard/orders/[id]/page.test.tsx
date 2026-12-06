@@ -5,7 +5,7 @@ import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SHORT_LINE_FINAL_NOTE, type OrderReadinessResult } from '@stockpilot/core';
+import { SHORT_LINE_FINAL_NOTE, type OrderReadinessResult, type PickRackOption } from '@stockpilot/core';
 
 import {
   hiddenItemFacts,
@@ -44,10 +44,14 @@ const orderGet = vi.fn();
 const attachmentsList = vi.fn(async () => []);
 const returnableLinesForOrder = vi.fn(async () => []);
 const checkModuleAccessMock = vi.fn();
-const getWarehouseAccessMock = vi.fn(async (_ctx?: unknown) => ({
-  hasAllAccess: true,
-  writableIds: [] as string[],
-}));
+const getWarehouseAccessMock = vi.fn(
+  async (
+    _ctx?: unknown,
+  ): Promise<{ hasAllAccess: boolean; writableIds: string[]; readableIds?: string[] }> => ({
+    hasAllAccess: true,
+    writableIds: [],
+  }),
+);
 const reportProblemButtonProps = vi.fn();
 
 vi.mock('next/navigation', () => ({
@@ -71,7 +75,14 @@ vi.mock('next/link', async () => {
 // Every OTHER child component on this page — stubbed to null. This file
 // only cares about ReportProblemButton's props; what the rest of the page
 // renders is covered elsewhere (or not this task's concern).
-vi.mock('@/components/orders/add-items-dialog', () => ({ AddItemsDialog: () => null }));
+// Security slice E: who is offered Add items, recorded.
+const addItemsProps = vi.fn();
+vi.mock('@/components/orders/add-items-dialog', () => ({
+  AddItemsDialog: (props: Record<string, unknown>) => {
+    addItemsProps(props);
+    return null;
+  },
+}));
 // L85: who is offered Cancel request, recorded.
 const cancelButtonProps = vi.fn();
 vi.mock('@/components/orders/cancel-order-button', () => ({
@@ -241,7 +252,12 @@ vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
 }));
 
 vi.mock('@/lib/modules/module-gate', () => ({
-  checkModuleAccess: (...args: unknown[]) => checkModuleAccessMock(...args),
+  // Orders, the page's own module, is on: the page checks it before it reads
+  // (B66). The mock answers every other module.
+  checkModuleAccess: (...args: unknown[]) =>
+    args[0] === 'orders'
+      ? Promise.resolve({ enabled: true, canManage: false })
+      : checkModuleAccessMock(...args),
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -269,8 +285,13 @@ vi.mock('@/server/services/order-attachments', () => ({
   ],
   OrderAttachmentsService: { forCurrentUser: vi.fn(async () => ({ list: attachmentsList })) },
 }));
+// 0495: the racks for the completion confirm (pick_rack_options). None
+// listed unless a test says so.
+const pickRackOptions = vi.fn(async (_orderId: string): Promise<PickRackOption[]> => []);
 vi.mock('@/server/services/order-requests', () => ({
-  OrderRequestsService: { forCurrentUser: vi.fn(async () => ({ get: orderGet })) },
+  OrderRequestsService: {
+    forCurrentUser: vi.fn(async () => ({ get: orderGet, pickRackOptions: (id: string) => pickRackOptions(id) })),
+  },
 }));
 // Order readiness (F2-1): the service's settled result. The default is a
 // failed read, so a test that does not care about readiness never sees a
@@ -318,6 +339,8 @@ vi.mock('@/server/services/returns', () => ({
   // drives it.
   loadOrderReturns: vi.fn(async () => []),
 }));
+
+import { PICK_RACKS_READ_LIMIT_MS } from '@/lib/orders/pick-racks-read';
 
 import OrderDetailPage from './page';
 
@@ -419,6 +442,7 @@ beforeEach(() => {
   setPermissions(true);
   checkModuleAccessMock.mockResolvedValue({ enabled: true, canManage: false });
   readinessResult.mockImplementation(async () => READINESS_FAILED);
+  pickRackOptions.mockImplementation(async () => []);
   canStartCountMock.mockReturnValue(false);
 });
 
@@ -540,6 +564,286 @@ describe('orders/[id]: Cancel request (L85)', () => {
   });
 });
 
+// SECURITY SLICE E (migration 0416): an approver acts on an order only in a
+// warehouse they may write to; the database and the service both ask it. The
+// page used to offer an approver outside the order's warehouse Approve, Deny,
+// Cancel, the notes, the line controls and Add items, each refused after the
+// tap ("This order is in a warehouse you don't work in"). It now offers them
+// none of these, together. Mutation caught by each case: the page's
+// approverWritesHere / approverReadsHere replaced by canApprove.
+describe("orders/[id]: an approver outside the order's warehouse (security slice E)", () => {
+  const LINE = {
+    id: 'LA',
+    order_request_id: ORDER_ID,
+    item_id: 'iA',
+    quantity_requested: 2,
+    quantity_fulfilled: 0,
+    quantity_picked: null,
+    returned_quantity: 0,
+    unit_cost_at_request: 0,
+    notes: null,
+    item: {
+      id: 'iA',
+      name: 'Item A',
+      sku: 'SKU-A',
+      quantity_on_hand: 10,
+      charter_name: null,
+      charter_code: null,
+    },
+  };
+  const orderAt = (status: string, request: Record<string, unknown> = {}) =>
+    orderGet.mockResolvedValue(
+      detailFixture({ request: requestFixture({ status, ...request }), lines: [LINE] }),
+    );
+  const asStaffApprover = () => {
+    ctxHolder.current = {
+      role: 'staff',
+      permissions: new Set(['orders:read', 'orders:request', 'orders:approve']),
+    };
+  };
+  // The order is in wh-1 (requestFixture).
+  const worksIn = (ids: string[]) =>
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ids,
+      writableIds: ids,
+    });
+  const lastPanel = () =>
+    managerActionsProps.mock.calls.at(-1)?.[0] as Record<string, unknown> | undefined;
+
+  it('offers a staff approver of another warehouse no Cancel, no actions panel, no line controls and no Add items; in their own warehouse, all of them', async () => {
+    asStaffApprover();
+    orderAt('approved');
+    worksIn(['wh-other']);
+    const outside = await renderPage();
+    expect(cancelButtonProps).not.toHaveBeenCalled();
+    expect(managerActionsProps).not.toHaveBeenCalled();
+    expect(orderLineActionsProps).not.toHaveBeenCalled();
+    expect(addItemsProps).not.toHaveBeenCalled();
+    outside.unmount();
+
+    vi.clearAllMocks();
+    asStaffApprover();
+    orderAt('approved');
+    worksIn(['wh-1']);
+    await renderPage();
+    expect(cancelButtonProps).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }));
+    expect(lastPanel()?.canApprove).toBe(true);
+    expect(orderLineActionsProps).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'LA' }));
+    expect(addItemsProps).toHaveBeenCalled();
+  });
+
+  it('at pending approval: no Approve or Deny (no panel) for them; their own pending request keeps its requester Cancel, as the service and the function allow', async () => {
+    asStaffApprover();
+    orderAt('pending_approval');
+    worksIn(['wh-other']);
+    const someoneElses = await renderPage();
+    expect(managerActionsProps).not.toHaveBeenCalled();
+    expect(cancelButtonProps).not.toHaveBeenCalled();
+    someoneElses.unmount();
+
+    vi.clearAllMocks();
+    asStaffApprover();
+    orderAt('pending_approval', { requester_user_id: 'u1' });
+    worksIn(['wh-other']);
+    await renderPage();
+    expect(cancelButtonProps).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'pending_approval' }),
+    );
+    expect(managerActionsProps).not.toHaveBeenCalled();
+  });
+
+  // Slice E review: the service's line edits (loadEditableOrderHeader) ask
+  // read access to the order's warehouse of the person who placed it too (the
+  // line insert policy also refuses a raw insert of any item of that warehouse
+  // they cannot read), so being the requester does not stand in for it.
+  // Mutation caught: `approverReadsHere ||
+  // isOwnRequest` put back for the lines (every assertion on the lines here).
+  it("their own order in a warehouse they don't work in offers no line control, no Add items and no short-line note; the requester's Cancel request stays", async () => {
+    asStaffApprover();
+    orderAt('pending_approval', { requester_user_id: 'u1' });
+    worksIn(['wh-other']);
+    const pending = await renderPage();
+    expect(cancelButtonProps).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'pending_approval' }),
+    );
+    expect(orderLineActionsProps).not.toHaveBeenCalled();
+    expect(addItemsProps).not.toHaveBeenCalled();
+    pending.unmount();
+
+    // Out for delivery: the short line's note goes to the people who could
+    // have changed the lines, which they could not.
+    vi.clearAllMocks();
+    asStaffApprover();
+    orderGet.mockResolvedValue(
+      detailFixture({
+        request: requestFixture({ status: 'in_transit', requester_user_id: 'u1' }),
+        lines: [
+          { ...LINE, quantity_picked: 0 },
+          { ...LINE, id: 'LB', item_id: 'iB', quantity_picked: 2 },
+        ],
+      }),
+    );
+    worksIn(['wh-other']);
+    const shipped = await renderPage();
+    expect(shortLineFixesProps).not.toHaveBeenCalled();
+    shipped.unmount();
+
+    // In their own warehouse the same order is theirs to change.
+    vi.clearAllMocks();
+    asStaffApprover();
+    orderAt('pending_approval', { requester_user_id: 'u1' });
+    worksIn(['wh-1']);
+    await renderPage();
+    expect(orderLineActionsProps).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'LA' }));
+    expect(addItemsProps).toHaveBeenCalled();
+  });
+
+  it("a requester who does not approve keeps their own order's lines, with no warehouse read paid for it (the service answers the rest)", async () => {
+    ctxHolder.current = { role: 'staff', permissions: new Set(['orders:read', 'orders:request']) };
+    orderAt('pending_approval', { requester_user_id: 'u1' });
+    await renderPage();
+    expect(orderLineActionsProps).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'LA' }));
+    expect(addItemsProps).toHaveBeenCalled();
+    expect(getWarehouseAccessMock).not.toHaveBeenCalled();
+  });
+
+  it("in the picking phase the panel stays (it is every picker's) without an approver's step, and the picker roster is not read", async () => {
+    asStaffApprover();
+    orderAt('picking_in_progress');
+    worksIn(['wh-other']);
+    await renderPage();
+    expect(lastPanel()?.canApprove).toBe(false);
+    expect(lastPanel()?.pickers).toEqual([]);
+  });
+
+  // Slice E review: the panel's READS ask no warehouse (Print pick slip and
+  // Print customer slip are any member's who can open the order; the
+  // signature image is any approver's, which the phone offers them too), so
+  // an approver outside the order's warehouse keeps the panel where it has
+  // one (lib/orders/actions-panel-reads), with no step in it and without
+  // Print warehouse slip, whose QR hands the order over (the hand-over rule).
+  // Mutations caught: the read term dropped from showActionsPanel (no panel
+  // at these statuses), canPrintWarehouseSlip passed as true.
+  it.each([
+    'picking_complete',
+    'packing_slip_generated',
+    'staged_for_pickup',
+    'staged_for_delivery',
+    'completed',
+  ])(
+    'at %s they keep the panel for its reads, with no step and no Print warehouse slip',
+    async (status) => {
+      asStaffApprover();
+      orderAt(status, { signature_method: 'digital', signed_at: '2026-08-02T10:00:00Z' });
+      worksIn(['wh-other']);
+      await renderPage();
+      expect(lastPanel()).toMatchObject({
+        status,
+        canApprove: false,
+        canPrintWarehouseSlip: false,
+        signatureToken: null,
+        hasSignature: true,
+      });
+      expect(cancelButtonProps).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['pending_approval', 'approved', 'in_transit', 'backordered', 'denied', 'cancelled'])(
+    'at %s the panel has no read for them, so it is not shown',
+    async (status) => {
+      asStaffApprover();
+      orderAt(status);
+      worksIn(['wh-other']);
+      await renderPage();
+      expect(managerActionsProps).not.toHaveBeenCalled();
+    },
+  );
+
+  it('Print warehouse slip follows the hand-over rule: in their own warehouse, a manager, the assigned driver; never a viewer granted orders:approve', async () => {
+    asStaffApprover();
+    orderAt('completed');
+    worksIn(['wh-1']);
+    const own = await renderPage();
+    expect(lastPanel()).toMatchObject({ canApprove: true, canPrintWarehouseSlip: true });
+    own.unmount();
+
+    vi.clearAllMocks();
+    ctxHolder.current = { role: 'viewer', permissions: new Set(['orders:read', 'orders:approve']) };
+    orderAt('completed');
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-1'],
+      writableIds: [],
+    });
+    const viewer = await renderPage();
+    expect(lastPanel()).toMatchObject({ canApprove: false, canPrintWarehouseSlip: false });
+    viewer.unmount();
+
+    vi.clearAllMocks();
+    ctxHolder.current = {
+      role: 'manager',
+      permissions: new Set(['orders:read', 'orders:approve']),
+    };
+    orderAt('completed');
+    const manager = await renderPage();
+    expect(lastPanel()?.canPrintWarehouseSlip).toBe(true);
+    manager.unmount();
+
+    vi.clearAllMocks();
+    ctxHolder.current = { role: 'staff', permissions: new Set(['orders:read']) };
+    orderAt('staged_for_delivery', {
+      fulfillment_type: 'delivery',
+      assigned_delivery_user_id: 'u1',
+    });
+    await renderPage();
+    expect(lastPanel()?.canPrintWarehouseSlip).toBe(true);
+  });
+
+  it('a failed read of their warehouses offers nothing (fail closed)', async () => {
+    asStaffApprover();
+    orderAt('approved');
+    getWarehouseAccessMock.mockRejectedValue(new Error('assignments unreadable'));
+    await renderPage();
+    expect(cancelButtonProps).not.toHaveBeenCalled();
+    expect(managerActionsProps).not.toHaveBeenCalled();
+    expect(orderLineActionsProps).not.toHaveBeenCalled();
+    expect(addItemsProps).not.toHaveBeenCalled();
+  });
+
+  it("a viewer granted orders:approve keeps their own warehouse's lines and panel (the service's read rule) but is offered no step and no Cancel (a viewer never writes)", async () => {
+    ctxHolder.current = {
+      role: 'viewer',
+      permissions: new Set(['orders:read', 'orders:request', 'orders:approve']),
+    };
+    orderAt('approved');
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-1'],
+      writableIds: [],
+    });
+    await renderPage();
+    expect(orderLineActionsProps).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'LA' }));
+    expect(addItemsProps).toHaveBeenCalled();
+    expect(lastPanel()?.canApprove).toBe(false);
+    expect(cancelButtonProps).not.toHaveBeenCalled();
+  });
+
+  it('a manager works in every warehouse by role: everything offered, and no warehouse read paid for it', async () => {
+    ctxHolder.current = {
+      role: 'manager',
+      permissions: new Set(['orders:read', 'orders:request', 'orders:approve']),
+    };
+    orderAt('approved');
+    await renderPage();
+    expect(cancelButtonProps).toHaveBeenCalled();
+    expect(lastPanel()?.canApprove).toBe(true);
+    expect(orderLineActionsProps).toHaveBeenCalled();
+    expect(addItemsProps).toHaveBeenCalled();
+    expect(getWarehouseAccessMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('orders/[id]: the order read', () => {
   it('starts the service context (its GoTrue factors read) with the request context', async () => {
     await renderPage();
@@ -644,6 +948,10 @@ describe('orders/[id]: the Collect signature link (migration 0389)', () => {
     expect(sideReads()).toBe(0);
   });
 
+  // Since security slice E (0416) an approver outside the order's warehouse
+  // sees the actions panel at staged for pickup only for its reads (Print
+  // customer slip; slice E review), with no step, no link and no Print
+  // warehouse slip; the raw token is still never read for them.
   it("review 1: a staff approver gets the link only for an order in a warehouse they may write to (the mint's rule)", async () => {
     ctxHolder.current = { role: 'staff', permissions: new Set(['orders:read', 'orders:approve']) };
     orderGet.mockResolvedValue(
@@ -651,14 +959,25 @@ describe('orders/[id]: the Collect signature link (migration 0389)', () => {
         request: requestFixture({ status: 'staged_for_pickup', signature_token: DIGEST }),
       }),
     );
-    getWarehouseAccessMock.mockResolvedValue({ hasAllAccess: false, writableIds: ['wh-other'] });
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-other'],
+      writableIds: ['wh-other'],
+    });
     await renderPage();
     expect(panelProps()?.signatureToken).toBeNull();
+    expect(panelProps()?.canApprove).toBe(false);
+    expect(panelProps()?.canPrintWarehouseSlip).toBe(false);
     expect(sideReads()).toBe(0);
 
-    getWarehouseAccessMock.mockResolvedValue({ hasAllAccess: false, writableIds: ['wh-1'] });
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-1'],
+      writableIds: ['wh-1'],
+    });
     await renderPage();
     expect(panelProps()?.signatureToken).toBe(RAW);
+    expect(panelProps()?.canPrintWarehouseSlip).toBe(true);
   });
 
   it('review 1: a failed warehouse access read gives a staff approver no link (fail closed)', async () => {
@@ -668,7 +987,7 @@ describe('orders/[id]: the Collect signature link (migration 0389)', () => {
     );
     getWarehouseAccessMock.mockRejectedValue(new Error('assignments unreadable'));
     await renderPage();
-    expect(panelProps()?.signatureToken).toBeNull();
+    expect(panelProps()).toBeUndefined();
     expect(sideReads()).toBe(0);
   });
 
@@ -742,23 +1061,51 @@ describe('orders/[id]: the Collect signature link (migration 0389)', () => {
     await renderPage();
     expect(panelProps()?.viewerMayHandOver).toBe(true);
 
+    // Security slice E (0416): in transit the panel holds no read, so a staff
+    // approver from another warehouse is shown no panel at all (no line, no
+    // Collect signature), and a failed access read is no access. Each render
+    // below starts with no recorded panel, so a panel left from the render
+    // before cannot answer for it.
     ctxHolder.current = { role: 'staff', permissions: new Set(['orders:read', 'orders:approve']) };
-    getWarehouseAccessMock.mockResolvedValue({ hasAllAccess: false, writableIds: ['wh-other'] });
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-other'],
+      writableIds: ['wh-other'],
+    });
     inTransit();
+    managerActionsProps.mockClear();
+    await renderPage();
+    expect(panelProps()).toBeUndefined();
+
+    // Where the panel shows for its reads (staged for pickup), the same
+    // approver is told they may not hand the order over: the link's rule,
+    // never orders:approve alone.
+    orderGet.mockResolvedValue(
+      detailFixture({
+        request: requestFixture({ status: 'staged_for_pickup', signature_token: DIGEST }),
+      }),
+    );
+    managerActionsProps.mockClear();
     await renderPage();
     expect(panelProps()?.viewerMayHandOver).toBe(false);
     expect(panelProps()?.signatureToken).toBeNull();
 
-    getWarehouseAccessMock.mockResolvedValue({ hasAllAccess: false, writableIds: ['wh-1'] });
+    getWarehouseAccessMock.mockResolvedValue({
+      hasAllAccess: false,
+      readableIds: ['wh-1'],
+      writableIds: ['wh-1'],
+    });
     inTransit();
+    managerActionsProps.mockClear();
     await renderPage();
     expect(panelProps()?.viewerMayHandOver).toBe(true);
     expect(panelProps()?.signatureToken).toBe(RAW);
 
     getWarehouseAccessMock.mockRejectedValue(new Error('assignments unreadable'));
     inTransit();
+    managerActionsProps.mockClear();
     await renderPage();
-    expect(panelProps()?.viewerMayHandOver).toBe(false);
+    expect(panelProps()).toBeUndefined();
   });
 
   it('no link before the order can be signed (packing slip generated): the raw token is not read', async () => {
@@ -1828,16 +2175,59 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
       expect(screen.getByTestId('readiness-strip')).toHaveAttribute('data-failed', 'true');
       expect(screen.queryByTestId('readiness-hold-stock')).toBeNull();
     });
+
+    // Security slice E: hold_order_stock asks write access to the order's
+    // warehouse, so a staff approver of another warehouse is not offered it.
+    // Mutation caught: canApproveOrders fed canApprove again.
+    it("only to an approver who may write to the order's warehouse", async () => {
+      as('staff', ['orders:approve']);
+      orderAt('approved', SO100_LINES);
+      readinessResult.mockResolvedValue(readinessOk(so100Facts('approved')));
+      getWarehouseAccessMock.mockResolvedValue({
+        hasAllAccess: false,
+        readableIds: ['wh-other'],
+        writableIds: ['wh-other'],
+      });
+      const outside = await renderPage();
+      expect(screen.getByTestId('readiness-strip')).toBeInTheDocument();
+      expect(screen.queryByTestId('readiness-hold-stock')).toBeNull();
+      outside.unmount();
+
+      getWarehouseAccessMock.mockResolvedValue({
+        hasAllAccess: false,
+        readableIds: ['wh-1'],
+        writableIds: ['wh-1'],
+      });
+      await renderPage();
+      expect(screen.getByTestId('readiness-hold-stock')).toHaveTextContent('Hold available stock');
+    });
   });
 
   describe('the confirm before Mark picking complete (SO-000100)', () => {
+    /** A row of pick_rack_options: the notebooks on RC-A, all 60 taken from it. */
+    const NOTEBOOKS_ON_RC_A: PickRackOption = {
+      lineId: 'LN',
+      itemId: 'iN',
+      locationId: 'loc-a',
+      locationName: 'RC-A',
+      locationKind: 'rack',
+      parentName: null,
+      quantity: 60,
+      listOrder: 1,
+      suggestedFor: 60,
+      suggestedTake: 60,
+      unlistedTake: 0,
+    };
+
     it('names the short line from the projection of complete_picking, and points at it', async () => {
       asManager();
       orderAt('picking_in_progress', SO100_LINES);
       readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+      pickRackOptions.mockResolvedValue([NOTEBOOKS_ON_RC_A]);
 
       await renderPage();
 
+      expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
       expect(lastPanelProps().completionConfirm).toEqual({
         title: 'Before you complete picking',
         paragraphs: [
@@ -1846,7 +2236,113 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
         reviewLabel: 'Review short lines',
         confirmLabel: 'Complete picking',
         focusLineId: 'LP',
+        // 0495/0496: where the pick will take each line from, and Change racks.
+        racks: {
+          heading: 'Where the stock will come from:',
+          lines: ['Item iN: 60 from RC-A'],
+          unavailable: null,
+          changeLabel: 'Change racks',
+        },
       });
+    });
+
+    it("racks that couldn't be read: the confirm says so, and offers no Change racks", async () => {
+      asManager();
+      orderAt('picking_in_progress', SO100_LINES);
+      readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+      pickRackOptions.mockRejectedValue(new Error('read failed'));
+
+      await renderPage();
+
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [
+          `Not everything will be picked. ${PENS}: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.`,
+        ],
+        racks: {
+          heading: null,
+          lines: [],
+          unavailable:
+            "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+          changeLabel: null,
+        },
+      });
+    });
+
+    it('the racks are read and shown only to someone the digital pick lets pick', async () => {
+      const covered = () =>
+        readinessResult.mockResolvedValue(
+          readinessOk(
+            orderReadinessFacts(
+              ORDER_ID,
+              'pick_slip_generated',
+              [{ lineId: 'LN', itemId: 'iN', requested: 60 }],
+              [visibleItemFacts('iN', { here: { rack: 60 }, heldOwn: 60 })],
+            ),
+          ),
+        );
+      // Staff who may pick (items:update) but have not claimed it: the
+      // confirm as before, and no racks read for them.
+      as('staff', ['items:update']);
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)], { assigned_picker_id: 'someone-else' });
+      covered();
+      pickRackOptions.mockResolvedValue([NOTEBOOKS_ON_RC_A]);
+      const bystander = await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
+      expect(lastPanelProps().completionConfirm).toBeNull();
+      bystander.unmount();
+
+      // The claimant, with write access to the order's warehouse: the racks.
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)], { assigned_picker_id: 'u1' });
+      const claimant = await renderPage();
+      expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [],
+        racks: { lines: ['Item iN: 60 from RC-A'], changeLabel: 'Change racks' },
+      });
+      claimant.unmount();
+
+      // The claimant without items:update gets no confirm, so no racks read.
+      pickRackOptions.mockClear();
+      as('staff', []);
+      const noUpdate = await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
+      noUpdate.unmount();
+
+      // A manager without write access to the order's warehouse may not pick
+      // here: no racks read and no confirm at all, as before.
+      asManager();
+      getWarehouseAccessMock.mockResolvedValue({
+        hasAllAccess: false,
+        readableIds: ['wh-1'],
+        writableIds: ['wh-other'],
+      });
+      orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)]);
+      await renderPage();
+      expect(pickRackOptions).not.toHaveBeenCalled();
+      expect(lastPanelProps().completionConfirm).toBeNull();
+    });
+
+    it("racks that don't answer in time: the page goes on, and the confirm says they couldn't be loaded", async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        asManager();
+        orderAt('picking_in_progress', SO100_LINES);
+        readinessResult.mockResolvedValue(readinessOk(so100Facts('picking_in_progress')));
+        pickRackOptions.mockImplementation(() => new Promise<PickRackOption[]>(() => {}));
+        const page = OrderDetailPage({ params: Promise.resolve({ id: ORDER_ID }) });
+        await vi.advanceTimersByTimeAsync(PICK_RACKS_READ_LIMIT_MS);
+        render(await page);
+        expect(pickRackOptions).toHaveBeenCalledWith(ORDER_ID);
+        expect(lastPanelProps().completionConfirm).toMatchObject({
+          racks: {
+            unavailable:
+              "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+            changeLabel: null,
+          },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('is never skipped when readiness failed: the confirm says stock could not be checked', async () => {
@@ -1862,7 +2358,7 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
       });
     });
 
-    it('with everything covered there is nothing to confirm', async () => {
+    it('with everything covered, the confirm is shown for where the stock will come from alone', async () => {
       asManager();
       orderAt('pick_slip_generated', [orderLine('LN', 'iN', 60)]);
       readinessResult.mockResolvedValue(
@@ -1878,7 +2374,18 @@ describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
 
       await renderPage();
 
-      expect(lastPanelProps().completionConfirm).toBeNull();
+      // Nothing short and nothing failing: the confirm is shown for the
+      // racks alone, so the picker sees where the stock will come from.
+      expect(lastPanelProps().completionConfirm).toMatchObject({
+        paragraphs: [],
+        racks: {
+          heading: 'Where the stock will come from:',
+          lines: [
+            "Item iN: 60 will come from places not listed here (organization-level places, or places you can't see).",
+          ],
+          changeLabel: 'Change racks',
+        },
+      });
     });
 
     it('carries no stock numbers to a viewer who cannot pick, and none outside picking', async () => {
@@ -3067,6 +3574,21 @@ describe('orders/[id]: draft a PO for what is short (F2-5)', () => {
       expect(handedOffers()).toEqual([null]);
       unmount();
     }
+  });
+
+  it("a manager holding purchase_orders:manage without purchase_orders:read gets core's sentence and no dialog (the database needs both)", async () => {
+    as('manager', ['orders:approve', 'purchase_orders:manage']);
+    readinessResult.mockResolvedValue(factsWith());
+
+    await renderPage();
+
+    expect(
+      within(strip()).queryByRole('button', { name: 'Draft PO for what is short' }),
+    ).toBeNull();
+    expect(within(strip()).getByTestId('readiness-shortfall-po-permission')).toHaveTextContent(
+      'Drafting a PO needs a manager with purchase-order access.',
+    );
+    expect(handedOffers()).toEqual([null]);
   });
 
   it('nothing when nothing may be drafted: all covered by a PO, the PO module off, a failed read', async () => {

@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { NextResponse, type NextRequest } from 'next/server';
 import { renderToStream } from '@react-pdf/renderer';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import {
@@ -19,6 +19,7 @@ import {
   EXPORT_TOO_MANY_IMAGES_MESSAGE,
   type FetchExportImageBytesResult,
 } from '@/lib/exports/export-images';
+import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { buildExportFilename } from '@/lib/exports/filename';
 import {
   exportItemTypeKind,
@@ -29,11 +30,11 @@ import { computeExportPdfLayout } from '@/lib/exports/pdf-layout';
 import type { InventoryExportSourceRow } from '@/lib/exports/source-row';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { buildExportPdfRows, InventoryExportPdf } from '@/lib/pdf/inventory-export-pdf';
-import { internalErrorResponse } from '@/server/lib/api-error-response';
-import { ServiceError } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import type { ItemListSort } from '@/server/services/inventory';
 
 import { can, type Permission } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +51,7 @@ export const maxDuration = 60;
 async function collectExportImageBytes(
   rows: readonly InventoryExportSourceRow[],
   imageSize: keyof typeof EXPORT_IMAGE_TARGET_WIDTH_PX,
+  signal: AbortSignal,
 ): Promise<FetchExportImageBytesResult & { requested: number }> {
   const urls = new Map<string, string>();
   for (const row of rows) {
@@ -57,6 +59,7 @@ async function collectExportImageBytes(
   }
   const fetched = await fetchExportImageBytes(urls, {
     targetWidth: EXPORT_IMAGE_TARGET_WIDTH_PX[imageSize],
+    signal,
   });
   return { ...fetched, requested: urls.size };
 }
@@ -72,10 +75,17 @@ async function collectExportImageBytes(
  */
 export async function POST(request: NextRequest) {
   try {
-    const ctx = await withApiContext(request);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    const read = await apiReadContext(request, 'read');
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return signedOutAnswer(request, { error: 'unauthenticated' });
     if (!can(ctx, 'items:export')) {
-      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      // Words with the code (B68): the export dialog and a link opened in the
+      // browser say which permission to ask for, never "forbidden" alone.
+      return NextResponse.json(
+        { error: 'forbidden', message: EXPORT_FORBIDDEN_COPY },
+        { status: 403 },
+      );
     }
     // Compute-heavy (up to 10k rows -> in-memory xlsx/pdf render). Cap like
     // every other export route so one account can't sustain a serverless-cost
@@ -198,7 +208,7 @@ export async function POST(request: NextRequest) {
     if (format === 'xlsx') {
       let fetched: Awaited<ReturnType<typeof collectExportImageBytes>> | undefined;
       if (imagesRequested && (options.imageMode === 'embedded' || options.imageMode === 'both')) {
-        fetched = await collectExportImageBytes(result.rows, options.imageSize);
+        fetched = await collectExportImageBytes(result.rows, options.imageSize, request.signal);
       }
       const imageTruncated = fetched?.truncated ?? false;
       const buf = await toInventoryXlsx({
@@ -260,7 +270,7 @@ export async function POST(request: NextRequest) {
     // Bytes, not URLs: the same fetch pipeline as Excel. react-pdf is never
     // asked to fetch a signed URL itself.
     const pdfImages = showImages
-      ? (await collectExportImageBytes(result.rows, options.imageSize)).images
+      ? (await collectExportImageBytes(result.rows, options.imageSize, request.signal)).images
       : undefined;
     const pdfRows = buildExportPdfRows(result.rows, layout, fields, {
       showImages,
@@ -297,9 +307,6 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: 500 });
-    }
-    return internalErrorResponse(e, 'inventory.export');
+    return serviceErrorResponse(e, 'inventory.export');
   }
 }

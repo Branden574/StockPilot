@@ -6,6 +6,7 @@ import { ServiceError } from '@/server/services/context';
 import { ExceptionEvidenceService } from '@/server/services/exception-evidence';
 
 import { exceptionsErrorResponse, exceptionsRateLimitedResponse } from '../../../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,7 +54,7 @@ const bodySchema = z.object({
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

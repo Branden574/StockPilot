@@ -1,3 +1,13 @@
+import {
+  checkManualStockReason,
+  composeManualStockReason,
+  CONTEXT_UNAVAILABLE_COPY,
+  isRefusedBeforeAnyWrite,
+  readOpenPurchaseOrderWarning,
+  type ManualStockReasonCode,
+  type OpenPurchaseOrderWarning,
+} from '@stockpilot/core';
+
 import { queuedAdjustPayload } from './adjust-outbox';
 import {
   adjustItemStock,
@@ -56,16 +66,37 @@ import { UNCONFIRMED_SETTLE_MS, unconfirmedStock } from './unconfirmed-stock';
  * committed (a dropped connection, or api()'s 20 s timeout), a queued replay
  * would move the stock a second time. So an online failure is SAID —
  * refused, or unconfirmed with the number labelled — never silently retried.
+ * That includes the one 5xx known to come before any write: the server could
+ * not check the caller's access and refused at once (docket S26, core
+ * isRefusedBeforeAnyWrite). It is a refusal, "Adjustment not saved", and the
+ * operator taps again; it is not re-sent or queued for them.
  * The scan tab passes no `offline` and stays online-only, like the other
  * manual stock writes on the phone (transfer, remove-from-rack): it cannot
  * show an item without reading it from the server first.
+ *
+ * ═══ A REASON, AND THE OPEN PURCHASE ORDER WARNING (2026-12) ═══
+ *
+ * Every adjustment sent from here carries a reason the person chose from
+ * core's list (core manual-stock-reason.ts), as `reasonCode` and, when they
+ * typed some, `reasonText`. That field is what switches the server's by-hand
+ * guards on (the route's header): the reason is checked, and an ADD of an item
+ * on an open purchase order this person may open is answered with a 409 whose
+ * details name the orders. That answer is its own outcome, 'open_po' (nothing
+ * was written); the sheet shows the orders and sends the same change again
+ * with `acknowledgedPurchaseOrderIds`, the orders it showed, only when the
+ * person chooses "Add by hand anyway". If another order is open by then, the
+ * server answers the warning again with the current list.
+ * The body also carries the composed words as `reason`, so a server that does
+ * not read `reasonCode` yet still stores them. Before this, a quick button
+ * sent the fixed words "Mobile detail" (item screen) or "Mobile scan" (scan
+ * tab) and the sheet's reason was optional.
  */
 
-/** The reason stored on the movement when the operator typed none. The
- *  history has always used this label for adjustments made on this screen. */
-export const ITEM_ADJUST_DEFAULT_REASON = 'Mobile detail';
-/** The scan tab's label in the item history, unchanged since 2026-09-05. */
-export const SCAN_ADJUST_REASON = 'Mobile scan';
+/** The reason the person chose for one change: a code from core's list and their own words. */
+export interface StockReasonChoice {
+  code: ManualStockReasonCode;
+  details?: string;
+}
 
 export interface AdjustAlert {
   title: string;
@@ -83,11 +114,19 @@ export type ItemAdjustOutcome =
   | { kind: 'refused'; alert: AdjustAlert }
   /**
    * The request may or may not have been written, and may still be running:
-   * the connection failed, timed out, or the server answered 5xx. The item is
-   * now in unconfirmed-stock.ts, which keeps its total labelled until a read
-   * shows the write or the write can no longer land.
+   * the connection failed, timed out, or the server answered a 5xx (any but
+   * the one marked as refused before any write, which is 'refused'). The item
+   * is now in unconfirmed-stock.ts, which keeps its total labelled until a
+   * read shows the write or the write can no longer land.
    */
   | { kind: 'unconfirmed'; alert: AdjustAlert }
+  /**
+   * The server refused an ADD because the item is on an open purchase order
+   * this person may open (409, details.reason open_purchase_order). Nothing
+   * was written. The sheet shows the orders; "Add by hand anyway" sends the
+   * same change again with their ids (`acknowledgedPurchaseOrderIds`).
+   */
+  | { kind: 'open_po'; warning: OpenPurchaseOrderWarning }
   /**
    * No connection, so nothing was sent: the adjustment is in the outbox and
    * the drain sends it when the phone is back online (adjust-outbox.ts). The
@@ -97,16 +136,23 @@ export type ItemAdjustOutcome =
 
 export function buildItemAdjustBody(
   delta: number,
-  reason?: string,
-  defaultReason: string = ITEM_ADJUST_DEFAULT_REASON,
+  reason: StockReasonChoice,
+  acknowledgedPurchaseOrderIds: readonly string[] = [],
 ): AdjustStockBody {
-  const trimmed = (reason ?? '').trim();
+  const details = (reason.details ?? '').trim();
   return {
     quantityChange: delta,
     // Explicit, as the RPC call it replaces was: a -1 is a REMOVAL in the item
     // history, and Activity and the exports filter on the movement kind.
     movementType: delta > 0 ? 'add' : 'remove',
-    reason: trimmed.length > 0 ? trimmed : defaultReason,
+    // The words the server stores. A server with the by-hand guards composes
+    // them itself from the code and details; one without them stores these.
+    reason: composeManualStockReason(reason.code, details),
+    reasonCode: reason.code,
+    ...(details ? { reasonText: details } : {}),
+    ...(acknowledgedPurchaseOrderIds.length > 0
+      ? { acknowledgedPurchaseOrderIds: [...acknowledgedPurchaseOrderIds] }
+      : {}),
   };
 }
 
@@ -122,6 +168,16 @@ const UNCONFIRMED: AdjustAlert = {
     'is not applied twice.',
 };
 
+/**
+ * The server could not check the caller's access just now and refused before
+ * doing anything (docket S26): nothing was written, and another tap in a
+ * moment may work. Core's sentence, the same on every reader of the marker.
+ */
+const ACCESS_NOT_CHECKED: AdjustAlert = {
+  title: 'Adjustment not saved',
+  message: CONTEXT_UNAVAILABLE_COPY,
+};
+
 /** Every 4xx means nothing was written; the operator must be told so. */
 const NOTHING_CHANGED = 'Nothing was changed.';
 
@@ -132,9 +188,9 @@ function withNothingChanged(message: string): string {
 }
 
 /**
- * Refusal or uncertainty, decided on the numeric HTTP status only (the same
- * rule drain-failure.ts keeps: `code` is sometimes a sentence, never a
- * contract).
+ * Refusal or uncertainty, decided on the numeric HTTP status (the same rule
+ * drain-failure.ts keeps: `code` is sometimes a sentence, never a contract),
+ * with ONE exception read before it.
  *
  * EVERY 4xx means nothing was written. The route performs the write last,
  * after rate limiting, validation, the permission and MFA gates and the
@@ -142,14 +198,29 @@ function withNothingChanged(message: string): string {
  * edge 429 never reaches it at all. Anything else — no status (network error,
  * api()'s timeout) or a 5xx (a gateway timeout can arrive after the commit) —
  * is unconfirmed.
+ *
+ * The exception is the 503 the server marks as refused before any write: it
+ * could not check the caller's access, so it refused before the route did
+ * anything (docket S26). It is recognised only by core's
+ * isRefusedBeforeAnyWrite, which requires the status, the code and every
+ * detail of the mark, never the message, and it is a refusal: nothing was
+ * written, and the on-hand gets no "Not confirmed" label.
  */
 export function classifyAdjustFailure(
   err: unknown,
 ): Exclude<ItemAdjustOutcome, { kind: 'saved' } | { kind: 'queued' }> {
+  if (isRefusedBeforeAnyWrite(err)) return { kind: 'refused', alert: ACCESS_NOT_CHECKED };
   const e = err as { status?: unknown; details?: unknown } | null | undefined;
   const status = typeof e?.status === 'number' ? e.status : null;
   if (status === null || status < 400 || status >= 500) {
     return { kind: 'unconfirmed', alert: UNCONFIRMED };
+  }
+  // The open purchase order warning: a 409 whose details name the orders
+  // (core readOpenPurchaseOrderWarning checks the shape). Any other 409 is a
+  // refusal like the rest.
+  if (status === 409) {
+    const warning = readOpenPurchaseOrderWarning(e?.details);
+    if (warning) return { kind: 'open_po', warning };
   }
 
   const reason =
@@ -209,10 +280,14 @@ export function classifyAdjustFailure(
 }
 
 export interface SubmitItemAdjustOptions {
-  /** The sheet's typed reason; blank falls back to `defaultReason`. */
-  reason?: string;
-  /** What the history calls an adjustment from this screen. */
-  defaultReason?: string;
+  /** The reason the person chose in the sheet. Required: checked here before anything is sent. */
+  reason: StockReasonChoice;
+  /**
+   * The person saw the open purchase order warning for this change and chose
+   * "Add by hand anyway": the ids of the orders it named (core
+   * purchaseOrderIdsShown). Never set on a first send.
+   */
+  acknowledgedPurchaseOrderIds?: readonly string[];
   /**
    * The on-hand total on screen when the operator tapped. With the delta it
    * is the total that proves an unconfirmed write landed (unconfirmed-stock.ts).
@@ -252,7 +327,7 @@ async function queueOffline(
   opts: SubmitItemAdjustOptions,
   offline: OfflineAdjustQueue,
 ): Promise<ItemAdjustOutcome> {
-  const body = buildItemAdjustBody(delta, opts.reason, opts.defaultReason);
+  const body = buildItemAdjustBody(delta, opts.reason, opts.acknowledgedPurchaseOrderIds);
   try {
     await offline.enqueue(
       queuedAdjustPayload({
@@ -327,6 +402,16 @@ export async function submitItemAdjust(
       alert: { title: 'Could not adjust', message: 'Enter a non-zero quantity.' },
     };
   }
+  // The sheet only offers Confirm once the reason passes this same check; it
+  // is asked again here so no screen can send a change without one.
+  const reasonCheck = checkManualStockReason({
+    quantityChange: delta,
+    reasonCode: opts.reason?.code,
+    reasonText: opts.reason?.details,
+  });
+  if (!reasonCheck.ok) {
+    return { kind: 'refused', alert: { title: 'Could not adjust', message: reasonCheck.message } };
+  }
   // No connection: nothing is sent, so queueing cannot double anything.
   // Decided BEFORE any write is registered below: a queued change is not in
   // flight and must not label the number as unconfirmed.
@@ -344,11 +429,15 @@ export async function submitItemAdjust(
   let handedOffAt: number | null = null;
   let res: AdjustStockResult;
   try {
-    res = await post(itemId, buildItemAdjustBody(delta, opts.reason, opts.defaultReason), {
-      onSend: () => {
-        handedOffAt = Date.now();
+    res = await post(
+      itemId,
+      buildItemAdjustBody(delta, opts.reason, opts.acknowledgedPurchaseOrderIds),
+      {
+        onSend: () => {
+          handedOffAt = Date.now();
+        },
       },
-    });
+    );
   } catch (e) {
     const outcome = classifyAdjustFailure(e);
     if (outcome.kind === 'unconfirmed') {

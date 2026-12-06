@@ -1,4 +1,7 @@
 -- supabase/tests/0391_place_order_request.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0391 (phone ordering PO-2): one create path for
 -- every order request, and no duplicate order from a retry, a double tap or a
 -- lost answer.
@@ -398,10 +401,15 @@ select is(
           || '|' || (s.request_hash ~ '^[0-9a-f]{32}$')::text || '|' || coalesce(s.refusal::text, 'null')
      from public.order_submissions s, ans a where a.tag = 'P1' and s.key = pg_temp.k(1)::uuid)
   || '|' || (select string_agg(u.who, ',' order by u.who) from public.notifications n
-               join (values (:own::uuid, 'own'), (:adm::uuid, 'adm'), (:mgr::uuid, 'mgr'), (:mgr2::uuid, 'mgr2'), (:mgrNo::uuid, 'mgrNo'), (:dis::uuid, 'dis')) u(id, who) on u.id = n.user_id
+               join (values (:own::uuid, 'own'), (:adm::uuid, 'adm'), (:mgr::uuid, 'mgr'), (:mgr2::uuid, 'mgr2'), (:mgrNo::uuid, 'mgrNo'), (:dis::uuid, 'dis'),
+                            (:stfAp::uuid, 'stfAp')) u(id, who) on u.id = n.user_id
               where n.type = 'order_request.created' and n.link = '/dashboard/orders/' || (select a.r::jsonb#>>'{order,id}' from ans a where a.tag = 'P1')),
-  'placed|web|true|true|true|null|adm,mgr,mgrNo,own',
-  'P2: one placed row for the key (the placer, the order, the hash, the surface) and one "New order request" notification per owner, admin and manager, the revoked manager included (role-based alerts), not the manager who turned it off nor the disabled one');
+  -- The alert goes to the members who hold orders:approve (overrides
+  -- applied) with write access to the order's warehouse (0422): the manager
+  -- whose orders:approve is revoked is not told, and the staff member granted
+  -- it in whA is.
+  'placed|web|true|true|true|null|adm,mgr,own,stfAp',
+  'P2: one placed row for the key (the placer, the order, the hash, the surface) and one "New order request" notification per member who may approve it in its warehouse (the granted staff member included, the revoked manager not), not the manager who turned it off nor the disabled one');
 select is(
   (select string_agg(k, ',' order by k) from jsonb_object_keys((select a.r::jsonb->'order' from ans a where a.tag = 'P1')) k)
   || '|' || (select (a.r::jsonb#>>'{order,line_count}') || '/' || (a.r::jsonb#>>'{order,unit_count}') || '/'
@@ -909,15 +917,29 @@ select is(
   E'_dispatch_push_for_notification()|17f00da160feb6a7d6609cca4fb6337e|true|{"search_path=public, net, extensions"}|postgres\n'
   -- Re-pinned by 0395 (was a223ae83810149728156b8e299c7425e): the approved notification
   -- says when only part is held (0395 R4); placing an order is unchanged.
-  '_notify_order_request_changes()|438e676429dda6fb9d2b8faee8d6dd59|true|{search_path=public}|postgres\n'
-  '_notify_recipients(uuid)|679e6193e3dbe5644055e835e8209043|true|{search_path=public}|postgres\n'
+  -- Re-pinned by the notice audience migration (S36a; was 438e676429dda6fb9d2b8faee8d6dd59):
+  -- the New order request alert follows orders:approve and warehouse write, and the
+  -- requester is pinged only while a member (that suite's T7a); P2 above pins the alert.
+  -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
+  -- audience asks the definer-only twin (two lines tagged -- S53; 0508 R3, F3); the
+  -- same people are told.
+  '_notify_order_request_changes()|28ebc201defa5d57d8ea10ee34c4521e|true|{search_path=public}|postgres\n'
+  -- Re-pinned by the notice audience migration (S36a; was 679e6193e3dbe5644055e835e8209043):
+  -- one added line leaves an Act-as seat out (that suite's T7b); placing an order no
+  -- longer calls it.
+  '_notify_recipients(uuid)|7b53d7d107211e42620800cb1de7d476|true|{search_path=public}|postgres\n'
   '_validate_order_request_status_transition()|dee8cd4782ec83abdb31a2b48fcd4ef2|false|{search_path=public}|postgres\n'
   'assign_order_request_number()|03097df3cded3d0ea42676855abc6a25|true|{search_path=public}|postgres\n'
   -- 0390 re-pin (was 7a2302dec888970054738b0dad420fd3): slice D's one gate edit.
   -- Re-pinned by 0395 (was 47cabcd1fe4f52fb7b2b6b6b64b68da1): the requester may cancel only at
   -- pending approval, and the restock movements carry the order (0395 R1:
   -- removing both gives 0390's body exactly); nothing proven here reads either.
-  'cancel_order_request(uuid,text)|535fc49935f15adc8d7dfa78836a06af|true|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0416 (was 535fc49935f15adc8d7dfa78836a06af): slice E refuses an approver's
+  -- cancel outside the order's warehouses, counts an order with no requester account as
+  -- nobody's own, and gives the requester's cancel only to someone who may still place
+  -- orders in the organization (0416 R6: removing the three gives this body exactly); the
+  -- cancel and its restocks are unchanged.
+  'cancel_order_request(uuid,text)|bf4aefeecb77b031edfda0414a507be8|true|{"search_path=public, extensions"}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   'has_org_role(uuid,text)|10422b29a6e15acd003d4f11ed28e90c|true|{search_path=public}|postgres\n'
   'has_permission(uuid,text)|cc0accdad7e2fdf4f88aa82aa887e85f|true|{search_path=public}|postgres\n'
@@ -935,7 +957,12 @@ select is(
   -- order, so the update guard's new rules do not touch it (it runs as
   -- postgres, which neither guard's secret rule holds).
   'tg_order_requests_workflow_guard()|55bceafc13d599f8d77d6a4180c28140|false|{search_path=public}|postgres\n'
-  'user_can_access_warehouse(uuid,uuid,text)|76b4170f3d393e8a1f293ca3d4895955|true|{search_path=public}|postgres',
+  -- Re-pinned by 0505 (was 76b4170f3d393e8a1f293ca3d4895955): the act-as expiry term
+  -- (docket S47); place_order_request asks it about the caller, never an expired seat.
+  -- Re-pinned by 0508 (S53; was c3e618bb3c05d227e1f61686e5a1848f): it answers only for
+  -- the caller, an admin or the service role (0508 R2); place_order_request asks about
+  -- the caller.
+  'user_can_access_warehouse(uuid,uuid,text)|6b0d95acda0562cdf5d87ab8c1afad44|true|{search_path=public}|postgres',
   'Z1: the functions place_order_request relies on are the text (production md5 read at build start), SECURITY mode, search_path and owner this build was proven against');
 select is(
   (select md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '')
@@ -952,7 +979,16 @@ select is(
   -- Re-pinned by 0395 (was 1683653e88f385f3b905640f92f3e6ac|8): only the md5s of
   -- _notify_order_request_changes and cancel_order_request moved (0395 R4, R1);
   -- the same rows with their old md5s give the old value.
-  '102d4154cf2075ebab96bc46f1a3bd00|8',
+  -- Re-pinned by 0416 (was 102d4154cf2075ebab96bc46f1a3bd00|8): only cancel_order_request's
+  -- md5 moved (0416 R6); the same query on the bodies without slice E's blocks gives the
+  -- old value.
+  -- Re-pinned by the notice audience migration (S36a; was
+  -- c2c2081cea37eb5ca075f8845e08a477|8): only the md5 of
+  -- _notify_order_request_changes moved (Z1 above); the same rows with its old
+  -- md5 (438e6764) put back give the old value.
+  -- Re-pinned by 0508 (S53; was 0c08ac66a8b7832bf06c3edfe9ba9468|8): only the md5 of
+  -- _notify_order_request_changes moved (Z1 above).
+  '0fb4ebfed62a001568c0a498de6c6e86|8',
   'Z2: the set fingerprint of the first eight (0385 Z1 form, grants included) equals production''s at build start (it moved from the plan''s 5992f083...|8 only by 0390''s cancel_order_request edit)');
 select is(
   (select string_agg(x.relname || '=' || x.v, E'\n' order by x.relname) from (
@@ -962,7 +998,9 @@ select is(
       where c.relnamespace = 'public'::regnamespace
         and c.relname in ('order_requests', 'order_request_lines', 'idempotency_keys', 'warehouses', 'warehouse_charters')
       group by c.relname) x),
-  E'idempotency_keys=7c0b897aca77ae4e04596b5f08a6f58b|2\n'
+  -- Re-pinned by 0506 (was 7c0b897aca77ae4e04596b5f08a6f58b|2): idempotency_keys_select
+  -- reads for managers and above only (docket S104).
+  E'idempotency_keys=b134d7545298362141321567e6ccdaf0|2\n'
   -- Re-pinned by 0395 (was 3741951ce4f5bce8394bfe6e5d7a8378|4 and
   -- 28cf8d6f9b07075076b13a24c2d3d984|4): order_request_lines_insert refuses a kit
   -- and order_requests_update requires write access to the order's warehouse

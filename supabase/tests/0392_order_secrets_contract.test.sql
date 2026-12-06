@@ -1,4 +1,7 @@
 -- supabase/tests/0392_order_secrets_contract.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0392 (slice C "order secrets, contract", slice E
 -- "delivery write cleanup", plan section 10 item 14).
 --
@@ -1090,14 +1093,20 @@ select is(
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
-  'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c\n'
+  'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612\n'
   'generate_order_packing_slips(uuid)|76aa4e4375745a86180c5118e2be0300\n'
   'mark_order_in_transit(uuid)|c81e72528cb5899e9ed1f9ca2928f88f\n'
   'order_return_token_ensure(uuid)|bb1b6bd6103c3e2289c93bc914c91aeb\n'
   -- Re-pinned by 0395 (was 293ce0e76d195bb13105cfd1c067de82): its movements carry the order
   -- (0395 R2); the draw reversal and the holds it restores are unchanged.
-  'reopen_picking(uuid,text)|14e49293fa670dc2e05a1c1b6930bce5\n'
-  'resume_fulfillment(uuid)|2e2d5aab1db5392250879bfa9ff4bccd\n'
+  -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver
+  -- who may not write to the order's warehouse before the body changes anything (0416 R5:
+  -- removing that block gives this body exactly); for everyone else the body is unchanged.
+  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6\n'
+  -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an approver
+  -- who may not write to the order's warehouse before the body changes anything (0416 R4:
+  -- removing that block gives this body exactly); for everyone else the body is unchanged.
+  'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb\n'
   'tg_order_requests_insert_guard()|caf69f8a23d03b9bfa6ea87a9cf94077',
   'P7: 0392 changes no function body but the two guards: the hand-over, the clears, the mint, the return-token mint, the delivery RPCs and the transition trigger keep their md5; the insert guard is 0392''s (0365 plus the admin-client secret rule, G23)');
 select is(

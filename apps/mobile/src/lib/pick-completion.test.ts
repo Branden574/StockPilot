@@ -19,12 +19,17 @@ import {
   COMPLETION_REVIEW_LABEL,
   digitalPickCompletionConfirm,
   parseOrderReadinessFacts,
+  PICK_RACKS_UNAVAILABLE_COPY,
   type OrderReadinessResult,
   type PickCompletionLine,
 } from '@stockpilot/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { completionConfirmButtons, completionConfirmMessage } from './pick-completion';
+import {
+  COMPLETION_CANCEL_LABEL,
+  completionConfirmButtons,
+  completionConfirmMessage,
+} from './pick-completion';
 
 const ORDER = '0a000000-0000-0000-0000-00000000f2a1';
 const WH = '0a000000-0000-0000-0000-0000000000a1';
@@ -254,5 +259,94 @@ describe('the confirm’s message and buttons', () => {
     expect(onComplete).not.toHaveBeenCalled();
     buttons[1]!.onPress!();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('with the racks (0495): where the stock will come from, every time', () => {
+  const RACKS = {
+    heading: 'Where the stock will come from:',
+    lines: ['Notebook: 3 from RC-A, 2 from RC-B', 'Stapler: 4 from RC-C'],
+    unavailable: null,
+    changeLabel: 'Change racks',
+  };
+  const base = {
+    title: COMPLETION_CONFIRM_TITLE,
+    paragraphs: [] as string[],
+    reviewLabel: COMPLETION_REVIEW_LABEL,
+    confirmLabel: COMPLETION_CONFIRM_LABEL,
+    focusLineId: null,
+  };
+
+  it('the list follows the paragraphs: the heading, then one row an item', () => {
+    expect(completionConfirmMessage({ ...base, paragraphs: ['Short.'], racks: RACKS })).toBe(
+      'Short.\n\nWhere the stock will come from:\nNotebook: 3 from RC-A, 2 from RC-B\nStapler: 4 from RC-C',
+    );
+    expect(completionConfirmMessage({ ...base, racks: RACKS })).toBe(
+      'Where the stock will come from:\nNotebook: 3 from RC-A, 2 from RC-B\nStapler: 4 from RC-C',
+    );
+  });
+
+  it('nothing to review: "Change racks" is the way back (the cancel button), then "Complete picking"', () => {
+    const onReview = vi.fn();
+    const onComplete = vi.fn();
+    const onChangeRacks = vi.fn();
+    const buttons = completionConfirmButtons(
+      { ...base, racks: RACKS },
+      { onReview, onComplete, onChangeRacks },
+    );
+    expect(buttons.map((b) => [b.text, b.style ?? 'default'])).toEqual([
+      ['Change racks', 'cancel'],
+      ['Complete picking', 'default'],
+    ]);
+    buttons[0]!.onPress!();
+    expect(onChangeRacks).toHaveBeenCalledTimes(1);
+    expect(onComplete).not.toHaveBeenCalled();
+    buttons[1]!.onPress!();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onReview).not.toHaveBeenCalled();
+  });
+
+  it('something to review: "Review short lines" stays the cancel button, with "Change racks" beside it', () => {
+    const onReview = vi.fn();
+    const buttons = completionConfirmButtons(
+      { ...base, paragraphs: ['Short.'], focusLineId: 'line-1', racks: RACKS },
+      { onReview, onComplete: vi.fn() },
+    );
+    expect(buttons.map((b) => [b.text, b.style ?? 'default'])).toEqual([
+      ['Review short lines', 'cancel'],
+      ['Change racks', 'default'],
+      ['Complete picking', 'default'],
+    ]);
+    buttons[0]!.onPress!();
+    expect(onReview).toHaveBeenCalledWith('line-1');
+    // No handler: Change racks just closes the confirm, leaving the pick on screen.
+    expect(() => buttons[1]!.onPress!()).not.toThrow();
+  });
+
+  it('racks that could not be read: their sentence, and "Cancel" as the way back', () => {
+    const failed = { heading: null, lines: [], unavailable: PICK_RACKS_UNAVAILABLE_COPY, changeLabel: null };
+    expect(completionConfirmMessage({ ...base, racks: failed })).toBe(PICK_RACKS_UNAVAILABLE_COPY);
+    const buttons = completionConfirmButtons({ ...base, racks: failed }, { onReview: vi.fn(), onComplete: vi.fn() });
+    expect(buttons.map((b) => [b.text, b.style ?? 'default'])).toEqual([
+      ['Cancel', 'cancel'],
+      ['Complete picking', 'default'],
+    ]);
+    expect(COMPLETION_CANCEL_LABEL).toBe('Cancel');
+  });
+
+  it('exactly one cancel button in every case (iOS allows no more)', () => {
+    for (const paragraphs of [[], ['Short.']]) {
+      for (const racks of [
+        RACKS,
+        { heading: null, lines: [], unavailable: PICK_RACKS_UNAVAILABLE_COPY, changeLabel: null },
+      ]) {
+        const buttons = completionConfirmButtons(
+          { ...base, paragraphs, racks },
+          { onReview: vi.fn(), onComplete: vi.fn() },
+        );
+        expect(buttons.filter((b) => b.style === 'cancel')).toHaveLength(1);
+        expect(buttons.at(-1)!.text).toBe('Complete picking');
+      }
+    }
   });
 });

@@ -19,14 +19,13 @@ import {
   updatePoStatusSchema,
   type CreatePoInput,
 } from '@/server/services/purchase-orders';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
-  if (error instanceof ServiceError) return err(error.code, error.message);
-  console.error(error);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  return actionErrorResult(error, 'actions.purchase_orders');
 }
 
 export async function createPoAction(input: CreatePoInput): Promise<ActionResult<{ id: string }>> {
@@ -94,6 +93,10 @@ export async function setPoDestinationWarehouseAction(input: {
     const ctx = await withContext();
     assertModuleEnabled(ctx, 'purchase_orders');
     assertPermission(ctx, 'purchase_orders:manage');
+    // The PO update below needs View purchase orders too. Asked first, so a
+    // member without it is refused before a site location is created for the
+    // warehouse.
+    assertPermission(ctx, 'purchase_orders:read');
 
     // Receiving posts stock INTO this warehouse, so the caller must have write
     // access to it — mirror the guard in the create()/update() service paths so

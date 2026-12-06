@@ -11,11 +11,16 @@ import {
 
 import { reportError } from '@/lib/error-reporter';
 import { sanitizeFilenameSegment } from '@/lib/exports/filename';
+import { DecodeBusy } from '@/lib/image-decode';
 import { reencodeWithoutMetadata } from '@/lib/image-reencode';
-import { isSniffedKindAllowedInBucket, MIME_FOR_KIND, sniffImage } from '@/lib/image-signature';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { MIME_FOR_KIND, SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS, sniffImage } from '@/lib/image-signature';
+import { checkRateLimit, releaseRateLimitClaim } from '@/lib/rate-limit';
 import { fetchObjectPrefix } from '@/lib/storage-object-prefix';
+import { withOwnSignal } from '@/lib/storage-steps';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { uploadKindsForMimes } from '@/lib/upload-inspect';
+import { ServerBusyError } from '@/server/lib/server-busy';
+import { checkUploadBytes, checkUploadPrefix, removeAndAudit } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
 import { assertModuleEnabled, assertPermission, ServiceError, type ServiceContext } from './context';
@@ -64,10 +69,14 @@ function uploadNames(path: string): string[] {
 /** How long a finalize's claim on its upload's name holds (B29: one finalize
  *  per upload at a time; see `finalize`). Longer than a finalize can run (a
  *  function stops at 800 s at most), so the claim outlives the finalize that
- *  took it. The limiter has no release, and none is needed: the apps never
- *  finalize one upload twice (each Retry starts from a new mint, so a new
- *  name), and a finalize sent again after the photo is recorded is answered by
- *  step 0, before the claim. */
+ *  took it. The claim is given back (releaseRateLimitClaim) in one case: the
+ *  decoder was too busy to take the photo (DecodeBusy), before anything was
+ *  written or removed, so the same finalize of the same upload can be sent
+ *  again at once (the answer is ServerBusyError, "try again"; the phone app
+ *  sends the same upload again, it does not mint a new one). Every other
+ *  finalize keeps its claim to the end of the window: a finalize sent again
+ *  after the photo is recorded is answered by step 0, before the claim, and
+ *  one sent while the first may still be writing gets BEING_SAVED. */
 const FINALIZE_UPLOAD_CLAIM_MS = 15 * 60 * 1000;
 
 /** The answer when another finalize of this upload is (or may be) writing it. */
@@ -103,13 +112,23 @@ const OVER_CAP_RETRY_QUALITY = 75;
 
 const ALREADY_RECORDED = 'This photo was already recorded.';
 
+/** The marker a client reads: 409 + details.reason. A phone whose finalize
+ *  answer was lost sends the SAME upload again and reads already_recorded as
+ *  success (with the row's id), so a retry never records a second copy;
+ *  being_saved means another finalize of it is still running: try again. */
+const ALREADY_RECORDED_REASON = 'already_recorded';
+const BEING_SAVED_REASON = 'being_saved';
+
 type AdminClient = ReturnType<typeof createAdminClient>;
 type AdminBucket = ReturnType<AdminClient['storage']['from']>;
 
-/** The whole object, or null when it cannot be read. */
+/**
+ * The whole object, or null when it cannot be read. With a signal of its own,
+ * so Next's fetch keeps no second copy of it (review round 3, R3-6).
+ */
 async function downloadWhole(store: AdminBucket, path: string): Promise<Uint8Array | null> {
   try {
-    const { data, error } = await store.download(path);
+    const { data, error } = await withOwnSignal((signal) => store.download(path, undefined, { signal }));
     if (error || !data) return null;
     return new Uint8Array(await data.arrayBuffer());
   } catch {
@@ -303,6 +322,28 @@ export class MaintenanceAttachmentsService {
     );
   }
 
+  /** 409 already recorded, carrying the recorded row's id when it can be
+   *  read (the id is a convenience: a failed look still answers). */
+  private async alreadyRecordedError(admin: AdminClient, path: string): Promise<ServiceError> {
+    let attachmentId: string | undefined;
+    try {
+      const { data } = await admin
+        .from('maintenance_request_attachments')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('storage_path', path)
+        .limit(1)
+        .maybeSingle();
+      if (data && typeof (data as { id?: unknown }).id === 'string') attachmentId = (data as { id: string }).id;
+    } catch {
+      // No id: the reason alone says the photo is recorded.
+    }
+    return new ServiceError('conflict', ALREADY_RECORDED, {
+      reason: ALREADY_RECORDED_REASON,
+      ...(attachmentId ? { attachmentId } : {}),
+    });
+  }
+
   /** The storage paths recorded under this upload's NAME: its uuid with any
    *  of the four extensions (they all derive the same thumbnail name). Read
    *  with the service role, so no row is missed for being out of the caller's
@@ -464,10 +505,13 @@ export class MaintenanceAttachmentsService {
     //    caller's sight; a failed look touches nothing.
     const recordedPaths = await this.recordedUploadNames(admin, args.path);
     if (recordedPaths.includes(args.path)) {
-      throw new ServiceError('conflict', ALREADY_RECORDED);
+      throw await this.alreadyRecordedError(admin, args.path);
     }
     if (recordedPaths.length > 0) {
-      await store.remove([args.path]);
+      await removeAndAudit(store, [args.path], 'maintenance_photo', 'path_refusal', {
+        organizationId: this.ctx.organizationId,
+        userId: this.ctx.userId,
+      });
       throw new ServiceError('forbidden', 'Invalid upload path.');
     }
 
@@ -489,7 +533,9 @@ export class MaintenanceAttachmentsService {
       FINALIZE_UPLOAD_CLAIM_MS,
       'closed',
     );
-    if (!claim.allowed) throw new ServiceError('conflict', BEING_SAVED);
+    // The same key, for giving the claim back (a busy decoder, below).
+    const claimKey = `maintenance:finalize-upload:${uploadStem(args.path)}`;
+    if (!claim.allowed) throw new ServiceError('conflict', BEING_SAVED, { reason: BEING_SAVED_REASON });
 
     /**
      * THE cleanup for every refusal from here on. Step 0 saw nothing
@@ -516,8 +562,14 @@ export class MaintenanceAttachmentsService {
         });
         throw err;
       }
-      if (recorded.includes(args.path)) throw new ServiceError('conflict', ALREADY_RECORDED);
-      await store.remove(recorded.length > 0 ? [args.path] : [args.path, thumbPath]);
+      if (recorded.includes(args.path)) throw await this.alreadyRecordedError(admin, args.path);
+      const removing = recorded.length > 0 ? [args.path] : [args.path, thumbPath];
+      // Part 6: every removal of a refused upload leaves one audit line, of
+      // what storage answered.
+      await removeAndAudit(store, removing, 'maintenance_photo', 'path_refusal', {
+        organizationId: this.ctx.organizationId,
+        userId: this.ctx.userId,
+      });
       if (notify) this.notifyPhotoRejected(requestId, parent);
       throw err;
     };
@@ -550,23 +602,40 @@ export class MaintenanceAttachmentsService {
     // A prefix-read failure here also means "the object was never actually
     // uploaded" (signing a nonexistent object errors) — the finalize-time
     // existence check (no phantom rows for a mint that was never followed by
-    // a real PUT). Nothing to remove.
-    if (!head) {
+    // a real PUT). Nothing to remove. A storage read past its time limit (lab
+    // walk 5) is the same answer: nothing was judged, nothing is removed.
+    if (!head || 'timedOut' in head) {
       this.notifyPhotoRejected(requestId, parent);
       throw new ServiceError('validation_error', 'invalid_image');
     }
+    // An empty object is refused from its size before the check (lab walk 5,
+    // F1): removed, with no security event (an empty file carries nothing).
+    if (head.totalSize === 0) return refuse(new ServiceError('validation_error', 'invalid_image'), true);
 
-    const sniffed = sniffImage(head.prefix);
-    const declaredOk = sniffed !== null && MIME_FOR_KIND[sniffed.kind] === args.declaredMime;
+    // Part 6: the sniff and the declared type are the one upload check's, on
+    // the leading bytes, against the bucket's own kinds (0315: no HEIC), and
+    // a refusal is recorded as a security event in this organization. The
+    // size and pixel limits are this path's own and record nothing. Every
+    // refusal still answers the route's code word invalid_image, which the
+    // phone shows as its own sentence.
+    const kinds = uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS[BUCKET]);
+    const first = await checkUploadPrefix(head.prefix, {
+      surface: 'maintenance_photo',
+      accept: kinds,
+      declaredMime: args.declaredMime,
+      organizationId: this.ctx.organizationId,
+    });
+    if (!first.ok) return refuse(new ServiceError('validation_error', 'invalid_image'), true);
+    const sniffed = { kind: first.kind as 'jpeg' | 'png' | 'webp', width: first.width, height: first.height };
     const sizeOk = head.totalSize > 0 && head.totalSize <= MAINTENANCE_MAX_PHOTO_BYTES;
     // MAX_INPUT_PIXELS, from the header, before anything is read whole. A
     // WEBP's size is not sniffed (null); the re-encode refuses it from its
     // own header below.
     const pixelsOk =
-      sniffed?.width == null ||
+      sniffed.width == null ||
       sniffed.height == null ||
       sniffed.width * sniffed.height <= MAX_INPUT_PIXELS;
-    if (!sniffed || !declaredOk || !sizeOk || !pixelsOk) {
+    if (!sizeOk || !pixelsOk) {
       return refuse(new ServiceError('validation_error', 'invalid_image'), true);
     }
 
@@ -597,7 +666,8 @@ export class MaintenanceAttachmentsService {
     // PRIVACY (see the doc comment): re-encode WITHOUT metadata and write the
     // clean photo and its server-made thumbnail back. Any failure here is a
     // refusal like the byte checks above: the upload and the thumbnail name
-    // are deleted, the uploader is told, and nothing is recorded.
+    // are deleted, the uploader is told, and nothing is recorded. Except a
+    // busy decoder (below), which refuses nothing.
     const reject = (): Promise<never> =>
       refuse(new ServiceError('validation_error', 'invalid_image'), true);
     // The whole object: the range read already holds it when it fits in the
@@ -614,24 +684,46 @@ export class MaintenanceAttachmentsService {
       // (review 2026-09-27). Nothing is deleted, written or recorded. The
       // claim (step 1) keeps a second finalize from getting this far; this
       // stays as the defence behind it.
-      throw new ServiceError('conflict', BEING_SAVED);
+      throw new ServiceError('conflict', BEING_SAVED, { reason: BEING_SAVED_REASON });
     }
-    const wholeSniff = sniffImage(whole);
-    if (
-      wholeSniff?.kind !== sniffed.kind ||
-      !isSniffedKindAllowedInBucket(sniffed.kind, 'maintenance-photos')
-    ) {
+    // The whole original, through the one upload check: its kind again, and
+    // a file hidden after the picture (the re-encode below would drop it from
+    // the stored copy, but it says nothing about whether the original was
+    // hostile, so it is refused and recorded here first).
+    const wholeCheck = await checkUploadBytes(whole, {
+      surface: 'maintenance_photo',
+      accept: kinds,
+      declaredMime: args.declaredMime,
+      organizationId: this.ctx.organizationId,
+    });
+    if (!wholeCheck.ok || wholeCheck.kind !== sniffed.kind) {
       return reject();
     }
-    const photoKind = sniffed.kind as 'jpeg' | 'png' | 'webp';
-    let clean = await reencodeWithoutMetadata(whole, photoKind, { maxInputPixels: MAX_INPUT_PIXELS });
+    const photoKind = sniffed.kind;
+    // A decoder too busy to take the photo (DecodeBusy) says nothing about
+    // it. Nothing has been written or removed yet, so the upload is kept,
+    // the uploader is not told it was refused, nothing is recorded as
+    // refused, and this finalize's claim is given back so the same finalize
+    // can be sent again at once; the answer is "try again" (ServerBusyError).
+    const reencode = async (quality?: number) => {
+      try {
+        return await reencodeWithoutMetadata(whole, photoKind, {
+          maxInputPixels: MAX_INPUT_PIXELS,
+          ...(quality !== undefined ? { quality } : {}),
+        });
+      } catch (e) {
+        if (e instanceof DecodeBusy) {
+          await releaseRateLimitClaim(claimKey);
+          throw new ServerBusyError();
+        }
+        throw e;
+      }
+    };
+    let clean = await reencode();
     if (clean && clean.master.byteLength > MAINTENANCE_MAX_PHOTO_BYTES && photoKind !== 'png') {
       // Grown past the cap (a photo saved at a lower quality than 90): once
       // more at OVER_CAP_RETRY_QUALITY before refusing it.
-      clean = await reencodeWithoutMetadata(whole, photoKind, {
-        maxInputPixels: MAX_INPUT_PIXELS,
-        quality: OVER_CAP_RETRY_QUALITY,
-      });
+      clean = await reencode(OVER_CAP_RETRY_QUALITY);
     }
     if (
       !clean ||
@@ -702,7 +794,7 @@ export class MaintenanceAttachmentsService {
       // 3 migration) caught a second finalize racing the SAME object — one
       // row already backs it. Do NOT remove the storage object here: it
       // still belongs to whichever insert won.
-      throw new ServiceError('conflict', ALREADY_RECORDED);
+      throw await this.alreadyRecordedError(admin, args.path);
     }
     if (error || !row) {
       // A failed metadata insert leaves an orphan object — roll it back

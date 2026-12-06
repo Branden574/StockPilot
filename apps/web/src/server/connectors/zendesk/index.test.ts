@@ -6,9 +6,14 @@ import { callArgs, makeSupabaseStub, type MockCall } from '@/test/supabase-mock'
 
 const createTicket = vi.fn();
 vi.mock('./client', () => ({
+  ZENDESK_IDEMPOTENCY_MISMATCH: 'IdempotentRequestError',
   ZendeskApiError: class ZendeskApiError extends Error {
-    constructor(public status: number) {
-      super(`z${status}`);
+    constructor(
+      public status: number,
+      message?: string,
+      public zendeskError?: string,
+    ) {
+      super(message ?? `z${status}`);
       this.name = 'ZendeskApiError';
     }
   },
@@ -78,6 +83,48 @@ describe('zendeskConnector', () => {
     expect(createTicket).toHaveBeenCalledOnce();
   });
 
+  it('a return.created ticket names no requester, whatever the payload carries', async () => {
+    createTicket.mockResolvedValueOnce(100);
+    const r = await zendeskConnector.handleOutboxEvent(
+      evt('return.created', {
+        returnId: 'r1',
+        returnNumber: 'RMA-1',
+        orderRequestId: 'o1',
+        requesterEmail: 'someone@example.com',
+        requesterName: 'Some One',
+      }),
+      conn,
+      secrets,
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    const ticket = createTicket.mock.calls[0]![0] as Record<string, unknown>;
+    expect(ticket.requesterEmail).toBeUndefined();
+    expect(ticket.requesterName).toBeUndefined();
+    expect(JSON.stringify(ticket)).not.toContain('someone@example.com');
+    expect(JSON.stringify(ticket)).not.toContain('Some One');
+    expect(ticket).toMatchObject({ subject: 'Return RMA-1', tags: ['stockpilot', 'return'] });
+  });
+
+  it('a return.created ticket carries no free text from the payload', async () => {
+    createTicket.mockResolvedValueOnce(101);
+    const r = await zendeskConnector.handleOutboxEvent(
+      evt('return.created', {
+        returnId: 'r1',
+        returnNumber: 'RMA-1',
+        orderRequestId: 'o1',
+        reason: 'Some free text',
+      }),
+      conn,
+      secrets,
+      deps,
+    );
+    expect(r.ok).toBe(true);
+    const ticket = createTicket.mock.calls[0]![0] as { body: string };
+    expect(ticket.body).toBe('A return was created in StockPilot.\nReturn: RMA-1\nOrder: o1');
+    expect(ticket.body).not.toContain('Some free text');
+  });
+
   it('treats a 4xx as non-retryable (dead-letter)', async () => {
     createTicket.mockRejectedValueOnce(new ZendeskApiError(422));
     const r = await zendeskConnector.handleOutboxEvent(evt('order.problem', { reason: 'x' }), conn, secrets, deps);
@@ -95,6 +142,37 @@ describe('zendeskConnector', () => {
     );
     expect(r.ok).toBe(false);
     expect(r.retryable).toBe(true);
+  });
+
+  it('treats a create stopped by its timeout as retryable (B85)', async () => {
+    createTicket.mockRejectedValueOnce(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    const r = await zendeskConnector.handleOutboxEvent(
+      evt('order.problem', { reason: 'x' }),
+      conn,
+      secrets,
+      deps,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.retryable).toBe(true);
+  });
+
+  it("sends the outbox event's id as the create's idempotency key", async () => {
+    createTicket.mockResolvedValueOnce(7);
+    const r = await zendeskConnector.handleOutboxEvent(evt('order.problem', { reason: 'x' }), conn, secrets, deps);
+    expect(r).toEqual({ ok: true, externalId: '7' });
+    expect(createTicket).toHaveBeenCalledWith(expect.objectContaining({ tags: ['stockpilot', 'order-problem'] }), 'e1');
+  });
+
+  it('a create Zendesk refuses because the key was used with a different body is not retried', async () => {
+    createTicket.mockRejectedValueOnce(new ZendeskApiError(400, undefined, 'IdempotentRequestError'));
+    const r = await zendeskConnector.handleOutboxEvent(evt('order.problem', { reason: 'x' }), conn, secrets, deps);
+    expect(r).toEqual({
+      ok: false,
+      retryable: false,
+      error: 'Zendesk 400: this ticket was already requested with different details, so it is not sent again',
+    });
   });
 
   it('returns non-retryable for an unsupported topic', async () => {

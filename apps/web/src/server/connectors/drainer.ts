@@ -8,9 +8,11 @@ import type {
 } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
+import { nonErrorText } from '@/lib/error-text';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { ListReadError, listRows } from '@/server/services/lib/list-rows';
-import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
+import { fetchAllRows } from '@/server/services/lib/paginate';
+import { postgrestErrorText, postgrestMessageText } from '@/server/services/lib/postgrest-error';
 
 import { MappingReadError } from './mapping-read-error';
 import { getConnectionSecret, putConnectionSecret } from './secret-store';
@@ -207,11 +209,25 @@ export async function runDrain(
     deadlineAt !== undefined && deadlineAt - clock() < CONNECTOR_START_RESERVE_MS;
   // 1. active connections. Fail-closed (throw) on a query error so a DB outage
   //    surfaces as a 500 instead of a silent {processed:0}.
-  const { data: conns, error: connsErr } = await admin
-    .from('org_connections')
-    .select('*')
-    .eq('status', 'active');
-  if (connsErr) throw new Error(`org_connections select: ${connsErr.message}`);
+  //    Every active connection, page by page in id order: one read with no
+  //    range answered at most 1000 (PostgREST max_rows) in no set order, so
+  //    past that some connections were never drained. Reading them all keeps
+  //    the turns (connectionsInTurn) over the whole set; the run's deadline
+  //    already bounds how many are drained in one tick. Under 1000 active
+  //    connections this is the same single read. Any failed page throws.
+  let conns: any[];
+  try {
+    conns = await fetchAllRows<any>((from, to) =>
+      admin
+        .from('org_connections')
+        .select('*')
+        .eq('status', 'active')
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+  } catch (err) {
+    throw new Error(`org_connections select: ${rawErrorText(err)}`);
+  }
 
   // 1b. Module-enabled gate. An admin who connected a provider and later
   //     disabled the 'integrations' module in Settings -> Modules must stop
@@ -279,7 +295,7 @@ export async function runDrain(
       p_now: now.toISOString(),
       p_limit: CANDIDATE_LIMIT,
     });
-    if (eventsErr) throw new Error(`connector_drain_candidates: ${eventsErr.message}`);
+    if (eventsErr) throw new Error(`connector_drain_candidates: ${nonErrorText(eventsErr)}`);
 
     for (const e of (events ?? []) as any[]) {
       // Not started: no pending row, so the event stays a candidate (docket B81).
@@ -295,7 +311,7 @@ export async function runDrain(
         .eq('connection_id', conn.id)
         .eq('outbox_event_id', e.id)
         .maybeSingle();
-      if (existingErr) throw new Error(`connection_sync_log select: ${existingErr.message}`);
+      if (existingErr) throw new Error(`connection_sync_log select: ${nonErrorText(existingErr)}`);
       if (existing && (existing.status === 'success' || existing.status === 'dead')) continue;
       if (
         existing &&
@@ -322,7 +338,7 @@ export async function runDrain(
         { onConflict: 'connection_id,outbox_event_id' },
       );
       if (pendingErr) {
-        void reportError(new Error(`connection_sync_log upsert: ${pendingErr.message}`), {
+        void reportError(new Error(`connection_sync_log upsert: ${nonErrorText(pendingErr)}`), {
           tag: 'cron.drain-outbox.pending',
           extra: { connectionId: conn.id, eventId: e.id },
         });
@@ -362,7 +378,7 @@ export async function runDrain(
               .eq('id', conn.id);
             if (secretIdErr) {
               void reportError(
-                new Error(`org_connections secret_id update: ${secretIdErr.message}`),
+                new Error(`org_connections secret_id update: ${nonErrorText(secretIdErr)}`),
                 {
                   tag: 'cron.drain-outbox.secret-rotate',
                   extra: { connectionId: conn.id },
@@ -430,15 +446,30 @@ export async function runDrain(
             // The external side effect already fired but we couldn't record it.
             // Report loudly — next tick will re-dispatch (only safe if the
             // connector is idempotent via connection_mappings).
-            void reportError(new Error(`connection_sync_log success update: ${successErr.message}`), {
-              tag: 'cron.drain-outbox.success',
-              extra: { connectionId: conn.id, eventId: e.id },
-            });
+            void reportError(
+              new Error(`connection_sync_log success update: ${nonErrorText(successErr)}`),
+              {
+                tag: 'cron.drain-outbox.success',
+                extra: { connectionId: conn.id, eventId: e.id },
+              },
+            );
           }
-          await admin
+          const { error: lastSyncedErr } = await admin
             .from('org_connections')
             .update({ last_synced_at: now.toISOString(), last_error: null })
             .eq('id', conn.id);
+          if (lastSyncedErr) {
+            // The export is recorded above; only the connection's "last
+            // synced" and its cleared last error are behind until the next
+            // success. Reported so the failed write is not silent.
+            void reportError(
+              new Error(`org_connections last_synced_at update: ${nonErrorText(lastSyncedErr)}`),
+              {
+                tag: 'cron.drain-outbox.last-synced',
+                extra: { connectionId: conn.id },
+              },
+            );
+          }
           res.succeeded++;
         } else {
           // A connector that explicitly returns retryable:false is signalling a
@@ -469,10 +500,13 @@ export async function runDrain(
           if (errUpdateErr) {
             // A failed 'error' write leaves no backoff row → re-dispatch every
             // tick with no delay. Report so it's visible.
-            void reportError(new Error(`connection_sync_log error update: ${errUpdateErr.message}`), {
-              tag: 'cron.drain-outbox.error',
-              extra: { connectionId: conn.id, eventId: e.id },
-            });
+            void reportError(
+              new Error(`connection_sync_log error update: ${nonErrorText(errUpdateErr)}`),
+              {
+                tag: 'cron.drain-outbox.error',
+                extra: { connectionId: conn.id, eventId: e.id },
+              },
+            );
           }
           if (dead) res.deadlettered++;
           else res.failed++;
@@ -496,10 +530,13 @@ export async function runDrain(
           .eq('connection_id', conn.id)
           .eq('outbox_event_id', e.id);
         if (catchUpdateErr) {
-          void reportError(new Error(`connection_sync_log error update: ${catchUpdateErr.message}`), {
-            tag: 'cron.drain-outbox.error',
-            extra: { connectionId: conn.id, eventId: e.id },
-          });
+          void reportError(
+            new Error(`connection_sync_log error update: ${nonErrorText(catchUpdateErr)}`),
+            {
+              tag: 'cron.drain-outbox.error',
+              extra: { connectionId: conn.id, eventId: e.id },
+            },
+          );
         }
         if (dead) res.deadlettered++;
         else res.failed++;
@@ -539,7 +576,9 @@ function makeDeps(admin: any, deadlineAt: number | undefined) {
       // try around its provider calls (mapping-read-error.ts); a duplicate
       // export is not recoverable.
       if (res.error) {
-        throw new MappingReadError(new Error(`connection_mappings select: ${res.error.message}`));
+        throw new MappingReadError(
+          new Error(`connection_mappings select: ${postgrestMessageText(res.error)}`),
+        );
       }
       let rows: Array<{ external_id: string; external_meta: Record<string, unknown> | null }>;
       try {

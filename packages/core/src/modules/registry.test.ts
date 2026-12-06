@@ -202,6 +202,22 @@ describe('MODULE_REGISTRY', () => {
       '/dashboard/admin/reconciliation',
     );
   });
+  it('no Admin-section placement lacks `requires`; all but Audit log need organization:update', () => {
+    const admin = Object.values(MODULE_REGISTRY)
+      .flatMap((m) => m.placements)
+      .filter((p) => p.section === 'admin');
+    expect(admin.length).toBeGreaterThan(0);
+    for (const p of admin) {
+      expect(p.requires, `${p.surface} ${p.href}`).toBeDefined();
+      const isAudit = p.href === '/dashboard/audit' || p.href === '/admin/audit';
+      expect(p.requires, `${p.surface} ${p.href}`).toBe(
+        isAudit ? 'activity_logs:read' : 'organization:update',
+      );
+    }
+    // The 15 links the web's /dashboard/admin layout and the phone's Admin
+    // screens stand behind (8 web, 7 phone).
+    expect(admin.filter((p) => p.requires === 'organization:update')).toHaveLength(15);
+  });
   it('Exceptions has a mobile drawer twin that mirrors its web sidebar entry (F1-1)', () => {
     const placements = MODULE_REGISTRY.inventory.placements;
     const web = placements.find(

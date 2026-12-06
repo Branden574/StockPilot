@@ -2,6 +2,7 @@ import { ChevronLeft, MapPin, Package, ShoppingCart, User2 } from 'lucide-react'
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { ScheduleStatusActions } from '@/components/schedule/schedule-status-actions';
@@ -11,6 +12,7 @@ import { formatOrderNumber } from '@stockpilot/core';
 import { createClient } from '@/lib/supabase/server';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
+import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { reportError } from '@/lib/error-reporter';
 import { formatEventRange } from '@/lib/schedule/event-range';
 import { formatNumber } from '@/lib/utils';
@@ -21,6 +23,12 @@ import { ScheduleService } from '@/server/services/schedule';
 import { WarehousesService } from '@/server/services/warehouses';
 
 import { can, resolveOrgTimezone } from '@stockpilot/core';
+
+// The Liquid Glass operations composition (stage 4: pages/ops.css, the
+// shared frame, and the board's own file where there is one): every rule is
+// scoped to this page's [data-glass-page] root and to glass, so Classic never
+// matches it (styles/liquid-glass/glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/ops.css';
 
 const STATUS_LABEL: Record<string, string> = {
   scheduled: 'Scheduled',
@@ -56,6 +64,23 @@ function handedOutLine(
   );
 }
 
+/** Before completion, with the Bundles module off: completing the event will
+ *  not hand its kit out (ScheduleService.update skips the hand-out, B108). */
+const KIT_NOT_HANDED_OUT_BUNDLES_OFF_LINE =
+  "This event's kit will not be handed out when it is marked complete, because Bundles is turned off.";
+
+/**
+ * A kit read the page expects to fail sometimes, shown as no name and not
+ * reported: the kit is gone, the member may not read kits, or Bundles was
+ * turned off in between. Anything else is reported.
+ */
+function expectedKitReadMiss(e: unknown): boolean {
+  return (
+    e instanceof ServiceError &&
+    (e.code === 'not_found' || e.code === 'forbidden' || e.code === 'module_disabled')
+  );
+}
+
 export default async function ScheduleEventDetailPage({
   params,
 }: {
@@ -65,6 +90,12 @@ export default async function ScheduleEventDetailPage({
   // A malformed id (a mistyped or cut-off link) is Page not found before
   // anything is read with it (B63).
   notFoundUnlessUuid(id);
+  // Schedule off (a stale link) is the module-off panel, before anything is read:
+  // the read below would refuse with module_disabled and reach the error page (B66).
+  const moduleAccess = await checkModuleAccess('schedule');
+  if (!moduleAccess.enabled) {
+    return <ModuleUnavailable moduleId="schedule" access={moduleAccess} />;
+  }
   // Mirrors /dashboard/schedule: schedule:read (or manage) can VIEW — the
   // calendar's event chips link here, so a read-only grantee must not dead-end
   // on a 404. Status changes + editing stay schedule:manage (the write UI
@@ -121,12 +152,21 @@ export default async function ScheduleEventDetailPage({
   // (B103), from its bundle_distributions row: a hand-out from a bundle page
   // that named this event may be of another kit, quantity or warehouse than
   // the event's own bundle fields.
+  //
+  // With the Bundles module off (B108) the kit is not read at all (the read
+  // asks for the module and would only fail), the card names no kit and links
+  // to no kit page, and before completion it says completing will not hand
+  // the kit out: ScheduleService.update skips the hand-out while Bundles is
+  // off. A Bundles state that could not be read is not "off": the page reads
+  // the kit as before.
   const distribution = event.bundleId ? event.bundleDistribution : null;
+  const bundlesAccess = event.bundleId ? await checkModuleAccess('bundles') : null;
+  const bundlesOff = bundlesAccess !== null && !bundlesAccess.enabled && !bundlesAccess.checkFailed;
   let linkedBundle: { id: string; name: string; sku: string | null } | null = null;
   let distributedBundleName: string | null = null;
   let bundleWarehouseName: string | null = null;
   let distributedWarehouseName: string | null = null;
-  if (event.bundleId) {
+  if (event.bundleId && !bundlesOff) {
     try {
       const bundlesSvc = await BundlesService.forCurrentUser();
       const detail = await bundlesSvc.get(event.bundleId);
@@ -135,19 +175,23 @@ export default async function ScheduleEventDetailPage({
         name: detail.bundle.name,
         sku: detail.bundle.sku,
       };
-    } catch {
-      /* ignore */
+    } catch (e) {
+      if (!expectedKitReadMiss(e)) {
+        void reportError(e, { tag: 'schedule.event.kit_read_failed', level: 'warning' });
+      }
     }
   }
-  if (distribution) {
+  if (distribution && !bundlesOff) {
     if (distribution.bundleId === event.bundleId) {
       distributedBundleName = linkedBundle?.name ?? null;
     } else {
       try {
         const bundlesSvc = await BundlesService.forCurrentUser();
         distributedBundleName = (await bundlesSvc.get(distribution.bundleId)).bundle.name;
-      } catch {
-        /* ignore */
+      } catch (e) {
+        if (!expectedKitReadMiss(e)) {
+          void reportError(e, { tag: 'schedule.event.kit_read_failed', level: 'warning' });
+        }
       }
     }
   }
@@ -167,7 +211,12 @@ export default async function ScheduleEventDetailPage({
   const timeZone = await timeZoneRead;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7">
+    <div
+      className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7"
+      data-glass-page="ops"
+      data-glass-view="schedule-entry"
+      data-glass-width="form"
+    >
       <PageHeader
         back={
           <PageHeaderBackLink href="/dashboard/schedule">
@@ -189,7 +238,13 @@ export default async function ScheduleEventDetailPage({
               <Button asChild variant="outline">
                 <Link href={`/dashboard/schedule/${id}/edit`}>Edit</Link>
               </Button>
-              <ScheduleStatusActions eventId={id} currentStatus={event.status} />
+              <ScheduleStatusActions
+                eventId={id}
+                currentStatus={event.status}
+                // B158 (r): completing hands the kit out again; with Bundles
+                // off it hands nothing out, so there is nothing to ask.
+                kitHandedOutWithoutEvent={event.kitHandedOutWithoutEvent === true && !bundlesOff}
+              />
             </>
           ) : undefined
         }
@@ -265,26 +320,28 @@ export default async function ScheduleEventDetailPage({
           aside={
             event.bundleDistributed ? (
               <Badge variant="success">Distributed</Badge>
-            ) : (
+            ) : bundlesOff ? undefined : (
               <Badge variant="outline">Pending</Badge>
             )
           }
           className="text-[13.5px]"
           bodyClassName="space-y-2"
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={`/dashboard/bundles/${event.bundleId}`}
-              className="font-medium hover:underline"
-            >
-              {linkedBundle?.name ?? 'Unknown bundle'}
-            </Link>
-            {linkedBundle?.sku ? (
-              <span className="text-muted-foreground font-mono text-[11px]">
-                {linkedBundle.sku}
-              </span>
-            ) : null}
-          </div>
+          {bundlesOff ? null : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/dashboard/bundles/${event.bundleId}`}
+                className="font-medium hover:underline"
+              >
+                {linkedBundle?.name ?? 'Unknown bundle'}
+              </Link>
+              {linkedBundle?.sku ? (
+                <span className="text-muted-foreground font-mono text-[11px]">
+                  {linkedBundle.sku}
+                </span>
+              ) : null}
+            </div>
+          )}
           {distribution ? (
             // What the event handed out, and nothing about the future (B103):
             // it kept saying the kit "will be distributed ... when this event
@@ -296,7 +353,11 @@ export default async function ScheduleEventDetailPage({
                 distributedWarehouseName,
               )}
             </p>
-          ) : event.status === 'completed' ? null : (
+          ) : event.status === 'completed' ? null : bundlesOff ? (
+            <p className="text-muted-foreground text-[12px]">
+              {KIT_NOT_HANDED_OUT_BUNDLES_OFF_LINE}
+            </p>
+          ) : (
             // Before completion: what completing the event will hand out. A
             // completed event with no distribution (its hand-out was refused,
             // its kit was added after it was completed, or its order closed

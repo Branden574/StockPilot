@@ -846,8 +846,13 @@ select ok(
 -- ══════════════════════════════════════════════════════════════════════════
 -- P. TEXT PROOFS
 -- ══════════════════════════════════════════════════════════════════════════
+-- 0495 added lines tagged -- pick-rack to the engine (the picker's chosen
+-- racks), each an added line only; they are stripped here too, so the
+-- expected value is unchanged (0495 P1 proves the engine minus them is this
+-- file's body). 0496 added lines tagged -- pick-local the same way (a pick
+-- draws only its order's warehouse; 0496 P1).
 select is(
-  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- 0373[^\n]*', '', 'g')) from pg_proc p
+  (select md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|pick-rack|pick-local)[^\n]*', '', 'g')) from pg_proc p
     where p.oid = 'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)'::regprocedure),
   '4be0f94c4390e7cd9c15a73e629133bf',
   'P1: the engine minus its tagged lines IS the 0359 apply_level_delta prosrc (md5)');
@@ -878,8 +883,13 @@ select is(
               -- tagged -- 0404 (kit checks, docket S4; the file was numbered 0404
               -- when it was written and reviewed, and its content is unchanged),
               -- each an added line only, so stripping them too leaves the
-              -- expected values unchanged.
-              md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|RX-1|0404)[^\n]*', '', 'g')) as stripped,
+              -- expected values unchanged. 0464 added lines tagged -- 0464 to
+              -- distribute_bundle (retry key match and flag; 0464 P4), each an
+              -- added line only, stripped here the same way. 0466 added lines
+              -- tagged -- 0466 to distribute_bundle (a key already on a
+              -- distribution of the kit is refused; 0466 P1), each an added line
+              -- only, stripped here the same way.
+              md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|RX-1|0404|0464|0466)[^\n]*', '', 'g')) as stripped,
               (select bool_and(btrim(m[1]) ~ '^(v_prov\s+public\.stock_draw;|v_prov := ledger\.apply_level_delta_for\([^;]+, true, v_user\);|draw,|v_prov,)\s+-- 0373$'
                                or btrim(m[1]) = '-- 0373: drawn before the insert (0197 drew after it), so this row carries its own draw.')
                  from regexp_matches(p.prosrc, '\n([^\n]*-- 0373[^\n]*)', 'g') m) as shapes_ok
@@ -1632,6 +1642,10 @@ select is(
 -- statement. S1 pins what the restatement was proven against; S2-S4 prove
 -- it equals them; S5-S6 count; S7-S13 prove when an answer is dropped.
 -- ══════════════════════════════════════════════════════════════════════════
+-- Re-pinned by 0505 (docket S47): user_can_access_warehouse was
+-- 76b4170f3d393e8a1f293ca3d4895955; it and _seal's warehouse arm both gained
+-- the act-as expiry term (0505's pgTAP L1 re-proves _seal against it), so S3's
+-- two_org_expired X1 is now out of scope on both sides.
 select is(
   (select string_agg(p.proname || ':' || md5(p.prosrc) || ':' || p.provolatile::text || ':' || p.prosecdef::text
                      || ':' || p.proconfig::text || ':' || pg_get_userbyid(p.proowner)
@@ -1645,7 +1659,11 @@ select is(
                        and (select array_agg(a.attname::text order by a.attname) from unnest(c.conkey) k(attnum)
                               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum)
                            = array['organization_id', 'user_id'])::text,
-  'caller_can_write_location:188634bf8552a0064bfbf1ebfecf814f:s:true:{search_path=public}:postgres:false:false:u,has_org_role:10422b29a6e15acd003d4f11ed28e90c:s:true:{search_path=public}:postgres:false:false:u,is_org_member:76492a6556e9f6a7c33d942aa9726f9f:s:true:{search_path=public}:postgres:false:false:u,user_can_access_warehouse:76b4170f3d393e8a1f293ca3d4895955:s:true:{search_path=public}:postgres:false:false:u|true',
+  -- Re-pinned by 0508 (S53; user_can_access_warehouse was c3e618bb3c05d227e1f61686e5a1848f):
+  -- three lines tagged -- S53 answer only for the caller, an admin of the warehouse's
+  -- organization or the service role; without them the body is c3e618bb exactly (0508 R2).
+  -- _seal asks about the drawer, who is the caller, so S2-S4 hold unchanged.
+  'caller_can_write_location:188634bf8552a0064bfbf1ebfecf814f:s:true:{search_path=public}:postgres:false:false:u,has_org_role:10422b29a6e15acd003d4f11ed28e90c:s:true:{search_path=public}:postgres:false:false:u,is_org_member:76492a6556e9f6a7c33d942aa9726f9f:s:true:{search_path=public}:postgres:false:false:u,user_can_access_warehouse:6b0d95acda0562cdf5d87ab8c1afad44:s:true:{search_path=public}:postgres:false:false:u|true',
   'S1: the four predicates ledger._seal restates are the text, volatility, SECURITY DEFINER, search_path, owner, STRICT, LEAKPROOF and PARALLEL it was proven against, and organization_members is unique on (organization_id, user_id) (has_org_role''s limit 1 row is the only row). The preflight refuses the same drift at push time. If this fails, re-prove _seal (S2-S4) before updating both pins');
 
 -- Nine locations: WA rack, WA Unplaced, WA Staging, the home Site, the WB
@@ -1721,8 +1739,8 @@ select is(
   $s$staff=A1:in,UA:in,SA:in,S:in,B1:out,F1:out,FS:out,X1:out,null:out#live=true#same_by_location=true
 staff_no_wh=A1:out,UA:out,SA:out,S:in,B1:out,F1:out,FS:out,X1:out,null:out#live=true#same_by_location=true
 two_org=A1:in,UA:in,SA:in,S:in,B1:out,F1:in,FS:in,X1:in,null:out#live=true#same_by_location=true
-two_org_expired=A1:in,UA:in,SA:in,S:in,B1:out,F1:out,FS:out,X1:in,null:out#live=true#same_by_location=true$s$,
-  'S3: staff personas equal the live predicates per location: WA staff; staff with no warehouse (only org-level); a foreign manager who is WA staff at home (X1 is in scope through the WAREHOUSE''s organization); and one whose foreign membership expired (user_can_access_warehouse has no impersonation filter, is_org_member does)');
+two_org_expired=A1:in,UA:in,SA:in,S:in,B1:out,F1:out,FS:out,X1:out,null:out#live=true#same_by_location=true$s$,
+  'S3: staff personas equal the live predicates per location: WA staff; staff with no warehouse (only org-level); a foreign manager who is WA staff at home (X1 is in scope through the WAREHOUSE''s organization); and one whose foreign membership expired (since 0505 user_can_access_warehouse tests the expiry as is_org_member does, so X1 is out of scope too)');
 select is(
   pg_temp.mirror('viewer', :u_vwr) || E'\n' || pg_temp.mirror('auditor', :u_aud) || E'\n'
   || pg_temp.mirror('outsider', :u_out) || E'\n' || pg_temp.mirror('disabled', :u_dis) || E'\n'

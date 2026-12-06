@@ -3,23 +3,16 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { ForbiddenError } from '@/lib/auth/warehouse';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
-import { ServiceError } from '@/server/services/context';
 import { CycleCountsService } from '@/server/services/cycle-counts';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
-  if (error instanceof ServiceError) return err(error.code, error.message);
-  // ForbiddenError comes out of assertWarehouseAccess when the caller
-  // isn't allowed to touch the warehouse. Map it to the 'forbidden'
-  // ActionResult code so the client toast says "permission denied"
-  // instead of a generic "Unknown error".
-  if (error instanceof ForbiddenError) return err('forbidden', error.message);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  return actionErrorResult(error, 'actions.cycle_counts');
 }
 
 const startSchema = z
@@ -173,6 +166,34 @@ export async function assignCycleCountAction(input: {
     revalidatePath('/dashboard/cycle-counts');
     revalidatePath(`/dashboard/cycle-counts/${parsed.data.id}`);
     return ok({ id: row.id, assignedTo: row.assigned_to });
+  } catch (e) {
+    return toResult(e);
+  }
+}
+
+const addNoteSchema = z.object({
+  id: z.string().uuid(),
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Write a note first.')
+    .max(1000, 'A note can be at most 1000 characters.'),
+});
+
+/** Adds a note to a completed or canceled count; returns the count's whole notes. */
+export async function addCycleCountNoteAction(input: {
+  id: string;
+  text: string;
+}): Promise<ActionResult<{ notes: string }>> {
+  const parsed = addNoteSchema.safeParse(input);
+  if (!parsed.success)
+    return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
+  try {
+    const svc = await CycleCountsService.forCurrentUser();
+    const result = await svc.addNote(parsed.data.id, parsed.data.text);
+    revalidatePath('/dashboard/cycle-counts');
+    revalidatePath(`/dashboard/cycle-counts/${parsed.data.id}`);
+    return ok(result);
   } catch (e) {
     return toResult(e);
   }

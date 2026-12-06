@@ -57,6 +57,13 @@ interface BaseProps {
    * outside it, so an action in a toast cannot be pressed.
    */
   errorAction?: { label: string; onClick: () => void } | null;
+  /**
+   * More fields the action needs (a password, a code), shown after the
+   * type-to-confirm input and before `error`. The caller owns their state.
+   */
+  extra?: React.ReactNode;
+  /** While true the action stays disabled: the fields in `extra` are not complete. */
+  confirmBlocked?: boolean;
 }
 
 interface StandardProps extends BaseProps {
@@ -102,6 +109,8 @@ export function DestructiveConfirm(props: DestructiveConfirmProps) {
     tone = 'destructive',
     error = null,
     errorAction = null,
+    extra = null,
+    confirmBlocked = false,
   } = props;
 
   const severity: Severity = props.severity ?? 'standard';
@@ -135,7 +144,7 @@ export function DestructiveConfirm(props: DestructiveConfirmProps) {
   }, [open, severity]);
 
   const matches = expected == null ? true : typed === expected;
-  const confirmDisabled = pending || !matches;
+  const confirmDisabled = pending || !matches || confirmBlocked;
 
   async function handleConfirm() {
     if (confirmDisabled) return;
@@ -151,16 +160,16 @@ export function DestructiveConfirm(props: DestructiveConfirmProps) {
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent data-glass-variant="confirm">
         <DialogHeader>
           <DialogTitle className={tone === 'destructive' ? 'text-destructive' : undefined}>
             {title}
           </DialogTitle>
           <DialogDescription asChild>
-            <div className="space-y-2 text-[13px] text-muted-foreground">
+            <div className="text-muted-foreground space-y-2 text-[13px]">
               <div>{description}</div>
               {severity === 'critical' && (
-                <p className="font-medium text-destructive">This cannot be undone.</p>
+                <p className="text-destructive font-medium">This cannot be undone.</p>
               )}
             </div>
           </DialogDescription>
@@ -170,7 +179,7 @@ export function DestructiveConfirm(props: DestructiveConfirmProps) {
           <div className="space-y-1.5">
             <Label htmlFor="destructive-confirm-input">
               Type{' '}
-              <code className="rounded border border-[var(--ed-line-strong)] bg-sunk px-1 py-0.5 font-mono text-xs">
+              <code className="bg-sunk rounded border border-[var(--ed-line-strong)] px-1 py-0.5 font-mono text-xs">
                 {expected}
               </code>{' '}
               to confirm
@@ -193,6 +202,8 @@ export function DestructiveConfirm(props: DestructiveConfirmProps) {
             />
           </div>
         )}
+
+        {extra}
 
         {error ? (
           <div className="space-y-2">

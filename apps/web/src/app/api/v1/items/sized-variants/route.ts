@@ -3,12 +3,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { bodyAnswersNewRack, bulkCreateSizedVariantsSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,7 +33,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle mirroring POST /api/v1/items: 60 requests per minute.
   //
@@ -85,10 +84,12 @@ export async function POST(req: NextRequest) {
     // The phone in the field asks "Create new rack?" on its own screen and
     // sends no answer: a body without `confirmNewRack` keeps creating the
     // rack as before. Same rule, same reason, as POST /api/v1/items.
-    const { rows, placementFailed } = await svc.bulkCreateSizedVariants(
-      parsed.data,
-      bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true },
-    );
+    const { rows, placementFailed } = await svc.bulkCreateSizedVariants(parsed.data, {
+      // Nothing in this request has written before the create, so a failed
+      // read of the caller's own access may answer the retryable 503.
+      retryableWhenAccessUnreadable: true,
+      ...(bodyAnswersNewRack(json) ? {} : { allowUnconfirmedNewRack: true }),
+    });
 
     // New items change the org's cached Items/Books list — invalidate so the
     // next dashboard view sees them (mirrors POST /api/v1/items).
@@ -107,19 +108,14 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        // `details` carries the SHOE_SIZE_REQUIRED / VARIANT_ALREADY_EXISTS code
-        // when the service set one, so the native client can render the mapped
-        // title/action rather than raw text.
-        { error: e.code, message: e.message, details: e.details ?? null },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.items.sized-variants.create' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status and words, with the `details` the service
+    // set (the SHOE_SIZE_REQUIRED / VARIANT_ALREADY_EXISTS code); no `details`
+    // key when it set none. A warehouse refusal is a 403, and the retryable
+    // 503 when the caller's own access could not be read, as POST
+    // /api/v1/items answers it (both before anything is written); a fault is
+    // reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.items.sized-variants.create', {
+      organizationId: ctx.organizationId,
+    });
   }
 }

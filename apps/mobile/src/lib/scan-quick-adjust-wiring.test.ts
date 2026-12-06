@@ -21,6 +21,12 @@ import { describe, expect, it } from 'vitest';
  * excludes app/ screens from compilation (they import native modules at top
  * level), so there is no unit seam to call — same technique as
  * expected-exclusion-screens.test.ts.
+ *
+ * 2026-12 (by-hand guards): each button opens the reason sheet
+ * (src/components/manual-adjust-sheet.tsx) with its change filled in; the
+ * sheet saves through the same adjust(), with the chosen reason, and shows the
+ * open purchase order warning when the server answers with it. The fixed
+ * history words "Mobile scan" are gone: the reason is what the person chose.
  */
 
 const scan = readFileSync(
@@ -30,7 +36,7 @@ const scan = readFileSync(
 
 /** The body of the scan tab's `async function adjust(...)`. */
 function adjustBody(): string {
-  const start = scan.indexOf('async function adjust(delta: number)');
+  const start = scan.indexOf('async function adjust(');
   const end = scan.indexOf('const unconfirmed = useUnconfirmedStock', start);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
@@ -45,10 +51,30 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
   it("sends through the item screen's sender (POST /api/v1/items/<id>/adjust)", () => {
     // submitItemAdjust -> adjustItemStock -> the permission-enforcing route;
     // its payload and status handling are unit-tested in item-adjust.test.ts.
-    expect(scan).toMatch(/import \{ SCAN_ADJUST_REASON, submitItemAdjust \} from '@\/lib\/item-adjust';/);
-    expect(adjustBody()).toMatch(
-      /await submitItemAdjust\(itemId, delta, \{\s*defaultReason: SCAN_ADJUST_REASON,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
+    expect(scan).toMatch(
+      /import \{\s*submitItemAdjust,\s*type ItemAdjustOutcome,\s*type StockReasonChoice,\s*\} from '@\/lib\/item-adjust';/,
     );
+    expect(adjustBody()).toMatch(
+      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgedPurchaseOrderIds,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
+    );
+  });
+
+  it('each button opens the reason sheet with its change; the sheet saves through adjust()', () => {
+    for (const [label, delta] of [
+      ['−1', '-1'],
+      ['\\+1', '1'],
+      ['\\+5', '5'],
+      ['\\+25', '25'],
+    ]) {
+      expect(scan).toMatch(
+        new RegExp(`<ActionBtn label="${label}" onPress=\\{\\(\\) => setAdjustDelta\\(${delta}\\)\\}`),
+      );
+    }
+    expect(scan).toMatch(/<ManualAdjustSheet\s*visible=\{adjustDelta !== null\}/);
+    expect(scan).toMatch(/onSubmit=\{adjust\}/);
+    // The warning is the sheet's to show; saved and unconfirmed close it.
+    expect(adjustBody()).toMatch(/if \(outcome\.kind === 'open_po'\) return outcome;/);
+    expect(adjustBody()).toMatch(/setAdjustDelta\(null\);\s*if \(outcome\.kind === 'unconfirmed'\)/);
   });
 
   // The scan tab stays online-only: it passes no `offline`, so no tap here is
@@ -84,7 +110,7 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
     expect(scan).toMatch(/\{unconfirmedScanLabel\(unconfirmed\)\}/);
     // Every read of the card's item reports its total and when it was sent.
     expect(scan).toMatch(
-      /const reportRead = unconfirmedStock\.beginRead\(id\);\s*const \{ data: row \} = await supabase/,
+      /const reportRead = unconfirmedStock\.beginRead\(id\);\s*const \{ data: row, error: rowError \} = await supabase/,
     );
     expect(scan).toMatch(/if \(!row\) return null;[\s\S]{0,500}reportRead\(Number\(/);
     // ...and it re-reads once when the bound passes.
@@ -93,7 +119,8 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
 
   it('a re-read cannot repaint over a newer answer or onto another item', () => {
     expect(adjustBody()).toMatch(/rereadSeq\.current\+\+;/);
-    expect(scan).toMatch(/if \(seq !== rereadSeq\.current \|\| !found\) return;/);
+    // A read that failed ('failed', B124) keeps the card too.
+    expect(scan).toMatch(/if \(seq !== rereadSeq\.current \|\| !found \|\| found === 'failed'\) return;/);
     expect(scan).toMatch(/setItem\(\(prev\) => \(prev && prev\.id === itemId \? found : prev\)\);/);
   });
 
@@ -108,10 +135,10 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
     const code = scan.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     // The helper's own call is the only bare paint of a looked-up item...
     expect(code.match(/setItem\(found\)/g)?.length).toBe(1);
-    // ...and the barcode scan, the placement pick and both "just created"
-    // cards all go through it.
-    expect(code.match(/showScannedItem\(found\)/g)?.length).toBe(4);
-    expect(code).toMatch(/const found = await loadItemById\(candidate\.id\);[\s\S]{0,80}if \(found\) showScannedItem\(found\);/);
+    // ...and the barcode scan, the placement pick, both "just created"
+    // cards and a photo's match in the workspace all go through it.
+    expect(code.match(/showScannedItem\(found\)/g)?.length).toBe(5);
+    expect(code).toMatch(/const found = await loadItemById\(candidate\.id\);[\s\S]{0,300}\} else if \(found\) showScannedItem\(found\);/);
   });
 
   // Same class as the item screen's photo replace: a spread of the copy taken

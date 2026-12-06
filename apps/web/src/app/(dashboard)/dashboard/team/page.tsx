@@ -19,6 +19,12 @@ import { env } from '@/lib/env';
 
 import { can, resolveOrgTimezone, resolveTerminology, type Role } from '@stockpilot/core';
 
+// The Liquid Glass insights composition (stage 4: pages/insights.css, the
+// lane's shared frame): every rule is scoped to this page's
+// [data-glass-page] root and to glass, so Classic never matches it
+// (styles/liquid-glass/glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/insights.css';
+
 export default async function TeamPage() {
   const ctx = await requireOrgContext();
 
@@ -52,22 +58,19 @@ export default async function TeamPage() {
     effectiveNavLabel('/dashboard/team', 'Team').catch(() => 'Team'),
   ]);
 
-  const [members, invites, chartersList, warehousesList, warehouseCharters] =
-    await Promise.all([
-      team.listMembers(),
-      team.listPendingInvites(),
-      charterSvc.list(),
-      warehouseSvc.listNames(),
-      whCharterSvc.listPairs(),
-    ]);
+  const [members, invites, chartersList, warehousesList, warehouseCharters] = await Promise.all([
+    team.listMembers(),
+    team.listPendingInvites(),
+    charterSvc.list(),
+    warehouseSvc.listNames(),
+    whCharterSvc.listPairs(),
+  ]);
 
   // Load categories + grants in a second wave so the grants query can
   // scope to ACTUAL viewer user_ids (avoiding orphan rows for users
   // who were once viewers, since RLS only deletes assignments when
   // the user is removed from the org).
-  const viewerUserIds = members
-    .filter((m) => m.role === 'viewer')
-    .map((m) => m.user_id);
+  const viewerUserIds = members.filter((m) => m.role === 'viewer').map((m) => m.user_id);
 
   // Charters members hold that the active list lacks: an archived or inactive
   // charter keeps its warehouse links and members' assignments, so the member
@@ -94,8 +97,12 @@ export default async function TeamPage() {
     // Up to LOOKUP_ROW_CEILING (the first by name, then id), reported once.
     // A list cut there is for display only: the dialog's save sends the
     // member's whole grant set, seeded from the grants read below, so a grant
-    // it could not show is kept, and Select all past 500 categories is
-    // refused by the action (user-categories.ts).
+    // it could not show is kept. A web save sends at most LOOKUP_ROW_CEILING
+    // grants (the action's cap, 500 before B90); the phone's per-category
+    // grants have no cap yet (B86), so a viewer can hold more, and the save's
+    // prior read then marks its audit incomplete. Past the ceiling of
+    // categories, Select all ticks only the listed ones (a known edge, B90
+    // notes: disabling it needs approved wording).
     fetchAllRows<{ id: string; name: string }>(
       (from, to) =>
         supabase
@@ -123,19 +130,21 @@ export default async function TeamPage() {
     // is defense in depth (RLS also enforces).
     //
     // Batched and paged: one `.in()` of every viewer fails past ~215 ids
-    // locally and ~395 in production, and a viewer can hold up to 500
+    // locally and ~395 in production, and a viewer can hold up to 10,000
     // grants, so one unpaged read was cut at 1000 rows. Either way the
     // dialog showed a viewer with fewer grants than they have, and saving
     // it would have written that back. A failed batch THROWS (error
     // boundary) rather than show wrong access.
-    fetchAllRowsByIds<GrantRow>(viewerUserIds, (batch) => (from, to) =>
-      supabase
-        .from('user_category_assignments')
-        .select('user_id, category_id')
-        .eq('organization_id', ctx.organizationId)
-        .in('user_id', batch)
-        .order('id', { ascending: true })
-        .range(from, to),
+    fetchAllRowsByIds<GrantRow>(
+      viewerUserIds,
+      (batch) => (from, to) =>
+        supabase
+          .from('user_category_assignments')
+          .select('user_id, category_id')
+          .eq('organization_id', ctx.organizationId)
+          .in('user_id', batch)
+          .order('id', { ascending: true })
+          .range(from, to),
     ),
     readCharterLabels(
       (ids) => charterSvc.namesByIds(ids),
@@ -161,7 +170,12 @@ export default async function TeamPage() {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7">
+    <div
+      className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7"
+      data-glass-page="insights"
+      data-glass-view="team"
+      data-glass-width="wide"
+    >
       <TeamManager
         title={title}
         subline="Invite, assign roles, and manage workspace access."

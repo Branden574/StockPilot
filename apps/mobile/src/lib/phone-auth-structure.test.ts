@@ -9,12 +9,14 @@ import { AA_TEXT, AA_UI, contrast } from '../components/ui/__fixtures__/contrast
 import {
   TOUCHABLE_TAG,
   attrText,
+  listTsx,
   parseTsx,
   readSource,
   tagOf,
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { classicFlat, flatNorm, printClassic } from './__fixtures__/classic-projection';
 import { TYPE_CEILING, capTo, palette, type Palette } from './theme';
 
 /**
@@ -78,6 +80,15 @@ function flat(src: string): string {
 /** A file's code, comments dropped and whitespace flattened. */
 function code(file: string): string {
   return flat(codeOnly(sourceOf(file)));
+}
+
+/**
+ * The code Classic runs (every Liquid Glass branch folded to Classic), in
+ * one spelling (flatNorm): a pin on Classic's exact text reads this, so a
+ * glass branch beside a Classic value neither hides it nor breaks the pin.
+ */
+function classicCode(file: string): string {
+  return classicFlat(sourceOf(file), file);
 }
 
 /** A `name: {...}` entry of a file's StyleSheet.create (2-space indent). */
@@ -145,16 +156,150 @@ it('the auth group is still the headerless stack named (auth), on the page colou
 describe('the auth shell: the brand on a flat ground', () => {
   it('the mint wash is gone (MintWash painted nothing), the lockup and gutters stay', () => {
     const shell = code(SHELL);
+    const classic = classicCode(SHELL);
     expect(shell).not.toContain('MintWash');
     expect(shell).not.toContain('mint-wash');
     expect(shell).toContain('<BrandLockup size={26} />');
     expect(shell).toContain(
       'paddingTop: Math.max(insets.top, 24) + 16, paddingHorizontal: 24, paddingBottom: 12,',
     );
-    expect(shell).toContain('<View style={[styles.root, { backgroundColor: c.paper }]}>');
-    expect(shell).toContain(
-      '<View style={[styles.content, { paddingBottom: insets.bottom }, contentStyle]}>',
+    expect(classic).toContain(
+      flatNorm('<View style={[styles.root, { backgroundColor: c.paper }]}>'),
     );
+    expect(classic).toContain(
+      flatNorm('<View style={[styles.content, { paddingBottom: insets.bottom }, contentStyle]}>'),
+    );
+    // Liquid Glass: the scene behind the shell, the ground clear over it.
+    expect(shell).toContain('{lg ? <SceneBackground /> : null}');
+    expect(shell).toContain("backgroundColor: lg ? 'transparent' : c.paper");
+  });
+});
+
+// The passkey notice's simulator walk (part-2-phone, steps 12 and 22) found
+// the shell did not scroll: at AX3 and AX5 the notice's words ran off the
+// foot of an iPhone 17 Pro and an iPhone SE and its three buttons could not
+// be reached, and the code screen's Verify and way out sat under the number
+// pad. The Dynamic Type policy keeps body copy uncapped, so the fix is room,
+// not smaller words.
+describe('the auth shell: the content scrolls when it is taller than the screen', () => {
+  const sf = treeOf(SHELL);
+  const found: { el: JsxNode; ancestors: JsxNode[] }[] = [];
+  walkJsx(sf, (el, ancestors) => {
+    if (tagOf(el, sf) === 'ScrollView') found.push({ el, ancestors: [...ancestors] });
+  });
+
+  // Mutation caught: the ScrollView removed (the walk's FAIL), or a second one.
+  it('one ScrollView, holding the content view', () => {
+    expect(found).toHaveLength(1);
+    const scroll = found[0]!.el;
+    expect(ts.isJsxElement(scroll)).toBe(true);
+    const kids = (scroll as ts.JsxElement).children
+      .map((ch) => ch.getText(sf).trim())
+      .filter(Boolean);
+    expect(kids).toEqual(['{content}']);
+    // Without the scroll (sign-in) the same content view stands in its place.
+    expect(code(SHELL)).toMatch(/\{scroll \? \( <KeyboardAvoidingView[\s\S]*\) : \( content \)\}/);
+    expect(code(SHELL)).toContain('scroll = true,');
+  });
+
+  // Mutation caught: a bounce on a screen that fits (it would move at Large,
+  // where nothing moved before); a first tap with the number pad up spent on
+  // putting the pad away instead of pressing Verify or the way out; a
+  // container that stops at its content, so the lock's centre and footer, and
+  // a glass sheet at the foot, lose their places.
+  it('at Large nothing moves: the container fills the height, no bounce, taps go through', () => {
+    const scroll = found[0]!.el;
+    expect(attrText(scroll, 'style', sf)).toBe('styles.fill');
+    expect(attrText(scroll, 'contentContainerStyle', sf)).toBe('styles.scrollContent');
+    expect(attrText(scroll, 'alwaysBounceVertical', sf)).toBe('false');
+    expect(attrText(scroll, 'keyboardShouldPersistTaps', sf)).toBe('handled');
+    expect(attrText(scroll, 'showsVerticalScrollIndicator', sf)).toBe('false');
+    expect(styleBlock(SHELL, 'scrollContent').trim()).toBe('flexGrow: 1,');
+    expect(styleBlock(SHELL, 'fill').trim()).toBe('flex: 1,');
+    // The content view keeps its flex, gutters and foot inset (pinned above).
+    expect(styleBlock(SHELL, 'content')).toContain('flex: 1,');
+  });
+
+  // React Native's KeyboardAvoidingView pads by `frame.y + frame.height -
+  // keyboardTop` with the frame its parent lays it out in, so its parent must
+  // start at the top of the screen: the shell's root. Mutation caught: no
+  // keyboard handling (the code screen's buttons under the pad), one that does
+  // nothing on iOS, or one moved under anything that starts lower.
+  it('the scroll sits directly in a keyboard-avoiding view, a child of the root', () => {
+    const chain = found[0]!.ancestors;
+    const kav = chain[chain.length - 1]!;
+    expect(tagOf(kav, sf)).toBe('KeyboardAvoidingView');
+    expect(attrText(kav, 'behavior', sf)).toBe("Platform.OS === 'ios' ? 'padding' : undefined");
+    expect(attrText(kav, 'style', sf)).toBe('styles.fill');
+    expect(attrText(kav, 'keyboardVerticalOffset', sf)).toBeUndefined();
+    expect(chain).toHaveLength(2);
+    expect(attrText(chain[0]!, 'style', sf)).toBe(
+      "[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]",
+    );
+  });
+
+  // The Dynamic Type policy: body copy and the gates' words are never capped,
+  // and nothing shrinks text to fit.
+  it('the shell caps and shrinks no text', () => {
+    expect(code(SHELL)).not.toContain('maxFontSizeMultiplier');
+    expect(code(SHELL)).not.toContain('allowFontScaling');
+    expect(code(SHELL)).not.toContain('adjustsFontSizeToFit');
+  });
+});
+
+describe('every screen in the shell scrolls in it, except sign-in, which brings its own', () => {
+  const users = new Map<string, (string | undefined)[]>();
+  for (const abs of listTsx(path.join(MOBILE_ROOT, 'app'), path.join(MOBILE_ROOT, 'src'))) {
+    const file = path.relative(MOBILE_ROOT, abs);
+    if (!sourceOf(file).includes('<AuthShell')) continue;
+    const sf = treeOf(file);
+    walkJsx(sf, (el) => {
+      if (tagOf(el, sf) !== 'AuthShell') return;
+      users.set(file, [...(users.get(file) ?? []), attrText(el, 'scroll', sf)]);
+    });
+  }
+
+  // Mutation caught: a gate turning the scroll off (its buttons unreachable at
+  // AX5 again), sign-in getting the shell's scroll and keyboard view inside its
+  // own (two of each, padding twice), or a new screen in the shell no one
+  // looked at.
+  it('the five screens, and only sign-in turns the scroll off', () => {
+    expect(Object.fromEntries(users)).toEqual({
+      [SIGN_IN]: ['false'],
+      [DISABLED]: [undefined],
+      [MFA]: [undefined],
+      [LOCK]: [undefined],
+      'src/components/passkey-only-notice.tsx': [undefined],
+    });
+  });
+
+  // Mutation caught: sign-in's own scroll or keyboard view removed while the
+  // shell's stays off.
+  it('sign-in keeps its own ScrollView inside its own keyboard-avoiding view', () => {
+    const sf = treeOf(SIGN_IN);
+    const chains: string[][] = [];
+    walkJsx(sf, (el, ancestors) => {
+      if (tagOf(el, sf) === 'ScrollView') chains.push(ancestors.map((a) => tagOf(a, sf)));
+    });
+    expect(chains).toEqual([['KeyboardAvoidingView', 'AuthShell']]);
+  });
+
+  // The code screen's box keeps its focus and keypad as before; only its own
+  // 26pt digits keep the input ceiling they had.
+  it('the code screen keeps autofocus, the number pad and the one-time code', () => {
+    const mfa = code(MFA);
+    expect(mfa).toContain('keyboardType="number-pad"');
+    expect(mfa).toContain('textContentType="oneTimeCode"');
+    expect(mfa).toContain('autoFocus');
+    expect(mfa).toContain('maxFontSizeMultiplier={CODE_CAP}');
+  });
+
+  // The notice's words grow with the reader's text size: room, not caps.
+  it('the passkey notice caps none of its words', () => {
+    const notice = code('src/components/passkey-only-notice.tsx');
+    expect(notice).not.toContain('maxFontSizeMultiplier');
+    expect(notice).not.toContain('allowFontScaling');
+    expect(notice).not.toContain('adjustsFontSizeToFit');
   });
 });
 
@@ -208,7 +353,15 @@ describe('Welcome: every word, the way in, the muted words readable', () => {
     expect(els).toHaveLength(1);
     expect(attrText(els[0]!.el, 'accessibilityRole', sf)).toBe('button');
     expect(attrText(els[0]!.el, 'hitSlop', sf)).toBeUndefined();
-    expect(attrText(els[0]!.el, 'style', sf)).toBe('styles.signInFrame');
+    // Classic's frame is the frame alone; Liquid Glass lays the pill over it.
+    expect(classicCode(WELCOME)).toContain(
+      flatNorm(
+        'onPress={() => router.push(\'/(auth)/sign-in\')} accessibilityRole="button" style={styles.signInFrame}',
+      ),
+    );
+    expect(flat(attrText(els[0]!.el, 'style', sf) ?? '')).toMatch(
+      /^\[ ?styles\.signInFrame, lg && GLASS_AUTH\.pill,/,
+    );
     const frame = styleBlock(WELCOME, 'signInFrame');
     // 44pt each way: the words alone are about 39pt wide (32pt at the
     // smallest text size), and at base hitSlop made the target about 59pt.
@@ -372,9 +525,10 @@ describe('Sign in: every control, word and path', () => {
   });
 
   it('errors read in the refusal colour of the mode (the fixed red was 3.09:1 on the dark card) and are said aloud', () => {
-    expect(signIn).toContain('<Body size={13} color={c.critText}> {error} </Body>');
+    // The screen's own error, else why the phone was signed out (sign-in-notice.test.ts).
+    expect(signIn).toContain('<Body size={13} color={c.critText}> {shownError} </Body>');
     expect(src).not.toContain('#b03a3a');
-    expect(signIn).toContain('if (error) AccessibilityInfo.announceForAccessibility(error);');
+    expect(signIn).toContain('if (shownError) AccessibilityInfo.announceForAccessibility(shownError);');
   });
 
   it('Face ID sign-in, the opt-in sheet, autofill and the keyboard behaviour are unchanged', () => {
@@ -394,10 +548,15 @@ describe('Sign in: every control, word and path', () => {
   });
 
   it('the invite line and the divider word read in the muted ink', () => {
+    const classic = classicCode(SIGN_IN);
     expect(signIn).toContain('<Mono size={10.5} tracking={0.18} upper color={c.ink3}> or </Mono>');
-    expect(signIn).toContain(
-      "<Body size={13} color={c.ink3} style={{ textAlign: 'center' }}> New to StockPilot?",
+    expect(classic).toContain(
+      flatNorm(
+        "<Body size={13} color={c.ink3} style={{ textAlign: 'center' }}> New to StockPilot?",
+      ),
     );
+    // Liquid Glass reads the invite line in ink-2 on the card (AA there too).
+    expect(signIn).toContain('color={lg ? lg.c.ink2 : c.ink3}');
   });
 });
 
@@ -410,12 +569,37 @@ describe('the account-disabled gate', () => {
     expect(screen).toContain('{ACCOUNT_DISABLED_MESSAGE}');
     expect(screen).not.toContain(ACCOUNT_DISABLED_TITLE);
     expect(screen).not.toContain(ACCOUNT_DISABLED_MESSAGE);
-    expect(screen).toContain('<Display size={28} accessibilityRole="header">');
-    expect(screen).toContain(
-      '<Button block variant="outline" onPress={() => void onSignOut()} disabled={busy}> Sign out </Button>',
+    const classic = classicCode(DISABLED);
+    expect(classic).toContain(flatNorm('<Display size={28} accessibilityRole="header">'));
+    expect(classic).toContain(
+      flatNorm(
+        '<Button block variant="outline" onPress={() => void onSignOut()} disabled={busy}> Sign out </Button>',
+      ),
     );
     expect(screen).toContain('const ended = await signOutToFallback();');
-    expect(screen).toContain('<View style={[styles.iconRing, { borderColor: c.hair2 }]}>');
+    expect(classic).toContain(
+      flatNorm('<View style={[styles.iconRing, { borderColor: c.hair2 }]}>'),
+    );
+    // Liquid Glass keeps the same header, words and the one Sign out button.
+    expect(screen).toContain('accessibilityRole="header"');
+    expect((screen.match(/<Button\b/g) ?? []).length).toBe(1);
+  });
+});
+
+describe('the gates in Liquid Glass keep the boards tiles and rhythm', () => {
+  it('account disabled: the danger tile at the .empty-ic glyph, the line 14 from the heading and Sign out', () => {
+    const disabled = code(DISABLED);
+    expect(disabled).toContain('size={GLASS_STATE_GLYPH}');
+    expect(disabled).toContain(
+      'lg ? [styles.message, GLASS_AUTH.centredText, GLASS_AUTH.gateLine] : styles.message',
+    );
+  });
+
+  it('MFA: the shield on the accent wash in accent text at the .empty-ic glyph', () => {
+    const mfa = code(MFA);
+    expect(mfa).toContain("lg && { backgroundColor: glassStateTile(lg, 'accent').fill }");
+    expect(mfa).toContain('size={lg ? GLASS_STATE_GLYPH : 30}');
+    expect(mfa).toContain("color={lg ? glassStateTile(lg, 'accent').ink : c.ink}");
   });
 });
 
@@ -495,8 +679,15 @@ describe('the biometric lock', () => {
     expect(lock).toContain('if (splashActive) return;');
     expect(lock).toContain('if (attempted) return;');
     expect(lock).toContain('void tryUnlock();');
+    // Classic's ghost button; Liquid Glass draws the board's .ios-btn.gray
+    // (iOS-NotifyFlow step 2), which is the outline variant's glass look.
+    expect(classicCode(LOCK)).toContain(
+      flatNorm(
+        '<Button block variant="ghost" onPress={signOutToFallback}> Use password instead </Button>',
+      ),
+    );
     expect(lock).toContain(
-      '<Button block variant="ghost" onPress={signOutToFallback}> Use password instead </Button>',
+      "<Button block variant={lg ? 'outline' : 'ghost'} onPress={signOutToFallback}> Use password instead </Button>",
     );
   });
 
@@ -606,7 +797,14 @@ describe('the Face ID opt-in sheet', () => {
   });
 
   it('the grabber is the faint ink token, the pip the accent, the settings path in the body face', () => {
-    expect(sheet).toContain('<View style={[styles.grabber, { backgroundColor: c.ink5 }]} />');
+    // Classic's grabber, read off the Classic projection (Liquid Glass draws
+    // it in --ios-sep in its own branch).
+    expect(flat(printClassic(sourceOf(OPT_IN), OPT_IN))).toMatch(
+      /<View style=\{\[styles\.grabber, \{ backgroundColor: c\.ink5 \}\]\}\s*\/>/,
+    );
+    expect(sheet).toContain(
+      '<View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />',
+    );
     expect(sheet).toContain('<View style={[styles.pip, { backgroundColor: c.accent }]} />');
     expect(sheet).toContain(
       '<Body color={c.ink} style={{ fontFamily: FONT.display }}> Settings · Security </Body>',

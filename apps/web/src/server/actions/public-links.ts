@@ -4,13 +4,14 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
-import { assertPermission, ServiceError, withContext } from '@/server/services/context';
+import { assertPermission, withContext } from '@/server/services/context';
 import {
   PublicLinksService,
   publicLinkSchema,
   type EffectiveCatalogCount,
   type PublicLinkCandidateRow,
 } from '@/server/services/public-links';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
@@ -20,15 +21,14 @@ import { err, ok, type ActionResult } from '@stockpilot/core';
  *   1. parses input with zod,
  *   2. asserts `public_links:manage` explicitly (the service's gate() asserts
  *      it again — belt and suspenders, and RLS re-enforces on every write),
- *   3. delegates to the service, which audits and revalidates the
- *      `public-catalog-<linkId>` cache tag itself.
- * Cache-tag invalidation NEVER happens here — the service owns it.
+ *   3. delegates to the service, which audits and drops the link's kept
+ *      public catalog itself (forgetPublicCatalog).
+ * Dropping the kept catalog NEVER happens here — the service owns it.
  */
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
-  if (error instanceof ServiceError) return err(error.code, error.message);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  return actionErrorResult(error, 'actions.public_links');
 }
 
 const SETTINGS_PATH = '/dashboard/settings/public-requests';

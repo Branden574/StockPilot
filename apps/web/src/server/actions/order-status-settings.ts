@@ -3,12 +3,14 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { rethrowControlFlow } from '@/lib/control-flow';
 import { audit } from '@/server/services/audit';
 import { ServiceError, withContext } from '@/server/services/context';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import {
+  boundedRecord,
   err,
+  maxChoices,
   ok,
   ORDER_STATUS_COLORS,
   ORDER_STATUS_KEYS,
@@ -50,12 +52,15 @@ const statusEntrySchema = z
 
 // A record keyed by KNOWN status keys only. Unknown keys are rejected (not
 // silently dropped) so an admin sees why a save was refused.
-const configSchema = z
-  .record(statusKeySchema, statusEntrySchema)
-  .refine(
-    (rec) => Object.keys(rec).length <= ORDER_STATUS_KEYS.length,
-    'Too many status overrides.',
-  );
+const configSchema = boundedRecord(
+  statusKeySchema,
+  statusEntrySchema,
+  maxChoices(ORDER_STATUS_KEYS),
+  'Too many status overrides.',
+).refine(
+  (rec) => Object.keys(rec).length <= ORDER_STATUS_KEYS.length,
+  'Too many status overrides.',
+);
 
 /**
  * Persist (or clear) the org's order status presentation config. Mirrors the
@@ -128,9 +133,6 @@ export async function setOrderStatusConfigAction(
 
     return ok({ orderStatusConfig: value });
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.order_status_settings.set_order_status_config');
   }
 }

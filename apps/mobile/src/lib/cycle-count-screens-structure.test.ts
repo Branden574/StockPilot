@@ -17,6 +17,7 @@ import {
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { printClassic } from './__fixtures__/classic-projection';
 import { notACountMessage, reviewNotACountMessage } from './count-box-words';
 import { palette, type Palette } from './theme';
 
@@ -71,6 +72,11 @@ function treeOf(file: string): ts.SourceFile {
   return parseTsx(sourceOf(file), file);
 }
 
+/** Code with comments stripped and every whitespace run one space. */
+function flatCode(src: string): string {
+  return codeOnly(src).replace(/\s+/g, ' ');
+}
+
 /** Source with comments stripped, so a comment can never satisfy a pin. */
 function codeOnly(src: string): string {
   return src
@@ -93,6 +99,24 @@ function functionBody(file: string, name: string): string {
 }
 
 /** Every element of a file that matches. */
+/**
+ * The file as Classic runs it: every Liquid Glass branch folded away
+ * (classic-projection.ts). A pin on Classic's exact shape reads this, so a
+ * glass entry beside a Classic value cannot hide or break it.
+ */
+function classicTreeOf(file: string): ts.SourceFile {
+  return parseTsx(printClassic(sourceOf(file), file), file);
+}
+
+function classicElements(file: string, match: (el: JsxNode, sf: ts.SourceFile) => boolean) {
+  const sf = classicTreeOf(file);
+  const els: JsxNode[] = [];
+  walkJsx(sf, (el) => {
+    if (match(el, sf)) els.push(el);
+  });
+  return { sf, els };
+}
+
 function elements(file: string, match: (el: JsxNode, sf: ts.SourceFile) => boolean) {
   const sf = treeOf(file);
   const els: JsxNode[] = [];
@@ -300,6 +324,16 @@ describe('every cycle-count screen draws in the device mode', () => {
 describe('count screen: every word, name and role survives the restyle', () => {
   const words = wordsOf(COUNT);
 
+  // S75: the read-failed state's title comes from countReadFailedView
+  // (count-read-failed.ts), which keeps "Could not load this count" for every
+  // failed read but a refusal and a phone not synced yet.
+  it('says "Could not load this count" through countReadFailedView', () => {
+    expect(sourceOf(COUNT)).toContain('{failedView.title}');
+    expect(
+      sourceOf('src/lib/count-read-failed.ts').match(/title: 'Could not load this count'/g),
+    ).toHaveLength(2);
+  });
+
   it.each([
     '← Back',
     'Back',
@@ -321,7 +355,6 @@ describe('count screen: every word, name and role survives the restyle', () => {
     'an exception',
     'This count has no lines yet. Add lines from the web first.',
     'Check again',
-    'Could not load this count',
     'If the app was just updated, the server may still be catching up.',
     'This count could not be read on this phone.',
     'Not cached for offline use',
@@ -421,7 +454,12 @@ describe('count screen: the gates are unchanged', () => {
 
   it('the count boxes are frozen unless the count is open and this reader can count', () => {
     expect(code).toContain('editable={isOpen && canAdjust}');
-    expect(code).toMatch(/\{!loading && lines\.length > 0 && isOpen && canAdjust && \(/);
+    // The footer, pinned or (its words, at the accessibility sizes) at the end
+    // of the lines, under the same gate.
+    expect(code).toMatch(
+      /\{!loading && lines\.length > 0 && isOpen && canAdjust && !footerNoteInScroll && \(/,
+    );
+    expect(code).toMatch(/\{lines\.length > 0 && isOpen && canAdjust && footerNoteInScroll \? \(/);
   });
 });
 
@@ -621,7 +659,9 @@ describe('count screen: offline capture and the Post rule', () => {
   // box clears the line's saved count first (pinned below).
   it('a typed count is saved on the phone first and queued, never posted from the box', () => {
     expect(codeOnly(src)).toMatch(
-      /createDraftDebouncer\(SAVE_DEBOUNCE_MS, \(lineId, raw\) => \{[\s\S]*?const num = countFromBox\(raw\);\s*if \(num === null\) \{[\s\S]*?return;\s*\}\s*try \{\s*await updateLocalLine\(lineId, num\);\s*\} catch \(e\) \{[\s\S]*?return;\s*\}\s*setLines\([\s\S]*?\);\s*setDraft\(\(d\) => withoutSavedDraft\(d, lineId, raw\)\);\s*await cycleCountSync\.refreshPendingCount\(\);\s*void cycleCountSync\.forceSync\(\);/,
+      // S75: a line no longer on this phone (updateLocalLine answers null) is
+      // said and never marked saved (count-line-gone.test.ts runs it).
+      /createDraftDebouncer\(SAVE_DEBOUNCE_MS, \(lineId, raw\) => \{[\s\S]*?const num = countFromBox\(raw\);\s*if \(num === null\) \{[\s\S]*?return;\s*\}\s*let queued: Awaited<ReturnType<typeof updateLocalLine>>;\s*try \{\s*queued = await updateLocalLine\(lineId, num\);\s*\} catch \(e\) \{[\s\S]*?return;\s*\}\s*if \(!stillHere\(\)\) return;\s*if \(queued === null\) \{[\s\S]*?return;\s*\}\s*setLines\([\s\S]*?\);\s*setDraft\(\(d\) => withoutSavedDraft\(d, lineId, raw\)\);\s*await cycleCountSync\.refreshPendingCount\(\);\s*void cycleCountSync\.forceSync\(\);/,
     );
     expect(codeOnly(src)).toContain('onChangeText={(v) => setDraftValue(l.id, v)}');
   });
@@ -639,7 +679,7 @@ describe('count screen: offline capture and the Post rule', () => {
   it("an emptied box clears the line's saved count, which syncs like a count; a lone minus saves nothing", () => {
     expect(importsFrom(COUNT, '@/lib/cycle-count-cache')).toContain('clearLocalLine');
     expect(codeOnly(src)).toMatch(
-      /const num = countFromBox\(raw\);\s*if \(num === null\) \{\s*if \(!isEmptyBox\(raw\)\) return;\s*let cleared: Awaited<ReturnType<typeof clearLocalLine>>;\s*try \{\s*cleared = await clearLocalLine\(lineId\);\s*\} catch \(e\) \{[\s\S]*?countNotClearedAlert\(e\)[\s\S]*?return;\s*\}\s*if \(cleared\) \{\s*setLines\(\(curr\) =>\s*curr\.map\(\(l\) =>\s*l\.id === lineId\s*\? \{ \.\.\.l, counted: null, localDirty: true, offlineCapturedAt: null \}\s*: l,\s*\),\s*\);\s*\}\s*setDraft\(\(d\) => withoutSavedDraft\(d, lineId, raw\)\);\s*if \(!cleared\) return;\s*await cycleCountSync\.refreshPendingCount\(\);\s*void cycleCountSync\.forceSync\(\);\s*return;\s*\}/,
+      /const num = countFromBox\(raw\);\s*if \(num === null\) \{\s*if \(!isEmptyBox\(raw\)\) return;\s*let cleared: Awaited<ReturnType<typeof clearLocalLine>>;\s*try \{\s*cleared = await clearLocalLine\(lineId\);\s*\} catch \(e\) \{[\s\S]*?countNotClearedAlert\(e\)[\s\S]*?return;\s*\}\s*if \(!stillHere\(\)\) return;\s*if \(cleared\) \{\s*setLines\(\(curr\) =>\s*curr\.map\(\(l\) =>\s*l\.id === lineId\s*\? \{ \.\.\.l, counted: null, localDirty: true, offlineCapturedAt: null \}\s*: l,\s*\),\s*\);\s*\}\s*setDraft\(\(d\) => withoutSavedDraft\(d, lineId, raw\)\);\s*if \(!cleared\) return;\s*await cycleCountSync\.refreshPendingCount\(\);\s*void cycleCountSync\.forceSync\(\);\s*return;\s*\}/,
     );
     // The box then shows the line's saved count, which is none.
     expect(codeOnly(src)).toMatch(
@@ -664,10 +704,12 @@ describe('count screen: offline capture and the Post rule', () => {
   it('a copy on the phone that cannot be read is said, never an endless spinner', () => {
     const code = codeOnly(src);
     expect(code).toMatch(
-      /let cacheUnreadable = false;\s*try \{\s*cached = await getCycleCount\(id\);\s*\} catch \{\s*cacheUnreadable = true;\s*\}/,
+      /let cacheUnreadable = false;\s*if \(mayReadStored\) \{\s*try \{\s*cached = await getCycleCount\(id\);\s*\} catch \{\s*cacheUnreadable = true;\s*\}\s*if \(!stillHere\(\)\) return;\s*\}/,
     );
+    // S75: not synced yet for this member says so in place of "not cached".
+    // The linked exceptions are read online only, so none are kept offline.
     expect(code).toMatch(
-      /if \(!online\) \{\s*if \(!cached\) \{\s*if \(cacheUnreadable\) \{\s*setReadError\(COUNT_UNREADABLE_ON_PHONE\);\s*setEmptyState\('read-failed'\);\s*\} else \{\s*setEmptyState\('offline-uncached'\);\s*\}\s*setLoading\(false\);/,
+      /if \(!online\) \{\s*(?:\/\/[^\n]*\n\s*)*setLinked\(\{ kind: 'none' \}\);\s*if \(!cached\) \{\s*if \(cacheUnreadable\) \{\s*setReadError\(COUNT_UNREADABLE_ON_PHONE\);\s*setEmptyState\('read-failed'\);\s*\} else if \(access === 'not-synced'\) \{\s*setReadError\(NOT_SYNCED_YET\);\s*setEmptyState\('read-failed'\);\s*\} else \{\s*setEmptyState\('offline-uncached'\);\s*\}\s*setLoading\(false\);/,
     );
     expect(code).toContain(
       "const COUNT_UNREADABLE_ON_PHONE = 'This count could not be read on this phone.';",
@@ -675,7 +717,9 @@ describe('count screen: offline capture and the Post rule', () => {
   });
 
   it('the Post button: its role and disabled state for VoiceOver, its words from the footer, wrapping', () => {
-    const { sf, els } = elements(
+    // Classic's button, read off the Classic projection (Liquid Glass lays
+    // the iOS primary button over the same entries in branches of its own).
+    const { sf, els } = classicElements(
       COUNT,
       (el, s) => tagOf(el, s) === 'Pressable' && attrText(el, 'onPress', s) === 'postCount',
     );
@@ -689,14 +733,29 @@ describe('count screen: offline capture and the Post rule', () => {
     expect(attrText(btn, 'style', sf)).toContain(
       'footer.partial && { backgroundColor: c.warnText, borderColor: c.warnText }',
     );
-    const label = elements(
+    const label = classicElements(
       COUNT,
       (el, s) => tagOf(el, s) === 'Text' && el.getText(s).includes('{footer.label}'),
     ).els;
     expect(label).toHaveLength(1);
     expect(attrText(label[0]!, 'numberOfLines', sf)).toBeUndefined();
     expect(attrText(label[0]!, 'maxFontSizeMultiplier', sf)).toBeUndefined();
-    expect(attrText(label[0]!, 'style', sf)).toBe('[styles.postBtnText, { color: post.fg }]');
+    expect((attrText(label[0]!, 'style', sf) ?? '').replace(/\s+/g, ' ')).toMatch(
+      /^\[ ?styles\.postBtnText, \{ color: post\.fg \},? ?\]$/,
+    );
+    // Liquid Glass keeps the same button, role, state and words; its fill and
+    // words are the iOS primary button's, and a partial post still takes the
+    // warning fill over them.
+    const glass = elements(
+      COUNT,
+      (el, s) => tagOf(el, s) === 'Pressable' && attrText(el, 'onPress', s) === 'postCount',
+    );
+    expect(glass.els).toHaveLength(1);
+    const glassStyle = attrText(glass.els[0]!, 'style', glass.sf) ?? '';
+    expect(glassStyle.indexOf('lg && glassCountStyles(lg).postBtn')).toBeGreaterThan(-1);
+    expect(glassStyle.indexOf('lg && glassCountStyles(lg).postBtn')).toBeLessThan(
+      glassStyle.indexOf('footer.partial && {'),
+    );
   });
 
   // Fix: the footer is pinned to the bottom of the screen and the Post
@@ -704,10 +763,16 @@ describe('count screen: offline capture and the Post rule', () => {
   it('the footer stands clear of the home indicator, and the list reserves its measured height', () => {
     const code = codeOnly(src);
     expect(code).toContain('const insets = useSafeAreaInsets();');
-    expect(code).toMatch(
-      /paddingBottom: space\.md \+ insets\.bottom,\s*\},\s*\]\}\s*onLayout=\{\(e\) => setFooterHeight\(e\.nativeEvent\.layout\.height\)\}/,
+    // Classic's footer, read off the Classic projection.
+    expect(printClassic(src, COUNT)).toMatch(
+      /paddingBottom: space\.md \+ insets\.bottom,?\s*\},?\s*\]\}\s*onLayout=\{\(e\) => setFooterHeight\(e\.nativeEvent\.layout\.height\)\}/,
     );
-    expect(code).toContain('paddingBottom: footerReservation(footerHeight, 140),');
+    // Liquid Glass's floating entry card clears the home indicator too.
+    expect(code).toContain('lg && { paddingBottom: Math.max(14, insets.bottom - 8) },');
+    // No pinned footer while its words scroll with the lines: only the floor.
+    expect(code).toContain(
+      'paddingBottom: footerReservation(footerNoteInScroll ? null : footerHeight, 140),',
+    );
   });
 
   // Fix: a count box opens a number pad, which covered the lower lines with
@@ -742,9 +807,15 @@ describe('count screen: offline capture and the Post rule', () => {
   });
 
   it('the sync badge stays in the header, drawn for the device mode the screen now follows', () => {
-    const { sf, els } = elements(COUNT, (el, s) => tagOf(el, s) === 'SyncStatusBadge');
+    const { sf, els } = classicElements(COUNT, (el, s) => tagOf(el, s) === 'SyncStatusBadge');
     expect(els).toHaveLength(1);
     expect(attrText(els[0]!, 'surface', sf)).toBeUndefined();
+    // Liquid Glass draws it once, in the nav (the board's sync capsule), and
+    // Classic's place in the badge row is then empty.
+    const glass = elements(COUNT, (el, s) => tagOf(el, s) === 'SyncStatusBadge');
+    expect(glass.els).toHaveLength(2);
+    for (const el of glass.els) expect(attrText(el, 'surface', glass.sf)).toBeUndefined();
+    expect(flatCode(src)).toContain('{lg ? <View /> : <SyncStatusBadge />}');
   });
 
   it('the progress bar draws the same counted-of-total the header says, never a new number', () => {
@@ -1294,9 +1365,9 @@ describe('Counts tab: words, the filters and the offline view', () => {
     }
     const retry = els.filter((el) => attrText(el, 'style', sf) === 'TAP');
     expect(retry).toHaveLength(1);
-    expect(attrText(retry[0]!, 'onPress', sf)).toBe(
-      '() => void load(view, { withSummary: !summary })',
-    );
+    // Try again asks for the workspace first when none is known
+    // (no-workspace-screens.test.ts runs it).
+    expect(attrText(retry[0]!, 'onPress', sf)).toBe('() => void tryAgain()');
     expect(code).toContain('const TAP = { minHeight: MIN_TAP };');
     // The 44pt target is the shared small Button's own frame (P2.5c; drawn
     // and measured in components/ui/touch-target.test.ts).
@@ -1355,7 +1426,7 @@ describe('Counts tab: words, the filters and the offline view', () => {
     expect(code).toContain(
       '<View style={[styles.offlineBanner, { backgroundColor: c.sunk, borderColor: c.hair }]}>',
     );
-    expect(code).toMatch(/const empty = error \? \(\s*downloaded \? \(/);
+    expect(code).toMatch(/const empty = shownError \? \(\s*downloaded \? \(/);
   });
 });
 
@@ -1414,7 +1485,7 @@ describe('AI shelf scan: every word, name and step survives the restyle', () => 
   // "0 books in this count" over a camera with nothing to match.
   it('lines on the phone that cannot be read are said, and the screen goes back', () => {
     expect(code).toMatch(
-      /try \{\s*snap = await getCycleCount\(cycleCountId\);\s*\} catch \{\s*Alert\.alert\('Could not load this count', 'This count could not be read on this phone\.', \[\s*\{ text: 'OK', onPress: \(\) => router\.back\(\) \},\s*\]\);\s*return;\s*\}\s*if \(!snap\) \{\s*Alert\.alert\(\s*'No cached lines',/,
+      /try \{\s*snap = await getCycleCount\(cycleCountId\);\s*\} catch \{\s*if \(!stillHere\(\)\) return;\s*openNotice\.say\(\s*'Could not load this count',\s*'This count could not be read on this phone\.',\s*leave,\s*\);\s*return;\s*\}\s*if \(!stillHere\(\)\) return;\s*if \(!snap\) \{\s*openNotice\.say\(\s*'No cached lines',/,
     );
   });
 

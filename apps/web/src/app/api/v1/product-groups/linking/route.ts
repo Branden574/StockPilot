@@ -3,20 +3,18 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { linkFamilySchema, unlinkItemsSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import {
-  assertModuleEnabled,
-  assertPermission,
-  serviceErrorStatus,
-  ServiceError,
-} from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { assertModuleEnabled, assertPermission, ServiceError } from '@/server/services/context';
 import {
   linkFamily,
   suggestFamilies,
   unlinkItems,
 } from '@/server/services/product-group-linking';
 import { ProductGroupsService } from '@/server/services/product-groups';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,24 +32,25 @@ export const dynamic = 'force-dynamic';
  * shape of the request, not by a convention.
  */
 
-function errorResponse(e: unknown) {
-  if (e instanceof ServiceError) {
-    return NextResponse.json(
-      // `details` carries the sports vocabulary code (ITEM_ALREADY_GROUPED,
-      // VARIANT_ALREADY_EXISTS) and the offending item ids when the service set
-      // them, so the native client can render the mapped title/action and mark
-      // the exact rows rather than showing one blob of text.
-      { error: e.code, message: e.message, details: e.details ?? null },
-      { status: serviceErrorStatus(e.code) },
-    );
-  }
-  return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+/**
+ * A refusal keeps its status and words, with the `details` the service set
+ * (the sports vocabulary code, ITEM_ALREADY_GROUPED or VARIANT_ALREADY_EXISTS,
+ * and the offending item ids), so a client can name the exact rows; no
+ * `details` key when it set none, and never an internal error's. A fault
+ * is reported under the handler's tag and answered with the fixed sentence.
+ * The linking services make no warehouse check, so no warehouse refusal
+ * reaches here today.
+ */
+function errorResponse(e: unknown, tag: string, organizationId: string) {
+  return serviceErrorResponse(e, tag, { organizationId });
 }
 
 /** Suggested families. Reads only — nothing here writes. */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`v1-group-linking-suggest:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -86,14 +85,14 @@ export async function GET(req: NextRequest) {
     );
     return NextResponse.json({ ok: true, suggestions });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.suggest', ctx.organizationId);
   }
 }
 
 /** Link an EXPLICIT list of item ids into one group. */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Writes are rarer and heavier than the reads above: one call can touch 200
   // rows and emit 200 audit events.
@@ -144,14 +143,14 @@ export async function POST(req: NextRequest) {
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.link', ctx.organizationId);
   }
 }
 
 /** Undo a link. Same gates as POST. */
 export async function DELETE(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`v1-group-linking-write:${ctx.userId}`, 30, 60_000);
   if (!rl.allowed) {
@@ -188,6 +187,6 @@ export async function DELETE(req: NextRequest) {
     if (e instanceof ServiceError && e.details?.reason === 'sku_siblings_unfinished') {
       revalidateInventoryList(ctx.organizationId);
     }
-    return errorResponse(e);
+    return errorResponse(e, 'api.v1.product-groups.linking.unlink', ctx.organizationId);
   }
 }

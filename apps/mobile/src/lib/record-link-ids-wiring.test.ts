@@ -123,6 +123,8 @@ describe('order screen: a malformed link id is "Order not found."', () => {
 
   // Mutation caught: the check deleted, or moved below the offline return or
   // the header read (the raw "invalid input syntax" text with Try again).
+  // The branch takes a load number first (S2 follow-up), so no earlier load
+  // still on its way shows an order over "Order not found.".
   it('checks it before the offline return and before any read, and shows the not-found state', () => {
     const check = at(load, 'if (!isUuid(id)) {');
     expect(at(load, 'if (!orgId || !id) return;')).toBeLessThan(check);
@@ -130,7 +132,7 @@ describe('order screen: a malformed link id is "Order not found."', () => {
     expect(check).toBeLessThan(at(load, "from('order_requests')"));
     expect(check).toBeLessThan(at(load, "from('order_request_lines')"));
     expect(between(load, 'if (!isUuid(id)) {', 'if (offline) {')).toMatch(
-      /^if \(!isUuid\(id\)\) \{ setOrder\(null\); setLoadError\(null\); setLoading\(false\); return; \} $/,
+      /^if \(!isUuid\(id\)\) \{ loads\.next\(\); setOrder\(null\); setLoadError\(null\); setLoading\(false\); return; \} $/,
     );
   });
 
@@ -191,8 +193,10 @@ describe('item screen: a malformed link id is "Not found", and OK always leads s
     expect(code).toMatch(
       /function leaveItemScreen\(router: \w+\): void \{ if \(router\.canGoBack\(\)\) router\.back\(\); else router\.replace\('\/'\); \}/,
     );
-    // The malformed-id alert, both load alerts, and the header Back.
-    expect(code.match(/leaveItemScreen\(router\)/g)).toHaveLength(4);
+    // The malformed-id alert, both load alerts, the not-in-this-workspace
+    // alert (docket B127), the no-workspace alert and the spinner's Back
+    // (review of docket B170), and the header Back.
+    expect(code.match(/leaveItemScreen\(router\)/g)).toHaveLength(7);
     expect(code).toContain(
       '<IconChip icon={ChevronLeft} onPress={() => leaveItemScreen(router)} accessibilityLabel="Back" minTap />',
     );

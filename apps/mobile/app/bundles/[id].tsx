@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { TriangleAlert } from 'lucide-react-native';
+import { ChevronLeft, TriangleAlert } from 'lucide-react-native';
 import * as React from 'react';
 import {
   ActivityIndicator,
@@ -17,6 +17,17 @@ import { Card, Hair } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Pill } from '@/components/ui/pill';
 import { Body, Display, Mono } from '@/components/ui/text';
+import { GlassHeading } from '@/components/ui/glass/parts';
+import { glassChip, glassChipLabel } from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import {
+  GLASS_OPS,
+  GLASS_RECORD_BACK,
+  GLASS_RECORD_HEADER,
+  GLASS_SECTION_HEADING,
+  GlassCircleLook,
+} from '@/components/ui/glass/screens/ops';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { api, ApiError } from '@/lib/api';
 import {
   distributeKeyFor,
@@ -29,8 +40,13 @@ import {
   defaultDistributeWarehouseId,
   type DistributionPreview,
 } from '@/lib/bundle-distribute-preview';
+import { useAuth } from '@/lib/auth-context';
 import { showDistributeCta } from '@/lib/cta-gating';
+import { bundlesGateView } from '@/lib/bundles-gate-view';
+import { useNotSyncedPull } from '@/lib/use-not-synced-pull';
+import { retrySavedAccess, useDrawerEntryAccess } from '@/lib/use-screen-access';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
+import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
 import {
   getBundleComponents,
@@ -84,6 +100,11 @@ type FailedRead = 'bundle' | 'components' | 'warehouses';
  */
 export default function BundleDetail() {
   const { c } = useTheme();
+  // Liquid Glass (an inferred extension of iOS-Item.dc.html: its cards with a
+  // components list): the scene, Back as a 44pt glass circle over the name,
+  // the cards on the grouped glass surface, the sections under iOS headings,
+  // the warehouse choices as iOS capsules. Every control, state and word stays.
+  const lg = useGlass();
   const router = useRouter();
   // Distribute is a WRITE the server accepts from managers and above holding
   // bundles:distribute (0101). Staff hold the permission by default and were
@@ -94,6 +115,26 @@ export default function BundleDetail() {
   const { role } = useRole();
   const canDistribute = showDistributeCta(role, perms);
   const { id } = useLocalSearchParams<{ id: string }>();
+  // Read and shown only for a member the side menu offers Bundles to
+  // (screen-access.ts): a deep link opens nothing else, and nothing is read
+  // before it is known.
+  const access = useDrawerEntryAccess('/bundles');
+  // Whose read it is: a read the account, the workspace, the bundle or the
+  // access changed under is dropped (the effect below reads again).
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const { orgId } = useOrg();
+  // The same, for Distribute: one confirmed, sent or answered after the
+  // account or the workspace changed is not sent, queued or said for the
+  // next one.
+  const shownFor = `${userId ?? ''}:${orgId ?? ''}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
+  // Not synced yet for this member: a sync is asked for, with the spinner
+  // while it is out (use-not-synced-pull.ts).
+  const waitingForPull = useNotSyncedPull(access);
   const [bundle, setBundle] = React.useState<CachedBundle | null>(null);
   // The cache has been read for this bundle (found or not).
   const [looked, setLooked] = React.useState(false);
@@ -115,12 +156,14 @@ export default function BundleDetail() {
   const keptKey = React.useRef<DistributeKey | null>(null);
 
   React.useEffect(() => {
+    let cancelled = false;
     void (async () => {
-      if (!id) return;
+      if (!id || access !== 'allowed') return;
       // The read under way, so a throw says which one failed.
       let reading: FailedRead = 'bundle';
       try {
         const all = await listBundles();
+        if (cancelled) return;
         const b = all.find((x) => x.id === id) ?? null;
         setBundle(b);
         if (!b) return;
@@ -131,6 +174,7 @@ export default function BundleDetail() {
           const item = await getItemById(c.itemId);
           if (item) itemMap.set(c.itemId, item);
         }
+        if (cancelled) return;
         // The components show with their items, once every item is read: a
         // read that threw part way showed the components whose items it had
         // not read as "(deleted)".
@@ -138,6 +182,7 @@ export default function BundleDetail() {
         setItems(itemMap);
         reading = 'warehouses';
         const whs = await listWarehouses();
+        if (cancelled) return;
         setWarehouses(whs);
         // Start on the warehouse the kit can actually be handed out from: the
         // pre-assembled kits' warehouse, else the one warehouse every component
@@ -150,13 +195,19 @@ export default function BundleDetail() {
           }),
         );
       } catch (e) {
+        if (cancelled) return;
         console.warn('[bundle] cache read failed:', e instanceof Error ? e.message : e);
         setFailedRead(reading);
       } finally {
-        setLooked(true);
+        if (!cancelled) setLooked(true);
       }
     })();
-  }, [id]);
+    return () => {
+      cancelled = true;
+    };
+    // The account and the workspace too: a read for one is never drawn for
+    // the next (the effect runs again, and this one's answer is dropped).
+  }, [id, access, userId, orgId]);
 
   // Local preview: the same rule as distribute_bundle() since 0365 (see
   // bundle-distribute-preview.ts). Only stock in the CHOSEN warehouse counts,
@@ -197,6 +248,8 @@ export default function BundleDetail() {
       Alert.alert('Invalid quantity', 'Enter a positive number.');
       return;
     }
+    const startedFor = shownForRef.current;
+    const stillHere = () => shownForRef.current === startedFor;
     const allowShortage = preview.hasShortage;
     if (allowShortage) {
       const proceed = await new Promise<boolean>((resolve) => {
@@ -209,7 +262,7 @@ export default function BundleDetail() {
           ],
         );
       });
-      if (!proceed) return;
+      if (!proceed || !stillHere()) return;
     }
 
     // ═══ ONE KEY FOR EVERY ATTEMPT OF THIS DISTRIBUTION (0347) ═══
@@ -242,10 +295,14 @@ export default function BundleDetail() {
           idempotencyKey,
         },
       });
+      if (!stillHere()) return;
       Alert.alert('Distributed', `Shipped ${n} kit${n === 1 ? '' : 's'}.`, [
         { text: 'OK', onPress: () => router.back() },
       ]);
     } catch (e) {
+      // Another account or workspace by now: nothing is said, and nothing is
+      // queued, since the queue would hold it as the account signed in now.
+      if (!stillHere()) return;
       // A 4xx is the server REFUSING this request (shortage, permission,
       // archived bundle, conflict). Queueing it would replay a refusal every
       // minute forever while the operator was told it was saved — and a
@@ -275,12 +332,14 @@ export default function BundleDetail() {
         // the key is kept, so trying again sends this same request. A store
         // failure is reported to the team (phone-save-report.ts).
         reportPhoneSaveFailure(queueError, 'bundle.distribute.queue');
+        if (!stillHere()) return;
         outcomeUnknown = true;
         const { title, message } = distributeNotSavedAlert(e, queueError);
         Alert.alert(title, message);
         return;
       }
       void syncNow();
+      if (!stillHere()) return;
       Alert.alert(
         'Queued',
         `Couldn't reach the server (${e instanceof Error ? e.message : 'network error'}). The distribution is saved locally and will sync when you're back online.`,
@@ -293,17 +352,46 @@ export default function BundleDetail() {
     }
   }
 
-  if (!bundle) {
-    // No id at all is a bundle this phone cannot hold either.
-    const state = bundleScreenState(bundle, looked || !id, failedRead === 'bundle');
+  if (!bundle || access !== 'allowed') {
+    // No id at all is a bundle this phone cannot hold either. Not allowed:
+    // the gate's words in place of the bundle (bundles-gate-view.ts), or its
+    // spinner.
+    const gate = bundlesGateView(access, waitingForPull);
+    const state =
+      access === 'allowed'
+        ? bundleScreenState(bundle, looked || !id, failedRead === 'bundle')
+        : gate.words !== null
+          ? 'gate'
+          : 'loading';
     return (
-      <SafeAreaView style={[styles.root, { backgroundColor: c.paper }]} edges={['top']}>
+      <SafeAreaView
+        style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
+        edges={['top']}
+      >
+        {lg ? <SceneBackground /> : null}
         <Stack.Screen options={{ headerShown: false }} />
-        <View style={[styles.header, { borderBottomColor: c.hair }]}>
+        <View style={[styles.header, { borderBottomColor: c.hair }, lg && GLASS_RECORD_HEADER]}>
           <BackLink onPress={() => router.back()} />
         </View>
-        {state === 'failed' ? (
-          <View style={styles.body}>
+        {state === 'gate' ? (
+          <View style={[styles.body, lg && GLASS_OPS.scroll]}>
+            <Card padding={16}>
+              <Body size={14.5} accessibilityRole="alert">
+                {gate.words}
+              </Body>
+              {gate.refresh === 'reread' ? (
+                <Button
+                  variant="outline"
+                  onPress={() => void retrySavedAccess()}
+                  style={{ marginTop: space.md }}
+                >
+                  Try again
+                </Button>
+              ) : null}
+            </Card>
+          </View>
+        ) : state === 'failed' ? (
+          <View style={[styles.body, lg && GLASS_OPS.scroll]}>
             <Card padding={16}>
               <Body size={14.5} color={c.warnText} accessibilityRole="alert">
                 Could not read this bundle on this phone. Go back and try again.
@@ -311,7 +399,7 @@ export default function BundleDetail() {
             </Card>
           </View>
         ) : state === 'missing' ? (
-          <View style={styles.body}>
+          <View style={[styles.body, lg && GLASS_OPS.scroll]}>
             <Card padding={16}>
               <Body size={14.5} accessibilityRole="alert">
                 This bundle is not on this phone. Go back to Bundles and tap Refresh, or check back
@@ -329,12 +417,21 @@ export default function BundleDetail() {
   }
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: c.paper }]} edges={['top']}>
+    <SafeAreaView
+      style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
+      edges={['top']}
+    >
+      {lg ? <SceneBackground /> : null}
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.header, { borderBottomColor: c.hair }]}>
+      <View style={[styles.header, { borderBottomColor: c.hair }, lg && GLASS_RECORD_HEADER]}>
         <BackLink onPress={() => router.back()} />
         {/* The bundle's name is content: no Dynamic Type cap, as before. */}
-        <Display size={26} maxFontSizeMultiplier={0} style={{ marginTop: 4 }}>
+        <Display
+          size={26}
+          maxFontSizeMultiplier={0}
+          style={{ marginTop: lg ? 0 : 4 }}
+          accessibilityRole={lg ? 'header' : undefined}
+        >
           {bundle.name}
         </Display>
         {bundle.sku ? (
@@ -344,7 +441,9 @@ export default function BundleDetail() {
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: 120 }]}>
+      <ScrollView
+        contentContainerStyle={[styles.body, lg && GLASS_OPS.scroll, { paddingBottom: 120 }]}
+      >
         {bundle.preassemblyEnabled && (
           <Card padding={16} style={{ marginBottom: space.md }}>
             <Mono size={10.5} tracking={0.12} upper color={c.ink3}>
@@ -438,9 +537,17 @@ export default function BundleDetail() {
                           backgroundColor: active ? c.ink : c.sunk,
                           opacity: pressed ? 0.85 : 1,
                         },
+                        // Liquid Glass: the iOS capsule (the chosen one in ink).
+                        lg && glassChip(lg, active),
                       ]}
                     >
-                      <Text style={[styles.whLabel, { color: active ? c.paper : c.ink }]}>
+                      <Text
+                        style={[
+                          styles.whLabel,
+                          { color: active ? c.paper : c.ink },
+                          lg && glassChipLabel(lg, active),
+                        ]}
+                      >
                         {w.name}
                       </Text>
                     </Pressable>
@@ -506,14 +613,20 @@ export default function BundleDetail() {
  *  cache was read). */
 function BackLink({ onPress }: { onPress: () => void }) {
   const { c } = useTheme();
+  // Liquid Glass: Back as the 44pt glass circle (the same button and name).
+  const lg = useGlass();
   return (
     <Pressable
       onPress={onPress}
-      style={styles.backBtn}
+      style={[styles.backBtn, lg && GLASS_RECORD_BACK]}
       accessibilityRole="button"
       accessibilityLabel="Back"
     >
-      <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
+      {lg ? (
+        <GlassCircleLook icon={ChevronLeft} />
+      ) : (
+        <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
+      )}
     </Pressable>
   );
 }
@@ -521,6 +634,9 @@ function BackLink({ onPress }: { onPress: () => void }) {
 /** A section's label: the reference's muted uppercase line. */
 function SectionLabel({ children }: { children: React.ReactNode }) {
   const { c } = useTheme();
+  // Liquid Glass: an iOS section heading (.ios-h, 20/25 700), 4pt in.
+  const lg = useGlass();
+  if (lg) return <GlassHeading style={GLASS_SECTION_HEADING}>{children}</GlassHeading>;
   return (
     <Mono size={11} tracking={0.12} upper color={c.ink3} style={styles.section}>
       {children}

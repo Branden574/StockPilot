@@ -9,8 +9,9 @@
 --        production's own keys) and no composite key or column-list SET NULL
 --        to a person;
 --    K2  no RESTRICT or NO ACTION key to a person in any schema;
---    K3  the CASCADE person keys in public are exactly the 20 personal ones (0399 adds one)
---        (delivery_locations and order_submissions added, invites gone);
+--    K3  the CASCADE person keys in public are exactly the 28 personal ones (0399
+--        and 0418 add one each, 0474 two, 0475 three, 0482 one, 0511 one) (delivery_locations
+--        and order_submissions added, invites gone);
 --    K4  the tables carrying deleted_users are exactly the 16 of the narrow
 --        scope, and each table's trigger arguments are exactly its SET NULL
 --        person columns;
@@ -317,8 +318,49 @@ select is(
   -- 0396 (read 2026-10-11). 0399 (Ungroup) adds one key: the grouping
   -- request log's person, item_grouping_requests.user_id>user_profiles:c:NN
   -- (recomputed from that production census with the one entry added).
-  '885e1d5a80696bacdf3424d5f34953e2|135|0/0',
-  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log (135 keys), and no key to a person is composite or names SET NULL columns');
+  -- 0418 (Liquid Glass, placeholder number) adds one more: a person's chosen
+  -- appearance, user_appearance.user_id>auth.users:c:NN (the local census
+  -- through 0416 gave 885e1d5a...|135; with 0418 applied it gives
+  -- 3e027513...|136). 0474 (sign-in alerts) adds two: a person's sign-in
+  -- alerts and the countries they sign in from,
+  -- sign_in_alerts.user_id>user_profiles:c:NN and
+  -- user_sign_in_countries.user_id>user_profiles:c:NN (the local census
+  -- through 0473 gave 3e027513...|136; with 0474 applied it gave
+  -- 1f02404a...|138). 0475 (passkeys) adds three: a person's passkeys, their
+  -- bridge and their ceremony challenges,
+  -- member_passkeys.user_id>user_profiles:c:NN,
+  -- passkey_bridges.user_id>user_profiles:c:NN and
+  -- passkey_challenges.user_id>user_profiles:c:NN (the local census through
+  -- 0474 gave 1f02404a...|138; with 0475 applied it gave 76aff65d...|141).
+  -- 0481 (vendor risk reviews) adds five that SET NULL, so a review, an
+  -- item and a row of its history keep the names written beside them when
+  -- the account is deleted:
+  -- supplier_risk_reviews.reviewer_id>user_profiles:n,
+  -- supplier_risk_items.owner_user_id>user_profiles:n,
+  -- supplier_risk_items.changed_by>user_profiles:n,
+  -- supplier_risk_items.accepted_by>user_profiles:n and
+  -- supplier_risk_events.actor_user_id>user_profiles:n (the local census
+  -- through 0480 gave 76aff65d...|141; with 0481 applied it gives this).
+  -- 0482 (policy sign-off) adds three: the publisher of a policy version and
+  -- the person of an acknowledgement, both SET NULL (the record stays, with
+  -- the name it kept), and a person's policy reminders,
+  -- org_policy_versions.published_by>user_profiles:n,
+  -- org_policy_acknowledgements.user_id>user_profiles:n and
+  -- org_policy_reminders.user_id>user_profiles:c:NN (the local census through
+  -- 0481 gave 3fbbfbad...|146; with 0482 applied it gave 2de375f5...|149).
+  -- 0483 (held files) adds three that SET NULL, so a held file and its
+  -- history stay (each tracks an object in storage) when the account is
+  -- deleted: the uploader and the admin who closed it,
+  -- held_uploads.uploaded_by>user_profiles:n and
+  -- held_uploads.closed_by>user_profiles:n, and the person of a history row,
+  -- held_upload_events.actor_user_id>user_profiles:n (the local census
+  -- through 0482 gave 2de375f5...|149; with 0483 applied it gave
+  -- 889b8a4b...|152). 0511 (the app's record of the email change it
+  -- started) adds one: email_change_requests.user_id>auth.users:c:NN (the
+  -- local census through 0510 gave 889b8a4b...|152; with 0511 applied it
+  -- gives this).
+  '70ac68ff5125b3c740966d9871c3711c|153|0/0',
+  'K1: the person-key census in public is 0393''s plus 0399''s grouping request log, 0418''s appearance, 0474''s sign-in alerts and countries, 0475''s passkeys, bridge and challenges, 0481''s reviewer, item owner, item changer, item acceptor and history actor, 0482''s policy publisher, acknowledgement person and reminders and 0483''s held file uploader, closer and history person and 0511''s email change record (153 keys), and no key to a person is composite or names SET NULL columns');
 select is(
   (select coalesce(string_agg(c.conrelid::regclass::text || '.' || c.conname || ':' || c.confdeltype::text, ',' order by 1), '')
      from pg_constraint c
@@ -331,13 +373,21 @@ select is(
      from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     where c.contype = 'f' and c.confrelid in ('auth.users'::regclass, 'public.user_profiles'::regclass)
       and c.connamespace = 'public'::regnamespace and c.confdeltype = 'c'),
-  'ai_chat_sessions.user_id,customer_users.user_id,delivery_locations.driver_user_id,import_jobs.user_id,'
+  'ai_chat_sessions.user_id,customer_users.user_id,delivery_locations.driver_user_id,'
+  'email_change_requests.user_id,'
+  'import_jobs.user_id,'
   'item_grouping_requests.user_id,'
+  'member_passkeys.user_id,'
   'mfa_recovery_codes.user_id,notification_preferences.user_id,notifications.user_id,order_submissions.user_id,'
-  'organization_members.user_id,platform_impersonation_sessions.admin_user_id,push_tokens.user_id,saved_views.user_id,'
+  'org_policy_reminders.user_id,'
+  'organization_members.user_id,'
+  'passkey_bridges.user_id,passkey_challenges.user_id,'
+  'platform_impersonation_sessions.admin_user_id,push_tokens.user_id,saved_views.user_id,'
+  'sign_in_alerts.user_id,'
+  'user_appearance.user_id,'
   'user_category_assignments.user_id,user_login_devices.user_id,user_onboarding.user_id,user_permission_overrides.user_id,'
-  'user_profiles.id,user_release_state.user_id,user_warehouse_assignments.user_id',
-  'K3: the person keys in public that cascade are exactly the 20 personal ones (0393 adds the driver''s live position and the placer''s submission log; invites move to SET NULL; 0399 adds the grouping request log)');
+  'user_profiles.id,user_release_state.user_id,user_sign_in_countries.user_id,user_warehouse_assignments.user_id',
+  'K3: the person keys in public that cascade are exactly the 28 personal ones (0393 adds the driver''s live position and the placer''s submission log; invites move to SET NULL; 0399 adds the grouping request log; 0418 adds the chosen appearance; 0474 adds the sign-in alerts and countries; 0475 adds the passkeys, the bridge and the ceremony challenges; 0482 adds the policy reminders; 0511 adds the email change record)');
 select is(
   (select string_agg(c.relname, ',' order by c.relname collate "C")
      from pg_attribute a join pg_class c on c.oid = a.attrelid
@@ -1009,8 +1059,8 @@ select is(
   pg_temp.attempt('authenticated', :mgr,
                   format($q$insert into public.organization_members (organization_id, user_id, role, accepted_at)
                             values (%L, %L, 'staff', now())$q$, :orgA, :xinv), :'promote_mgr'),
-  'ok:1 | ok:1 | ok:1 | 42501:-:cannot create an Act as seat via direct insert | ok:1',
-  'G3: what the app writes still works (team.ts: role, is_delivery_driver, all_warehouses, on any row an admin may edit; the owner too), an admin may still add a member (0217/0220), but no API caller may insert an "Act as" seat');
+  'ok:1 | ok:1 | ok:1 | 42501:-:permission denied for table organization_members | 42501:-:permission denied for table organization_members',
+  'G3: what the app writes still works (team.ts: role, is_delivery_driver, all_warehouses, on any row an admin may edit; the owner too); membership rows are added by the server (0473), so no API caller inserts one, an "Act as" seat or any other (the privilege refuses; the guard''s own refusal of a seat is shown in the 0473 test)');
 select is(
   pg_temp.attempt('service_role', null, format('select public.transfer_org_ownership(%L, %L, %L)', :orgA, :own, :mgr),
                   format('%s; select pg_temp.call_as(%L, %L, %L)', :'promote_mgr', 'authenticated', :mgr,

@@ -4,24 +4,200 @@ import { unstable_cache } from 'next/cache';
 
 import { itemPhotoPath, itemPhotoThumbPath } from '@stockpilot/core';
 
+import type { AppVersionHeaders } from '@/lib/app-version-headers';
 import { reportError } from '@/lib/error-reporter';
-import {
-  isSniffedKindAllowedInBucket,
-  sniffImage,
-} from '@/lib/image-signature';
-import { fetchObjectPrefix } from '@/lib/storage-object-prefix';
+import { DecodeBusy } from '@/lib/image-decode';
+import { SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS } from '@/lib/image-signature';
+import { makeItemPhotoLqip, makeItemPhotoThumbnail } from '@/lib/item-photo-thumbnail';
 import {
   isValidStoragePath,
-  itemImageAnyPathShape,
   itemImagePathShape,
+  itemPhotoUploadPathShape,
 } from '@/lib/storage-path';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { uploadKindsForMimes } from '@/lib/upload-inspect';
+import { checkRateLimit, releaseRateLimitClaim } from '@/lib/rate-limit';
+import { settleInTime, STORAGE_STEP_LIMIT_MS } from '@/lib/storage-steps';
+import { ITEM_IMAGE_MAX_BYTES } from '@/lib/upload-size-limits';
+import { ServerBusyError } from '@/server/lib/server-busy';
+import { checkStoredUpload, removeUnlessNamed, storageErrorCode } from '@/server/security/upload-checks';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
-import { objectsNamedByOtherImageRows } from './lib/item-image-shared-objects';
-import { SIGN_PATHS_PER_CALL, withStorageSignSlot } from './lib/storage-sign-limiter';
+import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import {
+  itemImageObjectsNamed,
+  itemPhotoUploadRecords,
+  objectsNamedByOtherImageRows,
+} from './lib/item-image-shared-objects';
+import {
+  batchSignPaths,
+  isSignableItemImagePath,
+  memoGet,
+  memoSet,
+  primaryImagePaths,
+  primaryImageRowsWithThumbs,
+  reportSignFailures,
+  SIGNED_URL_TTL_SEC,
+  signedPrimaryImages,
+} from './lib/item-image-signing';
+import { withStorageSignSlot } from './lib/storage-sign-limiter';
+
+/** An item photo that could not be read at its finalize (never uploaded, or gone). */
+const ITEM_PHOTO_UNREADABLE_MESSAGE = 'This photo could not be read. Try uploading it again.';
+
+/** The answer when the per-person photo limit is reached (the web finalize's, and the phone mint's). */
+const ITEM_PHOTO_LIMIT_MESSAGE = 'Too many photos in the last minute. Please wait a moment and try again.';
+
+/**
+ * Stage 6c-1a: the kinds of file the phone may upload an item photo as, by the
+ * extension the mint is asked for, and the type its upload must declare. The
+ * phone turns HEIC (and a GIF) into JPEG before it asks (signed-photo-upload.ts
+ * preparePhoto), as it does for maintenance photos.
+ */
+const PHONE_PHOTO_CONTENT_TYPES: ReadonlyMap<string, 'image/jpeg' | 'image/png' | 'image/webp'> = new Map([
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['png', 'image/png'],
+  ['webp', 'image/webp'],
+]);
+
+/** The phone mint's answer to any other extension (the maintenance mint's sentence). */
+const PHONE_PHOTO_EXTENSION_MESSAGE =
+  'Photos must be JPEG, PNG or WEBP. HEIC is converted on your device before upload.';
+
+/**
+ * Phone item photo mints per person per minute (stage 6c-1a). As high as the
+ * finalize limit (ITEM_PHOTO_RECORD_LIMIT): a size run of ten sizes with five
+ * photos mints fifty at once, so it only stops a loop.
+ */
+export const ITEM_PHOTO_MINT_LIMIT = 240;
+
+/**
+ * How long a phone finalize's claim on its upload holds (stage 6c-1a, as the
+ * maintenance finalize's FINALIZE_UPLOAD_CLAIM_MS): longer than a finalize can
+ * run. A finalize sent again after the photo is recorded is answered from the
+ * row before the claim is asked; the phone's Retry starts from a new mint.
+ */
+const PHONE_FINALIZE_CLAIM_MS = 15 * 60 * 1000;
+
+/** The answer when another finalize of this upload is (or may be) writing it. */
+const PHOTO_BEING_SAVED_MESSAGE = 'This photo is already being saved.';
+/**
+ * The `details.reason` of that answer, and only of it: the one 409 the phone
+ * sends again after a wait (any other 409 is final). Only the phone's own
+ * builds with these routes read it; no released build calls them.
+ */
+export const PHOTO_BEING_SAVED_REASON = 'being_saved';
+
+/**
+ * How long a Replace photo's claim on the item's main photo holds (stage
+ * 6c-1a). The claim is keyed by the NEWEST main photo the Replace read, so it
+ * only meets another Replace that read the same main photo: once this one's
+ * row is written, a later Replace reads a newer main photo and a new key.
+ * Longer than the read, the claim and the row write take together (three
+ * single statements, each under the database's statement time limit); a
+ * Replace whose row write failed holds it that long, and a Replace of the
+ * same main photo meanwhile is told to try again. Were it ever shorter than
+ * those steps, two Replaces could both write and both step back (nothing
+ * kept, nobody told saved): never two main photos.
+ */
+const PHONE_REPLACE_CLAIM_MS = 30 * 1000;
+
+/** The answer to a path the phone finalize does not take (as the maintenance finalize's). */
+const INVALID_UPLOAD_PATH_MESSAGE = 'Invalid upload path.';
+const PHOTO_NOT_WRITABLE_MESSAGE = "You do not have permission to change this item's photos.";
+const PHOTO_REPLACE_FAILED_MESSAGE = 'The photo could not be replaced. Try again.';
+/**
+ * The `details.reason` of that refusal. The phone reads it: a 409 normally
+ * means "still being saved, ask again", but a replace that was undone will not
+ * fix itself, so the phone shows the sentence and does not send again.
+ */
+export const PHOTO_NOT_REPLACED_REASON = 'not_replaced';
+
+/**
+ * That refusal. A conflict, not an internal_error: its words reach the caller
+ * (an internal_error answers the generic sentence), and nothing internal is in
+ * them.
+ */
+function notReplaced(): ServiceError {
+  return new ServiceError('conflict', PHOTO_REPLACE_FAILED_MESSAGE, { reason: PHOTO_NOT_REPLACED_REASON });
+}
+
+/** The "being saved" 409: send the same finalize again shortly. */
+function beingSaved(): ServiceError {
+  return new ServiceError('conflict', PHOTO_BEING_SAVED_MESSAGE, { reason: PHOTO_BEING_SAVED_REASON });
+}
+
+/** The newest of some photo rows: by created_at, then by id. */
+function newestRow<T extends { id: string; created_at?: string | null }>(rows: readonly T[]): T | null {
+  let newest: T | null = null;
+  for (const r of rows) {
+    if (
+      !newest ||
+      String(r.created_at ?? '') > String(newest.created_at ?? '') ||
+      (String(r.created_at ?? '') === String(newest.created_at ?? '') && r.id > newest.id)
+    ) {
+      newest = r;
+    }
+  }
+  return newest;
+}
+
+/** A photo row as insertPhotoRow answers it. */
+type PhotoRow = Awaited<ReturnType<ItemImagesService['insertPhotoRow']>>;
+
+/** What the phone mint answers (POST /api/v1/items/{id}/images/upload-url). */
+export interface PhoneItemPhotoTicket {
+  /** Where the photo goes: send it back to the finalize unchanged. */
+  path: string;
+  /** Where to PUT the bytes. */
+  signedUrl: string;
+  token: string;
+  /** The type the PUT must declare, from the extension. */
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  /** The largest photo the finalize takes, in bytes (the bucket's cap). */
+  maxBytes: number;
+}
+
+/** What the phone finalize is given (POST /api/v1/items/{id}/images). */
+export interface PhoneItemPhotoFinalizeInput {
+  /** The path the mint answered, unchanged. */
+  path: string;
+  /** The photo becomes the item's main photo (the web's isFirst). */
+  primary: boolean;
+  /**
+   * The photo replaces the item's main photo: it is written as the main photo,
+   * and only then are the main photos read just before it was written removed,
+   * through remove() (the website's own removal: its file kept while another
+   * row names it). See writeReplacingMainPhoto.
+   */
+  replacePrimary: boolean;
+  /** The app's version headers, for counting only (never a decision). */
+  app: AppVersionHeaders;
+}
+
+/** What the phone finalize answers. */
+export interface PhoneItemPhotoFinalized {
+  id: string;
+  path: string;
+  /** The thumbnail the server made, or null when none could be made. */
+  thumbPath: string | null;
+  /** True when this upload was recorded already (a finalize sent again): no second row. */
+  alreadyRecorded: boolean;
+  /** How many earlier main photos a replace removed. */
+  replaced: number;
+}
+
+/**
+ * Photo finalizes per person per minute (part 6). One pick in the gallery
+ * uploader sends one finalize for every photo it accepts, with no cap on how
+ * many (three at a time), and a size run on the item form sends one for every
+ * staged photo of every size: so the limit is set well above any pace a
+ * browser reaches, and only stops a loop.
+ */
+export const ITEM_PHOTO_RECORD_LIMIT = 240;
 
 /**
  * Long-lived signed URL per storage path. The signed URL itself is
@@ -44,8 +220,11 @@ import { SIGN_PATHS_PER_CALL, withStorageSignSlot } from './lib/storage-sign-lim
  * the caller's RLS-scoped query, joined to the ITEM it belongs to (see
  * ITEM-LEVEL AUTHORIZATION on the class below). The admin client just
  * performs the signing op without needing a per-request supabase instance.
+ *
+ * The URL's own validity (SIGNED_URL_TTL_SEC, 30 days), the memo, the path
+ * gate and the batched signer live in lib/item-image-signing.ts, which holds
+ * no cache of its own (a link page signs through it alone).
  */
-const SIGNED_URL_TTL_SEC = 30 * 24 * 60 * 60;
 const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
 
 /* ---- batch-sign plumbing (cold-start plan rank 3, 2026-07-06) ----------
@@ -85,95 +264,6 @@ const SIGNED_URL_CACHE_SEC = 25 * 24 * 60 * 60;
  * two concurrent single-sign misses have always had.
  */
 const pendingBatchSigns = new Map<string, Promise<Map<string, string>>>();
-
-/** In-process memo of per-path SUCCESSES (never nulls — pattern #6). */
-const signedUrlMemo = new Map<string, { url: string; expiresAtMs: number }>();
-const MEMO_TTL_MS = 60 * 60 * 1000; // 1h — tiny vs the 25-day cache window
-const MEMO_MAX_ENTRIES = 20_000;
-
-function memoGet(path: string): { url: string } | null {
-  const hit = signedUrlMemo.get(path);
-  if (!hit) return null;
-  if (hit.expiresAtMs < Date.now()) {
-    signedUrlMemo.delete(path);
-    return null;
-  }
-  return hit;
-}
-
-function memoSet(path: string, url: string): void {
-  if (signedUrlMemo.size >= MEMO_MAX_ENTRIES) {
-    // Crude but sufficient eviction at this scale: drop the oldest
-    // insertion-order entries (Map preserves insertion order).
-    let toDrop = Math.ceil(MEMO_MAX_ENTRIES / 10);
-    for (const key of signedUrlMemo.keys()) {
-      signedUrlMemo.delete(key);
-      if (--toDrop <= 0) break;
-    }
-  }
-  signedUrlMemo.set(path, { url, expiresAtMs: Date.now() + MEMO_TTL_MS });
-}
-
-/**
- * HI-8 read-side gate. Every function below signs a DB-sourced path with the
- * SERVICE-ROLE client, which bypasses RLS by construction — so a path that
- * reached the column before the write-side shapes existed (or through the
- * mobile PostgREST insert path, which never passes through a service) must
- * not be handed to storage unchecked. `itemImageAnyPathShape` is structural
- * rather than id-pinned because these callers legitimately do not know the
- * owning org: `public-items.ts` renders an UNAUTHENTICATED public page.
- *
- * Verified safe against production before enabling: all 465 `storage_path`
- * and all 461 `thumb_path` rows match this shape exactly, so no existing
- * image blanks. Fail-closed is deliberate — an unrecognised path yields no
- * URL rather than a service-role-signed one, and callers already treat a
- * missing URL as "no image" (never negatively cached, see the note on
- * `signItemImageMaster`).
- */
-function isSignableItemImagePath(storagePath: string): boolean {
-  return isValidStoragePath(storagePath, itemImageAnyPathShape());
-}
-
-/** createSignedUrls covering `paths`, in calls of at most
- *  SIGN_PATHS_PER_CALL (storage-api answers 400 for the whole call past 1000
- *  paths, L17), run together inside one sign slot. Never throws — per-path
- *  failures (and a failed call) just leave paths out of the map, and the
- *  per-path signer falls back to its single-sign path. */
-async function batchSignPaths(paths: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  // Drop malformed paths before the batch rather than after: createSignedUrls
-  // is one call for the whole array, so a single traversal path would
-  // otherwise be signed alongside the legitimate ones.
-  const safePaths = paths.filter(isSignableItemImagePath);
-  if (safePaths.length === 0) return out;
-  const chunks: string[][] = [];
-  for (let i = 0; i < safePaths.length; i += SIGN_PATHS_PER_CALL) {
-    chunks.push(safePaths.slice(i, i + SIGN_PATHS_PER_CALL));
-  }
-  try {
-    const admin = createAdminClient();
-    const bucket = admin.storage.from('item-images');
-    const answers = await withStorageSignSlot(() =>
-      Promise.all(
-        chunks.map((chunk) =>
-          bucket.createSignedUrls(chunk, SIGNED_URL_TTL_SEC).catch(() => null),
-        ),
-      ),
-    );
-    for (const answer of answers) {
-      // A failed call leaves its own paths to the single signer.
-      if (!answer || answer.error || !answer.data) continue;
-      for (const entry of answer.data) {
-        if (entry.signedUrl && !entry.error && entry.path) {
-          out.set(entry.path, entry.signedUrl);
-        }
-      }
-    }
-  } catch {
-    // fall through — misses single-sign individually
-  }
-  return out;
-}
 
 // THROWS on failure (no try/catch here) so `unstable_cache` does NOT persist a
 // null for the 25-day TTL — a transient signing/quota error self-heals on the
@@ -279,31 +369,6 @@ async function getCachedItemImageTransformedSignedUrl(
     onFailure?.(err);
     return null;
   }
-}
-
-/**
- * Report the images a call could not sign, once per call, with counts only.
- * A failed sign still degrades to "no photo" for that item (the page or
- * export goes on), but it used to do so with nothing but a console line per
- * path, so a cold run that dropped 112 of 356 thumbnails looked like success.
- */
-function reportSignFailures(
-  method: string,
-  requested: number,
-  failed: number,
-  firstError: unknown,
-): void {
-  if (failed === 0) return;
-  void reportError(new Error('Item image signing failed; those images are missing'), {
-    tag: 'item_images.sign_failed',
-    level: 'warning',
-    extra: {
-      method,
-      requested,
-      failed,
-      detail: firstError instanceof Error ? firstError.message : String(firstError),
-    },
-  });
 }
 
 // NOTE (2026-07-01, media audit): a "width-only on-demand transform of the
@@ -535,6 +600,10 @@ export class ItemImagesService {
    * Same two-round-trip cost as primaryImagesForItems — one query for
    * the rows, one batched signed-URLs call covering master + thumb
    * paths together.
+   *
+   * A page under a link's own address signs with
+   * primaryImagesWithThumbsWithoutDataCache (lib/item-image-signing.ts)
+   * instead: the same read and answer, without the shared data cache.
    */
   async primaryImagesWithThumbsForItems(
     itemIds: string[],
@@ -542,57 +611,14 @@ export class ItemImagesService {
     Map<string, { url: string; thumbUrl: string | null; lqip: string | null }>
   > {
     if (itemIds.length === 0) return new Map();
-
-    type Row = {
-      item_id: string;
-      storage_path: string;
-      thumb_path: string | null;
-      lqip: string | null;
-    };
-    const ctx = this.ctx;
-    const data = await fetchAllRowsByIds<Row>(
-      itemIds,
-      (batch) => (from, to) =>
-        ctx.supabase
-          .from('item_images')
-          // Item-level authorization: see the class comment.
-          .select(
-            'item_id, storage_path, thumb_path, lqip, is_primary, sort_order, item:inventory_items!item_id!inner(id)',
-          )
-          .eq('organization_id', ctx.organizationId)
-          .in('item_id', batch)
-          .order('is_primary', { ascending: false })
-          .order('sort_order', { ascending: true })
-          .order('id')
-          .range(from, to),
-    );
-
-    const pickByItem = new Map<string, Row>();
-    for (const row of data) {
-      if (!pickByItem.has(row.item_id)) pickByItem.set(row.item_id, row);
-    }
-
+    // The read (item embed included) is lib/item-image-signing.ts's
+    // primaryImageRowsWithThumbs, shared with the link pages' signer.
+    const pickByItem = await primaryImageRowsWithThumbs(this.ctx, itemIds);
     // Batch every distinct path (master + thumb) into one signed-URL
     // resolution. The unstable_cache layer keys per path so multiple
     // items sharing a thumb path are a single cache hit either way.
-    const paths = new Set<string>();
-    for (const row of pickByItem.values()) {
-      paths.add(row.storage_path);
-      if (row.thumb_path) paths.add(row.thumb_path);
-    }
-    const urlByPath = await this.signedUrls([...paths]);
-
-    const result = new Map<
-      string,
-      { url: string; thumbUrl: string | null; lqip: string | null }
-    >();
-    for (const [itemId, row] of pickByItem) {
-      const url = urlByPath.get(row.storage_path);
-      if (!url) continue;
-      const thumbUrl = row.thumb_path ? urlByPath.get(row.thumb_path) ?? null : null;
-      result.set(itemId, { url, thumbUrl, lqip: row.lqip });
-    }
-    return result;
+    const urlByPath = await this.signedUrls(primaryImagePaths(pickByItem));
+    return signedPrimaryImages(pickByItem, urlByPath);
   }
 
   /**
@@ -958,15 +984,7 @@ export class ItemImagesService {
     // item_id from a hostile client lets us insert a pointer row that
     // either references nothing or — if RLS were ever loosened —
     // attaches our org's storage path to someone else's item view.
-    const { data: itemRow, error: itemErr } = await this.ctx.supabase
-      .from('inventory_items')
-      .select('id')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', itemId)
-      .is('deleted_at', null)
-      .maybeSingle();
-    if (itemErr) throw new ServiceError('internal_error', itemErr.message);
-    if (!itemRow) throw new ServiceError('not_found', 'Item not found');
+    await this.requireItem(itemId);
 
     // MED-23 — verify the BYTES, not the client's word for them. The bucket's
     // allowed_mime_types (0046) only checks the Content-Type header the client
@@ -996,17 +1014,29 @@ export class ItemImagesService {
     // the caller can read and change (the sign is an RLS-checked read, and
     // the item was read above under the caller's RLS), so there is no reason
     // to reach for createAdminClient here.
+    //
+    // Part 6: the sniff is the one upload check's, which then reads the whole
+    // object (only when the leading window was not already all of it) for a
+    // file hidden after the picture, and records a refusal as a security
+    // event in this organization. The person reads a plain sentence; this
+    // used to answer the code word invalid_image, which the uploader showed.
     const bucket = this.ctx.supabase.storage.from('item-images');
-    const head = await fetchObjectPrefix(bucket, storagePath);
-    if (!head) {
-      throw new ServiceError('validation_error', 'invalid_image');
+    const kinds = uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS['item-images']);
+    // A photo is never its own thumbnail (part 6): refused before anything is read.
+    if (opts.thumbPath && opts.thumbPath === storagePath) {
+      throw new ServiceError('validation_error', ITEM_PHOTO_UNREADABLE_MESSAGE);
     }
-    const sniffed = sniffImage(head.prefix);
-    if (!sniffed || !isSniffedKindAllowedInBucket(sniffed.kind, 'item-images')) {
-      const orphans = opts.thumbPath ? [storagePath, opts.thumbPath] : [storagePath];
-      await bucket.remove(orphans);
-      throw new ServiceError('validation_error', 'invalid_image');
-    }
+    // The per-person limit and the one upload check of the photo itself, as
+    // the phone finalize runs them too (checkStoredPhoto).
+    await this.takeRecordLimit();
+    await this.checkStoredPhoto(
+      storagePath,
+      opts.thumbPath ? [storagePath, opts.thumbPath] : [storagePath],
+    );
+    // Asked before a refused photo is removed: an object a row already names
+    // (this photo recorded before, or a duplicated item's row) is never removed.
+    const stillNamed = itemImageObjectsNamed;
+    const removedBy = { organizationId: this.ctx.organizationId, userId: this.ctx.userId };
 
     // SP-135 — the THUMB got the same treatment, because it is the object
     // most surfaces actually render. Until this, `opts.thumbPath` was only
@@ -1022,59 +1052,703 @@ export class ItemImagesService {
     //   - no object at that path (head === null): the client skipped the
     //     thumb PUT. That is NORMAL — the web uploader already sends
     //     thumbPath: null when its thumb PUT fails (the phone never comes
-    //     through here: it writes its own rows, with its own thumbnail since
-    //     B31). Record the row with NO thumb and let the existing master
-    //     fallback render it. Never fail the upload over a thumb.
+    //     through here: since 6c-1a its photos go through
+    //     finalizePhoneUpload, which makes the thumbnail on the server).
+    //     Record the row with NO
+    //     thumb and let the existing master fallback render it. Never fail
+    //     the upload over a thumb.
     //   - object present but not an allowed image: the same verify-or-delete
     //     shape as the master — remove BOTH objects, write no row, so we
     //     never leave an unverified object with a row pointing at it.
     //   - object present and a real image: keep the path.
     let verifiedThumbPath: string | null = opts.thumbPath ?? null;
     if (verifiedThumbPath) {
-      const thumbHead = await fetchObjectPrefix(bucket, verifiedThumbPath);
-      if (!thumbHead) {
-        verifiedThumbPath = null;
-      } else {
-        const thumbSniffed = sniffImage(thumbHead.prefix);
-        if (
-          !thumbSniffed ||
-          !isSniffedKindAllowedInBucket(thumbSniffed.kind, 'item-images')
-        ) {
-          await bucket.remove([storagePath, opts.thumbPath as string]);
-          throw new ServiceError('validation_error', 'invalid_image');
-        }
+      const thumb = await checkStoredUpload(bucket, verifiedThumbPath, {
+        surface: 'item_photo_thumb',
+        accept: kinds,
+        organizationId: this.ctx.organizationId,
+        maxBytes: ITEM_IMAGE_MAX_BYTES,
+        removeOnRefusal: [storagePath, verifiedThumbPath],
+        stillNamed,
+        removedBy,
+        unreadableMessage: ITEM_PHOTO_UNREADABLE_MESSAGE,
+      });
+      if (!thumb.ok) {
+        // Not there at all: the client skipped the thumb PUT (nothing removed).
+        if (thumb.absent) verifiedThumbPath = null;
+        else throw new ServiceError('validation_error', thumb.message);
       }
     }
 
+    const data = await this.insertPhotoRow({
+      itemId,
+      storagePath,
+      thumbPath: verifiedThumbPath,
+      lqip: opts.lqip ?? null,
+      isPrimary: isFirst,
+    });
+    this.auditPhotoAdded(itemId);
+
+    return data;
+  }
+
+  /**
+   * The item, in this org and not deleted, read under the caller's own RLS:
+   * not_found otherwise. Asked before any upload URL is minted and before any
+   * stored photo is read, so an item id that is not this organization's
+   * reaches no storage call.
+   */
+  private async requireItem(itemId: string): Promise<void> {
+    const { data: itemRow, error: itemErr } = await this.ctx.supabase
+      .from('inventory_items')
+      .select('id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', itemId)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (itemErr) throw new ServiceError('internal_error', itemErr.message);
+    if (!itemRow) throw new ServiceError('not_found', 'Item not found');
+  }
+
+  /**
+   * The per-person limit of the photo finalize, shared by the web finalize and
+   * the phone finalize: 240 a minute, closed, one key per person. Every
+   * finalize takes it BEFORE anything else it counts or reads.
+   */
+  private async takeRecordLimit(): Promise<void> {
+    const limit = await checkRateLimit(
+      `item-images:record:${this.ctx.userId}`,
+      ITEM_PHOTO_RECORD_LIMIT,
+      60_000,
+      'closed',
+    );
+    if (!limit.allowed) throw new ServiceError('conflict', ITEM_PHOTO_LIMIT_MESSAGE);
+  }
+
+  /**
+   * The item exists in this organization AND the caller may change its
+   * photos: the database's own rule for the photo rows and the bucket
+   * (item_image_item_writable, 0381: staff or items:update with the manager
+   * rule, no warehouse, or write access to the item's warehouse), asked under
+   * the caller's session before the phone routes write or sign anything.
+   */
+  private async requireWritableItem(itemId: string): Promise<void> {
+    await this.requireItem(itemId);
+    const { data, error } = await this.ctx.supabase.rpc('item_image_item_writable', {
+      p_org: this.ctx.organizationId,
+      p_item: itemId,
+    });
+    if (error) throw new ServiceError('internal_error', 'Could not check this item. Try again.');
+    if (data !== true) throw new ServiceError('forbidden', PHOTO_NOT_WRITABLE_MESSAGE);
+  }
+
+  /**
+   * THE CHECK OF A STORED ITEM PHOTO, shared by the web finalize (record) and
+   * the phone finalize (finalizePhoneUpload), so the two can never drift:
+   *
+   *   - the per-person limit (takeRecordLimit) is taken by the caller before
+   *     this runs (Part 6): the check reads the whole photo
+   *     (up to the bucket's cap) when its first window is not all of it, so a
+   *     loop of finalizes on one object cannot make the server pull megabytes
+   *     for each call. Closed like its neighbours; a refusal here removes
+   *     nothing;
+   *   - then the one upload check (server/security/upload-checks.ts), against
+   *     the bucket's own kinds and cap: a refusal holds or removes every
+   *     object of `removeOnRefusal` (never one a row already names), records
+   *     one security event in this organization, and throws the plain
+   *     sentence the person reads.
+   *
+   * Answers the check's verdict, with the whole photo as it was checked.
+   */
+  private async checkStoredPhoto(storagePath: string, removeOnRefusal: readonly string[]) {
+    const master = await checkStoredUpload(this.ctx.supabase.storage.from('item-images'), storagePath, {
+      surface: 'item_photo',
+      accept: uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS['item-images']),
+      organizationId: this.ctx.organizationId,
+      maxBytes: ITEM_IMAGE_MAX_BYTES,
+      removeOnRefusal,
+      stillNamed: itemImageObjectsNamed,
+      removedBy: { organizationId: this.ctx.organizationId, userId: this.ctx.userId },
+      unreadableMessage: ITEM_PHOTO_UNREADABLE_MESSAGE,
+    });
+    if (!master.ok) throw new ServiceError('validation_error', master.message);
+    return master;
+  }
+
+  /**
+   * The item_images row of a checked photo, exactly as the web finalize has
+   * always written it: with the caller's own client, so the row policies
+   * (0381) check it too, and with row proof.
+   */
+  private async insertPhotoRow(row: {
+    itemId: string;
+    storagePath: string;
+    thumbPath: string | null;
+    lqip: string | null;
+    isPrimary: boolean;
+  }) {
     const { data, error } = await this.ctx.supabase
       .from('item_images')
       .insert({
         organization_id: this.ctx.organizationId,
-        item_id: itemId,
-        storage_path: storagePath,
-        thumb_path: verifiedThumbPath,
-        lqip: opts.lqip ?? null,
-        is_primary: isFirst,
+        item_id: row.itemId,
+        storage_path: row.storagePath,
+        thumb_path: row.thumbPath,
+        lqip: row.lqip,
+        is_primary: row.isPrimary,
       })
       .select('id, storage_path, sort_order, is_primary')
       .single();
     if (error) throw new ServiceError('internal_error', error.message);
+    return data;
+  }
 
-    // Capture-gap fix (Movement/Activity P2 Task 1e): image add/remove had
-    // ZERO audit capture before this. Reuses 'inventory.item.updated' (no
-    // new AuditEvent — this phase is migration-free) with `images` in
-    // changed_keys so the item's Activity feed shows "photo added".
+  /**
+   * Capture-gap fix (Movement/Activity P2 Task 1e): image add/remove had
+   * ZERO audit capture before this. Reuses 'inventory.item.updated' (no
+   * new AuditEvent — this phase is migration-free) with `images` in
+   * changed_keys so the item's Activity feed shows "photo added". `extra`
+   * adds to that (the phone finalize's app version, for counting).
+   */
+  private auditPhotoAdded(itemId: string, extra: Record<string, unknown> = {}): void {
     void audit(
       {
         event: 'inventory.item.updated',
         entityType: 'inventory_item',
         entityId: itemId,
-        extra: { changed_keys: ['images'], image_added: true },
+        extra: { changed_keys: ['images'], image_added: true, ...extra },
       },
       this.ctx,
     );
+  }
 
-    return data;
+  /**
+   * STAGE 6c-1a: the PHONE's mint of an item photo upload
+   * (POST /api/v1/items/{id}/images/upload-url). The phone asks here, PUTs
+   * the photo to the answered URL, and calls finalizePhoneUpload, which
+   * checks the bytes with the website's own upload check, makes the
+   * thumbnail itself and writes the row, as the website's finalize does.
+   *
+   * The same gate as the web's mint (createUploadUrl): items:update, then the
+   * item in this org, read under the caller's own RLS, before any storage
+   * call; then a per-person limit, closed. Only JPEG, PNG and WEBP (the
+   * finalize's path shape takes nothing else). ONE signed URL, for the photo:
+   * the server makes the thumbnail, so none is minted for the phone. The path
+   * is the web's: `{org}/items/{item}/{uuid}.{ext}`. Signed with the caller's
+   * session, as the web's mint is (the bucket's INSERT policy is the floor:
+   * an item the caller can read and change).
+   */
+  async createPhoneUploadUrl(itemId: string, fileExt: string): Promise<PhoneItemPhotoTicket> {
+    assertPermission(this.ctx, 'items:update');
+    // The per-person limit first, before anything else is read or counted.
+    const limit = await checkRateLimit(
+      `item-images:mint:${this.ctx.userId}`,
+      ITEM_PHOTO_MINT_LIMIT,
+      60_000,
+      'closed',
+    );
+    if (!limit.allowed) throw new ServiceError('conflict', ITEM_PHOTO_LIMIT_MESSAGE);
+    const ext = String(fileExt ?? '')
+      .replace(/[^a-z0-9]/gi, '')
+      .toLowerCase();
+    const contentType = PHONE_PHOTO_CONTENT_TYPES.get(ext);
+    if (!contentType) throw new ServiceError('validation_error', PHONE_PHOTO_EXTENSION_MESSAGE);
+    // The item, and write permission on it, before any storage call.
+    await this.requireWritableItem(itemId);
+
+    // The one path builder every writer uses; the database (0381) refuses any
+    // other shape, and the finalize takes only this one (itemPhotoUploadPathShape).
+    const path = itemPhotoPath(this.ctx.organizationId, itemId, `${crypto.randomUUID()}.${ext}`);
+    const { data, error } = await this.ctx.supabase.storage
+      .from('item-images')
+      .createSignedUploadUrl(path);
+    if (error || !data) {
+      throw new ServiceError('internal_error', error?.message ?? 'Could not start the upload.');
+    }
+    return {
+      path,
+      signedUrl: data.signedUrl,
+      token: data.token,
+      contentType,
+      maxBytes: ITEM_IMAGE_MAX_BYTES,
+    };
+  }
+
+  /**
+   * STAGE 6c-1a: the PHONE's finalize of an item photo
+   * (POST /api/v1/items/{id}/images), built on the maintenance finalize
+   * (maintenance-attachments.ts) and on record() above, whose checks it runs
+   * through the same functions:
+   *
+   *   1. The gate: items:update, then the STRICT path shape before anything
+   *      else, `{org}/items/{item}/{uuid}.{jpg|jpeg|png|webp}` from the
+   *      server's own org id and the route's item id (the shape the mint
+   *      makes, so no client-chosen name or folder is taken), then the item in
+   *      this org. Nothing is read, written or removed before these pass.
+   *   2. THE BINDING TO THE MINT. The thumbnail name is DERIVED from the path
+   *      (`{uuid}-thumb.webp`, the web's), never sent by the phone. Before
+   *      anything is written, the org's rows are read (service role) for every
+   *      name of this upload (its uuid with each extension, and that
+   *      thumbnail name): a row of THIS item naming this path means the photo
+   *      is recorded already, and its row is answered again with no second
+   *      row (a finalize sent again after a lost answer); any other row means
+   *      the name is taken, and the finalize is refused, touching nothing a
+   *      row names. Then one finalize per upload at a time: the first claims
+   *      the upload's name for PHONE_FINALIZE_CLAIM_MS (closed), and any other
+   *      is refused before it reads anything, removing nothing.
+   *   3. The web finalize's own check of the stored photo (checkStoredPhoto:
+   *      the per-person limit, then the one upload check, which holds or
+   *      removes a refused photo and its thumbnail name and records one
+   *      security event, and throws the same plain sentence).
+   *   4. The thumbnail and the blur placeholder made HERE from the bytes the
+   *      check read, as the web uploader makes them in the browser
+   *      (lib/item-photo-thumbnail.ts: 200 px WEBP, 16 px WEBP data URL), and
+   *      the thumbnail written at the derived name with the service role,
+   *      replacing whatever was there. A thumbnail that cannot be made or
+   *      written never costs the photo: the row is then written without one,
+   *      as the web writes a photo whose thumbnail never arrived. A decoder
+   *      too busy to make them is not that: nothing is written, the claim is
+   *      given back, and the answer is the 503 the phone sends again.
+   *   5. The row, exactly as record() writes it (insertPhotoRow), and the same
+   *      audit event, with the app's version headers added for counting. A
+   *      row that cannot be written leaves no file behind (removed unless a
+   *      row names it).
+   *   6. Replace (writeReplacingMainPhoto): the main photos the item has are
+   *      read first, and only THOSE are later set to not-main and removed, so
+   *      a Replace never touches the new photo of another Replace running at
+   *      the same moment. One Replace per main photo goes ahead (a claim keyed
+   *      by the newest main photo read); the row is written as the main photo;
+   *      a main photo that appeared since the read (another Replace's) makes
+   *      this one step back; then the read main photos are set to not-main and
+   *      removed through remove() (row first, then files). Last, the new row
+   *      is read again: "saved" is answered only while it is still the main
+   *      photo. Every Replace that steps back is the existing not_replaced 409,
+   *      with its row and files taken back. A removal that fails never fails
+   *      the photo, which is saved.
+   *
+   *   The per-person limit is taken first of all, and write permission on the
+   *   item (item_image_item_writable) is asked before any storage call.
+   *   Whether the photo is the item's MAIN photo is decided here from the
+   *   rows (the phone's `primary` is only a hint), and the thumbnail write is
+   *   under the storage step limit.
+   *
+   * The phone's master photo is stored as uploaded: the web path does not
+   * re-encode an item photo either (see the 6c-1a notes).
+   */
+  async finalizePhoneUpload(
+    itemId: string,
+    input: PhoneItemPhotoFinalizeInput,
+  ): Promise<PhoneItemPhotoFinalized> {
+    assertPermission(this.ctx, 'items:update');
+    // The per-person limit first: before the path is looked at, before any
+    // read, and before the per-upload claim writes its own limiter row.
+    await this.takeRecordLimit();
+    const organizationId = this.ctx.organizationId;
+    const path = String(input.path ?? '');
+    if (!isValidStoragePath(path, itemPhotoUploadPathShape(organizationId, itemId))) {
+      throw new ServiceError('forbidden', INVALID_UPLOAD_PATH_MESSAGE);
+    }
+    const stem = path.replace(/\.(?:jpg|jpeg|png|webp)$/, '');
+    const uuid = stem.slice(stem.lastIndexOf('/') + 1);
+    const thumbPath = itemPhotoThumbPath(organizationId, itemId, uuid);
+    const uploadNames = ['jpg', 'jpeg', 'png', 'webp'].map((ext) => `${stem}.${ext}`);
+    // The item, and write permission on it, before any storage call.
+    await this.requireWritableItem(itemId);
+
+    const bucket = this.ctx.supabase.storage.from('item-images');
+    const removedBy = { organizationId, userId: this.ctx.userId };
+
+    // 2. Recorded already, or a name taken: read before anything is written.
+    let recorded: Awaited<ReturnType<typeof itemPhotoUploadRecords>>;
+    try {
+      recorded = await itemPhotoUploadRecords(organizationId, [...uploadNames, thumbPath]);
+    } catch {
+      throw new ServiceError('internal_error', 'Could not check this photo. Try again.');
+    }
+    const mine = recorded.find((r) => r.storage_path === path && r.item_id === itemId);
+    if (mine) {
+      // A Replace sent again: "saved" only while its row is the item's only main photo.
+      if (input.replacePrimary) await this.requireOnlyMainPhoto(itemId, mine.id);
+      return { id: mine.id, path, thumbPath: mine.thumb_path, alreadyRecorded: true, replaced: 0 };
+    }
+    if (recorded.length > 0) {
+      // Another row names this upload's path, another extension of its uuid
+      // or its thumbnail name: nothing a row names is touched, and this
+      // upload's own file goes (kept if a row names it after all).
+      await removeUnlessNamed(bucket, [path], itemImageObjectsNamed, 'item_photo', 'path_refusal', removedBy);
+      throw new ServiceError('forbidden', INVALID_UPLOAD_PATH_MESSAGE);
+    }
+    // The SERVER decides whether this photo is the item's main photo, from
+    // the rows it reads here (the caller's own session, with the item embed):
+    // the phone's `primary` is a hint, honoured only when the item has no main
+    // photo. Replace always makes it the main photo. Read before anything is
+    // claimed, checked or written, so a failed read costs nothing.
+    let isPrimary = input.replacePrimary;
+    if (!isPrimary && input.primary) {
+      const { data: mains, error: mainsErr } = await this.ctx.supabase
+        .from('item_images')
+        // Item-level authorization: see the class comment.
+        .select('id, item:inventory_items!item_id!inner(id)')
+        .eq('organization_id', organizationId)
+        .eq('item_id', itemId)
+        .eq('is_primary', true)
+        .limit(1);
+      if (mainsErr) throw new ServiceError('internal_error', 'Could not check this photo. Try again.');
+      isPrimary = (mains ?? []).length === 0;
+    }
+
+    const claim = await checkRateLimit(
+      `item-images:finalize-upload:${stem}`,
+      1,
+      PHONE_FINALIZE_CLAIM_MS,
+      'closed',
+    );
+    // The same key, for giving the claim back (a busy decoder, below).
+    const claimKey = `item-images:finalize-upload:${stem}`;
+    if (!claim.allowed) throw beingSaved();
+
+    // 3. The web finalize's own check of the stored photo.
+    const master = await this.checkStoredPhoto(path, [path, thumbPath]);
+
+    // 4. The thumbnail and the placeholder, made here. A decoder too busy to
+    //    take the photo (DecodeBusy) says nothing about it: nothing has been
+    //    written or removed, so the claim is given back and the answer is
+    //    "try again" (ServerBusyError, a 503 the phone sends again with the
+    //    same path), never a photo saved without its thumbnail.
+    let thumb: Uint8Array | null;
+    let lqip: string | null;
+    try {
+      [thumb, lqip] = await Promise.all([
+        makeItemPhotoThumbnail(master.bytes),
+        makeItemPhotoLqip(master.bytes),
+      ]);
+    } catch (e) {
+      if (e instanceof DecodeBusy) {
+        await releaseRateLimitClaim(claimKey);
+        throw new ServerBusyError();
+      }
+      throw e;
+    }
+    let storedThumb: string | null = null;
+    if (thumb) {
+      const admin = createAdminClient();
+      // Under the storage step limit like every other storage step here: a
+      // thumbnail that does not answer in time is skipped, as a failed one is.
+      const put = await settleInTime(STORAGE_STEP_LIMIT_MS, () =>
+        admin.storage.from('item-images').upload(thumbPath, thumb, { contentType: 'image/webp', upsert: true }),
+      );
+      if (!('answered' in put) || !put.answered || put.value.error) {
+        void reportError(new Error('Item photo thumbnail could not be stored'), {
+          tag: 'item_images.phone_thumb_failed',
+          level: 'warning',
+          organizationId,
+        });
+      } else {
+        storedThumb = thumbPath;
+      }
+    }
+
+    // 5. The row, as the web writes it (Replace photo: step 6 writes it).
+    let row: PhotoRow;
+    let earlier: string[] = [];
+    if (input.replacePrimary) {
+      ({ row, earlier } = await this.writeReplacingMainPhoto(itemId, { path, thumbPath: storedThumb, lqip }));
+    } else {
+      try {
+        row = await this.insertPhotoRow({
+          itemId,
+          storagePath: path,
+          thumbPath: storedThumb,
+          lqip,
+          isPrimary,
+        });
+      } catch (e) {
+        await this.dropUnrecordedPhoto(path, storedThumb);
+        throw e;
+      }
+    }
+    invalidateInventoryListAfterWrite(organizationId, 'item_images.phone_finalize');
+
+    // 6. Replace, the end: each earlier main photo goes (row first, then its
+    // files), and "saved" is answered only while the new photo is still the
+    // item's main photo. A Replace that read the new photo as the main photo
+    // and replaced it meanwhile wins: this photo is taken back and the person
+    // is told it was not replaced.
+    let replaced = 0;
+    if (input.replacePrimary) {
+      replaced = await this.removeDemoted(earlier);
+      const fresh = { id: row.id as string, path, thumbPath: storedThumb };
+      if (!(await this.stillMainPhoto(fresh.id))) {
+        await this.takeBackPhoto(fresh);
+        invalidateInventoryListAfterWrite(organizationId, 'item_images.phone_finalize');
+        throw notReplaced();
+      }
+    }
+    this.auditPhotoAdded(itemId, {
+      via: 'phone',
+      app_version: input.app.version,
+      app_build: input.app.build,
+      app_update: input.app.update,
+    });
+    return { id: row.id as string, path, thumbPath: storedThumb, alreadyRecorded: false, replaced };
+  }
+
+  /**
+   * "Replace photo" from the phone: the new photo's row, written as the
+   * item's main photo, deciding between Replaces of one item that run at the
+   * same moment (there is no database lock or unique main-photo rule to lean
+   * on, so each step below is one statement and the order is what decides):
+   *
+   *   a. READ the item's main photos now. These, and only these, are the
+   *      earlier main photos this Replace will set to not-main and remove. A
+   *      photo another Replace writes after this read is never among them.
+   *   b. CLAIM the newest of them (or "none"), closed: of the Replaces that
+   *      read the same main photo, one goes ahead and the others are told to
+   *      try again before they write anything.
+   *   c. WRITE the row, as a main photo.
+   *   d. CHECK: a main photo that is neither this row nor one read in (a) is
+   *      another Replace's new photo, written since the read; this Replace
+   *      steps back, so two new photos are never both kept as main.
+   *   e. SET exactly the main photos read in (a) to not-main, in one
+   *      statement; their ids are answered for the removal.
+   *
+   * A Replace that steps back (the read, the claim, the check or the step-e
+   * statement failing, or another Replace found in d) is the not_replaced
+   * 409, with nothing of its photo left: its row (if written) and its files
+   * are taken back, and the item's earlier main photo is untouched, since
+   * nothing was set to not-main. A row that cannot be written is the
+   * insert's own error, its files removed, as for any photo.
+   */
+  private async writeReplacingMainPhoto(
+    itemId: string,
+    photo: { path: string; thumbPath: string | null; lqip: string | null },
+  ): Promise<{ row: PhotoRow; earlier: string[] }> {
+    const organizationId = this.ctx.organizationId;
+    // a. The main photos now (the caller's session, with the item embed).
+    const { data: before, error: beforeErr } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, created_at, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true)
+      // An item has one main photo; this bounds the list step e sends. Were
+      // there more, the ones not read are "another main photo" in step d, and
+      // this Replace steps back.
+      .limit(100);
+    if (beforeErr) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw notReplaced();
+    }
+    const earlierMains = (before ?? []) as Array<{ id: string; created_at?: string | null }>;
+    const earlierIds = earlierMains.map((r) => r.id);
+
+    // b. One Replace per main photo.
+    const claim = await checkRateLimit(
+      `item-images:replace-main:${itemId}:${newestRow(earlierMains)?.id ?? 'none'}`,
+      1,
+      PHONE_REPLACE_CLAIM_MS,
+      'closed',
+    );
+    if (!claim.allowed) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw notReplaced();
+    }
+
+    // c. The row, as a main photo.
+    let row: PhotoRow;
+    try {
+      row = await this.insertPhotoRow({
+        itemId,
+        storagePath: photo.path,
+        thumbPath: photo.thumbPath,
+        lqip: photo.lqip,
+        isPrimary: true,
+      });
+    } catch (e) {
+      await this.dropUnrecordedPhoto(photo.path, photo.thumbPath);
+      throw e;
+    }
+    const fresh = { id: row.id as string, path: photo.path, thumbPath: photo.thumbPath };
+
+    // d. No other new main photo since the read.
+    const { data: now, error: nowErr } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true);
+    const newer = nowErr
+      ? null
+      : ((now ?? []) as Array<{ id: string }>).filter((r) => r.id !== fresh.id && !earlierIds.includes(r.id));
+    if (newer === null || newer.length > 0) {
+      await this.takeBackPhoto(fresh);
+      throw notReplaced();
+    }
+
+    // e. Exactly the main photos read in (a) stop being main.
+    if (earlierIds.length === 0) return { row, earlier: [] };
+    const { data: demoted, error: demoteErr } = await this.ctx.supabase
+      .from('item_images')
+      .update({ is_primary: false })
+      .eq('organization_id', organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true)
+      // in-list-bound: the main photos read in (a), at most 100 (its limit); one in normal use
+      .in('id', earlierIds)
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)');
+    if (demoteErr) {
+      void reportError(new Error('Earlier main photos could not be set to not-main'), {
+        tag: 'item_images.replace_demote_failed',
+        level: 'warning',
+        organizationId,
+      });
+      await this.takeBackPhoto(fresh);
+      throw notReplaced();
+    }
+    return { row, earlier: ((demoted ?? []) as Array<{ id: string }>).map((r) => r.id) };
+  }
+
+  /**
+   * A Replace finalize sent again, whose row is written already (its first
+   * send may still be running): "saved" only while that row is the item's
+   * ONLY main photo. With other main photos beside it, the first send has
+   * not finished: being saved (ask again). Not a main photo (or gone from the
+   * main photos): another Replace went ahead, not_replaced. A read that fails
+   * cannot tell: being saved.
+   */
+  private async requireOnlyMainPhoto(itemId: string, imageId: string): Promise<void> {
+    const { data, error } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('item_id', itemId)
+      .eq('is_primary', true)
+      .limit(100);
+    if (error) throw beingSaved();
+    const mainIds = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (!mainIds.includes(imageId)) throw notReplaced();
+    if (mainIds.length > 1) throw beingSaved();
+  }
+
+  /**
+   * Replace photo, the last look: whether the new row is still the item's
+   * main photo. A read that fails answers yes (the row was written and was
+   * the main photo when the earlier ones were set to not-main), and is
+   * reported.
+   */
+  private async stillMainPhoto(imageId: string): Promise<boolean> {
+    const { data, error } = await this.ctx.supabase
+      .from('item_images')
+      // Item-level authorization: see the class comment.
+      .select('id, is_primary, item:inventory_items!item_id!inner(id)')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', imageId)
+      .maybeSingle();
+    if (error) {
+      void reportError(new Error('The replaced photo could not be read again'), {
+        tag: 'item_images.replace_confirm_failed',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+      });
+      return true;
+    }
+    return (data as { is_primary?: unknown } | null)?.is_primary === true;
+  }
+
+  /**
+   * Takes back a Replace's new photo that is not kept: its row is deleted,
+   * then its files, unless a row names them (a row that is gone already was
+   * removed with its files by the Replace that won). If the row cannot be
+   * deleted it is at least set to not-main, files kept with it, so it never
+   * makes a second main photo.
+   */
+  private async takeBackPhoto(fresh: { id: string; path: string; thumbPath: string | null }): Promise<void> {
+    const gone = await this.ctx.supabase
+      .from('item_images')
+      .delete()
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', fresh.id)
+      .select('id')
+      .maybeSingle();
+    if (gone.error) {
+      const demoted = await this.ctx.supabase
+        .from('item_images')
+        .update({ is_primary: false })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', fresh.id)
+        .select('id')
+        .maybeSingle();
+      if (demoted.error || !demoted.data) {
+        void reportError(new Error('The new photo could not be taken back'), {
+          tag: 'item_images.replace_undo_failed',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+      return;
+    }
+    // No row came back: it was removed already, through remove() (the
+    // Replace that won), which takes the files after the row.
+    if (!gone.data) return;
+    await this.dropUnrecordedPhoto(fresh.path, fresh.thumbPath);
+  }
+
+  /**
+   * The files of a phone photo that has no row (never written, or taken
+   * back): the photo with the caller's session, the thumbnail with the
+   * service role (the server wrote it), each kept if a row names it.
+   */
+  private async dropUnrecordedPhoto(path: string, thumbPath: string | null): Promise<void> {
+    const removedBy = { organizationId: this.ctx.organizationId, userId: this.ctx.userId };
+    await removeUnlessNamed(
+      this.ctx.supabase.storage.from('item-images'),
+      [path],
+      itemImageObjectsNamed,
+      'item_photo',
+      'path_refusal',
+      removedBy,
+    );
+    if (thumbPath) {
+      await removeUnlessNamed(
+        createAdminClient().storage.from('item-images'),
+        [thumbPath],
+        itemImageObjectsNamed,
+        'item_photo',
+        'path_refusal',
+        removedBy,
+      );
+    }
+  }
+
+  /**
+   * Replace photo, step two: each earlier photo goes through remove() (the
+   * website's removal: its own permission check, item embed, shared-file rule
+   * and audit line), which deletes the ROW first and the files after. Never
+   * throws: the new photo is saved and is the only main one, so a removal that
+   * fails only leaves an old photo among the item's others (row and files
+   * intact, or, after a failed file removal, files no row names).
+   */
+  private async removeDemoted(ids: readonly string[]): Promise<number> {
+    let removed = 0;
+    for (const id of ids) {
+      try {
+        await this.remove(id);
+        removed += 1;
+      } catch (e) {
+        // Not found: removed already (by another Replace, or on the website).
+        if (e instanceof ServiceError && e.code === 'not_found') continue;
+        void reportError(new Error('An earlier main photo could not be removed'), {
+          tag: 'item_images.replace_remove_failed',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+    }
+    return removed;
   }
 
   async remove(imageId: string) {
@@ -1097,6 +1771,19 @@ export class ItemImagesService {
       .maybeSingle();
     if (!img) throw new ServiceError('not_found', 'Image not found');
 
+    // The ROW goes first, the files second. A row is never left pointing at
+    // files that are gone: if the delete fails the row and its files are both
+    // still there, and if the file removal fails afterwards the files are
+    // orphans no row names (harmless; there is no orphan-sweep job, but a
+    // broken image in a list is not). This is the order the old phone replace
+    // helper used (SP-078).
+    const { error } = await this.ctx.supabase
+      .from('item_images')
+      .delete()
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', imageId);
+    if (error) throw new ServiceError('internal_error', error.message);
+
     // Remove master AND thumb in the one storage call. Legacy rows (and rows
     // whose thumb PUT never landed) have thumb_path null — pass only what
     // exists rather than a null the storage client would stringify.
@@ -1104,19 +1791,36 @@ export class ItemImagesService {
     if (img.thumb_path) objects.push(img.thumb_path as string);
     // Duplicate copies an item's photo rows, not its files, so another row
     // may name the same objects (L65b). Removing them would break the other
-    // item's photo, so an object another row still names is left in place;
-    // the row below is deleted either way (an orphaned object is harmless).
+    // item's photo, so an object another row still names is left in place
+    // (an orphaned object is harmless). The row being removed is excluded by
+    // id, so asking after its delete answers the same.
     const shared = await objectsNamedByOtherImageRows(this.ctx.organizationId, imageId, objects);
     const removable = shared === null ? [] : objects.filter((o) => !shared.has(o));
     if (removable.length > 0) {
-      await this.ctx.supabase.storage.from('item-images').remove(removable);
+      // The row is gone already, so a file removal that fails never fails the
+      // removal: the files stay behind with no row (harmless), and it is
+      // reported with the ids and the storage error's code only.
+      let failure: unknown = null;
+      try {
+        const { error: removeErr } = await this.ctx.supabase.storage.from('item-images').remove(removable);
+        failure = removeErr ?? null;
+      } catch (e) {
+        failure = e ?? 'threw';
+      }
+      if (failure !== null) {
+        void reportError(new Error('Item photo files could not be removed after the row was deleted'), {
+          tag: 'item_images.remove_files_failed',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+          extra: {
+            image_id: imageId,
+            item_id: img.item_id as string,
+            objects: removable.length,
+            code: storageErrorCode(failure),
+          },
+        });
+      }
     }
-    const { error } = await this.ctx.supabase
-      .from('item_images')
-      .delete()
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', imageId);
-    if (error) throw new ServiceError('internal_error', error.message);
 
     // Same rationale as record() above — the removal side of the gap.
     void audit(
@@ -1142,15 +1846,7 @@ export class ItemImagesService {
     // Without this, a forged item_id from a hostile client would mint a
     // valid signed upload URL pointing at our bucket folder for an item
     // we have no business touching.
-    const { data: itemRow, error: itemErr } = await this.ctx.supabase
-      .from('inventory_items')
-      .select('id')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', itemId)
-      .is('deleted_at', null)
-      .maybeSingle();
-    if (itemErr) throw new ServiceError('internal_error', itemErr.message);
-    if (!itemRow) throw new ServiceError('not_found', 'Item not found');
+    await this.requireItem(itemId);
 
     const safeExt = fileExt.replace(/[^a-z0-9]/gi, '').slice(0, 5).toLowerCase() || 'jpg';
     const uuid = crypto.randomUUID();

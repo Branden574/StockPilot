@@ -28,7 +28,8 @@ import {
  *
  *   1. every POST, PUT, PATCH or DELETE exported by a route file under
  *      src/app reaches withApiContext (directly, through the file's own
- *      functions, or through the returns routes' two shared gates), or is
+ *      functions, or through a shared gate in GATE_MODULES: the returns
+ *      routes' two, and the API context gate of docket S26), or is
  *      re-exported from a route that does, or is listed in EXEMPT with how it
  *      authenticates and why it needs no cookie rule;
  *   2. every EXEMPT entry is current: the file exists, exports exactly the
@@ -69,13 +70,39 @@ type HowItAuthenticates =
 interface Exemption {
   methods: WriteMethod[];
   auth: HowItAuthenticates;
-  /** 'none': reads no cookie session (checked). 'creates': sets one, judged by Sec-Fetch-Site (checked). */
-  session: 'none' | 'creates';
+  /**
+   * 'none': reads no cookie session (checked). 'creates': sets one, judged by
+   * Sec-Fetch-Site (checked). 'own': reads the caller's own session and judges
+   * the request itself, by isSameOriginBrowserRequest, before it builds the
+   * cookie client (checked).
+   */
+  session: 'none' | 'creates' | 'own';
   reason: string;
 }
 
 /** Paths relative to src/app. Reviewed 2026-10-24 (docket S14). */
 const EXEMPT: Record<string, Exemption> = {
+  'api/appearance/account/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'own',
+    reason:
+      "Liquid Glass: reads the signed-in person's own Design and Theme row and writes nothing (a POST only so the id travels in the body, never in the URL). It builds no organization context (a portal customer has none), so it applies this rule itself, and more: it refuses, before the cookie client exists, a request the browser does not place on this origin (isSameOriginBrowserRequest, the same judgment as refusesCrossSiteCookieWrite without the Bearer way in) or that lacks x-sp-appearance: 1. Reviewed 2026-11-11.",
+  },
+  'api/platform/auto-response/off/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'own',
+    reason:
+      'Automatic response\'s "Turn all automatic response off" on the platform console (a route so the press never waits behind a read). It builds no organization context, so it applies this rule itself, and more: it refuses, before the cookie client exists, a request that lacks x-sp-auto-response-off: 1 or that the browser does not place on this origin (isSameOriginBrowserRequest); then the cookie session, its authenticator code, and the console\'s one-tap rule read from that cookie session alone (checkPlatformAdminInRouteHandler; the proxy sets no identity header under /api, and one the client sends is never read). Its one write turns automation off, never on. Reviewed 2026-11-28.',
+  },
+  'api/appearance/style/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'none',
+    reason:
+      "Liquid Glass (REVISION-DEFAULT R6): sets only the caller's own sp_style cookie to a validated Design. It reads no session and writes no data, and it refuses a request the browser does not place on this origin (isSameOriginBrowserRequest) or that lacks x-sp-appearance: 1, so another site cannot flip it.",
+  },
   'api/admin/backfill-item-thumbs/route.ts': {
     methods: ['POST'],
     auth: 'admin secret',
@@ -103,6 +130,20 @@ const EXEMPT: Record<string, Exemption> = {
     session: 'none',
     reason:
       'The public API unsubscribes a webhook for an sk_live_ key, within its own organization.',
+  },
+  'api/csp-report/route.ts': {
+    methods: ['POST'],
+    auth: 'none',
+    session: 'none',
+    reason:
+      "Where browsers send the report-only Content Security Policy's reports (docket B17). It reads no session and writes nothing a member owns: a cross-site post can only add a sampled log line, limited per address, which a direct request can do as well.",
+  },
+  'api/security/probe/[kind]/route.ts': {
+    methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+    auth: 'none',
+    session: 'none',
+    reason:
+      'The scanner-path answer: a plain 404 for every method. It reads no session, writes nothing a member owns and changes nothing a cross-site request could abuse; it only counts the request as a security event with no organization.',
   },
   'api/v1/auth/password-reset/route.ts': {
     methods: ['POST'],
@@ -149,7 +190,7 @@ const EXEMPT: Record<string, Exemption> = {
     auth: 'one-time token',
     session: 'creates',
     reason:
-      'The emailed password-reset, invite and email-change links: the single-use token in the form is the credential and the answer sets the session. Its own page posts to it with Origin null (no-referrer), so it refuses a post whose Sec-Fetch-Site names another site, before verifyOtp. Its GET reads the session only to say which account the browser is already signed in as.',
+      'The emailed password-reset, invite and email-change links: the single-use token in the form is the credential and the answer sets the session. Its own page posts to it with Origin null (no-referrer), so it refuses a post whose Sec-Fetch-Site names another site, and one whose signed account reference (r, docket S25) is missing or does not check out, both before verifyOtp. Its GET checks r too, looks that account up with the service client to name it, and reads the session only to say which account the browser is already signed in as. A session made for another account than r names is signed out again (scope local) in the same answer.',
   },
   'ingest/[...path]/route.ts': {
     methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
@@ -164,6 +205,13 @@ const EXEMPT: Record<string, Exemption> = {
     session: 'none',
     reason:
       "Confirms a public order request with the confirmation email's single-use token, checked by confirm_public_order_request with the service client.",
+  },
+  'sign-in-alert/route.ts': {
+    methods: ['POST'],
+    auth: 'public token',
+    session: 'none',
+    reason:
+      "The not-me press from the alert page's own form, behind the email's signed token. A post from another site is refused first; the route reads no session and sets no cookie, and all it can do is end the sessions of the alert's own account, once per alert, and tell that account's owners and admins once.",
   },
   'unsubscribe/route.ts': {
     methods: ['POST'],
@@ -272,6 +320,31 @@ describe('the reviewed exemptions are current', () => {
     const readers = sessionReadersIn(file, source);
     if (exemption.session === 'none') {
       expect(readers, 'reads no cookie session').toEqual([]);
+    } else if (exemption.session === 'own') {
+      // It reads the caller's own cookie session (the cookie client, and the
+      // step-up question api-context exports for such a route), and it judges
+      // the request first: the same-origin rule is imported from the rule's
+      // own module and called in POST before the cookie client is built.
+      expect(readers).toEqual([
+        'cookieSessionOwesStepUp from @/lib/auth/api-context',
+        'createClient from @/lib/supabase/server',
+      ]);
+      expect(
+        importsOf(file, source).some(
+          (i) =>
+            i.specifier === '@/lib/auth/cross-site-request' &&
+            i.names.includes('isSameOriginBrowserRequest'),
+        ),
+      ).toBe(true);
+      const post = source.slice(source.indexOf('export async function POST'));
+      const judged = post.indexOf('if (!isSameOriginBrowserRequest(request)) return refuse();');
+      const client = post.indexOf('createClient(');
+      expect(judged).toBeGreaterThan(-1);
+      expect(client).toBeGreaterThan(judged);
+      // Nothing reads the session above POST either.
+      expect(source.slice(0, source.indexOf('export async function POST'))).not.toMatch(
+        /createClient\(|cookies\(/u,
+      );
     } else {
       // It builds the cookie client to SET the session, after judging the post
       // by Sec-Fetch-Site (its Origin is null by its own page's policy), and on
@@ -294,7 +367,7 @@ describe('the reviewed exemptions are current', () => {
 });
 
 describe('every withApiContext call is handed the request it judges', () => {
-  // The routes, and the two shared gates whose routes hand them their request.
+  // The routes, and the shared gates whose routes hand them their request.
   const GATE_FILES = Object.entries(GATE_MODULES)
     .filter(([name]) => name !== 'withApiContext')
     .map(([, module]) => `${module}.ts`);
@@ -304,10 +377,9 @@ describe('every withApiContext call is handed the request it judges', () => {
   ]);
 
   it('finds the calls (routes and the shared gates)', () => {
-    const total = [...CALLERS].reduce(
-      (n, [file, src]) => n + withApiContextCalls(file, src).length,
-      0,
-    );
+    // Every call that reaches withApiContext: the rule itself, or a shared gate
+    // that hands it on (the /api/v1 read wrapper holds most GET handlers).
+    const total = [...CALLERS].reduce((n, [file, src]) => n + gateCalls(file, src).length, 0);
     expect(total).toBeGreaterThan(150);
     for (const gate of GATE_FILES)
       expect(withApiContextCalls(gate, CALLERS.get(gate)!)).toHaveLength(1);
@@ -326,7 +398,9 @@ describe('every withApiContext call is handed the request it judges', () => {
       }
     }
     expect(bad).toEqual([]);
-    // The returns routes call the two shared gates (18 calls on 2026-10-24).
+    // The returns routes call their two shared gates (18 calls on 2026-10-24),
+    // and nine routes call the API context gate in ten handlers (docket S26):
+    // 28.
     expect(sharedGateCalls).toBeGreaterThan(15);
   });
 
@@ -416,6 +490,31 @@ describe('self-test: the reading reports what it should', () => {
         export async function POST(req: Request) { return 'withApiContext(req)'; }
       `),
     ).toEqual(['POST:-']);
+  });
+
+  // Docket S26: the routes whose refusal before any work is marked for
+  // the phone reach withApiContext through server/lib/api-context-gate.
+  it('the API context gate counts only from its own module; a namesake is not a gate', () => {
+    const file = 'app/api/v1/items/[id]/adjust/route.ts';
+    const gatesOf = (src: string) => handlers(src, file).map((h) => h.gates);
+    expect(
+      gatesOf(
+        `import { apiContextGate } from '@/server/lib/api-context-gate';
+         export async function POST(req: Request) { const gate = await apiContextGate(req); return gate; }`,
+      ),
+    ).toEqual([['apiContextGate']]);
+    expect(
+      gatesOf(
+        `import { apiContextGate } from '@/server/lib/not-the-gate';
+         export async function POST(req: Request) { const gate = await apiContextGate(req); return gate; }`,
+      ),
+    ).toEqual([[]]);
+    expect(
+      gatesOf(
+        `const apiContextGate = async (r: Request) => ({ ctx: null, r });
+         export async function POST(req: Request) { const gate = await apiContextGate(req); return gate; }`,
+      ),
+    ).toEqual([[]]);
   });
 
   it('the shared returns gates count only from their own modules', () => {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  localPickShortItems,
   PARTIAL_PREVIEW_ITEM_MOVED_COPY,
   PARTIAL_PREVIEW_NOTE,
   previewPartialFulfilment,
@@ -12,7 +13,11 @@ import {
 } from '@stockpilot/core';
 
 import { readOrderReadinessAction } from '@/server/actions/order-readiness';
-import { approveOrderPartialAction, resumeFulfillmentAction } from '@/server/actions/order-requests';
+import {
+  approveOrderPartialAction,
+  approveOrderRequestAction,
+  resumeFulfillmentAction,
+} from '@/server/actions/order-requests';
 import {
   orderReadinessFacts,
   READINESS_FAILED,
@@ -76,6 +81,7 @@ vi.mock('@/server/actions/order-readiness', () => ({ readOrderReadinessAction: v
 const approvePartial = vi.mocked(approveOrderPartialAction);
 const resume = vi.mocked(resumeFulfillmentAction);
 const reread = vi.mocked(readOrderReadinessAction);
+const approveStrict = vi.mocked(approveOrderRequestAction);
 
 const ORDER = '0f0f0f0f-0000-4000-8000-000000000001';
 const TZ = 'America/Los_Angeles';
@@ -164,6 +170,7 @@ function panelProps(overrides: Partial<PanelProps> = {}): PanelProps {
     assignedDeliveryUserId: null,
     signatureToken: null,
     hasSignature: false,
+    canPrintWarehouseSlip: true,
     signedByName: null,
     signedAt: null,
     drivers: [],
@@ -192,6 +199,7 @@ function resumeProps(overrides: Partial<PanelProps> = {}): PanelProps {
 }
 
 beforeEach(() => {
+  approveStrict.mockReset();
   approvePartial.mockReset();
   resume.mockReset();
   reread.mockReset();
@@ -631,5 +639,160 @@ describe('ApprovePartialDialog: a preview that cannot be shown', () => {
     for (const text of [before, after]) {
       expect(text).not.toMatch(/\bbook\b|%|guarantee|verified/i);
     }
+  });
+});
+
+/**
+ * 0496: a pick draws only this warehouse's live places, while approval still
+ * decides on stock on record across the organization. Before an approval
+ * step, one line per item this warehouse cannot pick in full; the step itself
+ * is unchanged. The numbers come from the page's readiness read through core
+ * localPickShortItems, as the page builds them.
+ */
+describe('the warning before approving what this warehouse cannot pick (0496)', () => {
+  /** Maus I: 2 on a rack here and 8 in another warehouse (in the facts, never
+   *  shown), 10 asked. Notebook: 10 here, 10 asked. */
+  function shortHere(status: 'pending_approval' | 'backordered' = 'pending_approval'): OrderReadinessResult {
+    return readinessOk(
+      orderReadinessFacts(
+        ORDER,
+        status,
+        [
+          { lineId: 'L1', itemId: 'maus', requested: 10 },
+          { lineId: 'L2', itemId: 'note', requested: 10 },
+        ],
+        [
+          visibleItemFacts('maus', { name: 'Maus I', here: { rack: 2 }, elsewhere: { pickable: 8 } }),
+          visibleItemFacts('note', { name: 'Notebook', here: { rack: 10 } }),
+        ],
+      ),
+    );
+  }
+  const LINE =
+    'Maus I: this warehouse has 2 to pick and this order needs 10. You can still approve; transfer stock in before picking.';
+
+  it('Approve: one line per short item under the button, read before the click; Approve commits exactly as before', async () => {
+    const user = userEvent.setup();
+    approveStrict.mockResolvedValue(OK);
+    const r = shortHere();
+    render(
+      <ManagerActionsPanel
+        {...panelProps({
+          stockGates: { approvePartial: 'hidden', resume: 'waiting', notice: null, canRetry: false },
+          partialPreview: previewPartialFulfilment(r, 'approve_partial'),
+          approveLocalShort: localPickShortItems(r, 'approve'),
+          partialLocalShort: localPickShortItems(r, 'approve_partial'),
+        })}
+      />,
+    );
+    const items = screen.getAllByTestId('approve-local-short-item');
+    expect(items.map((li) => li.textContent)).toEqual([LINE]);
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toHaveAttribute('aria-describedby', 'approve-local-short');
+    // Only this warehouse's number and the order's need: never the 8 elsewhere.
+    expect(screen.getByTestId('approve-local-short').textContent).not.toMatch(/\b8\b|another|other warehouse/i);
+
+    await user.click(approve);
+    expect(approveStrict).toHaveBeenCalledTimes(1);
+    expect(approveStrict).toHaveBeenCalledWith({ id: ORDER });
+    expect(toastMock.success).toHaveBeenCalledWith('Request approved. Stock reserved.');
+  });
+
+  it('nothing when this warehouse holds enough to pick', () => {
+    const r = pendingResult();
+    expect(localPickShortItems(r, 'approve')).toEqual([]);
+    render(
+      <ManagerActionsPanel
+        {...panelProps({
+          approveLocalShort: localPickShortItems(r, 'approve'),
+          partialLocalShort: localPickShortItems(r, 'approve_partial'),
+        })}
+      />,
+    );
+    expect(screen.queryByTestId('approve-local-short')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('Approve partial: the same lines in the dialog before Confirm, and Confirm commits as before', async () => {
+    const user = userEvent.setup();
+    approvePartial.mockResolvedValue(OK);
+    reread.mockResolvedValue(READINESS_FAILED);
+    const r = shortHere();
+    render(
+      <ManagerActionsPanel
+        {...panelProps({
+          partialPreview: previewPartialFulfilment(r, 'approve_partial'),
+          partialLocalShort: localPickShortItems(r, 'approve_partial'),
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Approve partial' }));
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog)
+        .getAllByTestId('approve-partial-local-short-item')
+        .map((li) => li.textContent),
+    ).toEqual([LINE]);
+    // It sits above Confirm, with the preview.
+    expect(within(dialog).getByTestId('approve-partial-summary')).toHaveTextContent('holds 20 of 20 units now');
+
+    await user.click(within(dialog).getByTestId('approve-partial-confirm'));
+    expect(approvePartial).toHaveBeenCalledTimes(1);
+    expect(approvePartial).toHaveBeenCalledWith({ id: ORDER });
+  });
+
+  it('Resume fulfillment says resume, never approve', async () => {
+    const user = userEvent.setup();
+    const r = readinessOk(
+      orderReadinessFacts(
+        ORDER,
+        'backordered',
+        [{ lineId: 'L1', itemId: 'maus', requested: 20, fulfilled: 12 }],
+        [visibleItemFacts('maus', { name: 'Maus I', here: { rack: 1 }, elsewhere: { pickable: 9 } })],
+      ),
+    );
+    render(
+      <ManagerActionsPanel
+        {...resumeProps({
+          partialPreview: previewPartialFulfilment(r, 'resume'),
+          partialLocalShort: localPickShortItems(r, 'resume'),
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Resume fulfillment' }));
+    expect(
+      within(screen.getByRole('dialog'))
+        .getAllByTestId('approve-partial-local-short-item')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Maus I: this warehouse has 1 to pick and this order needs 8. You can still resume; transfer stock in before picking.',
+    ]);
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it("the other step's lines never show: a dialog opened without its own preview has none", async () => {
+    const user = userEvent.setup();
+    const r = shortHere();
+    render(
+      <ManagerActionsPanel
+        {...panelProps({ partialPreview: null, partialLocalShort: localPickShortItems(r, 'approve_partial') })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Approve partial' }));
+    expect(screen.queryByTestId('approve-partial-local-short')).toBeNull();
+  });
+
+  it('a viewer who cannot approve here sees no line', () => {
+    const r = shortHere();
+    render(
+      <ManagerActionsPanel
+        {...panelProps({
+          canApprove: false,
+          viewerRole: 'staff',
+          approveLocalShort: localPickShortItems(r, 'approve'),
+        })}
+      />,
+    );
+    expect(screen.queryByTestId('approve-local-short')).toBeNull();
   });
 });

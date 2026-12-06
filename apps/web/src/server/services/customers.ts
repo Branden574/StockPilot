@@ -10,6 +10,7 @@ import {
   type PortalPricingMode,
 } from '@stockpilot/core';
 
+import { confirmLinkUrl } from '@/lib/auth/confirm-link';
 import { env } from '@/lib/env';
 import { renderPortalInviteEmail } from '@/lib/email/es/families/invites';
 import { sendEmail } from '@/lib/email/resend';
@@ -18,16 +19,26 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { audit } from './audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
+import { readInActiveOrg } from './lib/in-active-org';
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
+/**
+ * What creating or editing a customer account sets: its name, notes and price
+ * list. Its status is not here: archive and restore go through setStatus only,
+ * which writes their own audit row. A status sent with an edit is dropped by
+ * the parse and never written.
+ */
 export const customerSchema = z.object({
   name: z.string().trim().min(1).max(200),
   notes: z.string().max(2000).nullable().optional(),
   priceListId: z.string().uuid().nullable().optional(),
-  status: z.enum(['active', 'archived']).optional(),
 });
 export type CustomerInput = z.infer<typeof customerSchema>;
+
+/** Customer columns whose text an audit row never holds: only that they
+ *  changed. */
+const CUSTOMER_FREE_TEXT_FIELDS: ReadonlySet<string> = new Set(['notes']);
 
 export interface CustomerUserRow {
   user_id: string;
@@ -205,24 +216,153 @@ export class CustomersService {
     return { id: data.id as string };
   }
 
+  /**
+   * Edit one customer account's name, notes and price list (never its
+   * status: see setStatus).
+   *
+   * The account is read in the caller's organization first: not_found when it
+   * is not there, and the values it had. Only the fields that differ from that
+   * read are written, so a save that carries a stale but unchanged name (or
+   * notes, or price list) cannot undo someone else's change to it, and a save
+   * that changes nothing writes nothing. The update is keyed by the
+   * organization and the id and asks its row back, so a save that changed no
+   * row answers not_found and records nothing.
+   *
+   * One audit row per save that changed something, in the shape the customer
+   * rows already have (`organization.updated`, entity customer,
+   * `extra.action`): `extra.changed_keys` names the fields that changed, and
+   * before and after hold the name and price list among them. The notes are
+   * free text and never stored in the row: a notes change is in changed_keys,
+   * with `extra.has_note` (whether the account has notes now). A save that
+   * changed nothing records nothing.
+   */
   async update(id: string, input: CustomerInput): Promise<void> {
     this.gate();
     const parsed = customerSchema.parse(input);
     await this.assertPriceListInOrg(parsed.priceListId ?? null);
+
+    const { data: current, error: readError } = await this.ctx.supabase
+      .from('customers')
+      .select('id, name, notes, price_list_id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
+    if (!current) throw new ServiceError('not_found', 'Customer not found');
+    const before = current as {
+      name: string;
+      notes: string | null;
+      price_list_id: string | null;
+    };
+
+    const next = {
+      name: parsed.name,
+      notes: parsed.notes ?? null,
+      price_list_id: parsed.priceListId ?? null,
+    };
+    const changedKeys = (Object.keys(next) as Array<keyof typeof next>).filter(
+      (key) => (before[key] ?? null) !== next[key],
+    );
+    if (changedKeys.length === 0) return;
+    // Only what differs from the row just read is written, so the audit row
+    // below describes exactly the write.
+    const patch = Object.fromEntries(changedKeys.map((key) => [key, next[key]]));
     const { data, error } = await this.ctx.supabase
       .from('customers')
-      .update({
-        name: parsed.name,
-        notes: parsed.notes ?? null,
-        price_list_id: parsed.priceListId ?? null,
-        ...(parsed.status ? { status: parsed.status } : {}),
-      })
+      .update(patch)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Customer not found');
+
+    // The notes are free text: the row records only that they changed (in
+    // changed_keys) and whether the account has notes now, never their text,
+    // as cycle_count.note_added and maintenance_request.resolved do.
+    const recordedKeys = changedKeys.filter((key) => !CUSTOMER_FREE_TEXT_FIELDS.has(key));
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'customer',
+        entityId: id,
+        ...(recordedKeys.length > 0
+          ? {
+              before: Object.fromEntries(recordedKeys.map((key) => [key, before[key] ?? null])),
+              after: Object.fromEntries(recordedKeys.map((key) => [key, next[key]])),
+            }
+          : {}),
+        extra: {
+          action: 'customer_updated',
+          name: next.name,
+          changed_keys: changedKeys,
+          ...(changedKeys.includes('notes') ? { has_note: Boolean(next.notes) } : {}),
+        },
+      },
+      this.ctx,
+    );
+  }
+
+  /**
+   * Archive or restore one customer account, and nothing else about it.
+   *
+   * The account is read in the caller's organization first: not_found when it
+   * is not there, and the status it had, for the audit row. A save of the
+   * status it already has writes nothing and records nothing
+   * (`changed: false`). Otherwise the one column is updated, keyed by the
+   * organization, the id and the status that was read, so a change made by
+   * someone else in between answers conflict instead of being recorded over.
+   *
+   * One audit row per change, in the shape the customer rows already have
+   * (`organization.updated`, entity customer, `extra.action`): before and
+   * after status, and the account's name. Like every audit() row it is
+   * best-effort: a row that cannot be written is reported, and the change
+   * stands.
+   */
+  async setStatus(
+    id: string,
+    status: 'active' | 'archived',
+  ): Promise<{ status: 'active' | 'archived'; changed: boolean }> {
+    this.gate();
+    const { data: current, error: readError } = await this.ctx.supabase
+      .from('customers')
+      .select('id, name, status')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
+    if (!current) throw new ServiceError('not_found', 'Customer not found');
+    const before = current as { id: string; name: string; status: 'active' | 'archived' };
+    if (before.status === status) return { status, changed: false };
+
+    const { data, error } = await this.ctx.supabase
+      .from('customers')
+      .update({ status })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .eq('status', before.status)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (!data) {
+      throw new ServiceError('conflict', 'This account was just changed. Refresh and try again.');
+    }
+
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'customer',
+        entityId: id,
+        before: { status: before.status },
+        after: { status },
+        extra: {
+          action: status === 'archived' ? 'customer_archived' : 'customer_restored',
+          name: before.name,
+        },
+      },
+      this.ctx,
+    );
+    return { status, changed: true };
   }
 
   // ── Price lists ───────────────────────────────────────────────────────────
@@ -329,8 +469,16 @@ export class CustomersService {
     if (error) throw new ServiceError('internal_error', error.message);
   }
 
+  /**
+   * removePrice, removeCatalogItem and removeUser read their parent (the
+   * price list or the customer) in THIS organization first (S41), as the
+   * matching set and add methods do. The child tables carry no organization
+   * column of their own, so the parent read is what keeps the delete in the
+   * active organization. A miss answers not_found and nothing is deleted.
+   */
   async removePrice(priceListId: string, itemId: string): Promise<void> {
     this.gate();
+    await readInActiveOrg(this.ctx, 'price_lists', priceListId, 'Price list not found');
     const { error } = await this.ctx.supabase
       .from('price_list_items')
       .delete()
@@ -399,6 +547,7 @@ export class CustomersService {
 
   async removeCatalogItem(customerId: string, itemId: string): Promise<void> {
     this.gate();
+    await readInActiveOrg(this.ctx, 'customers', customerId, 'Customer not found');
     const { error } = await this.ctx.supabase
       .from('customer_catalog')
       .delete()
@@ -506,7 +655,18 @@ export class CustomersService {
     }
     const hashedToken = linkRes.data?.properties?.hashed_token;
     const authUserId = linkRes.data?.user?.id;
-    if (!hashedToken || !authUserId) {
+    // The link names the account GoTrue made it for (`r`, docket S25), signed
+    // with the link's own type. Built before the mapping row below, so a link
+    // that cannot be signed (no key, or no usable id) leaves nothing behind.
+    const confirmUrl = hashedToken
+      ? confirmLinkUrl({
+          tokenHash: hashedToken,
+          type: linkType,
+          next: '/portal',
+          userId: authUserId,
+        })
+      : null;
+    if (!hashedToken || !authUserId || !confirmUrl) {
       throw new ServiceError('internal_error', 'Invite link was empty.');
     }
 
@@ -522,10 +682,6 @@ export class CustomersService {
         { onConflict: 'customer_id,user_id' },
       );
     if (mapErr) throw new ServiceError('internal_error', mapErr.message);
-
-    const confirmUrl =
-      `${env.NEXT_PUBLIC_APP_URL}/auth/confirm?token_hash=${encodeURIComponent(hashedToken)}` +
-      `&type=${linkType}&next=${encodeURIComponent('/portal')}`;
 
     // Sender identity for the external es portal-invite: the portal
     // belongs to THIS org (the supplier), so the email is branded
@@ -579,6 +735,7 @@ export class CustomersService {
 
   async removeUser(customerId: string, userId: string): Promise<void> {
     this.gate();
+    await readInActiveOrg(this.ctx, 'customers', customerId, 'Customer not found');
     const { error } = await this.ctx.supabase
       .from('customer_users')
       .delete()

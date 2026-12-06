@@ -12,10 +12,28 @@
  */
 let epoch = 0;
 
+/** Told each time the epoch ends (cycle-count-sync.ts clears the sync label's counts). */
+const endListeners = new Set<() => void>();
+
 export function accountEpoch(): number {
   return epoch;
 }
 
 export function endAccountEpoch(): void {
   epoch += 1;
+  for (const fn of [...endListeners]) {
+    try {
+      fn();
+    } catch {
+      // A listener's own failure is its own: the epoch has ended regardless.
+    }
+  }
+}
+
+/** Run `fn` each time the epoch ends, after it has moved. Returns the unsubscribe. */
+export function onAccountEpochEnd(fn: () => void): () => void {
+  endListeners.add(fn);
+  return () => {
+    endListeners.delete(fn);
+  };
 }

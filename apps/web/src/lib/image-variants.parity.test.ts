@@ -831,12 +831,13 @@ describe('ARM 3: DRIFT GUARD on the source', () => {
     // name. A copy brought back would drift the same way, so it must not be.
     expect(existsSync(path.join(WEB, 'scripts', 'backfill-item-thumbs.mjs'))).toBe(false);
 
-    // The admin route makes them on the server with lib/item-photo-thumbnail.ts,
-    // which reads the shared config and has no size or quality of its own
-    // (only the 0-1 to percent factor; the decode's pixel limit is the capped
-    // decoder's, lib/image-decode.ts).
+    // The backfill's engine (server/services/platform/item-thumbnails-backfill.ts,
+    // used by the admin route and the platform console) makes them on the
+    // server with lib/item-photo-thumbnail.ts, which reads the shared config
+    // and has no size or quality of its own (only the 0-1 to percent factor;
+    // the decode's pixel limit is the capped decoder's, lib/image-decode.ts).
     const route = stripComments(
-      read(path.join(WEB, 'src', 'app', 'api', 'admin', 'backfill-item-thumbs', 'route.ts')),
+      read(path.join(WEB, 'src', 'server', 'services', 'platform', 'item-thumbnails-backfill.ts')),
     );
     expect(route).toMatch(
       /import \{ makeItemPhotoThumbnail \} from '@\/lib\/item-photo-thumbnail';/,

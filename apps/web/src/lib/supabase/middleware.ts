@@ -2,6 +2,15 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/error-reporter';
+import {
+  CSP_REPORTING_ENDPOINTS,
+  isReportOnlyCspPath,
+  newCspNonce,
+  reportOnlyPolicyFor,
+  supabaseOrigins,
+} from '@/lib/security/csp';
+import { forwardableUserAgent, forwardingAuthFetch } from '@/lib/supabase/forwarded-user-agent';
 import { applyRememberSession, REMEMBER_SESSION_COOKIE } from '@/lib/supabase/session-cookies';
 
 import type { Database } from '@stockpilot/core';
@@ -14,6 +23,20 @@ interface CookieToSet {
 
 const PROTECTED_PREFIXES = ['/dashboard', '/platform', '/onboarding'];
 const AUTH_ROUTES = ['/signin', '/signup', '/reset'];
+
+/**
+ * The report-only candidate policy for one nonce (lib/security/csp.ts), worked
+ * out once per instance: a signed-in request adds one string join. Built on
+ * first use, so a test's env mock is in place by then.
+ */
+let reportOnlyPolicyCache: ((nonce: string) => string) | null = null;
+function reportOnlyPolicyWith(nonce: string): string {
+  reportOnlyPolicyCache ??= reportOnlyPolicyFor(
+    supabaseOrigins(env.NEXT_PUBLIC_SUPABASE_URL),
+    process.env.NODE_ENV === 'production',
+  );
+  return reportOnlyPolicyCache(nonce);
+}
 
 /** Header keys forwarded from middleware to the page render. */
 export const SESSION_HEADER_USER_ID = 'x-stockpilot-user-id';
@@ -100,6 +123,21 @@ export async function updateSession(request: NextRequest) {
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     {
+      // A refresh the server makes for the browser's request keeps the
+      // browser's agent on the session (Active sessions' label), Auth only.
+      global: (() => {
+        const userAgent = forwardableUserAgent(request.headers.get('user-agent'));
+        return userAgent
+          ? {
+              fetch: forwardingAuthFetch(
+                userAgent,
+                `${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/`,
+                fetch,
+                reportError,
+              ),
+            }
+          : {};
+      })(),
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -236,24 +274,51 @@ export async function updateSession(request: NextRequest) {
     requestHeaders.delete(SESSION_HEADER_USER_EMAIL);
   }
 
-  // ── Per-request CSP nonce (plumbing only — not yet enforcing) ─────
-  // Generate a per-request nonce and forward it via x-nonce so server
-  // components / `next/script` can read it. This is the prep work for
-  // a future strict-dynamic CSP (Next.js auto-tags its bootstrap
-  // scripts with the nonce when the CSP response header contains
-  // 'nonce-XYZ' — see https://nextjs.org/docs/app/guides/content-security-policy).
+  // ── Per-request CSP nonce, and the report-only candidate (B17 step 1) ──
+  // A fresh nonce for every request, forwarded as x-nonce so a server
+  // component on a signed-in route can hand it to an inline script of its own
+  // (the next step). NOTHING HERE IS ENFORCED: the enforced
+  // Content-Security-Policy is still next.config.ts's static header, and it
+  // still allows 'unsafe-inline' and 'unsafe-eval'.
   //
-  // The PREVIOUS attempt to enable 'strict-dynamic' broke the
-  // dashboard because it lived in next.config.ts (build-time, no
-  // per-request nonce). Even now that the nonce IS per-request, we
-  // ship the pipeline first WITHOUT changing CSP enforcement, so we
-  // can verify in browser devtools that Next is auto-tagging its
-  // scripts before we tighten. The active CSP still comes from
-  // next.config.ts and still relies on 'unsafe-inline'.
-  const nonce = btoa(crypto.randomUUID()).replace(/=/g, '');
+  // On the signed-in routes (isReportOnlyCspPath: /dashboard, /platform,
+  // /onboarding, every page of which `next build` lists as rendered per
+  // request, and which reach this line only with a verified session; an
+  // address there that matches no page is answered by app/(unmatched)'s
+  // catch-all, which renders the not-found page per request, so its scripts
+  // carry the nonce too: B17 step 2), the stricter
+  // candidate goes out as Content-Security-Policy-Report-Only: a browser
+  // runs the page as before and reports to /api/csp-report what the
+  // candidate would have blocked. The same policy, with the same nonce, goes
+  // on the REQUEST handed to the render: Next.js reads the nonce from there
+  // and puts it on every script it writes (lib/security/csp.ts says where).
+  // A request Content-Security-Policy header would win over it there, so any
+  // the client sent is dropped. Every other route in the matcher (the sign-in,
+  // reset and invite pages, the portal) gets no new header: some are
+  // prerendered, and a prerendered page carries no nonce.
+  //
+  // Only a request for a page document gets it. A client-side navigation, a
+  // prefetch and a Server Action (Next's `rsc` and `next-action` request
+  // headers) answer a fetch(), where a policy header does nothing and would
+  // only add some 1.5 KB to every answer; they go on as before this change.
+  const nonce = newCspNonce();
   requestHeaders.set('x-nonce', nonce);
+  const isDocumentRequest =
+    request.headers.get('rsc') === null && request.headers.get('next-action') === null;
+  const reportOnlyPolicy =
+    userId !== null && isDocumentRequest && isReportOnlyCspPath(pathname)
+      ? reportOnlyPolicyWith(nonce)
+      : null;
+  if (reportOnlyPolicy !== null) {
+    requestHeaders.delete('content-security-policy');
+    requestHeaders.set('content-security-policy-report-only', reportOnlyPolicy);
+  }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
+  if (reportOnlyPolicy !== null) {
+    response.headers.set('Content-Security-Policy-Report-Only', reportOnlyPolicy);
+    response.headers.set('Reporting-Endpoints', CSP_REPORTING_ENDPOINTS);
+  }
   // Apply any token-refresh cookies onto the final response.
   pendingCookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
   return response;

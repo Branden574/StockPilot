@@ -37,13 +37,39 @@
  *     the server applied it in the account's default organization. The
  *     workspace load saves the account's own workspace and asks both drains
  *     for a pass (use-workspace.ts), so the hold ends as soon as it is saved;
- *   - with no session at all, nothing is sent.
+ *   - with no session at all, nothing is sent;
+ *   - while the live session still owes its authenticator code, nothing is
+ *     sent either (docket S43b): every row is HELD, left exactly as it is,
+ *     and goes out once the code is entered. A password alone sends nothing
+ *     from this phone, and the queued work is not refused by the server and
+ *     parked in the meantime;
+ *   - while the row's OWN workspace (its organization, else the one it would
+ *     be sent under) requires an authenticator this account has not set up,
+ *     that row is HELD the same way (set-up-inputs.ts setUpOwedIn, from the
+ *     workspace's policy, the account's role there and the server's factor
+ *     list). It is decided per row and per workspace, not per session: a row
+ *     queued in a requiring workspace is held while an Optional one is
+ *     active, and rows of other workspaces still go. It goes out once the
+ *     account has an authenticator (or the policy does not ask it of this role).
+ *   - a row whose OWN workspace a membership read answered this run without,
+ *     an answer that stands (set-up-inputs.ts workspaceAccessIn 'removed'),
+ *     is never sent (docket B170 N7). It is HELD, left as it is, until the
+ *     removal is confirmed: a second answer, read at least ten minutes after
+ *     the first in the same signed-in session, still without the workspace
+ *     (workspaceRemovalConfirmed). Only then do the drains park it, with a
+ *     sentence that is true for that row (parked-access-words.ts). An answer
+ *     that lists the workspace again in between clears the state, and the
+ *     row is sent as usual. A read that failed, did not answer or was not
+ *     sent with the user's own token never counts: "could not check" is not
+ *     "removed".
  *
  * The SQL fragments below are the same rule for queries. `IS` / `IS NOT` are
  * SQLite's null-safe comparisons, so OWNED and HELD are exact complements for
  * every row and every live user, the signed-out case (live user NULL)
  * included. outbox-scope.test.ts runs both against a real SQLite.
  */
+
+import { setUpOwedIn, workspaceAccessIn, workspaceRemovalConfirmed } from './set-up-inputs';
 
 /** Who a queued row belongs to, as stored. NULL = queued by an older binary. */
 export interface OutboxRowOwner {
@@ -55,6 +81,12 @@ export interface OutboxRowOwner {
 export interface LiveScope {
   orgId: string | null;
   userId: string | null;
+  /**
+   * The live session still owes its authenticator code (session-scope.ts
+   * liveOutboxScope, from the stored session). Stated by every scope: a scope
+   * that owes it sends nothing.
+   */
+  stepUpOwed: boolean;
 }
 
 export type OutboxSendDecision =
@@ -71,7 +103,27 @@ export type OutboxSendDecision =
       /** The row is missing an owner column and is stamped at this send. */
       adopt: boolean;
     }
-  | { send: false; reason: 'signed-out' | 'other-account' | 'workspace-loading' };
+  | {
+      send: false;
+      reason: 'signed-out' | 'step-up-owed' | 'other-account' | 'workspace-loading' | 'set-up-owed';
+    }
+  | {
+      send: false;
+      /**
+       * The row's own workspace is one a membership read answered this run
+       * without (set-up-inputs.ts workspaceAccessIn): never sent.
+       */
+      reason: 'workspace-removed';
+      userId: string;
+      orgId: string;
+      /**
+       * false: HELD, left exactly as it is (the removal is not confirmed
+       * yet). true: confirmed (workspaceRemovalConfirmed): the drains park
+       * it with a true sentence (parked-access-words.ts), or leave it as it
+       * is until that sentence can be told.
+       */
+      park: boolean;
+    };
 
 /** Is this row the live user's work (or legacy work anyone may adopt)? */
 export function isOwnedBy(row: OutboxRowOwner, liveUserId: string | null): boolean {
@@ -81,6 +133,9 @@ export function isOwnedBy(row: OutboxRowOwner, liveUserId: string | null): boole
 
 export function outboxSendDecision(row: OutboxRowOwner, live: LiveScope): OutboxSendDecision {
   if (!live.userId) return { send: false, reason: 'signed-out' };
+  // The session has not entered its authenticator code yet: nothing leaves
+  // the phone under it, whoever queued the row.
+  if (live.stepUpOwed) return { send: false, reason: 'step-up-owed' };
   if (!isOwnedBy(row, live.userId)) return { send: false, reason: 'other-account' };
   // An empty id is no workspace: api() names the workspace only for a
   // non-empty orgId, and would otherwise fall back to the saved one.
@@ -89,12 +144,57 @@ export function outboxSendDecision(row: OutboxRowOwner, live: LiveScope): Outbox
   // No workspace of its own, and the live account's own is not saved yet:
   // HELD (left as it is, pending), never sent without a workspace.
   if (!orgId) return { send: false, reason: 'workspace-loading' };
+  // A membership read answered this run without that workspace (docket B170
+  // N7): the server would refuse the row, so it is never sent. A row of its
+  // own workspace is held until the removal is confirmed, then the drains'
+  // to park. A row with none of its own waits, as for no saved workspace:
+  // the workspace load leaves the removed one and saves another, under which
+  // it is sent.
+  if (workspaceAccessIn(live.userId, orgId) === 'removed') {
+    return rowOrg
+      ? {
+          send: false,
+          reason: 'workspace-removed',
+          userId: live.userId,
+          orgId,
+          park: workspaceRemovalConfirmed(live.userId, orgId),
+        }
+      : { send: false, reason: 'workspace-loading' };
+  }
+  // That workspace requires an authenticator this account has not set up:
+  // HELD, left as it is, never sent to be refused and parked.
+  if (setUpOwedIn(live.userId, orgId) === 'owed') return { send: false, reason: 'set-up-owed' };
   return {
     send: true,
     orgId,
     userId: live.userId,
     adopt: (row.userId ?? null) === null || rowOrg === null,
   };
+}
+
+/**
+ * May queued rows be SETTLED on this device right now (a superseded count
+ * acked, another account's superseded count parked)? Never with nobody signed
+ * in: whose rows these are cannot be told apart from "somebody else's". Nor
+ * while the live session still owes its authenticator code (docket S43b):
+ * the outbox is left exactly as it is until the code is entered.
+ */
+export function canSettleOutbox(live: LiveScope): boolean {
+  return Boolean(live.userId) && !live.stepUpOwed;
+}
+
+/**
+ * Is this row held because its own workspace owes authenticator set-up (the
+ * same check outboxSendDecision makes, after the same owner check)? Only the
+ * live account's own rows and legacy ones: another account's row is never
+ * held for this account's set-up. The count drain settles nothing it holds:
+ * a superseded count of such a row is neither acked nor parked until the
+ * hold ends.
+ */
+export function heldForSetUp(row: OutboxRowOwner, live: LiveScope): boolean {
+  if (!live.userId || !isOwnedBy(row, live.userId)) return false;
+  const orgId = row.organizationId || live.orgId;
+  return Boolean(orgId) && setUpOwedIn(live.userId, orgId) === 'owed';
 }
 
 /**

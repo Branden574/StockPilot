@@ -113,6 +113,37 @@ describe('POST /api/v1/maintenance-requests', () => {
     expect(create).toHaveBeenCalledWith(body);
   });
 
+  it('formVersion 2: strips the marker and asks the service for the web form rule', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
+    create.mockResolvedValueOnce({ id: 'mr-2', requestNumber: 43, createdAt: '2026-08-05T00:00:00.000Z' });
+    const body = { subject: 'Leaky faucet needs repair', description: 'Water on the floor near the sink.' };
+    const res = await POST(postReq({ ...body, formVersion: 2 }));
+    expect(res.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(body, { webForm: true });
+  });
+
+  it('formVersion 2: a field the rule requires comes back as 400 with the sentence', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
+    create.mockRejectedValueOnce(new ServiceError('validation_error', 'Enter the building.'));
+    const res = await POST(postReq({ subject: 'Leaky faucet needs repair', description: 'Water on the floor near the sink.', formVersion: 2 }));
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain('Enter the building.');
+  });
+
+  it.each([1, '2', null, 3, true])('a formVersion that is not exactly 2 (%s) is refused before the service', async (v) => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
+    const res = await POST(postReq({ subject: 'Leaky faucet needs repair', description: 'Water on the floor near the sink.', formVersion: v }));
+    expect(res.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('a body without formVersion calls the service with the body alone (installed builds)', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
+    create.mockResolvedValueOnce({ id: 'mr-3', requestNumber: 44, createdAt: '2026-08-05T00:00:00.000Z' });
+    await POST(postReq({ subject: 'Leaky faucet needs repair', description: 'Water on the floor near the sink.' }));
+    expect(create.mock.calls[0]).toHaveLength(1);
+  });
+
   it('maps ServiceError("module_disabled") to 403', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx() as never);
     create.mockRejectedValueOnce(new ServiceError('module_disabled', 'Module not enabled for this organization: maintenance_requests'));

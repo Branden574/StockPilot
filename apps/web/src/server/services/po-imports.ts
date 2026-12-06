@@ -43,9 +43,16 @@ import {
   type ResolvedTrackingProfile,
   type TrackingProfileCache,
 } from './sports-profiles';
+import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { buildPoCharges } from '@/lib/po-imports/charges';
-import { scanDocumentBytes, THREAT_MESSAGES } from '@/lib/document-threat-scan';
-import { sniffFile } from '@/lib/file-signature';
+import {
+  chooseImportPoNumber,
+  ENTERED_PO_NUMBER_KEY,
+  poNumberRefusal,
+  readImportPoNumbers,
+  withoutOurKeys,
+} from '@/lib/po-imports/po-number';
+import { PO_IMPORT_PDF_HEADER, PO_SCAN_KINDS, poImportFileCheck } from '@/lib/po-imports/file-check';
 import {
   isAllowedPoImportUploadMime,
   PO_IMPORT_SCAN_MIME_TYPES,
@@ -55,7 +62,15 @@ import {
 import { parsePoFile, type ParseSourceType } from '@/lib/po-parser';
 import { extractPoFromMedia, SCAN_MODEL_NAME } from '@/lib/po-scan/extract';
 import { isValidStoragePath, poImportPathShape } from '@/lib/storage-path';
+import { withOwnSignal } from '@/lib/storage-steps';
 import { createAdminClient } from '@/lib/supabase/admin';
+import {
+  auditRemoval,
+  checkUploadBytes,
+  holdOrRemoveRefused,
+  type UploadRemovalWhy,
+} from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import {
   encodedInValueLength,
   IN_FILTER_MAX_ENCODED_CHARS,
@@ -63,10 +78,13 @@ import {
 } from '@/lib/supabase/in-filter';
 
 import {
+  checkPoNumber,
   flaggedSportsMappings,
+  isManagerOrAbove,
   lineNeedsMappingConfirmation,
   meaningKeepsFlaggedValues,
   optionalPoImportDisplayNameSchema,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
   poImportDisplayNameSchema,
 } from '@stockpilot/core';
 
@@ -79,6 +97,14 @@ import type {
   PoImportStatus,
   PoImportUploaderProfile,
 } from '@stockpilot/core';
+
+/**
+ * Approving an import into a warehouse where the caller may not change
+ * purchase orders: below manager only staff assigned to it may (never a
+ * viewer).
+ */
+export const PO_IMPORT_WAREHOUSE_REFUSED_COPY =
+  "You can't approve this import into that warehouse: your access there doesn't let you change purchase orders. Ask a manager.";
 
 export interface PoImportRow {
   id: string;
@@ -218,6 +244,85 @@ export interface PoImportLineRow {
   suggested_group_id: string | null;
   /** Confidence in the FIELD MAPPING (0-1), distinct from extraction_confidence. */
   mapping_confidence: number | null;
+}
+
+/**
+ * A file the upload check refused at parse (MED-22, part 6): the person's
+ * file, not a fault. Carries the check's sentence, which is stored as it is.
+ */
+class RefusedImportFileError extends Error {
+  constructor(
+    readonly sentence: string,
+    /** True once the import row already says failed with this sentence (review S8). */
+    readonly marked: boolean,
+  ) {
+    super('refused by the upload check');
+    this.name = 'RefusedImportFileError';
+  }
+}
+
+/**
+ * A refused import file is removed with the service role (its path was
+ * shape-checked when the row was recorded), UNLESS another import in the
+ * organization names the same object (a scan's file is keyed by its hash and
+ * shared with a cancelled earlier import of the same document). Removing it
+ * then would break that other import's document link, so it is kept, and it
+ * is kept when that look fails too. Each leaves one audit line: removed (as
+ * storage answered), or kept and why.
+ * Best-effort: the refusal stands either way, and nothing serves this bucket.
+ *
+ * Stage 6b: once that look clears it, a file the check refused (one of its
+ * four verdicts) is held rather than only deleted (holdOrRemoveRefused, with
+ * the whole file already in hand from the parse's download); its import row
+ * still names the key, so the console may Release it back for a retry.
+ */
+async function removeRefusedImportFile(
+  ctx: Pick<ServiceContext, 'organizationId' | 'userId'>,
+  importId: string,
+  path: string,
+  why: UploadRemovalWhy,
+  bytes: Uint8Array,
+): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const { data: others, error } = await admin
+      .from('po_imports')
+      .select('id')
+      .eq('organization_id', ctx.organizationId)
+      .eq('storage_path', path)
+      .neq('id', importId)
+      .limit(1);
+    const by = { organizationId: ctx.organizationId, userId: ctx.userId };
+    if (error || !Array.isArray(others)) {
+      await auditRemoval('po_import_file', why, { done: 'kept', objects: 1, because: 'look_failed' }, by);
+      return;
+    }
+    if (others.length > 0) {
+      await auditRemoval('po_import_file', why, { done: 'kept', objects: 1, because: 'still_named' }, by);
+      return;
+    }
+    await holdOrRemoveRefused(
+      admin.storage.from('po-imports'),
+      [path],
+      'po_import_file',
+      why,
+      by,
+      { path, size: bytes.byteLength, bytes },
+      PO_IMPORT_PDF_HEADER,
+    );
+  } catch {
+    // Deliberately swallowed.
+  }
+}
+
+const GENERATED_NUMBER_TRIES = 50;
+
+function poNumberTakenError(poNumber: string): ServiceError {
+  return new ServiceError(
+    'conflict',
+    `PO number ${poNumber} is already on another purchase order. Change the PO number on this import, or cancel the other purchase order, and approve again.`,
+    { code: 'PO_NUMBER_TAKEN' },
+  );
 }
 
 export class PoImportsService {
@@ -980,10 +1085,21 @@ export class PoImportsService {
      * BYTES alone, so naming a scan can never change its duplicate identity.
      */
     displayName?: string | null;
+    /**
+     * Optional PO number the person typed BEFORE the scan. It wins over the
+     * number the scan reads; both are kept (parsed_json.enteredPoNumber and
+     * parsed_json.poNumber) so review can show the difference.
+     */
+    poNumber?: string | null;
   }): Promise<{ id: string; duplicateOf: string | null; lowConfidenceLines: number }> {
     assertModuleEnabled(this.ctx, 'po_imports');
     assertPermission(this.ctx, 'purchase_orders:manage');
     const displayName = this.parseDisplayName(input.displayName);
+    const typedCheck = checkPoNumber(input.poNumber);
+    if (!typedCheck.ok) {
+      throw new ServiceError('validation_error', poNumberRefusal(typedCheck.reason));
+    }
+    const enteredPoNumber = typedCheck.value;
     if (input.files.length === 0) {
       throw new ServiceError('validation_error', 'No files provided.');
     }
@@ -1010,23 +1126,31 @@ export class PoImportsService {
     //
     // Sniffing happens BEFORE the dedup hash and the upload, so a rejected
     // frame leaves no object, no row and no vision spend.
-    const files = input.files.map((f) => {
-      const sniffed = sniffFile(f.bytes);
-      if (!sniffed || !PO_IMPORT_SCAN_MIME_TYPES.has(sniffed.mime)) {
+    //
+    // Both are the one upload check (server/security/upload-checks.ts, part
+    // 6), which records a refused frame as a security event. The first frame
+    // refused ends the scan, as before.
+    const files: typeof input.files = [];
+    for (const f of input.files) {
+      const checked = await checkUploadBytes(f.bytes, {
+        surface: 'po_scan',
+        accept: PO_SCAN_KINDS,
+        organizationId: this.ctx.organizationId,
+        wrongTypeMessage: `${f.fileName} is not a file we can read as a purchase order. Use JPEG/PNG/WEBP/HEIC or PDF.`,
+      });
+      if (!checked.ok || !PO_IMPORT_SCAN_MIME_TYPES.has(checked.mime)) {
         throw new ServiceError(
           'validation_error',
-          `${f.fileName} is not a file we can read as a purchase order. Use JPEG/PNG/WEBP/HEIC or PDF.`,
+          checked.ok
+            ? `${f.fileName} is not a file we can read as a purchase order. Use JPEG/PNG/WEBP/HEIC or PDF.`
+            : checked.message,
         );
-      }
-      const threat = scanDocumentBytes(f.bytes, sniffed.kind);
-      if (threat) {
-        throw new ServiceError('validation_error', THREAT_MESSAGES[threat.code]);
       }
       // `mimeType` is REPLACED, not merely validated. Leaving the declared
       // value on the object would let it keep flowing downstream past a check
       // it never satisfied.
-      return { ...f, mimeType: sniffed.mime };
-    });
+      files.push({ ...f, mimeType: checked.mime });
+    }
 
     // Hash the concatenated bytes for dedup.
     const hash = createHash('sha256');
@@ -1075,6 +1199,15 @@ export class PoImportsService {
     if (upErr) {
       throw new ServiceError('internal_error', `Storage upload failed: ${upErr.message}`);
     }
+    // The stored frame (the bytes the upload check passed above), sent to the
+    // known-malware scanner after the response; record only (stage 6e-2).
+    scanStoredUploadLater({
+      store: admin.storage.from('po-imports'),
+      path: storagePath,
+      sizeBytes: baseFile.bytes.byteLength,
+      surface: 'po_scan',
+      organizationId: this.ctx.organizationId,
+    });
 
     // Run extraction over every frame.
     const extracted = await extractPoFromMedia(
@@ -1114,7 +1247,10 @@ export class PoImportsService {
         sha256,
         status,
         reimported_from_id: reimportedFromId,
-        parsed_json: extracted,
+        // The model's output never carries our keys; only the person's typed value does.
+        parsed_json: enteredPoNumber
+          ? { ...withoutOurKeys(extracted), [ENTERED_PO_NUMBER_KEY]: enteredPoNumber }
+          : withoutOurKeys(extracted),
         extraction_confidence: extracted.overallConfidence,
         extraction_model: SCAN_MODEL_NAME,
       })
@@ -1260,7 +1396,7 @@ export class PoImportsService {
 
     const { data: header, error: hErr } = await this.ctx.supabase
       .from('po_imports')
-      .select('id, source_type, storage_path, vendor_id, status')
+      .select('id, source_type, storage_path, vendor_id, status, parsed_json')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .maybeSingle();
@@ -1283,19 +1419,23 @@ export class PoImportsService {
       .update({ status: 'parsing' })
       .eq('id', id);
 
+    const enteredBeforeParse = readImportPoNumbers(header.parsed_json).entered;
     let canonical: CanonicalPo;
     let rawText: string | null = null;
+    const sourceType: ParseSourceType = (header.source_type as string) === 'pdf' ? 'pdf' : 'csv';
     try {
-      const { data: blob, error: dlErr } = await this.ctx.supabase.storage
-        .from('po-imports')
-        .download(header.storage_path as string);
+      // With a signal of its own, so Next's fetch keeps no second copy of
+      // the file (review round 3, R3-6).
+      const { data: blob, error: dlErr } = await withOwnSignal((signal) =>
+        this.ctx.supabase.storage
+          .from('po-imports')
+          .download(header.storage_path as string, undefined, { signal }),
+      );
       if (dlErr || !blob) {
         throw new Error(dlErr?.message ?? 'storage download failed');
       }
       const ab = await blob.arrayBuffer();
       const buffer = Buffer.from(ab);
-      const sourceType: ParseSourceType =
-        (header.source_type as string) === 'pdf' ? 'pdf' : 'csv';
       // MED-22, byte leg. `createSignedUploadUrl` cannot carry a content type
       // (storage-js accepts only `{ upsert }`), so the PUT's Content-Type
       // header stays client-chosen even though the presign is now bound to an
@@ -1308,11 +1448,81 @@ export class PoImportsService {
       // offset 0 on purpose: the spec puts the header first, but real-world
       // PDFs carry leading junk and every reader tolerates it inside that
       // window — pinning offset 0 would reject files that parse fine today.
-      // CSV gets no equivalent check: it has no magic bytes, and "is this
-      // text" is exactly what the CSV parser already decides (it yields zero
-      // lines, which is already surfaced as a failed parse).
-      if (sourceType === 'pdf' && !buffer.subarray(0, 1024).includes('%PDF-')) {
-        throw new Error('not a PDF document');
+      //
+      // Part 6: the one upload check reads it now. A PDF keeps the first-
+      // kilobyte rule above and is scanned for active content before the
+      // parser opens it; a CSV must be text (no NUL byte, no stray control
+      // byte), never a binary file called .csv. A refusal is recorded as a
+      // security event, the file is removed (it is never served, and nothing
+      // but this parse reads it), and the import fails with the check's
+      // sentence.
+      //
+      // A scan's stored picture or PDF passed the scan's own check (the same
+      // kinds) when it came in, before it was stored; Re-parse is offered on
+      // a scan import too, so it is read with those kinds here, and a clean
+      // scan reaches the parser exactly as before rather than being called
+      // the wrong type.
+      const isScan = (header.source_type as string) === 'scan';
+      const fileBytes = new Uint8Array(buffer);
+      const fileCheck = poImportFileCheck(header.source_type as string);
+      const checked = await checkUploadBytes(fileBytes, {
+        surface: 'po_import_file',
+        accept: fileCheck.accept,
+        pdfHeader: fileCheck.pdfHeader,
+        organizationId: this.ctx.organizationId,
+        wrongTypeMessage: isScan
+          ? 'This file is not a picture or PDF we can read as a purchase order.'
+          : sourceType === 'pdf'
+            ? 'This file is not a PDF.'
+            : 'This file is not a CSV text file. Save it as CSV and upload it again.',
+      });
+      if (!checked.ok) {
+        // Removed only at the first parse of a CSV or PDF upload: a file an
+        // earlier parse already read is kept (the refusal stands).
+        const firstParse =
+          header.status === 'uploaded' &&
+          ((header.source_type as string) === 'csv' || (header.source_type as string) === 'pdf');
+        // Failed FIRST, with the check's sentence (review S8): the hold below
+        // can take tens of seconds, and a run cut off during it must never
+        // leave the import in 'parsing'.
+        let marked = false;
+        try {
+          const { error: markErr } = await this.ctx.supabase
+            .from('po_imports')
+            .update({ status: 'failed', parse_error: checked.message })
+            .eq('id', id);
+          marked = !markErr;
+        } catch {
+          // Not marked: the catch below writes it, as before.
+        }
+        if (firstParse) {
+          // An empty file has no family: it is removed as empty, as a
+          // stored upload's empty object is (lab walk 6, W6-F1).
+          await removeRefusedImportFile(
+            this.ctx,
+            id,
+            header.storage_path as string,
+            checked.family ?? 'empty',
+            fileBytes,
+          );
+        }
+        throw new RefusedImportFileError(checked.message, marked);
+      }
+      // At the first parse of an uploaded CSV or PDF: the stored file these
+      // bytes were read from, which the check just passed, is sent to the
+      // known-malware scanner after the response; record only (stage 6e-2).
+      // A re-parse sends nothing again; a scan's frame was sent when stored.
+      if (
+        header.status === 'uploaded' &&
+        ((header.source_type as string) === 'csv' || (header.source_type as string) === 'pdf')
+      ) {
+        scanStoredUploadLater({
+          store: this.ctx.supabase.storage.from('po-imports'),
+          path: header.storage_path as string,
+          sizeBytes: fileBytes.byteLength,
+          surface: 'po_import_file',
+          organizationId: this.ctx.organizationId,
+        });
       }
       const parsed = await parsePoFile(buffer, sourceType);
       canonical = parsed;
@@ -1320,11 +1530,27 @@ export class PoImportsService {
       // debugging when the parser yields zero lines on a real-world PO.
       rawText = parsed.rawText ?? null;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'parse error';
-      await this.ctx.supabase
-        .from('po_imports')
-        .update({ status: 'failed', parse_error: msg })
-        .eq('id', id);
+      // S31: parse_error is shown as it is, on the web and the phone. It
+      // stored Storage's words or a PDF library's; it is the app's sentence
+      // now, and the error's own text is reported.
+      const refused = e instanceof RefusedImportFileError;
+      const msg = refused
+        ? e.sentence
+        : 'The file could not be read. Upload it again as a PDF or CSV.';
+      if (!refused) {
+        void reportError(e instanceof Error ? e : new Error(String(e)), {
+          tag: 'po_import.parse',
+          organizationId: this.ctx.organizationId,
+          level: 'warning',
+          extra: { importId: id, sourceType },
+        });
+      }
+      if (!(refused && e.marked)) {
+        await this.ctx.supabase
+          .from('po_imports')
+          .update({ status: 'failed', parse_error: msg })
+          .eq('id', id);
+      }
       await audit(
         {
           event: 'po_import.failed',
@@ -1429,7 +1655,12 @@ export class PoImportsService {
       .update({
         status: newStatus,
         raw_text: rawText,
-        parsed_json: canonical,
+        // A number typed before the import survives the re-read of the file.
+        parsed_json: enteredBeforeParse
+          ? { ...withoutOurKeys(canonical), [ENTERED_PO_NUMBER_KEY]: enteredBeforeParse }
+          : withoutOurKeys(canonical),
+        // A parse that succeeded: the text of an earlier failed try no longer applies.
+        parse_error: null,
       })
       .eq('id', id);
 
@@ -1444,6 +1675,50 @@ export class PoImportsService {
     );
   }
 
+  /** Is this number on a live (not cancelled) purchase order of this organization? */
+  private async isPoNumberLive(poNumber: string): Promise<boolean> {
+    // A CANCELLED PO is void and does not reserve its number (mig 0181), so a
+    // re-import of a cancelled PO's document keeps the same number.
+    const { data, error } = await this.ctx.supabase
+      .from('purchase_orders')
+      .select('id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('po_number', poNumber)
+      .neq('status', 'cancelled')
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    return Boolean(data);
+  }
+
+  /**
+   * A generated number for an import that has none. next_po_number is the
+   * organization's PO count plus one, which can land on a number a document
+   * already brought in, so step forward to the next free PO-<year>-<n> (at most
+   * GENERATED_NUMBER_TRIES looks). The unique index still has the last word.
+   */
+  private async drawFreeGeneratedPoNumber(): Promise<string> {
+    const { data, error: nextNumErr } = await this.ctx.supabase.rpc('next_po_number', {
+      p_org_id: this.ctx.organizationId,
+    });
+    if (nextNumErr) {
+      void reportError(new Error(`next_po_number failed: ${nextNumErr.message}`), {
+        tag: 'po-imports.next_po_number',
+        organizationId: this.ctx.organizationId,
+      });
+    }
+    const base = (data as string | null) ?? `PO-${Date.now()}`;
+    const m = /^(PO-\d{4}-)(\d+)$/.exec(base);
+    if (!m) return base;
+    const width = m[2]!.length;
+    let candidate = base;
+    for (let i = 0; i < GENERATED_NUMBER_TRIES; i += 1) {
+      candidate = i === 0 ? base : `${m[1]}${String(Number(m[2]) + i).padStart(width, '0')}`;
+      if (!(await this.isPoNumberLive(candidate))) return candidate;
+    }
+    return candidate;
+  }
+
   /**
    * Approves a parsed import: creates a real purchase_orders row in
    * status='expected_inbound' and copies inventory lines into
@@ -1455,6 +1730,11 @@ export class PoImportsService {
   async approve(input: ApprovePoImportInput): Promise<{ poId: string }> {
     assertModuleEnabled(this.ctx, 'po_imports');
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // Approving drafts a purchase order, so it asks what drafting one asks:
+    // View purchase orders, and the destination's warehouse writable. Asked
+    // before anything is read or written; resolveDestinationLocation asks the
+    // same of the place it settles on.
+    await this.assertCanDraftInto(input.warehouseId);
 
     const { header, lines } = await this.get(input.poImportId);
     // A read-then-act check: it gives the common case a clear message and
@@ -1520,6 +1800,24 @@ export class PoImportsService {
         `Line ${unconfirmed.line_number} has an ambiguous column mapping. Confirm what it means in review, or skip the line.`,
         { code: 'IMPORT_MAPPING_REVIEW_REQUIRED' },
       );
+    }
+
+    // THE PO NUMBER. The number typed at review, typed before the scan, or read
+    // off the document is the purchase order's number and is never replaced by
+    // a generated one; next_po_number is only for an import with none of them
+    // (or when the person cleared the review box on purpose). A field left out
+    // keeps the stored number. Checked BEFORE any item is created, so a clash
+    // strands nothing.
+    const choice = chooseImportPoNumber({
+      typedAtReview: input.poNumber,
+      parsedJson: (header as unknown as { parsed_json?: unknown }).parsed_json,
+    });
+    if (choice.refused !== null) {
+      throw new ServiceError('validation_error', poNumberRefusal(choice.refused));
+    }
+    const chosenNumber = choice.number;
+    if (chosenNumber !== null && (await this.isPoNumberLive(chosenNumber))) {
+      throw poNumberTakenError(chosenNumber);
     }
 
     // TWO CHARTERS, TWO JOBS — never one value aliased into both.
@@ -1760,21 +2058,10 @@ export class PoImportsService {
       }
     }
 
-    // Same discarded-error trap as PurchaseOrdersService.create — see the note
-    // there. The fallback stays (an approve must never fail for want of a
-    // number) but a missing/failing RPC is now reported instead of silently
-    // producing `PO-<epoch>`.
-    const { data: nextNum, error: nextNumErr } = await this.ctx.supabase.rpc(
-      'next_po_number',
-      { p_org_id: this.ctx.organizationId },
-    );
-    if (nextNumErr) {
-      void reportError(new Error(`next_po_number failed: ${nextNumErr.message}`), {
-        tag: 'po-imports.next_po_number',
-        organizationId: this.ctx.organizationId,
-      });
-    }
-    const poNumber = (nextNum as string | null) ?? `PO-${Date.now()}`;
+    // Only an import with no typed or scanned number draws a generated one.
+    // The RPC error is reported rather than discarded; the fallback stays (an
+    // approve must never fail for want of a number).
+    const poNumber = chosenNumber ?? (await this.drawFreeGeneratedPoNumber());
 
     const subtotal = inventoryLines.reduce(
       (sum, l) => sum + (l.line_total ?? 0),
@@ -1861,6 +2148,18 @@ export class PoImportsService {
       if (message.includes('po_import_not_found')) {
         throw new ServiceError('not_found', 'PO import not found.');
       }
+      if (message.includes('destination_warehouse_forbidden')) {
+        // The database asks the warehouse rule too (migration 0493); the same
+        // sentence as the check above, for an access change in between.
+        throw new ServiceError('forbidden', PO_IMPORT_WAREHOUSE_REFUSED_COPY);
+      }
+      if (message.trim() === 'forbidden') {
+        // The function's own permission check (membership, Manage and View
+        // purchase orders, migration 0493). The web asked Manage and View
+        // above, so this is an access change in between: the same words as
+        // the View check in assertCanDraftInto.
+        throw new ServiceError('forbidden', 'Missing permission: purchase_orders:read');
+      }
       if (message.includes('line_amount_invalid')) {
         throw new ServiceError(
           'validation_error',
@@ -1887,7 +2186,9 @@ export class PoImportsService {
         (commitErr as { code?: string }).code === '23505' &&
         message.includes('purchase_orders_org_ponumber_active_key')
       ) {
-        throw new ServiceError('conflict', 'That PO number is already in use. Try approving again.');
+        // Another PO took the number between the check and the save. A typed
+        // or scanned number is never swapped for a generated one.
+        throw poNumberTakenError(poNumber);
       }
       throw new ServiceError('internal_error', message);
     }
@@ -2028,16 +2329,46 @@ export class PoImportsService {
   }
 
   /**
+   * The purchase order insert rule, for a purchase order an approval drafts:
+   * View purchase orders, and below manager write access to the warehouse
+   * (user_can_access_warehouse 'write': staff assigned to it, never a
+   * viewer). Managers and above write in every warehouse of the
+   * organization, so the role is the whole rule for them (the destination's
+   * own read keeps it to this organization's warehouse). Refused in words; a
+   * failed read of the caller's own access refuses as retryable, with
+   * nothing changed.
+   */
+  private async assertCanDraftInto(warehouseId: string): Promise<void> {
+    assertPermission(this.ctx, 'purchase_orders:read');
+    if (isManagerOrAbove(this.ctx.role)) return;
+    try {
+      await assertWarehouseAccess(warehouseId, 'write', this.ctx);
+    } catch (e) {
+      if (!(e instanceof ForbiddenError)) throw e;
+      if (e.accessUnreadable) {
+        throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+          reason: 'failed',
+          retryable: true,
+        });
+      }
+      throw new ServiceError('forbidden', PO_IMPORT_WAREHOUSE_REFUSED_COPY);
+    }
+  }
+
+  /**
    * Validates the caller's chosen destination location and returns its id.
    * The location must exist, belong to this org AND the given warehouse, and
-   * not be deleted. There is deliberately NO fallback: a missing or foreign
-   * id throws instead of silently receiving into an auto-picked — or, worse,
-   * auto-created — location. Approval requires an explicit location choice.
+   * not be deleted, and the caller must be able to draft a purchase order
+   * into that warehouse (assertCanDraftInto). There is deliberately NO
+   * fallback: a missing or foreign id throws instead of silently receiving
+   * into an auto-picked — or, worse, auto-created — location. Approval
+   * requires an explicit location choice.
    */
   private async resolveDestinationLocation(
     warehouseId: string,
     preferredLocationId: string | null = null,
   ): Promise<string> {
+    await this.assertCanDraftInto(warehouseId);
     if (preferredLocationId) {
       const { data: chosen, error } = await this.ctx.supabase
         .from('locations')
@@ -2516,7 +2847,10 @@ export class PoImportsService {
 
       // Keep any item still referenced by a non-cancelled PO (it may yet receive
       // stock there). The just-cancelled import has no PO, so nothing to exclude
-      // on that account.
+      // on that account. A LEFT embed, and a line whose PO the caller cannot
+      // read keeps its item: purchase orders are read by purchase_orders_select
+      // alone (the read permission and, below manager, the warehouse scope),
+      // while their lines stay readable, so such a line comes back with no PO.
       let poLines: Array<Record<string, unknown>>;
       try {
         poLines = await fetchAllRowsByIds<Record<string, unknown>>(
@@ -2524,7 +2858,7 @@ export class PoImportsService {
           (batch) => (from, to) =>
             ctx.supabase
               .from('purchase_order_items')
-              .select('item_id, po:purchase_orders!inner(status)')
+              .select('item_id, po:purchase_orders(status)')
               .eq('organization_id', ctx.organizationId) // defense-in-depth: keep the keep-check single-org
               .in('item_id', batch)
               .order('id')
@@ -2539,7 +2873,8 @@ export class PoImportsService {
       for (const row of poLines) {
         const poField = row.po as { status?: string } | { status?: string }[] | null;
         const poStatus = Array.isArray(poField) ? poField[0]?.status : poField?.status;
-        if (poStatus && poStatus !== 'cancelled') keep.add(row.item_id as string);
+        // No status: a PO the caller cannot read. Keep (fail closed).
+        if (poStatus !== 'cancelled') keep.add(row.item_id as string);
       }
       const toArchive = cand.filter((c) => !keep.has(c.id));
       if (toArchive.length === 0) return;

@@ -14,6 +14,7 @@ import {
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { classicFlat, flatNorm, printClassic } from './__fixtures__/classic-projection';
 import { palette, type Palette } from './theme';
 
 /**
@@ -412,8 +413,9 @@ describe.each(TABS)('$name tab: Add to group, the select bar, and the re-reads',
   });
 
   it('the bar shows in select mode and reports its height; the list ends clear of it', () => {
+    // Items keys the bar on the text size (list-screens-live-text-size-structure.test.ts).
     expect(code).toMatch(
-      /<CountSelectBar\s+visible=\{selectMode\}\s+bottomInset=\{tabBarHeight\}\s+onHeight=\{setSelectBarHeight\}\s*\/>/,
+      /<CountSelectBar\s+(?:key=\{`select-bar-\$\{scaleKey\}`\}\s+)?visible=\{selectMode\}\s+bottomInset=\{tabBarHeight\}\s+onHeight=\{setSelectBarHeight\}\s*\/>/,
     );
     const padding = /paddingBottom: (tabBarHeight \+ 24[^,\n]*),/.exec(code)?.[1];
     expect(padding).toBe('tabBarHeight + 24 + (selectMode ? selectBarHeight : 0)');
@@ -602,7 +604,9 @@ describe('both tabs keep every word, label and tour target', () => {
       /<View ref=\{addTargetRef\} collapsable=\{false\}>\s*<IconChip\s+icon=\{Plus\}/,
     );
     expect(code.match(/useTourTarget\('inventory-first-row'\)/g)).toHaveLength(2);
-    expect(code).toContain('<MobileTour tour={MOBILE_INVENTORY_TOUR} />');
+    // B124: the tour leaves out the + step for a member who has no +, and
+    // starts once that is settled (create-control-offer.test.ts).
+    expect(code).toContain('{inventoryTour ? <MobileTour tour={inventoryTour} /> : null}');
   });
 
   it('no emoji in either tab', () => {
@@ -621,8 +625,9 @@ describe('the look on both tabs, measured in both modes', () => {
       expect(code, file).not.toMatch(/c\.ink4|c\.ink5|c\.paper2/);
       // The decorative pips by row position are gone.
       expect(code, file).not.toMatch(/\bpip=/);
-      // Error and notice lines: the warning words of the palette.
-      expect(code.match(/color=\{c\.warnText\}/g)?.length, file).toBe(file === ITEMS ? 1 : 2);
+      // Error and notice lines: the warning words of the palette (one more
+      // each for the no-workspace line).
+      expect(code.match(/color=\{c\.warnText\}/g)?.length, file).toBe(file === ITEMS ? 2 : 3);
     }
   });
 
@@ -664,7 +669,9 @@ describe('the look on both tabs, measured in both modes', () => {
   it('quantities are mono with tabular numerals, on rows and headers alike', () => {
     for (const file of [ITEMS, BOOKS]) {
       const src = sourceOf(file);
-      const code = codeOnly(src);
+      // Classic's shape, read from the Classic projection (every Liquid Glass
+      // branch folded to Classic: lib/__fixtures__/classic-projection.ts).
+      const code = codeOnly(printClassic(src, file));
       const style = file === ITEMS ? 'rowStyles.quantity' : 'styles.quantity';
       expect(
         code.match(
@@ -681,11 +688,14 @@ describe('the look on both tabs, measured in both modes', () => {
 
   it('the search box takes the shared input look: the stronger border, muted icon and placeholder', () => {
     for (const file of [ITEMS, BOOKS]) {
-      const code = codeOnly(sourceOf(file));
+      // Classic's shape, read from the Classic projection (as above).
+      const code = codeOnly(printClassic(sourceOf(file), file));
       expect(code, file).toMatch(
-        /\[styles\.searchBox, \{ backgroundColor: c\.card, borderColor: c\.hair2 \}\]/,
+        /\[\s*styles\.searchBox,\s*\{ backgroundColor: c\.card, borderColor: c\.hair2 \},?\s*\]/,
       );
-      expect(code, file).toContain('<Search size={16} color={c.ink3} strokeWidth={1.4} />');
+      expect(code, file).toMatch(
+        /<Search size=\{16\} color=\{c\.ink3\} strokeWidth=\{1\.4\}\s*\/>/,
+      );
       expect(code, file).toContain('placeholderTextColor={c.ink3}');
     }
   });
@@ -762,11 +772,18 @@ describe.each(REVIEWS)('$name review', (r) => {
   });
 
   it('reserves what its pinned footer really takes, and marks the footer with a hairline', () => {
-    expect(code).toContain('paddingBottom: footerReservation(footerHeight, 170),');
+    // Classic, read through the classic projection: unchanged.
+    const classic = classicFlat(sourceOf(r.file), r.file);
+    expect(classic).toContain(flatNorm('paddingBottom: footerReservation(footerHeight, 170),'));
     expect(code).toContain('onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}');
-    expect(code).toContain(
-      'style={[styles.footer, { backgroundColor: c.paper, borderTopColor: c.hair }]}',
+    expect(classic).toContain(
+      flatNorm('style={[styles.footer, { backgroundColor: c.paper, borderTopColor: c.hair }]}'),
     );
+    // Liquid Glass: the floating bar, its material first, the scroll clear of its lift.
+    expect(code).toMatch(
+      /lg && GLASS_FOOT_BAR,\s*\]\}\s*>\s*\{lg \? <GlassFootBackdrop \/> : null\}/,
+    );
+    expect(code).toMatch(/\? footerReservation\(footerHeight, 170\) \+ 8\s*:/);
     expect(styleBlock(sourceOf(r.file), 'footer')).toMatch(/borderTopWidth: 1,/);
   });
 

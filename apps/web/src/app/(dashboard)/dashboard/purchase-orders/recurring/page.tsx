@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
+import { PoAccessDenied } from '@/components/po/po-access-denied';
 
 import type {
   RecurringLineLabel,
@@ -26,6 +27,13 @@ import { withContext } from '@/server/services/context';
 
 import { can, planAllowsRecurringPos, type OrgBillingState } from '@stockpilot/core';
 
+// The Liquid Glass operations composition (stage 4: pages/ops.css, the
+// shared frame, and the board's own file where there is one): every rule is
+// scoped to this page's [data-glass-page] root and to glass, so Classic never
+// matches it (styles/liquid-glass/glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/ops.css';
+import '@/styles/liquid-glass/pages/po.css';
+
 /** The page area (DESIGN-SPEC 5.3 and 4): max 1320, 16 px gutters on a phone. */
 const PAGE = 'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7';
 
@@ -33,7 +41,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Recurring purchase orders management page.
- * Pro+ gated; requires `purchase_orders` module + `purchase_orders:manage`.
+ * Pro+ gated; requires `purchase_orders` module, `purchase_orders:read` and
+ * `purchase_orders:manage`.
  * Lists recurring PO templates and renders the create/edit panel.
  *
  * "Make recurring" on a PO opens this page as `?from=<poId>`. The button
@@ -54,6 +63,13 @@ export default async function RecurringPosPage({
   }
 
   const ctx = await requireOrgContext();
+  // A template is a standing purchase order: listing or changing one needs
+  // View purchase orders (RecurringPoTemplatesService.list asks it). Checked
+  // here first, as the PO pages do, so a member without it sees the access
+  // message instead of the error boundary.
+  if (!can(ctx, 'purchase_orders:read')) {
+    return <PoAccessDenied />;
+  }
   if (!can(ctx, 'purchase_orders:manage')) {
     redirect('/dashboard/purchase-orders');
   }
@@ -267,7 +283,7 @@ export default async function RecurringPosPage({
   }
 
   return (
-    <div className={PAGE}>
+    <div className={PAGE} data-glass-page="ops" data-glass-view="po-recurring">
       <PageHeader
         back={
           <PageHeaderBackLink href="/dashboard/purchase-orders">

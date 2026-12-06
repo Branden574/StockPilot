@@ -121,9 +121,9 @@ const RESOLVERS: Record<string, Allowed> = {
     count: 1,
     why: 'who is told about a maintenance request: the rows it read with the service role; a failed read, or an answer that is not a list, tells no one.',
   },
-  'app/api/cron/recurring-pos/route.ts': {
+  'server/lib/notice-audience.ts': {
     count: 1,
-    why: 'which template creators are told: the rows it read with the service role; a failed read, or an answer that is not a list, tells no creator.',
+    why: 'who is told about purchase orders (owners and admins, and which recurring-template creators): the rows it read with the service role; a failed read, or an answer that is not a list, tells no one.',
   },
   'components/settings/role-permission-matrix.tsx': {
     count: 1,
@@ -145,7 +145,7 @@ const RESOLVERS: Record<string, Allowed> = {
  * an annotated `Array.isArray(` site. A new read, or a reader put back to
  * `?? []`, fails here. It never matches "any `?? []` in the file": the Roles
  * page keeps one after its check, and unrelated fallbacks sit next to these
- * reads (recurring-pos route, digest).
+ * reads (digest).
  */
 const OVERRIDE_TABLES = [
   'role_permission_overrides',
@@ -176,9 +176,9 @@ const OVERRIDE_TABLE_SITES: Record<string, OverrideTableSites> = {
     isArray: { sites: 1, checks: { role_permission_overrides: 1, user_permission_overrides: 1 } },
     why: 'the editable matrix: one Array.isArray check over its three reads throws to the settings boundary before the rows are used.',
   },
-  'app/api/cron/recurring-pos/route.ts': {
+  'server/lib/notice-audience.ts': {
     reads: { role_permission_overrides: 1, user_permission_overrides: 1 },
-    why: 'which template creators are told: listRows; an answer that is not a list tells no creator and is reported.',
+    why: 'who is told about purchase orders (owners and admins, and which recurring-template creators): listRows; an answer that is not a list tells no one and is reported.',
   },
   'server/services/returns-notify.ts': {
     reads: { role_permission_overrides: 1, user_permission_overrides: 1 },
@@ -201,9 +201,9 @@ const OVERRIDE_TABLE_SITES: Record<string, OverrideTableSites> = {
     why: "the console's Users tab: listRows; the column shows as unavailable.",
   },
   'server/actions/permissions.ts': {
-    reads: {},
+    reads: { role_permission_overrides: 1, user_permission_overrides: 1 },
     writes: { role_permission_overrides: 3, user_permission_overrides: 2 },
-    why: "writes only: the Roles page's grant, revoke and clear.",
+    why: "the Roles page's grant, revoke and clear, and the re-read after a refused restriction (docket S62): listRows; an answer that is not a list is not 'already restricted', so the plain sentence answers.",
   },
 };
 

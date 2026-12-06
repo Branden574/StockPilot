@@ -71,6 +71,9 @@ const OTHER_SEGMENTS: Record<string, string> = {
   provider: "an integration's name",
   n: "a photo's number",
   path: "the analytics proxy's path under /ingest (the route answers only an allowlisted path)",
+  kind: 'a scanner-path kind (every value gets the same 404; only a listed kind is recorded)',
+  missing:
+    'an address with no page under /dashboard, /platform or /onboarding (app/(unmatched): reads nothing, answers not found; B17)',
 };
 
 /** The strict pattern: 8-4-4-4-12 hex digits, any case, any version. */
@@ -118,6 +121,9 @@ const CHECKED_BY_THE_SERVICE: Record<string, { call: string; service: string; me
 const PARAMS_HANDED_TO_A_GATE: Record<string, string> = {
   'api/v1/orders/[id]/return-request/route.ts': 'memberRequesterGate',
   'api/v1/orders/[id]/return-request/options/route.ts': 'memberRequesterGate',
+  // F14: the requester's mailboxes and order facts for a return request
+  // draft, behind the same gate as the sheet it sits beside.
+  'api/v1/orders/[id]/return-request-email/route.ts': 'memberRequesterGate',
 };
 const GATE_MODULES = ['api/v1/orders/[id]/return-request/http.ts'];
 

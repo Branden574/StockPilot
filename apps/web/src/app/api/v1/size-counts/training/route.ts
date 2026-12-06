@@ -3,10 +3,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { TRAINING_NEGATIVE_LABEL, trainingSizeLabelSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { unreadableRequestResponse } from '@/server/lib/api-error-response';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { sizeCountError } from '../route';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,8 +16,10 @@ export const dynamic = 'force-dynamic';
 /** Persistent per-size training-sample counts for the capture screen's
  *  progress (survives leaving + returning to the screen). */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   try {
     const svc = new SizeCountsService(ctx);
     const stats = await svc.getTrainingStats();
@@ -34,7 +38,7 @@ const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`size-count-training:${ctx.userId}`, 300, 60_000);
   if (!rl.allowed) {

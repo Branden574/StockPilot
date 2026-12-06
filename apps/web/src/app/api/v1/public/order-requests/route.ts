@@ -3,8 +3,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import { clientIpFromRequest } from '@/lib/client-ip';
 import { sendOrderRequestEmail } from '@/lib/email/order-requests';
 import { reportError } from '@/lib/error-reporter';
+import {
+  PAYLOAD_TOO_LARGE,
+  PUBLIC_FORM_BODY_LIMIT,
+  readJsonLimited,
+} from '@/lib/http/read-json-limited';
 import { hasArrayLongerThan } from '@/lib/oversized-array';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -124,19 +130,21 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 const MAX_TOTAL_QTY = 10_000;
 
 export async function POST(req: NextRequest) {
-  // 1. Parse + validate body BEFORE touching the admin client.
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
+  // 1. Parse + validate body BEFORE touching the admin client. A body over
+  // PUBLIC_FORM_BODY_LIMIT is refused before it is parsed.
+  const read = await readJsonLimited(req, PUBLIC_FORM_BODY_LIMIT);
+  if (!read.ok) {
+    return read.reason === 'too_large'
+      ? NextResponse.json(PAYLOAD_TOO_LARGE, { status: 413 })
+      : NextResponse.json({ error: 'invalid_json' }, { status: 400 });
   }
-  // GHSA-mrhx-c7xc-m3w5: zod 3 still parses every element of an over-long
-  // array, one issue per bad element (lib/oversized-array.ts), so a body with
-  // any array longer than MAX_LINES, at any depth, is refused before
-  // safeParse. The form (public-cart-rail.tsx) sends no array but `lines`.
-  // The words are the ones zod gives an over-long `lines`, which is what the
-  // form shows today for a cart of more than 100 items.
+  const raw = read.value;
+  // GHSA-mrhx-c7xc-m3w5, a second layer behind the zod patch
+  // (lib/oversized-array.ts): a body with any array longer than MAX_LINES, at
+  // any depth, is refused before safeParse. The form (public-cart-rail.tsx)
+  // sends no array but `lines`. The words are the ones zod gives an over-long
+  // `lines`, which is what the form shows today for a cart of more than 100
+  // items.
   //
   // Checking a body must never answer 500: this runs before the rate limiter,
   // for anyone. The check walks without recursion and the schema hands
@@ -212,17 +220,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 2. Rate limit per IP. We only trust `x-forwarded-for` when running
-  // on Vercel — outside of Vercel the platform may not strip client-
-  // supplied XFF, so a submitter could rotate the header to bypass
-  // the per-IP cap. Local dev / self-hosted falls back to the socket
-  // address via `x-real-ip`, or the unknown bucket. (C7)
-  const onVercel = process.env.VERCEL === '1';
-  const xff = onVercel ? req.headers.get('x-forwarded-for') : null;
-  const ip =
-    xff?.split(',')[0]?.trim() ||
-    req.headers.get('x-real-ip') ||
-    'unknown';
+  // 2. Rate limit per IP, by the one rule in lib/client-ip.ts:
+  // x-forwarded-for on Vercel, where the platform sets it; elsewhere
+  // x-real-ip, or the unknown bucket. (C7)
+  const ip = clientIpFromRequest(req);
   // `mode: 'closed'` — this is an unauthenticated endpoint, so a DB
   // outage that makes the rate-limiter fall back to fail-open would
   // grant unlimited submissions. Prefer to 429 during the outage.
@@ -708,27 +709,9 @@ export async function POST(req: NextRequest) {
   }
   const header = headerRow as OrderRequestRow;
 
-  // Zendesk shell: a new public order request opens a support ticket
-  // (best-effort; dormant until a zendesk connection is active). NOTE: fires at
-  // submit, before email confirmation — acceptable for v1; a follow-up could
-  // move this to the confirmation RPC to avoid unconfirmed/bot submissions.
-  try {
-    await admin.rpc('publish_outbox', {
-      p_org_id: organizationId,
-      p_topic: 'public_request.created',
-      p_aggregate_type: 'order_request',
-      p_aggregate_id: header.id,
-      p_payload: {
-        orderRequestId: header.id,
-        requesterEmail,
-        requesterName: body.requesterName,
-        status: 'pending_confirmation',
-      },
-      p_dedupe_key: `public_request.created:${header.id}`,
-    });
-  } catch {
-    /* best-effort: never fail the submission on a publish error */
-  }
+  // No support-ticket event here: the request's public_request.created event
+  // (a Zendesk ticket) is recorded when the request is confirmed, by the
+  // confirm route (app/r/confirm/submit/route.ts).
 
   // 7. Send the confirm-click email. The row is sitting at
   // `pending_confirmation`; until the recipient clicks the link the

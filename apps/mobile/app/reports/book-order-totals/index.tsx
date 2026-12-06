@@ -91,6 +91,12 @@ import { Paginator } from '@/components/ui/paginator';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Eyebrow, Mono } from '@/components/ui/text';
+import { GlassSubline } from '@/components/ui/glass/parts';
+import { glassSearchBox, glassSearchInput } from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_LIST } from '@/components/ui/glass/screens/list';
+import { GLASS_OPS, GLASS_RECORD_PAD, glassFilterChip } from '@/components/ui/glass/screens/ops';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { accountEpoch } from '@/lib/account-epoch';
 import { API_BASE } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -143,7 +149,7 @@ import {
 } from '@/lib/book-order-totals-view';
 import { showWriteCtaForRole } from '@/lib/cta-gating';
 import { createDebouncedScheduler } from '@/lib/debounced-list-load';
-import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { isOfflineState } from '@/lib/exceptions-api';
 import { exportAndShareReport } from '@/lib/report-export-download';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -213,6 +219,12 @@ export default function BookOrderTotalsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams() as Record<string, string | string[] | undefined>;
   const { c } = useTheme();
+  // Liquid Glass (an inferred extension of the Book-Order-Totals web panel
+  // on the iOS list boards): the scene, Back, Refresh and Export in the glass
+  // nav, the large title over its line, the search as the iOS search, the
+  // filter chips as capsules and the rows 16 from the sides. Every filter,
+  // sheet, row, figure and word stays.
+  const lg = useGlass();
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const ws = useWorkspace();
@@ -222,7 +234,16 @@ export default function BookOrderTotalsScreen() {
   const canExport = showWriteCtaForRole(role, perms, 'reports:export');
   const exportMode = bookReportExportMode(Platform.OS);
   const offline = isOfflineState(useNetworkState());
-  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stacked = shouldStackRow(fontScale);
+  // A live text-size change left the title, the search line, the summary, the
+  // rows and the pager at their old measured size with the text drawn at the
+  // new one, so they clipped until the screen was opened again (the same
+  // stale measurement as docket B10, React Native's). What is laid out at one
+  // size carries this key, so a new size remounts and measures it afresh. The
+  // list keeps its place; the search words, filters, page and open sections
+  // are this screen's state, and nothing is read again.
+  const scaleKey = fontScaleKey(fontScale);
 
   const [initial] = React.useState(() => bookReportQueryFromParams(params));
   const [query, setQuery] = React.useState<BookReportQuery>(initial.query);
@@ -589,9 +610,10 @@ export default function BookOrderTotalsScreen() {
 
   if (!orgId && !ws.loading) {
     return (
-      <View style={[styles.root, { backgroundColor: c.paper }]}>
+      <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+        {lg ? <SceneBackground /> : null}
         <TopBar onBack={goBack} />
-        <View style={styles.pad}>
+        <View key={`pad-${scaleKey}`} style={lg ? [styles.pad, GLASS_RECORD_PAD] : styles.pad}>
           <Card padding={16}>
             <Body size={14.5} accessibilityRole="alert">
               Your workspace could not be loaded, so this report cannot be shown. Check your
@@ -629,7 +651,7 @@ export default function BookOrderTotalsScreen() {
   const charterEmptyHint = answer ? bookReportCharterEmptyHint(answer) : null;
 
   const header = (
-    <View style={{ gap: 14 }}>
+    <View key={`header-${scaleKey}`} style={{ gap: 14 }}>
       {linkWasReset ? (
         <Card padding={12}>
           <Body size={13.5} accessibilityRole="alert">
@@ -638,7 +660,14 @@ export default function BookOrderTotalsScreen() {
         </Card>
       ) : null}
 
-      <View style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}>
+      <View
+        style={[
+          styles.searchBox,
+          { backgroundColor: c.card, borderColor: c.hair2 },
+          // Liquid Glass: the iOS search field.
+          lg && glassSearchBox(lg),
+        ]}
+      >
         <Search size={16} color={c.ink3} strokeWidth={1.4} />
         <TextInput
           value={draftQ}
@@ -653,7 +682,11 @@ export default function BookOrderTotalsScreen() {
           returnKeyType="search"
           maxLength={BOOK_REPORT_SEARCH_MAX}
           maxFontSizeMultiplier={capTo(14.5, TYPE_CEILING.input)}
-          style={[styles.searchInput, { color: c.ink, fontFamily: FONT.displayRegular }]}
+          style={[
+            styles.searchInput,
+            { color: c.ink, fontFamily: FONT.displayRegular },
+            lg && glassSearchInput(lg),
+          ]}
         />
         {draftQ ? (
           <Pressable
@@ -750,7 +783,7 @@ export default function BookOrderTotalsScreen() {
         accessibilityLabel="Loading Book Order Totals"
       />
     ) : view.kind === 'error' ? (
-      <Card padding={16}>
+      <Card key={`empty-${scaleKey}`} padding={16}>
         {view.offline ? (
           <Body size={15} accessibilityRole="alert" style={{ fontFamily: FONT.display }}>
             {view.error.detail}
@@ -790,7 +823,7 @@ export default function BookOrderTotalsScreen() {
         </View>
       </Card>
     ) : answer && answer.totalCount === 0 ? (
-      <Card padding={16}>
+      <Card key={`empty-${scaleKey}`} padding={16}>
         <Body size={15} style={{ fontFamily: FONT.display }}>
           {BOOK_REPORT_EMPTY}
         </Body>
@@ -819,7 +852,7 @@ export default function BookOrderTotalsScreen() {
 
   const footer =
     data && answer && answer.totalCount > 0 ? (
-      <View style={styles.footer}>
+      <View key={`footer-${scaleKey}`} style={styles.footer}>
         <Mono
           size={11.5}
           tracking={0.02}
@@ -874,7 +907,8 @@ export default function BookOrderTotalsScreen() {
     ) : null;
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
       <TopBar
         onBack={goBack}
         onRefresh={offline ? undefined : () => void refresh()}
@@ -887,11 +921,16 @@ export default function BookOrderTotalsScreen() {
             : undefined
         }
       />
-      <View style={styles.head}>
-        <Eyebrow>REPORTS</Eyebrow>
-        <Display size={30} style={{ marginTop: 10 }} accessibilityRole="header">
+      <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
+        {lg ? null : <Eyebrow>REPORTS</Eyebrow>}
+        <Display
+          size={lg ? 34 : 30}
+          style={lg ? GLASS_LIST.title : { marginTop: 10 }}
+          accessibilityRole="header"
+        >
           {BOOK_REPORT_TITLE}
         </Display>
+        {lg ? <GlassSubline style={GLASS_LIST.sub}>Reports</GlassSubline> : null}
       </View>
 
       <FlatList
@@ -902,7 +941,7 @@ export default function BookOrderTotalsScreen() {
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={footer}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={lg ? [styles.list, GLASS_OPS.controls] : styles.list}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -913,6 +952,7 @@ export default function BookOrderTotalsScreen() {
         }
         renderItem={({ item }) => (
           <BookRow
+            key={`row-${scaleKey}`}
             row={item}
             cover={
               (covers.orgId === orgId ? covers.urls[item.itemId.toLowerCase()] : undefined) ??
@@ -1026,11 +1066,13 @@ function TopBar({
   onExport?: () => void;
 }) {
   const { c } = useTheme();
+  // Liquid Glass: Back, Refresh and Export as glass circles in the glass nav.
+  const lg = useGlass();
   return (
-    <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-      <View style={styles.topbar}>
+    <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+      <View style={lg ? GLASS_LIST.nav : styles.topbar}>
         <IconChip icon={ChevronLeft} onPress={onBack} accessibilityLabel="Back" minTap />
-        <View style={{ flexDirection: 'row', gap: 4 }}>
+        <View style={lg ? GLASS_LIST.navGroup : { flexDirection: 'row', gap: 4 }}>
           {onRefresh ? (
             <IconChip icon={RefreshCw} onPress={onRefresh} accessibilityLabel="Refresh" minTap />
           ) : null}
@@ -1062,6 +1104,8 @@ function FilterChip({
   onRemove: (key: BookReportFilterKey) => void;
 }) {
   const { c } = useTheme();
+  // Liquid Glass: the iOS capsule, the selection fill when set.
+  const lg = useGlass();
   const Icon =
     chip.opens === 'charter' ? Building2 : chip.opens === 'dates' ? CalendarDays : SlidersHorizontal;
   const set = chip.remove !== null;
@@ -1071,6 +1115,7 @@ function FilterChip({
       style={[
         styles.chip,
         { borderColor: set ? c.ink3 : c.hair2, backgroundColor: set ? c.card : c.sunk },
+        lg && glassFilterChip(lg, set),
       ]}
     >
       <Pressable

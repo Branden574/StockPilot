@@ -50,6 +50,7 @@ const KEEPS_ITSELF_ALIVE: Record<string, readonly string[]> = {
   'lib/error-reporter': ['reportError'],
   'server/services/integration-events': ['dispatchEvent'],
   'server/services/audit': ['audit', 'auditMany', 'insertAuditRowReported'],
+  'server/lib/org-logo-object': ['removePreviousOrgLogo'],
   'lib/realtime/broadcast': [
     'broadcastToChannel',
     'broadcastOrderChanged',
@@ -65,6 +66,10 @@ const REVIEWED: Record<string, string> = {
     "closes safeFetch's per-request connection pool once the response is in hand; nothing to deliver",
   'lib/exports/export-images.ts: reader.cancel':
     'cancels an oversized image stream the request already aborted; nothing to deliver',
+  'lib/storage-object-prefix.ts: reader.cancel':
+    "stops a storage body read the step is done with; never awaited, since on a body Next's fetch keeps a copy of the cancel may never settle (lab walk 5), and the step aborts its own request; nothing to deliver",
+  'lib/storage-object-prefix.ts: res.body.cancel':
+    "drops a storage body the step will not read; never awaited, for the same reason, and the step aborts its own request; nothing to deliver",
   'lib/supabase/url-length-guard.ts: report':
     "the guard's injected reporter: the server clients pass the server reportError, which keeps itself alive (url-length-guard.server.ts, pinned in url-length-guard.wiring.test.ts); the browser client passes the core one, with no response to outlive",
 };
@@ -79,6 +84,10 @@ const REVIEWED: Record<string, string> = {
 const BROWSER_ONLY: Record<string, string> = {
   'components/marketing/landing/film.ts':
     "the landing page's film, drawn on a canvas by cinema.tsx",
+  'components/theme/appearance-cookie.ts':
+    "the appearance's device records and Design cookie (document.cookie, localStorage, sessionStorage) and the POST that asks the server to re-issue the cookie, for the appearance provider, the selectors and the sign-out paths",
+  'components/theme/appearance-recovery-plain.ts':
+    'Use classic design on the error pages (global-error.tsx and the error boundaries), in the browser after an error',
   'lib/analytics.ts': 'the PostHog wrapper: posthog-js runs in the browser',
   'lib/notifications/live-toast.ts':
     "the bell's desktop notifications and sound (Notification, AudioContext, Web Locks)",

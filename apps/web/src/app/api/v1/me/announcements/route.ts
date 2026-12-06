@@ -2,10 +2,14 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { computeSeenViewedMap } from '@/lib/onboarding/announcement-logic';
 import { legacyAnnouncementsFor } from '@/lib/releases/logic';
 import { RELEASES } from '@/lib/releases/registry';
+import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { releaseViewerFor } from '@/server/services/releases';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,8 +49,10 @@ export const dynamic = 'force-dynamic';
 /** GET — role-filtered, unseen, newest-first, capped at 3, `roles` stripped. */
 export async function GET(req: Request): Promise<Response> {
   try {
-    const ctx = await withApiContext(req);
-    if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    const read = await apiReadContext(req);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
     const { data } = await ctx.supabase
       .from('user_onboarding')
       .select('viewed_announcements')
@@ -57,7 +63,16 @@ export async function GET(req: Request): Promise<Response> {
       { items: legacyAnnouncementsFor(RELEASES, releaseViewerFor(ctx), viewed) },
       { headers: { 'Cache-Control': 'no-store' } },
     );
-  } catch {
+  } catch (e) {
+    // A module state that could not be read (docket S81) is not "nothing to
+    // show": an empty list would hide the items no module scopes. The route's
+    // 5xx instead; the phone shows nothing this time and asks again on its
+    // next launch (its show-once mark is set only when it has items to show).
+    if (e instanceof ModulesUnavailableError) {
+      return internalErrorResponse(e, 'api.v1.me.announcements', {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
     // Fail-quiet — What's New must never break the shell. Empty = show nothing.
     return NextResponse.json({ items: [] }, { headers: { 'Cache-Control': 'no-store' } });
   }
@@ -73,7 +88,7 @@ const seenSchema = z.object({
 /** POST — record announcements seen (mirrors recordAnnouncementsSeenAction). */
 export async function POST(req: Request): Promise<Response> {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
   const parsed = seenSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: 'validation_error' }, { status: 400 });

@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { SessionRevokedReason } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { broadcastToChannel } from '@/lib/realtime/broadcast';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -58,7 +59,7 @@ export async function revokeAllSessionsForUser(
      */
     reason?: SessionRevokedReason;
   } = {},
-): Promise<{ ok: boolean; sessionIds: string[] }> {
+): Promise<{ ok: boolean; sessionIds: string[]; noAnswer?: true }> {
   const admin = createAdminClient();
   const { data, error } = await admin.rpc('admin_revoke_user_sessions', {
     p_target_user_id: userId,
@@ -67,9 +68,14 @@ export async function revokeAllSessionsForUser(
   if (error) {
     await reportError(new Error(error.message), {
       tag: 'platform.revoke-sessions',
-      extra: { userId },
+      userIdHash: accountIdHash(userId),
     });
-    return { ok: false, sessionIds: [] };
+    // `noAnswer`: the database did not answer (no SQLSTATE or PostgREST code:
+    // a timeout or network failure), so the revoke may or may not have run.
+    const answered =
+      typeof (error as { code?: unknown }).code === 'string' &&
+      (error as { code: string }).code.length > 0;
+    return answered ? { ok: false, sessionIds: [] } : { ok: false, sessionIds: [], noAnswer: true };
   }
 
   // `returns setof uuid` arrives as a bare string array over PostgREST, but
@@ -78,7 +84,9 @@ export async function revokeAllSessionsForUser(
   const rows = (data ?? []) as unknown;
   const sessionIds = Array.isArray(rows)
     ? rows
-        .map((r) => (typeof r === 'string' ? r : ((r as { id?: unknown })?.id as string | undefined)))
+        .map((r) =>
+          typeof r === 'string' ? r : ((r as { id?: unknown })?.id as string | undefined),
+        )
         .filter((id): id is string => typeof id === 'string')
     : [];
 

@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
@@ -10,7 +10,8 @@ import { audit } from '@/server/services/audit';
 import { assertPermission, ServiceError, withContext } from '@/server/services/context';
 import { fetchAllRowsByIds, writeInIdBatches } from '@/server/services/lib/fetch-by-ids';
 import { invalidateInventoryListAfterWrite } from '@/server/services/lib/inventory-list-cache';
-import { publicCatalogTag } from '@/server/services/public-links';
+import { forgetOrgPublicCatalogs } from '@/server/services/lib/public-catalog-memory';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
@@ -84,29 +85,18 @@ const setItemPublicDisplaySchema = z.object({
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
-  if (error instanceof ServiceError) return err(error.code, error.message);
-  console.error(error);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  return actionErrorResult(error, 'actions.item_visibility');
 }
 
 /**
- * Purges every public-catalog cache entry for the org. Item/category
- * visibility participates in the pool branch of EVERY link's eligibility, so
- * the simplest correct invalidation is all of the org's link tags.
+ * Drops every public request link's kept catalog of the org on this server
+ * instance. Item/category visibility participates in the pool branch of
+ * EVERY link's eligibility, so the simplest correct invalidation is all of
+ * the org's links. Other instances can serve their kept catalog for up to
+ * 60 seconds (lib/public-catalog-memory.ts); submit re-checks every line.
  */
-async function revalidateOrgPublicCatalogs(
-  admin: ReturnType<typeof createAdminClient>,
-  organizationId: string,
-): Promise<void> {
-  const { data, error } = await admin
-    .from('public_request_links')
-    .select('id')
-    .eq('organization_id', organizationId)
-    .limit(500);
-  if (error) throw new ServiceError('internal_error', error.message);
-  for (const row of (data ?? []) as Array<{ id: string }>) {
-    revalidateTag(publicCatalogTag(row.id), 'max');
-  }
+function forgetOrgLinkCatalogs(organizationId: string): void {
+  forgetOrgPublicCatalogs(organizationId);
 }
 
 /**
@@ -140,7 +130,7 @@ export async function setItemPublicVisibilityAction(
       // Value already stored (double-click, or a retry after a run that wrote
       // but failed during revalidation). Skip the write + audit, but STILL
       // revalidate — otherwise a retry could never heal a stale cache.
-      await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+      forgetOrgLinkCatalogs(ctx.organizationId);
       return ok({ itemId, visibility });
     }
 
@@ -174,7 +164,7 @@ export async function setItemPublicVisibilityAction(
       ctx,
     );
 
-    await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+    forgetOrgLinkCatalogs(ctx.organizationId);
     return ok({ itemId, visibility });
   } catch (e) {
     return toResult(e);
@@ -227,7 +217,7 @@ export async function setItemPublicDisplayAction(
       // Same self-healing rationale as the visibility no-op path above:
       // skip the write + audit but still revalidate so a retry after a
       // failed-revalidation run can heal a stale public cache.
-      await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+      forgetOrgLinkCatalogs(ctx.organizationId);
       return ok({ itemId, publicDisplayName, publicDescription });
     }
 
@@ -269,7 +259,7 @@ export async function setItemPublicDisplayAction(
       ctx,
     );
 
-    await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+    forgetOrgLinkCatalogs(ctx.organizationId);
     return ok({ itemId, publicDisplayName, publicDescription });
   } catch (e) {
     return toResult(e);
@@ -370,7 +360,7 @@ export async function bulkSetItemPublicVisibilityAction(
       ctx,
     );
 
-    await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+    forgetOrgLinkCatalogs(ctx.organizationId);
     if (write.notWritten.length > 0) {
       void reportError(new Error('Bulk visibility change stopped partway'), {
         tag: 'item_visibility.bulk.partial',
@@ -423,7 +413,7 @@ export async function setCategoryPublicVisibilityAction(
     const row = before as { name: string; public_visibility: CategoryPublicVisibility };
     if (row.public_visibility === visibility) {
       // Same self-healing rationale as the single-item no-op path above.
-      await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+      forgetOrgLinkCatalogs(ctx.organizationId);
       return ok({ categoryId, visibility });
     }
 
@@ -453,7 +443,7 @@ export async function setCategoryPublicVisibilityAction(
       ctx,
     );
 
-    await revalidateOrgPublicCatalogs(admin, ctx.organizationId);
+    forgetOrgLinkCatalogs(ctx.organizationId);
     revalidatePath('/dashboard/categories');
     return ok({ categoryId, visibility });
   } catch (e) {

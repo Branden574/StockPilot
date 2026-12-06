@@ -17,6 +17,7 @@ import {
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { classicFlat, flatNorm, printClassic } from './__fixtures__/classic-projection';
 import { syncBadgeState } from './sync-badge';
 import { palette, type Palette } from './theme';
 
@@ -317,6 +318,11 @@ describe('contrast: every pair the screens draw, both modes', () => {
 describe('Home: real figures, real sync words, no fake sparklines (D26)', () => {
   const home = sourceOf(HOME);
   const code = codeOnly(home);
+  // Home draws Liquid Glass differences as \`lg\` branches (stage 4); a pin
+  // on Classic's shape reads Classic's projection, every branch folded to
+  // Classic (lib/__fixtures__/classic-projection.ts), which is the code
+  // Classic runs, printed on one line per element.
+  const classic = codeOnly(printClassic(home, HOME));
   type Read = { count?: number | null; data?: unknown; error: unknown };
   const { homeSummary, FIGURES_LOAD_ERROR, RECENT_LOAD_ERROR } = screenDeclarations(HOME, [
     'homeSummary',
@@ -363,7 +369,7 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // Mutation caught: the tiles drawn from a null summary (zeros again), or
   // the failure shown without the alert role.
   it('the tiles render only from read figures; otherwise the failure, as an alert', () => {
-    expect(code).toMatch(/\{figures \? \(\s*<View style=\{styles\.statGrid\}>/);
+    expect(classic).toMatch(/\{figures \? \(\s*<StatGrid gap=\{12\} style=\{styles\.statGrid\}>/);
     expect(code).toMatch(
       /<Body size=\{14\.5\} accessibilityRole="alert">\s*\{FIGURES_LOAD_ERROR\}\s*<\/Body>/,
     );
@@ -410,11 +416,15 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // that throws leaving it on, or Refresh not asking for the workspace again.
   it('without a workspace the spinner stops, and Refresh asks for the workspace again', () => {
     expect(code).toContain('const noWorkspace = !activeOrgId && !workspaceLoading;');
-    expect(code).toContain('{loading && !noWorkspace ? (');
+    // A member in no workspace at all gets one line first
+    // (no-workspace-screens-wiring.test.ts).
+    expect(code).toContain(') : loading && !noWorkspace ? (');
     expect(code).toContain('const figures = noWorkspace ? null : summary;');
     expect(code).toContain('const recentUnavailable = noWorkspace || recentFailed;');
+    // refreshHome (home-refresh.test.ts): with no workspace, retryWorkspace;
+    // with one, the figures, the unread count and the list of workspaces.
     expect(code).toMatch(
-      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{\s*if \(activeOrgId\) await Promise\.all\(\[load\(\), refreshUnread\(\)\]\);\s*else await retryWorkspace\(\);\s*\} finally \{\s*setRefreshing\(false\);/,
+      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{(?:\s*\/\/[^\n]*)*\s*await refreshHome\(\{\s*workspaceShown: !!activeOrgId,\s*userId: user\?\.id \?\? null,\s*reload: \(\) => Promise\.all\(\[load\(\), refreshUnread\(\)\]\),\s*rereadWorkspaces: readSetUpInputsForHold,\s*retryWorkspace: \(\) => retryWorkspace\(\),\s*\}\);\s*\} finally \{\s*setRefreshing\(false\);/,
     );
     expect(code).toMatch(
       /\} catch \{\s*setSummary\(null\);\s*setRecentFailed\(true\);\s*\} finally \{\s*setLoading\(false\);/,
@@ -423,8 +433,12 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
 
   it('keeps the tour target, every link and the header controls', () => {
     expect(code).toContain("const scanTargetRef = useTourTarget('home-scan');");
-    expect(code).toMatch(
+    expect(classic).toMatch(
       /<View ref=\{scanTargetRef\} collapsable=\{false\}[^>]*>\s*<Pressable\s+onPress=\{\(\) => router\.push\('\/scan'\)\}/,
+    );
+    // Liquid Glass keeps the same target around the same card.
+    expect(code).toMatch(
+      /<View\s+ref=\{scanTargetRef\}\s+collapsable=\{false\}\s+style=\{lg \? GLASS_HOME\.block : \{ paddingHorizontal: 20, marginTop: 20 \}\}\s*>\s*<Pressable\s+onPress=\{\(\) => router\.push\('\/scan'\)\}/,
     );
     for (const href of [
       "'/settings'",
@@ -477,8 +491,12 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
     // the frame and the heading row with it (-15 + 15), where centred ones
     // spilled out of the row into the card below at AX4 and AX5.
     expect(block).toMatch(/paddingVertical: 15,\s*marginVertical: -15,/);
+    expect(classic).toMatch(
+      /accessibilityLabel="See all movements"\s+style=\{\(\{ pressed \}\) => \[\s*styles\.seeAll[\s\S]{0,120}color=\{c\.accent\}>\s*See all/,
+    );
+    // Liquid Glass: the same named button in the board's 44pt link frame.
     expect(code).toMatch(
-      /accessibilityLabel="See all movements"\s+style=\{\(\{ pressed \}\) => \[styles\.seeAll[\s\S]{0,120}color=\{c\.accent\}>\s*See all/,
+      /accessibilityLabel="See all movements"\s+style=\{\(\{ pressed \}\) => \[\s*lg \? GLASS_HOME\.seeAll : styles\.seeAll,/,
     );
   });
 
@@ -684,8 +702,20 @@ describe('AI chat: one session per chat, a sentence for every failure, New chat'
     expect(attrText(chip, 'onPress', sf)).toBe('startNewChat');
     expect(attrText(chip, 'accessibilityLabel', sf)).toBe('New chat');
     expect(attrText(chip, 'minTap', sf)).toBe('true');
-    // In the top bar, opposite Back, where the 44pt spacer was.
-    expect(els[0]!.ancestors.map((a) => attrText(a, 'style', sf))).toContain('styles.topbar');
+    // In the top bar, opposite Back, where the 44pt spacer was: Classic's
+    // projection (lib/__fixtures__/classic-projection.ts) keeps it in
+    // styles.topbar; Liquid Glass draws that same bar as the glass nav.
+    const classicSf = parseTsx(printClassic(sourceOf(CHAT), CHAT), CHAT);
+    const classicChips: JsxNode[][] = [];
+    walkJsx(classicSf, (el, ancestors) => {
+      if (tagOf(el, classicSf) === 'IconChip' && attrText(el, 'icon', classicSf) === 'Plus')
+        classicChips.push([...ancestors]);
+    });
+    expect(classicChips).toHaveLength(1);
+    expect(classicChips[0]!.map((a) => attrText(a, 'style', classicSf))).toContain('styles.topbar');
+    expect(els[0]!.ancestors.map((a) => attrText(a, 'style', sf))).toContain(
+      'lg ? GLASS_LIST.nav : styles.topbar',
+    );
     let node: ts.Node | undefined = chip;
     while (node && !ts.isConditionalExpression(node)) node = node.parent;
     expect(node, 'the chip is shown under a condition').toBeDefined();
@@ -752,7 +782,10 @@ describe('drawer lists: a failed read is said in the list’s own words, never a
     const decl = screenDeclarations(file, [name]);
     expect(decl[name]).toEqual(words);
     const code = codeOnly(sourceOf(file));
-    expect(code).toContain(`failed={loadFailed ? ${name} : null}`);
+    // Accounts says first when no workspace is known (no-workspace-screens.test.ts).
+    expect(code.replace(/\s+/g, ' ')).toMatch(
+      new RegExp(`failed=\\{ ?(noWorkspace \\? \\{[^}]*\\} : )?loadFailed \\? ${name} : null ?\\}`),
+    );
     expect(code).toContain(`emptyTitle="${empty}"`);
   });
 
@@ -773,13 +806,15 @@ describe('drawer lists: a failed read is said in the list’s own words, never a
     expect(codeOnly(sourceOf(NOTIFICATIONS))).toMatch(
       /loadFailed && rows\.length === 0\s*\? 'INBOX'/,
     );
-    expect(codeOnly(sourceOf(ACCOUNTS))).toMatch(/loadFailed && rows\.length === 0\s*\? 'B2B'/);
+    expect(codeOnly(sourceOf(ACCOUNTS))).toMatch(
+      /\(noWorkspace \|\| loadFailed\) && rows\.length === 0\s*\? 'B2B'/,
+    );
   });
 
   it('Team: the failure goes through the failed state too, with its own words', () => {
     const code = codeOnly(sourceOf(TEAM));
     expect(code).toMatch(
-      /failed=\{\s*loadFailed\s*\?\s*\{\s*title: 'Could not load the team\.',\s*body: 'Check your connection and pull down to try again\.',\s*\}\s*: null\s*\}/,
+      /failed=\{\s*noWorkspace\s*\?\s*\{\s*title: 'Could not load your workspace\.',\s*body: 'Check your connection and pull down to try again\.',\s*\}\s*: loadFailed\s*\?\s*\{\s*title: 'Could not load the team\.',\s*body: 'Check your connection and pull down to try again\.',\s*\}\s*: null\s*\}/,
     );
     expect(code).toContain('emptyTitle="No team yet."');
     expect(code).toContain(
@@ -795,7 +830,7 @@ describe('Schedule (M-WS-04)', () => {
     expect(code).toMatch(
       /canManageSchedule \? \([\s\S]{0,300}?router\.push\('\/schedule\/new'\)[\s\S]{0,80}?accessibilityLabel="New event"/,
     );
-    expect(code).toContain('Linking.openURL(`https://stockpilotusa.com/dashboard/schedule`)');
+    expect(code).toContain("Linking.openURL(webLink('/dashboard/schedule'))");
     const { sf, els } = elements(SCHEDULE, (el, s) => attrText(el, 'onPress', s) === 'openOnWeb');
     expect(els.map(({ el }) => attrText(el, 'accessibilityRole', sf))).toEqual(['link']);
   });
@@ -921,8 +956,15 @@ describe('Notifications (M-WS-06)', () => {
   });
 
   it('unread is the accent wash with an accent edge, per mode', () => {
-    expect(code).toContain(
-      'style={unread ? { backgroundColor: c.accentWash, borderColor: c.accent } : undefined}',
+    // Classic's text, read from its projection (lib/__fixtures__/classic-projection.ts).
+    expect(classicFlat(sourceOf(NOTIFICATIONS), NOTIFICATIONS)).toContain(
+      flatNorm(
+        'style={unread ? { backgroundColor: c.accentWash, borderColor: c.accent } : undefined}',
+      ),
+    );
+    // Liquid Glass: unread on the selection fill of the grouped surface.
+    expect(code.replace(/\s+/g, ' ')).toContain(
+      'lg ? unread ? [GLASS_BARE_CARD, { backgroundColor: lg.g.selFill }] : GLASS_BARE_CARD',
     );
     expect(code).toContain("backgroundColor: unread ? c.accent : 'transparent',");
   });
@@ -995,23 +1037,38 @@ describe('Team and Accounts (M-WS-07, 08)', () => {
     expect(code).toContain("import { plainAddressMailtoUrl } from '@stockpilot/core';");
     expect(code).toContain('const mailto = plainAddressMailtoUrl(email);');
     expect(code).not.toMatch(/`mailto:\$\{/);
-    expect(code).toMatch(/\{email && mailto \? \( <Pressable onPress=\{\(\) => Linking\.openURL\(mailto\)/);
+    expect(code).toMatch(
+      /\{email && mailto \? \( <Pressable onPress=\{\(\) => Linking\.openURL\(mailto\)/,
+    );
+    expect(classicFlat(sourceOf(TEAM), TEAM)).toContain(
+      flatNorm(
+        ') : email ? ( <View style={{ marginTop: 3 }}> <Mono size={11.5} tracking={0.04} color={c.ink3}> {email} </Mono> </View> ) : null}',
+      ),
+    );
+    // Liquid Glass: the same words in the same frame, still no touchable.
     expect(code).toContain(
-      ') : email ? ( <View style={{ marginTop: 3 }}> <Mono size={11.5} tracking={0.04} color={c.ink3}> {email} </Mono> </View> ) : null}',
+      ') : email ? ( <View style={{ marginTop: 3 }}> <Mono size={11.5} tracking={0.04} color={c.ink3} style={lg ? glassRowSub(lg) : undefined} > {email} </Mono> </View> ) : null}',
     );
   });
 
   // P2.5 hand-off: no visible label sits with the switch, so VoiceOver said
   // "switch, on" with no name.
-  it('Accounts: each switch is named for its row; the busy gate and the unconfirmed write stay', () => {
+  // The change and every answer's words are in lib/customer-status.ts
+  // (customer-status.test.ts runs setStatus against each outcome).
+  it('Accounts: each switch is named for its row; the busy gate and the awaited route change stay', () => {
     const { sf, els } = elements(ACCOUNTS, (el, s) => tagOf(el, s) === 'Toggle');
     expect(els).toHaveLength(1);
     expect(attrText(els[0]!.el, 'accessibilityLabel', sf)).toBe('row.name');
     expect(attrText(els[0]!.el, 'onValueChange', sf)).toBe('busy ? undefined : onToggle');
     const setStatus = functionBody(ACCOUNTS, 'setStatus');
     expect(setStatus).not.toContain("Alert.alert('Archive");
-    expect(setStatus).toMatch(/\.select\('id'\)\s*\.maybeSingle\(\);/);
-    expect(setStatus).toContain("'You need manager access to change accounts.'");
+    expect(setStatus).toMatch(
+      /inFlight\.current\.add\(row\.id\);\s*setBusyIds\([^;]*\);\s*let outcome: CustomerStatusOutcome;\s*try \{\s*outcome = await changeCustomerStatus\([^;]*\);\s*\} finally \{\s*inFlight\.current\.delete\(row\.id\);\s*setBusyIds\(/,
+    );
+    expect(setStatus).toContain('Alert.alert(outcome.title, outcome.message);');
+    expect(sourceOf('src/lib/customer-status.ts')).toContain(
+      "notAllowed: 'You do not have access to do that in this workspace.'",
+    );
   });
 });
 
@@ -1211,13 +1268,17 @@ describe('Maintenance request (M-WS-10)', () => {
     expect(code.match(/placeholderTextColor=\{c\.ink3\}/g)).toHaveLength(2);
     expect(styleBlock(REQUEST, 'textarea')).toMatch(/fontFamily: FONT\.displayRegular,/);
     // The two typed boxes and the two copy boxes are controls: hair2, never
-    // the hairline alone.
-    expect(
-      code.match(/styles\.textarea, \{ color: c\.ink, borderColor: c\.hair2 \}/g),
-    ).toHaveLength(2);
-    expect(code.match(/styles\.copyBox, \{ color: c\.ink, borderColor: c\.hair2\b/g)).toHaveLength(
+    // the hairline alone. Classic is read through the classic projection.
+    const classic = classicFlat(sourceOf(REQUEST), REQUEST);
+    expect(classic.match(/styles\.textarea,\{color: c\.ink,borderColor: c\.hair2\}/g)).toHaveLength(
       2,
     );
+    expect(classic.match(/styles\.copyBox,\{color: c\.ink,borderColor: c\.hair2\b/g)).toHaveLength(
+      2,
+    );
+    // Liquid Glass: each typed box a glass field, each copy box on the field fill.
+    expect(code.match(/lg && glassTextArea\(lg\)/g)).toHaveLength(2);
+    expect(code.match(/lg && glassCopyBox\(lg\)/g)).toHaveLength(2);
   });
 
   it('keeps every word', () => {
@@ -1243,8 +1304,8 @@ describe('Maintenance request (M-WS-10)', () => {
       'Open in Outlook',
       'Open in Default Email App',
       'Copy Email Details',
-      'Generate new photo share link',
-      'Generate photo share link',
+      'Replace photo share link',
+      'Create photo share link',
       'View photos page',
       'CLOSE-OUT',
       'Open another draft?',
@@ -1267,10 +1328,13 @@ describe('New maintenance request (M-WS-11)', () => {
     // Dynamic Type: a site or category name is content, uncapped before the
     // restyle; capped at the 22pt control ceiling it stopped growing at AX2
     // and read smaller than its own field label.
+    // Classic 13; Liquid Glass draws the capsule's words at 15.
     const labels = elements(
       NEW_REQUEST,
       (el, s) =>
-        tagOf(el, s) === 'Body' && attrText(el, 'size', s) === '13' && textOf(el, s) === '',
+        tagOf(el, s) === 'Body' &&
+        attrText(el, 'size', s) === 'lg ? 15 : 13' &&
+        textOf(el, s) === '',
     );
     const chipLabel = labels.els.filter(({ ancestors }) =>
       ancestors.some((a) => attrText(a, 'style', labels.sf)?.includes('styles.chip,')),
@@ -1293,10 +1357,10 @@ describe('New maintenance request (M-WS-11)', () => {
     expect(els.map(({ el }) => attrText(el, 'accessibilityLabel', sf))).toEqual([
       'Subject',
       'Describe the issue',
-      'Contact phone (optional)',
-      'Building',
-      'Room or area',
-      'Department',
+      'Contact phone, required',
+      'Building, required',
+      'Room or area, required',
+      'Department, required',
       'Additional access instructions',
     ]);
     for (const { el } of els) {
@@ -1304,9 +1368,11 @@ describe('New maintenance request (M-WS-11)', () => {
       expect(attrText(el, 'style', sf)).toMatch(/box\]$/);
       expect(attrText(el, 'maxFontSizeMultiplier', sf)).toBeUndefined();
     }
-    expect(code).toContain(
-      'const box = { color: c.ink, borderColor: c.hair2, backgroundColor: c.card };',
+    expect(classicFlat(sourceOf(NEW_REQUEST), NEW_REQUEST)).toContain(
+      flatNorm('const box = { color: c.ink, borderColor: c.hair2, backgroundColor: c.card };'),
     );
+    // Liquid Glass: every box a glass field.
+    expect(code).toContain('const box = lg ? glassTypedBox(lg) :');
   });
 
   it('the photo step: named source buttons, a named Retry in a 44pt frame, a Done button', () => {
@@ -1343,11 +1409,11 @@ describe('New maintenance request (M-WS-11)', () => {
       'SITE',
       'CATEGORY',
       'PRIORITY',
-      'CONTACT PHONE (OPTIONAL)',
+      'CONTACT PHONE *',
       'LOCATION',
-      'BUILDING',
-      'ROOM OR AREA',
-      'DEPARTMENT',
+      'BUILDING *',
+      'ROOM OR AREA *',
+      'DEPARTMENT *',
       'ADDITIONAL ACCESS INSTRUCTIONS',
       'Example: Air conditioner is not working in Room 204',
       '(555) 555-0100',

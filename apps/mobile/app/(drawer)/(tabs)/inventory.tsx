@@ -62,7 +62,7 @@ import {
   readDisplayGroups,
   runGroupRowAccessibilityAction,
 } from '@/lib/display-groups';
-import { TRAILING_COLUMN_MAX_WIDTH, shouldStackRow } from '@/lib/dynamic-type-layout';
+import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
@@ -85,6 +85,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useRole } from '@/lib/use-role';
+import { useCreateControlOffer } from '@/lib/use-screen-access';
 import {
   GROUP_COPY,
   countingUnitLabel,
@@ -95,10 +96,37 @@ import {
 import { FONT, RADIUS } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 import { useWarehouseScope, warehouseScopeMessage } from '@/lib/warehouse-scope';
-import { useWorkspace } from '@/lib/use-workspace';
+import { NO_WORKSPACE_LINE, retryWorkspace, useWorkspace } from '@/lib/use-workspace';
+import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
+import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
 import { MobileTour } from '@/components/onboarding/mobile-tour';
-import { useTourActive, useTourTarget } from '@/lib/tour-targets';
-import { MOBILE_INVENTORY_TOUR } from '@/lib/onboarding';
+import { useTourActive, useTourTarget, useTourVisible } from '@/lib/tour-targets';
+import {
+  inventoryTourToShow,
+  MOBILE_INVENTORY_TOUR,
+  type MobileTourDefinition,
+} from '@/lib/onboarding';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GlassSubline } from '@/components/ui/glass/parts';
+import {
+  glassCardStyle,
+  glassFamilyTitle,
+  glassGroupRow,
+  glassPillLabel,
+  glassQuantity,
+  glassRowSub,
+  glassRowTitle,
+  glassSearchBox,
+  glassSearchInput,
+} from '@/components/ui/glass/primitive-styles';
+import {
+  GLASS_LOOKUP,
+  GLASS_LOOKUP_NAV_TITLE,
+  GLASS_LOOKUP_SEPARATOR_INSET,
+  GLASS_LOOKUP_THUMB,
+  glassCountLine,
+} from '@/components/ui/glass/screens/lookup';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { inventoryViewPredicate } from '@stockpilot/core';
 
 interface Item {
@@ -192,6 +220,10 @@ export default function Inventory() {
   const router = useRouter();
   const navigation = useNavigation();
   const { c } = useTheme();
+  // Liquid Glass (iOS-Lookup.dc.html): the board's title, search field, count
+  // line and grouped rows over the scene; every control and line Classic has
+  // keeps its place, so typed searches, filters and the list stay mounted.
+  const lg = useGlass();
   // The bottom tab bar uses position: 'absolute' (see (tabs)/_layout.tsx),
   // so the FlatList content extends behind it. Use the navigator's
   // real height — covers the home-indicator inset on every iPhone form
@@ -204,8 +236,21 @@ export default function Inventory() {
   // re-renders until the user actually changes Larger Text.
   const { fontScale } = useWindowDimensions();
   const stackRows = shouldStackRow(fontScale);
+  // A live text-size change left the title, the search area's lines, the rows
+  // and the pager at their old measured size with the text drawn at the new
+  // one, so they clipped until the screen was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The list
+  // keeps its place; the search words, filters, selection and page are this
+  // screen's state. The tour is left mounted (a remount resets it), and so is
+  // the select bar: its role, permission and module hooks start a workspace
+  // load (organization_members, user_profiles, warehouses) on every mount. A
+  // string that changes only with the size, so the memoised rows stay
+  // memo-stable.
+  const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
-  const { activeOrgId, activeWarehouseId } = useWorkspace();
+  const { activeOrgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
+  const accountInNoWorkspace = useNotInWorkspace();
   // Derived, not stored: orgId IS the workspace switcher's active org. It used
   // to be useState mirrored from activeOrgId by an effect, which is the same
   // value one render late.
@@ -243,6 +288,19 @@ export default function Inventory() {
   const { role } = useRole();
   const permissions = useEffectivePermissions();
   const canEditItems = showWriteCtaForRole(role, permissions, 'items:update');
+  // New item is offered only to someone who can create items (items:create,
+  // which the server asserts on every create), by the one rule for create
+  // controls (screen-access.ts createControlOffer). A viewer was offered the
+  // form and refused on Save.
+  const createOffer = useCreateControlOffer('items:create');
+  const canCreateItems = createOffer === 'offered';
+  // The tour, with or without its + step: none until that answer is settled,
+  // and the one it started with while it is open (onboarding.ts
+  // inventoryTourToShow). Held in state, updated while rendering.
+  const tourOpen = useTourVisible(MOBILE_INVENTORY_TOUR.id);
+  const [inventoryTour, setInventoryTour] = React.useState<MobileTourDefinition | null>(null);
+  const nextInventoryTour = inventoryTourToShow(inventoryTour, createOffer, tourOpen);
+  if (nextInventoryTour !== inventoryTour) setInventoryTour(nextInventoryTour);
   // Select is offered only when the select bar has something to offer (B42):
   // Review to someone who can start a count, Group and Ungroup to someone who
   // can edit items. A viewer was offered Select and a bar whose Review the
@@ -257,6 +315,16 @@ export default function Inventory() {
   /** A refused list read, disclosed above the list. Never a silent empty state
    *  — an error is not the same claim as "this org has no items". */
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // No workspace could be loaded (a first sign-in offline): the read never
+  // starts, so the list says so, with a pull that loads the workspace again,
+  // never a skeleton that does not end. Every place that asks whether the
+  // read failed asks listFailed, so no count is quoted and the empty list is
+  // a list that did not load.
+  const noWorkspace = !orgId && !workspaceLoading;
+  // In no workspace at all (not a read that failed): the list says so in
+  // place of "did not load", and the line over it is not shown.
+  const notInWorkspace = noWorkspace && accountInNoWorkspace;
+  const listFailed = noWorkspace || loadError !== null;
   // Load token: only the newest load may write state. The load is debounced
   // and pull-to-refresh can overlap it, so an older load finishing late could
   // otherwise put back its rows, or its error, over a newer answer.
@@ -622,6 +690,15 @@ export default function Inventory() {
   }, [q, filter, orgId, load, activeWarehouseId]);
 
   async function onRefresh() {
+    if (noWorkspace) {
+      setRefreshing(true);
+      try {
+        await retryWorkspace();
+      } finally {
+        setRefreshing(false);
+      }
+      return;
+    }
     if (!orgId) return;
     setRefreshing(true);
     await load(orgId, q, filter, activeWarehouseId);
@@ -819,7 +896,14 @@ export default function Inventory() {
         placementLabelFor,
         datasetIsTruncated: truncated,
       }),
-    [pageRows, expandedGroups, expandedSkuGroups, expandedExplicitGroups, placementLabelFor, truncated],
+    [
+      pageRows,
+      expandedGroups,
+      expandedSkuGroups,
+      expandedExplicitGroups,
+      placementLabelFor,
+      truncated,
+    ],
   );
 
   // P5: an explicit header says "N matching" under a search or a filter.
@@ -830,6 +914,7 @@ export default function Inventory() {
       if (row.kind === 'header') {
         return (
           <GroupHeaderRow
+            key={`row-${scaleKey}`}
             baseName={row.baseName}
             total={row.total}
             sizeCount={row.sizeCount}
@@ -849,6 +934,7 @@ export default function Inventory() {
         // overruling P5's "no cover"; none keeps the placeholder).
         return (
           <SkuGroupHeaderRow
+            key={`row-${scaleKey}`}
             name={row.name}
             imageUrl={row.coverUrl}
             total={row.total}
@@ -869,6 +955,7 @@ export default function Inventory() {
       if (row.kind === 'sku-header') {
         return (
           <SkuGroupHeaderRow
+            key={`row-${scaleKey}`}
             name={row.name}
             total={row.total}
             reorderPoint={row.reorderPoint}
@@ -891,6 +978,7 @@ export default function Inventory() {
       }
       const itemRow = (
         <ItemRow
+          key={`row-${scaleKey}`}
           item={row.item}
           placementLabel={row.placementLabel}
           groupChip={row.groupChip ?? null}
@@ -905,7 +993,11 @@ export default function Inventory() {
         />
       );
       // First visible row doubles as the tour's "tap an item" spotlight.
-      return index === 0 ? <TourRowAnchor>{itemRow}</TourRowAnchor> : itemRow;
+      return index === 0 ? (
+        <TourRowAnchor key={`row-${scaleKey}`}>{itemRow}</TourRowAnchor>
+      ) : (
+        itemRow
+      );
     },
     [
       groupedRows.length,
@@ -922,14 +1014,20 @@ export default function Inventory() {
       onToggleSelect,
       stackRows,
       narrowed,
+      scaleKey,
     ],
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LOOKUP.nav : styles.topbar}>
+          <View
+            style={
+              lg ? GLASS_LOOKUP.navGroup : { flexDirection: 'row', alignItems: 'center', gap: 2 }
+            }
+          >
             <IconChip
               icon={ArrowLeft}
               onPress={() => {
@@ -941,7 +1039,26 @@ export default function Inventory() {
             />
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {/* Liquid Glass: the board's large title inline in the nav at 30pt
+              (iOS-Lookup: .ios-large.f1 before the nav's circles). */}
+          {lg ? (
+            <Display
+              key={`title-${scaleKey}`}
+              size={GLASS_LOOKUP_NAV_TITLE}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              style={GLASS_LOOKUP.navTitle}
+              accessibilityRole="header"
+            >
+              Items
+            </Display>
+          ) : null}
+          <View
+            style={
+              lg ? GLASS_LOOKUP.navGroup : { flexDirection: 'row', alignItems: 'center', gap: 2 }
+            }
+          >
             {selectOffers.any ? (
               <IconChip
                 icon={selectMode ? Check : ListChecks}
@@ -950,17 +1067,19 @@ export default function Inventory() {
                 minTap
               />
             ) : null}
-            <View ref={addTargetRef} collapsable={false}>
-              <IconChip
-                icon={Plus}
-                onPress={() => router.push('/item/new')}
-                accessibilityLabel="New item"
-                minTap
-              />
-            </View>
+            {canCreateItems ? (
+              <View ref={addTargetRef} collapsable={false}>
+                <IconChip
+                  icon={Plus}
+                  onPress={() => router.push('/item/new')}
+                  accessibilityLabel="New item"
+                  minTap
+                />
+              </View>
+            ) : null}
           </View>
         </View>
-        <View style={styles.head}>
+        <View style={lg ? GLASS_LOOKUP.head : styles.head}>
           {/* Counts inventory_items ROWS. It said "SKUS", which under Model B
               (mig 0234: one SKU is one row PER charter/bin) is a different and
               smaller number — the same misnaming the Books eyebrow already
@@ -968,29 +1087,47 @@ export default function Inventory() {
               of it; when truncated it quotes the server's count and the line
               below says the list is showing less than that. A failed read
               holds no rows, so it quotes no count rather than "0". */}
-          <Eyebrow>
-            {loadError !== null
-              ? 'INVENTORY · ITEMS'
-              : `INVENTORY · ${datasetRowCount.toLocaleString()} ITEMS`}
-          </Eyebrow>
-          <Display size={34} style={{ marginTop: 12 }}>
-            Items<Em>.</Em>
-          </Display>
-          <View style={{ marginTop: 10 }}>
-            <MobileTour tour={MOBILE_INVENTORY_TOUR} />
+          {/* Liquid Glass says the count under the search field, as the board. */}
+          {lg ? null : (
+            <Eyebrow key={`eyebrow-${scaleKey}`}>
+              {listFailed
+                ? 'INVENTORY · ITEMS'
+                : `INVENTORY · ${datasetRowCount.toLocaleString()} ITEMS`}
+            </Eyebrow>
+          )}
+          {/* Liquid Glass draws the title in the nav, as the board. */}
+          {lg ? null : (
+            <Display key={`title-${scaleKey}`} size={34} style={{ marginTop: 12 }}>
+              Items
+              <Em>.</Em>
+            </Display>
+          )}
+          <View style={{ marginTop: lg ? 0 : 10 }}>
+            {inventoryTour ? <MobileTour tour={inventoryTour} /> : null}
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }}>
+        <View
+          key={`search-${scaleKey}`}
+          style={
+            lg
+              ? GLASS_LOOKUP.searchArea
+              : { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 8 }
+          }
+        >
           {/* The shared input look: the card fill and the stronger border (a
               control must not rely on a hairline alone), the muted-ink icon
               and placeholder (the faint ink4 held the placeholder under AA). */}
           <View
             ref={searchTargetRef}
             collapsable={false}
-            style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}
+            style={[
+              styles.searchBox,
+              { backgroundColor: c.card, borderColor: c.hair2 },
+              lg && glassSearchBox(lg),
+            ]}
           >
-            <Search size={16} color={c.ink3} strokeWidth={1.4} />
+            <Search size={lg ? 20 : 16} color={c.ink3} strokeWidth={lg ? 1.8 : 1.4} />
             <TextInput
               value={q}
               onChangeText={setQ}
@@ -1006,7 +1143,11 @@ export default function Inventory() {
               autoFocus={false}
               returnKeyType="search"
               onSubmitEditing={() => Keyboard.dismiss()}
-              style={[styles.searchInput, { color: c.ink, fontFamily: FONT.displayRegular }]}
+              style={[
+                styles.searchInput,
+                { color: c.ink, fontFamily: FONT.displayRegular },
+                lg && glassSearchInput(lg),
+              ]}
             />
             <FilterButton onPress={() => setSheetOpen(true)} count={filterCount} />
             <Pressable
@@ -1015,9 +1156,20 @@ export default function Inventory() {
               accessibilityRole="button"
               accessibilityLabel="Open scanner"
             >
-              <Barcode size={18} color={c.ink} strokeWidth={1.6} />
+              <Barcode
+                size={lg ? 20 : 18}
+                color={lg ? lg.g.accentText : c.ink}
+                strokeWidth={lg ? 1.8 : 1.6}
+              />
             </Pressable>
           </View>
+
+          {/* The board's count line (.ios-sub num): the rows the list holds. */}
+          {lg ? (
+            <GlassSubline style={GLASS_LOOKUP.count}>
+              {listFailed ? 'Items' : glassCountLine(datasetRowCount, 'item', 'items')}
+            </GlassSubline>
+          ) : null}
 
           <ActiveFilterPill
             state={filter}
@@ -1052,7 +1204,13 @@ export default function Inventory() {
               than left to the list's own "No items match." so a refused
               select — the shape a mobile build takes when it is ahead of the
               database — is visible instead of looking like a clean org. */}
-          {loadError !== null ? (
+          {noWorkspace ? (
+            notInWorkspace ? null : (
+              <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}>
+                {NO_WORKSPACE_LINE}
+              </Body>
+            )
+          ) : loadError !== null ? (
             <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}>
               {`Could not load items: ${loadError}. Pull to retry — if the app was just updated, the server may still be catching up.`}
             </Body>
@@ -1060,7 +1218,7 @@ export default function Inventory() {
         </View>
       </SafeAreaView>
 
-      {loading ? (
+      {loading && !noWorkspace ? (
         <ItemListSkeleton count={8} />
       ) : (
         <FlatList
@@ -1068,7 +1226,7 @@ export default function Inventory() {
           data={groupedRows}
           keyExtractor={keyExtractor}
           contentContainerStyle={{
-            paddingHorizontal: 20,
+            paddingHorizontal: lg ? 16 : 20,
             // In select mode the bar floats 12pt above the tab bar: the list
             // ends 12pt above the bar, so the pager under the last row is
             // never hidden behind it (it was: the bar covered about 45pt).
@@ -1083,17 +1241,21 @@ export default function Inventory() {
                Ghost only for a genuinely empty org — an empty SEARCH result
                must not claim the org has no items yet. Both states take the
                Books tab's look (its twin), the words unchanged. */
-            loadError !== null ? (
-              <View style={styles.empty}>
+            notInWorkspace ? (
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
+                <Body style={{ textAlign: 'center' }}>{NOT_IN_WORKSPACE_COPY}</Body>
+              </View>
+            ) : listFailed ? (
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>Items did not load.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Pull down to try again.
                 </Body>
               </View>
             ) : tourActive && datasetRowCount === 0 && !q.trim() && filterCount === 0 ? (
-              <SampleItemRow />
+              <SampleItemRow key={`empty-${scaleKey}`} />
             ) : (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>No items match.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Adjust filters or add items from the web app.
@@ -1108,6 +1270,7 @@ export default function Inventory() {
                slice, because group-whole pages hold a variable number of
                rows and `page × pageSize` would be a fiction. */
             <Paginator
+              key={`pager-${scaleKey}`}
               page={pageView.page}
               pageCount={pageView.pageCount}
               rangeStart={pageView.rangeStart}
@@ -1179,6 +1342,7 @@ const GroupHeaderRow = React.memo(function GroupHeaderRow({
   isLast: boolean;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   // A STORED group knows what it is and what it counts in: "3 variants · 18
   // pairs total". A name-derived run knows neither, so it keeps the weaker
   // "3 sizes" claim — every ungrouped org reads exactly as before.
@@ -1193,28 +1357,38 @@ const GroupHeaderRow = React.memo(function GroupHeaderRow({
       onPress={onToggle}
       accessibilityRole="button"
       accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${baseName}, ${subtitle}`}
-      style={({ pressed }) => ({
-        // Same continuous-card border model as ItemRow so headers sit flush in
-        // the list. The recessed fill (sunk) and the chevron mark them as a
-        // group (DESIGN-SPEC 6.21); paper2 is the card colour in dark mode, so
-        // the header did not show there.
-        backgroundColor: c.sunk,
-        borderTopWidth: index === 0 ? 1 : 0,
-        borderBottomWidth: 1,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: c.hair,
-        borderTopLeftRadius: index === 0 ? 10 : 0,
-        borderTopRightRadius: index === 0 ? 10 : 0,
-        borderBottomLeftRadius: isLast ? 10 : 0,
-        borderBottomRightRadius: isLast ? 10 : 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingVertical: 15,
-        paddingHorizontal: 14,
-        opacity: pressed ? 0.7 : 1,
-      })}
+      style={({ pressed }) =>
+        // Liquid Glass: the run's header is a row of the one grouped surface
+        // (the second card fill marks it as a header beside the chevron).
+        lg
+          ? [
+              glassGroupRow(lg, { first: index === 0, last: isLast, header: true }),
+              GLASS_LOOKUP.header,
+              { opacity: pressed ? 0.7 : 1 },
+            ]
+          : {
+              // Same continuous-card border model as ItemRow so headers sit flush in
+              // the list. The recessed fill (sunk) and the chevron mark them as a
+              // group (DESIGN-SPEC 6.21); paper2 is the card colour in dark mode, so
+              // the header did not show there.
+              backgroundColor: c.sunk,
+              borderTopWidth: index === 0 ? 1 : 0,
+              borderBottomWidth: 1,
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderColor: c.hair,
+              borderTopLeftRadius: index === 0 ? 10 : 0,
+              borderTopRightRadius: index === 0 ? 10 : 0,
+              borderBottomLeftRadius: isLast ? 10 : 0,
+              borderBottomRightRadius: isLast ? 10 : 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingVertical: 15,
+              paddingHorizontal: 14,
+              opacity: pressed ? 0.7 : 1,
+            }
+      }
     >
       {/* Muted ink, not ink4: the chevron says open or closed, and ink4 is
           under 3:1 on the recessed fill in light mode. */}
@@ -1228,14 +1402,23 @@ const GroupHeaderRow = React.memo(function GroupHeaderRow({
         {/* Dynamic Type: unbounded. The row is paddingVertical-based, so it
             grows for free — any line ceiling here is pure loss, and the name
             is content (plan §3), not chrome. */}
-        <Mono color={c.ink} size={15.5} style={{ fontFamily: FONT.display, letterSpacing: -0.19 }}>
+        <Mono
+          color={c.ink}
+          size={15.5}
+          style={lg ? glassFamilyTitle(lg) : { fontFamily: FONT.display, letterSpacing: -0.19 }}
+        >
           {baseName}
         </Mono>
-        <Mono size={11.5} color={c.ink3} tracking={0.04} style={{ marginTop: 4 }}>
+        <Mono
+          size={11.5}
+          color={c.ink3}
+          tracking={0.04}
+          style={lg ? glassRowSub(lg) : { marginTop: 4 }}
+        >
           {subtitle}
         </Mono>
       </View>
-      <Mono size={15} color={c.ink} style={rowStyles.quantity}>
+      <Mono size={15} color={c.ink} style={lg ? glassQuantity(lg) : rowStyles.quantity}>
         {total}
       </Mono>
     </Pressable>
@@ -1295,6 +1478,7 @@ const SkuGroupHeaderRow = React.memo(function SkuGroupHeaderRow({
   stacked: boolean;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   // The SAME ladder the rows below run (lib/expected-items.ts, shared with the
   // Books list) — the header's inputs are the group's rolled-up lifecycle and
   // summed quantity, so it can only differ from a child where the NUMBERS
@@ -1307,25 +1491,33 @@ const SkuGroupHeaderRow = React.memo(function SkuGroupHeaderRow({
       accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${name}, ${
         countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`
       }${partial ? ` shown, at least ${total} on hand` : ''}`}
-      style={({ pressed }) => ({
-        // The header recipe: the recessed fill (see GroupHeaderRow).
-        backgroundColor: c.sunk,
-        borderTopWidth: index === 0 ? 1 : 0,
-        borderBottomWidth: 1,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: c.hair,
-        borderTopLeftRadius: index === 0 ? 10 : 0,
-        borderTopRightRadius: index === 0 ? 10 : 0,
-        borderBottomLeftRadius: isLast ? 10 : 0,
-        borderBottomRightRadius: isLast ? 10 : 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingVertical: 15,
-        paddingHorizontal: 14,
-        opacity: pressed ? 0.7 : 1,
-      })}
+      style={({ pressed }) =>
+        lg
+          ? [
+              glassGroupRow(lg, { first: index === 0, last: isLast, header: true }),
+              GLASS_LOOKUP.header,
+              { opacity: pressed ? 0.7 : 1 },
+            ]
+          : {
+              // The header recipe: the recessed fill (see GroupHeaderRow).
+              backgroundColor: c.sunk,
+              borderTopWidth: index === 0 ? 1 : 0,
+              borderBottomWidth: 1,
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderColor: c.hair,
+              borderTopLeftRadius: index === 0 ? 10 : 0,
+              borderTopRightRadius: index === 0 ? 10 : 0,
+              borderBottomLeftRadius: isLast ? 10 : 0,
+              borderBottomRightRadius: isLast ? 10 : 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingVertical: 15,
+              paddingHorizontal: 14,
+              opacity: pressed ? 0.7 : 1,
+            }
+      }
     >
       <ChevronRight
         size={18}
@@ -1333,7 +1525,9 @@ const SkuGroupHeaderRow = React.memo(function SkuGroupHeaderRow({
         strokeWidth={1.8}
         style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}
       />
-      {imageUrl !== undefined ? <Thumb size={56} imageUrl={imageUrl} /> : null}
+      {imageUrl !== undefined ? (
+        <Thumb size={lg ? GLASS_LOOKUP_THUMB : 56} imageUrl={imageUrl} />
+      ) : null}
       <View style={stacked ? rowStyles.bodyStacked : [rowStyles.bodyRow, rowStyles.bodyRowTight]}>
         <View style={stacked ? rowStyles.nameColStacked : rowStyles.nameCol}>
           {/* Dynamic Type: unbounded, like the placement rows this header
@@ -1344,17 +1538,22 @@ const SkuGroupHeaderRow = React.memo(function SkuGroupHeaderRow({
           <Mono
             color={c.ink}
             size={15.5}
-            style={{ fontFamily: FONT.display, letterSpacing: -0.19 }}
+            style={lg ? glassFamilyTitle(lg) : { fontFamily: FONT.display, letterSpacing: -0.19 }}
           >
             {name}
           </Mono>
-          <Mono size={11.5} color={c.ink3} tracking={0.04} style={{ marginTop: 4 }}>
+          <Mono
+            size={11.5}
+            color={c.ink3}
+            tracking={0.04}
+            style={lg ? glassRowSub(lg) : { marginTop: 4 }}
+          >
             {countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`}
             {partial ? ' shown' : ''}
           </Mono>
         </View>
         <View style={[rowStyles.trailingCol, stacked && rowStyles.trailingColStacked]}>
-          <Mono size={15} color={c.ink} style={rowStyles.quantity}>
+          <Mono size={15} color={c.ink} style={lg ? glassQuantity(lg) : rowStyles.quantity}>
             {/* A sum over the loaded rows only is marked with a leading ≥
                 rather than presented as the SKU's stock. */}
             {partial ? `≥${total}` : total}
@@ -1400,6 +1599,7 @@ const ItemRow = React.memo(function ItemRow({
   stacked: boolean;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   const picked = useIsPicked(item.id);
   // EXPECTED (awaiting first receipt) replaces OUT for PO-created phantoms —
   // they were never delivered, so "Out of stock" is the exact misreading this
@@ -1408,21 +1608,27 @@ const ItemRow = React.memo(function ItemRow({
   const Icon = LIST_GLYPH_ICON[itemListGlyph(item)];
   return (
     <View
-      style={{
-        // A picked row takes the accent wash, the web's selected row
-        // (DESIGN-SPEC 6.21); the ticked box is its cue beyond colour. It was
-        // paper2, which is the card colour in dark mode.
-        backgroundColor: picked ? c.accentWash : c.card,
-        borderTopWidth: index === 0 ? 1 : 0,
-        borderBottomWidth: 1,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: c.hair,
-        borderTopLeftRadius: index === 0 ? 10 : 0,
-        borderTopRightRadius: index === 0 ? 10 : 0,
-        borderBottomLeftRadius: isLast ? 10 : 0,
-        borderBottomRightRadius: isLast ? 10 : 0,
-      }}
+      style={
+        // Liquid Glass: one grouped surface down the list (.ios-group), a
+        // ticked row on the selection fill.
+        lg
+          ? glassGroupRow(lg, { first: index === 0, last: isLast, picked })
+          : {
+              // A picked row takes the accent wash, the web's selected row
+              // (DESIGN-SPEC 6.21); the ticked box is its cue beyond colour. It was
+              // paper2, which is the card colour in dark mode.
+              backgroundColor: picked ? c.accentWash : c.card,
+              borderTopWidth: index === 0 ? 1 : 0,
+              borderBottomWidth: 1,
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderColor: c.hair,
+              borderTopLeftRadius: index === 0 ? 10 : 0,
+              borderTopRightRadius: index === 0 ? 10 : 0,
+              borderBottomLeftRadius: isLast ? 10 : 0,
+              borderBottomRightRadius: isLast ? 10 : 0,
+            }
+      }
     >
       <Pressable
         onPress={() => (selectMode ? onToggleSelect(item) : onItemPress(item.id))}
@@ -1444,16 +1650,24 @@ const ItemRow = React.memo(function ItemRow({
             },
           })
         }
-        style={({ pressed }) => [rowStyles.row, { opacity: pressed ? 0.7 : 1 }]}
+        style={({ pressed }) => [
+          lg ? GLASS_LOOKUP.row : rowStyles.row,
+          { opacity: pressed ? 0.7 : 1 },
+        ]}
       >
-        <Thumb size={56} icon={Icon} imageUrl={item.imageUrl ?? null} recyclingKey={item.id} />
+        <Thumb
+          size={lg ? GLASS_LOOKUP_THUMB : 56}
+          icon={Icon}
+          imageUrl={item.imageUrl ?? null}
+          recyclingKey={item.id}
+        />
         <View style={stacked ? rowStyles.bodyStacked : rowStyles.bodyRow}>
           <View style={stacked ? rowStyles.nameColStacked : rowStyles.nameCol}>
             <Mono
               color={c.ink}
               size={15.5}
               tracking={0}
-              style={{ fontFamily: FONT.display, letterSpacing: -0.19 }}
+              style={lg ? glassRowTitle(lg) : { fontFamily: FONT.display, letterSpacing: -0.19 }}
             >
               {item.name}
             </Mono>
@@ -1462,14 +1676,19 @@ const ItemRow = React.memo(function ItemRow({
               color={c.ink3}
               tracking={0.04}
               numberOfLines={1}
-              style={{ marginTop: 4 }}
+              style={lg ? glassRowSub(lg) : { marginTop: 4 }}
             >
               {placementLabel ?? item.sku}
             </Mono>
             {groupChip ? (
               // Content, so uncapped: it wraps under the name at any size.
               <View style={rowStyles.chipLine}>
-                <Mono size={10.5} color={c.ink3} tracking={0.02}>
+                <Mono
+                  size={10.5}
+                  color={c.ink3}
+                  tracking={0.02}
+                  style={lg ? glassRowSub(lg) : undefined}
+                >
                   {groupChip}
                 </Mono>
                 {addToGroupId && onAddToGroup ? (
@@ -1483,7 +1702,12 @@ const ItemRow = React.memo(function ItemRow({
                     ]}
                   >
                     <View style={[rowStyles.addToGroup, { borderColor: c.hair2 }]}>
-                      <Mono size={10.5} color={c.ink} tracking={0.02}>
+                      <Mono
+                        size={10.5}
+                        color={c.ink}
+                        tracking={0.02}
+                        style={lg ? glassPillLabel(lg) : undefined}
+                      >
                         {GROUP_COPY.addToGroup}
                       </Mono>
                     </View>
@@ -1493,7 +1717,7 @@ const ItemRow = React.memo(function ItemRow({
             ) : null}
           </View>
           <View style={[rowStyles.trailingCol, stacked && rowStyles.trailingColStacked]}>
-            <Mono size={15} color={c.ink} style={rowStyles.quantity}>
+            <Mono size={15} color={c.ink} style={lg ? glassQuantity(lg) : rowStyles.quantity}>
               {item.quantity_on_hand}
             </Mono>
             <Pill status={pill.status}>{pill.label}</Pill>
@@ -1508,7 +1732,7 @@ const ItemRow = React.memo(function ItemRow({
           </View>
         ) : null}
       </Pressable>
-      {!isLast ? <Hair inset={86} /> : null}
+      {!isLast ? <Hair inset={lg ? GLASS_LOOKUP_SEPARATOR_INSET : 86} /> : null}
     </View>
   );
 });
@@ -1711,6 +1935,7 @@ function TourRowAnchor({ children }: { children: React.ReactNode }) {
  */
 function SampleItemRow() {
   const { c } = useTheme();
+  const lg = useGlass();
   const ref = useTourTarget('inventory-first-row');
   // Rendered once, off the list, so it reads the scale directly — but it is a
   // visual clone of ItemRow and has to stack with it, or the tour spotlights
@@ -1720,22 +1945,31 @@ function SampleItemRow() {
   return (
     <View ref={ref} collapsable={false}>
       <View
-        style={{
-          backgroundColor: c.card,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: c.hair,
-          borderRadius: 10,
-        }}
+        style={
+          lg
+            ? glassCardStyle(lg)
+            : {
+                backgroundColor: c.card,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: c.hair,
+                borderRadius: 10,
+              }
+        }
       >
-        <View style={rowStyles.row}>
-          <Thumb size={56} icon={Box} imageUrl={null} recyclingKey="sample" />
+        <View style={lg ? GLASS_LOOKUP.row : rowStyles.row}>
+          <Thumb
+            size={lg ? GLASS_LOOKUP_THUMB : 56}
+            icon={Box}
+            imageUrl={null}
+            recyclingKey="sample"
+          />
           <View style={stacked ? rowStyles.bodyStacked : rowStyles.bodyRow}>
             <View style={stacked ? rowStyles.nameColStacked : rowStyles.nameCol}>
               <Mono
                 color={c.ink}
                 size={15.5}
                 tracking={0}
-                style={{ fontFamily: FONT.display, letterSpacing: -0.19 }}
+                style={lg ? glassRowTitle(lg) : { fontFamily: FONT.display, letterSpacing: -0.19 }}
               >
                 Acer Chromebook 511
               </Mono>
@@ -1744,13 +1978,13 @@ function SampleItemRow() {
                 color={c.ink3}
                 tracking={0.04}
                 numberOfLines={1}
-                style={{ marginTop: 4 }}
+                style={lg ? glassRowSub(lg) : { marginTop: 4 }}
               >
                 SAMPLE-001 · example item
               </Mono>
             </View>
             <View style={[rowStyles.trailingCol, stacked && rowStyles.trailingColStacked]}>
-              <Mono size={15} color={c.ink} style={rowStyles.quantity}>
+              <Mono size={15} color={c.ink} style={lg ? glassQuantity(lg) : rowStyles.quantity}>
                 25
               </Mono>
               <Pill status="ok">SAMPLE</Pill>

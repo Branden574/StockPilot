@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
-import { verifiedSessionAuth, type StubbedCookieSession } from '@/test/verified-session-stub';
+import { liveSessionAuth, verifiedSessionAuth, type StubbedCookieSession } from '@/test/verified-session-stub';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
+// Stage 5 (answers Q6 and Q7 of the passkey plan): a used code also ends the
+// account's other sessions as the held token and emails the account
+// (mfa-recovery.other-sessions.test.ts covers both). Here Auth's sign-out
+// answers, so nothing reaches a network, and no email is sent.
+vi.mock('@/server/security/passkey-auth', () => ({
+  signOutAs: vi.fn(async () => ({ ok: true, status: 204, code: null, body: null })),
+}));
+vi.mock('@/server/security/recovery-code-email', () => ({ sendRecoveryCodeUsedEmail: vi.fn() }));
+
+/** The request's headers: the client address the address bucket is keyed on. */
+const request = vi.hoisted(() => ({ headers: new Headers() }));
+vi.mock('next/headers', () => ({ headers: vi.fn(async () => request.headers) }));
 
 vi.mock('@/lib/auth/session', () => ({
   requireSession: vi.fn(async () => ({
@@ -37,6 +50,7 @@ vi.mock('@/lib/supabase/server', () => ({
       auth: Object.assign(
         stubHolder.stub!.client.auth,
         verifiedSessionAuth(() => cookie.session),
+        liveSessionAuth(),
       ),
     }),
   ),
@@ -46,18 +60,31 @@ vi.mock('@/lib/supabase/access-token-client', () => ({
   createAccessTokenClient: vi.fn((_token: string) => stubHolder.stub!.client),
 }));
 
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: vi.fn(() => stubHolder.stub!.client),
+// 0475 is not live in this file's world: the recovery code's new function
+// does not exist yet, so today's path runs (test/passkey-records.ts;
+// mfa-recovery.passkeys.test.ts covers the function).
+vi.mock('@/lib/supabase/admin', async () => {
+  const { beforePasskeyRecords } = await import('@/test/passkey-records');
+  return { createAdminClient: vi.fn(() => beforePasskeyRecords(stubHolder.stub!.client)) };
+});
+
+vi.mock('@/server/services/auth-audit', () => ({
+  emitAuthAudit: vi.fn(async () => {}),
+  resolveDefaultOrgAndRole: vi.fn(async () => ({ organizationId: 'org-1', role: 'admin' })),
 }));
 
 import { revalidatePath } from 'next/cache';
 
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
+import { reportError } from '@/lib/error-reporter';
 import { createAccessTokenClient } from '@/lib/supabase/access-token-client';
+import { emitAuthAudit } from '@/server/services/auth-audit';
 
 import { consumeMfaRecoveryCodeAction } from './mfa-recovery';
 
 const PW = 'correct horse battery staple';
+/** A value that is not the account's (a neutral name: secret-shaped-fixtures guard). */
+const WRONG_VALUE = 'not-the-account-value';
 
 /**
  * The consume gate runs in `'closed'` mode, so it treats a limiter that
@@ -128,7 +155,7 @@ describe('consumeMfaRecoveryCodeAction', () => {
     const { deleteFactor } = attachAdminMfa(stubHolder.stub, [
       { id: 'f1', factor_type: 'totp' },
     ]);
-    const result = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: 'wrong' });
+    const result = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: WRONG_VALUE });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe('forbidden');
     expect(deleteFactor).not.toHaveBeenCalled();
@@ -239,7 +266,12 @@ describe('consumeMfaRecoveryCodeAction', () => {
     expect(deleteFactor).not.toHaveBeenCalled();
   });
 
-  it('keys the consume gate on the user with a 5-per-15-minutes budget', async () => {
+  // S78: the first gate is the account at this client address (a session of
+  // the account at one address cannot spend the person's bucket at another);
+  // with no address header the address is 'unknown' (lib/client-ip). The
+  // buckets of the account at every address are pinned in the block below.
+  it('keys the consume gate on the user and the client address with a 5-per-15-minutes budget', async () => {
+    request.headers = new Headers();
     stubHolder.stub = makeSupabaseStub({
       ...LIMITER_OK,
       'rpc:consume_mfa_recovery_code': { data: true, error: null },
@@ -250,7 +282,7 @@ describe('consumeMfaRecoveryCodeAction', () => {
 
     expect(stubHolder.stub.rpcCalls[0]).toEqual({
       name: 'increment_rate_limit',
-      args: { p_key: 'mfa-recovery:user-1', p_limit: 5, p_window_ms: 15 * 60_000 },
+      args: { p_key: 'mfa-recovery:user-1:unknown', p_limit: 5, p_window_ms: 15 * 60_000 },
     });
   });
 
@@ -318,5 +350,301 @@ describe('consumeMfaRecoveryCodeAction', () => {
       false,
     );
     expect(deleteFactor).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The recovery code's limits (S78). One person at one place, and the account
+ * at every address:
+ *   - every press, before anything else, in the bucket of the account at this
+ *     client address (5 per 15 minutes): a session holder at one address
+ *     cannot spend the bucket of the real person at another;
+ *   - every press that carries a password, before the password is checked,
+ *     in the account's password bucket (10 per 15 minutes at every address);
+ *   - every press whose password checked out, before the code is checked, in
+ *     the account's code bucket (5 per 15 minutes at every address).
+ * All closed: a limiter that cannot answer refuses. The password check is
+ * never reached without the first two.
+ */
+describe('consumeMfaRecoveryCodeAction — limits by address and by account', () => {
+  const HERE = '198.51.100.8';
+  const ELSEWHERE = '203.0.113.9';
+  const PAUSED = 'Too many recovery-code attempts. Wait a few minutes and try again.';
+  /** The account's password bucket's key prefix, built so no name sits beside a quoted value. */
+  const ACCOUNT_CHECKS_PREFIX = 'mfa-recovery-password' + ':';
+
+  /** The limiter's answers by bucket: refused when `refuse(key)`. */
+  function limiter(refuse: (key: string) => boolean = () => false) {
+    return (call: { args: unknown[][] }) => {
+      const key = (call.args[0]?.[0] as { p_key: string }).p_key;
+      return refuse(key)
+        ? { data: [{ allowed: false, count: 5, reset_at: null }], error: null }
+        : { data: [{ allowed: true, count: 1, reset_at: null }], error: null };
+    };
+  }
+
+  function limiterCalls() {
+    return stubHolder
+      .stub!.rpcCalls.filter((c) => c.name === 'increment_rate_limit')
+      .map((c) => c.args as { p_key: string; p_limit: number; p_window_ms: number });
+  }
+
+  function codeChecked() {
+    return stubHolder.stub!.rpcCalls.some((c) => c.name === 'consume_mfa_recovery_code');
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cookie.session = { sub: 'user-1', aal: 'aal1' };
+    request.headers = new Headers({ 'x-real-ip': HERE });
+  });
+
+  it('a press is counted first for the account at this address, 5 per 15 minutes, before the password check', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter(),
+      'rpc:consume_mfa_recovery_code': { data: false, error: null },
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: 'bad-code', password: PW });
+
+    expect(limiterCalls()[0]).toEqual({
+      p_key: `mfa-recovery:user-1:${HERE}`,
+      p_limit: 5,
+      p_window_ms: 15 * 60_000,
+    });
+  });
+
+  it('a spent bucket at one address does not refuse the account at another address', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter((key) => key.endsWith(`:${ELSEWHERE}`)),
+      'rpc:consume_mfa_recovery_code': { data: true, error: null },
+    });
+    const { deleteFactor } = attachAdminMfa(stubHolder.stub, [{ id: 'f1', factor_type: 'totp' }]);
+
+    request.headers = new Headers({ 'x-real-ip': ELSEWHERE });
+    const there = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+    expect(there).toEqual({ ok: false, error: { code: 'validation_error', message: PAUSED } });
+    expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
+    expect(codeChecked()).toBe(false);
+
+    request.headers = new Headers({ 'x-real-ip': HERE });
+    const here = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+    expect(here).toEqual({ ok: true, data: { unenrolled: 1 } });
+    expect(deleteFactor).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press with no password spends no bucket of the account at every address', async () => {
+    stubHolder.stub = makeSupabaseStub({ 'rpc:increment_rate_limit': limiter() });
+
+    const res = await consumeMfaRecoveryCodeAction({ code: 'good-code' });
+
+    expect(res).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    expect(limiterCalls().map((c) => c.p_key)).toEqual([`mfa-recovery:user-1:${HERE}`]);
+  });
+
+  it('a press with a password counts once in the account’s password bucket, 10 per 15 minutes, before the password check', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter(),
+      'rpc:consume_mfa_recovery_code': { data: false, error: null },
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: 'bad-code', password: PW });
+
+    const password = limiterCalls().filter((c) => c.p_key === 'mfa-recovery-password:user-1');
+    expect(password).toEqual([
+      { p_key: 'mfa-recovery-password:user-1', p_limit: 10, p_window_ms: 15 * 60_000 },
+    ]);
+    // Counted before the password is checked: the limiter is the stub's
+    // rpc, so its call order is the client's.
+    const rpcOrder = stubHolder.stub.client.rpc.mock.invocationCallOrder as number[];
+    const passwordIndex = stubHolder.stub.rpcCalls.findIndex(
+      (c) => (c.args as { p_key?: string }).p_key === 'mfa-recovery-password:user-1',
+    );
+    expect(rpcOrder[passwordIndex]!).toBeLessThan(
+      vi.mocked(verifyPasswordSideChannel).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('when the account’s password bucket is spent, no password is checked at any address', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter((key) => key.startsWith(ACCOUNT_CHECKS_PREFIX)),
+      'rpc:consume_mfa_recovery_code': { data: true, error: null },
+    });
+
+    const res = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+
+    expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: PAUSED } });
+    expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
+    expect(codeChecked()).toBe(false);
+  });
+
+  it('a pause of the account’s password bucket is reported as a warning, naming the account and nothing typed', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter((key) => key.startsWith(ACCOUNT_CHECKS_PREFIX)),
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportError).mock.calls[0]![1]).toEqual({
+      tag: 'actions.mfa_recovery.password_checks_paused',
+      level: 'warning',
+      extra: { userId: 'user-1' },
+    });
+    const report = JSON.stringify(vi.mocked(reportError).mock.calls);
+    expect(report).not.toContain(PW);
+    expect(report).not.toContain('good-code');
+    expect(report).not.toContain(HERE);
+  });
+
+  it('a pause of the bucket at this address alone is not reported', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter((key) => key.endsWith(`:${HERE}`)),
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('a wrong password spends nothing of the account’s code bucket', async () => {
+    vi.mocked(verifyPasswordSideChannel).mockResolvedValueOnce({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Incorrect password.',
+    } as Awaited<ReturnType<typeof verifyPasswordSideChannel>>);
+    stubHolder.stub = makeSupabaseStub({ 'rpc:increment_rate_limit': limiter() });
+
+    await consumeMfaRecoveryCodeAction({ code: 'good-code', password: WRONG_VALUE });
+
+    expect(limiterCalls().some((c) => c.p_key.startsWith('mfa-recovery-code:'))).toBe(false);
+  });
+
+  it('a press whose password checked out counts once in the account’s code bucket, 5 per 15 minutes, before the code is checked', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': limiter(),
+      'rpc:consume_mfa_recovery_code': { data: false, error: null },
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: 'bad-code', password: PW });
+
+    expect(limiterCalls().filter((c) => c.p_key === 'mfa-recovery-code:user-1')).toEqual([
+      { p_key: 'mfa-recovery-code:user-1', p_limit: 5, p_window_ms: 15 * 60_000 },
+    ]);
+    const names = stubHolder.stub.rpcCalls.map((c) =>
+      c.name === 'increment_rate_limit' ? (c.args as { p_key: string }).p_key : c.name,
+    );
+    expect(names.indexOf('mfa-recovery-code:user-1')).toBeLessThan(
+      names.indexOf('consume_mfa_recovery_code'),
+    );
+  });
+
+  it.each([
+    ['spent', { data: [{ allowed: false, count: 5, reset_at: null }], error: null }],
+    ['unable to answer (closed)', { data: null, error: { message: 'limiter down' } }],
+  ])('when the account’s code bucket is %s, no code is checked and nothing is removed', async (_label, answer) => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': (call: { args: unknown[][] }) =>
+        (call.args[0]?.[0] as { p_key: string }).p_key.startsWith('mfa-recovery-code:')
+          ? answer
+          : { data: [{ allowed: true, count: 1, reset_at: null }], error: null },
+      'rpc:consume_mfa_recovery_code': { data: true, error: null },
+    });
+    const { deleteFactor } = attachAdminMfa(stubHolder.stub, [{ id: 'f1', factor_type: 'totp' }]);
+
+    const res = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+
+    expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: PAUSED } });
+    expect(codeChecked()).toBe(false);
+    expect(deleteFactor).not.toHaveBeenCalled();
+  });
+
+  it('a password bucket that cannot answer refuses before the password check (closed)', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      'rpc:increment_rate_limit': (call: { args: unknown[][] }) =>
+        (call.args[0]?.[0] as { p_key: string }).p_key.startsWith(ACCOUNT_CHECKS_PREFIX)
+          ? { data: null, error: { message: 'limiter down' } }
+          : { data: [{ allowed: true, count: 1, reset_at: null }], error: null },
+    });
+
+    const res = await consumeMfaRecoveryCodeAction({ code: 'good-code', password: PW });
+
+    expect(res).toEqual({ ok: false, error: { code: 'validation_error', message: PAUSED } });
+    expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The three recovery-code events audit.ts declares are written: a refused
+ * code (no organization, like a refused authenticator code), a used code that
+ * removed the authenticators, and new codes. Never the codes themselves.
+ */
+describe('consumeMfaRecoveryCodeAction — audit rows', () => {
+  const SUBMITTED = 'abcd-efgh-ijkl';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubHolder.stub = null;
+    // The held read's verified session names the validated account again: a
+    // test above leaves it naming another account, or unreadable, and the
+    // action then refuses before the code is checked and writes no row.
+    cookie.session = { sub: 'user-1', aal: 'aal1' };
+  });
+
+  it('a refused recovery code writes mfa.recovery.failed with no organization, never the code', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      ...LIMITER_OK,
+      'rpc:consume_mfa_recovery_code': { data: false, error: null },
+    });
+
+    const result = await consumeMfaRecoveryCodeAction({ code: SUBMITTED, password: PW });
+
+    expect(result.ok).toBe(false);
+    expect(emitAuthAudit).toHaveBeenCalledTimes(1);
+    expect(emitAuthAudit).toHaveBeenCalledWith({
+      event: 'mfa.recovery.failed',
+      userId: 'user-1',
+      organizationId: null,
+    });
+    expect(JSON.stringify(vi.mocked(emitAuthAudit).mock.calls)).not.toContain(SUBMITTED);
+  });
+
+  it('a used recovery code writes mfa.recovery.consumed with the default organization and the count removed', async () => {
+    stubHolder.stub = makeSupabaseStub({
+      ...LIMITER_OK,
+      'rpc:consume_mfa_recovery_code': { data: true, error: null },
+    });
+    attachAdminMfa(stubHolder.stub, [
+      { id: 'f1', factor_type: 'totp' },
+      { id: 'f2', factor_type: 'totp' },
+    ]);
+
+    const result = await consumeMfaRecoveryCodeAction({ code: SUBMITTED, password: PW });
+
+    expect(result.ok).toBe(true);
+    expect(emitAuthAudit).toHaveBeenCalledTimes(1);
+    expect(emitAuthAudit).toHaveBeenCalledWith({
+      event: 'mfa.recovery.consumed',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      extra: { unenrolled: 2 },
+    });
+    expect(JSON.stringify(vi.mocked(emitAuthAudit).mock.calls)).not.toContain(SUBMITTED);
+  });
+
+  it('writes no row when the code was never checked', async () => {
+    vi.mocked(verifyPasswordSideChannel).mockResolvedValueOnce({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Incorrect password.',
+    } as Awaited<ReturnType<typeof verifyPasswordSideChannel>>);
+    stubHolder.stub = makeSupabaseStub({
+      ...LIMITER_OK,
+      'rpc:consume_mfa_recovery_code': { data: false, error: null },
+    });
+
+    await consumeMfaRecoveryCodeAction({ code: SUBMITTED, password: PW });
+
+    expect(emitAuthAudit).not.toHaveBeenCalled();
   });
 });

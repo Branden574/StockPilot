@@ -22,6 +22,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_LIST } from '@/components/ui/glass/screens/list';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
@@ -86,6 +89,11 @@ export default function ScanPo() {
   const router = useRouter();
   const { session } = useAuth();
   const { c, mode: themeMode } = useTheme();
+  // Liquid Glass (inferred from the iOS Scan capture chrome): the review page
+  // over the scene with Back in the glass nav and its cards and fields in their
+  // glass looks; the camera and its bars stay dark, every page, name and
+  // Upload stays.
+  const lg = useGlass();
   const styles = SCAN_PO_STYLES[themeMode];
   const [permission, requestPermission] = useCameraPermissions();
   const [frames, setFrames] = React.useState<CapturedFrame[]>([]);
@@ -100,6 +108,9 @@ export default function ScanPo() {
    * `image.jpg` or `po-frame-1.jpg`, which is the noise this field replaces.
    */
   const [names, setNames] = React.useState<string[]>([]);
+  // Optional PO number typed BEFORE the scan. It becomes the purchase order's
+  // number; the number the scan reads is kept for comparison at review.
+  const [poNumberText, setPoNumberText] = React.useState('');
   // Which name box has focus (its border deepens to ink, as the shared
   // Field's does), or null.
   const [focusedName, setFocusedName] = React.useState<number | null>(null);
@@ -275,6 +286,7 @@ export default function ScanPo() {
   function resetCaptures() {
     setFrames([]);
     setNames([]);
+    setPoNumberText('');
   }
 
   async function submit() {
@@ -400,6 +412,11 @@ export default function ScanPo() {
             { name: 'mode', value: mode },
             ...(displayNames
               ? [{ name: 'displayNames', value: JSON.stringify(displayNames) }]
+              : []),
+            // One typed number belongs to one purchase order, so it is never
+            // sent when each file becomes its own import.
+            ...(mode !== 'separate' && poNumberText.trim()
+              ? [{ name: 'poNumber', value: poNumberText.trim() }]
               : []),
           ],
           headers: {
@@ -543,8 +560,12 @@ export default function ScanPo() {
   }
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.topbar}>
+    <SafeAreaView
+      style={[styles.root, lg && { backgroundColor: 'transparent' }]}
+      edges={['top']}
+    >
+      {lg ? <SceneBackground /> : null}
+      <View style={lg ? GLASS_LIST.nav : styles.topbar}>
         <IconChip
           icon={ChevronLeft}
           onPress={() => {
@@ -589,6 +610,29 @@ export default function ScanPo() {
             />
             <Text style={styles.nameHint}>
               Optional — without one it is listed by its file name.
+            </Text>
+          </View>
+        )}
+
+        {!perFileNames && (
+          <View style={styles.nameField}>
+            <Text style={styles.nameLabel}>PO number</Text>
+            <TextInput
+              value={poNumberText}
+              onChangeText={setPoNumberText}
+              placeholder="Example: ABC-000123"
+              placeholderTextColor={c.ink3}
+              maxLength={64}
+              editable={!busy}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              accessibilityLabel="PO number"
+              style={styles.nameInput}
+            />
+            <Text style={styles.nameHint}>
+              Optional. If you type it, the purchase order keeps this number. Left empty, the number
+              printed on the document is used.
             </Text>
           </View>
         )}

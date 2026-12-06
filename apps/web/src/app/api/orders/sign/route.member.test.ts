@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Hex } from '@/lib/token-hash';
 import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
+import { TINY_PNG } from '@/test/upload-fixtures';
 
 /**
  * Migrations 0389 and 0392 (slices B and C, order secrets): how POST
@@ -65,7 +66,8 @@ const ORDER_ID = '0a000000-0000-4000-8000-000000000389';
 const ORG = 'org-l4l';
 const OTHER_ORG = 'org-other';
 const DRIVER = 'driver-1';
-const SIGNATURE = 'data:image/png;base64,' + 'A'.repeat(80);
+// A real (tiny, made-up) PNG: the upload check (part 6) reads the picture.
+const SIGNATURE = 'data:image/png;base64,' + Buffer.from(TINY_PNG).toString('base64');
 /** What the sign page's collector sends (signature-collector.tsx): a same-origin fetch. */
 const SIGN_PAGE = { origin: 'https://test.local', 'sec-fetch-site': 'same-origin' };
 
@@ -201,13 +203,33 @@ describe('link path: the raw token of a 0389 mint, no session', () => {
 describe('the audit row\'s IP fits audit_logs.ip (inet)', () => {
   // Off Vercel the rate-limit helper answers "unknown", which the inet column
   // refuses (22P02): the row, and the timeline's Signature collected, was
-  // lost (local E2E, 2026-10-03).
+  // lost (local E2E, 2026-10-03). The address is read by the one rule
+  // (lib/client-ip clientIpForRecord); production is on Vercel.
+  beforeEach(() => {
+    vi.stubEnv('VERCEL', '1');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('off Vercel x-forwarded-for is not read: null with nothing else', async () => {
+    vi.stubEnv('VERCEL', '');
+    await POST(request(RAW, { 'x-forwarded-for': '203.0.113.7' }));
+    expect(insertAuditRowReported.mock.calls[0]![0].ip).toBeNull();
+  });
+
+  it('off Vercel x-forwarded-for is not read: x-real-ip when present', async () => {
+    vi.stubEnv('VERCEL', '');
+    await POST(request(RAW, { 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '198.51.100.2' }));
+    expect(insertAuditRowReported.mock.calls[0]![0].ip).toBe('198.51.100.2');
+  });
+
   it('no forwarding header: ip is null, never a word', async () => {
     await POST(request(RAW));
     expect(insertAuditRowReported.mock.calls[0]![0].ip).toBeNull();
   });
 
-  it('the first x-forwarded-for hop, as every other audit row takes it', async () => {
+  it('on Vercel: the first x-forwarded-for hop, as every other audit row takes it', async () => {
     await POST(request(RAW, { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }));
     expect(insertAuditRowReported.mock.calls[0]![0].ip).toBe('203.0.113.7');
   });

@@ -4,10 +4,14 @@ import { View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
+import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/admin';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
+import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
+import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useOrg } from '@/lib/use-org';
-import { useRole } from '@/lib/use-role';
+import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -33,20 +37,34 @@ const NO_ROWS: ConversionRow[] = [];
  * it did not read.
  */
 export default function UoMConversionsAdmin() {
+  // Liquid Glass (inferred: the iOS grouped list): the rows as one grouped
+  // surface of iOS rows; every row, state and message Classic has stays.
+  const lg = useGlass();
   const { orgId } = useOrg();
-  const { isAdmin, loading: roleLoading } = useRole();
+  // Opens for the member the side menu offers it to (organization:update,
+  // the permission the web's Admin pages check), never by role
+  // (use-screen-access.ts useAdminGate).
+  const gate = useAdminGate('/admin/uom-conversions');
+  const allowed = gate.view.kind === 'open';
+  const waiting = gate.view.kind === 'wait';
   // The rows on screen and the workspace they were read for: a failed read
   // keeps them only when they are this workspace's (never the last
   // workspace's rows under "Could not refresh" after a switch).
   const [list, setList] = React.useState<{ orgId: string; rows: ConversionRow[] } | null>(null);
-  const rows = list?.rows ?? NO_ROWS;
+  // Only rows read for the workspace on screen: after a switch, never the
+  // previous workspace's while this one's read is out.
+  const rows = list !== null && list.orgId === orgId ? list.rows : NO_ROWS;
+  // Only the newest read changes the list: an older one that lands last
+  // (the previous workspace's, or a slow refresh) is dropped.
+  const guard = React.useRef(createSequenceGuard());
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   // The last read failed (set by every read that completes).
   const [failed, setFailed] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    if (!orgId || !isAdmin) {
+    const token = guard.current.next();
+    if (!orgId || !allowed) {
       setLoading(false);
       return;
     }
@@ -65,6 +83,7 @@ export default function UoMConversionsAdmin() {
     } catch {
       read = null;
     }
+    if (!guard.current.isCurrent(token)) return;
     if (!read || read.error) {
       setList((prev) => (prev !== null && prev.orgId === forOrg ? prev : null));
       setFailed(true);
@@ -90,12 +109,12 @@ export default function UoMConversionsAdmin() {
       }),
     });
     setLoading(false);
-  }, [orgId, isAdmin]);
+  }, [orgId, allowed]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await except the pre-await guard that resolves loading for the unauthorized; the effect synchronizes with the server
-    if (!roleLoading) void load();
-  }, [load, roleLoading]);
+    if (!waiting) void load();
+  }, [load, waiting]);
 
   async function refresh() {
     setRefreshing(true);
@@ -103,15 +122,16 @@ export default function UoMConversionsAdmin() {
     setRefreshing(false);
   }
 
-  if (!roleLoading && !isAdmin) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
-        eyebrow="ADMIN · UOM"
-        title="Restricted"
-        italic="access."
+        eyebrow={lg ? 'Admin · UoM' : 'ADMIN · UOM'}
+        title="UoM"
+        italic="conversions."
         emptyIcon={ArrowLeftRight}
-        emptyTitle="Admin only."
-        emptyBody=""
+        emptyTitle={ADMIN_RESTRICTED_TITLE}
+        emptyBody={ADMIN_NOT_AVAILABLE['/admin/uom-conversions']}
+        centerStateHeadings
         data={[]}
         loading={false}
         keyExtractor={() => ''}
@@ -120,9 +140,40 @@ export default function UoMConversionsAdmin() {
     );
   }
 
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin · UoM' : 'ADMIN · UOM'}
+        title="UoM"
+        italic="conversions."
+        emptyIcon={ArrowLeftRight}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
   return (
     <DataListScreen
-      eyebrow={failed && rows.length === 0 ? 'ADMIN · UOM' : `ADMIN · ${rows.length} CONVERSIONS`}
+      eyebrow={
+        lg
+          ? failed && rows.length === 0
+            ? 'Admin · UoM'
+            : `Admin · ${rows.length} ${rows.length === 1 ? 'conversion' : 'conversions'}`
+          : failed && rows.length === 0
+            ? 'ADMIN · UOM'
+            : `ADMIN · ${rows.length} CONVERSIONS`
+      }
       title="UoM"
       italic="conversions."
       emptyTitle="No conversions yet."
@@ -138,23 +189,32 @@ export default function UoMConversionsAdmin() {
           : null
       }
       data={rows}
-      loading={loading || roleLoading}
+      loading={loading || waiting}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(c) => c.id}
-      renderItem={(c) => <ConversionCard conv={c} />}
+      renderItem={
+        lg
+          ? (c, i) => (
+              <GlassJoinedRow lg={lg} index={i} count={rows.length}>
+                <ConversionCard conv={c} />
+              </GlassJoinedRow>
+            )
+          : (c) => <ConversionCard conv={c} />
+      }
     />
   );
 }
 
 function ConversionCard({ conv }: { conv: ConversionRow }) {
   const { c } = useTheme();
+  const lg = useGlass();
   const ratio =
     conv.denominator === 1
       ? `1 ${conv.from_uom} = ${conv.numerator} ${conv.to_uom}`
       : `${conv.denominator} ${conv.from_uom} = ${conv.numerator} ${conv.to_uom}`;
   return (
-    <Card padding={14}>
+    <Card padding={14} style={lg ? GLASS_BARE_CARD : undefined}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Mono size={9.5} tracking={0.18} upper color={c.ink3}>

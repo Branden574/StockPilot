@@ -582,14 +582,14 @@ const REVIEWED_SEATS: ReviewedSeat[] = [
     role: 'unknown',
     verb: 'upsert',
     receiver: 'admin',
-    why: "Invite acceptance writes the invite's own role, and organization_invites.role is checked to admin, manager, staff or viewer (0001_init.sql, never altered), so it never seats an owner. The invite token gates it.",
+    why: "Invite acceptance writes the invite's own role, and organization_invites.role is checked to admin, manager, staff or viewer (0001_init.sql, never altered), so it never seats an owner. The invite token gates it, and an accepted member's row is left as it is (services/team.accept-invite-existing-member.test.ts).",
   },
   {
     key: 'server/services/team.ts#TeamService.updateMemberRole',
     role: 'unknown',
     verb: 'update',
     receiver: 'this.ctx.supabase',
-    why: "The Team page's role change refuses 'owner' before it writes, and writes through the caller's own client (TeamService is only made from withContext), where the owner guard (0393) refuses any promotion to owner by a signed-in caller.",
+    why: "The Team page's role change refuses 'owner' before it writes, and writes through the caller's own client (TeamService is made from withContext, and from withApiContext in the member role route: the caller's own session either way), where the owner guard (0393) refuses any promotion to owner by a signed-in caller.",
   },
 ];
 
