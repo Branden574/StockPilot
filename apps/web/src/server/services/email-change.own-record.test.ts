@@ -811,3 +811,129 @@ describe('cancel and completion remove the record', () => {
     expect(records[USER_ID]).toBeUndefined();
   });
 });
+
+/**
+ * Docket S121 follow-up N2: a password change cancels a pending email change
+ * and removes the app's record of it. The Auth server clears only the
+ * change's request time and tokens on a password change, so without this the
+ * Settings card offered "Expired, Resend" for an address chosen by whoever
+ * knew the OLD password. Every server path that sets a password calls
+ * cancelEmailChangeAfterPasswordSet AFTER the password is set (the guard in
+ * src/test/email-change-own-record.guard.test.ts holds that); here: what it
+ * does, and that it never throws.
+ */
+describe('a password change cancels a pending email change (S121 N2)', () => {
+  const cancelledRows = () =>
+    calls
+      .filter((c) => c.op === 'insert' && c.table === 'audit_logs')
+      .map((c) => c.payload as { event: string; metadata: Record<string, unknown> })
+      .filter((p) => p.event === 'user.email.change_cancelled');
+  const failureReports = () =>
+    vi
+      .mocked(reporter.reportError)
+      .mock.calls.filter(
+        (c) => (c[1] as { tag?: string }).tag === 'email_change.cancel_after_password_failed',
+      );
+
+  it("the app's own change (request time cleared by the password change): cancelled, record removed, one cancel row naming the reason", async () => {
+    ownChange(NEW);
+    auth.sentAt = null;
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_changed' }),
+    ).resolves.toBe('cancelled');
+    expect(rpc).toHaveBeenCalledWith('cancel_pending_email_change', { p_user_id: USER_ID });
+    expect(auth.pending).toBeNull();
+    expect(records[USER_ID]).toBeUndefined();
+    expect(auditEvents()).toEqual(['user.email.change_cancelled']);
+    expect(cancelledRows()[0]!.metadata).toMatchObject({
+      from: OLD,
+      to: NEW,
+      source: 'web',
+      reason: 'password_changed',
+    });
+    expect(failureReports()).toEqual([]);
+  });
+
+  it('a change the app did not start is cancelled too, with its one not-started row', async () => {
+    holds(OTHER, null);
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_reset' }),
+    ).resolves.toBe('cancelled');
+    expect(auth.pending).toBeNull();
+    expect(auditEvents()).toEqual([
+      'user.email.change_not_started_here',
+      'user.email.change_cancelled',
+    ]);
+    expect(cancelledRows()[0]!.metadata).toMatchObject({ reason: 'password_reset' });
+  });
+
+  it('nothing pending: nothing is cancelled, removed or written, and nothing is reported', async () => {
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_changed' }),
+    ).resolves.toBe('none');
+    expect(rpc).not.toHaveBeenCalledWith('cancel_pending_email_change', expect.anything());
+    expect(calls.filter((c) => c.op === 'delete' || c.op === 'insert')).toEqual([]);
+    expect(vi.mocked(reporter.reportError)).not.toHaveBeenCalled();
+  });
+
+  it('a cancel that fails once is tried once more, and nothing is reported when the second try works', async () => {
+    ownChange(NEW);
+    auth.sentAt = null;
+    let refused = 1;
+    const usual = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args: unknown) => {
+      if (name === 'cancel_pending_email_change' && refused-- > 0)
+        return { data: null, error: { message: 'boom' } };
+      return usual(name, args);
+    });
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_changed' }),
+    ).resolves.toBe('cancelled');
+    expect(
+      rpc.mock.calls.filter((c) => c[0] === 'cancel_pending_email_change'),
+    ).toHaveLength(2);
+    expect(auth.pending).toBeNull();
+    expect(records[USER_ID]).toBeUndefined();
+    expect(auditEvents()).toEqual(['user.email.change_cancelled']);
+    expect(failureReports()).toEqual([]);
+  });
+
+  it('a cancel that fails twice never throws: reported once (no account id, no address), and the record is still removed so Resend refuses the change', async () => {
+    ownChange(NEW);
+    auth.sentAt = null;
+    const usual = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (name: string, args: unknown) => {
+      if (name === 'cancel_pending_email_change') return { data: null, error: { message: 'boom' } };
+      return usual(name, args);
+    });
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_changed' }),
+    ).resolves.toBe('failed');
+    expect(auth.pending).toBe(NEW);
+    expect(records[USER_ID]).toBeUndefined();
+    expect(auditEvents()).toEqual([]);
+    const reports = failureReports();
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toMatchObject({ level: 'error', extra: { reason: 'password_changed' } });
+    const said = JSON.stringify(reports[0]);
+    expect(said).not.toContain(USER_ID);
+    expect(said).not.toContain(NEW);
+    expect(said).not.toContain(OLD);
+    // The change survives at the Auth server only until a person cancels it:
+    // the app no longer calls it its own, so Resend sends nothing.
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(generateLink).not.toHaveBeenCalled();
+  });
+
+  it('an account that cannot be read never throws: reported, answered failed', async () => {
+    ownChange(NEW);
+    getUserById.mockResolvedValue({ data: { user: null }, error: { message: 'down' } });
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_reset_forced' }),
+    ).resolves.toBe('failed');
+    expect(failureReports()).toHaveLength(1);
+    expect(records[USER_ID]).toBeUndefined();
+  });
+});

@@ -59,6 +59,7 @@ import {
 } from '@/server/security/passkeys';
 import { audit } from '@/server/services/audit';
 import { emitAuthAudit, resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
+import { cancelEmailChangeAfterPasswordSet } from '@/server/services/email-change';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 import { SESSION_CHANGED } from '@/server/services/step-up-held';
 import { broadcastEndedSessions, listMySessionIds } from '@/server/services/sessions';
@@ -490,6 +491,8 @@ async function endSessionsAfterPasswordSetForAnotherAccount(
   if (databaseRevoke !== 'ok') {
     await broadcastToChannel(`user:${accountId}:sessions`, 'revoked', { keepId: null });
   }
+  // That account's pending email change goes too (S121 N2); never throws.
+  await cancelEmailChangeAfterPasswordSet({ userId: accountId, reason: 'password_changed' });
   const { organizationId } = await resolveDefaultOrgAndRole(accountId);
   await emitAuthAudit({
     event: 'user.password.changed',
@@ -1002,6 +1005,13 @@ export async function completePasswordResetAction(
     await broadcastToChannel(`user:${resetUser.id}:sessions`, 'revoked', { keepId: null });
   }
 
+  // A PENDING EMAIL CHANGE ENDS WITH THE OLD PASSWORD (docket S121 N2). The
+  // Auth server clears only its request time and tokens on a password change
+  // and keeps the address, which whoever knew the old password may have
+  // chosen. Set first, then cancelled: the new password stands whatever the
+  // cancel answers (it never throws, retries once, and reports a failure).
+  await cancelEmailChangeAfterPasswordSet({ userId: resetUser.id, reason: 'password_reset' });
+
   // Audit the successful recovery-based reset.
   const { organizationId } = await resolveDefaultOrgAndRole(resetUser.id);
   await emitAuthAudit({
@@ -1284,6 +1294,14 @@ export async function changePasswordAction(
       },
     });
   }
+
+  // A PENDING EMAIL CHANGE ENDS WITH THE OLD PASSWORD (docket S121 N2). The
+  // Auth server clears only its request time and tokens on a password change
+  // and keeps the address, so the Settings card offered Resend for an address
+  // whoever knew the old password may have chosen. Set first, then cancelled:
+  // the new password stands whatever the cancel answers (it never throws,
+  // retries once, and reports a failure).
+  await cancelEmailChangeAfterPasswordSet({ userId: user.id, reason: 'password_changed' });
 
   await audit({
     event: 'user.password.changed',
