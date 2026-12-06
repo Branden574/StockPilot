@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { reportError } from '@/lib/error-reporter';
+import {
+  accountContextWithoutMembership,
+  withApiContext,
+  type ApiAccountContext,
+} from '@/lib/auth/api-context';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import {
@@ -30,9 +36,32 @@ export const runtime = 'nodejs';
  *
  * `expiresAt` is whole UTC seconds. The challenge holds no code; the code is
  * only in the email.
+ *
+ * An account with no accepted membership is served too, as by the delete
+ * route (B157, accountContextWithoutMembership); the web's code action asks
+ * for the session only. When the check that the account has no membership
+ * cannot answer, nothing is sent and the answer is the retryable 503
+ * send_failed.
  */
 export async function POST(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  let ctx: ApiAccountContext | null = await withApiContext(req);
+  if (!ctx) {
+    try {
+      ctx = await accountContextWithoutMembership(req);
+    } catch (e) {
+      if (!(e instanceof MembershipUnavailableError)) throw e;
+      // Nothing was sent: try again.
+      void reportError(e, {
+        tag: 'account.delete.code.membership_check',
+        level: 'warning',
+        extra: { source: 'mobile' },
+      });
+      return NextResponse.json(
+        { error: 'send_failed', message: ACCOUNT_DELETE_CODE_SEND_FAILED_COPY },
+        { status: 503 },
+      );
+    }
+  }
   if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {
