@@ -6992,6 +6992,44 @@ export class InventoryService {
     return { ok: allowedIds.length, skipped };
   }
 
+  async softDelete(id: string) {
+    assertPermission(this.ctx, 'items:delete');
+    const current = await this.get(id);
+    const wh = (current as { warehouse_id?: string | null }).warehouse_id ?? null;
+    if (wh) await assertWarehouseAccess(wh, 'write', this.ctx);
+    // An item that still holds stock is never deleted: its stock on record
+    // would vanish with it (L15). Same guard, words and fail-closed reads as
+    // archive() without acknowledgeStock.
+    await this.assertArchivableOrThrow(id, current);
+    const { error } = await this.ctx.supabase
+      .from('inventory_items')
+      .update({
+        deleted_at: new Date().toISOString(),
+        deleted_by: this.ctx.userId,
+        updated_by: this.ctx.userId,
+      })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id);
+    // 0395: the database refuses to soft-delete an item with stock on record
+    // or a holding (23514, hint item_holds_stock), for every caller.
+    if (error) throw dbGuardRefusal(error) ?? new ServiceError('internal_error', error.message);
+    invalidateInventoryListAfterWrite(this.ctx.organizationId, 'item.soft_delete');
+
+    // Movement/Activity P3 Task 1: same rationale as archive() — soft-delete
+    // deliberately PRESERVES quantity_on_hand, so no stock_movements row is
+    // written here. See the comment in archive() and migration 0271.
+
+    void audit(
+      {
+        event: 'inventory.item.deleted',
+        entityType: 'inventory_item',
+        entityId: id,
+        warehouseId: wh,
+      },
+      this.ctx,
+    );
+  }
+
   /**
    * Where should a location-less POSITIVE stock adjustment land? Staging is
    * reserved for PO receipts awaiting put-away, so a manual add must never go
