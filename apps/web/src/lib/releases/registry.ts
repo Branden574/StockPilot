@@ -225,7 +225,9 @@ export const RELEASES: Release[] = [
     // dated 2026-12-06T02:21:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-b84 (2026-12-06; was: '2026-12-06T02:21:00Z'): the AI Assistant chat on screen
     // release below is dated 2026-12-06T04:14:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T04:14:00Z',
+    // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T04:14:00Z'): the email changes
+    // started in StockPilot release below is dated 2026-12-06T16:06:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T16:06:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -310,6 +312,50 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'email-change-own-record-2026-12',
+    revision: 1,
+    // #785 (squash 72cffdb83), live in production 2026-12-06 16:04Z, and #788 (squash e30d1b579), live 15:39Z.
+    // Claims checked against main at 72cffdb83 (paths under apps/web/src):
+    // - components/settings/email-settings-card.tsx shows, for a pending change that was not started in StockPilot,
+    //   the line 'This change was not started in StockPilot and will not be completed.', no Resend, and Cancel change.
+    // - server/services/email-change.ts answers a resend of such a change with RESEND_NOT_STARTED_HERE_MESSAGE.
+    // Who is told: every member (the Profile page is open to every member), so no audience.
+    status: 'published',
+    title: 'Email changes are tracked, and the assistant keeps the whole answer',
+    summary:
+      'StockPilot now keeps track of the email changes started in StockPilot, and Settings, Profile says so when a pending change was not started there. Also, in the assistant, clicking the chat that is already open while its answer is arriving no longer hides the rest of the answer.',
+    publishedAt: '2026-12-06T16:06:00Z',
+    entries: [
+      {
+        id: 'email-change-own-record',
+        category: 'improved',
+        area: 'Security',
+        title: 'StockPilot keeps track of the email changes it starts',
+        whatChanged:
+          'StockPilot now keeps track of the email changes started in StockPilot. In Settings, Profile, a pending email change that was not started in StockPilot shows "This change was not started in StockPilot and will not be completed." and cannot be sent again. Resend works only for a change started in StockPilot.',
+        whyItMatters:
+          'A pending change that StockPilot did not start is never finished by StockPilot, so it should not be sent again as if it were yours.',
+        howItAffectsYou:
+          'If you try to send such a change again, you see "This email change was not started in StockPilot, so it cannot be sent again. Cancel it, or start a new change." Your account keeps using your current address.',
+        whatToDo:
+          'If you see a pending change you did not start, open Settings, Profile and choose Cancel change, or start a new change.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+      {
+        id: 'assistant-open-chat-click-keeps-answer',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'Clicking the open chat while its answer arrives no longer hides the rest of the answer',
+        whatChanged:
+          'In the assistant, clicking the chat that is already open while its answer is arriving no longer hides the rest of the answer.',
+        whyItMatters: 'The answer kept arriving, but part of it could not be seen.',
+        howItAffectsYou: 'The whole answer stays on screen, whichever chat you click.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
       },
     ],
   },
