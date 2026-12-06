@@ -1,8 +1,7 @@
--- supabase/tests/0453_invite_resend_and_live_location_rules.test.sql
--- pgTAP proof for migration 0453 (docket S11, slice S11-A; the number is
--- provisional): Resend renews an open invite, a delivery's live point is
--- written by its assigned driver, and the module helper the later S11 slices
--- call. No row of any table changes.
+-- supabase/tests/0514_invite_resend_and_live_location_rules.test.sql
+-- pgTAP proof for migration 0514 (docket S11, slice S11-A): Resend renews an
+-- open invite, a delivery's live point is written by its assigned driver, and
+-- the module helper the later S11 slices call. No row of any table changes.
 --
 -- S.  Structure: organization_invites has one rule per command, its UPDATE
 --     rule's text is pinned and the other three are unchanged (S1-S3); the
@@ -22,7 +21,9 @@
 --     admin (I21). Sending, revoking and listing invites are unchanged (I22,
 --     I23). An upsert and a MERGE change only the expiry too (I24-I27), and
 --     the pin compares the row in stored form: a JSON null where SQL null was
---     and a change of letter case count as changes (I28, I29).
+--     and a change of letter case count as changes (I28, I29). An invite whose
+--     charter list names another organization's charter is not renewed (the
+--     INSERT rule's charter list term, 0500); one naming its own is (I30).
 -- L.  Live points. A staff member who is not the assigned driver, holding
 --     orders:approve and orders:assign_delivery by grant, moves and creates
 --     nothing (L1, L2). The assigned driver overwrites the earlier driver's
@@ -71,7 +72,7 @@
 
 begin;
 
-select plan(74);
+select plan(75);
 
 \set orgA '\'511a0000-0000-0000-0000-00000000000a\''
 \set orgC '\'511a0000-0000-0000-0000-00000000000c\''
@@ -347,8 +348,10 @@ select is(
   || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role) AND (accepted_at IS NULL) AND (revoked_at IS NULL))'
   || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role) AND (accepted_at IS NULL) AND (revoked_at IS NULL)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
-  || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org))',
-  'S2: the invite UPDATE rule: an admin, an open invite; WITH CHECK adds the INSERT rule''s two guards');
+  || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
+  || ' AND (NOT (EXISTS ( SELECT 1' || E'\n' || '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n'
+  || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))',
+  'S2: the invite UPDATE rule: an admin, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
@@ -357,9 +360,11 @@ select is(
   'r|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-' || E'\n'
   || 'a|true|authenticated|-|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
-  || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org))' || E'\n'
+  || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
+  || ' AND (NOT (EXISTS ( SELECT 1' || E'\n' || '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n'
+  || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))' || E'\n'
   || 'd|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-',
-  'S3: the invite SELECT, INSERT and DELETE rules are unchanged');
+  'S3: the invite SELECT, INSERT (0500''s charter list term included) and DELETE rules are unchanged');
 
 select is(
   (select string_agg(t.tgname || '|' || pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text, E'\n' order by t.tgname)
@@ -634,6 +639,15 @@ select is(
   'ERR:42501 / invitee1@s11a.test',
   'I29: so is an email that compares equal but is written with other letter case (42501)');
 
+select is(
+  pg_temp.try('authenticated', :p02, pg_temp.resend(:orgA, :iOpen), format('select pg_temp.inv(%L)', :iOpen),
+    format('update public.organization_invites set charter_ids = array[%L]::uuid[] where id = %L', :chC, :iOpen))
+  || ' | ' ||
+  pg_temp.try('authenticated', :p02, pg_temp.resend(:orgA, :iOpen), format('select pg_temp.inv(%L)', :iOpen),
+    format('update public.organization_invites set charter_ids = array[%L]::uuid[] where id = %L', :chA, :iOpen)),
+  'ERR:42501 / open,staff | 1 / renewed,staff',
+  'I30: an invite whose charter list names another organization''s charter is not renewed (42501); one naming its own charter is');
+
 -- ══ L. Live points ═════════════════════════════════════════════════════════
 select is(
   pg_temp.try('authenticated', :p08, format('update public.delivery_locations set lat = 1 where order_request_id = %L', :o1),
@@ -889,7 +903,7 @@ create function pg_temp.mig_count(p_tag text) returns bigint language sql stable
 $$;
 -- The state before this file: no helper, no pin, no invite UPDATE rule, and
 -- 0164's FOR ALL rule.
-create function pg_temp.pre_0453() returns text language sql immutable as $$
+create function pg_temp.pre_0514() returns text language sql immutable as $$
   select $p$drop trigger trg_zz_organization_invites_update_pin on public.organization_invites;
 drop function public.tg_organization_invites_update_pin();
 drop policy organization_invites_update on public.organization_invites;
@@ -962,20 +976,20 @@ select is(
   'A2: run again after the migration, the preflight stops before changing anything (55000) and names what it found');
 
 select is(
-  pg_temp.try_pre(pg_temp.pre_0453()) || ' / ' || pg_temp.try_pre(pg_temp.pre_0453() || $p$;set local search_path = ''$p$)
-  || ' / ' || pg_temp.try_pre(pg_temp.pre_0453() || $p$;set local search_path = pg_catalog$p$),
+  pg_temp.try_pre(pg_temp.pre_0514()) || ' / ' || pg_temp.try_pre(pg_temp.pre_0514() || $p$;set local search_path = ''$p$)
+  || ' / ' || pg_temp.try_pre(pg_temp.pre_0514() || $p$;set local search_path = pg_catalog$p$),
   'ok / ok / ok',
   'A3: on the state before the migration the preflight passes, under the session''s search_path, an empty one and pg_catalog alone');
 
 select is(
-  pg_temp.try_pre(pg_temp.pre_0453() || $p$;
+  pg_temp.try_pre(pg_temp.pre_0514() || $p$;
 create or replace function public.has_org_role(org_id uuid, min_role text) returns boolean
 language sql stable security definer set search_path = public as $f$ select true $f$$p$)
-  || ' / ' || pg_temp.try_pre(pg_temp.pre_0453() || $p$;
+  || ' / ' || pg_temp.try_pre(pg_temp.pre_0514() || $p$;
 revoke execute on function public.module_enabled(uuid, text) from authenticated$p$)
-  || ' / ' || pg_temp.try_pre(pg_temp.pre_0453() || $p$;
+  || ' / ' || pg_temp.try_pre(pg_temp.pre_0514() || $p$;
 create policy s11a_extra on public.delivery_locations for update to authenticated using (true)$p$)
-  || ' / ' || pg_temp.try_pre(pg_temp.pre_0453() || $p$;
+  || ' / ' || pg_temp.try_pre(pg_temp.pre_0514() || $p$;
 create function public.rls_orgs_with_module(p text) returns setof uuid language sql as $f$ select null::uuid $f$$p$),
   '55000:s11a_preflight:public.has_org_role(uuid,text) drifted / 55000:s11a_preflight:public.module_enabled(uuid,text) drifted'
   || ' / 55000:s11a_preflight:public.delivery_locations rules are not / 55000:s11a_preflight:already exists',

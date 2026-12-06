@@ -1,7 +1,6 @@
--- 0453_invite_resend_and_live_location_rules.sql
+-- 0514_invite_resend_and_live_location_rules.sql
 --
--- Write rules follow the app's checks, part A (docket S11, slice S11-A; the
--- number is provisional and is renumbered when its turn in the queue comes).
+-- Write rules follow the app's checks, part A (docket S11, slice S11-A).
 -- Three changes, all rules, functions, one trigger and privileges. No row of
 -- any table changes, and no column or table is dropped or retyped.
 --
@@ -21,8 +20,9 @@
 --      USING      an admin of the invite's organization (the role the table's
 --                 other three rules ask), and the invite is neither accepted
 --                 nor revoked
---      WITH CHECK the same three terms, and the INSERT rule's two guards
---                 (warehouse_in_org, 0203; charter_in_org, 0204).
+--      WITH CHECK the same three terms, and the INSERT rule's three guards
+--                 (warehouse_in_org, 0203; charter_in_org, 0204; every
+--                 charter_ids element through charter_in_org, 0500).
 --    A revoked invite stays revoked and expired (0393 revokes the open
 --    invites of a deleted account; the revoked_at term keeps an UPDATE from
 --    renewing one).
@@ -95,7 +95,7 @@
 -- live point reads and writes, sign-ins, token refreshes, and storage and
 -- realtime requests wait for the hold; order and membership reads and writes
 -- do not. lock_timeout 900ms bounds anything unforeseen.
--- scripts/db-concurrency/0453_migration_lock_footprint.sh measures all of
+-- scripts/db-concurrency/0514_migration_lock_footprint.sh measures all of
 -- this.
 --
 -- ── ERRORS ────────────────────────────────────────────────────────────────
@@ -169,7 +169,10 @@ begin
          'organization_invites_insert|a|true|authenticated|-'
          '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
          ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
-         ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org))'
+         ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
+         ' AND (NOT (EXISTS ( SELECT 1' || E'\n' ||
+         '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n' ||
+         '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))'
          || E'\n' ||
          'organization_invites_select|r|true|authenticated'
          '|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-'),
@@ -336,9 +339,15 @@ create policy organization_invites_update on public.organization_invites
     ( select public.has_org_role(organization_invites.organization_id, 'admin') )
     and organization_invites.accepted_at is null
     and organization_invites.revoked_at is null
-    -- The INSERT rule's guards (0203, 0204), word for word.
+    -- The INSERT rule's guards (0203, 0204, and 0500's charter list term),
+    -- word for word.
     and ( select public.warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) )
     and ( select public.charter_in_org(organization_invites.charter_id, organization_invites.organization_id) )
+    and not exists (
+      select 1
+        from unnest(organization_invites.charter_ids) as c(id)
+       where not public.charter_in_org(c.id, organization_invites.organization_id)
+    )
   );
 
 comment on policy organization_invites_update on public.organization_invites is
