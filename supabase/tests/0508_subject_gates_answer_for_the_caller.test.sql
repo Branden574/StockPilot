@@ -9,8 +9,9 @@
 -- purchase order notice reader) ask the same rule through two definer-only
 -- twins, public._subject_can_access_warehouse and
 -- public._subject_can_access_inventory, which no API role may execute.
--- Written to fail against 0507 in S1-S8, P1, R1, R2, R4, R5, Q1-Q3 and
--- X1-X5 (21 of 33); every C and F line passes there too (the behaviour that
+-- Written to fail against 0507 in S1-S8, P1, R1, R2, R4, R5, Q1-Q4 and
+-- X1-X5 (22 of 34; Q4 came with review round 1 and failed against the first
+-- 0508 file too); every C and F line passes there too (the behaviour that
 -- must not change), and so does R3 (a strip that finds nothing to strip).
 --
 -- Personas (organization A unless named):
@@ -41,7 +42,8 @@
 --     body; the new md5 values and comments.
 -- Q.  The migration's preflight, replayed from the statements the CLI
 --     recorded: it refuses a second run, passes on the 0507 state, and names
---     a planted caller that asks about someone else.
+--     a planted caller that asks about someone else (Q3), also through a
+--     variable reassigned with =, looped over or declared again (Q4).
 -- X.  Mutations (inside undone attempts): each gate without its S53 lines
 --     answers for the colleague again; each caller pointed back at the
 --     public gate loses its answer (invalid_picker, no notice, false).
@@ -53,7 +55,7 @@
 
 begin;
 
-select plan(33);
+select plan(34);
 
 \set org   '\'50800000-0000-0000-0000-00000000000a\''
 \set orgB  '\'50800000-0000-0000-0000-00000000000b\''
@@ -383,6 +385,15 @@ select ok(pg_temp.try_pre(pg_temp.state_0507() || E';\n'
                   as $f$ select public.user_can_access_warehouse(p, null, 'read') $f$$q$)
           like '55000:s53_pre:%zz_s53_probe(uuid): p%',
   'Q3: the preflight names a planted function that asks a public gate about someone else');
+select ok(pg_temp.try_pre(pg_temp.state_0507() || E';\n'
+            || $q$create function public.zz_s53_eq(p uuid) returns boolean language plpgsql stable set search_path = public
+                  as $f$ declare v_e uuid := auth.uid(); begin v_e = p; return public.user_can_access_warehouse(v_e, null, 'read'); end $f$;
+                  create function public.zz_s53_foreach(p uuid[]) returns boolean language plpgsql stable set search_path = public
+                  as $f$ declare v_f uuid := auth.uid(); begin foreach v_f in array p loop return public.user_can_access_warehouse(v_f, null, 'read'); end loop; return false; end $f$;
+                  create function public.zz_s53_nested(p uuid) returns boolean language plpgsql stable set search_path = public
+                  as $f$ declare v_n uuid := auth.uid(); begin declare v_n uuid := p; begin return public.user_can_access_warehouse(v_n, null, 'read'); end; end $f$$q$)
+          ~ '^55000:s53_pre:.*zz_s53_eq\(uuid\): v_e.*zz_s53_foreach\(uuid\[\]\): v_f.*zz_s53_nested\(uuid\): v_n',
+  'Q4: the preflight also names a variable reassigned with =, looped over with FOREACH, or declared again in a nested block');
 
 -- ══ X. Mutations ══════════════════════════════════════════════════════════
 select is(pg_temp.value('authenticated', :stf, format('select public.user_can_access_warehouse(%L, %L, %L)::text', :col, :wh, 'read'),

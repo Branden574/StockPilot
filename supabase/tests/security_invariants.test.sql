@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(69);
+select plan(71);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3445,10 +3445,13 @@ select is(
 -- (in function bodies and in policies), and planted functions are read
 -- right: one passing a parameter, one passing a variable assigned from a
 -- parameter, one whose variable is set from auth.uid() and then reassigned,
--- one selecting into it, and one passing a record field are named; one
--- passing auth.uid(), one passing (select auth.uid()), one passing a
--- variable set from auth.uid() once, and one naming the gate in a comment and
--- a string only are not. The probes are dropped at once.
+-- one selecting into it, one passing a record field, one reassigning it with
+-- `=`, one looping over it with FOREACH and one declaring the name again in a
+-- nested block are named; one passing auth.uid(), one passing (select
+-- auth.uid()), one passing a variable set from auth.uid() once, one that also
+-- compares that variable (`and v = auth.uid()`, `is not null`), and one naming
+-- the gate in a comment and a string only are not. The probes are dropped at
+-- once.
 create function public.zz_inv43_param(p uuid) returns boolean language sql stable set search_path = public
   as $f$ select public.user_can_access_warehouse(p, null, 'read') $f$;
 create function public.zz_inv43_var(p uuid) returns boolean language plpgsql stable set search_path = public
@@ -3459,6 +3462,14 @@ create function public.zz_inv43_into(p uuid) returns boolean language plpgsql st
   as $f$ declare v_w uuid := auth.uid(); begin select p into v_w; return public.user_can_access_warehouse(v_w, null, 'read'); end $f$;
 create function public.zz_inv43_field() returns boolean language plpgsql stable set search_path = public
   as $f$ declare r record; begin for r in select auth.uid() as user_id loop return public.user_can_access_warehouse(r.user_id, null, 'read'); end loop; return false; end $f$;
+create function public.zz_inv43_eq(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_e uuid := auth.uid(); begin v_e = p; return public.user_can_access_warehouse(v_e, null, 'read'); end $f$;
+create function public.zz_inv43_foreach(p uuid[]) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_f uuid := auth.uid(); begin foreach v_f in array p loop return public.user_can_access_warehouse(v_f, null, 'read'); end loop; return false; end $f$;
+create function public.zz_inv43_nested(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_n uuid := auth.uid(); begin declare v_n uuid := p; begin return public.user_can_access_warehouse(v_n, null, 'read'); end; end $f$;
+create function public.zz_inv43_ok_cmp() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_c uuid := auth.uid(); begin if v_c is not null and v_c = auth.uid() then return public.user_can_access_warehouse(v_c, null, 'read'); end if; return false; end $f$;
 create function public.zz_inv43_ok_uid() returns boolean language sql stable set search_path = public
   as $f$ select public.user_can_access_warehouse(auth.uid(), null, 'read') $f$;
 create function public.zz_inv43_ok_sel() returns boolean language sql stable set search_path = public
@@ -3478,14 +3489,107 @@ select is(
        )::text || ' ' ||
   (select coalesce(string_agg(c.fn || ' ' || c.arg, ', ' order by c.fn collate "C"), '')
      from _sec_inv_subject_gate_calls c where c.fn like 'public.zz_inv43_%'),
-  'true public.zz_inv43_field() r.user_id, public.zz_inv43_into(uuid) v_w, public.zz_inv43_param(uuid) p, '
+  'true public.zz_inv43_eq(uuid) v_e, public.zz_inv43_field() r.user_id, public.zz_inv43_foreach(uuid[]) v_f, '
+  'public.zz_inv43_into(uuid) v_w, public.zz_inv43_nested(uuid) v_n, public.zz_inv43_param(uuid) p, '
   'public.zz_inv43_reassigned(uuid) v_u, public.zz_inv43_var(uuid) v_x',
-  'INV-43b control: policies and function bodies call the gates, and the census names a parameter, a variable taken from a parameter, a reassigned or selected-into variable and a record field, and leaves auth.uid(), (select auth.uid()), a variable set from it once and a mention in a comment or a string alone'
+  'INV-43b control: policies and function bodies call the gates, and the census names a parameter, a variable taken from a parameter, a variable reassigned (:= or =), selected into, looped over (FOREACH) or declared again in a nested block, and a record field, and leaves auth.uid(), (select auth.uid()), a variable set from it once (also when compared) and a mention in a comment or a string alone'
 );
 
 drop function public.zz_inv43_param(uuid), public.zz_inv43_var(uuid), public.zz_inv43_reassigned(uuid),
               public.zz_inv43_into(uuid), public.zz_inv43_field(), public.zz_inv43_ok_uid(),
-              public.zz_inv43_ok_sel(), public.zz_inv43_ok_var(), public.zz_inv43_ok_text();
+              public.zz_inv43_ok_sel(), public.zz_inv43_ok_var(), public.zz_inv43_ok_text(),
+              public.zz_inv43_eq(uuid), public.zz_inv43_foreach(uuid[]), public.zz_inv43_nested(uuid),
+              public.zz_inv43_ok_cmp();
+
+-- INV-44. Only three functions name the definer-only twins (S53).
+-- public._subject_can_access_warehouse and _subject_can_access_inventory
+-- answer about any member, so a function an API role can reach that passes
+-- them a member it was given would answer "may member X use warehouse W?"
+-- again. Allowlist T holds the three functions that ask about another member
+-- for a reason (each answers no API role, or checks its caller first); no
+-- other function body (any language, any schema but the system ones), view,
+-- materialized view or policy may name a twin. Read from the code skeleton
+-- (_sec_inv_strip_re), so a comment or a string does not count. Offenders
+-- and stale entries are named.
+create temporary table _sec_inv_subject_twin_allow (fn text primary key, why text not null);
+insert into _sec_inv_subject_twin_allow (fn, why) values
+  ('public.assign_picking(uuid,uuid)',
+   'checks the picker it is given; requires orders:approve and warehouse write first, and the picker to be a member'),
+  ('public._notify_order_request_changes()',
+   'trigger function: the New order request audience; no API role may execute it'),
+  ('public._notify_po_readable_by(uuid,uuid)',
+   'purchase order notice reader; no API role may execute it');
+create temporary view _sec_inv_subject_twin_names as
+  with src as (
+    select n.nspname || '.' || p.proname || '('
+           || array_to_string(array(select format_type(t.typ, null)
+                                      from unnest(p.proargtypes::oid[]) with ordinality t(typ, o) order by t.o), ',')
+           || ')' as fn,
+           regexp_replace(p.prosrc, (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g') as sk
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname not in ('pg_catalog', 'information_schema')
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     union all
+    select 'view ' || n.nspname || '.' || c.relname,
+           regexp_replace(pg_get_viewdef(c.oid), (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g')
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+     where c.relkind in ('v', 'm')
+       and n.nspname not in ('pg_catalog', 'information_schema')
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+     union all
+    select 'policy ' || pl.schemaname || '.' || pl.tablename || '.' || pl.policyname,
+           coalesce(pl.qual, '') || ' ' || coalesce(pl.with_check, '')
+      from pg_policies pl
+  )
+  select s.fn from src s where s.sk ~* '\m_subject_can_access_(warehouse|inventory)\s*\(';
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select t.fn || ' names a twin' as x
+         from _sec_inv_subject_twin_names t
+        where not exists (select 1 from _sec_inv_subject_twin_allow a where a.fn = t.fn)
+       union all
+       select 'stale allowlist T entry ' || a.fn
+         from _sec_inv_subject_twin_allow a
+        where not exists (select 1 from _sec_inv_subject_twin_names t where t.fn = a.fn)
+     ) v),
+  '',
+  'INV-44: only assign_picking, _notify_order_request_changes and _notify_po_readable_by name the definer-only twins; no other function, view or policy does'
+);
+
+-- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the three allowlisted
+-- functions are found, and a planted function, view and policy that name a
+-- twin are named, while a function naming one in a comment and a string only
+-- is not. The probes are dropped at once.
+create function public.zz_inv44_fn(p uuid) returns boolean language sql stable set search_path = public
+  as $f$ select public._subject_can_access_warehouse(p, null, 'read') $f$;
+create function public.zz_inv44_ok_text() returns text language sql stable set search_path = public
+  as $f$ select 'public._subject_can_access_warehouse(p, w, r)' -- _subject_can_access_inventory(p, w, c, r)
+  $f$;
+create view public.zz_inv44_v as select public._subject_can_access_warehouse(null::uuid, null::uuid, 'read') as x;
+create table public.zz_inv44_t (id int);
+alter table public.zz_inv44_t enable row level security;
+create policy zz_inv44_pol on public.zz_inv44_t for select
+  using (public._subject_can_access_inventory(null::uuid, null::uuid, null::uuid, 'read'));
+
+select is(
+  (select count(*) from _sec_inv_subject_twin_names t
+    where t.fn in (select a.fn from _sec_inv_subject_twin_allow a))::text || ' ' ||
+  (select coalesce(string_agg(t.fn, ', ' order by t.fn collate "C"), '')
+     from _sec_inv_subject_twin_names t where t.fn like '%zz_inv44%'),
+  '3 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
+  'INV-44b control: the three allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
+);
+
+drop policy zz_inv44_pol on public.zz_inv44_t;
+drop table public.zz_inv44_t;
+drop view public.zz_inv44_v;
+drop function public.zz_inv44_fn(uuid), public.zz_inv44_ok_text();
 
 select * from finish();
 rollback;
