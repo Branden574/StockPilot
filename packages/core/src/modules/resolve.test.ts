@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveSurface, SECTION_ORDER } from './resolve';
+import { ROLE_PERMISSIONS, type Permission } from '../constants/permissions';
 import type { Role } from '../constants/roles';
 import {
   DEFAULT_MODULE_IDS,
@@ -129,9 +130,68 @@ describe('resolveSurface', () => {
       permissions: new Set(['activity_logs:read']),
     }).flatMap((s) => s.items.map((i) => i.href));
     expect(granted).toContain('/admin/audit');
-    // …but the rest of the admin section stays requiresAdmin-only.
+    // …but the rest of the admin section needs organization:update.
     expect(granted).not.toContain('/admin');
     expect(granted).not.toContain('/admin/users');
+  });
+  describe('the Admin links follow organization:update, not the role', () => {
+    const ADMIN_LINKS = {
+      web_sidebar: [
+        '/dashboard/admin',
+        '/dashboard/admin/charters',
+        '/dashboard/admin/warehouses',
+        '/dashboard/admin/bins',
+        '/dashboard/admin/users',
+        '/dashboard/admin/vendor-mappings',
+        '/dashboard/admin/uom-conversions',
+        '/dashboard/admin/reconciliation',
+      ],
+      mobile_drawer: [
+        '/admin',
+        '/admin/charters',
+        '/admin/warehouses',
+        '/admin/bins',
+        '/admin/users',
+        '/admin/vendor-mappings',
+        '/admin/uom-conversions',
+      ],
+    } as const;
+    const hrefsFor = (
+      surface: 'web_sidebar' | 'mobile_drawer',
+      role: Role,
+      permissions: ReadonlySet<Permission>,
+    ) =>
+      resolveSurface(surface, { role, enabledModules: ALL, permissions }).flatMap((s) =>
+        s.items.map((i) => i.href),
+      );
+
+    for (const surface of ['web_sidebar', 'mobile_drawer'] as const) {
+      it(`${surface}: a viewer granted organization:update sees every Admin link`, () => {
+        const hrefs = hrefsFor(surface, 'viewer', new Set(['items:read', 'organization:update']));
+        for (const href of ADMIN_LINKS[surface]) expect(hrefs).toContain(href);
+      });
+      it(`${surface}: an admin with organization:update removed sees none of them`, () => {
+        const revoked = new Set(ROLE_PERMISSIONS.admin.filter((p) => p !== 'organization:update'));
+        const hrefs = hrefsFor(surface, 'admin', revoked);
+        for (const href of ADMIN_LINKS[surface]) expect(hrefs).not.toContain(href);
+        // Audit log keeps its own gate (activity_logs:read, still held).
+        expect(hrefs).toContain(surface === 'web_sidebar' ? '/dashboard/audit' : '/admin/audit');
+      });
+      it(`${surface}: without saved permissions the role defaults decide (owner and admin only)`, () => {
+        for (const role of ['owner', 'admin'] as const) {
+          const hrefs = resolveSurface(surface, { role, enabledModules: ALL }).flatMap((s) =>
+            s.items.map((i) => i.href),
+          );
+          for (const href of ADMIN_LINKS[surface]) expect(hrefs).toContain(href);
+        }
+        for (const role of ['manager', 'staff', 'viewer'] as const) {
+          const hrefs = resolveSurface(surface, { role, enabledModules: ALL }).flatMap((s) =>
+            s.items.map((i) => i.href),
+          );
+          for (const href of ADMIN_LINKS[surface]) expect(hrefs).not.toContain(href);
+        }
+      });
+    }
   });
   it('disabling an optional module removes its items (core stays)', () => {
     const without = new Set([...ALL].filter((m) => m !== 'rentals'));

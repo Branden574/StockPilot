@@ -75,7 +75,7 @@ vi.mock('@/server/services/context', async () => {
 
 import { ServiceError } from '@/server/services/context';
 
-import { setPortalPricingModeAction } from './customers';
+import { setPortalPricingModeAction, updateCustomerAction } from './customers';
 
 describe('setPortalPricingModeAction', () => {
   beforeEach(() => {
@@ -181,5 +181,20 @@ describe('setPortalPricingModeAction', () => {
     sessionState.role = 'manager';
     await setPortalPricingModeAction('priced');
     expect(auditSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateCustomerAction: a malformed call is a validation refusal, not a throw', () => {
+  const call = updateCustomerAction as unknown as (input: unknown) => ReturnType<
+    typeof updateCustomerAction
+  >;
+
+  it.each([
+    ['no argument', undefined],
+    ['null', null],
+  ])('%s', async (_label, input) => {
+    const res = await call(input);
+    expect(res).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 });

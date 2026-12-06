@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
+import { PoAccessDenied } from '@/components/po/po-access-denied';
 
 import type {
   RecurringLineLabel,
@@ -40,7 +41,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Recurring purchase orders management page.
- * Pro+ gated; requires `purchase_orders` module + `purchase_orders:manage`.
+ * Pro+ gated; requires `purchase_orders` module, `purchase_orders:read` and
+ * `purchase_orders:manage`.
  * Lists recurring PO templates and renders the create/edit panel.
  *
  * "Make recurring" on a PO opens this page as `?from=<poId>`. The button
@@ -61,6 +63,13 @@ export default async function RecurringPosPage({
   }
 
   const ctx = await requireOrgContext();
+  // A template is a standing purchase order: listing or changing one needs
+  // View purchase orders (RecurringPoTemplatesService.list asks it). Checked
+  // here first, as the PO pages do, so a member without it sees the access
+  // message instead of the error boundary.
+  if (!can(ctx, 'purchase_orders:read')) {
+    return <PoAccessDenied />;
+  }
   if (!can(ctx, 'purchase_orders:manage')) {
     redirect('/dashboard/purchase-orders');
   }

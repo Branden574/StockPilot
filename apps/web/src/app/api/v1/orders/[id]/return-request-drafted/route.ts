@@ -5,6 +5,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
 import type { ServiceContext } from '@/server/services/context';
 import { recordReturnRequestDrafted } from '@/server/services/return-request-draft';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     void reportError(e, { tag: 'api.v1.orders.return_request_drafted.context' });
     return NextResponse.json({ error: 'internal_error' }, { status: 500, headers: NO_STORE });
   }
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' }, NO_STORE);
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

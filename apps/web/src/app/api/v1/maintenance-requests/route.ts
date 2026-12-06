@@ -3,9 +3,16 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { MAINTENANCE_STATUS_LABELS, type MaintenanceStatus } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
-import { serviceErrorStatus, ServiceError } from '@/server/services/context';
+import { apiReadContext } from '@/server/lib/api-read-context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { MaintenanceRequestsService } from '@/server/services/maintenance-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
+
+/**
+ * The marker a phone build sends once its New request screen asks for the
+ * site, category, building, room, department and contact phone. See POST.
+ */
+const MAINTENANCE_FORM_VERSION = 2;
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,8 +33,10 @@ const STATUS_VALUES = [...(Object.keys(MAINTENANCE_STATUS_LABELS) as Maintenance
  * shaped; StockPilot cannot observe ticket state (brief §20/21).
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const url = new URL(req.url);
   const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'mine';
@@ -41,11 +50,7 @@ export async function GET(req: NextRequest) {
     const requests = await new MaintenanceRequestsService(ctx).list({ scope, q, status });
     return NextResponse.json({ requests });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: serviceErrorStatus(e.code) });
-    }
-    void reportError(e, { tag: 'api.v1.maintenance-requests.list' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.maintenance-requests.list');
   }
 }
 
@@ -67,7 +72,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   let body: unknown;
   try {
@@ -76,14 +81,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
   }
 
+  // A phone build that shows the required fields sends `formVersion: 2`;
+  // that request gets the web form's rule. A body without the key is an
+  // installed phone that has not taken the update and is handled exactly as
+  // before (base schema, the service called with the body alone).
+  let webForm = false;
+  if (body && typeof body === 'object' && !Array.isArray(body) && 'formVersion' in body) {
+    const { formVersion, ...rest } = body as Record<string, unknown>;
+    if (formVersion !== MAINTENANCE_FORM_VERSION) {
+      return NextResponse.json(
+        { error: 'validation_error', message: 'Please check the form.' },
+        { status: 400 },
+      );
+    }
+    body = rest;
+    webForm = true;
+  }
+
   try {
-    const res = await new MaintenanceRequestsService(ctx).create(body);
+    const svc = new MaintenanceRequestsService(ctx);
+    const res = webForm ? await svc.create(body, { webForm: true }) : await svc.create(body);
     return NextResponse.json(res, { status: 201 });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: serviceErrorStatus(e.code) });
-    }
-    void reportError(e, { tag: 'api.v1.maintenance-requests.create' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.maintenance-requests.create');
   }
 }

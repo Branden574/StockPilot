@@ -39,6 +39,7 @@ import {
 
 import { AddBookCard, type IsbnLookupResult } from '@/components/AddBookCard';
 import { AddItemCard, type UpcLookupResult } from '@/components/AddItemCard';
+import { ManualAdjustSheet } from '@/components/manual-adjust-sheet';
 import { SignaturePadModal } from '@/components/signature-pad-modal';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
@@ -62,7 +63,11 @@ import { readItemElsewhere } from '@/lib/holdings-elsewhere';
 import { signItemImage } from '@/lib/image-cache';
 import { departureConfirmButtons } from '@/lib/order-departure';
 import { resizeForUpload } from '@/lib/image-resize';
-import { SCAN_ADJUST_REASON, submitItemAdjust } from '@/lib/item-adjust';
+import {
+  submitItemAdjust,
+  type ItemAdjustOutcome,
+  type StockReasonChoice,
+} from '@/lib/item-adjust';
 import { uploadItemPhoto } from '@/lib/item-photo-upload';
 import {
   elsewhereRow,
@@ -88,6 +93,14 @@ import {
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
+import {
+  photoCodes,
+  SCAN_CODE_NOT_FOUND,
+  SCAN_LOOKUP_FAILED,
+  SCAN_PHOTO_LOOKUP_FAILED,
+  SCAN_PHOTO_NOT_FOUND,
+} from '@/lib/scan-add-gate';
+import { useCreateControlOffer } from '@/lib/use-screen-access';
 import { FONT, TYPE_CEILING, capTo, palette, space, type Palette } from '@/lib/theme';
 import { useHoldAppearanceAdoptionWhileFocused } from '@/lib/appearance/use-adoption-hold';
 import { useTheme } from '@/lib/use-theme';
@@ -218,7 +231,15 @@ export default function Scan() {
   const [item, setItem] = React.useState<FoundItem | null>(null);
   const [addBook, setAddBook] = React.useState<IsbnLookupResult | null>(null);
   const [addItem, setAddItem] = React.useState<UpcLookupResult | null>(null);
+  // The add cards create items: offered by the one rule for create controls
+  // (screen-access.ts createControlOffer), as the server requires
+  // items:create. Finding this workspace's own items is for everyone.
+  const createOffer = useCreateControlOffer('items:create');
+  const canCreateItems = createOffer === 'offered';
   const [busy, setBusy] = React.useState(false);
+  // The change a quick-adjust button stands for while its reason sheet is
+  // open (ManualAdjustSheet); null when the sheet is closed.
+  const [adjustDelta, setAdjustDelta] = React.useState<number | null>(null);
   const [lastCode, setLastCode] = React.useState<string | null>(null);
   const [signatureToken, setSignatureToken] = React.useState<string | null>(null);
   const [signatureModalVisible, setSignatureModalVisible] = React.useState(false);
@@ -246,8 +267,10 @@ export default function Scan() {
 
 
   /** Loads an item's rich detail (with image + location name) by id. */
-  async function loadItemById(id: string): Promise<FoundItem | null> {
-    if (!orgId) return null;
+  async function loadItemById(id: string): Promise<FoundItem | null | 'failed'> {
+    // No workspace known yet: nothing can be looked up in it, which is a
+    // failed lookup (said as one), never "not in this workspace".
+    if (!orgId) return 'failed';
     // STOCK IN WAREHOUSES THIS MEMBER CANNOT SEE (0371). It needs only the id,
     // so it starts NOW, alongside the item read, never chained after the
     // holdings read below. It never rejects; a failure resolves 'unavailable'.
@@ -255,7 +278,7 @@ export default function Scan() {
     // Marks when this read was SENT, which is what unconfirmed-stock.ts
     // judges it on.
     const reportRead = unconfirmedStock.beginRead(id);
-    const { data: row } = await supabase
+    const { data: row, error: rowError } = await supabase
       .from('inventory_items')
       .select(
         `id, name, sku, barcode, quantity_on_hand, status, reorder_point,
@@ -266,6 +289,8 @@ export default function Scan() {
       .eq('id', id)
       .is('deleted_at', null)
       .maybeSingle();
+    // A read that failed is said as failed, never as "not in inventory".
+    if (rowError) return 'failed';
     if (!row) return null;
     // Every read of the total reports to the unconfirmed-stock store, whichever
     // path asked for it (a scan, a placement pick, the re-read after an
@@ -353,14 +378,19 @@ export default function Scan() {
    *   - >1 matches → sets `placementChoices` so the picker sheet renders,
    *     and returns 'ambiguous' so the caller does NOT treat this as a
    *     miss (it very much exists — the user just needs to say which row).
+   *   - the read failed → 'failed': said as a failed lookup, never as "not
+   *     in inventory" (which would offer to add what may well exist).
    */
-  async function loadItemByValue(value: string): Promise<FoundItem | null | 'ambiguous'> {
-    if (!orgId) return null;
+  async function loadItemByValue(
+    value: string,
+  ): Promise<FoundItem | null | 'ambiguous' | 'failed'> {
+    // No workspace known yet: a failed lookup, as in loadItemById.
+    if (!orgId) return 'failed';
     // Strip characters that would break the `.or(...)` filter string (a
     // stray `,`/`()`/`%` in a scanned barcode would otherwise be parsed as
     // extra filter clauses) — mirrors the web lookup route's sanitization.
     const safe = sanitizeScanCode(value);
-    const { data: rows } = await supabase
+    const { data: rows, error } = await supabase
       .from('inventory_items')
       .select(
         `id, sku, barcode, charter_id, bin_location, quantity_on_hand, item_type, custom_fields,
@@ -369,6 +399,7 @@ export default function Scan() {
       .eq('organization_id', orgId)
       .or(`barcode.eq.${safe},sku.eq.${safe}`)
       .is('deleted_at', null);
+    if (error) return 'failed';
 
     const candidates: ScanCandidate[] = ((rows ?? []) as Record<string, unknown>[]).map((r) => {
       const charterRaw = r.charter as { name?: string | null } | { name?: string | null }[] | null;
@@ -440,7 +471,11 @@ export default function Scan() {
     setBusy(true);
     const found = await loadItemById(candidate.id);
     setBusy(false);
-    if (found) showScannedItem(found);
+    if (found === 'failed') {
+      Alert.alert(SCAN_LOOKUP_FAILED.title, SCAN_LOOKUP_FAILED.message, [
+        { text: 'OK', onPress: reset },
+      ]);
+    } else if (found) showScannedItem(found);
     else reset();
   }
 
@@ -504,10 +539,29 @@ export default function Scan() {
       return;
     }
 
+    if (found === 'failed') {
+      // The workspace could not be asked (offline, a timeout): said as such,
+      // for everyone, and nothing else is looked up or offered.
+      Alert.alert(SCAN_LOOKUP_FAILED.title, SCAN_LOOKUP_FAILED.message, [
+        { text: 'OK', onPress: reset },
+      ]);
+      setBusy(false);
+      return;
+    }
+
     if (!found) {
-      // Not in inventory yet. If the code looks like an ISBN, try the
-      // book-lookup pipeline and offer one-tap add. Otherwise just
-      // show the standard not-found alert.
+      // Not in inventory yet. Where no create control is offered, that is
+      // said, and neither lookup below is sent: they exist to prefill a new
+      // item (and the product one requires items:create on the server).
+      // Otherwise, if the code looks like an ISBN, try the book-lookup
+      // pipeline and offer one-tap add.
+      if (!canCreateItems) {
+        Alert.alert(SCAN_CODE_NOT_FOUND.title, SCAN_CODE_NOT_FOUND.message, [
+          { text: 'OK', onPress: reset },
+        ]);
+        setBusy(false);
+        return;
+      }
       if (looksLikeIsbn(data)) {
         try {
           const res = await api<IsbnLookupResult>(
@@ -598,7 +652,7 @@ export default function Scan() {
     const found = await loadItemById(itemId);
     // A failed read (null) keeps the card; loadItemById has already reported
     // any total it did read to the unconfirmed-stock store.
-    if (seq !== rereadSeq.current || !found) return;
+    if (seq !== rereadSeq.current || !found || found === 'failed') return;
     setItem((prev) => (prev && prev.id === itemId ? found : prev));
   }
 
@@ -654,40 +708,52 @@ export default function Scan() {
    * the card: once right away, and once more when the bound passes if the
    * label is still up.
    */
-  async function adjust(delta: number) {
-    if (!item) return;
+  async function adjust(
+    delta: number,
+    reason: StockReasonChoice,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
+  ): Promise<ItemAdjustOutcome | null> {
+    if (!item) return null;
     const itemId = item.id;
     // Any re-read already in flight started before this write: its total must
     // not repaint over this write's answer.
     rereadSeq.current++;
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
-      defaultReason: SCAN_ADJUST_REASON,
+      reason,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
     });
     setBusy(false);
+    // The open purchase order warning: nothing was written, and the sheet
+    // shows the orders.
+    if (outcome.kind === 'open_po') return outcome;
     // 'queued' cannot happen here: this tab passes no `offline`, so a tap with
     // no connection is attempted and reported like any other failure. It is
     // handled with the refusal only so the type stays exhaustive.
     if (outcome.kind === 'refused' || outcome.kind === 'queued') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
-      return;
+      return outcome;
     }
+    // Saved or unconfirmed: the sheet closes (a sheet still holding the same
+    // change after an unconfirmed write is one tap from applying it twice).
+    setAdjustDelta(null);
     if (outcome.kind === 'unconfirmed') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     const q = outcome.quantityOnHand;
     if (q === null) {
       // Written, but no total came back: the store labels the number as old
       // until this read replaces it.
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     // State updated only AFTER the write lands — an optimistic update next to
     // a failed write hides the failure completely (recurring pattern #22).
     setItem((prev) => (prev && prev.id === itemId ? { ...prev, quantity_on_hand: q } : prev));
+    return outcome;
   }
 
   // The shown item's doubt, and one re-read when its bound passes (that read
@@ -701,6 +767,34 @@ export default function Scan() {
     if (!shownItemId) return;
     return unconfirmedStock.onBoundPassed(shownItemId, () => onBoundPassed(shownItemId));
   }, [shownItemId]);
+
+  /**
+   * A photo, where no create control is offered: the codes it carried
+   * (scan-add-gate.ts photoCodes), looked up in this workspace's own items.
+   * A match is shown (several placements open the picker), a failed lookup is
+   * said, and "Nothing in this workspace matches this photo." only when
+   * nothing matched.
+   */
+  async function showPhotoMatchInWorkspace(codes: string[]) {
+    for (const value of codes) {
+      const found = await loadItemByValue(value);
+      if (found === 'failed') {
+        Alert.alert(SCAN_PHOTO_LOOKUP_FAILED.title, SCAN_PHOTO_LOOKUP_FAILED.message, [
+          { text: 'OK', onPress: reset },
+        ]);
+        return;
+      }
+      if (found === 'ambiguous') return;
+      if (found) {
+        showScannedItem(found);
+        return;
+      }
+    }
+    // OK goes back to scanning, as a code's "Not found" does.
+    Alert.alert(SCAN_PHOTO_NOT_FOUND.title, SCAN_PHOTO_NOT_FOUND.message, [
+      { text: 'OK', onPress: reset },
+    ]);
+  }
 
   /**
    * Cover-ID flow. Opens the camera, captures a cover photo, uploads it
@@ -765,6 +859,14 @@ export default function Scan() {
           mimeType: ext === 'jpg' ? 'image/jpeg' : `image/${ext}`,
         },
       });
+
+      // Where no create control is offered, the code the photo carried is
+      // looked up in this workspace's own items only (the cards below, and
+      // the lookups that prefill them, are for creating an item).
+      if (!canCreateItems) {
+        await showPhotoMatchInWorkspace(photoCodes(vision));
+        return;
+      }
 
       // GENERAL PRODUCT (not a book): flow into the UPC/new-item pipeline
       // instead of the book one. If Vision read a UPC off the packaging,
@@ -865,9 +967,10 @@ export default function Scan() {
   }
 
   /**
-   * Open the camera, capture a photo, upload to the item-images bucket,
-   * and register a new item_images row. Replaces the displayed thumb so
-   * the user sees their capture immediately.
+   * Open the camera, capture a photo, and send it through the server
+   * (lib/item-photo-upload.ts: the server checks it, makes its thumbnail and
+   * writes its item_images row). Replaces the displayed thumb so the user
+   * sees their capture immediately.
    */
   async function capturePhoto() {
     if (!item || !orgId) return;
@@ -886,13 +989,7 @@ export default function Scan() {
     setBusy(true);
     try {
       const asset = result.assets[0];
-      // The photo, resized on the device (~400 KB JPEGs instead of
-      // multi-megapixel phone photos), and its thumbnail beside it, so lists
-      // never need the full photo (lib/item-photo-upload.ts builds both paths).
-      const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri: asset.uri });
-      if (!upload.ok) throw new Error(upload.error);
-      const path = upload.path;
-
+      // The item's main photo only when it has none yet, as before.
       const { data: existing } = await supabase
         .from('item_images')
         .select('id')
@@ -901,14 +998,17 @@ export default function Scan() {
         .limit(1);
       const isFirst = !existing || existing.length === 0;
 
-      const { error: insErr } = await supabase.from('item_images').insert({
-        organization_id: orgId,
-        item_id: itemId,
-        storage_path: path,
-        thumb_path: upload.thumbPath,
-        is_primary: isFirst,
+      // Resized on the device (~400 KB JPEGs instead of multi-megapixel phone
+      // photos), then mint, upload and finalize: the server checks the photo,
+      // makes its thumbnail and writes its row. A refusal reads as the
+      // server's own sentence.
+      const upload = await uploadItemPhoto({
+        itemId,
+        uri: asset.uri,
+        placement: { kind: 'add', primary: isFirst },
       });
-      if (insErr) throw new Error(insErr.message);
+      if (!upload.ok) throw new Error(upload.error);
+      const path = upload.path;
 
       const signedUrl = await signItemImage(path);
       if (signedUrl) {
@@ -1275,14 +1375,16 @@ export default function Scan() {
                 </View>
               )}
 
-              {/* Quick adjust, the reference's stepper buttons. Each tap is a
-                  write the server answers before the number moves. */}
+              {/* Quick adjust, the reference's stepper buttons. Each opens the
+                  adjust sheet with its change filled in: every by-hand change
+                  needs a reason. The save is a write the server answers before
+                  the number moves. */}
               {canQuickAdjust && (
                 <View style={styles.actions}>
-                  <ActionBtn label="−1" onPress={() => void adjust(-1)} disabled={busy} />
-                  <ActionBtn label="+1" onPress={() => void adjust(1)} disabled={busy} />
-                  <ActionBtn label="+5" onPress={() => void adjust(5)} disabled={busy} />
-                  <ActionBtn label="+25" onPress={() => void adjust(25)} disabled={busy} />
+                  <ActionBtn label="−1" onPress={() => setAdjustDelta(-1)} disabled={busy} />
+                  <ActionBtn label="+1" onPress={() => setAdjustDelta(1)} disabled={busy} />
+                  <ActionBtn label="+5" onPress={() => setAdjustDelta(5)} disabled={busy} />
+                  <ActionBtn label="+25" onPress={() => setAdjustDelta(25)} disabled={busy} />
                 </View>
               )}
 
@@ -1343,7 +1445,7 @@ export default function Scan() {
             are, and the number pad of Initial qty has no key that puts it
             away; insetting the scroll by the keyboard (iOS) lets the form
             scroll clear of it and brings the focused box into view. */}
-        {addBook && (
+        {addBook && (canCreateItems || addBook.existingItem) && (
           <View style={styles.addWrap}>
             <ScrollView contentContainerStyle={styles.addContent} automaticallyAdjustKeyboardInsets>
               <AddBookCard
@@ -1354,7 +1456,7 @@ export default function Scan() {
                   setAddBook(null);
                   void (async () => {
                     const found = await loadItemById(id);
-                    if (found) showScannedItem(found);
+                    if (found && found !== 'failed') showScannedItem(found);
                     else reset();
                   })();
                 }}
@@ -1363,7 +1465,7 @@ export default function Scan() {
           </View>
         )}
 
-        {addItem && (
+        {addItem && (canCreateItems || addItem.existingItem) && (
           <View style={styles.addWrap}>
             <ScrollView contentContainerStyle={styles.addContent} automaticallyAdjustKeyboardInsets>
               <AddItemCard
@@ -1374,7 +1476,7 @@ export default function Scan() {
                   setAddItem(null);
                   void (async () => {
                     const found = await loadItemById(id);
-                    if (found) showScannedItem(found);
+                    if (found && found !== 'failed') showScannedItem(found);
                     else reset();
                   })();
                 }}
@@ -1422,6 +1524,23 @@ export default function Scan() {
           </View>
         )}
       </View>
+
+      {item ? (
+        <ManualAdjustSheet
+          visible={adjustDelta !== null}
+          itemName={item.name}
+          unitOfMeasure={null}
+          quantityOnHand={item.quantity_on_hand}
+          delta={adjustDelta ?? 1}
+          busy={busy}
+          onClose={() => setAdjustDelta(null)}
+          onSubmit={adjust}
+          onOpenOrder={(purchaseOrderId) => {
+            setAdjustDelta(null);
+            router.push({ pathname: '/po/[id]', params: { id: purchaseOrderId } } as never);
+          }}
+        />
+      ) : null}
 
       {signatureToken ? (
         <SignaturePadModal

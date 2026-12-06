@@ -23,10 +23,11 @@ import type { ServiceContext } from '@/server/services/context';
  *     the calling service has already asserted before the action ran. A
  *     context without it records nothing and the refusal is reported.
  *   - publishOutboxEventForResolvedOrganization(...) is for the two paths
- *     with no signed-in member (a requester's return, a public order
- *     request). The organization is the one the server resolved from the
- *     return token, the portal or member order, or the public request link.
- *     Only those two topics are accepted, and
+ *     with no signed-in member (a requester's return, a confirmed public
+ *     order request). The organization is the one the server resolved from
+ *     the return token, the portal or member order, or the confirm step's
+ *     answer for the request it confirmed. Only those two topics are
+ *     accepted, and
  *     src/test/outbox-publish-sites.guard.test.ts pins its callers.
  *
  * Best effort, as each caller always was: neither function throws, so a
@@ -34,6 +35,12 @@ import type { ServiceContext } from '@/server/services/context';
  * write (an error answer, a thrown call, a missing service key) is reported
  * under the tag `outbox.publish` instead of being dropped. A repeated key is
  * not an error: the function answers no id and the first event stands.
+ *
+ * publishOutboxEvent answers which of those happened: true when this call
+ * recorded the event, false when the event was already recorded (the key
+ * was there), undefined when it is not known (refused, failed or thrown).
+ * A caller whose other effects must happen once per document can follow
+ * that answer: the unique key makes exactly one call the first.
  */
 
 /** Each topic the app records: the aggregate it names, and the permission of
@@ -57,7 +64,7 @@ export type MemberOutboxTopic = {
   [T in OutboxTopic]: (typeof EVENT_TOPICS)[T]['permission'] extends null ? never : T;
 }[OutboxTopic];
 
-/** Topics recorded with no signed-in member: a requester's return and a public order request. */
+/** Topics recorded with no signed-in member: a requester's return and a confirmed public order request. */
 export type ResolvedOutboxTopic = 'return.created' | 'public_request.created';
 
 const RESOLVED_TOPICS: ReadonlySet<string> = new Set<ResolvedOutboxTopic>([
@@ -69,9 +76,10 @@ const RESOLVED_TOPICS: ReadonlySet<string> = new Set<ResolvedOutboxTopic>([
 export type ResolvedOrganization = {
   organizationId: string;
   /** requester_return: the order behind a return token, a portal order or a
-   *  member's own order (returns.ts createRequesterRpc); public_request_link:
-   *  the organization of an open public request link (the public order route). */
-  resolvedBy: 'requester_return' | 'public_request_link';
+   *  member's own order (returns.ts createRequesterRpc);
+   *  public_request_confirmation: the organization the confirm step answered
+   *  for the public order request it confirmed (the public confirm route). */
+  resolvedBy: 'requester_return' | 'public_request_confirmation';
 };
 
 export interface OutboxEventInput<T extends OutboxTopic> {
@@ -91,7 +99,7 @@ const TAG = 'outbox.publish';
 export async function publishOutboxEvent<T extends MemberOutboxTopic>(
   ctx: ServiceContext,
   event: OutboxEventInput<T>,
-): Promise<void> {
+): Promise<boolean | undefined> {
   const permission = EVENT_TOPICS[event.topic]?.permission;
   if (!permission || !can(ctx, permission)) {
     void reportError(
@@ -104,15 +112,15 @@ export async function publishOutboxEvent<T extends MemberOutboxTopic>(
         extra: { topic: event.topic, aggregateId: event.aggregateId, reason: 'permission' },
       },
     );
-    return;
+    return undefined;
   }
-  await write(ctx.organizationId, event);
+  return write(ctx.organizationId, event);
 }
 
 /**
  * Records one export event with no signed-in member (a requester's return,
- * a public order request), through the service client, in the organization
- * the server resolved. Never throws.
+ * a confirmed public order request), through the service client, in the
+ * organization the server resolved. Never throws.
  */
 export async function publishOutboxEventForResolvedOrganization<T extends ResolvedOutboxTopic>(
   resolved: ResolvedOrganization,
@@ -134,10 +142,15 @@ export async function publishOutboxEventForResolvedOrganization<T extends Resolv
   await write(resolved.organizationId, event);
 }
 
-async function write(organizationId: string, event: OutboxEventInput<OutboxTopic>): Promise<void> {
+/** true: recorded by this call; false: already recorded (no id back, no
+ *  error); undefined: not known (an error answer or a thrown call). */
+async function write(
+  organizationId: string,
+  event: OutboxEventInput<OutboxTopic>,
+): Promise<boolean | undefined> {
   const extra = { topic: event.topic, aggregateId: event.aggregateId };
   try {
-    const { error } = await createAdminClient().rpc('publish_outbox', {
+    const { data, error } = await createAdminClient().rpc('publish_outbox', {
       p_org_id: organizationId,
       p_topic: event.topic,
       p_aggregate_type: EVENT_TOPICS[event.topic].aggregateType,
@@ -151,8 +164,15 @@ async function write(organizationId: string, event: OutboxEventInput<OutboxTopic
         organizationId,
         extra: { ...extra, reason: 'write_failed' },
       });
+      return undefined;
     }
+    // publish_outbox returns the new row's id, or null when the key was
+    // already there (on conflict do nothing). Any other answer is not known.
+    if (typeof data === 'string' && data !== '') return true;
+    if (data === null) return false;
+    return undefined;
   } catch (err) {
     void reportError(err, { tag: TAG, organizationId, extra: { ...extra, reason: 'threw' } });
+    return undefined;
   }
 }

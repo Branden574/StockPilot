@@ -6,6 +6,7 @@ import { ORDER_FAULT_COPY, ORDER_RATE_LIMITED_COPY, ORDER_SIGN_IN_COPY } from '@
 
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The answers of the three order submission routes (phone ordering PO-2):
@@ -32,14 +33,15 @@ export function submissionJson(body: unknown, status = 200, extra: Record<string
   return NextResponse.json(body, { status, headers: { ...NO_STORE, ...extra } });
 }
 
-export function submissionUnauthenticated() {
-  return submissionJson(
+export function submissionUnauthenticated(req: Request) {
+  return signedOutAnswer(
+    req,
     {
       error: 'unauthenticated',
       message: ORDER_SIGN_IN_COPY,
       details: { reason: 'unauthenticated' },
     },
-    401,
+    NO_STORE,
   );
 }
 

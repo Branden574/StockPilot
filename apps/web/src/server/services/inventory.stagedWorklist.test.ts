@@ -982,3 +982,32 @@ describe("InventoryService.stagedWorklist — the item's own warehouse (B38)", (
     expect(embed).toMatch(/\bwarehouse_id\b/);
   });
 });
+
+describe('InventoryService.placedHoldingsForItems', () => {
+  it('returns each placed holding as item, location and quantity, one read for the list', async () => {
+    const stub = makeSupabaseStub({
+      'item_stock_levels.select': {
+        data: [
+          { item_id: STAGING_ITEM, location_id: 'loc-a', quantity: 4 },
+          { item_id: UNPLACED_ITEM, location_id: 'loc-b', quantity: '7' },
+        ],
+        error: null,
+      },
+    });
+    const svc = new InventoryService(makeServiceContext(stub.client));
+    const rows = await svc.placedHoldingsForItems([STAGING_ITEM, UNPLACED_ITEM, STAGING_ITEM]);
+    expect(rows).toEqual([
+      { itemId: STAGING_ITEM, locationId: 'loc-a', quantity: 4 },
+      { itemId: UNPLACED_ITEM, locationId: 'loc-b', quantity: 7 },
+    ]);
+  });
+
+  it('reads nothing for no items, and degrades to nothing when the read fails', async () => {
+    const stub = makeSupabaseStub({
+      'item_stock_levels.select': { data: null, error: { message: 'boom' } },
+    });
+    const svc = new InventoryService(makeServiceContext(stub.client));
+    expect(await svc.placedHoldingsForItems([])).toEqual([]);
+    expect(await svc.placedHoldingsForItems([STAGING_ITEM])).toEqual([]);
+  });
+});

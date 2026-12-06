@@ -9,9 +9,9 @@ import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/a
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Mono } from '@/components/ui/text';
 import { actorText, isRowPersonDeleted } from '@/lib/deleted-user-labels';
-import { useEffectivePermissions } from '@/lib/use-effective-permissions';
+import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useOrg } from '@/lib/use-org';
-import { useRole } from '@/lib/use-role';
+import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -36,20 +36,24 @@ export default function AuditLogAdmin() {
   // surface of iOS rows; every row, state and message Classic has stays.
   const lg = useGlass();
   const { orgId } = useOrg();
-  const { isAdmin, loading: roleLoading } = useRole();
-  // The drawer item gates on effective activity_logs:read (managers hold it
-  // by default; Auditor-preset viewers gain it), so the screen must accept
-  // the same audience — an isAdmin-only gate here dead-ends everyone the nav
-  // now routes in. While permissions are still loading (undefined) we let the
-  // query run: audit_logs SELECT RLS (mig 0279) is the real enforcement and
-  // simply returns no rows for the unauthorized.
-  const perms = useEffectivePermissions();
-  const canView = isAdmin || perms === undefined || perms.has('activity_logs:read');
+  // Opens for the member the side menu offers it to: activity_logs:read
+  // (managers hold it by default; Auditor-preset viewers gain it), from what
+  // this account saved, never by role and never before it is known
+  // (use-screen-access.ts useAdminGate). audit_logs SELECT RLS (mig 0279)
+  // still decides every read.
+  const gate = useAdminGate('/admin/audit');
+  const canView = gate.view.kind === 'open';
+  const waiting = gate.view.kind === 'wait';
   // The rows on screen and the workspace they were read for: a failed read
   // keeps them only when they are this workspace's (never the last
   // workspace's rows under "Could not refresh" after a switch).
   const [list, setList] = React.useState<{ orgId: string; rows: AuditRow[] } | null>(null);
-  const rows = list?.rows ?? NO_ROWS;
+  // Only rows read for the workspace on screen: after a switch, never the
+  // previous workspace's while this one's read is out.
+  const rows = list !== null && list.orgId === orgId ? list.rows : NO_ROWS;
+  // Only the newest read changes the list: an older one that lands last
+  // (the previous workspace's, or a slow refresh) is dropped.
+  const guard = React.useRef(createSequenceGuard());
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   // The last read failed (set by every read that completes): said as a
@@ -59,6 +63,7 @@ export default function AuditLogAdmin() {
   const [failed, setFailed] = React.useState(false);
 
   const load = React.useCallback(async () => {
+    const token = guard.current.next();
     if (!orgId || !canView) {
       setLoading(false);
       return;
@@ -78,6 +83,7 @@ export default function AuditLogAdmin() {
     } catch {
       read = null;
     }
+    if (!guard.current.isCurrent(token)) return;
     if (!read || read.error) {
       setList((prev) => (prev !== null && prev.orgId === forOrg ? prev : null));
       setFailed(true);
@@ -108,8 +114,8 @@ export default function AuditLogAdmin() {
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await except the pre-await guard that resolves loading for the unauthorized; the effect synchronizes with the server
-    if (!roleLoading) void load();
-  }, [load, roleLoading]);
+    if (!waiting) void load();
+  }, [load, waiting]);
 
   async function refresh() {
     setRefreshing(true);
@@ -117,17 +123,41 @@ export default function AuditLogAdmin() {
     setRefreshing(false);
   }
 
-  if (!roleLoading && !canView) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Audit log' : 'ADMIN · AUDIT LOG'}
-        title="Restricted"
-        italic="access."
+        title="Audit"
+        italic="log."
         emptyIcon={FileLock}
         emptyTitle="Requires audit log access."
-        emptyBody="Ask an admin to grant the Activity logs permission."
+        emptyBody="Ask someone who manages roles in this workspace to grant audit log access."
+        centerStateHeadings
         data={[]}
         loading={false}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin · Audit log' : 'ADMIN · AUDIT LOG'}
+        title="Audit"
+        italic="log."
+        emptyIcon={FileLock}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />
@@ -160,7 +190,7 @@ export default function AuditLogAdmin() {
           : null
       }
       data={rows}
-      loading={loading || roleLoading}
+      loading={loading || waiting}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(a) => a.id}

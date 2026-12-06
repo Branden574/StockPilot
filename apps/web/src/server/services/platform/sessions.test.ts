@@ -27,6 +27,8 @@ vi.mock('@/lib/realtime/broadcast', () => ({
 
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
+
 import { revokeAllSessionsForUser } from './sessions';
 
 const USER = '55555555-5555-5555-5555-555555555555';
@@ -55,12 +57,35 @@ describe('revokeAllSessionsForUser', () => {
   });
 
   it('never throws when the RPC fails — it reports and returns ok:false', async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: 'permission denied' } });
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'permission denied' } });
 
     const res = await revokeAllSessionsForUser(USER);
 
     expect(res).toEqual({ ok: false, sessionIds: [] });
     expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the account in the failure report by its hash, never the raw id', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'permission denied' } });
+
+    await revokeAllSessionsForUser(USER);
+
+    const context = reportError.mock.calls[0]![1] as Record<string, unknown>;
+    expect(context).toMatchObject({
+      tag: 'platform.revoke-sessions',
+      userIdHash: accountIdHash(USER),
+    });
+    expect(JSON.stringify(context)).not.toContain(USER);
+  });
+
+  it('says NO ANSWER (not a refusal) when the error carries no database code', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed', code: '' } });
+
+    expect(await revokeAllSessionsForUser(USER)).toEqual({
+      ok: false,
+      sessionIds: [],
+      noAnswer: true,
+    });
   });
 
   it('tolerates a null data payload', async () => {

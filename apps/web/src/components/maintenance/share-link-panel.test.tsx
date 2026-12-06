@@ -31,11 +31,15 @@ vi.mock('@/server/actions/maintenance-requests', () => ({
 import { ShareLinkPanel } from './share-link-panel';
 
 // A distinctive fake token — real tokens are 64 lowercase hex chars
-// (maintenance-share-links.ts mintToken()); this fixture only needs to be
-// unique enough that a stray match would be unambiguous.
+// (maintenance-share-link-token.ts); this fixture only needs to be unique
+// enough that a stray match would be unambiguous.
 const TOKEN = 'deadbeefcafe1234deadbeefcafe1234deadbeefcafe1234deadbeefcafe12';
 const GENERATED_URL = `https://stockpilotusa.com/m/${TOKEN}`;
-const STATUS = { expiresAt: '2027-01-31T00:00:00.000Z' };
+/** A live link whose address the server cannot show (made before rebuildable links). */
+const STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', canShow: false };
+/** A live link the server can show (the one email drafts carry). The status
+ *  never carries the address itself. */
+const LIVE_STATUS = { expiresAt: '2027-01-31T00:00:00.000Z', canShow: true };
 
 let originalClipboard: PropertyDescriptor | undefined;
 
@@ -70,75 +74,130 @@ const FORBIDDEN = [
   'Zendesk comment',
 ];
 
-describe('ShareLinkPanel (mig 0330 — show-once)', () => {
-  it('no active link: shows the empty state, a "Generate link" button, and no Copy/Revoke controls', () => {
+describe('ShareLinkPanel (the live link every draft carries)', () => {
+  it('no active link: the empty state, a "Create link" button, and no Copy/Revoke controls', () => {
     render(<ShareLinkPanel requestId="r1" status={null} canRevoke={true} />);
-    expect(screen.getByText(/No active share link/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate link' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Copy URL/ })).not.toBeInTheDocument();
+    expect(screen.getByText('No active share link.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create link' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
-  it('SECURITY PROPERTY — an existing active link (server status) renders NO URL, NO Copy button, and explains the URL cannot be shown again; the affordance is "Generate new link"', () => {
-    render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={true} />);
-    expect(screen.getByText(/cannot be shown again/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Copy URL/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Generate new link' })).toBeInTheDocument();
-    // No token/URL material anywhere — the server literally cannot supply it.
+  it('REQUIREMENT — a live link the server can show: no address until the explicit Get link press, then Copy writes the answer', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain('/m/');
-  });
-
-  it('Generate mints via the issue action and then offers Copy for the freshly-returned URL — the show-once moment', async () => {
-    render(<ShareLinkPanel requestId="r1" status={null} canRevoke={true} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Generate link' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Get link' }));
     expect(issue).toHaveBeenCalledWith('r1');
-    expect(await screen.findByText(/copy it now/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Copy URL/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
     expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledWith(GENERATED_URL);
     expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 
-  it('never renders the raw token as visible page text, even right after generating — only the Copy affordance can reach it', async () => {
+  it("revoked by a manager: a manager is offered Create new link; the requester is told drafts carry none and gets no button", () => {
+    const { unmount } = render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={true} />);
+    expect(screen.getByText(/The share link was revoked/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create new link' })).toBeInTheDocument();
+    unmount();
+    render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={false} />);
+    expect(screen.getByText(/A manager revoked the share link/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
+  });
+
+  it('a live link the server cannot show: says drafts do not include it, offers Replace, and no URL anywhere', () => {
+    render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={true} />);
+    expect(screen.getByText(/cannot be shown, so email drafts do not include it/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace link' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain('/m/');
+  });
+
+  it('Create asks the issue action, then offers Copy for the returned URL and refreshes the page (the draft then carries it)', async () => {
     render(<ShareLinkPanel requestId="r1" status={null} canRevoke={true} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Generate link' }));
-    await screen.findByText(/copy it now/i);
-    // The token must not appear as literal text anywhere in the rendered
-    // output (no href-as-text, no title, no data attribute, no plain <a>
-    // whose visible label is the URL).
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    expect(issue).toHaveBeenCalledWith('r1');
+    expect(refreshMock).toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
+    expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledWith(GENERATED_URL);
+  });
+
+  it('never renders the raw token as visible page text — only the Copy affordance can reach it', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Get link' }));
+    await screen.findByRole('button', { name: /Copy link/ });
     expect(document.body.textContent).not.toContain(TOKEN);
     expect(document.body.innerHTML).not.toContain(TOKEN);
   });
 
-  it('discloses the ~180-day photo-access grant and that the link is revocable', () => {
-    render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={true} />);
-    expect(screen.getByText(/180 days/)).toBeInTheDocument();
-    expect(screen.getByText(/Revocable at/)).toBeInTheDocument();
+  it('says what the link is: photos without an account (later ones too), in drafts automatically, revocable', () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    expect(screen.getByText(/including photos added later/)).toBeInTheDocument();
+    expect(screen.getByText(/Email drafts include it automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/revoke it at any time/)).toBeInTheDocument();
   });
 
-  it('a failed generate surfaces via toast and never shows a Copy affordance', async () => {
+  it('ruling 4 — states the real rule: the end is fixed 180 days after the link was made, opening a draft does not extend it, and shows the date', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
+    expect(
+      screen.getByText(/A link stops working 180 days after it was made; opening an email draft does not extend it\./),
+    ).toBeInTheDocument();
+    const day = new Date(LIVE_STATUS.expiresAt).toLocaleDateString();
+    expect(await screen.findByText(`Stops working on ${day}, 180 days after it was made.`)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/last included|extends? the link|after it was last/);
+  });
+
+  it('ruling 3b — links switched off in settings: says so, offers no button that makes a link, and says made links keep working', () => {
+    render(<ShareLinkPanel requestId="r1" status={null} switchedOff canRevoke={true} />);
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
+    expect(screen.getByText(/Links already made keep working until their end date/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
+  });
+
+  it('round 3 item 4 — links switched off with a live link: a manager can still Revoke it, and nothing that makes a link is offered', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} switchedOff canRevoke={true} />);
+    expect(screen.getByText(/Photo share links are switched off in maintenance settings/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create|Get|Replace/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
+    expect(revoke).toHaveBeenCalledWith('r1');
+  });
+
+  it('round 3 item 4 — links switched off: a requester (no revoke right) gets no Revoke button', () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} switchedOff canRevoke={false} />);
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+  });
+
+  it("ruling 8 — a manager on a request whose links were revoked earlier is told Create new link turns them back on", () => {
+    render(<ShareLinkPanel requestId="r1" status={null} revoked canRevoke={true} />);
+    expect(screen.getByText(/Create new link turns photo links back on for this request/)).toBeInTheDocument();
+  });
+
+  it('a failed create surfaces via toast and never shows a Copy affordance', async () => {
     issue.mockResolvedValueOnce({ error: { message: 'Missing permission: maintenance_requests:manage' } });
     render(<ShareLinkPanel requestId="r1" status={null} canRevoke={true} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Generate link' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
     expect(toastError).toHaveBeenCalledWith('Missing permission: maintenance_requests:manage');
-    expect(screen.queryByRole('button', { name: /Copy URL/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
   });
 
-  it('Revoke opens a confirm dialog, then calls the revoke action and refreshes on success', async () => {
-    render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={true} />);
+  it('Revoke opens a confirm dialog that says what it does (ends the link in sent emails too, drafts carry none until a manager makes a new one), then revokes and refreshes', async () => {
+    render(<ShareLinkPanel requestId="r1" status={LIVE_STATUS} canRevoke={true} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(screen.getByText('Revoke this share link?')).toBeInTheDocument();
+    expect(screen.getByText(/including in emails already sent/)).toBeInTheDocument();
+    expect(screen.getByText(/carry no photos link until a manager creates a new one/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
     expect(revoke).toHaveBeenCalledWith('r1');
     expect(refreshMock).toHaveBeenCalled();
   });
 
-  it('revoking right after generating drops the fresh URL — a dead link is never left copyable', async () => {
+  it('revoking right after creating drops the fresh URL — a dead link is never left copyable', async () => {
     render(<ShareLinkPanel requestId="r1" status={null} canRevoke={true} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Generate link' }));
-    await screen.findByText(/copy it now/i);
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+    await screen.findByRole('button', { name: /Copy link/ });
     await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     await userEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
-    expect(screen.queryByRole('button', { name: /Copy URL/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy link/ })).not.toBeInTheDocument();
   });
 
   it('surfaces a failed revoke via toast without refreshing', async () => {
@@ -150,7 +209,7 @@ describe('ShareLinkPanel (mig 0330 — show-once)', () => {
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it('the OPEN Revoke confirm dialog never contains forbidden ticket/notification vocabulary (fix wave Important 3 — Task 14 lesson carried forward: a portalled dialog hides copy from a pre-open sweep)', async () => {
+  it('the OPEN Revoke confirm dialog never contains forbidden ticket/notification vocabulary (a portalled dialog hides copy from a pre-open sweep)', async () => {
     render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={true} />);
     await userEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     expect(screen.getByText('Revoke this share link?')).toBeInTheDocument();
@@ -162,9 +221,9 @@ describe('ShareLinkPanel (mig 0330 — show-once)', () => {
   });
 
   describe('canRevoke={false} — the owning-requester tier (fix wave Important 2)', () => {
-    it('renders Generate but never a Revoke button, even with an active link', () => {
+    it('renders Replace but never a Revoke button, even with an active link', () => {
       render(<ShareLinkPanel requestId="r1" status={STATUS} canRevoke={false} />);
-      expect(screen.getByRole('button', { name: 'Generate new link' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Replace link' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
     });
 
@@ -173,10 +232,10 @@ describe('ShareLinkPanel (mig 0330 — show-once)', () => {
       expect(screen.queryByText('Revoke this share link?')).not.toBeInTheDocument();
     });
 
-    it('Generate + Copy still work normally in this tier', async () => {
+    it('Create + Copy still work normally in this tier', async () => {
       render(<ShareLinkPanel requestId="r1" status={null} canRevoke={false} />);
-      await userEvent.click(screen.getByRole('button', { name: 'Generate link' }));
-      await userEvent.click(await screen.findByRole('button', { name: /Copy URL/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Copy link/ }));
       expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledWith(GENERATED_URL);
     });
   });
@@ -200,7 +259,9 @@ describe('ShareLinkPanel hydrates with the server in UTC and the browser in Los 
         inZone('UTC', () => new Date(STATUS.expiresAt).toLocaleDateString()),
       );
       const viewerDay = inZone(BROWSER_ZONE, () => new Date(STATUS.expiresAt).toLocaleDateString());
-      expect(within(run.container).getByText(`Expires ${viewerDay}.`)).toBeInTheDocument();
+      expect(
+        within(run.container).getByText(`Stops working on ${viewerDay}, 180 days after it was made.`),
+      ).toBeInTheDocument();
     } finally {
       run.unmount();
     }
@@ -214,7 +275,7 @@ describe('redesign structure (P4.F3)', () => {
     expect(
       within(region).getByRole('heading', { level: 2, name: 'Photo share link' }),
     ).toBeInTheDocument();
-    const generate = within(region).getByRole('button', { name: 'Generate new link' });
+    const generate = within(region).getByRole('button', { name: 'Replace link' });
     expect(generate.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(within(region).getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
   });

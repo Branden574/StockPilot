@@ -36,17 +36,45 @@ import {
   setMeta,
   withDbTransaction,
 } from './db';
-import { classifyDrainFailure } from './drain-failure';
-import { ENABLED_MODULES_META_KEY, refreshEnabledModules } from './enabled-modules';
+import {
+  BUNDLE_REFILL_META_KEY,
+  bundleRefillStep,
+  parseBundleRefill,
+  serializeBundleRefill,
+} from './bundle-refill';
+import {
+  answeredWithRefusal,
+  classifyDrainFailure,
+  keptForSetUpCheck,
+  keptRowDue,
+} from './drain-failure';
+import {
+  ENABLED_MODULES_META_KEY,
+  refreshEnabledModules,
+  rereadFailedEnabledModules,
+} from './enabled-modules';
 import {
   EFFECTIVE_PERMISSIONS_META_KEY,
   refreshEffectivePermissions,
+  rereadFailedEffectivePermissions,
 } from './use-effective-permissions';
 import { OutboxSessionChangedError, OWNED_BY_USER_SQL, outboxSendDecision } from './outbox-scope';
 import { clearPhotoCaches, wipeWithPhotoCaches } from './photo-cache-wipe';
 import { listPending, markFailed, markHeld, markOk, markRejected, markSending } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
+import { setUpHoldIn } from './set-up-hold';
+import {
+  forgetRowRefusal,
+  keptRefusalNoted,
+  noteKeptRefusal,
+  removalRecheckDue,
+  requestSetUpInputsRead,
+  setUpAnswerAfterRefusal,
+} from './set-up-inputs';
+import { requestSyncBadgeRecount } from './sync-badge';
 import { unconfirmedStock } from './unconfirmed-stock';
+import { refreshCacheOwner } from './use-cache-owner';
 import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-scope';
 
 /**
@@ -365,6 +393,11 @@ export async function pullSnapshot(
   // device is left exactly as it is until the code is entered, and the first
   // sync after that resets or adopts it as usual.
   if (stepUpOwed) return null;
+  // The authenticator set-up hold is up (set-up-hold.ts): nothing is read for
+  // it either, whoever asked (a workspace load or switch, a sign-out), and the
+  // cache is left as it is. The drain that follows in syncNow keeps its
+  // per-row rule.
+  if (setUpHoldIn(liveUserId)) return null;
   const ownerAction = liveUserId
     ? cacheOwnerAction(
         await getMeta(CACHE_USER_META_KEY),
@@ -403,6 +436,7 @@ export async function pullSnapshot(
     refreshEnabledModules();
     refreshEffectivePermissions();
     refreshWarehouseScope();
+    void refreshCacheOwner();
   }
   if (liveUserId && ownerAction === 'adopt') {
     // No owner recorded: a fresh install, a cache a sign-out or an eviction
@@ -441,6 +475,7 @@ export async function pullSnapshot(
     refreshEnabledModules();
     refreshEffectivePermissions();
     refreshWarehouseScope();
+    void refreshCacheOwner();
   }
   if (liveUserId && ownerAction === 'clear-photos') {
     // This account's own cache, with a photo clear still owed: the one its
@@ -453,6 +488,12 @@ export async function pullSnapshot(
   }
 
   if (!(await isOnline())) return null;
+
+  // A kit the server lists as active was missing from the phone after an
+  // earlier pull (bundle-refill.ts): this pull goes in full, once, to fetch it.
+  if (!force && parseBundleRefill(await getMeta(BUNDLE_REFILL_META_KEY)).fullPullOwed) {
+    force = true;
+  }
 
   // Noted before the cursor is read and before api() reads the workspace
   // header: any cache wipe asked for after this point (a workspace switch or
@@ -501,6 +542,9 @@ export async function pullSnapshot(
   let modulesChanged = false;
   let permissionsChanged = false;
   let scopeChanged = false;
+  // Active kits a full pull still did not send (bundle-refill.ts), reported
+  // once the pull has committed.
+  let kitsStillMissing: string[] | null = null;
 
   await withDbTransaction(db, async () => {
     // A wipe asked for while the request was out (a workspace switch or
@@ -708,6 +752,28 @@ export async function pullSnapshot(
       await db.runAsync(STALE_BUNDLES_DELETE_SQL, [activeIds]);
     }
 
+    // A kit the list names that the phone does not hold (it was dropped
+    // while the member could not see kits, and has not changed since): the
+    // next pull goes in full, once. A full pull ends that request whatever its
+    // answer says about kits, a missing list included (bundle-refill.ts).
+    {
+      const listed = Array.isArray(snap.activeBundleIds)
+        ? snap.activeBundleIds.filter((id): id is string => typeof id === 'string')
+        : null;
+      const cached =
+        listed === null ? [] : await db.getAllAsync<{ id: string }>('select id from bundles');
+      const prevRefill = await getMeta(BUNDLE_REFILL_META_KEY);
+      const refill = bundleRefillStep({
+        fullPull: since === null,
+        activeIds: listed,
+        cachedIds: new Set(cached.map((r) => r.id)),
+        previous: parseBundleRefill(prevRefill),
+      });
+      const nextRefill = serializeBundleRefill(refill.next);
+      if (nextRefill !== prevRefill) await setMeta(BUNDLE_REFILL_META_KEY, nextRefill);
+      kitsStillMissing = refill.stillMissing;
+    }
+
     // Full pull: everything the server returned was just stamped with `now`,
     // so an older stamp means "the server no longer lists this row".
     if (since === null) {
@@ -762,12 +828,15 @@ export async function pullSnapshot(
     // Same pattern for the user's EFFECTIVE permissions — drives the drawer's
     // permission-based nav gating. Re-renders the drawer immediately when an
     // admin grants/revokes access (next foreground/60s sync, no restart).
-    const nextPermsJson = JSON.stringify(
-      Array.isArray(snap.permissions) ? snap.permissions : [],
-    );
-    const prevPermsJson = await getMeta(EFFECTIVE_PERMISSIONS_META_KEY);
-    await setMeta(EFFECTIVE_PERMISSIONS_META_KEY, nextPermsJson);
-    permissionsChanged = prevPermsJson !== nextPermsJson;
+    // Saved only when the server sent a list: an empty list is a member who
+    // holds no permission (the server refuses a request whose permissions it
+    // cannot read), and a snapshot without one leaves the saved set as it is.
+    if (Array.isArray(snap.permissions)) {
+      const nextPermsJson = JSON.stringify(snap.permissions);
+      const prevPermsJson = await getMeta(EFFECTIVE_PERMISSIONS_META_KEY);
+      await setMeta(EFFECTIVE_PERMISSIONS_META_KEY, nextPermsJson);
+      permissionsChanged = prevPermsJson !== nextPermsJson;
+    }
 
     // Warehouse scope (same persist+notify pattern) — drives the Items
     // screen's scoped-view banner. Only written when the server actually sent
@@ -794,9 +863,22 @@ export async function pullSnapshot(
     );
     return null;
   }
-  // Notify the live readers only after the new values are committed.
+  if (kitsStillMissing) {
+    const n = (kitsStillMissing as string[]).length;
+    console.warn(
+      `[sync] a full pull did not send ${n} active kit${n === 1 ? '' : 's'} the server lists; it is not asked for again until the list changes`,
+    );
+  }
+  // Notify the live readers only after the new values are committed. Whose
+  // cache this is was recorded with them (a screen counts the saved access as
+  // the signed-in member's only once it is theirs: use-cache-owner.ts).
+  void refreshCacheOwner();
   if (modulesChanged) refreshEnabledModules();
   if (permissionsChanged) refreshEffectivePermissions();
+  // A screen whose read of the saved sets failed reads again now, changed or
+  // not (it would otherwise stay 'unreadable' until Try again or a remount).
+  void rereadFailedEnabledModules();
+  void rereadFailedEffectivePermissions();
   if (scopeChanged) refreshWarehouseScope();
 
   return {
@@ -839,7 +921,40 @@ export async function drainQueue(): Promise<{
     // of its own while this account's is not saved yet, is HELD: skipped and
     // left exactly as it is, neither failed nor rejected.
     const decision = outboxSendDecision(action, await liveOutboxScope());
-    if (!decision.send) continue;
+    if (!decision.send) {
+      // Held while its workspace owes authenticator set-up: the inputs are
+      // read again from time to time, which is what lets it go.
+      if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+      // Its workspace no longer lists this account (docket B170 N7): never
+      // sent. Held, left as it is, until a second answer ten minutes on
+      // confirms the removal (a read is asked for once it is due); then
+      // parked with the sentence that is true for it, or left as it is until
+      // that can be told (removed-workspace-parking.ts).
+      if (decision.reason === 'workspace-removed') {
+        if (!decision.park) {
+          if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+          continue;
+        }
+        const parked = removedWorkspaceParkedMessage(action, decision.userId);
+        if (parked !== null) {
+          await markRejected(action.id, parked);
+          forgetRowRefusal(action.idempotencyKey);
+          rejected += 1;
+        }
+      }
+      continue;
+    }
+
+    // A row whose 403 was kept for the authenticator check this run is sent
+    // again only once its backoff has passed (drain-failure.ts keptRowDue).
+    // A waiting adjustment holds its scope's later ones, so they keep order.
+    if (
+      keptRefusalNoted(decision.userId, decision.orgId, action.idempotencyKey) &&
+      !keptRowDue(action.attempts, action.lastAttemptAt, Date.now())
+    ) {
+      if (action.kind === ADJUST_STOCK_KIND) heldScopes.add(scopeOf(decision));
+      continue;
+    }
 
     // A stock adjustment cannot be retried once it has left the phone
     // (adjust-outbox.ts), so it is handed off only while the link is known to
@@ -882,15 +997,20 @@ export async function drainQueue(): Promise<{
         },
       );
       await markOk(action.id);
+      // Out of the queue: its kept-refusal mark goes with it.
+      forgetRowRefusal(action.idempotencyKey);
       ok += 1;
     } catch (e) {
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id);
+        await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
+      // Answered with a refusal: recorded on the row as a send that changed
+      // nothing, so its parked words may say so (parked-access-words.ts).
+      const refused = answeredWithRefusal(e);
       // AT MOST ONCE. Retried only when provably not written (never handed
       // off, answered before the route could write, or refused before any
       // write by the server's own mark); parked, never re-sent, when it may
@@ -900,9 +1020,18 @@ export async function drainQueue(): Promise<{
         const verdict = adjustDrainVerdict(e, {
           accountDisabled: getAccountDisabled(),
           handedOff: handedOffAt !== null,
+          setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
         if (verdict === 'failed') {
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
+          failed += 1;
+        } else if (verdict === 'held-for-set-up') {
+          // Refused at the permission check, before any write: kept for the
+          // authenticator check (drain-failure.ts), and this scope's later
+          // adjustments wait behind it, as below.
+          noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
+          heldScopes.add(scopeOf(decision));
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'refused-before-write') {
           // The server could not check this account's access here and refused
@@ -910,7 +1039,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -924,25 +1053,36 @@ export async function drainQueue(): Promise<{
           const itemId = typeof action.payload.itemId === 'string' ? action.payload.itemId : '';
           if (itemId) unconfirmedStock.recordUnconfirmed(itemId, handedOffAt ?? Date.now());
           await markRejected(action.id, unconfirmedQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
           rejected += 1;
         } else {
           await markRejected(
             action.id,
             refusedQueuedAdjustMessage(action.payload, queuedAdjustRefusalReason(e, msg)),
           );
+          forgetRowRefusal(action.idempotencyKey);
           rejected += 1;
         }
         continue;
       }
-      // 4xx (bad payload, validation) and 5xx / network errors both stay in
-      // 'failed' and are re-read next tick. The ONE terminal case is a 401 on a
-      // known-disabled account: that write must never replay after re-enable.
-      const outcome = classifyDrainFailure(e, { accountDisabled: getAccountDisabled() });
+      // A definitive refusal is terminal (drain-failure.ts), a 403 only on
+      // evidence that it is not about the authenticator; 5xx /
+      // network errors stay in 'failed' and are re-read next tick, and a 401
+      // is terminal only on a known-disabled account.
+      const outcome = classifyDrainFailure(e, {
+        accountDisabled: getAccountDisabled(),
+        setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
+      });
       if (outcome === 'rejected') {
         await markRejected(action.id, msg);
+        forgetRowRefusal(action.idempotencyKey);
         rejected += 1;
       } else {
-        await markFailed(action.id, msg);
+        // A 403 kept for that check: noted, and the inputs read again.
+        if (keptForSetUpCheck(e)) {
+          noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
+        }
+        await markFailed(action.id, msg, refused);
         failed += 1;
       }
     }
@@ -1143,6 +1283,8 @@ export async function syncNow(force = false): Promise<void> {
       currentCacheGeneration() === inFlightGeneration &&
       accountEpoch() === inFlightEpoch
     ) {
+      // Joined: that sync asks for the badge's count when it ends, which
+      // covers this call too, so a join asks for nothing more.
       return inFlightSync;
     }
     forcedAfterInFlight ??= inFlightSync.then(() => {
@@ -1151,6 +1293,13 @@ export async function syncNow(force = false): Promise<void> {
     });
     return forcedAfterInFlight;
   }
+  // A sync starts: the header badge counts the outbox again now
+  // (sync-badge.ts). Syncs start when an account signs in, comes back to the
+  // foreground or has just queued a change, and the badge must not keep
+  // saying "All synced" from counts read before that. Again when this sync
+  // ends, below. (An account change also asks for it at once:
+  // cycle-count-sync.ts clears the counts then.)
+  requestSyncBadgeRecount();
   inFlightGeneration = currentCacheGeneration();
   inFlightEpoch = accountEpoch();
   inFlightSync = (async () => {
@@ -1161,6 +1310,8 @@ export async function syncNow(force = false): Promise<void> {
       console.warn('[sync] syncNow failed', e);
     } finally {
       inFlightSync = null;
+      // The drain sent, kept or parked rows: the badge counts them again.
+      requestSyncBadgeRecount();
     }
   })();
   return inFlightSync;

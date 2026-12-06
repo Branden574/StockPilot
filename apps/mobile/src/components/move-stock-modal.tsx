@@ -49,6 +49,11 @@ import {
   type NewRackInput,
 } from '@/lib/move-stock-form';
 import {
+  crateOnRackNotice,
+  decideDestinationPick,
+  type CrateOnRackSwitch,
+} from '@/lib/move-stock-destinations';
+import {
   destinationAllowedForSource,
   placementDestinationsForSource,
 } from '@/components/move-stock-destinations';
@@ -330,6 +335,10 @@ export function MoveStockModal({
   // move a put-away off the tapped row.
   const [chosenFromId, setChosenFromId] = React.useState('');
   const [toId, setToId] = React.useState('');
+  // A rack tap switched to the crate on that rack that holds the item, and the
+  // racks already kept (decisions in lib/move-stock-destinations.ts).
+  const [crateSwitch, setCrateSwitch] = React.useState<CrateOnRackSwitch | null>(null);
+  const [keptRackIds, setKeptRackIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const [qty, setQty] = React.useState('1');
   const [notes, setNotes] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -364,6 +373,8 @@ export function MoveStockModal({
     setQty('1');
     setNotes('');
     setToId('');
+    setCrateSwitch(null);
+    setKeptRackIds(new Set());
     setFields(EMPTY_DESTINATION_FIELDS);
     setUnknownCrateColor(null);
     setStorage(null);
@@ -1110,9 +1121,23 @@ export function MoveStockModal({
                             : d.id === toId
                         }
                         onPress={() => {
-                          setToId(d.id);
+                          const pick = decideDestinationPick({
+                            pickedId: d.id,
+                            all: destinations,
+                            choices: destChoices,
+                            holdings,
+                            fromId,
+                            keptRackIds,
+                            current: crateSwitch,
+                          });
+                          const target = pick.kind === 'switch' ? pick.crate : d;
+                          if (pick.kind !== 'plain') {
+                            setKeptRackIds((prev) => new Set(prev).add(d.id));
+                          }
+                          setCrateSwitch(pick.kind === 'switch' ? pick.notice : null);
+                          setToId(target.id);
                           if (isBook) {
-                            setFields(fieldsFromDestination(d));
+                            setFields(fieldsFromDestination(target));
                             setUnknownCrateColor(null);
                           }
                         }}
@@ -1126,6 +1151,11 @@ export function MoveStockModal({
                       />
                     ) : null}
                   </View>
+                  {crateSwitch && toId === crateSwitch.crateId ? (
+                    <Mono size={11} color={c.ink3} style={{ lineHeight: 16 }}>
+                      {crateOnRackNotice(crateSwitch.crateName)}
+                    </Mono>
+                  ) : null}
 
                   {isBook ? (
                     /* ═══ THE FOUR FIELDS, ALWAYS VISIBLE — the book put-away's
@@ -1245,6 +1275,11 @@ export function MoveStockModal({
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'baseline',
+                      // At the largest text size the count drops to its own line
+                      // instead of running into the label and being cut off.
+                      flexWrap: 'wrap',
+                      columnGap: 8,
+                      rowGap: 2,
                     }}
                   >
                     <Mono size={10} tracking={0.12} upper color={c.ink3}>
@@ -1335,7 +1370,7 @@ export function MoveStockModal({
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
-                <Button block onPress={submit} disabled={!canSubmit}>
+                <Button block wrap onPress={submit} disabled={!canSubmit}>
                   {submitting ? 'Moving…' : isPutAway ? 'Put away' : 'Move stock'}
                 </Button>
               </View>

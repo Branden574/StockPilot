@@ -1,7 +1,9 @@
 import { type User } from '@supabase/supabase-js';
 import * as React from 'react';
 
+import { accountEpoch } from './account-epoch';
 import { useAuth } from './auth-context';
+import { createSharedReads } from './shared-read';
 import { supabase } from './supabase';
 
 export interface Profile {
@@ -25,6 +27,81 @@ function initialsFor(name: string | null | undefined, email: string | null | und
 }
 
 const cache = new Map<string, Profile>();
+
+/**
+ * One read out at a time per account: Home's chip, the drawer, Settings and
+ * the avatar mount together at sign-in, each with nothing cached, and sent
+ * four identical reads (simulator walk N2, 2026-12-03). Keyed with the
+ * invalidations and the account epoch too, so a screen that mounts after
+ * invalidateProfile (a new avatar) or a sign-out never joins a read sent
+ * before it.
+ */
+const profileReads = createSharedReads();
+let invalidations = 0;
+
+async function readProfile(user: User, cacheKey: string): Promise<Profile> {
+  const startedAt = invalidations;
+  const epochAtStart = accountEpoch();
+  // user_profiles.id IS the auth.users.id (one-to-one mirror table).
+  // The web app's profile loader uses the same .eq('id', userId) shape
+  // — keep them in sync so avatars uploaded on web show up here.
+  const { data } = await supabase
+    .from('user_profiles')
+    .select('full_name, avatar_url, email')
+    .eq('id', user.id)
+    .maybeSingle();
+  const fullName =
+    (data?.full_name as string | undefined) ??
+    (user.user_metadata?.full_name as string | undefined) ??
+    null;
+  const avatarUrl = (data?.avatar_url as string | undefined) ?? null;
+  const email = (data?.email as string | undefined) ?? user.email ?? null;
+  const next: Profile = {
+    fullName,
+    avatarUrl,
+    email,
+    initials: initialsFor(fullName, email),
+  };
+  // Not cached when invalidated while it was out (it may be from before the
+  // change), nor after a sign-out, another account or an eviction while it
+  // was out (account-epoch.ts): that account's session is over.
+  if (invalidations === startedAt && accountEpoch() === epochAtStart) cache.set(cacheKey, next);
+  return next;
+}
+
+/** How long a screen waits for the profile read: React Native's fetch has no
+ *  timeout of its own. */
+const PROFILE_READ_TIMEOUT_MS = 15_000;
+
+/**
+ * The profile read, shared with the screens asking at the same time (keyed by
+ * account, invalidations and account epoch), answered with null when it
+ * fails or takes longer than PROFILE_READ_TIMEOUT_MS. The read is then let go
+ * (only while it is still the one under the key), so the next screen sends a
+ * new one: a read that hung at sign-in never holds the name and avatar for
+ * the run. Never rejects.
+ */
+function readProfileBounded(user: User, cacheKey: string): Promise<Profile | null> {
+  const key = `${cacheKey}\u0000${invalidations}\u0000${accountEpoch()}`;
+  return new Promise((resolve) => {
+    const sent = profileReads.read(key, () => readProfile(user, cacheKey));
+    const timer = setTimeout(() => {
+      console.warn('[profile] the profile read timed out');
+      profileReads.abandon(key, sent);
+      resolve(null);
+    }, PROFILE_READ_TIMEOUT_MS);
+    sent.then(
+      (profile) => {
+        clearTimeout(timer);
+        resolve(profile);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
 
 /**
  * Fetches the user's profile (full name + avatar URL) from
@@ -65,31 +142,10 @@ export function useProfile(): Profile {
       return;
     }
     let cancelled = false;
-    void (async () => {
-      // user_profiles.id IS the auth.users.id (one-to-one mirror table).
-      // The web app's profile loader uses the same .eq('id', userId) shape
-      // — keep them in sync so avatars uploaded on web show up here.
-      const { data } = await supabase
-        .from('user_profiles')
-        .select('full_name, avatar_url, email')
-        .eq('id', user.id)
-        .maybeSingle();
-      if (cancelled) return;
-      const fullName =
-        (data?.full_name as string | undefined)
-          ?? (user.user_metadata?.full_name as string | undefined)
-          ?? null;
-      const avatarUrl = (data?.avatar_url as string | undefined) ?? null;
-      const email = (data?.email as string | undefined) ?? user.email ?? null;
-      const next: Profile = {
-        fullName,
-        avatarUrl,
-        email,
-        initials: initialsFor(fullName, email),
-      };
-      cache.set(cacheKey, next);
-      setProfile(next);
-    })();
+    void readProfileBounded(user, cacheKey).then((next) => {
+      // A read that failed or timed out keeps what is shown; the next mount reads again.
+      if (!cancelled && next) setProfile(next);
+    });
     return () => {
       cancelled = true;
     };
@@ -105,6 +161,7 @@ export function useProfile(): Profile {
  */
 export function invalidateProfile(user: User | null): void {
   if (!user) return;
+  invalidations += 1;
   // Every key for this user, whatever email it was cached under.
   for (const key of cache.keys()) {
     if (key.startsWith(`${user.id}:`)) cache.delete(key);

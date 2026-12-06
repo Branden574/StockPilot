@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { BundleForm } from '@/components/bundles/bundle-form';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
-import { can } from '@stockpilot/core';
+import { canManageBundles } from '@stockpilot/core';
 import { requireOrgContext } from '@/lib/auth/session';
 
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
@@ -16,7 +16,9 @@ const PAGE = 'mx-auto flex w-full max-w-[880px] flex-col gap-4 px-4 pb-16 pt-6 s
 
 export default async function NewBundlePage() {
   const ctx = await requireOrgContext();
-  if (!can(ctx, 'bundles:manage')) {
+  // New, Edit, Archive and Assemble need manager or above as well as
+  // bundles:manage, as the database does (canManageBundles, B158 t).
+  if (!canManageBundles(ctx)) {
     redirect('/dashboard/bundles');
   }
 

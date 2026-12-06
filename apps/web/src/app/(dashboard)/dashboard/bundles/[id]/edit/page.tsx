@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { BundleForm } from '@/components/bundles/bundle-form';
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
-import { can } from '@stockpilot/core';
+import { canManageBundles } from '@stockpilot/core';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
@@ -31,7 +31,9 @@ export default async function EditBundlePage({ params }: { params: Promise<{ id:
     return <ModuleUnavailable moduleId="bundles" access={moduleAccess} />;
   }
   const ctx = await requireOrgContext();
-  if (!can(ctx, 'bundles:manage')) {
+  // New, Edit, Archive and Assemble need manager or above as well as
+  // bundles:manage, as the database does (canManageBundles, B158 t).
+  if (!canManageBundles(ctx)) {
     redirect(`/dashboard/bundles/${id}`);
   }
 

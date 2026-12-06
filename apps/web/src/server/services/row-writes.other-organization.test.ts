@@ -190,15 +190,19 @@ describe('a write that changed no row answers not_found and leaves no audit row'
     {
       name: 'opening a warehouse to public orders',
       write: 'warehouses.update',
+      read: 'warehouses.select',
+      row: { ...B_ROW, is_public_orderable: false },
       run: (stub, org) =>
         new OrderRequestsService(ctxFor(stub, org)).setWarehousePublicOrderable(ROW_ID, true),
       message: 'Warehouse not found.',
+      event: 'warehouse.updated',
     },
     {
       name: 'revoking an invite',
       write: 'organization_invites.delete',
       run: (stub, org) => new TeamService(ctxFor(stub, org)).revokeInvite(ROW_ID),
       message: 'Invite not found',
+      event: 'user.invite.revoked',
     },
     {
       name: 'revoking an API key',

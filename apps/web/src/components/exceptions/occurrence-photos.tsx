@@ -131,8 +131,10 @@ export function exceptionEvidenceEndpoints(occurrenceId: string): PhotoPanelEndp
       }
       if ('error' in res) {
         if (res.error.reason === 'already_recorded') return;
-        // Refused before the server looked at it: the upload is still there.
-        if (res.error.reason === 'rate_limited')
+        // Refused before the server looked at it (its per-person limit), or
+        // the server was too busy to finish it and wrote nothing
+        // (server_busy): the upload is still there, and Retry resends it.
+        if (res.error.reason === 'rate_limited' || res.error.reason === 'server_busy')
           throw new PhotoFinalizePendingError(res.error.message);
         throw answered(res.error);
       }

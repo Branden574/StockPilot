@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { BundlesService } from '@/server/services/bundles';
-import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,9 +15,11 @@ export const dynamic = 'force-dynamic';
  * refresh from the bundles tab.
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // Per-user rate limit matches the cycle-count-record pattern: 120/min
   // covers normal-paced refresh + reasonable burst, hard-limits a
@@ -41,10 +43,7 @@ export async function GET(req: NextRequest) {
     const rows = await svc.list({ search, includeInactive });
     return NextResponse.json({ bundles: rows });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: 500 });
-    }
-    return internalErrorResponse(e, 'api.v1.bundles.list', {
+    return serviceErrorResponse(e, 'api.v1.bundles.list', {
       organizationId: ctx.organizationId,
     });
   }

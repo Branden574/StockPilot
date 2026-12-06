@@ -30,8 +30,11 @@ const ALLOWED: Record<string, number> = {
   'lib/pdf/image-prefetch.ts': 1,
   // Writes a JPEG only when the upload's sniffed bytes are JPEG, which has no
   // transparency (server/services/exception-evidence.ts and
-  // maintenance-attachments.ts pass the kind they sniffed).
-  'lib/image-reencode.ts': 1,
+  // maintenance-attachments.ts pass the kind they sniffed). The second encode
+  // is the public photo link's copy made on the way out
+  // (stripMetadataForServing): the kind is the stored type, sniffed at upload,
+  // and that encode flattens onto white first as well.
+  'lib/image-reencode.ts': 2,
 };
 
 const JPEG_ENCODE = /\.\s*jpeg\s*\(|\.\s*toFormat\s*\([^)]*\bjp(?:e?g|e)\b/g;

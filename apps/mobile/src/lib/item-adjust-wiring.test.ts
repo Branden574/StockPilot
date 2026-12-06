@@ -11,6 +11,12 @@ import { describe, expect, it } from 'vitest';
  * no seam to render. The behaviour behind these call sites — payload, error
  * classification, never-rejects — is unit-tested in item-adjust.test.ts; this
  * file pins that the screen actually uses it.
+ *
+ * 2026-12 (by-hand guards): every change carries a reason chosen in the sheet,
+ * so the quick buttons open the sheet with their change filled in instead of
+ * saving at once; the sheet stays open on the open purchase order warning and
+ * sends "Add by hand anyway" through the same adjust(), with the ids of the
+ * orders the warning showed (never a bare yes).
  */
 
 const screen = readFileSync(path.resolve(__dirname, '../../app/item/[id].tsx'), 'utf8');
@@ -26,15 +32,21 @@ function adjustBody(): string {
 
 describe('item screen — manual adjust goes through the server route', () => {
   it('adjust() sends through submitItemAdjust (POST /api/v1/items/<id>/adjust) with the total on screen', () => {
-    expect(screen).toMatch(/import \{ submitItemAdjust, type ItemAdjustOutcome \} from '@\/lib\/item-adjust';/);
+    expect(screen).toMatch(
+      /import \{\s*submitItemAdjust,\s*type ItemAdjustOutcome,\s*type StockReasonChoice,\s*\} from '@\/lib\/item-adjust';/,
+    );
     // shownTotal is what lets the unconfirmed-stock store recognise a read
     // that shows this write.
     expect(adjustBody()).toMatch(
-      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*shownTotal: item\.quantity_on_hand,\s*offline: \{/,
+      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgedPurchaseOrderIds,\s*shownTotal: item\.quantity_on_hand,\s*offline: \{/,
+    );
+    // One change at a time: a second tap in the same frame sends nothing.
+    expect(adjustBody()).toMatch(
+      /if \(!item \|\| adjustInFlight\.current\) return null;\s*adjustInFlight\.current = true;/,
     );
   });
 
-  it('the four quick buttons send -5, -1, +1 and +5', () => {
+  it('the four quick buttons open the sheet with -5, -1, +1 and +5 filled in', () => {
     for (const [label, delta] of [
       ['−5', '-5'],
       ['−1', '-1'],
@@ -42,32 +54,43 @@ describe('item screen — manual adjust goes through the server route', () => {
       ['\\+5', '5'],
     ]) {
       expect(screen).toMatch(
-        new RegExp(`<QuickBtn label="${label}" onPress=\\{\\(\\) => void adjust\\(${delta}\\)\\}`),
+        new RegExp(`<QuickBtn label="${label}" onPress=\\{\\(\\) => openAdjust\\(${delta}\\)\\}`),
       );
     }
+    expect(screen).toMatch(/onPress=\{\(\) => openAdjust\(null\)\}/);
+    expect(screen).toMatch(/initialDelta=\{adjustDelta\}/);
   });
 
-  it('the "Adjust with reason" sheet sends its delta AND its reason', () => {
+  it('the sheet sends its delta, its reason and the acknowledgement', () => {
     expect(screen).toMatch(
-      /onConfirm=\{async \(delta, reason\) => \{\s*const kind = await adjust\(delta, reason\);/,
+      /onConfirm=\{async \(delta, reason, acknowledgedPurchaseOrderIds\) => \{\s*const outcome = await adjust\(delta, reason, acknowledgedPurchaseOrderIds\);/,
     );
+    // The acknowledgement is the list of orders the warning showed; with no
+    // warning shown it is empty (core purchaseOrderIdsShown).
+    expect(screen).toMatch(
+      /onPress=\{\(\) => void confirm\(purchaseOrderIdsShown\(warning\)\)\}/,
+    );
+    expect(screen).not.toMatch(/acknowledgeOpenPo/);
   });
 
   // Review finding: a refused request closed the sheet and threw away the
   // typed change and reason. Only a refusal keeps it open: after an
   // unconfirmed write, a sheet still holding the change is one tap from
   // applying it twice.
-  it('keeps the sheet open, with its input, when the request is refused', () => {
+  it('keeps the sheet open, with its input, when the request is refused or warned', () => {
     const confirm = screen.slice(
-      screen.indexOf('onConfirm={async (delta, reason) => {'),
-      screen.indexOf('<MoveStockModal'),
+      screen.indexOf('onConfirm={async (delta, reason, acknowledgedPurchaseOrderIds) => {'),
+      screen.indexOf('onOpenOrder={(purchaseOrderId) => {'),
     );
-    expect(confirm).toMatch(/if \(kind !== 'refused'\) setAdjustOpen\(false\);/);
+    expect(confirm).toMatch(
+      /if \(outcome && outcome\.kind !== 'refused' && outcome\.kind !== 'open_po'\) \{\s*setAdjustOpen\(false\);\s*\}/,
+    );
     // Exactly one close, and it is the conditional one.
     expect(confirm.match(/setAdjustOpen\(false\)/g)?.length).toBe(1);
-    // adjust() hands the kind back on every path, so a refusal is told apart.
-    expect(adjustBody()).toMatch(/Promise<ItemAdjustOutcome\['kind'\] \| null>/);
-    expect(adjustBody().match(/return outcome\.kind;/g)?.length).toBe(4);
+    // adjust() hands the outcome back on every path, so a refusal and the
+    // warning are told apart.
+    expect(adjustBody()).toMatch(/Promise<ItemAdjustOutcome \| null>/);
+    expect(adjustBody().match(/return outcome;/g)?.length).toBe(5);
     // The sheet's draft survives because its content is keyed on `visible`
     // (reset-by-remount), which a refusal no longer flips.
     expect(screen).toMatch(/<AdjustModalContent\s*key=\{String\(visible\)\}/);
@@ -87,9 +110,9 @@ describe('item screen — manual adjust goes through the server route', () => {
     // total on screen is not touched (nothing was sent).
     const queued = body.slice(body.indexOf("if (outcome.kind === 'queued')"));
     expect(queued).toMatch(
-      /^if \(outcome\.kind === 'queued'\) \{[\s\S]{0,200}Alert\.alert\(outcome\.alert\.title, outcome\.alert\.message\);\s*void refreshQueuedAdjust\(\);[\s\S]{0,120}void cycleCountSync\.refreshPendingCount\(\);\s*return outcome\.kind;/,
+      /^if \(outcome\.kind === 'queued'\) \{[\s\S]{0,200}Alert\.alert\(outcome\.alert\.title, outcome\.alert\.message\);\s*void refreshQueuedAdjust\(\);[\s\S]{0,120}void cycleCountSync\.refreshPendingCount\(\);\s*return outcome;/,
     );
-    expect(queued.slice(0, queued.indexOf('return outcome.kind;'))).not.toMatch(/setItem|refreshAfterAdjust/);
+    expect(queued.slice(0, queued.indexOf('return outcome;'))).not.toMatch(/setItem|refreshAfterAdjust/);
   });
 
   it('says beside ON HAND and in the sheet what is queued and not in the number yet', () => {

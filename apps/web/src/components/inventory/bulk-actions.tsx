@@ -1317,6 +1317,7 @@ function TagsDialog({
         {tags.length === 0 ? (
           <p className="border-border bg-sunk text-muted-foreground rounded-md border px-3 py-3 text-[12.5px]">
             No tags exist yet — create some on the{' '}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full page load, as before; the rule matches every /dashboard address since app/(unmatched) has a catch-all there (B17) */}
             <a className="underline" href="/dashboard/tags">
               Tags page
             </a>

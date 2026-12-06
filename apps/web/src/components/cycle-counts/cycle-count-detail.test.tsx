@@ -17,6 +17,7 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 vi.mock('@/server/actions/cycle-counts', () => ({
+  addCycleCountNoteAction: vi.fn(),
   assignCycleCountAction: vi.fn(),
   cancelCycleCountAction: vi.fn(),
   clearCycleCountLineAction: vi.fn(),

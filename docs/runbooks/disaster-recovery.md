@@ -52,7 +52,16 @@ Postgres backups do NOT cover everything. A full recovery also needs:
    (Settings -> Integrations). After a cross-project restore, expect to
    reconnect OAuth. Replay any dead-lettered `connection_sync_log` rows once
    healthy (see `connectors.md`).
-5. **Re-enable writes + Cron**, then smoke-test: log in, view inventory, create a
+5. **Turn all automatic response off before re-enabling writes.** After ANY
+   restore (a point-in-time recovery, a backup restore, a failover, or a dump
+   restored into the same database), the platform console's Security page:
+   press **Turn all automatic response off** (one press, no code). If the app
+   cannot be reached or nobody can sign in, in the SQL editor:
+   `update public.platform_auto_response_state set all_off = true;` (only the
+   off direction works this way). Then check each kind on the console before
+   turning it back on. A restored database holds the switches as they were at
+   the restore point, which may not be what was decided since.
+6. **Re-enable writes + Cron**, then smoke-test: log in, view inventory, create a
    test order, confirm the drainer ticks (Settings -> Integrations shows
    success).
 

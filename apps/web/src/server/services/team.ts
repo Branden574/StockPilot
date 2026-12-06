@@ -27,6 +27,16 @@ import {
   type ServiceContext,
 } from './context';
 
+/** setMemberCharterAssignments for a caller below admin: the database lets
+ *  only owners and admins write a member's charter rows. */
+export const MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's charters.";
+
+/** setMemberCharterAssignments when its delete removed none of the rows it
+ *  was asked to remove: they were already gone. Nothing is audited. */
+export const MEMBER_CHARTERS_NOT_FOUND_COPY =
+  'Those charters were already removed from this member. Reload the page and try again.';
+
 /** "Wed, Jun 3" — the invite-email expiry date format (registry sample world). */
 function formatInviteExpiry(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', {
@@ -310,31 +320,65 @@ export class TeamService {
     // Short alias /i/<token> redirects to /invite/<token>; keeps the URL
     // on one line in chat clients so the entire link stays clickable.
     const acceptUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')}/i/${token}`;
-    const message = renderTeamInviteEmail({
-      email: normalizedEmail,
-      org: organizationName,
-      inviterName,
-      inviterEmail: params.inviterEmail ?? null,
-      role: params.role,
-      acceptUrl,
-      expiresOn: formatInviteExpiry(expiresAt),
-      window: '7 days',
-      appUrl: env.NEXT_PUBLIC_APP_URL,
-    });
-    // sendEmail NEVER throws — it returns { ok: false, error } on a non-2xx
-    // Resend response or a network failure (lib/email/resend.ts). Discarding
+    // sendEmail returns its failures ({ ok: false, error } on a non-2xx
+    // Resend response or a network failure, lib/email/resend.ts). Discarding
     // that made "Invite sent" a lie: the row existed, the admin was told it
     // was delivered, and the person was never contacted. The invite is real,
-    // so the row stays and the message hands the admin the link.
-    const sent = await sendEmail({
-      to: normalizedEmail,
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      from: message.from,
-    });
+    // so the row stays and the message hands the admin the link. Anything
+    // thrown while the message is built or sent counts as an unsent email
+    // too, so the invitation below is recorded on every path.
+    let sent: Awaited<ReturnType<typeof sendEmail>>;
+    let thrown: unknown;
+    try {
+      const message = renderTeamInviteEmail({
+        email: normalizedEmail,
+        org: organizationName,
+        inviterName,
+        inviterEmail: params.inviterEmail ?? null,
+        role: params.role,
+        acceptUrl,
+        expiresOn: formatInviteExpiry(expiresAt),
+        window: '7 days',
+        appUrl: env.NEXT_PUBLIC_APP_URL,
+      });
+      sent = await sendEmail({
+        to: normalizedEmail,
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+        from: message.from,
+      });
+    } catch (e) {
+      // The thrown error goes to the report below as it is; the result keeps
+      // a fixed sentence.
+      thrown = e;
+      sent = { ok: false, error: 'The invitation email could not be built or sent.' };
+    }
+    // The invite row exists whether or not the email went out (its link can
+    // be copied from Pending invites), so it is recorded either way.
+    // email_sent says which, so the row never claims a message that was not
+    // sent. Same entity and address as the resend row below; the access the
+    // invite offers is recorded as the acceptance row records it.
+    await audit(
+      {
+        event: 'user.invited',
+        entityType: 'org_invite',
+        entityId: invite.id as string,
+        after: {
+          email: normalizedEmail,
+          role: params.role,
+          all_warehouses: allWarehouses,
+          warehouse_id: warehouseId,
+          // null when the invite names no charter (all charters), as the
+          // invite row stores it.
+          charter_ids: charterIds.length > 0 ? charterIds : null,
+          email_sent: sent.ok,
+        },
+      },
+      this.ctx,
+    );
     if (!sent.ok) {
-      void reportError(new Error(String(sent.error)), {
+      void reportError(thrown ?? new Error(String(sent.error)), {
         tag: 'team.invite.email',
         organizationId: this.ctx.organizationId,
       });
@@ -356,16 +400,29 @@ export class TeamService {
     assertPermission(this.ctx, 'members:invite');
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves an invite of this
-    // organization was revoked.
+    // organization was revoked. Its address and role go into the audit row,
+    // since the invite itself is gone once this returns.
     const { data: row, error } = await this.ctx.supabase
       .from('organization_invites')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', inviteId)
-      .select('id')
+      .select('id, email, role')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!row) throw new ServiceError('not_found', 'Invite not found');
+    await audit(
+      {
+        event: 'user.invite.revoked',
+        entityType: 'org_invite',
+        entityId: row.id as string,
+        before: {
+          email: (row.email as string | null) ?? null,
+          role: (row.role as string | null) ?? null,
+        },
+      },
+      this.ctx,
+    );
   }
 
   /**
@@ -545,6 +602,9 @@ export class TeamService {
         'You cannot change your own role. Ask another admin.',
       );
     }
+    // A save of the role the member already has changes nothing: no update,
+    // no audit row, no security event. Every check above has run.
+    if ((target.role as string) === role) return;
 
     const { data: row, error } = await this.ctx.supabase
       .from('organization_members')
@@ -793,10 +853,18 @@ export class TeamService {
    *   - leave exactly one remaining row flagged `is_primary`.
    *
    * Gated on `members:invite` — the same permission `invite()` requires to
-   * create these rows. `members:invite` is admin+ (owner/admin), which also
-   * matches the `uwa_admin_write` RLS write floor on
-   * `user_warehouse_assignments`, so the user-scoped (ctx) client can both
-   * read and write here with RLS enforced as defense-in-depth.
+   * create these rows — and on the owner or admin role. `members:invite` can
+   * be granted below admin, while the `uwa_admin_write` RLS policy on
+   * `user_warehouse_assignments` lets only owners and admins write (and a
+   * member below admin read only their own rows), so for such a grantee the
+   * delete below removed nothing and the save was still audited. The role is
+   * now checked first, in the database's own terms; who may write is
+   * unchanged. The user-scoped (ctx) client still writes with RLS enforced as
+   * defense-in-depth.
+   *
+   * The delete asks for its rows back. A delete that removed none of the rows
+   * it was asked to remove answers not_found and writes no audit row; the
+   * audit row records the charters the rows that were actually removed had.
    */
   async setMemberCharterAssignments(params: {
     userId: string;
@@ -804,6 +872,9 @@ export class TeamService {
     charterIds: string[]; // empty = "all charters" (a single null-charter row)
   }): Promise<void> {
     assertPermission(this.ctx, 'members:invite');
+    if (this.ctx.role !== 'owner' && this.ctx.role !== 'admin') {
+      throw new ServiceError('forbidden', MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY);
+    }
 
     if (!params.warehouseId) {
       throw new ServiceError('validation_error', 'A warehouse is required.');
@@ -853,8 +924,6 @@ export class TeamService {
       charter_id: string | null;
       is_primary: boolean | null;
     }>;
-    const before = existing.map((r) => r.charter_id);
-
     const targetKey = (c: string | null) => c ?? '__null__';
     const targetSet = new Set(target.map(targetKey));
     const existingSet = new Set(existing.map((r) => targetKey(r.charter_id)));
@@ -866,8 +935,12 @@ export class TeamService {
     if (toDelete.some((r) => r.charter_id !== null)) {
       await this.assertMemberChartersListsComplete(params.warehouseId);
     }
+    // Rows this save was asked to remove that were already gone when it ran
+    // (a save made at the same time removed them): left out of the audit
+    // row's `before`, so the row records only what this save removed.
+    const alreadyGone = new Set<string>();
     if (toDelete.length > 0) {
-      const { error: delErr } = await this.ctx.supabase
+      const { data: deletedRows, error: delErr } = await this.ctx.supabase
         .from('user_warehouse_assignments')
         .delete()
         .eq('organization_id', this.ctx.organizationId)
@@ -877,8 +950,14 @@ export class TeamService {
         .in(
           'id',
           toDelete.map((r) => r.id),
-        );
+        )
+        .select('id');
       if (delErr) throw new ServiceError('internal_error', delErr.message);
+      const deletedIds = new Set(((deletedRows ?? []) as Array<{ id: string }>).map((r) => r.id));
+      if (deletedIds.size === 0) {
+        throw new ServiceError('not_found', MEMBER_CHARTERS_NOT_FOUND_COPY);
+      }
+      for (const r of toDelete) if (!deletedIds.has(r.id)) alreadyGone.add(r.id);
     }
 
     // INSERT rows for target charters that don't already exist.
@@ -931,7 +1010,9 @@ export class TeamService {
         entityType: 'user',
         entityId: params.userId,
         warehouseId: params.warehouseId,
-        before: { charterIds: before },
+        before: {
+          charterIds: existing.filter((r) => !alreadyGone.has(r.id)).map((r) => r.charter_id),
+        },
         after: { charterIds: target },
       },
       this.ctx,

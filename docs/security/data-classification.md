@@ -128,7 +128,29 @@ returns, rentals, maintenance requests.
   `SELECT`/`INSERT`/`UPDATE`/`DELETE` on nearly all of these by Supabase default.
 - Where a member's access is partial, **warehouse scoping** applies on top of org
   scoping — the movement ledger and the PO list are both warehouse-scoped
-  (migrations 0321, 0322).
+  (migrations 0321, 0322), and so are cycle counts, their lines, AI shelf scans
+  and scan photos (S48): a count is read in the member's warehouses (every
+  warehouse for managers and all-warehouses members), a count line also follows
+  the item it counts, as movements do, an AI scan is read by its creator and
+  managers, and a scan photo by managers through their own token (the app signs
+  photos with the service role, the bucket's only writer).
+- Cycle counts and their lines are also **permission-gated** (0513, S93): they
+  are read only in an organization where the member holds `cycle_counts:read`
+  or `stock:adjust` (role defaults give both to owner, admin, manager and
+  staff, and neither to a viewer). The functions that hand back a count's id
+  or row past RLS (`cycle_count_line_progress`, `rls_cc_unheaded_count_ids`,
+  `assign_cycle_count`, `force_reassign_cycle_count`, `release_cycle_count`)
+  answer only what that read rule lets the caller read: a refusal is the
+  existing `cycle_count_not_found`, and a release by someone who cannot read
+  the count returns no row. Two designed exceptions still give count facts to
+  a member without a count permission: the item page's Physical count card
+  (`item_verification_summaries`: for every reader of the item, the last
+  completed count and the open count holding it, from count lines in the
+  member's warehouses) and `exception_recount_facts` (for an exception the
+  member may see, the number, status and completed time of the counts it
+  names and the line of that exception's own item). Movement rows of type
+  `cycle_count` and an exception's stored facts carry a count id for anyone
+  who reads them, as before.
 - Cross-tenant confirmation oracles count as disclosure. The `*_in_org` helpers
   were closed to anon in 0318 for exactly this reason: "does item X belong to org
   Y?" is a leak even when it returns only a boolean.

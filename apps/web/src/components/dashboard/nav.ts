@@ -54,7 +54,7 @@ const SECTION_LABEL: Record<NavSectionKey, string | undefined> = {
  * Derives the dashboard sidebar nav for a role + the org's enabled module
  * set, sourced entirely from the shared module registry via
  * `resolveSurface('web_sidebar', …)`. `resolveSurface` already filters by
- * module-on / `requiresAdmin` / `requires`, groups by section, drops empty
+ * module-on / `requires` / `requiresAnyOf`, groups by section, drops empty
  * sections, and sort-orders items, so this is a thin shape adapter that
  * resolves icon-name strings to lucide components.
  *

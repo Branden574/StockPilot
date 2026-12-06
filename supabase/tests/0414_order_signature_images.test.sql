@@ -1,4 +1,7 @@
 -- supabase/tests/0414_order_signature_images.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0414 (slice C step 4, owner decision O1): the
 -- captured signature image leaves the member-readable order row. The
 -- migration was numbered 0403 until 0413 shipped first; its file is byte for
@@ -531,9 +534,9 @@ select is(
   -- and signature_data_url with the other hand-over columns (C3 above), and
   -- reopen_picking still refuses a signed order (already_signed).
   E'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13\n'
-  'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c\n'
-  'reopen_picking(uuid,text)|b62fbb68ee0d0eb44a9e641921a757e5\n'
-  'resume_fulfillment(uuid)|ce593a9203c41c1a7311b1af27d4cbd3',
+  'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612\n'
+  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6\n'
+  'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb',
   'P5: the frozen hand-over and reset bodies keep their md5 (the trigger does the move; no body changed)');
 
 select * from finish();

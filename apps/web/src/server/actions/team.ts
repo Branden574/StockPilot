@@ -1,10 +1,16 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
 
 import { INVITE_ACCOUNT_EXISTS_COPY } from '@/app/invite/[token]/invite-copy';
 import { rethrowControlFlow } from '@/lib/control-flow';
-import { assertCurrentAal2, assertPermission, withContext } from '@/server/services/context';
+import {
+  assertCurrentAal2,
+  assertPermission,
+  mfaGateError,
+  withContext,
+} from '@/server/services/context';
 import { audit } from '@/server/services/audit';
 import { TeamService, acceptInviteWithToken } from '@/server/services/team';
 import { sendPasswordResetEmail } from '@/lib/auth/password-reset-email';
@@ -21,12 +27,19 @@ import {
   NOT_SET_UP_MESSAGE,
   unexpectedActionError,
 } from '@/server/lib/action-error-result';
+import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
+  classifyPasswordUpdateError,
+} from '@/server/actions/auth-error-classify';
+import { SESSION_CHANGED } from '@/server/services/step-up-held';
 
 import {
   acceptInviteSchema,
   err,
   inviteMemberSchema,
   ok,
+  passwordSchema,
   setMemberChartersSchema,
   setMemberWarehouseAccessSchema,
   updateMemberRoleSchema,
@@ -61,6 +74,11 @@ export async function inviteMemberAction(
     const ctx = await withContext();
     const svc = new TeamService(ctx);
     const session = await requireSession();
+    // The inviter's name and email come from this second load: it must be the
+    // account the context resolved, or the action is refused.
+    if (session.userId !== ctx.userId) {
+      return err('unauthenticated', SESSION_CHANGED, { reason: 'session_changed' });
+    }
 
     const { data: orgRow } = await ctx.supabase
       .from('organizations')
@@ -176,9 +194,13 @@ const sendMemberPasswordResetSchema = z.object({ targetUserId: z.string().uuid()
  * accept a raw email from the client, because a recovery link is an
  * account-takeover primitive — org membership is the security boundary.
  *
- * Rate limit shares the self-serve key family (`pwreset-req:<email>`,
- * 3/15min, closed) so an admin can't blast a user past the budget the
- * public forgot-password form already enforces. Unlike the public form
+ * Rate limits have keys of their own, apart from the self-serve forgot-password
+ * form's shared per-address key (`pwreset-req:<email>`), so a stranger typing a
+ * member's address there cannot use up this action, and this action cannot
+ * use up the member's own request. Both are closed (a DB outage refuses):
+ * `pwreset-admin:<org id>:<member user id>` 3/15min for one member of one organization,
+ * and `pwreset-admin-by:<admin user id>` 20/15min for one acting admin. They
+ * are checked only AFTER the caller is authorized for this member. Unlike the public form
  * there is NO anti-enumeration theater here — the admin already knows the
  * member exists, so rate-limit and send failures are surfaced verbatim.
  */
@@ -219,17 +241,29 @@ export async function sendMemberPasswordResetAction(
     const email = (profile?.email as string | null | undefined) ?? null;
     if (!email) return err('validation_error', 'That member has no email on file.');
 
-    const rl = await checkRateLimit(
-      `pwreset-req:${email.toLowerCase()}`,
+    // The acting admin's own limit first, so an admin over it does not spend
+    // the member's allowance; then the member's, per organization and by user
+    // id (no address in the key).
+    const adminRl = await checkRateLimit(
+      `pwreset-admin-by:${ctx.userId}`,
+      20,
+      15 * 60_000,
+      'closed',
+    );
+    if (!adminRl.allowed) {
+      return err(
+        'rate_limited',
+        'You have sent too many reset emails. Try again in a few minutes.',
+      );
+    }
+    const targetRl = await checkRateLimit(
+      `pwreset-admin:${ctx.organizationId}:${parsed.data.targetUserId}`,
       3,
       15 * 60_000,
       'closed',
     );
-    if (!rl.allowed) {
-      return err(
-        'rate_limited',
-        'Too many reset emails for this member. Try again in 15 minutes.',
-      );
+    if (!targetRl.allowed) {
+      return err('rate_limited', 'Too many reset emails for this member. Try again in 15 minutes.');
     }
 
     const sent = await sendPasswordResetEmail(email);
@@ -345,6 +379,9 @@ function transferRefusal(error: { code?: string; message?: string }): ActionResu
  * from an admin or even a non-bypassing definer function).
  *
  * Defense-in-depth gates the action layer enforces BEFORE the swap:
+ *   0. Under a policy that requires an authenticator, a session that has
+ *      not satisfied it gets the answer assertPermission gives
+ *      (mfaGateError), before anything else is checked.
  *   1. Caller must currently hold the `owner` role in the request's org.
  *   2. Caller's session MUST satisfy AAL2 (proven MFA this session) if
  *      they have any verified MFA factor. Stripping/handing off the
@@ -370,11 +407,20 @@ export async function transferOwnershipAction(input: {
 
   try {
     const ctx = await withContext();
+    // The authenticator answer first, as assertPermission gives it: under a
+    // policy that requires an authenticator, a session that has not satisfied
+    // it is refused before the role, the rate limit and the password check.
+    if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
     if (ctx.role !== 'owner') {
       return err('forbidden', TRANSFER_NOT_OWNER);
     }
 
     const session = await requireSession();
+    // The password below is checked for this second load's email: it must be
+    // the account the context resolved, or the action is refused.
+    if (session.userId !== ctx.userId) {
+      return err('unauthenticated', SESSION_CHANGED, { reason: 'session_changed' });
+    }
 
     // Rate-limit BEFORE the password verify so a leaked cookie can't
     // brute-force the password.
@@ -419,7 +465,11 @@ export async function transferOwnershipAction(input: {
     }
 
     // Password re-confirm.
-    const pwRes = await verifyPasswordSideChannel(session.email, parsed.data.password);
+    const pwRes = await verifyPasswordSideChannel(
+      session.email,
+      parsed.data.password,
+      session.userId,
+    );
     if (!pwRes.ok) {
       return err(
         pwRes.reason === 'invalid_password' ? 'forbidden' : 'internal_error',
@@ -512,7 +562,9 @@ export async function acceptInviteAction(
 
 const acceptInviteWithSignupSchema = z.object({
   token: z.string().min(1),
-  password: z.string().min(8).max(128),
+  // The shared rule (packages/core schemas/common.ts), as the reset and the
+  // change: the invite form checks the same schema before it sends.
+  password: passwordSchema,
   fullName: z.string().min(1).max(120).optional(),
 });
 
@@ -623,8 +675,29 @@ export async function acceptInviteWithSignupAction(input: {
     email_confirm: true,
     user_metadata: parsed.data.fullName ? { full_name: parsed.data.fullName } : {},
   });
-  if (createErr || !created.user) {
-    return err('internal_error', createErr?.message ?? 'Failed to create user');
+  if (createErr || !created?.user) {
+    // GoTrue's refusal in plain words, read by its code only (the reset's
+    // classifier, auth-error-classify.ts), never its text (S31): a password the
+    // provider's rules or breach check refuse says the reset's sentences; an
+    // address that got an account since the check above says the
+    // existing-account answer; anything else is reported and says the fixed
+    // sentence.
+    const code = (createErr as { code?: unknown } | null)?.code;
+    if (code === 'email_exists' || code === 'user_already_exists') {
+      return err('conflict', INVITE_ACCOUNT_EXISTS_COPY);
+    }
+    const refusal = classifyPasswordUpdateError(createErr);
+    if (refusal?.kind === 'weak') {
+      return err(
+        'validation_error',
+        refusal.breached ? PASSWORD_BREACHED_COPY : PASSWORD_RULES_COPY,
+      );
+    }
+    return unexpectedActionError(
+      createErr ?? new Error('createUser returned no user'),
+      'actions.team.invite_signup',
+      { organizationId: invite.organization_id as string },
+    );
   }
 
   // 4. Optionally create a user_profiles row matching the new auth user. The
@@ -641,7 +714,10 @@ export async function acceptInviteWithSignupAction(input: {
     );
 
   // 5. Sign the user in so subsequent server actions have a session cookie.
-  const supabase = await createClient({ rememberSession: true });
+  const supabase = await createClient({
+    rememberSession: true,
+    userAgent: (await headers()).get('user-agent'),
+  });
   const { error: signInErr } = await supabase.auth.signInWithPassword({
     email,
     password: parsed.data.password,

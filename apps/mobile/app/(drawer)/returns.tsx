@@ -37,6 +37,7 @@ import { GLASS_NOTE, GLASS_OPS, glassSplitRule } from '@/components/ui/glass/scr
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { createDebouncedScheduler, createSequenceGuard } from '@/lib/debounced-list-load';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { describeReturnError, listReturns, type MobileReturnListRow } from '@/lib/returns-api';
 import {
@@ -113,8 +114,17 @@ export default function ReturnsListScreen() {
   const canRead = showWriteCta(perms, 'returns:read') || showWriteCta(perms, 'returns:manage');
   const filters = availableReturnListFilters({ exchanges: true });
   // iPad (and any wide window): the list and the selected RMA side by side.
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const split = width >= SPLIT_MIN_WIDTH;
+  // A live text-size change left the title, the filter chips, the search box
+  // and the rows at their old measured size with the text drawn at the new
+  // one, so they clipped until the screen was opened again (the same stale
+  // measurement as docket B10, React Native's). What is laid out at one size
+  // carries this key, so a new size remounts and measures it afresh. The list
+  // keeps its place; the filter, the search words, the loaded pages and the
+  // chosen return are this screen's state, and nothing is read again. The
+  // return open beside the list (a wide window) is left mounted.
+  const scaleKey = fontScaleKey(fontScale);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
 
   const [filter, setFilter] = React.useState<ReturnListFilterId>('all');
@@ -208,7 +218,7 @@ export default function ReturnsListScreen() {
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
           </View>
         </View>
-        <View style={lg ? GLASS_LIST.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
           {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
           {lg ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -228,7 +238,7 @@ export default function ReturnsListScreen() {
       </SafeAreaView>
 
       {!enabled || !canRead ? (
-        <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}>
+        <View key={`off-${scaleKey}`} style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 8 }}>
           <Card padding={16}>
             <Body size={14.5}>
               {!enabled
@@ -239,7 +249,10 @@ export default function ReturnsListScreen() {
         </View>
       ) : (
         <>
-          <View style={lg ? [styles.toolbar, GLASS_OPS.controls] : styles.toolbar}>
+          <View
+            key={`toolbar-${scaleKey}`}
+            style={lg ? [styles.toolbar, GLASS_OPS.controls] : styles.toolbar}
+          >
             {/* Buttons with a selected state, like the shared Chip: iOS gives
                 the "tab" role no trait, so VoiceOver read the filters without
                 saying they can be pressed (RX-1 simulator matrix). Each chip
@@ -294,7 +307,7 @@ export default function ReturnsListScreen() {
           {loadError && rows.length === 0 ? (
             // The read failed and nothing was read before: its own words,
             // with the warning glyph (the shared list's failed panel).
-            <View style={styles.failed}>
+            <View key={`failed-${scaleKey}`} style={styles.failed}>
               <TriangleAlert
                 size={32}
                 color={c.warnText}
@@ -334,7 +347,7 @@ export default function ReturnsListScreen() {
                 // the warning wash, with the warning glyph beside the words.
                 ListHeaderComponent={
                   loadError && rows.length > 0 ? (
-                    <View style={styles.reloadNote}>
+                    <View key={`reload-${scaleKey}`} style={styles.reloadNote}>
                       <View
                         style={[styles.banner, { backgroundColor: c.warnWash }, lg && GLASS_NOTE]}
                       >
@@ -380,7 +393,7 @@ export default function ReturnsListScreen() {
                 }
                 ListEmptyComponent={
                   emptyState === 'empty' ? (
-                    <View style={styles.empty}>
+                    <View key={`empty-${scaleKey}`} style={styles.empty}>
                       <Undo2
                         size={32}
                         color={c.ink4}
@@ -400,6 +413,7 @@ export default function ReturnsListScreen() {
                 }
                 renderItem={({ item }) => (
                   <ReturnRow
+                    key={`row-${scaleKey}`}
                     row={item}
                     selected={split && selectedId === item.id}
                     onPress={() =>
@@ -427,7 +441,7 @@ export default function ReturnsListScreen() {
                       onChanged={() => scheduler.schedule(() => void load())}
                     />
                   ) : (
-                    <View style={styles.empty}>
+                    <View key={`choose-${scaleKey}`} style={styles.empty}>
                       <Body muted>Choose a return to see it here.</Body>
                     </View>
                   )}

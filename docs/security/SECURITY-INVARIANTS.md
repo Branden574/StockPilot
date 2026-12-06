@@ -116,7 +116,39 @@
      applied. The two file counts in section 10 were counted again from the
      manifests in `scripts/security-test.sh`, which gain one pgTAP file and
      one vitest file with this entry; the assertion count beside them was
-     not re-derived. -->
+     not re-derived.
+
+     AMENDED 2026-11-02, brought up to date with T23 and T24 on 2026-11-13
+     (docket S49, migration 0421): INV-B1, INV-B3 and INV-B4 now say a gate
+     counts only in code. INV-2, INV-25 and INV-31 match the four gate names
+     as whole words (`_sec_inv_gate_re`) on the code skeleton T23's strip
+     pass makes (`_sec_inv_strip_re`), the pass INV-27b holds every
+     first-party body to; INV-4b and INV-29b were added, and INV-29 and
+     INV-32 plant comment-only and string-only probes. INV-B3's grants
+     paragraph gained the exception 0310 and 0421 use, INV-B2 names INV-22's
+     string-literal residual and gives the measured current state (18
+     policies, 15 gated; the figure it had carried since this document's
+     first version was 19, 16 gated), and section 10 records the second
+     recurrence. The census figures in those entries were read by a scratch
+     pgTAP probe on a local Postgres with migrations 0001-0418 and 0421
+     applied; the assertion count in section 10 was re-derived from
+     `select plan(60)`, and the two file counts beside it were counted from
+     the manifests in `scripts/security-test.sh` after main's 0419 and 0420
+     were merged in.
+
+     AMENDED 2026-11-14: INV-B3 and INV-B4 gained the structure-or-privilege
+     arm of the allowlist audit (controls INV-30f and INV-30g) and the name
+     census INV-30h (control INV-30i). That no allowlist entry runs such a
+     statement, and that no first-party function has a name outside plain
+     lower case, was read by the suite on a local Postgres with migrations
+     0001-0423 applied; the assertion count in section 10 was re-derived
+     from `select plan(64)`. The two file counts beside it were counted
+     again from the manifests in `scripts/security-test.sh`.
+
+     AMENDED 2026-12-06 (docket S67, migration 0501): INV-C10 added, carried
+     from the closed PR #517 (its migration shipped as 0501). Its facts were
+     checked against 0501 and its two pgTAP files as they are on main. The
+     counts in section 10 were not re-derived. -->
 
 # Security invariants
 
@@ -360,10 +392,15 @@ section 2 as "the anon posture" is what let 0342's helper stand from 0342 to
   `locations` rows into an arbitrary tenant.
 - **Enforced by**: explicit `revoke execute ... from public, anon` in migration
   0318, plus an in-body gate (`auth.uid()`, `has_org_role`, `has_permission`,
-  `is_org_member`) on each function that legitimately stays open.
+  `is_org_member`) on each function that legitimately stays open. The gate
+  must be in the function's code: a name in a comment, in a quoted string or
+  inside a longer name is not a gate (S49).
 - **Tested at**: INV-1 (the sweep), INV-2 (the allowlist polices itself),
-  INV-3 (no stale entries), INV-4 (control). Per-function posture for the 15
-  fixed functions is pinned in
+  INV-3 (no stale entries), INV-4 (control), INV-4b (INV-2's mutation control:
+  it plants two allowlisted probes, one that names the gates only in a comment
+  and a string, which must be caught, and one that calls `is_org_member` after
+  a comment with a quote in it, which must not). Per-function posture for the
+  15 fixed functions is pinned in
   [`0318_secdef_grants.test.sql`](../../supabase/tests/0318_secdef_grants.test.sql).
 
 Two design points in that test are load-bearing.
@@ -377,6 +414,12 @@ return type, not an observation about today's catalog — which is precisely why
 **The allowlist cannot be used as a bypass.** INV-2 requires every allowlisted
 function to reference an authorization gate in its own body. Adding a name to
 the allowlist for an ungated function fails INV-2 instead of buying an exemption.
+Since S49 the reference must be code: INV-2 reads each body through the
+test's strip pass (`_sec_inv_strip_re`, which turns `--` and `/* */` comments
+into a space and single-quoted strings into `''` in one left-to-right pass)
+and then looks for the four names as whole words (`_sec_inv_gate_re`), so a
+gate named only in a comment or an error message buys nothing. INV-2 names
+its offenders in the failure output.
 
 Current state: 42 anon-executable `SECURITY DEFINER` functions — 17
 trigger-returning (not RPC-invocable) and 25 RPC-invocable with in-body gates,
@@ -412,16 +455,23 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   unremarkable in a migration diff.
 - **Enforced by**: the predicate on each policy.
 - **Tested at**: INV-22, with INV-23 as the control that the population being
-  judged is non-empty. Current state: 19 such policies — 16 gated, 3 explicit
-  denies (the `mfa_recovery_codes_no_*` idiom that makes that table
-  trigger-write-only).
+  judged is non-empty. Current state, measured on 2026-11-13 (migrations
+  0001-0418 and 0421): 18 such policies — 15 gated, 3 explicit denies (the
+  `mfa_recovery_codes_no_*` idiom that makes that table trigger-write-only).
+  One residual, named since S49: INV-22 searches the deparsed predicate,
+  which carries no comment but can carry a string literal, so an identity
+  name inside a quoted string in a predicate would still count as a gate.
+  INV-22 does not strip strings; a predicate is short enough that a reviewer
+  reads it whole. All 15 gated policies are still gated with their strings
+  removed, so none passes on a string alone.
 
 ### INV-B3 — no ungated SECURITY DEFINER function is authenticated-executable
 
 - **Invariant**: every `SECURITY DEFINER` function in `public` that can be
   invoked as an RPC and that `authenticated` can execute either names an
   authorization gate (`auth.uid()`, `has_org_role`, `has_permission`,
-  `is_org_member`) inside its own body, or is on **allowlist E** — the
+  `is_org_member`) in its own code (not in a comment, a quoted string or a
+  longer name, S49), or is on **allowlist E** — the
   `_sec_inv_auth_secdef_nogate_allow` table in the invariant test, every entry
   of which is a read-only predicate that writes nothing. (Go by the table name:
   the test file currently letters two blocks `E`, this one and the storage
@@ -451,6 +501,34 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   that legitimately calls the helper (INV-C1). That is why each of these
   migrations re-states its `grant execute ... to authenticated, service_role`
   unchanged and puts the entire fix in the body.
+
+  The one exception is a helper that nothing evaluates as the user: no policy
+  names it, no `SECURITY INVOKER` function calls it, and no app path calls it.
+  Revoking `authenticated`'s `EXECUTE` on such a helper breaks nothing, so it
+  may lose the grant instead of gaining a gate. 0310 did that for
+  `account_is_disabled`, and 0421 (S49) for `user_can_see_item_category` once
+  `categories_select` stopped calling it. The condition is checked, not
+  assumed: 0421's test (S4) asserts that no policy names the function, that
+  nothing depends on it and that no other function's code calls it, and S2
+  and S5 that only `postgres` and `service_role` may execute it.
+- **Subject gates (S53, 0508)**: `user_can_access_warehouse` and
+  `user_can_access_inventory` left allowlist E. They answer only when the
+  person asked about is the caller (`auth.uid()`), the caller is an admin of
+  the warehouse's organization, or the request carries the service role;
+  anyone else named gets false. That check is in their own code, so INV-25
+  judges them on their bodies. Code that asks about another member
+  (`assign_picking`'s picker check, the New order request audience in
+  `_notify_order_request_changes`, the purchase order notice reader
+  `_notify_po_readable_by`) calls the definer-only twins
+  `_subject_can_access_warehouse` / `_subject_can_access_inventory` (no API
+  role may execute them). INV-43 holds every function body and policy to
+  passing the caller (`auth.uid()` in any wrapping, or a variable the body
+  declares once from it and never changes by `:=`, a `v = ...` statement,
+  INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
+  tell apart count as not the caller), with INV-43b as its control. INV-44
+  allows only those three functions to name a twin (no other function, view
+  or policy), with INV-44b as its control. Operator SQL with no sign-in gets
+  false from the public gates and should call the twins.
 - **Tested at**: INV-25 (the sweep), INV-26 (allowlist E polices itself: no
   stale entry, and no entry that writes), with INV-29, INV-30, INV-30b and
   INV-30c as the controls. What INV-26 judges:
@@ -473,6 +551,11 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
     setting changed inside a helper stays changed for the rest of the
     caller's transaction, and `request.jwt.claim.sub` is what `auth.uid()`
     reads;
+  - a **statement that changes structure or privileges**, where a statement
+    starts: `ALTER`, `GRANT`, `REVOKE`, `CREATE`, `DROP`, `COMMENT ON`, and
+    with them `REFRESH MATERIALIZED VIEW`, `REINDEX`, `LOCK`, `SECURITY
+    LABEL` and `REASSIGN OWNED`. A read-only predicate runs as its owner for
+    every signed-in member and has no reason to run any of them;
   - a reached function with **no first-party body** (another schema, or an
     extension member anywhere) cannot be read, so it must carry a reasoned row
     in **allowlist K** (`_sec_inv_external_callee_allow`; one row today,
@@ -484,7 +567,16 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   match, and INV-30d does the same for the side-effect forms. INV-30e plants
   an entry that sets `request.jwt.claim.sub`, one that reaches a notification
   two calls down and one that runs `SET LOCAL`; each must be named, and an
-  entry that only reads the setting must not be.
+  entry that only reads the setting must not be. INV-30f plants one probe per
+  structure-or-privilege form and reads that must not match, and INV-30g
+  plants an entry that alters a table, one that reaches a `GRANT` two calls
+  down and one that runs `CREATE`; each must be named, and an entry that only
+  names the words must not be.
+  The call walk reads a called name as a plain lower-case one, so INV-30h
+  holds every first-party function in `public` and `ledger` to such a name
+  (a function created under a double-quoted name with a capital letter would
+  be a callee the walk does not follow), and INV-30i plants two names it must
+  refuse and one it must accept.
   INV-30c plants entries whose own bodies write nothing and that reach a
   writer one, two and three calls down, a function that runs `EXECUTE`, an
   extension function in another schema, and a bare extension function through
@@ -502,19 +594,26 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   separately: `EXECUTE` in an entry or in a callee withdraws the exemption),
   an operator, a cast, a trigger or a view; of `pg_catalog`'s functions only
   the side-effect forms are judged.
-  Per-function posture is pinned
+  Since S49, INV-25 reads each body through the same strip pass and then
+  `_sec_inv_gate_re` (comments and quoted strings do not count, the four
+  names are matched as whole words) and
+  names its offenders; INV-29 also plants probes that name every gate only
+  in comments, only in a quoted string and only inside longer names, all of
+  which must be caught, and one that calls `has_org_role` after a comment
+  with a quote and a string with `--` in it, which must not; INV-29b checks
+  the expression's lexical rules on ten samples, the way INV-30b checks the
+  writer detector. Per-function posture is pinned
   in
   [`0346_gate_secdef_stock_helpers.test.sql`](../../supabase/tests/0346_gate_secdef_stock_helpers.test.sql)
   and
   [`0350_location_facts_gate_and_catalog_metadata.test.sql`](../../supabase/tests/0350_location_facts_gate_and_catalog_metadata.test.sql).
 
-Two design points in that pair of assertions are load-bearing, the same way
+Three design points in that pair of assertions are load-bearing, the same way
 the trigger-return exclusion and the self-policing allowlist are under INV-B1.
 
 **The allowlist cannot be used as a bypass, and it is not a place to park a
-writer.** Its 14 entries are read-only predicates — the `*_in_org` FK-org
-guards, `user_can_access_inventory`/`user_can_access_warehouse`,
-`module_enabled`, `org_can_enable_module`, `org_effective_tier` — that RLS
+writer.** Its 15 entries are read-only predicates — the `*_in_org` FK-org
+guards, `module_enabled`, `org_can_enable_module`, `org_effective_tier` — that RLS
 policies and other function bodies evaluate *as the user*, which is precisely
 why INV-C1 requires them to keep `authenticated` `EXECUTE`. Each answers a
 boolean about a caller-supplied uuid — `assert_location_in_org` returns void and
@@ -534,12 +633,34 @@ now judges it on its body like everything else. "Reading past RLS is the point"
 justifies the `SECURITY DEFINER`; it never justified the missing authorization
 check.
 
-Reproduce (the `authenticated` twin of the INV-B1 query above):
+**A gate named in a comment is not a gate, and a predicate about a user
+belongs in the zero-argument set form.** Since S49 the sweep reads a body's
+code only: a gate name in a comment, a quoted string or a longer name does
+not count. `user_can_see_item_category` (0310) is a predicate about the user
+it is given. 0421 moved
+`categories_select` onto zero-argument sets that read `auth.uid()`
+themselves: the two category sets `inventory_items_select` already read
+(0229) and the membership set `stock_movements_select` reads. It took
+`authenticated`'s `EXECUTE` away from the function under the exception
+above, so the function left INV-25's population. The lesson for the next
+helper: a policy should read sets that derive the user from the session,
+not pass `auth.uid()` into a function that takes a user id and that
+`authenticated` may execute. The strip pass reads only bodies INV-27b
+accepts: a body with a form the pass does not follow (an `E''` string with
+`\'`, a dollar-quoted literal, a comment inside a comment, a quote left once
+the pass is done) is refused there. And a name proves a gate is called, not
+that the call decides anything.
+
+Reproduce (the `authenticated` twin of the INV-B1 query above; the body is read
+the way INV-25 reads it, comments and quoted strings removed first):
 
 ```sql
 select p.proname,
        pg_get_function_identity_arguments(p.oid) as args,
-       (p.prosrc ~* '(auth\.uid|has_org_role|has_permission|is_org_member)')
+       (regexp_replace(p.prosrc,
+                       $re$/\*(?:[^*]|\*+[^*/])*\*+/|--[^\n\r]*|(')(?:[^']|'')*(')|("(?:[^"]|"")*")$re$,
+                       ' \1\2\3 ', 'g')
+          ~* $re$\m(auth\.uid|has_org_role|has_permission|is_org_member)\M$re$)
          as gated_in_body
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public' and p.prosecdef
@@ -551,9 +672,10 @@ select p.proname,
 ### INV-B4 — the same rule holds in the `ledger` schema
 
 - **Invariant**: every `SECURITY DEFINER` function in `ledger` that
-  `authenticated` can execute names an authorization gate in its own body, or
-  is on **allowlist F** (`_sec_inv_ledger_secdef_nogate_allow`), every entry of
-  which is a read-only predicate.
+  `authenticated` can execute names an authorization gate in its own code (not
+  in a comment or a quoted string, S49), or is on **allowlist F**
+  (`_sec_inv_ledger_secdef_nogate_allow`), every entry of which is a read-only
+  predicate.
 - **Why it matters**: PostgREST does not publish `ledger` (0359), but that
   schema is not private. `authenticated` holds `USAGE` on it and `EXECUTE` on
   its bodies, because the `SECURITY INVOKER` public wrappers call them as the
@@ -567,12 +689,14 @@ select p.proname,
   manager+ or `caller_can_write_location`. The one allowlisted entry,
   `ledger.cycle_count_line_superseded` (0369), returns a boolean, writes
   nothing, and answers only inside a ledger transaction.
-- **Tested at**: INV-31 (the sweep, plus allowlist F's own audit, which is
-  the view INV-26 reads: no stale entry, and no entry that writes, runs
+- **Tested at**: INV-31 (the sweep, reading bodies through the same strip
+  pass and `_sec_inv_gate_re` as INV-25, plus allowlist F's own audit, which
+  is the view INV-26 reads: no stale entry, and no entry that writes, runs
   `EXECUTE` or has a side effect, reaches a function that does, or reaches a
   function with no first-party body that allowlist K does not list) and
-  INV-32 (plants an ungated definer probe in `ledger` and a stale allowlist
-  row; both must be caught). INV-30c plants an allowlist-F entry that reaches
+  INV-32 (plants an ungated definer probe in `ledger`, two that name the
+  gates only in a comment or only in a quoted string, and a stale allowlist
+  row; all must be caught). INV-30c plants an allowlist-F entry that reaches
   a writer, and INV-30e one that runs `SET LOCAL`. The
   helper's gate is pinned line by line in
   [`0371_holdings_staff_scope.test.sql`](../../supabase/tests/0371_holdings_staff_scope.test.sql)
@@ -697,10 +821,14 @@ select p.proname,
   policy or a trigger reads to tell a write made inside one of this schema's
   functions from a direct one (the ledger guards, the `order_submissions`
   insert policy, the order top-up helper, the exchange item rule, the
-  `updated_at` trigger). A function that raises a flag opens that guard for
-  whatever it then does. Four flags also have a census in the test of the
-  migration that introduced them; this list holds all seven, and a flag
-  invented later has to be added to it.
+  `updated_at` trigger, the `idempotency_keys` guard). A function that raises
+  a flag opens that guard for whatever it then does. Four flags also have a
+  census in the test of the migration that introduced them; this list holds
+  all eight, and a flag invented later has to be added to it.
+  `stockpilot.idempotency_write` (0464, 0466) carries the transaction id, not
+  a fixed value: the `idempotency_keys` guard admits an API role's write only
+  when it equals `pg_current_xact_id()`, so a value left from another
+  transaction never opens it.
 - **Enforced by**: each writer raises its flag around its own statements and
   puts the previous value back before it returns. No Data API identity can set
   a setting directly: PostgREST runs one statement per request and does not
@@ -709,7 +837,7 @@ select p.proname,
   call names its setting with one quoted literal, so none takes a setting's
   name from its caller (INV-40d, described under INV-B6; test 18 of the same
   file).
-- **Tested at**: INV-40c (the census, against all 19 pairs of the seven flags:
+- **Tested at**: INV-40c (the census, against all 23 pairs of the eight flags:
   an unlisted pair or a stale row fails, by name) and INV-41c (plants an
   unlisted `set_config`, an unlisted `SET LOCAL` of a new flag, a flag name
   finished at run time and two bad allowlist-M rows; a function that only
@@ -717,7 +845,7 @@ select p.proname,
   `set_config` under a double-quoted name, `SET LOCAL` with a comment inside
   it, and a flag whose name has a third part, which is read whole). The
   `SET`-clause form is proved by INV-41e. Per flag: `0359` test 17, `0391`
-  G5, `0397` A1b and INV-40.
+  G5, `0397` A1b, INV-40, and `0464` P6 with `0466` P3 and G8.
 
 ---
 
@@ -814,16 +942,40 @@ actually fire.
   in the catalog flagged it; it was found by review (2026-09-25) and closed by
   0371, which split it into `FOR INSERT` and `FOR UPDATE` policies.
 - **Enforced by**: write policies on scoped tables are written per command.
-  Allowlist G holds two entries: `warehouses` (its admin `USING` is narrower
-  than its SELECT, so it cannot widen reads) and `purchase_orders`, a **known
-  gap deferred to 0372** (`purchase_orders_write`, manager or
-  `purchase_orders:manage`, widens reads past `purchase_orders:read` and the
-  warehouse scope; a plain split breaks PO numbering, because
-  `next_po_number` is invoker and counts only visible POs).
+  Allowlist G holds one entry: `warehouses` (its admin `USING` is narrower
+  than its SELECT, so it cannot widen reads). Since 0491 `purchase_orders`
+  has `purchase_orders_insert` and `purchase_orders_update`, each needing the
+  writer floor (a manager or `purchase_orders:manage`),
+  `purchase_orders:read` and, below manager, write access to the
+  destination's warehouse (`user_can_access_warehouse(..., 'write')`, where
+  the read policy asks `my_warehouse_ids()`: a viewer reads their
+  warehouses' purchase orders and changes none of them), with no `DELETE`
+  policy (`DELETE` is revoked, 0360). `purchase_order_items` has `_insert`,
+  `_update` and `_delete`, which need the parent purchase order readable by
+  the caller and, below manager, its destination's warehouse writable; the
+  recurring template write policies take the same rule. Lines and templates
+  stay readable by every member (`purchase_order_items_select` and
+  `recurring_po_templates_select` are unchanged). A purchase order
+  attachment, row and stored file, is read, added and removed only on a
+  purchase order the caller may read (the writes also keep the writer
+  floor), not by the write-level warehouse rule. `next_po_number` is
+  `SECURITY DEFINER` with its own gate (a manager or
+  `purchase_orders:manage`; with no user, only the service role and a call
+  with no request claims), so PO numbers count every purchase order whatever
+  the caller may read. Purchase orders are read through
+  `purchase_orders_select` alone. These rules read the destination's
+  warehouse from `locations.warehouse_id`, so
+  `tg_location_warehouse_move_guard` (`BEFORE UPDATE OF warehouse_id` on
+  `locations`) lets only a manager move a place to another warehouse.
 - **Tested at**: INV-35 (the sweep, plus a stale-entry audit of allowlist G)
   and INV-36 (plants a scoped table with a `FOR ALL` policy and a stale
   allowlist row; both must be caught). 0371's own test pins the exact policy
-  set on `item_stock_levels` (A1-A4).
+  set on `item_stock_levels` (A1-A4), and 0491's
+  ([`0491_purchase_order_access_by_warehouse.test.sql`](../../supabase/tests/0491_purchase_order_access_by_warehouse.test.sql))
+  the set on `purchase_orders` and `purchase_order_items` (C2) and the
+  write-level warehouse rule of every write policy (C11), with the reads and
+  writes of each persona (R, W, L, V), the numbering (N) and the place-move
+  guard (LM1, LM2, C12).
 
 ### INV-C5 — `order_submissions` is owner-only, and only the two writers insert into it
 
@@ -940,12 +1092,19 @@ actually fire.
     Returns module check. Every stock rule holds on that path (status gate,
     budget, latch, the planned-rack revalidation, holdings = on hand). Its
     revoke, with those suites moved to `close_return`, is a later slice.
-    (2) `idempotency_keys_write` still lets a manager write any key row of
-    their organization, the return scopes included: the RMA functions never
-    trust a row they did not complete (below), so a planted or edited row
-    can only turn a replay into `return_changed` or `idempotency_conflict`;
-    narrowing the policy would make supautils lock every policy_grants table
-    at push time for no further gain. The read boundary is also wider than
+    (2) Since 0466 no API role writes `idempotency_keys` directly: the
+    `trg_zz_idempotency_keys_guard` trigger refuses an insert or update by
+    `authenticated` or `anon` (42501 `idempotency_key_through_rpc`) unless
+    `stockpilot.idempotency_write` equals the transaction id, which only the
+    four SECURITY INVOKER key functions (`ledger.post_receipt_v2`,
+    `ledger.distribute_bundle`, `start_targeted_recount`,
+    `draft_order_shortfall_pos`) set around their own key writes (allowlist
+    M); nobody but the owner and `service_role` may delete a key row (0464).
+    The SECURITY DEFINER RMA functions run as the table owner and are not
+    held, and they still never trust a row they did not complete (below).
+    The policy `idempotency_keys_write` is unchanged (narrowing it would make
+    supautils lock every policy_grants table at push time; the guard does
+    the work). The read boundary is also wider than
     the app's `returns:read` gate: every member reads `returns`,
     `return_lines` and `return_overview` (requester email and the denial
     reason included); only `return_decisions` needs `returns:read` or
@@ -973,8 +1132,9 @@ actually fire.
     write locks the RMA row first under `lock_timeout = '5s'`, so a blocked
     caller is refused with 55P03, and no function raises 40001 or 40P01
     (PostgREST retries those forever). The functions never trust a key row
-    in `idempotency_keys` they did not write (managers may write that table
-    through the API): a create replays only an RMA of its own organization
+    in `idempotency_keys` they did not write (since 0466 an API role writes
+    that table only through the key functions; see residual 2 above): a
+    create replays only an RMA of its own organization
     and order that the same caller created (the staff path: its
     `requested_by` and `created` decision; the requester path: a requester
     RMA created on the same channel by the same actor, the token path keyed
@@ -1490,6 +1650,45 @@ actually fire.
   `permissions.override-clear.test.ts` and
   `permissions.restriction-rewrite.test.ts`.
 
+### INV-C10 — export events are recorded by the service role only
+
+- **Invariant**: `public.publish_outbox`, the one writer of the connector
+  export queue `outbox_events`, executes for `service_role` only, and its
+  body refuses (42501 `forbidden`) every caller that is not the service
+  role: a signed-in subject, the anon claim, and a session with no
+  `service_role` claim. `outbox_events` has row security on, keeps its
+  manager read rule (`outbox_events_select`) and has no member write rule;
+  anon holds no privilege on the table and authenticated holds `SELECT`
+  alone, for that rule. On the other connector tables (`connection_sync_log`,
+  `connection_mappings`, `integration_deliveries`, `org_connections`,
+  `integration_endpoints`, `carrier_shipments`) no function anon or
+  authenticated may execute writes or names one of them, and their member
+  write rules are exactly a named list, each with its reason; a separate
+  change replaces those rules.
+- **Why it matters**: the connector drain sends what the queue holds to the
+  organization's accounting system and help desk. An event belongs in the
+  queue only after the action it reports, done by someone allowed to do it.
+  The app checks that action's permission and then records the event through
+  its service client (`apps/web/src/server/lib/outbox-events.ts`), so the
+  database leaves recording to the service role.
+- **Enforced by**: the function's grants and the check at the top of its
+  body, the table's privileges and its one rule (migration 0501). App side: every export event goes
+  through the one helper, on the service client, after the action and its
+  permission check.
+- **Tested at**:
+  [`0501_publish_outbox_service_role_only.test.sql`](../../supabase/tests/0501_publish_outbox_service_role_only.test.sql)
+  (F: the function's grants and contract; R: every rank, anon and a
+  session without claims refused, by the body too with EXECUTE granted
+  back; V: the service role records each topic the app sends, once; T: the
+  table's rule and privileges, an admin's insert, update, delete and
+  truncate refused, a manager still reads; A: the migration's preflight and
+  lock prelude),
+  [`0501_export_queue_writers.test.sql`](../../supabase/tests/0501_export_queue_writers.test.sql)
+  (the class, with planted probes for each detector) and the re-pinned
+  [`0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql`](../../supabase/tests/0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql)
+  (tests 8-10). App side: `src/test/outbox-publish-sites.guard.test.ts` and
+  `src/server/lib/outbox-events.test.ts`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
@@ -1614,7 +1813,10 @@ migration; INV-16 fails if that is forgotten.
   outbound email), 12 with a size cap. Read scoping of `user-avatars` to the
   owning user's folder is proven end-to-end against `storage.objects` in
   `0322_quantity_guards_avatar_scope_override_clears.test.sql`, not merely as
-  policy text.
+  policy text. INV-42 (control INV-42b, from 0483) keeps every permissive
+  `storage.objects` policy limited to one named bucket, no policy naming
+  `held-uploads` and none on `storage.buckets`, so a private bucket with no
+  policy of its own stays out of reach of anon and authenticated.
 
 ---
 
@@ -2211,7 +2413,23 @@ it must not.
   silently low "movements since". It gates in its body (signed in,
   `is_org_member(org)`, `caller_can_read_item` per item, the item in the org),
   returns counts and the count's own facts only, never a movement row, and
-  takes at most 500 ids. `location_holdings_visible(location)` is
+  takes at most 500 ids. The item's last count and the open count holding it
+  come only from a count line in the caller's warehouses
+  (`cycle_count_lines_select`'s count and warehouse arms written inline, as in
+  `cycle_count_line_progress`); otherwise those fields are null (0512, S48).
+  Since 0513 (S93) the count tables' read rules also ask a count permission
+  (`cycle_counts:read` or `stock:adjust`) and the card does not: the
+  Physical count card is for every reader of the item, by design. So for a
+  member who holds a count permission the card equals a direct read under the
+  line rule, and a member without one (a viewer by default) still sees the
+  card's count facts (the count's number, who counted and when, the counted
+  and on-record quantities, the open count holding the item) though a direct
+  read of the count or its lines shows nothing. Pinned for every persona in
+  [`0512_cycle_count_edges.test.sql`](../../supabase/tests/0512_cycle_count_edges.test.sql),
+  [`0512_cycle_count_item_page_parity.test.sql`](../../supabase/tests/0512_cycle_count_item_page_parity.test.sql)
+  (P4: the viewer's card) and
+  [`0513_cycle_count_helpers_follow_count_reads.test.sql`](../../supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql)
+  (K1). `location_holdings_visible(location)` is
   `item_stock_levels_select`'s location clause for one location
   (`SECURITY INVOKER`), held equal to the policy for every persona of its
   pgTAP file, so the location page says "not in your warehouses" instead of
@@ -2309,26 +2527,28 @@ checked.
   A-E. The P0 (anon `EXECUTE` on ungated `SECURITY DEFINER` functions) is closed
   by migration 0318 for all 15 exploitable functions, and the class — not just
   those 15 — is now covered by an allowlist-based sweep.
-- **The same class recurred once on the `authenticated` role** and is closed:
+- **The same class has recurred on the `authenticated` role** and is closed:
   SP-001, SP-059 and the `_cycle_count_location_facts` leak (section 2, INV-B3)
   — four definer functions any signed-in user could execute with no
   authorization in their bodies — closed by migrations 0346 and 0350 and swept
   from then on by INV-25/26. It is recorded on its own line rather than folded
   into the one above because it is the counterexample to reading that line as
   permanent: the sweep that would have caught it did not exist on the day the
-  first P0 was declared closed.
+  first P0 was declared closed. S49 found a second instance in the sweep
+  itself: INV-25 counted a gate name in a comment as a gate. Since 0421 it
+  reads code only, and `user_can_see_item_category` is no longer one of the
+  functions it judges.
 - **A high-assurance baseline is implemented and covered by executable
-  invariants**: 58 class-wide assertions in
-  `supabase/tests/security_invariants.test.sql`, plus the 101 other pgTAP
-  files and the 342 vitest files on the manifests of
+  invariants**: 64 class-wide assertions in
+  `supabase/tests/security_invariants.test.sql`, plus the 107 other pgTAP
+  files and the 390 vitest files on the manifests of
   `scripts/security-test.sh`, gated together as `pnpm security:test` and
   wired into CI.
 - **Two risks are accepted and tracked**, not closed (section 7), each with a
   stated prerequisite and a pgTAP pin.
-- **One known gap is recorded (0371)**: `purchase_orders_write` is a
-  `FOR ALL` policy on a warehouse-scoped table, so a member holding
-  `purchase_orders:manage` reads every warehouse's POs (INV-C4). It is on
-  allowlist G as deferred to 0372, so it too is visible in every run.
+- **No `FOR ALL` policy sits on a warehouse-scoped table but `warehouses`'
+  admin policy** (INV-C4): `purchase_orders` has `INSERT` and `UPDATE`
+  policies since 0491, and allowlist G no longer lists it.
 - **The tests have been mutation-checked**: a deliberate violation of six
   distinct invariants turned 10 of the 23 assertions that existed at the time
   red, and the database was restored afterwards. The recipes for repeating that
@@ -2338,7 +2558,9 @@ checked.
   INV-35 (0371) follow the same pattern through INV-32, INV-34 and INV-36, and
   so do INV-15 and INV-16 (through INV-18b and INV-18c), INV-27 and INV-27b
   (through INV-28b), the call walk and the side-effect arm of INV-26 and
-  INV-31 (through INV-30c, INV-30d and INV-30e), INV-5, INV-6 and INV-11 on a
+  INV-31 (through INV-30c, INV-30d and INV-30e), their structure-or-privilege
+  arm (through INV-30f and INV-30g), INV-30h (through INV-30i), INV-5, INV-6
+  and INV-11 on a
   partitioned table (through INV-7b and INV-11b), INV-40b (through INV-41b
   and INV-41e), INV-40c (through INV-41c and INV-41e) and INV-40d (through
   INV-41d).

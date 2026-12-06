@@ -11,23 +11,19 @@ import {
   SHELF_SCAN_RESPONSE_SCHEMA,
   type ShelfScanLineInput,
 } from '@/lib/ai/shelf-scan';
-import { scanDocumentBytes, THREAT_MESSAGES } from '@/lib/document-threat-scan';
 import { checkRateLimit } from '@/lib/rate-limit';
-import {
-  isSniffedKindAllowedInBucket,
-  MIME_FOR_KIND,
-  sniffImage,
-} from '@/lib/image-signature';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-  forbiddenOrInternalResponse,
   internalErrorResponse,
   unreadableRequestResponse,
   VISION_FAILED_MESSAGE,
 } from '@/server/lib/api-error-response';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import { CycleCountsService } from '@/server/services/cycle-counts';
-import { ServiceError } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -61,7 +57,7 @@ export async function POST(
 
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A malformed id is a 400 before anything is read with it (B63).
   const invalidId = invalidPathIdResponse(cycleCountId, 'That cycle count id is not valid.');
@@ -123,7 +119,7 @@ export async function POST(
   try {
     lineSet = await svc.getLineSetForAiScan(cycleCountId);
   } catch (e) {
-    return serviceErrorToResponse(e, ctx.organizationId);
+    return serviceErrorResponse(e, 'cycle_counts.ai_scan', { organizationId: ctx.organizationId });
   }
   if (lineSet.length === 0) {
     return NextResponse.json(
@@ -153,23 +149,21 @@ export async function POST(
   // than as the fetch-back-and-delete the attachment finalizes need. Nothing
   // unverified reaches storage at all, and — the point the upload-security
   // brief makes separately — nothing unverified reaches the AI provider.
-  const sniffedPhoto = sniffImage(new Uint8Array(photoBytes));
-  if (!sniffedPhoto || !isSniffedKindAllowedInBucket(sniffedPhoto.kind, 'cycle-count-scans')) {
-    return NextResponse.json(
-      {
-        error: 'invalid_image',
-        message: 'This file could not be uploaded because it failed our security checks.',
-      },
-      { status: 422 },
-    );
-  }
-
+  //
   // And whether anything is hiding after the end of the image. Cheap here
   // because the bytes are already in hand — no second read, no signed URL.
-  const photoThreat = scanDocumentBytes(new Uint8Array(photoBytes), sniffedPhoto.kind);
-  if (photoThreat) {
+  // Both are the one upload check (part 6), which records a refusal as a
+  // security event in this organization. The kinds are the bucket's pin
+  // (cycle-count-scans: PNG, JPEG, WebP).
+  const checkedPhoto = await checkUploadBytes(new Uint8Array(photoBytes), {
+    surface: 'cycle_count_scan',
+    accept: ['png', 'jpeg', 'webp'],
+    organizationId: ctx.organizationId,
+    headers: req.headers,
+  });
+  if (!checkedPhoto.ok) {
     return NextResponse.json(
-      { error: 'invalid_image', message: THREAT_MESSAGES[photoThreat.code] },
+      { error: 'invalid_image', message: checkedPhoto.message },
       { status: 422 },
     );
   }
@@ -179,7 +173,7 @@ export async function POST(
     .upload(photoStoragePath, photoBytes, {
       // The SNIFFED mime, never the declared one — the stored value is what
       // storage later serves this object as.
-      contentType: MIME_FOR_KIND[sniffedPhoto.kind],
+      contentType: checkedPhoto.mime,
       upsert: false,
     });
   if (uploadErr) {
@@ -191,6 +185,16 @@ export async function POST(
       extra: { step: 'upload' },
     });
   }
+  // The stored photo (the bytes the check passed above), sent to the
+  // known-malware scanner after the response; record only (stage 6e-2).
+  scanStoredUploadLater({
+    store: admin.storage.from('cycle-count-scans'),
+    path: photoStoragePath,
+    sizeBytes: photoBytes.byteLength,
+    surface: 'cycle_count_scan',
+    organizationId: ctx.organizationId,
+    headers: req.headers,
+  });
 
   // Mint a signed URL the mobile client can use to render the photo
   // on the review screen. 1 hour TTL — review session is short and
@@ -266,7 +270,7 @@ export async function POST(
     });
     scanId = inserted.id;
   } catch (e) {
-    return serviceErrorToResponse(e, ctx.organizationId);
+    return serviceErrorResponse(e, 'cycle_counts.ai_scan', { organizationId: ctx.organizationId });
   }
 
   return NextResponse.json({
@@ -276,24 +280,6 @@ export async function POST(
   });
 }
 
-function serviceErrorToResponse(e: unknown, organizationId: string): NextResponse {
-  if (e instanceof ServiceError) {
-    const status =
-      e.code === 'not_found'
-        ? 404
-        : e.code === 'forbidden' || e.code === 'module_disabled'
-          ? 403
-          : e.code === 'validation_error'
-            ? 400
-            : 500;
-    return NextResponse.json({ error: e.code, message: e.message }, { status });
-  }
-  // The count's warehouse gate (assertSessionAccess) refuses with a
-  // ForbiddenError: a 403 with its own words, or a 503 to retry when the
-  // caller's own warehouse access could not be read. Not an unexpected error
-  // (S16 review round 1, as distribute).
-  return forbiddenOrInternalResponse(e, 'cycle_counts.ai_scan', { organizationId });
-}
 
 function safeJsonParse(s: string): unknown {
   try {

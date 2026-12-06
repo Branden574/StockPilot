@@ -1,5 +1,5 @@
 import type { Role } from './roles';
-import { isManagerOrAbove } from './terminology';
+import { ROLE_LABELS } from './terminology';
 
 export const PERMISSIONS = [
   'organization:update',
@@ -277,8 +277,95 @@ export function canDistributeBundles(ctx: {
   readonly role: Role;
   readonly permissions?: ReadonlySet<Permission>;
 }): boolean {
-  return isManagerOrAbove(ctx.role) && can(ctx, 'bundles:distribute');
+  return roleCanHandOutKits(ctx.role) && can(ctx, 'bundles:distribute');
 }
+
+/**
+ * Whether to OFFER New, Edit, Archive, Restore and Assemble on the kits pages
+ * (B158 t). bundles:manage alone is not enough: the bundles_insert and
+ * bundles_update policies admit manager or above only (0140), and
+ * assemble_bundle asks has_org_role(org, 'manager') itself, so staff granted
+ * bundles:manage by an override were offered buttons the database refused.
+ * The control follows both, as canDistributeBundles does: the permission
+ * (overrides apply) AND manager or above (the same role floor).
+ */
+export function canManageBundles(ctx: {
+  readonly role: Role;
+  readonly permissions?: ReadonlySet<Permission>;
+}): boolean {
+  return roleCanHandOutKits(ctx.role) && can(ctx, 'bundles:manage');
+}
+
+/**
+ * Whether a member's ROLE lets them hand out a kit, whatever their
+ * permissions. distribute_bundle's body reads the kit with SELECT ... FOR
+ * UPDATE, which the bundles_update policy's USING filters (manager or above),
+ * and then asks has_org_role(org, 'manager') itself, so below manager the
+ * database refuses every hand-out: from the Bundles page, the API and the
+ * Schedule's completion alike. The permission is asked beside it where the
+ * database asks it (canDistributeBundles above; the Schedule's completion
+ * needs the role only, 0415). Every app check of the role floor (the bundle
+ * page and the phone's Distribute, BundlesService.distribute and
+ * ScheduleService.update) asks this one function, so a change of that floor
+ * in the database is made here once. A role that is not one of the five
+ * (unknown, empty, null or missing) answers false, so every check refuses.
+ */
+export function roleCanHandOutKits(role: Role): boolean {
+  return ROLE_LABELS[role]?.isManager === true;
+}
+
+/**
+ * Whether a member's ROLE lets them post a receipt on a purchase order,
+ * whatever their permissions. post_receipt_v2 locks the purchase order with
+ * SELECT ... FOR UPDATE, which purchase_orders_select and purchase_orders_update
+ * filter (purchase_orders:read, and manager or purchase_orders:manage), and
+ * then asks has_org_role(org, 'manager') itself, so below manager the
+ * database refuses every receipt, a grant of purchase_orders:manage included. A role that is not one of the five answers
+ * false.
+ */
+export function roleCanReceivePurchaseOrders(role: Role): boolean {
+  return ROLE_LABELS[role]?.isManager === true;
+}
+
+/**
+ * Whether a member may post a receipt: the rule the database applies, asked
+ * in one place by ReceivingService.postReceipt, the web purchase order page
+ * and the phone's purchase order screen.
+ *   - manager or above (roleCanReceivePurchaseOrders: post_receipt_v2's own
+ *     check, and the order's row lock);
+ *   - stock:adjust (the post_receipt_v2 wrapper asks has_permission; an
+ *     override applies through the effective set);
+ *   - purchase_orders:read (the order's row lock reads it under
+ *     purchase_orders_select, so a member without it gets po_not_found).
+ * A grant of purchase_orders:manage below manager stops at the role check.
+ * Reversing a receipt asks the same rule: reverse_receipt's wrapper asks
+ * has_permission(stock:adjust), its body asks has_org_role(org, 'manager')
+ * and locks the receipt's purchase order as the caller, so
+ * ReceivingService.reverseReceipt and the web's Reverse ask this function
+ * too (the phone does not reverse receipts).
+ * supabase/tests/receipt_post_rule.test.sql pins the database's side for
+ * every role and override, for a post and for a reversal, and
+ * receipt-post-rule.parity.test.ts in apps/web checks this function against
+ * the same table.
+ */
+export function canPostReceipt(ctx: {
+  readonly role: Role;
+  readonly permissions?: ReadonlySet<Permission>;
+}): boolean {
+  return (
+    roleCanReceivePurchaseOrders(ctx.role) &&
+    can(ctx, 'stock:adjust') &&
+    can(ctx, 'purchase_orders:read')
+  );
+}
+
+/** Said where Receive would be, and as the refusal of a receipt post, to a
+ *  member below manager. Web and phone. */
+export const RECEIVE_MANAGER_ONLY_COPY = 'Only a manager can receive purchase orders.';
+
+/** The refusal of a receipt reversal to a member below manager (canPostReceipt
+ *  is false for them while they hold stock:adjust). */
+export const REVERSE_MANAGER_ONLY_COPY = 'Only a manager can reverse a receipt.';
 
 export function assertPermission(role: Role, permission: Permission): void {
   if (!hasPermission(role, permission)) {
@@ -415,15 +502,20 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   'locations:read',
   'categories:read',
   'suppliers:read',
+  // RLS enforces it (purchase_orders_select), and binds managers and admins
+  // too: no purchase order policy widens the read.
   'purchase_orders:read',
   'reports:read',
   'activity_logs:read',
   'billing:read',
   // Auditor read surfaces (mig 0279) — RLS read floors verified per table:
-  // cycle_counts / bundles / returns SELECT policies allow any active org
-  // member; schedule allows org members (with a warehouse condition);
-  // rentals reads are warehouse-scoped exactly like items:read. The app-layer
-  // gate is therefore the sole restriction, so a grant is fully effective.
+  // bundles / returns SELECT policies allow any active org member; schedule
+  // allows org members (with a warehouse condition); rentals and (since S48)
+  // cycle_counts reads are warehouse-scoped like items:read, so an auditor
+  // who needs every warehouse gets the all-warehouses flag. Within the
+  // member's warehouses the app-layer gate is the sole restriction, so a
+  // grant is fully effective there. cycle_counts and cycle_count_lines also
+  // ask for cycle_counts:read or stock:adjust in the database (0513).
   'cycle_counts:read',
   'schedule:read',
   'bundles:read',
@@ -520,7 +612,7 @@ export const PERMISSION_META: Record<Permission, PermissionMeta> = {
   'organization:update': {
     group: 'Organization',
     label: 'Edit organization details',
-    description: 'Rename the workspace, change terminology labels.',
+    description: 'Rename the workspace, change terminology labels. Also opens the Admin section.',
   },
   'billing:read': {
     group: 'Organization',
@@ -654,7 +746,7 @@ export const PERMISSION_META: Record<Permission, PermissionMeta> = {
   'purchase_orders:manage': {
     group: 'Purchase orders',
     label: 'Manage purchase orders',
-    description: 'Create, approve, receive, and cancel POs.',
+    description: 'Create, approve, and cancel POs. Receiving a PO needs a manager or above.',
   },
 
   'reports:read': {

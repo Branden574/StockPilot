@@ -199,3 +199,70 @@ describe('BarcodeDisplay: the dialog at phone width', () => {
     expect(select).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-offset-2');
   });
 });
+
+// B107: the label dialog never shows a status line, a response body or the
+// browser's words.
+describe('BarcodeDisplay: a label that could not be made', () => {
+  async function openDialog() {
+    render(<BarcodeDisplay itemId="item-1" itemName="Wireless Mouse" sku="WM-1" barcode="WM-1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Label' }));
+  }
+
+  it('says the label could not be made when the server refuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('stack trace here', { status: 500, statusText: 'Internal Server Error' }),
+      ),
+    );
+    await openDialog();
+    expect(await screen.findByText('The label could not be made. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/500|Internal Server Error|stack trace/)).toBeNull();
+  });
+
+  it('says the label could not be made when the answer is not an image', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response('<html>sign in</html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          }),
+      ),
+    );
+    await openDialog();
+    expect(await screen.findByText('The label could not be made. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/text\/html|sign in/)).toBeNull();
+  });
+
+  it('says the server could not be reached when the request gets no answer', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    await openDialog();
+    expect(
+      await screen.findByText("We couldn't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
+  it('says the label could not be made when the PNG cannot be drawn', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await openDialog();
+    const print = await screen.findByRole('button', { name: 'Print' });
+    await waitFor(() => expect(print).toBeEnabled());
+    const select = screen.getByLabelText('Label size') as HTMLSelectElement;
+    const sized = Array.from(select.options).find(
+      (o) => o.value !== 'auto' && o.value !== 'custom',
+    )!;
+    fireEvent.change(select, { target: { value: sized.value } });
+    fireEvent.click(screen.getByRole('button', { name: /Download PNG \(Phomemo\)/ }));
+    expect(await screen.findByText('The label could not be made. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/Canvas 2D context/)).toBeNull();
+  });
+});

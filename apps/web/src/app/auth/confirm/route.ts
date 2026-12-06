@@ -2,15 +2,20 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { confirmLanding } from '@/lib/auth/confirm-landing';
 import {
+  emailChangeRequestTimeMissing,
   lookUpConfirmRecipient,
   pendingEmailChangeFor,
   verifyConfirmRecipient,
   type ConfirmRecipientAccount,
 } from '@/lib/auth/confirm-link';
 import { fetchSiteIsElsewhere } from '@/lib/auth/cross-site-request';
+import { noteLoginDevice } from '@/lib/auth/login-device';
+import { newSessionIdOf } from '@/lib/auth/new-session-id';
+import { clientIpForRecord, clientPlaceFromHeaders } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { createClient } from '@/lib/supabase/server';
 import { completeEmailChange, EMAIL_CHANGE_RETURN_PATH } from '@/server/services/email-change';
+import { defer } from '@/server/services/lib/defer';
 
 import {
   PRESS_GATE_FORM_ATTR,
@@ -65,7 +70,8 @@ import type { EmailOtpType } from '@supabase/supabase-js';
  *     moved or relabelled `r` gets the type's refused answer and one past its
  *     hour the expired answer, with no lookup. An email-change link whose
  *     change GoTrue no longer holds (done, cancelled, or replaced by a newer
- *     request) gets the expired answer and no address. POST checks `r` again
+ *     request), or whose pending change comes back without a readable request
+ *     time, gets the expired answer and no address. POST checks `r` again
  *     before verifyOtp, so the token is not spent;
  *   - a browser already signed in as another account is told both addresses
  *     (and the one already signed in as the link's account is told nothing);
@@ -476,11 +482,22 @@ export async function GET(request: NextRequest) {
   if (type === 'email_change') {
     // GoTrue keeps one pending change, and every new request replaces the
     // links of the last one. A link whose change is done, cancelled or
-    // replaced gets the expired answer and no address: the account's
+    // replaced, or whose pending change GoTrue gives no readable request time
+    // for, gets the expired answer and no address: the account's
     // addresses now are not the ones it was sent for (a link sent to a
     // mistyped address must not show the corrected one).
     const pending = pendingEmailChangeFor(account, verdict.issued);
-    if (pending === null) return expiredAnswer(origin, type);
+    if (pending === null) {
+      if (emailChangeRequestTimeMissing(account)) {
+        // A password change clears GoTrue's request time and both link tokens
+        // and keeps the pending address, so the links of that change no longer
+        // verify. Logged with the type only (never the id, an address, the
+        // token or r); not a report, since the link can be opened any number
+        // of times within its hour.
+        console.info('[auth/confirm] email change pending without a request time', { type });
+      }
+      return expiredAnswer(origin, type);
+    }
     line = emailChangeLine(account.email, pending);
     newEmail = pending;
   } else {
@@ -567,7 +584,7 @@ export async function POST(request: NextRequest) {
   const recipient = verdict.userId;
 
   if (tokenHash && type && ALLOWED_TYPES.has(type as EmailOtpType)) {
-    const supabase = await createClient();
+    const supabase = await createClient({ userAgent: request.headers.get('user-agent') });
     const { data, error } = await supabase.auth.verifyOtp({
       type: type as EmailOtpType,
       token_hash: tokenHash,
@@ -629,9 +646,68 @@ export async function POST(request: NextRequest) {
     }
 
     if (!error) {
+      if (data?.session && SIGN_IN_LINK_TYPES.has(type)) {
+        // Nothing the note does, not even preparing it, may reach the
+        // redirect: the token is spent, and the person must land.
+        try {
+          noteEmailedLinkSignIn(request, supabase, data.session);
+        } catch {
+          // Never the answer's problem. The sign-in goes un-noted.
+        }
+      }
       return NextResponse.redirect(`${origin}${landingFor(type, next)}`, 303);
     }
   }
 
   return failureRedirect(origin, type);
+}
+
+/**
+ * The emailed link that is a member's sign-in (part 3, sign-in alerts): a
+ * password-reset (recovery) link. It makes a session without the password
+ * step, so it is a sign-in the account's owner should hear about from a new
+ * device or a new country, the same as a password sign-in.
+ *
+ * ONLY recovery (review 1, finding 4). A magic link is NOT noted: in this app
+ * it is not a member's way in. The portal invitation of an account that
+ * already exists travels as one (server/services/customers.ts), and the only
+ * others are minted by the app's own tools; noting them wrote device and
+ * country rows for portal accounts and tool runs, and could send them an
+ * alert whose words and buttons are a member's. An invite makes the account
+ * (its first device is the silent baseline anyway), an email change is not a
+ * sign-in, and a sign-up is not a type this route takes. The type compared
+ * here passed ALLOWED_TYPES above; nothing else from the request decides it.
+ */
+const SIGN_IN_LINK_TYPES: ReadonlySet<string> = new Set(['recovery']);
+
+/**
+ * Notes the device, the place and the session of a sign-in by emailed link,
+ * AFTER the response (defer): the redirect and its timing are the same as
+ * before. The request's headers are read now, since they are the sign-in's;
+ * the session id is read from the new session's own token, verified, inside
+ * the deferred work. The note never throws (lib/auth/login-device.ts), and
+ * the caller holds everything here in a try/catch of its own.
+ */
+function noteEmailedLinkSignIn(
+  request: NextRequest,
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  session: { access_token: string; user: { id: string; email?: string | null } },
+): void {
+  const userId = session.user.id;
+  const email = session.user.email ?? null;
+  const accessToken = session.access_token;
+  const userAgent = request.headers.get('user-agent');
+  const ip = clientIpForRecord(request.headers);
+  const place = clientPlaceFromHeaders(request.headers);
+  defer(async () =>
+    noteLoginDevice({
+      userId,
+      email,
+      userAgent,
+      ip,
+      place,
+      sessionId: await newSessionIdOf(supabase, accessToken, userId),
+      client: 'web',
+    }),
+  );
 }

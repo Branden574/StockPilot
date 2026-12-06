@@ -72,10 +72,9 @@ import { canManageOrderItems } from '@/server/services/order-catalog-visibility'
  * id is compared in its stored, lower-case form (a phone may send capitals).
  * Only the caller's own scope read (their client, their helpers) starts
  * alongside it; every shared read waits for it.
- * assertWarehouseAccess alone is not enough (it returns early for full-access
- * roles), and the sites loader reads with the admin client by warehouse only,
- * so a foreign id would answer another organization's site names and
- * addresses.
+ * The sites loader reads with the admin client by warehouse only, so the
+ * perimeter is this list itself (non-archived, the caller's own client), read
+ * before any of it, and an id outside it never reaches that loader.
  *
  * NO PRICE. The web catalog row carries `price` (retail, falling back to unit
  * cost); the phone's item is built field by field and never spread from it.
@@ -298,9 +297,12 @@ export class OrderStorefrontService {
    * and photo URL are never sent (0413, design 5.1).
    *
    * The scope key STARTS WITH the perimeter read instead of after it: it is
-   * the caller's own five helper reads through ctx.supabase (none takes the
-   * warehouse id; the id only picks from their answers), so it reads nothing
-   * the caller could not, and a staff member or viewer saves a round trip.
+   * the caller's own five helper reads through ctx.supabase, so it reads
+   * nothing the caller could not, and a staff member or viewer saves a round
+   * trip. Since B90 the charter helper's paged read is filtered by the
+   * requested warehouse id before the perimeter check: the id is a validated
+   * uuid and the helper answers only for auth.uid(), so the filter can only
+   * narrow the caller's own rows, never reveal another's.
    * Every shared read (the cached rows here; sites, kits and photos in the
    * callers) still waits for the perimeter. A refused warehouse leaves the
    * scope read to finish on its own, its failure swallowed, never unhandled.

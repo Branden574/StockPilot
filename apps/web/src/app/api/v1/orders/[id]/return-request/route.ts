@@ -5,7 +5,7 @@ import { parseReturnBody } from '@stockpilot/core';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mfaGateError } from '@/server/services/context';
 import { createMemberReturn } from '@/server/services/returns';
-import { loadMemberReturnSheet } from '@/server/services/returns-requester';
+import { loadMemberReturnSheet } from '@/server/services/returns-requester-cached-photos';
 
 import { badBody, NO_STORE, readJson, returnsErrorResponse } from '../../../returns/http';
 

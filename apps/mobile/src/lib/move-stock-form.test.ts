@@ -621,7 +621,7 @@ describe('the move-stock sheet: the four fields ARE the destination (books)', ()
   });
 
   it('a chip FILLS the fields for a book, and there is no "+ New" chip or Rack|Crate toggle for one', () => {
-    expect(modal).toContain('setFields(fieldsFromDestination(d))');
+    expect(modal).toContain('setFields(fieldsFromDestination(target))');
     expect(modal).toContain('{!isBook && canCreateLocation ? (');
     expect(modal).not.toContain('NEW LOCATION TYPE');
     expect(modal).not.toContain('setNewKind(');

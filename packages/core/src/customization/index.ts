@@ -6,7 +6,7 @@
  * persists the config onto the organizations row (jsonb columns added in 0158).
  *
  * THE SECURITY BOUNDARY: the nav override layer runs AFTER resolveSurface (which
- * already filters by module-on / requiresAdmin / requires-permission). It may
+ * already filters by module-on / requires-permission). It may
  * ONLY hide, rename, or reorder items that resolveSurface already returned, plus
  * append explicitly-defined custom links (validated by isSafeNavHref). It is
  * STRUCTURALLY INCAPABLE of surfacing nav for a module the org has not enabled:
@@ -318,7 +318,6 @@ export function applyNavOverrides(
         iconName,
         section,
         sortOrder: typeof link.sortOrder === 'number' ? link.sortOrder : Number.MAX_SAFE_INTEGER,
-        requiresAdmin: false,
       };
       const arr = customBySection.get(section) ?? [];
       arr.push(item);

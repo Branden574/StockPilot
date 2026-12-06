@@ -78,6 +78,13 @@ vi.mock('./supabase', () => ({
     h.log.push('check');
     return h.authAnswer();
   },
+  // The session stored on the phone: the one getSession() hands the listener
+  // (its own token), so the stored-session check before the sign-out passes.
+  readDeviceSessionTokens: async () => {
+    const res = (await h.getSession()) as { data?: { session?: { access_token?: string } | null } };
+    const token = res?.data?.session?.access_token;
+    return token ? { userId: 'u1', accessToken: token, refreshToken: 'r' } : null;
+  },
 }));
 // The device steps (push-unbind.ts has its own tests): recorded in order.
 vi.mock('./push-unbind', () => ({

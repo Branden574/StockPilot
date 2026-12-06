@@ -57,8 +57,8 @@
  *   permission check (the gate) before the event, in the same member or, for
  *   a private member, in its one caller before the call. A site with no
  *   signed-in member passes the first argument written in SITES, and every
- *   binding that argument reads is pinned to where it comes from (the link
- *   resolved by its token hash; the database function's answer).
+ *   binding that argument reads is pinned to where it comes from (the
+ *   database function's answer).
  *
  * WHAT IT DOES NOT HOLD. It reads code as written. Code built to hide a call
  * (names assembled across modules, eval or new Function, Reflect.get, a client
@@ -140,7 +140,7 @@ type Site =
       bindings: Record<string, string[]>;
     };
 
-const ROUTE = 'apps/web/src/app/api/v1/public/order-requests/route.ts';
+const CONFIRM_ROUTE = 'apps/web/src/app/r/confirm/submit/route.ts';
 const RETURNS = 'apps/web/src/server/services/returns.ts';
 const PO = 'apps/web/src/server/services/purchase-orders.ts';
 
@@ -190,24 +190,17 @@ const SITES: Record<string, Site> = {
       ctx: ['param:RequesterOrderRef'],
     },
   },
-  [`${ROUTE}#POST`]: {
+  [`${CONFIRM_ROUTE}#POST`]: {
     kind: 'resolved',
     topic: 'public_request.created',
-    firstArg: "{organizationId,resolvedBy:'public_request_link'}",
+    firstArg: "{organizationId,resolvedBy:'public_request_confirmation'}",
     bindings: {
-      // The organization of the open link found by the token's hash, else of
-      // the legacy organization token's hash; never a field of the body.
-      organizationId: [
-        'let:<no value>',
-        'organizationId=link.organization_id',
-        'organizationId=(orgas{id:string}).id',
-      ],
-      link: ['const:(linkRowRawasPublicLinkRow|null)??null'],
-      linkRowRaw: [
-        "data<-awaitadmin.from('public_request_links').select('id,organization_id,active,expires_at,available_from,available_until,default_max_qty',).eq('token_hash',sha256Hex(body.token)).maybeSingle()",
-      ],
-      org: [
-        "data<-awaitadmin.from('organizations').select('id').eq('public_request_token_hash',sha256Hex(body.token)).maybeSingle()",
+      // The organization the confirm function answered for the request it
+      // confirmed (the request id and the confirmation token's hash name it);
+      // never a field of the form.
+      organizationId: ["const:typeofdata==='string'&&data!==''?data:null"],
+      data: [
+        "data<-awaitadmin.rpc('confirm_public_order_request',{p_id:id,p_token_hash:tokenHash,})",
       ],
       admin: ['const:createAdminClient()'],
     },
@@ -800,7 +793,7 @@ const ADVICE = {
   firstArg:
     "Pass the first argument exactly as SITES pins it; the organization comes from the server's own resolution, never from the request.",
   binding:
-    "The organization must come from the server's own resolution (the link by its token hash; the database function's answer). Put it back, or, after review, update the binding pin in SITES.",
+    "The organization must come from the server's own resolution (the database function's answer). Put it back, or, after review, update the binding pin in SITES.",
   context: "Pass this.ctx, the service's checked context, as the first argument.",
   gate: 'Put the permission check back before the event; never move the event above it.',
   moved: 'The member was renamed or removed: read it, then update the SITES key.',
@@ -1161,7 +1154,7 @@ describe('the guard can fail (planted probes)', () => {
   it.each([
     [
       'an aliased import in a site file',
-      ROUTE,
+      CONFIRM_ROUTE,
       (s: string) =>
         s.replace(
           "import { publishOutboxEventForResolvedOrganization } from '@/server/lib/outbox-events';",
@@ -1170,7 +1163,7 @@ describe('the guard can fail (planted probes)', () => {
     ],
     [
       'a namespace import in a site file',
-      ROUTE,
+      CONFIRM_ROUTE,
       (s: string) =>
         s.replace(
           "import { publishOutboxEventForResolvedOrganization } from '@/server/lib/outbox-events';",
@@ -1192,7 +1185,7 @@ describe('the guard can fail (planted probes)', () => {
     ],
     [
       'an aliased import, called under its new name',
-      "import { publishOutboxEventForResolvedOrganization as rec } from '@/server/lib/outbox-events';\nexport async function f() { await rec({ organizationId: 'x', resolvedBy: 'public_request_link' }, { topic: 'public_request.created', aggregateId: 'x', payload: {} }); }",
+      "import { publishOutboxEventForResolvedOrganization as rec } from '@/server/lib/outbox-events';\nexport async function f() { await rec({ organizationId: 'x', resolvedBy: 'public_request_confirmation' }, { topic: 'public_request.created', aggregateId: 'x', payload: {} }); }",
     ],
     [
       'a namespace import',
@@ -1223,7 +1216,7 @@ describe('the guard can fail (planted probes)', () => {
   });
 
   it('the helper kept in a variable in a site file fails', () => {
-    const failures = changed(ROUTE, (s) =>
+    const failures = changed(CONFIRM_ROUTE, (s) =>
       s.replace(
         '  await publishOutboxEventForResolvedOrganization(\n',
         '  const rec = publishOutboxEventForResolvedOrganization;\n  await rec(\n',
@@ -1232,7 +1225,7 @@ describe('the guard can fail (planted probes)', () => {
     expect(failures.some((f) => f.includes('references the helper other than by calling it'))).toBe(
       true,
     );
-    expect(failures).toContain(`stale: SITES ${ROUTE}#POST records no export event`);
+    expect(failures).toContain(`stale: SITES ${CONFIRM_ROUTE}#POST records no export event`);
   });
 
   it('a new caller of the helper fails until it is reviewed', () => {
@@ -1363,50 +1356,54 @@ describe('the guard can fail (planted probes)', () => {
   });
 
   // Rule 6 for the two member-free sites: the first argument and where it comes from.
-  const routeKey = `${ROUTE}#POST`;
+  const confirmKey = `${CONFIRM_ROUTE}#POST`;
   const requesterKey = `${RETURNS}#createRequesterRpc`;
 
   it.each([
     [
-      'a field of the request body',
-      "    { organizationId, resolvedBy: 'public_request_link' },\n",
-      "    { organizationId: body.organizationId, resolvedBy: 'public_request_link' },\n",
+      'a field of the form',
+      "    { organizationId, resolvedBy: 'public_request_confirmation' },\n",
+      "    { organizationId: form?.get('org') as string, resolvedBy: 'public_request_confirmation' },\n",
     ],
     [
       'a spread over the resolved organization',
-      "    { organizationId, resolvedBy: 'public_request_link' },\n",
-      "    { organizationId, resolvedBy: 'public_request_link', ...override },\n",
+      "    { organizationId, resolvedBy: 'public_request_confirmation' },\n",
+      "    { organizationId, resolvedBy: 'public_request_confirmation', ...override },\n",
     ],
     [
       'another label',
-      "    { organizationId, resolvedBy: 'public_request_link' },\n",
+      "    { organizationId, resolvedBy: 'public_request_confirmation' },\n",
       "    { organizationId, resolvedBy: 'requester_return' },\n",
     ],
-  ])('the public route passing %s fails', (_label, from, to) => {
+  ])('the confirm route passing %s fails', (_label, from, to) => {
     expect(
-      changed(ROUTE, (s) => s.replace(from, to)).some((f) => f.startsWith(`${routeKey} passes `)),
+      changed(CONFIRM_ROUTE, (s) => s.replace(from, to)).some((f) =>
+        f.startsWith(`${confirmKey} passes `),
+      ),
     ).toBe(true);
   });
 
   it.each([
     [
-      'a request field renamed to organizationId just before the event',
-      '  const header = headerRow as OrderRequestRow;\n',
-      '  const header = headerRow as OrderRequestRow;\n  {\n    const { organizationId } = body as unknown as { organizationId: string };\n    void organizationId;\n  }\n',
+      'a form field renamed to organizationId just before the event',
+      '  const payload = await confirmedRequestPayload(admin, organizationId, id);\n',
+      '  const payload = await confirmedRequestPayload(admin, organizationId, id);\n  {\n    const { organizationId } = form as unknown as { organizationId: string };\n    void organizationId;\n  }\n',
     ],
     [
-      'the link organization overridden by the body',
-      '    organizationId = link.organization_id;\n',
-      '    organizationId = (body as unknown as { organizationId?: string }).organizationId ?? link.organization_id;\n',
+      'the answered organization overridden by the form',
+      "  const organizationId = typeof data === 'string' && data !== '' ? data : null;\n",
+      "  const organizationId = (form?.get('org') as string | null) ?? (typeof data === 'string' ? data : null);\n",
     ],
     [
-      'the link looked up by something other than the token hash',
-      ".eq('token_hash', sha256Hex(body.token))",
-      ".eq('id', body.warehouseId)",
+      'the request confirmed by something other than the token hash',
+      '    p_token_hash: tokenHash,\n',
+      '    p_token_hash: id,\n',
     ],
-  ])('the public route with %s fails', (_label, from, to) => {
+  ])('the confirm route with %s fails', (_label, from, to) => {
     expect(
-      changed(ROUTE, (s) => s.replace(from, to)).some((f) => f.startsWith(`${routeKey} binding `)),
+      changed(CONFIRM_ROUTE, (s) => s.replace(from, to)).some((f) =>
+        f.startsWith(`${confirmKey} binding `),
+      ),
     ).toBe(true);
   });
 
@@ -1439,12 +1436,12 @@ describe('the guard can fail (planted probes)', () => {
 
   it('a removed site is stale', () => {
     expect(
-      changed(ROUTE, (real) => {
+      changed(CONFIRM_ROUTE, (real) => {
         const start = real.indexOf('  await publishOutboxEventForResolvedOrganization(');
         const end = real.indexOf('  );\n', start) + '  );\n'.length;
         return real.slice(0, start) + real.slice(end);
       }),
-    ).toContain(`stale: SITES ${routeKey} records no export event`);
+    ).toContain(`stale: SITES ${confirmKey} records no export event`);
   });
   it.each([['apps/web/src/app/build/page.ts'], ['apps/web/src/server/out/x.ts']])(
     'a forbidden call in a source folder named like build output (%s) is caught',

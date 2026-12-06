@@ -7,16 +7,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * at once. One `.in()` past ~215 uuids answers 414 locally and fails as
  * "fetch failed" in production after ~7 s of retries. The catalog's item and
  * reservation reads ignored their errors: items silently dropped out and
- * reserved stock read as available, cached for 60 s. Both now throw (a throw
- * is never cached); categories and blur placeholders degrade, reported.
+ * reserved stock read as available, kept for 60 s. Both now throw (a throw
+ * is never kept); categories and blur placeholders degrade, reported.
  */
 
-const { reportError, adminRef, revalidateTag } = vi.hoisted(() => ({
+const { reportError, adminRef, forgetPublicCatalog } = vi.hoisted(() => ({
   reportError: vi.fn(async () => {}),
   adminRef: { current: null as unknown },
-  revalidateTag: vi.fn(),
+  forgetPublicCatalog: vi.fn(),
 }));
-vi.mock('next/cache', () => ({ unstable_cache: vi.fn((fn: unknown) => fn), revalidateTag }));
+vi.mock('./lib/public-catalog-memory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lib/public-catalog-memory')>()),
+  forgetPublicCatalog,
+}));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminRef.current }));
 vi.mock('./audit', () => ({ audit: vi.fn(async () => undefined) }));
@@ -31,6 +34,7 @@ import {
 } from '@/test/supabase-mock';
 
 import { audit } from './audit';
+import { forgetAllPublicCatalogs } from './lib/public-catalog-memory';
 import { getPublicCatalogForLink } from './public-catalog';
 import { PublicLinksService } from './public-links';
 
@@ -61,9 +65,6 @@ function catalogAdmin(
       error: null,
     },
     'inventory_items.select': (call) => {
-      // The ordering-visibility check after the cached read (0413): nothing
-      // was hidden recently. Not one of the item batches.
-      if (call.methods.includes('gte')) return { data: [], error: null };
       itemCalls += 1;
       const list = inList(call, 'id');
       lists.items.push(list);
@@ -113,6 +114,8 @@ function catalogAdmin(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Each test reads its own catalog: none is served from an earlier test's.
+  forgetAllPublicCatalogs();
 });
 
 describe('getPublicCatalogForLink with 250 eligible items', () => {
@@ -173,7 +176,7 @@ describe('PublicLinksService entries with 250 items', () => {
     expect(out.added).toBe(250);
   });
 
-  it('removeEntries deletes in batches and, on a partial failure, audits and revalidates what was removed', async () => {
+  it("removeEntries deletes in batches and, on a partial failure, audits what was removed and drops the link's kept catalog", async () => {
     let n = 0;
     const lists: string[][] = [];
     const stub = makeSupabaseStub({
@@ -191,7 +194,7 @@ describe('PublicLinksService entries with 250 items', () => {
       extra: { item_ids: string[] };
     };
     expect(auditArg.extra.item_ids).toHaveLength(100);
-    expect(revalidateTag).toHaveBeenCalled();
+    expect(forgetPublicCatalog).toHaveBeenCalledWith('link-1');
     expect(tags()).toEqual(['public_links.remove_entries.partial']);
   });
 
