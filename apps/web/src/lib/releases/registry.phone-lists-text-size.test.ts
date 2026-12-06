@@ -17,8 +17,8 @@ describe('the phone lists and text size release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer messages release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[14]?.id).toBe(ID);
-    expect(RELEASES[15]?.id).toBe(CLEARER_ID);
+    expect(RELEASES[16]?.id).toBe(ID);
+    expect(RELEASES[17]?.id).toBe(CLEARER_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -26,7 +26,7 @@ describe('the phone lists and text size release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: AT): the paused key list release is published directly below the draft, so the placeholder takes its minute, 2026-12-02T22:15:00Z.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-05T22:00:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T02:21:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === CLEARER_ID)!.publishedAt),
