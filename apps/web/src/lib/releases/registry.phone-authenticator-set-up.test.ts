@@ -886,7 +886,7 @@ describe('the phone authenticator set-up release: the code the words rest on', (
     expect(source('apps/mobile/src/lib/queue.ts')).toContain('lastError: shownLastError({');
   });
 
-  it('delete: the screen opens the delete sheet, which asks an account with no authenticator for its password or an emailed code, and Settings keeps its own', () => {
+  it('delete: the screen opens the delete sheet, which asks an account with no authenticator for its password or an emailed code; Settings now opens the same sheet', () => {
     expect(source('apps/mobile/src/components/authenticator-set-up-screen.tsx')).toContain(
       'const deleteAccount = useDeleteAccountConfirm({ signOut });',
     );
@@ -903,8 +903,11 @@ describe('the phone authenticator set-up release: the code the words rest on', (
     expect(DELETE_ACCOUNT_NEWEST_CODE_ONLY_COPY).toBe(
       'If you ask again, only the newest code works.',
     );
-    expect(source('apps/mobile/app/(drawer)/settings.tsx')).not.toContain(
-      'delete-account-confirm-sheet',
+    // "Delete my account in Settings is unchanged" was true when this release
+    // was published. Since fix/phone-delete-password-or-code, Settings opens the
+    // same sheet; that change has its own phone release.
+    expect(source('apps/mobile/app/(drawer)/settings.tsx')).toContain(
+      "from '@/components/delete-account-confirm-sheet'",
     );
   });
 

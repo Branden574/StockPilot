@@ -30,6 +30,7 @@ import { useAuth } from '@/lib/auth-context';
 // never meet in this file.
 import { DELETE_ACCOUNT_CONFIRM_COPY } from '@/lib/deleted-user-labels';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { createNoticeScroller } from '@/lib/notice-scroll';
 import { FONT, RADIUS, SHADOW, space } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -184,6 +185,21 @@ function SheetContent({
     if (s.notice) AccessibilityInfo.announceForAccessibility(s.notice);
   }, [s.notice]);
 
+  // ...and brought into view: the line is the last thing in the scroll view,
+  // and after a refusal the keyboard covers the end of the sheet
+  // (notice-scroll.ts). No layout change.
+  const scrollRef = React.useRef<ScrollView>(null);
+  const [noticeScroller] = React.useState(createNoticeScroller);
+  React.useEffect(() => {
+    if (s.notice)
+      noticeScroller.noticeShown(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  }, [s.notice, noticeScroller]);
+  const keepNoticeInView = React.useCallback(
+    () => noticeScroller.layoutChanged(() => scrollRef.current?.scrollToEnd({ animated: true })),
+    [noticeScroller],
+  );
+  React.useEffect(() => () => noticeScroller.dispose(), [noticeScroller]);
+
   // At the accessibility text sizes the footer's two buttons stack, each the
   // sheet's full width: in half a row their words broke mid-word ("Canc/el")
   // at the largest size. The shared rule (dynamic-type-layout.ts) keeps the
@@ -222,7 +238,13 @@ function SheetContent({
           <View style={styles.grabberRow}>
             <View style={[styles.grabber, { backgroundColor: c.hair2 }]} />
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView
+            ref={scrollRef}
+            onContentSizeChange={keepNoticeInView}
+            onLayout={keepNoticeInView}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>
               Delete your account?
             </Text>
