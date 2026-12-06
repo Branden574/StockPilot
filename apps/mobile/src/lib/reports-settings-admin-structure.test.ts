@@ -15,6 +15,7 @@ import {
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { classicFlat, flatNorm, printClassic } from './__fixtures__/classic-projection';
 import { unsentWorkDetail } from './rejected-work';
 import { palette, type Palette } from './theme';
 
@@ -87,6 +88,24 @@ function codeOnly(src: string): string {
 /** One file's code with every run of white space made one space. */
 function flatCode(file: string): string {
   return codeOnly(sourceOf(file)).replace(/\s+/g, ' ');
+}
+
+/**
+ * A file's Classic projection in one spelling (lib/__fixtures__/
+ * classic-projection.ts). A pin on Classic's exact text reads this, with its
+ * expected text through flatNorm, so a Liquid Glass branch beside the Classic
+ * value can neither hide it nor break the pin (stage 4, native-admin lane).
+ */
+function classicCode(file: string): string {
+  return classicFlat(sourceOf(file), file);
+}
+
+/** `function name(...)` in the file's Classic projection, in one spelling. */
+function classicFunction(file: string, name: string): string {
+  const sf = parseTsx(printClassic(sourceOf(file), file), file);
+  const fn = sf.statements.find((s) => ts.isFunctionDeclaration(s) && s.name?.text === name);
+  expect(fn, `${file}: function ${name}`).toBeTruthy();
+  return flatNorm(fn!.getText(sf));
 }
 
 /** The declaration of `function name(...)`, comments dropped. */
@@ -420,8 +439,15 @@ describe('Book Order Totals screens: the per-mode palette', () => {
 
   it('the search box is the reference toolbar search: the card fill, the control border, a muted icon and placeholder', () => {
     const list = flatCode(BOT_LIST);
+    // Classic, read through the classic projection: unchanged.
+    expect(classicFlat(sourceOf(BOT_LIST), BOT_LIST)).toContain(
+      flatNorm(
+        '<View style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}> <Search size={16} color={c.ink3} strokeWidth={1.4}/>',
+      ),
+    );
+    // Liquid Glass: the iOS search field.
     expect(list).toContain(
-      '<View style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}> <Search size={16} color={c.ink3} strokeWidth={1.4} />',
+      'lg && glassSearchBox(lg), ]} > <Search size={16} color={c.ink3} strokeWidth={1.4} />',
     );
     expect(list).toContain('placeholder="Title, SKU or ISBN" placeholderTextColor={c.ink3}');
   });
@@ -553,7 +579,7 @@ describe('Reports hub: the look', () => {
     expect(attr(label.el, 'numberOfLines', sf)).toBeUndefined();
     expect(attr(label.el, 'maxFontSizeMultiplier', sf)).toBeUndefined();
     expect(hub).toContain(
-      "<WebReportLink onPress={() => Linking.openURL('https://stockpilotusa.com/dashboard/reports').catch(() => undefined) } />",
+      "<WebReportLink onPress={() => Linking.openURL(webLink('/dashboard/reports')).catch(() => undefined) } />",
     );
   });
 
@@ -574,8 +600,17 @@ describe('Reports hub: the look', () => {
       '<IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />',
       '{BOOK_REPORT_KPI_LOAD_ERROR}',
     ]) {
-      expect(hub).toContain(words);
+      // Read off the hub's Classic projection (every Liquid Glass branch
+      // folded to Classic: lib/__fixtures__/classic-projection.ts).
+      // (The printer closes a tag with no space before "/>".)
+      expect(classicFlat(sourceOf(REPORTS_HUB), REPORTS_HUB)).toContain(
+        flatNorm(words).replace(/\s+\/>/g, '/>'),
+      );
     }
+    // Liquid Glass says the same title and eyebrow words (the eyebrow's under
+    // the title, as the list frame does).
+    expect(hub).toContain("glassListTitle('Reports', '& insights.')");
+    expect(hub).toContain('<GlassSubline style={GLASS_LIST.sub}>Analytics</GlassSubline>');
   });
 });
 
@@ -644,14 +679,28 @@ describe('Settings: the account screen', () => {
   const settings = flatCode(SETTINGS);
 
   it("a row's detail, the email and the version footer are the muted ink; Sign out the per-mode red", () => {
-    expect(settings).toContain(
-      "<Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}> {profile.email ?? ''} </Mono>",
+    const classic = classicCode(SETTINGS);
+    expect(classic).toContain(
+      flatNorm(
+        "<Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}> {profile.email ?? ''} </Mono>",
+      ),
     );
-    expect(settings).toContain('<Body size={13.5} color={c.ink3}');
-    expect(settings).toContain('<LogOut size={16} color={c.critText} strokeWidth={1.5} />');
-    expect(settings).toMatch(/<Body size=\{14\.5\} color=\{c\.critText\}[^>]*> Sign out <\/Body>/);
-    expect(settings).toContain(
-      "<Mono size={10} tracking={0.1} color={c.ink3} style={{ flexShrink: 1, minWidth: 0 }}> {OTA_DATE ? `v${APP_VERSION} · ${OTA_DATE}${OTA_ID ? ` · #${OTA_ID}` : ''}` : `v${APP_VERSION}`} </Mono>",
+    expect(classic).toContain(flatNorm('<Body size={13.5} color={c.ink3}'));
+    expect(classic).toContain(
+      flatNorm('<LogOut size={16} color={c.critText} strokeWidth={1.5} />'),
+    );
+    expect(classic).toMatch(/<Body size=\{14\.5\}color=\{c\.critText\}[^>]*>Sign out<\/Body>/);
+    expect(classic).toContain(
+      flatNorm(
+        "<Mono size={10} tracking={0.1} color={c.ink3} style={{ flexShrink: 1, minWidth: 0 }}> {OTA_DATE ? `v${APP_VERSION} · ${OTA_DATE}${OTA_ID ? ` · #${OTA_ID}` : ''}` : `v${APP_VERSION}`} </Mono>",
+      ),
+    );
+    // Liquid Glass keeps the same inks: the muted ink on the detail, the email
+    // and the footer, the per-mode red on Sign out (only sizes and faces move).
+    expect(settings).toContain('size={lg ? 15 : 13.5} color={c.ink3}');
+    expect(settings).toContain('<LogOut size={lg ? 18 : 16} color={c.critText}');
+    expect(settings).toMatch(
+      /<Body size=\{lg \? 17 : 14\.5\} color=\{c\.critText\}[^>]*> Sign out <\/Body>/,
     );
   });
 
@@ -737,7 +786,7 @@ describe('Settings: the account screen', () => {
       });
     expect(run(false, 0, 0, 0)).toBe('None');
     expect(run(true, 0, 0, 0)).toBeUndefined();
-    expect(run(false, 3, 1, 1)).toBe('2 never sent · 1 not confirmed · 1 from another account');
+    expect(run(false, 3, 1, 1)).toBe('2 not sent · 1 not confirmed · 1 from another account');
     expect(run(true, 3, 1, 1)).toBeUndefined();
     // Each catch marks this read failed; the flag is set once all three
     // counts have answered or failed, so a read that answers clears it.
@@ -762,33 +811,40 @@ describe('Settings: the account screen', () => {
       'Account<Em>.</Em>',
       'title="Workspaces" detail="View sites"',
       "router.push('/locations?return=/settings')",
-      "Linking.openURL('https://stockpilotusa.com/dashboard/settings/profile')",
+      "Linking.openURL(webLink('/dashboard/settings/profile'))",
       "router.push('/settings/change-email' as never)",
       "router.push('/notifications?return=/settings')",
       'title="Send test push" detail="To this device"',
       "'/api/v1/push/test'",
       "router.push('/settings/integrations' as never)",
-      "Linking.openURL('https://stockpilotusa.com/dashboard/settings/security')",
+      "Linking.openURL(webLink('/dashboard/settings/security'))",
       'title="Customize tab bar" detail="Home + up to 5"',
       "router.push('/settings/customize-tabs' as never)",
+      // The Theme row ("Auto", an alert) is Appearance while Liquid Glass is
+      // rolled out (opt-in or default), and today's row verbatim when it is off.
+      'title="Appearance" detail={appearanceLabel( appearance.chosenStyle, appearance.chosenTheme, appearance.rollout, )}',
+      "router.push('/settings/appearance' as never)",
       'title="Theme" detail="Auto"',
+      "'Mobile follows your device appearance (Light or Dark) automatically.',",
       'title="Sync" detail="Wi-Fi + cellular"',
       "router.push('/settings/rejected-work' as never)",
       'title="Offline cache" detail="Tap to clear"',
       'title="Delete my account" detail="Permanent"',
       'onPress={() => confirmDeleteAccount(signOut)}',
       "Linking.openURL('mailto:hello@stockpilot.app?subject=StockPilot%20mobile%20support')",
-      "Linking.openURL('https://stockpilotusa.com/privacy')",
-      "Linking.openURL('https://stockpilotusa.com/terms')",
+      "Linking.openURL(webLink('/privacy'))",
+      "Linking.openURL(webLink('/terms'))",
       'title="What\'s new" detail={`v${APP_VERSION}`}',
       "'Type DELETE to confirm'",
       "if ((input ?? '').trim() !== 'DELETE') {",
       "body: { confirm: 'DELETE' },",
       "'Delete forever'",
       'DELETE_ACCOUNT_CONFIRM_COPY',
-      "const showIntegrations = enabledModules.has('integrations') && isAdmin;",
+      "const canManageIntegrations = usePermissionAccess('integrations:manage') === 'allowed';",
+      "const showIntegrations = enabledModules.has('integrations') && canManageIntegrations;",
     ]) {
-      expect(settings).toContain(words);
+      // A trailing comma is layout once printed (flatNorm drops it before a bracket).
+      expect(classicCode(SETTINGS)).toContain(flatNorm(words.replace(/,$/, '')));
     }
   });
 });
@@ -804,13 +860,16 @@ describe('Settings: Change email', () => {
   });
 
   it('the card labels are the muted ink', () => {
+    const classic = classicCode(CHANGE_EMAIL);
     for (const label of ['SIGN-IN EMAIL', 'PENDING CHANGE']) {
-      expect(email).toContain(
-        `<Mono size={10} tracking={0.12} upper color={c.ink3}> ${label} </Mono>`,
+      expect(classic).toContain(
+        flatNorm(`<Mono size={10} tracking={0.12} upper color={c.ink3}> ${label} </Mono>`),
       );
     }
-    expect(email).toContain(
-      "<Mono size={10} tracking={0.12} upper color={c.ink3}> {pending ? 'CHANGE TO A DIFFERENT ADDRESS' : 'CHANGE EMAIL'} </Mono>",
+    expect(classic).toContain(
+      flatNorm(
+        "<Mono size={10} tracking={0.12} upper color={c.ink3}> {pending ? 'CHANGE TO A DIFFERENT ADDRESS' : 'CHANGE EMAIL'} </Mono>",
+      ),
     );
   });
 
@@ -879,16 +938,26 @@ describe('Settings: Customize tab bar', () => {
   const tabs = flatCode(CUSTOMIZE_TABS);
 
   it('every word reads in the muted ink or stronger: the hints, the note, a greyed choice, the preview', () => {
-    expect(tabs).toContain(
-      '<Mono size={10} tracking={0.1} color={c.ink3}> HOME IS ALWAYS FIRST · {slots.length} OF {MAX_TAB_SLOTS} SLOTS USED </Mono>',
+    const classic = classicCode(CUSTOMIZE_TABS);
+    expect(classic).toContain(
+      flatNorm(
+        '<Mono size={10} tracking={0.1} color={c.ink3}> HOME IS ALWAYS FIRST · {slots.length} OF {MAX_TAB_SLOTS} SLOTS USED </Mono>',
+      ),
     );
+    expect(classic).toContain(flatNorm('color={unavailable ? c.ink3 : undefined}'));
+    expect(classic).toContain('UNAVAILABLE RIGHT NOW — HIDDEN FROM THE BAR');
+    expect(classic).toContain(flatNorm('const tint = active ? c.accent : c.ink3;'));
+    expect(classic).toContain(
+      flatNorm(
+        '<Mono size={10.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}> Home · Items · Books · POs · Scan </Mono>',
+      ),
+    );
+    expect(classic).toContain(
+      flatNorm('<Mono size={10} tracking={0.1} color={c.ink3}> {text} </Mono>'),
+    );
+    // Liquid Glass: a greyed choice keeps the muted ink, in sentence case.
     expect(tabs).toContain('color={unavailable ? c.ink3 : undefined}');
-    expect(tabs).toContain('UNAVAILABLE RIGHT NOW — HIDDEN FROM THE BAR');
-    expect(tabs).toContain('const tint = active ? c.accent : c.ink3;');
-    expect(tabs).toContain(
-      '<Mono size={10.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}> Home · Items · Books · POs · Scan </Mono>',
-    );
-    expect(tabs).toContain('<Mono size={10} tracking={0.1} color={c.ink3}> {text} </Mono>');
+    expect(tabs).toContain("'Unavailable right now · hidden from the bar'");
   });
 
   // The preview is the real bar in miniature. The bar (the tab layout,
@@ -899,12 +968,15 @@ describe('Settings: Customize tab bar', () => {
   // Mutation caught: the active tint back to the ink, the label face back to
   // mono or the same on both tabs, or the iOS mono tiers back.
   it('the preview draws the bar as the tab layout does: its tints, its label face and its tiers', () => {
-    const { sf, fn } = functionNamed(CUSTOMIZE_TABS, 'PreviewTab');
-    const preview = codeOnly(fn.getText(sf)).replace(/\s+/g, ' ');
-    expect(preview).toContain('const tint = active ? c.accent : c.ink3;');
-    expect(preview).toContain('<Icon size={20} color={tint} strokeWidth={active ? 1.7 : 1.4} />');
+    const preview = classicFunction(CUSTOMIZE_TABS, 'PreviewTab');
+    expect(preview).toContain(flatNorm('const tint = active ? c.accent : c.ink3;'));
     expect(preview).toContain(
-      'style={[ styles.previewLabel, { color: tint, fontFamily: active ? FONT.displaySemi : FONT.display }, metrics, ]}',
+      flatNorm('<Icon size={20} color={tint} strokeWidth={active ? 1.7 : 1.4} />'),
+    );
+    expect(preview).toContain(
+      flatNorm(
+        'style={[ styles.previewLabel, { color: tint, fontFamily: active ? FONT.displaySemi : FONT.display }, metrics, ]}',
+      ),
     );
     expect(styleBlock(CUSTOMIZE_TABS, 'previewLabel')).not.toMatch(/fontFamily|FONT\.mono/);
     expect(tabs).toContain("const PREVIEW_LABEL_TIERS: TabLabelPlatform = 'android';");
@@ -938,7 +1010,9 @@ describe('Settings: Customize tab bar', () => {
     );
     expect(styleBlock(CUSTOMIZE_TABS, 'control')).toMatch(/width: 30,\s*height: 30,/);
     expect(styleBlock(CUSTOMIZE_TABS, 'controls')).not.toMatch(/gap/);
-    expect(tabs).toContain('<View style={[styles.control, { borderColor: c.hair2 }]}>');
+    expect(classicCode(CUSTOMIZE_TABS)).toContain(
+      flatNorm('<View style={[styles.control, { borderColor: c.hair2 }]}>'),
+    );
     // The frame's 7pt above and below fits in the row's 12pt padding.
     expect(styleBlock(CUSTOMIZE_TABS, 'row')).toMatch(/paddingVertical: 12,/);
   });
@@ -965,7 +1039,7 @@ describe('Settings: Customize tab bar', () => {
       'previewLabelStyleForCount(1 + previewSlots.length, PREVIEW_LABEL_TIERS)',
       'if (reduceMotion) return;',
     ]) {
-      expect(tabs).toContain(words);
+      expect(classicCode(CUSTOMIZE_TABS)).toContain(flatNorm(words));
     }
     expect(tabs).toMatch(/<Pressable onPress=\{reset\} accessibilityRole="button"/);
   });
@@ -998,9 +1072,12 @@ describe('Settings: Integrations', () => {
 
   it('keeps the gates, the states, the mapping and the destructive confirm', () => {
     for (const words of [
-      "const allowed = enabled.has('integrations') && isAdmin;",
-      "'Integrations isn’t enabled.'",
-      "'Admins only.'",
+      "const access = useModulePermissionAccess('integrations', 'integrations:manage');",
+      "const gate = useAccessGate(access, 'refresh');",
+      "const allowed = gate.view.kind === 'open';",
+      "'Integrations is not enabled.'",
+      "'No access.'",
+      "'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.'",
       'title="Access denied."',
       'NOT CONNECTED',
       'QuickBooks Online',
@@ -1063,9 +1140,13 @@ describe('Settings: Unsent work', () => {
     expect(unsent).toContain(
       '<Mono size={10} tracking={0.1} color={c.ink3} style={{ marginTop: 6 }}> {row.idempotencyKey.slice(0, 8).toUpperCase()} </Mono>',
     );
-    expect(unsent).toContain(
-      '{`THESE RECORDS ARE KEPT FOR ${REJECTED_RETENTION_DAYS} DAYS, THEN REMOVED AUTOMATICALLY`}',
+    expect(classicCode(UNSENT_WORK)).toContain(
+      flatNorm(
+        '{`THESE RECORDS ARE KEPT FOR ${REJECTED_RETENTION_DAYS} DAYS, THEN REMOVED AUTOMATICALLY`}',
+      ),
     );
+    // Liquid Glass says the same line in sentence case, as the board’s .ios-sub (ink-2).
+    expect(unsent).toContain('These records are kept for ${REJECTED_RETENTION_DAYS} days');
   });
 
   it('Discard and Clear this list are named buttons in 44pt frames, in the per-mode red', () => {
@@ -1098,7 +1179,7 @@ describe('Settings: Unsent work', () => {
       'Unsent <Em>work.</Em>',
       '{`QUEUED BY ANOTHER ACCOUNT · ${held.length}`}',
       '{`NOT CONFIRMED · ${unconfirmedRows.length}`}',
-      '{`NEVER SENT · ${neverSentRows.length}`}',
+      '{`NOT SENT · ${neverSentRows.length}`}',
       "'Clear this list?'",
       "'Discard this change?'",
       'Nothing was left unsent.',
@@ -1118,7 +1199,9 @@ const ADMIN_USERS = 'app/(drawer)/admin/users.tsx';
 
 /**
  * The six read-only admin lists: each one's failed-read words, the eyebrow it
- * shows without a count, and its Restricted words (kept as they were).
+ * shows without a count, and its restricted heading (the five organization:update
+ * lists share ADMIN_RESTRICTED_TITLE, admin-gate-view.ts; the audit log keeps
+ * its own).
  */
 const ADMIN_LISTS = [
   {
@@ -1135,7 +1218,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · BINS',
     title: 'Could not load bins.',
     empty: 'No bins yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/charters.tsx',
@@ -1143,7 +1226,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · CHARTERS',
     title: 'Could not load charters.',
     empty: 'No charters yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/uom-conversions.tsx',
@@ -1151,7 +1234,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · UOM',
     title: 'Could not load conversions.',
     empty: 'No conversions yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/vendor-mappings.tsx',
@@ -1159,7 +1242,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · VENDOR MAPPINGS',
     title: 'Could not load mappings.',
     empty: 'No mappings yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/warehouses.tsx',
@@ -1167,7 +1250,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · WAREHOUSES',
     title: 'Could not load warehouses.',
     empty: 'No warehouses yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
 ];
 
@@ -1195,16 +1278,25 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
     // expression over each state.
     const eyebrow = attrText(el, 'eyebrow', sf)!;
     const failedFlag = list.file.endsWith('warehouses.tsx') ? 'list' : true;
-    expect(runCondition(eyebrow, { failed: failedFlag, rows: [] })).toBe(list.neutral);
-    expect(runCondition(eyebrow, { failed: failedFlag, rows: [{}, {}] })).toBe(
+    const answered = list.file.endsWith('warehouses.tsx') ? null : false;
+    // Classic (lg null) word for word; Liquid Glass (a look) the same words in
+    // sentence case, with no count it did not read.
+    expect(runCondition(eyebrow, { lg: null, failed: failedFlag, rows: [] })).toBe(list.neutral);
+    expect(runCondition(eyebrow, { lg: null, failed: failedFlag, rows: [{}, {}] })).toBe(
       `ADMIN · 2 ${list.noun}`,
     );
-    expect(
-      runCondition(eyebrow, {
-        failed: list.file.endsWith('warehouses.tsx') ? null : false,
-        rows: [],
-      }),
-    ).toBe(`ADMIN · 0 ${list.noun}`);
+    expect(runCondition(eyebrow, { lg: null, failed: answered, rows: [] })).toBe(
+      `ADMIN · 0 ${list.noun}`,
+    );
+    const glassNeutral = runCondition(eyebrow, { lg: {}, failed: failedFlag, rows: [] });
+    expect(String(glassNeutral).toUpperCase()).toBe(list.neutral);
+    expect(String(glassNeutral)).not.toBe(list.neutral);
+    expect(runCondition(eyebrow, { lg: {}, failed: failedFlag, rows: [{}, {}] })).toMatch(
+      /^Admin · 2 [a-z ]+$/,
+    );
+    expect(runCondition(eyebrow, { lg: {}, failed: answered, rows: [] })).toMatch(
+      /^Admin · 0 [a-z ]+$/,
+    );
   });
 
   it.each(ADMIN_LISTS)(
@@ -1224,7 +1316,10 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
         ...load.matchAll(
           /if \((?:!read \|\| read\.error|whResp\.error)\) \{([\s\S]*?)return;\s*\}/g,
         ),
-        ...load.matchAll(/\} catch \{\s*(setList[\s\S]*?)return;\s*\}/g),
+        // B124: a catch may first drop an answer a newer read replaced.
+        ...load.matchAll(
+          /\} catch \{\s*(?:if \(!guard\.current\.isCurrent\(token\)\) return;\s*)?(setList[\s\S]*?)return;\s*\}/g,
+        ),
       ].map((m) => m[1]!);
       expect(failurePaths.length, list.file).toBeGreaterThanOrEqual(1);
       for (const path of failurePaths) {
@@ -1233,7 +1328,9 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
         expect(path).not.toContain('setList({');
       }
       // A thrown read is a failure too, never a spinner that turns forever.
-      expect(load).toMatch(/\} catch \{\s*(read = null;|setList\()/);
+      expect(load).toMatch(
+        /\} catch \{\s*(read = null;|setList\(|if \(!guard\.current\.isCurrent\(token\)\) return;\s*setList\()/,
+      );
       // Run the screen's own updater: this workspace's rows stay, another's go.
       const updater = new Function(
         'prev',
@@ -1250,7 +1347,11 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
       expect(load).toMatch(
         /setFailed\((false|chartersFailed && whRows\.length > 0 \? 'charters' : null)\);/,
       );
-      expect(body).toContain('const rows = list?.rows ?? NO_ROWS;');
+      // B124: only rows read for the workspace on screen are drawn
+      // (admin-lists-workspace.test.ts runs each screen's load).
+      expect(body).toContain(
+        'const rows = list !== null && list.orgId === orgId ? list.rows : NO_ROWS;',
+      );
     },
   );
 
@@ -1265,17 +1366,33 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
     );
   });
 
-  it.each(ADMIN_LISTS)('$file keeps its Restricted state, its title and its read', (list) => {
-    const src = flatCode(list.file);
-    expect(src).toContain('title="Restricted" italic="access."');
-    expect(src).toContain(`emptyTitle="${list.restricted}"`);
-    expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
-  });
+  it.each(ADMIN_LISTS)(
+    '$file keeps its restricted state under its own title, and its read',
+    (list) => {
+      const { sf, el } = listScreen(list.file);
+      // The restricted screen keeps the page title of the list itself; its
+      // heading is ADMIN_RESTRICTED_TITLE (admin-gate-view.ts, words pinned in
+      // admin-screens-permission.wiring.test.ts), or the audit log's own.
+      const restricted = elementsIn(sf).filter(
+        (n) =>
+          tagOf(n.el, sf) === 'DataListScreen' &&
+          attrText(n.el, 'emptyTitle', sf) === list.restricted,
+      );
+      expect(restricted, list.file).toHaveLength(1);
+      expect(attrText(restricted[0]!.el, 'title', sf)).toBe(attrText(el, 'title', sf));
+      expect(attrText(restricted[0]!.el, 'italic', sf)).toBe(attrText(el, 'italic', sf));
+      const src = flatCode(list.file);
+      expect(src).not.toContain('title="Restricted"');
+      expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
+    },
+  );
 
-  it('the audit log keeps its wider gate: admins, or anyone with Activity logs, or while permissions load', () => {
-    expect(flatCode('app/(drawer)/admin/audit.tsx')).toContain(
-      "const canView = isAdmin || perms === undefined || perms.has('activity_logs:read');",
-    );
+  it('the audit log opens on Activity logs as the side menu does, never by role or while access is unknown', () => {
+    const audit = flatCode('app/(drawer)/admin/audit.tsx');
+    expect(audit).toContain("const gate = useAdminGate('/admin/audit');");
+    expect(audit).toContain("const canView = gate.view.kind === 'open';");
+    expect(audit).not.toContain('isAdmin');
+    expect(audit).not.toContain('perms === undefined');
   });
 });
 
@@ -1334,7 +1451,7 @@ describe('Admin overview', () => {
     );
   });
 
-  it('keeps every link, the module filter and the Restricted state; Reconciliation stays gone', () => {
+  it('keeps every link, the side-menu filter and the Restricted state; Reconciliation stays gone', () => {
     for (const href of [
       '/admin/charters',
       '/admin/warehouses',
@@ -1347,11 +1464,19 @@ describe('Admin overview', () => {
     ]) {
       expect(index).toContain(`href: '${href}'`);
     }
-    expect(index).toContain("module: 'cycle_counts' }");
-    expect(index).toContain('LINKS.filter((l) => !l.module || enabledModules.has(l.module))');
-    expect(index).toContain('title="Restricted" italic="access."');
-    expect(index).toContain('emptyTitle="Admin only."');
-    expect(index).toContain('eyebrow="ADMIN OVERVIEW" title="System" italic="settings."');
+    // A link shows only when the side menu would open it (its module on and
+    // its permission held): Count history with cycle counts, Audit log with
+    // Activity logs.
+    expect(index).toContain('const linkAccess = useDrawerEntriesAccess(LINK_HREFS);');
+    expect(index).toContain("return LINKS.filter((_, i) => access[i] === 'allowed');");
+    // Restricted keeps the overview's own title, with the shared heading.
+    expect(index).not.toContain('title="Restricted"');
+    expect(index).toContain(
+      'title="System" italic="settings." emptyIcon={Network} emptyTitle={ADMIN_RESTRICTED_TITLE}',
+    );
+    expect(classicCode(ADMIN_INDEX)).toContain(
+      flatNorm('eyebrow="ADMIN OVERVIEW" title="System" italic="settings."'),
+    );
     expect(index).not.toContain('reconciliation');
   });
 });
@@ -1411,8 +1536,14 @@ describe('Admin · Users', () => {
     expect(users).toContain('const mailto = plainAddressMailtoUrl(email);');
     expect(users).not.toMatch(/`mailto:\$\{/);
     expect(users).toMatch(/\{email && mailto \? \( <Pressable onPress=\{openEmail\}/);
+    expect(classicCode(ADMIN_USERS)).toContain(
+      flatNorm(
+        ") : email ? ( <View style={{ minHeight: 44, justifyContent: 'center' }}> <Mono size={11} tracking={0.04} color={c.ink3}> {email} </Mono> </View> ) : null}",
+      ),
+    );
+    // Liquid Glass: the same frame and words, no touchable, the same muted ink.
     expect(users).toContain(
-      ") : email ? ( <View style={{ minHeight: 44, justifyContent: 'center' }}> <Mono size={11} tracking={0.04} color={c.ink3}> {email} </Mono> </View> ) : null}",
+      ") : email ? ( <View style={{ minHeight: 44, justifyContent: 'center' }}> <Mono size={11} tracking={0.04} color={c.ink3} style={lg ? glassRowSub(lg) : undefined}> {email} </Mono> </View> ) : null}",
     );
     expect(users).toContain("const canEdit = canChangeRoles && user.role !== 'owner' && !isSelf;");
   });
@@ -1437,8 +1568,10 @@ describe('Admin · Users', () => {
     expect(style).not.toMatch(/justifyContent|marginTop|height: \d/);
     // Still inside the card, which keeps its own press and VoiceOver actions.
     expect(link.ancestors.filter((a) => TOUCHABLE_TAG.test(tagOf(a, sf)))).toHaveLength(1);
-    expect(users).toContain(
-      '<Mail size={11} color={c.ink4} strokeWidth={1.5} /> <Mono size={11} tracking={0.04} color={c.ink3}> {email} </Mono>',
+    expect(classicCode(ADMIN_USERS)).toContain(
+      flatNorm(
+        '<Mail size={11} color={c.ink4} strokeWidth={1.5} /> <Mono size={11} tracking={0.04} color={c.ink3}> {email} </Mono>',
+      ),
     );
   });
 
@@ -1467,8 +1600,13 @@ describe('Admin · Users', () => {
       const above = n.ancestors.slice(n.ancestors.indexOf(card));
       expect(above.filter((a) => TOUCHABLE_TAG.test(tagOf(a, sf)))).toEqual([]);
     }
-    expect(users).toContain('{ backgroundColor: c.card, borderColor: c.hair }, SHADOW.sheet,');
-    expect(users).toContain('<View style={[pickerStyles.grabber, { backgroundColor: c.ink5 }]} />');
+    const classic = classicCode(ADMIN_USERS);
+    expect(classic).toContain(
+      flatNorm('{ backgroundColor: c.card, borderColor: c.hair }, SHADOW.sheet'),
+    );
+    expect(classic).toContain(
+      flatNorm('<View style={[pickerStyles.grabber, { backgroundColor: c.ink5 }]} />'),
+    );
     expect(users).not.toContain("'#ccc'");
   });
 

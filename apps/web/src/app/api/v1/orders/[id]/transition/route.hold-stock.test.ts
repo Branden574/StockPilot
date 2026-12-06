@@ -68,6 +68,16 @@ function asCaller(rpc: QueryResult, opts: { role?: Role; modules?: ModuleId[]; p
   return stub;
 }
 
+/**
+ * A refusal's body: its code and words, and the `details.reason` the test
+ * names (the route answers through serviceErrorResponse, which sends the
+ * service's app-authored reason; never the database's text). `reason` null:
+ * no details key at all, as for a fault.
+ */
+function refusal(body: unknown, error: string, message: string, reason: string | null) {
+  expect(body).toEqual({ error, message, ...(reason === null ? {} : { details: { reason } }) });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, resetAt: 0 } as never);
@@ -87,30 +97,32 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ hold });
     expect(stub.rpcCalls).toEqual([{ name: 'hold_order_stock', args: { p_order_id: ORDER } }]);
-    expect(revalidateTag).toHaveBeenCalledWith('orders-new-v2-catalog', 'max');
+    // The hold answers no order row: the caller's organization's catalog,
+    // expired now; never every organization's.
+    expect(vi.mocked(revalidateTag).mock.calls).toEqual([['orders-new-v2-catalog:o1', { expire: 0 }]]);
   });
 
   // Every raise string, from the database's words to the phone's.
   it.each([
-    [{ message: 'order_request_not_found', code: 'P0002' }, 404, 'not_found', HOLD_ORDER_NOT_FOUND_COPY],
-    [{ message: 'module_disabled', code: 'P0001', hint: 'module_disabled' }, 403, 'module_disabled', HOLD_MODULE_OFF_COPY],
-    [{ message: 'forbidden', code: '42501', hint: 'orders_approve' }, 403, 'forbidden', HOLD_NOT_APPROVER_COPY],
-    [{ message: 'forbidden', code: '42501', hint: 'warehouse_write' }, 403, 'forbidden', HOLD_NO_WAREHOUSE_ACCESS_COPY],
-    [{ message: 'unauthenticated', code: '42501' }, 401, 'unauthenticated', 'Sign in again to hold stock.'],
-    [{ message: 'hold_not_applicable', code: 'P0001', hint: 'hold_not_applicable', details: 'in_transit' }, 409, 'conflict', HOLD_NOT_APPLICABLE_COPY],
-    [{ message: 'canceling statement due to lock timeout', code: '55P03' }, 409, 'conflict', HOLD_BUSY_COPY],
-    [{ message: 'canceling statement due to statement timeout', code: '57014' }, 409, 'conflict', HOLD_BUSY_COPY],
+    [{ message: 'order_request_not_found', code: 'P0002' }, 404, 'not_found', HOLD_ORDER_NOT_FOUND_COPY, 'not_found'],
+    [{ message: 'module_disabled', code: 'P0001', hint: 'module_disabled' }, 403, 'module_disabled', HOLD_MODULE_OFF_COPY, 'module_disabled'],
+    [{ message: 'forbidden', code: '42501', hint: 'orders_approve' }, 403, 'forbidden', HOLD_NOT_APPROVER_COPY, 'forbidden'],
+    [{ message: 'forbidden', code: '42501', hint: 'warehouse_write' }, 403, 'forbidden', HOLD_NO_WAREHOUSE_ACCESS_COPY, 'forbidden'],
+    [{ message: 'unauthenticated', code: '42501' }, 401, 'unauthenticated', 'Sign in again to hold stock.', 'forbidden'],
+    [{ message: 'hold_not_applicable', code: 'P0001', hint: 'hold_not_applicable', details: 'in_transit' }, 409, 'conflict', HOLD_NOT_APPLICABLE_COPY, 'not_applicable'],
+    [{ message: 'canceling statement due to lock timeout', code: '55P03' }, 409, 'conflict', HOLD_BUSY_COPY, 'busy'],
+    [{ message: 'canceling statement due to statement timeout', code: '57014' }, 409, 'conflict', HOLD_BUSY_COPY, 'busy'],
     // Re-pinned on purpose by returns RX-3 (RX-2 review S4): a deadlock the
     // database resolved rolled this call back; busy, try again (was 500).
-    [{ message: 'deadlock detected', code: '40P01' }, 409, 'conflict', HOLD_BUSY_COPY],
+    [{ message: 'deadlock detected', code: '40P01' }, 409, 'conflict', HOLD_BUSY_COPY, 'busy'],
     // Anything else: core's hold sentence (never the database's text), and
     // reported with its cause by the service.
-    [{ message: 'permission denied for function hold_order_stock', code: '42501' }, 500, 'internal_error', HOLD_FAILED_COPY],
-  ] as const)('%o -> %i %s', async (error, status, code, message) => {
+    [{ message: 'permission denied for function hold_order_stock', code: '42501' }, 500, 'internal_error', HOLD_FAILED_COPY, null],
+  ] as const)('%o -> %i %s', async (error, status, code, message, reason) => {
     asCaller({ data: null, error: { ...error } });
     const res = await POST(req({ action: 'hold_stock' }), { params });
     expect(res.status).toBe(status);
-    expect(await res.json()).toEqual({ error: code, message });
+    refusal(await res.json(), code, message, reason);
     expect(revalidateTag).not.toHaveBeenCalled();
     if (status === 500) {
       expect(reportError).toHaveBeenCalledTimes(1);
@@ -142,7 +154,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     expect(res.status).toBe(403);
     // Re-pinned by the small fixes slice 2 review (was HOLD_NO_WAREHOUSE_ACCESS_COPY):
     // outside the order's warehouse, Hold says what every order action says.
-    expect(await res.json()).toEqual({ error: 'forbidden', message: ORDER_WAREHOUSE_WRITE_REFUSED_COPY });
+    refusal(await res.json(), 'forbidden', ORDER_WAREHOUSE_WRITE_REFUSED_COPY, 'forbidden');
     expect(stub.rpcCalls).toEqual([]);
     expect(reportError).not.toHaveBeenCalled();
   });
@@ -152,7 +164,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
     const stub = asCaller({ data: {}, error: null }, { role: 'viewer', permissions: ['orders:approve', 'orders:request'] });
     const res = await POST(req({ action: 'hold_stock' }), { params });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden', message: HOLD_NO_WAREHOUSE_ACCESS_COPY });
+    refusal(await res.json(), 'forbidden', HOLD_NO_WAREHOUSE_ACCESS_COPY, 'forbidden');
     expect(stub.rpcCalls).toEqual([]);
   });
 });

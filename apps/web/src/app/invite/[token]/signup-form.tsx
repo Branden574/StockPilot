@@ -11,6 +11,21 @@ import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { acceptInviteWithSignupAction } from '@/server/actions/team';
 
+import { PASSWORD_RULE_MESSAGES, passwordSchema } from '@stockpilot/core';
+
+/**
+ * The shared password rule, in the schema's own words (packages/core
+ * schemas/common.ts): the same rule the reset and change forms check.
+ */
+const PASSWORD_RULE_TEXT = [
+  PASSWORD_RULE_MESSAGES.min,
+  PASSWORD_RULE_MESSAGES.lowercase,
+  PASSWORD_RULE_MESSAGES.uppercase,
+  PASSWORD_RULE_MESSAGES.digit,
+]
+  .map((m) => `${m}.`)
+  .join(' ');
+
 interface InviteSignupFormProps {
   token: string;
   email: string;
@@ -22,13 +37,16 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
   const [password, setPassword] = React.useState('');
   const [confirm, setConfirm] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 8) {
-      toast.error('Password must be at least 8 characters.');
+    const rule = passwordSchema.safeParse(password);
+    if (!rule.success) {
+      setPasswordError(rule.error.issues[0]?.message ?? PASSWORD_RULE_MESSAGES.min);
       return;
     }
+    setPasswordError(null);
     if (password !== confirm) {
       toast.error('Passwords do not match.');
       return;
@@ -75,10 +93,22 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
           minLength={8}
           className="sm:h-10"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setPasswordError(null);
+          }}
+          aria-invalid={!!passwordError}
+          aria-describedby="invite-password-rule"
           required
         />
-        <p className="text-muted-foreground text-xs">At least 8 characters.</p>
+        <p id="invite-password-rule" className="text-muted-foreground text-xs">
+          {PASSWORD_RULE_TEXT}
+        </p>
+        {passwordError && (
+          <p className="text-destructive text-xs" role="alert">
+            {passwordError}
+          </p>
+        )}
       </div>
       <div className="space-y-2">
         <Label htmlFor="invite-confirm">Confirm password</Label>

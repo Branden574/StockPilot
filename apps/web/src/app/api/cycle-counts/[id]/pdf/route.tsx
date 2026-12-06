@@ -3,12 +3,13 @@ import { renderToStream } from '@react-pdf/renderer';
 
 import { can, formatCycleCountNumber, resolveOrgTimezone, variantLabel } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
 import { countSheetLocationLabel } from '@/lib/pdf/count-sheet-location';
 import { CycleCountSheetPdf, type CycleCountPdfLine } from '@/lib/pdf/cycle-count';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
+import { invalidPathIdResponse } from '@/server/lib/path-id';
 import { audit } from '@/server/services/audit';
 import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { CycleCountsService } from '@/server/services/cycle-counts';
@@ -16,6 +17,7 @@ import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-
 import { ProductGroupsService } from '@/server/services/product-groups';
 import { fetchRackHoldingsByItem } from '@/server/services/rack-holdings';
 import { WarehousesService } from '@/server/services/warehouses';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,10 +28,15 @@ export async function GET(
 ) {
   const { id } = await params;
   try {
-    const ctx = await withApiContext(req);
+    const read = await apiReadContext(req);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(req, { error: 'unauthenticated' });
     }
+    // A malformed id is a 400 before anything is read or spent (B63).
+    const invalidId = invalidPathIdResponse(id, 'That cycle count id is not valid.');
+    if (invalidId) return invalidId;
     // Cycle-count PDFs reveal counted qtys, variance, and notes that
     // can include WIP context (count notes often record discrepancies
     // before any adjustment is made). Restrict to the same permission

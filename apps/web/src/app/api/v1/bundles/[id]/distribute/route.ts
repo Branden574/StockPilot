@@ -1,11 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { isUuid } from '@stockpilot/core';
+
+import { apiContextGate } from '@/server/lib/api-context-gate';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
+import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { BundlesService } from '@/server/services/bundles';
-import { ServiceError } from '@/server/services/context';
+import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,7 +29,8 @@ const bodySchema = z.object({
 
 /**
  * Mobile bundle distribute. Same flow as the web modal, exposed for the
- * mobile distribute screen. Requires bundles:distribute (staff+).
+ * mobile distribute screen. Requires bundles:distribute and a role of manager
+ * or above (roleCanHandOutKits).
  *
  * Mobile is expected to:
  *   1. Hit BundlesService.preview() (via this endpoint shape too?
@@ -39,12 +44,17 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const ctx = await withApiContext(req);
+  // First, before anything else: a context that could not be built because
+  // the caller's access could not be checked answers the 503 the phone may
+  // send again (server/lib/api-context-gate.ts).
+  const gate = await apiContextGate(req);
+  if ('response' in gate) return gate.response;
+  const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+  if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
   }
 
@@ -75,18 +85,22 @@ export async function POST(
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json(out);
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status =
-        e.code === 'validation_error'
-          ? 400
-          : e.code === 'forbidden'
-            ? 403
-            : e.code === 'not_found'
-              ? 404
-              : e.code === 'conflict'
-                ? 409
-                : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
+    // A refusal: serviceErrorStatus's status for its code (401, 403, 404,
+    // 400, or 409 for a conflict or a plan limit, which the outbox treats as
+    // final), with only a string `details.reason`. An internal_error is not a
+    // refusal: it goes below, to be reported and answered with the fixed
+    // sentence (a 500 the outbox sends again).
+    if (e instanceof ServiceError && e.code !== 'internal_error') {
+      return NextResponse.json(
+        {
+          error: e.code,
+          message: e.message,
+          // Only a string `details.reason`, and never for an internal_error
+          // (server/lib/refusal-reason.ts).
+          ...refusalReasonDetails(e),
+        },
+        { status: serviceErrorStatus(e.code) },
+      );
     }
     // The warehouse gate's refusal (assertWarehouseAccess, a ForbiddenError)
     // is a 403: the phone shows it and does not queue it. As a 500 the phone

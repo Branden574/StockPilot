@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-tour-fix (2026-12-04): the phone tour and sign-out release is
+ * published at the top, directly below the Liquid Glass draft and above the phone
+ * workspace and sign-in release. It has two entries for everyone who uses the phone
+ * app (no audience, no link): Start tour works when a What's New is waiting, and a
+ * deleted account is signed out the next time the phone checks in. It says nothing
+ * about how anything could be misused.
+ */
+const ID = 'phone-tour-and-sign-out-2026-12';
+const PHONE_SI_ID = 'phone-workspace-and-sign-in-2026-12';
+const AT = '2026-12-04T22:54:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the phone tour and sign-out release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone workspace and sign-in release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[1] and RELEASES[2]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe(PHONE_SI_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: AT): the placeholder moved to the minute of the picking, permissions and clearer messages release.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-05T22:00:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PHONE_SI_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for everyone who uses the phone app, with no audience, no link and at most 600 characters changed', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['phone-start-tour-with-whats-new', 'fixed', 'App tour'],
+      ['phone-deleted-account-signs-out', 'improved', 'Sign-in'],
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.audience).toBeUndefined();
+      expect(entry.link).toBeUndefined();
+      expect(entry.whatChanged.length).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it('says what changed in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Tapping \\"Start tour\\" could show nothing and leave the app not responding to taps until it was closed and reopened',
+      'This happened when a What\'s New was waiting at the same time',
+      'The tour now starts, and What\'s New opens after it',
+      'the phone now signs you out the next time it checks in',
+      'when you pull down on Home or come back to the app',
+      'instead of staying on empty screens',
+      'Signing out on one phone no longer affects someone who signs in right after on the same phone',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, nothing about misuse', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    expect(text).not.toMatch(/\bbook\b(?!s tab)/);
+    for (const word of ['!', 'secur', 'attack', 'bypass', 'vulnerab', 'exploit', 'leak', 'abuse', 'misuse']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

@@ -3,10 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { err, ok, type ActionResult } from '@stockpilot/core';
-import { rethrowControlFlow } from '@/lib/control-flow';
+import { err, formatLimit, MAX_UNITS_PER_LINE, ok, type ActionResult } from '@stockpilot/core';
 import { LotsService } from '@/server/services/lots';
-import { ServiceError } from '@/server/services/context';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 const schema = z.object({
   orderRequestId: z.string().nullable(),
@@ -20,7 +19,8 @@ const schema = z.object({
         expirationDate: z.string().nullable(),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(MAX_UNITS_PER_LINE, `Record at most ${formatLimit(MAX_UNITS_PER_LINE)} lots at a time.`),
 });
 
 export async function recordLotPicksAction(
@@ -39,8 +39,6 @@ export async function recordLotPicksAction(
     }
     return ok({ recorded: parsed.data.picks.length });
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.lots.record_lot_picks');
   }
 }

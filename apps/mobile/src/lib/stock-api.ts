@@ -246,6 +246,21 @@ export interface AdjustStockBody {
   /** Trimmed and capped at 500 characters by the route. */
   reason?: string;
   notes?: string;
+  /**
+   * The reason chosen from core's list (manual-stock-reason.ts). Sending it
+   * switches the server's by-hand guards on: the reason is checked and an add
+   * may be answered with the open purchase order warning (item-adjust.ts).
+   */
+  reasonCode?: string;
+  /** The person's own words with the reason (required for Other). */
+  reasonText?: string;
+  /**
+   * Sent only after the person saw the open purchase order warning and chose
+   * "Add by hand anyway": the ids of the orders it named (core
+   * purchaseOrderIdsShown). The server writes the change only when no other
+   * order is open now; otherwise it answers the warning again.
+   */
+  acknowledgedPurchaseOrderIds?: string[];
 }
 
 export interface AdjustStockResult {
@@ -274,7 +289,9 @@ export interface AdjustSendHooks {
  * warehouse write scope, the archived-item refusal, the audit row, the
  * stock.low webhook, and the invalidation of the web's cached Items view.
  * Every one of those refusals is a 4xx (the warehouse one was a 500 until
- * 2026-09-22), so a 5xx always means "may have been written".
+ * 2026-09-22), so a 5xx means "may have been written", except the one 503
+ * the server marks as refused before any write because it could not check
+ * the caller's access (docket S26, core isRefusedBeforeAnyWrite).
  *
  * Screens do not call this directly: submitItemAdjust (item-adjust.ts) wraps
  * it for both the item screen and the scan tab, and records what each outcome

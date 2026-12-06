@@ -22,10 +22,18 @@ vi.mock('next/navigation', () => ({
     throw new Error(`REDIRECT:${to}`);
   },
 }));
+// Actions made from the security settings page: there a member who must set
+// up an authenticator still gets a context, labelled required and not
+// satisfied (lib/auth/session.authenticator-set-up.test.ts has the redirect
+// from every other page).
 vi.mock('next/headers', () => ({
   headers: vi.fn(
     async () =>
-      new Headers({ 'x-stockpilot-user-id': 'u1', 'x-stockpilot-user-email': 'u1@example.com' }),
+      new Headers({
+        'x-stockpilot-user-id': 'u1',
+        'x-stockpilot-user-email': 'u1@example.com',
+        'x-pathname': '/dashboard/settings/security',
+      }),
   ),
   cookies: vi.fn(async () => ({ get: () => undefined, getAll: () => [], set: () => {} })),
 }));
@@ -52,7 +60,7 @@ const state = {
   factors: [] as Array<{ status: string }>,
   aal: 'aal1' as 'aal1' | 'aal2',
 };
-const calls = { rpc: 0, from: [] as string[], listFactors: 0, clients: [] as unknown[] };
+const calls = { rpc: 0, from: [] as string[], factorReads: 0, clients: [] as unknown[] };
 
 const org = (extra: Partial<OrgFixture> = {}): OrgFixture => ({
   id: 'A',
@@ -159,11 +167,11 @@ vi.mock('@/lib/supabase/server', () => ({
           data: { session: { access_token: 'stored.token' } },
           error: null,
         }),
-        mfa: {
-          listFactors: async () => {
-            calls.listFactors += 1;
-            return { data: { all: state.factors }, error: null };
-          },
+        // The factor list: GoTrue's user, with its factors (lib/auth/mfa-factors
+        // reads it with getUser(), the round trip listFactors() makes inside).
+        getUser: async () => {
+          calls.factorReads += 1;
+          return { data: { user: { id: 'u1', factors: state.factors } }, error: null };
         },
       },
     };
@@ -171,6 +179,8 @@ vi.mock('@/lib/supabase/server', () => ({
     return client;
   },
 }));
+
+import { contextFactorsOf } from '@/lib/auth/context-factor-list';
 
 import { withContext } from './context';
 
@@ -183,7 +193,7 @@ beforeEach(() => {
   state.aal = 'aal1';
   calls.rpc = 0;
   calls.from = [];
-  calls.listFactors = 0;
+  calls.factorReads = 0;
   calls.clients = [];
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -194,7 +204,7 @@ describe('withContext() in a Server Action', () => {
     const ctx = await withContext();
     expect(calls.rpc).toBe(1);
     expect(calls.from).toEqual([]);
-    expect(calls.listFactors).toBe(1);
+    expect(calls.factorReads).toBe(1);
     expect(ctx.organizationId).toBe('A');
     expect(ctx.role).toBe('admin');
     expect([...ctx.enabledModules]).toEqual(['orders']);
@@ -220,13 +230,19 @@ describe('withContext() in a Server Action', () => {
 
   it('an enrolled user must still step up (HI-6), and does at AAL2', async () => {
     state.factors = [{ status: 'verified' }];
-    const atAal1 = await withContext();
-    expect(atAal1.mfaRequired).toBe(true);
-    expect(atAal1.mfaSatisfied).toBe(false);
+    // At aal1 there is no context (docket S43c): the member is sent to the
+    // code page by requireOrgContext(), on the one factor read withContext()
+    // had already started.
+    await expect(withContext()).rejects.toThrow('REDIRECT:/signin/mfa');
+    expect(calls.rpc).toBe(1);
+    expect(calls.factorReads).toBe(1);
     state.aal = 'aal2';
     const atAal2 = await withContext();
     expect(atAal2.mfaRequired).toBe(true);
     expect(atAal2.mfaSatisfied).toBe(true);
+    // Still one factor read per action, and one RPC.
+    expect(calls.factorReads).toBe(2);
+    expect(calls.rpc).toBe(2);
   });
 
   it('a comped organization gets its modules through the one rule, still in one RPC', async () => {
@@ -263,5 +279,44 @@ describe('withContext() in a Server Action', () => {
     const ctx = await withContext();
     expect(ctx.cookieClient).toBe(ctx.supabase);
     expect(calls.clients).toContain(ctx.supabase);
+  });
+});
+
+// Review 2-3 B finding 1: the real withContext() keeps the factor list it
+// read beside the context (server/services/context.ts,
+// keepContextFactorListRead), so "remove an authenticator" can look at the
+// factor's name without a second Auth read (server/actions/mfa.ts
+// unenrollFactorAction). Without that line the removal knows no names and
+// makes no bridge check at all; this case fails then.
+describe('withContext() keeps its factor list read for the removal check', () => {
+  it('answers the factors it read, for its own account, with no second read', async () => {
+    state.aal = 'aal2';
+    state.factors = [
+      { id: 'f-app', status: 'verified', factor_type: 'totp', friendly_name: 'Phone' },
+      {
+        id: 'f-bridge',
+        status: 'verified',
+        factor_type: 'totp',
+        friendly_name: 'sp-passkey-bridge-0a1b2c3d4e5f',
+      },
+    ] as unknown as Array<{ status: string }>;
+    const ctx = await withContext();
+    const listed = await contextFactorsOf(ctx, 'u1');
+    expect(listed?.map((f) => f.id)).toEqual(['f-app', 'f-bridge']);
+    expect(listed?.map((f) => f.friendly_name)).toEqual(['Phone', 'sp-passkey-bridge-0a1b2c3d4e5f']);
+    expect(calls.factorReads).toBe(1);
+  });
+
+  it('answers nothing for another account (the list is not theirs)', async () => {
+    state.aal = 'aal2';
+    state.factors = [{ id: 'f-app', status: 'verified' }] as unknown as Array<{ status: string }>;
+    const ctx = await withContext();
+    expect(await contextFactorsOf(ctx, 'someone-else')).toBeNull();
+  });
+
+  it('a context it did not build keeps no read', async () => {
+    state.aal = 'aal2';
+    const ctx = await withContext();
+    expect(await contextFactorsOf({ ...ctx }, 'u1')).toBeNull();
   });
 });

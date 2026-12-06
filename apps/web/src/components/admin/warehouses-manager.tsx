@@ -40,7 +40,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
+import { editedOptionalText } from '@/lib/edited-optional-text';
+import { cn, formatNumber } from '@/lib/utils';
 import {
   archiveWarehouseAction,
   createWarehouseAction,
@@ -60,8 +61,9 @@ interface WarehouseRow {
   manager_name: string | null;
   status: 'active' | 'inactive' | 'archived';
   notes: string | null;
-  user_count: number;
-  item_count: number;
+  /** Null when the count could not be read: the cell shows a dash. */
+  user_count: number | null;
+  item_count: number | null;
 }
 
 interface CharterOption {
@@ -272,8 +274,12 @@ function WarehouseTableRow({
         )}
       </TableCell>
       <TableCell className="text-ink-2">{row.manager_name ?? '—'}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.user_count}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.item_count}</TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.user_count === null ? '—' : formatNumber(row.user_count)}
+      </TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.item_count === null ? '—' : formatNumber(row.item_count)}
+      </TableCell>
       <TableCell className={cn('whitespace-nowrap', STICKY_ACTIONS)}>
         {/* The buttons sit in their own flex box: a flex table cell stops
             being a table cell (its row border and alignment break). */}
@@ -410,15 +416,15 @@ function WarehouseDialog({
       code: values.code,
       charterIds: values.charterIds,
       managerUserId: values.managerUserId || null,
-      contactName: values.contactName || undefined,
-      contactEmail: values.contactEmail || undefined,
-      contactPhone: values.contactPhone || undefined,
-      notes: values.notes || undefined,
-      status: 'active' as const,
+      contactName: editedOptionalText(values.contactName, editing?.contact_name),
+      contactEmail: editedOptionalText(values.contactEmail, editing?.contact_email),
+      contactPhone: editedOptionalText(values.contactPhone, editing?.contact_phone),
+      notes: editedOptionalText(values.notes, editing?.notes),
     };
+    // A new warehouse starts active; an edit leaves the status as it is.
     const res = editing
       ? await updateWarehouseAction(editing.id, payload)
-      : await createWarehouseAction(payload);
+      : await createWarehouseAction({ ...payload, status: 'active' });
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -431,7 +437,7 @@ function WarehouseDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
-        <DialogHeader>
+        <DialogHeader data-glass="dialog-header">
           <DialogTitle>
             {editing ? `Edit ${termSingular.toLowerCase()}` : `New ${termSingular.toLowerCase()}`}
           </DialogTitle>
@@ -439,7 +445,7 @@ function WarehouseDialog({
             Stock and assigned users are scoped to a {termSingular.toLowerCase()}.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        <form data-glass="dialog-form" onSubmit={onSubmit} className="space-y-4" noValidate>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="wh-name">Name</Label>
@@ -557,7 +563,7 @@ function WarehouseDialog({
             <Textarea id="wh-notes" rows={2} {...register('notes', { maxLength: 2000 })} />
           </div>
 
-          <DialogFooter>
+          <DialogFooter data-glass="dialog-footer">
             <Button
               type="button"
               variant="outline"

@@ -27,6 +27,7 @@ import {
 } from '@/lib/interrupted-run';
 import { createClient } from '@/lib/supabase/client';
 import { BatchProgress } from '@/lib/upload-with-progress';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   createProcedureAction,
   createProcedureVideoUploadAction,
@@ -42,6 +43,9 @@ import {
   type StagedVideo,
   type UploadedVideo,
 } from './video-uploader';
+
+/** An upload step that got an answer and refused: its words are shown (B107). */
+class AnsweredUploadError extends Error {}
 
 const PROCEDURE_VIDEOS_BUCKET = 'procedure-videos';
 
@@ -220,7 +224,7 @@ export function ProcedureForm({
           procedureId,
           fileExt: ext,
         });
-        if (!presign.ok) throw new Error(presign.error.message);
+        if (!presign.ok) throw new AnsweredUploadError(presign.error.message);
         const path = presign.data.path;
 
         // XHR PUT with real transported progress — the file goes to XHR as
@@ -238,7 +242,7 @@ export function ProcedureForm({
         if (!upRes.ok) {
           batch.settle(entry.tempId, false);
           publishProgress(i + 1);
-          throw new Error(`upload failed (HTTP ${upRes.status})`);
+          throw new AnsweredUploadError(`upload failed (HTTP ${upRes.status})`);
         }
         batch.settle(entry.tempId, true);
         publishProgress(i + 1);
@@ -267,7 +271,7 @@ export function ProcedureForm({
           // DB row failed — clean up the storage object so we don't
           // leave orphan files behind. Best-effort.
           await supabase.storage.from(PROCEDURE_VIDEOS_BUCKET).remove([path]);
-          throw new Error(record.error.message);
+          throw new AnsweredUploadError(record.error.message);
         }
 
         setStaged((arr) =>
@@ -279,7 +283,9 @@ export function ProcedureForm({
         // the way back to the procedure.
         if (isControlFlow(e)) throw e;
         allOk = false;
-        const msg = e instanceof Error ? e.message : 'Upload failed';
+        // Words come only from an answer; a request that got none (the
+        // browser's "Failed to fetch", an XHR network error) says so (B107).
+        const msg = e instanceof AnsweredUploadError ? e.message : SERVER_UNREACHABLE_COPY;
         setStaged((arr) =>
           arr.map((s) => (s.tempId === entry.tempId ? { ...s, status: 'failed', error: msg } : s)),
         );

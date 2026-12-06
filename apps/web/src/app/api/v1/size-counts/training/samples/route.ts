@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { sizeCountError } from '../../route';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,8 +11,10 @@ export const dynamic = 'force-dynamic';
 /** List recent training samples (with signed thumbnail URLs) for the review
  *  grid. Query: ?size=XS (optional), ?limit=N. */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   const url = new URL(req.url);
   const size = url.searchParams.get('size') ?? undefined;
   const limitRaw = url.searchParams.get('limit');

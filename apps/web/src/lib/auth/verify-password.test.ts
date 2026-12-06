@@ -44,6 +44,10 @@ vi.mock('@/lib/env', () => ({
   },
 }));
 
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+
+import { reportError } from '@/lib/error-reporter';
+
 import { verifyPasswordSideChannel } from './verify-password';
 
 describe('verifyPasswordSideChannel', () => {
@@ -57,7 +61,7 @@ describe('verifyPasswordSideChannel', () => {
   });
 
   it('builds an isolated, non-persisting client', async () => {
-    await verifyPasswordSideChannel('u@e.com', 'pw');
+    await verifyPasswordSideChannel('u@example.test', 'pw', 'u1');
     expect(refs.createClient).toHaveBeenCalledWith(
       'https://example.supabase.co',
       'anon-key',
@@ -68,7 +72,7 @@ describe('verifyPasswordSideChannel', () => {
   });
 
   it('revokes the session the password grant just minted (no ghost row)', async () => {
-    const res = await verifyPasswordSideChannel('u@e.com', 'pw');
+    const res = await verifyPasswordSideChannel('u@example.test', 'pw', 'u1');
 
     expect(res).toEqual({ ok: true });
     // scope 'local' — revoke ONLY the ghost. 'global'/'others' would evict the
@@ -77,13 +81,48 @@ describe('verifyPasswordSideChannel', () => {
     expect(refs.signOut).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a password that belongs to another account than the one named, and still revokes its session', async () => {
+    refs.signInWithPassword.mockResolvedValue({
+      data: { session: { access_token: 'jwt', user: { id: 'someone-else' } } },
+      error: null,
+    });
+    const res = await verifyPasswordSideChannel('other@example.test', 'pw', 'u1');
+    expect(res).toEqual({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Password is incorrect.',
+    });
+    expect(refs.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    // One warning, fixed words, nothing about the accounts.
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [err, ctx] = vi.mocked(reportError).mock.calls[0]!;
+    expect(ctx).toEqual({ tag: 'auth.verify_password.other_account', level: 'warning' });
+    expect(JSON.stringify([(err as Error).message, ctx])).not.toMatch(
+      /example\.test|someone-else|u1/,
+    );
+  });
+
+  it('refuses when the sign-in names no account at all', async () => {
+    refs.signInWithPassword.mockResolvedValue({ data: {}, error: null });
+    const res = await verifyPasswordSideChannel('u@example.test', 'pw', 'u1');
+    expect(res).toMatchObject({ ok: false, reason: 'invalid_password' });
+  });
+
+  it('accepts the account named (the user of the grant, as GoTrue answers it)', async () => {
+    refs.signInWithPassword.mockResolvedValue({
+      data: { user: { id: 'u1' }, session: null },
+      error: null,
+    });
+    expect(await verifyPasswordSideChannel('u@example.test', 'pw', 'u1')).toEqual({ ok: true });
+  });
+
   it('does not attempt a sign-out when the password was wrong', async () => {
     refs.signInWithPassword.mockResolvedValue({
       data: { session: null },
       error: { message: 'Invalid login credentials' },
     });
 
-    const res = await verifyPasswordSideChannel('u@e.com', 'bad');
+    const res = await verifyPasswordSideChannel('u@example.test', 'bad', 'u1');
 
     expect(res).toEqual({
       ok: false,
@@ -99,18 +138,25 @@ describe('verifyPasswordSideChannel', () => {
     // A failed cleanup must never turn a VERIFIED password into a failure —
     // a leaked ghost is the pre-fix status quo, a false "password incorrect"
     // would block the user out of email change / MFA enroll entirely.
-    await expect(verifyPasswordSideChannel('u@e.com', 'pw')).resolves.toEqual({ ok: true });
+    await expect(verifyPasswordSideChannel('u@example.test', 'pw', 'u1')).resolves.toEqual({
+      ok: true,
+    });
   });
 
-  it('reports internal_error (not invalid_password) when the client throws', async () => {
-    refs.signInWithPassword.mockRejectedValue(new Error('network down'));
+  // S31: the message used to be the thrown error's own text, and the MFA,
+  // recovery-code, ownership-transfer and email-change actions answer it as
+  // it is. It is the fixed sentence now, and the error goes to the report.
+  it('reports internal_error (not invalid_password) when the client throws, in plain words', async () => {
+    const thrown = new Error('getaddrinfo ENOTFOUND example.supabase.co');
+    refs.signInWithPassword.mockRejectedValue(thrown);
 
-    const res = await verifyPasswordSideChannel('u@e.com', 'pw');
+    const res = await verifyPasswordSideChannel('u@example.test', 'pw', 'u1');
 
     expect(res).toEqual({
       ok: false,
       reason: 'internal_error',
-      message: 'network down',
+      message: 'Could not verify your current password. Please try again.',
     });
+    expect(reportError).toHaveBeenCalledWith(thrown, { tag: 'auth.verify_password' });
   });
 });

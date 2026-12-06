@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeSupabaseStub } from '@/test/supabase-mock';
+import { NOT_A_LIST } from '@/test/postgrest-answers';
+import { makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
 
 /**
  * resolveMaintenanceAudience/notifyMaintenanceEvent are the FIRST readers of
@@ -70,25 +71,49 @@ function buildAdmin(opts: {
   moduleError?: { message: string } | null;
   membersError?: { message: string } | null;
   prefRows?: Array<Record<string, unknown>>;
+  /** The notification_preferences read fails. */
+  prefError?: { message: string } | null;
   disabledUserIds?: string[];
+  /** People no longer members of the organization (removed, or left). */
+  formerMemberIds?: string[];
+  /** Answers that replace a read's own (docket S27: an answer that is not a list). */
+  answers?: Record<string, unknown>;
 }) {
   const stub = makeSupabaseStub({
-    'organization_members.select': opts.membersError
-      ? { data: null, error: opts.membersError }
-      : { data: opts.members ?? [], error: null },
+    // Two reads share this key: the audience's member list, and
+    // createNotification's membership point read (docket S36, a list read of
+    // one person). Every recipient is a current member of ORG unless listed in
+    // formerMemberIds; the point read's own filters are pinned in
+    // notifications.test.ts and current-member.test.ts.
+    'organization_members.select': (call: MockCall) => {
+      const eq = (col: string) =>
+        call.args.find((a, i) => call.methods[i] === 'eq' && a[0] === col)?.[1];
+      const userId = eq('user_id') as string | undefined;
+      if (userId !== undefined) {
+        const current = eq('organization_id') === ORG && !(opts.formerMemberIds ?? []).includes(userId);
+        return { data: current ? [{ user_id: userId }] : [], error: null };
+      }
+      return opts.membersError
+        ? { data: null, error: opts.membersError }
+        : { data: opts.members ?? [], error: null };
+    },
     'role_permission_overrides.select': { data: opts.roleOverrides ?? [], error: null },
     'user_permission_overrides.select': { data: opts.userOverrides ?? [], error: null },
+    // The module's one settings row, read as a list (PostgREST's own shape).
     'organization_modules.select': opts.moduleError
       ? { data: null, error: opts.moduleError }
-      : { data: { settings: { notifyAudience: opts.notifyAudience ?? {} } }, error: null },
-    'notification_preferences.select': { data: opts.prefRows ?? [], error: null },
+      : { data: [{ settings: { notifyAudience: opts.notifyAudience ?? {} } }], error: null },
+    'notification_preferences.select': opts.prefError
+      ? { data: null, error: opts.prefError }
+      : { data: opts.prefRows ?? [], error: null },
     // createNotification's own disabled-account gate — every recipient
     // shares this canned response (the mock doesn't filter by id), so a
     // test that needs a SPECIFIC user disabled uses disabledUserIds only
     // for documentation; createNotification's real per-row check happens
     // against whatever this key returns for every .eq('id', userId) call.
-    'user_profiles.select': { data: { disabled_at: null }, error: null },
+    'user_profiles.select': { data: [{ disabled_at: null }], error: null },
     'notifications.insert': { data: { id: 'notif-x' }, error: null },
+    ...(opts.answers as Record<string, never> | undefined),
   });
   adminHolder.client = stub.client;
   return stub;
@@ -247,6 +272,154 @@ describe('resolveMaintenanceAudience — permission resolution (never _notify_re
     );
   });
 
+  /**
+   * docket S27: an answer with no error that is not a list (postgrest-js
+   * resolves an empty body with data null) was read as "no rows". The role
+   * override read so answered dropped the organization's revoke, so a manager
+   * who chose "all" was told after managers lost read_all and manage; the
+   * member read so answered told nobody, silently; and the module settings
+   * read (maybeSingle) could not tell an empty body from "nobody chose", so
+   * nobody was told and nothing was reported. Each is a failed read: nobody is
+   * told, and it is reported naming the table and the status.
+   */
+  describe('an answer that is not a list is a failed read', () => {
+    const MANAGER_ALL = {
+      members: [{ user_id: 'manager-1', role: 'manager' as const }],
+      notifyAudience: { 'manager-1': 'all' as const },
+    };
+    const resolve = () =>
+      resolveMaintenanceAudience({
+        organizationId: ORG,
+        event: 'new_request',
+        actorUserId: 'someone-else',
+      });
+    function expectOneReport(table: string, status: number) {
+      expect(reportError).toHaveBeenCalledTimes(1);
+      const [err, context] = vi.mocked(reportError).mock.calls[0]!;
+      expect((err as Error).message).toBe(`${table} answered no list (status ${status})`);
+      expect(context).toEqual({
+        tag: 'maintenance_notify.resolve_audience',
+        extra: { organizationId: ORG, event: 'new_request' },
+      });
+    }
+
+    it('the manager who chose "all" is told, and not once managers lost both permissions (unchanged)', async () => {
+      buildAdmin(MANAGER_ALL);
+      expect(await resolve()).toEqual(['manager-1']);
+      buildAdmin({
+        ...MANAGER_ALL,
+        roleOverrides: [
+          { role: 'manager', permission: 'maintenance_requests:read_all', granted: false },
+          { role: 'manager', permission: 'maintenance_requests:manage', granted: false },
+        ],
+      });
+      expect(await resolve()).toEqual([]);
+      expect(reportError).not.toHaveBeenCalled();
+      // An empty body hid that same override and told the manager.
+      buildAdmin({
+        ...MANAGER_ALL,
+        answers: { 'role_permission_overrides.select': NOT_A_LIST[0][1] },
+      });
+      expect(await resolve()).toEqual([]);
+      expectOneReport('role_permission_overrides', 200);
+    });
+
+    it.each(NOT_A_LIST)(
+      '%s from the role override read tells nobody and is reported',
+      async (_shape, answer) => {
+        buildAdmin({ ...MANAGER_ALL, answers: { 'role_permission_overrides.select': answer } });
+        expect(await resolve()).toEqual([]);
+        expectOneReport('role_permission_overrides', answer.status);
+      },
+    );
+
+    it.each(NOT_A_LIST)(
+      '%s from the member override read tells nobody and is reported',
+      async (_shape, answer) => {
+        buildAdmin({ ...MANAGER_ALL, answers: { 'user_permission_overrides.select': answer } });
+        expect(await resolve()).toEqual([]);
+        expectOneReport('user_permission_overrides', answer.status);
+      },
+    );
+
+    it.each(NOT_A_LIST)(
+      '%s from the member read is reported, never a silent nobody',
+      async (_shape, answer) => {
+        buildAdmin({ ...MANAGER_ALL, answers: { 'organization_members.select': answer } });
+        expect(await resolve()).toEqual([]);
+        expectOneReport('organization_members', answer.status);
+      },
+    );
+
+    it.each(NOT_A_LIST)(
+      '%s from the module settings read is reported, never read as "nobody chose"',
+      async (_shape, answer) => {
+        buildAdmin({ ...MANAGER_ALL, answers: { 'organization_modules.select': answer } });
+        expect(await resolve()).toEqual([]);
+        expectOneReport('organization_modules', answer.status);
+      },
+    );
+
+    it('no settings row is "nobody chose": nobody is told, and nothing is reported', async () => {
+      buildAdmin({
+        ...MANAGER_ALL,
+        answers: { 'organization_modules.select': { data: [], error: null, status: 200 } },
+      });
+      expect(await resolve()).toEqual([]);
+      expect(reportError).not.toHaveBeenCalled();
+      // More than one settings row is no answer either (the read is a list now).
+      const settings = { settings: { notifyAudience: { 'manager-1': 'all' } } };
+      buildAdmin({
+        ...MANAGER_ALL,
+        answers: {
+          'organization_modules.select': { data: [settings, settings], error: null, status: 200 },
+        },
+      });
+      expect(await resolve()).toEqual([]);
+      expect(reportError).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /**
+   * docket B82: a gateway answering 502 with an empty body gives postgrest-js
+   * an error whose message is the empty string, and each of these reads threw
+   * that empty text: the report had no cause and no status.
+   */
+  it.each([
+    'organization_members.select',
+    'role_permission_overrides.select',
+    'user_permission_overrides.select',
+    'organization_modules.select',
+  ])('a failed %s read is reported with its status, not an empty message', async (read) => {
+    buildAdmin({
+      members: [{ user_id: 'manager-1', role: 'manager' }],
+      notifyAudience: { 'manager-1': 'all' },
+      answers: {
+        [read]: {
+          data: null,
+          error: { message: '', code: '' },
+          status: 502,
+          statusText: 'Bad Gateway',
+        },
+      },
+    });
+
+    const result = await resolveMaintenanceAudience({
+      organizationId: ORG,
+      event: 'new_request',
+      actorUserId: 'someone-else',
+    });
+
+    expect(result).toEqual([]);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [err, context] = vi.mocked(reportError).mock.calls[0]!;
+    expect((err as Error).message).toBe('HTTP 502 Bad Gateway (empty error message)');
+    expect(context).toEqual({
+      tag: 'maintenance_notify.resolve_audience',
+      extra: { organizationId: ORG, event: 'new_request' },
+    });
+  });
+
   it('query-shape pin: role/user override reads are scoped to this organization and narrowed to the two maintenance permissions', async () => {
     const stub = buildAdmin({
       members: [{ user_id: 'admin-1', role: 'admin' }],
@@ -353,16 +526,16 @@ describe('notifyMaintenanceEvent — insert shape, link, and NO push call', () =
     const base = stub.client.from;
     stub.client.from = (table: string) => {
       if (table !== 'user_profiles') return base(table);
-      // createNotification's first request: the disabled-account read.
+      // createNotification's disabled-account read (a list read of one row).
       return {
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => {
+            limit: async () => {
               inFlight += 1;
               peak = Math.max(peak, inFlight);
               await new Promise((r) => setTimeout(r, 2));
               inFlight -= 1;
-              return { data: { disabled_at: null }, error: null };
+              return { data: [{ disabled_at: null }], error: null };
             },
           }),
         }),
@@ -512,6 +685,38 @@ describe('notifyMaintenanceEvent — insert shape, link, and NO push call', () =
     expect(stub.chainsAll.has('notifications.insert')).toBe(false);
   });
 
+  // loadPrefFlags' catch branch, both halves of its comment: a preference
+  // read that fails is not a mute (fail open, reported), and
+  // createNotification's own checks still decide who may get a notice at all
+  // (fail closed, docket S36), so a former member gets nothing.
+  it('a preference read that fails notifies (fail open, reported), but never a former member: createNotification still checks', async () => {
+    const stub = buildAdmin({
+      prefError: { message: 'connection reset' },
+      formerMemberIds: ['former-1'],
+    });
+
+    for (const targetUserId of ['requester-1', 'former-1']) {
+      await notifyMaintenanceEvent({
+        organizationId: ORG,
+        event: 'resolved',
+        requestId: 'req-12',
+        requestHandle: 'MR-2026-000012',
+        subject: 'x',
+        actorUserId: 'manager-1',
+        targetUserId,
+      });
+    }
+
+    const inserts = (stub.chainArgsAll.get('notifications.insert') ?? []).map(
+      (callArgs) => callArgs[0]![0] as Record<string, unknown>,
+    );
+    expect(inserts.map((row) => row.user_id)).toEqual(['requester-1']);
+    expect(vi.mocked(reportError).mock.calls.map((c) => (c[1] as { tag: string }).tag)).toEqual([
+      'maintenance_notify.load_prefs',
+      'maintenance_notify.load_prefs',
+    ]);
+  });
+
   it("'resolved' is UNAFFECTED by every OTHER maintenance pref being false — proves the column read is push_maintenance_resolved specifically, not an aliased/shared key", async () => {
     const stub = buildAdmin({
       prefRows: [
@@ -539,6 +744,25 @@ describe('notifyMaintenanceEvent — insert shape, link, and NO push call', () =
       (callArgs) => callArgs[0]![0] as Record<string, unknown>,
     );
     expect(inserts).toHaveLength(1);
+  });
+
+  it("'resolved' and 'draft_reminder' write nothing for a requester who is no longer a member of the organization (docket S36)", async () => {
+    for (const event of ['resolved', 'draft_reminder'] as const) {
+      const stub = buildAdmin({ prefRows: [], formerMemberIds: ['requester-1'] });
+
+      await notifyMaintenanceEvent({
+        organizationId: ORG,
+        event,
+        requestId: 'req-14',
+        requestHandle: 'MR-2026-000014',
+        subject: 'Broken chair',
+        actorUserId: 'manager-1',
+        targetUserId: 'requester-1',
+      });
+
+      // No row, so the 0028 trigger pushes nothing to the former member.
+      expect(stub.chainsAll.has('notifications.insert')).toBe(false);
+    }
   });
 
   it('title literal: "Maintenance request MR-2026-000123 marked resolved"', async () => {

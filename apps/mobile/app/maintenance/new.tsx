@@ -40,6 +40,23 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, FieldLabel, Mono } from '@/components/ui/text';
+import { GlassHeading, GlassSubline } from '@/components/ui/glass/parts';
+import { glassChip, glassChipLabel } from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_ITEM, sentenceCase } from '@/components/ui/glass/screens/item';
+import { GLASS_LIST, glassListTitle } from '@/components/ui/glass/screens/list';
+import {
+  GLASS_ACTION_BAR,
+  GLASS_ACTION_BAR_LIFT,
+  GLASS_ACTION_BAR_NOTE,
+  GLASS_OPS,
+  GlassFootBackdrop,
+  glassAccentButton,
+  glassAccentLabel,
+  glassGrayCapsule,
+  glassTypedBox,
+} from '@/components/ui/glass/screens/ops';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
 import { showWriteCta } from '@/lib/cta-gating';
@@ -71,11 +88,22 @@ import {
 } from '@/lib/exceptions-api';
 import { createMaintenanceRequest } from '@/lib/maintenance-api';
 import {
+  MAINTENANCE_FORM_VERSION,
+  addQueuedPhotos,
+  checkNewMaintenanceRequest,
+  photoFailureMessage,
+  removeQueuedPhoto,
+  requiredLabel,
+  type QueuedPhoto,
+} from '@/lib/maintenance-new-form';
+import { QueuedPhotosSection } from '@/components/maintenance/queued-photos-section';
+import {
   checkPhotoCap,
   createPhotoAttemptGuard,
   uploadMaintenancePhoto,
   UploadError,
 } from '@/lib/maintenance-upload';
+import { describeRequestFailure } from '@/lib/connection-copy';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -210,6 +238,12 @@ function RequestFormScreen({
   onSaved: () => void;
 }) {
   const { c } = useTheme();
+  // Liquid Glass (an inferred extension of Site-Support.dc.html's form as a
+  // native grouped form): the scene, Back in the glass nav, the title block,
+  // the boxes as glass fields, the choices as iOS capsules and Save on the
+  // floating glass bar as the iOS primary button. Every field, gate and word
+  // stays.
+  const lg = useGlass();
   const router = useRouter();
   const { user } = useAuth();
   const { activeOrgId: orgId, loading: workspaceLoading } = useWorkspace();
@@ -349,21 +383,23 @@ function RequestFormScreen({
     // safeParse here) — never a hand-rolled field check. A rejected field's
     // message is the schema's own, so the two platforms can never disagree
     // about what "valid" means.
-    const parsed = maintenanceRequestFormSchema.safeParse(formValues());
-    if (!parsed.success) {
-      Alert.alert(
-        'Check the form',
-        parsed.error.issues[0]?.message ?? 'Check the form and try again.',
-      );
+    // The web form's rule (core), with the site required only when the
+    // organization has sites (lib/maintenance-new-form.ts).
+    const parsed = checkNewMaintenanceRequest(formValues(), sites.length > 0);
+    if (!parsed.ok) {
+      Alert.alert('Check the form', parsed.message);
       return;
     }
     setSaving(true);
     try {
-      const { id } = await createMaintenanceRequest(parsed.data);
+      const { id } = await createMaintenanceRequest(parsed.data, {
+        formVersion: MAINTENANCE_FORM_VERSION,
+      });
       setCreatedId(id);
       onSaved();
+      void uploadQueuedPhotos(id);
     } catch (e) {
-      Alert.alert('Could not save', e instanceof Error ? e.message : 'Unknown error');
+      Alert.alert('Could not save', describeRequestFailure(e));
     } finally {
       setSaving(false);
     }
@@ -491,12 +527,12 @@ function RequestFormScreen({
     setPhotoEntries((prev) => prev.map((e) => (e.key === key ? { ...e, ...patch } : e)));
   }
 
-  async function runUpload(entry: PhotoEntry) {
-    if (!createdId) return;
-    
+  async function runUpload(entry: PhotoEntry, requestId: string | null = createdId) {
+    if (!requestId) return;
+
     const token = guard.start(entry.key);
     try {
-      await uploadMaintenancePhoto(createdId, { uri: entry.uri, fileName: entry.fileName }, (fraction) => {
+      await uploadMaintenancePhoto(requestId, { uri: entry.uri, fileName: entry.fileName }, (fraction) => {
         // Stale guard: a Retry tap starts a NEWER attempt for this same key,
         // and this attempt's late progress/result must never overwrite the
         // newer one's visible state (never claim an upload succeeded, or
@@ -509,17 +545,48 @@ function RequestFormScreen({
     } catch (e) {
       if (!guard.isCurrent(entry.key, token)) return;
       const message =
-        e instanceof UploadError
-          ? e.message
-          : e instanceof Error
-            ? e.message
-            : 'Photo upload failed. Try again.';
-      patchEntry(entry.key, { status: 'error', progress: 0, message });
+        e instanceof UploadError && e.message ? e.message : describeRequestFailure(e, 'Photo upload failed. Try again.');
+      patchEntry(entry.key, {
+        status: 'error',
+        progress: 0,
+        message: queuedKeys.has(entry.key) ? photoFailureMessage(entry.fileName, message) : message,
+      });
+    }
+  }
+
+  // Photos chosen before the request is saved: kept here, uploaded once it is
+  // (a failed one is named and never undoes the save).
+  const [queued, setQueued] = React.useState<QueuedPhoto[]>([]);
+  const [queuedKeys] = React.useState(() => new Set<string>());
+
+  async function uploadQueuedPhotos(requestId: string) {
+    if (queued.length === 0) return;
+    const entries: PhotoEntry[] = queued.map((p) => ({
+      key: p.key,
+      uri: p.uri,
+      fileName: p.fileName,
+      status: 'uploading',
+      progress: 0,
+    }));
+    for (const e of entries) queuedKeys.add(e.key);
+    setQueued([]);
+    setPhotoEntries(entries);
+    for (const entry of entries) {
+      await runUpload(entry, requestId);
     }
   }
 
   async function addPhotos(assets: PhotoAsset[]) {
     if (assets.length === 0) return;
+    if (!createdId) {
+      const next = addQueuedPhotos(queued, assets, localKey);
+      if (!next.ok) {
+        Alert.alert('Too many photos', next.message);
+        return;
+      }
+      setQueued(next.queue);
+      return;
+    }
     const existing = photoEntries.filter((e) => e.status === 'done').length;
     const pending = photoEntries.filter((e) => e.status === 'uploading').length;
     const cap = checkPhotoCap({ existing, pending, incoming: assets.length });
@@ -650,20 +717,39 @@ function RequestFormScreen({
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
         </View>
-        <View style={styles.head}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Wrench size={16} color={c.ink3} strokeWidth={1.5} />
-            <Eyebrow>
-              {createdId ? 'ADD PHOTOS' : escalationId ? 'ESCALATE TO MAINTENANCE' : 'NEW MAINTENANCE REQUEST'}
-            </Eyebrow>
-          </View>
-          <Display size={32} style={{ marginTop: 10 }}>
-            {createdId ? (
+        <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
+          {/* Liquid Glass: the record head (iOS-Item): the title at 26/31 with
+              no emphasis and no full stop, the eyebrow's words under it (the
+              photo step's eyebrow says the title's words, so its title stands
+              alone). */}
+          {lg ? null : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Wrench size={16} color={c.ink3} strokeWidth={1.5} />
+              <Eyebrow>
+                {createdId ? 'ADD PHOTOS' : escalationId ? 'ESCALATE TO MAINTENANCE' : 'NEW MAINTENANCE REQUEST'}
+              </Eyebrow>
+            </View>
+          )}
+          <Display
+            size={lg ? 26 : 32}
+            style={lg ? GLASS_ITEM.name : { marginTop: 10 }}
+            accessibilityRole={lg ? 'header' : undefined}
+          >
+            {lg ? (
+              createdId ? (
+                glassListTitle('Add', 'photos.')
+              ) : escalationId ? (
+                glassListTitle('Escalate an', 'exception.')
+              ) : (
+                glassListTitle('Report an', 'issue.')
+              )
+            ) : createdId ? (
               <>
                 Add <Em>photos.</Em>
               </>
@@ -677,6 +763,13 @@ function RequestFormScreen({
               </>
             )}
           </Display>
+          {lg ? (
+            createdId ? null : (
+              <GlassSubline style={GLASS_LIST.sub}>
+                {escalationId ? 'Escalate to maintenance' : 'New maintenance request'}
+              </GlassSubline>
+            )
+          ) : null}
         </View>
       </SafeAreaView>
 
@@ -692,7 +785,7 @@ function RequestFormScreen({
         // Escalating, but no form: the exception is loading, could not be
         // read, or cannot be escalated (with its request to open when it is
         // already escalated). The web shows no form either.
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: lg ? 16 : 20, paddingBottom: 40 }}>
           <ReplacedNotice text={replacedNotice} />
           <EscalationSourceCard view={escalationView} />
         </ScrollView>
@@ -721,6 +814,10 @@ function RequestFormScreen({
           accessInstructions={accessInstructions}
           setAccessInstructions={entered(setAccessInstructions)}
           hasLinkedRecord={hasLinkedRecord}
+          queuedPhotos={queued}
+          onCamera={fromCamera}
+          onLibrary={fromLibrary}
+          onRemovePhoto={(key) => setQueued((q) => removeQueuedPhoto(q, key))}
           saving={saving}
           onSave={escalationId ? () => void onEscalate() : onSave}
           escalation={escalationId ? escalationView : null}
@@ -762,14 +859,16 @@ function GateScreen({
   /** A link opened this screen in place of a form holding unsaved input. */
   notice?: string | null;
 }) {
+  const lg = useGlass();
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={onBack} accessibilityLabel="Back" minTap />
         </View>
       </SafeAreaView>
-      <View style={{ paddingHorizontal: 20, marginTop: 21 }}>
+      <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 21 }}>
         <Card padding={16}>
           <Body size={14.5}>{children}</Body>
           {action}
@@ -832,6 +931,10 @@ function FormStep({
   accessInstructions,
   setAccessInstructions,
   hasLinkedRecord,
+  queuedPhotos,
+  onCamera,
+  onLibrary,
+  onRemovePhoto,
   saving,
   onSave,
   escalation,
@@ -860,6 +963,10 @@ function FormStep({
   accessInstructions: string;
   setAccessInstructions: (v: string) => void;
   hasLinkedRecord: boolean;
+  queuedPhotos: QueuedPhoto[];
+  onCamera: () => void;
+  onLibrary: () => void;
+  onRemovePhoto: (key: string) => void;
   saving: boolean;
   onSave: () => void;
   /** Escalating an exception (F1-5): only the four fields the escalate route
@@ -870,19 +977,27 @@ function FormStep({
   notice: string | null;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
   const saveDisabled = saving || (escalation !== null && !escalation.state.saveEnabled);
   // Every box: typed words in ink on the card, with the stronger border a
   // control takes (the shared Field's recipe). What is typed stays uncapped.
-  const box = { color: c.ink, borderColor: c.hair2, backgroundColor: c.card };
+  // Liquid Glass: the glass field (field fill, the 3:1 input line).
+  const box = lg ? glassTypedBox(lg) : { color: c.ink, borderColor: c.hair2, backgroundColor: c.card };
+  // An ordinary request asks for the category, place and contact phone (and
+  // the site when the organization has sites); an escalation does not.
+  const req = escalation === null;
+  const siteRequired = req && sites.length > 0;
 
   return (
     <>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView
           contentContainerStyle={{
-            paddingHorizontal: 20,
-            paddingBottom: footerReservation(footerHeight, 140),
+            paddingHorizontal: lg ? 16 : 20,
+            paddingBottom: lg
+              ? footerReservation(footerHeight, 140) + GLASS_ACTION_BAR_LIFT
+              : footerReservation(footerHeight, 140),
           }}
           keyboardShouldPersistTaps="handled"
         >
@@ -914,10 +1029,10 @@ function FormStep({
 
           <SectionLabel>DETAILS</SectionLabel>
           {escalation ? null : (
-            <ChipPickerField label="SITE" options={sites} valueId={charterId} onChange={setCharterId} emptyText="No sites configured." />
+            <ChipPickerField label={requiredLabel('SITE', siteRequired)} options={sites} valueId={charterId} onChange={setCharterId} emptyText="No sites configured." />
           )}
           <ChipTextPickerField
-            label="CATEGORY"
+            label={requiredLabel('CATEGORY', req)}
             options={categories}
             value={category}
             onChange={setCategory}
@@ -945,11 +1060,11 @@ function FormStep({
 
           {escalation ? null : (
             <>
-              <Field label="CONTACT PHONE (OPTIONAL)">
+              <Field label="CONTACT PHONE *">
                 <TextInput
                   value={requesterPhone}
                   onChangeText={setRequesterPhone}
-                  accessibilityLabel="Contact phone (optional)"
+                  accessibilityLabel="Contact phone, required"
                   placeholder="(555) 555-0100"
                   placeholderTextColor={c.ink3}
                   keyboardType="phone-pad"
@@ -959,32 +1074,32 @@ function FormStep({
 
               <SectionLabel>LOCATION</SectionLabel>
               <Row>
-                <Field flex label="BUILDING">
+                <Field flex label="BUILDING *">
                   <TextInput
                     value={building}
                     onChangeText={setBuilding}
-                    accessibilityLabel="Building"
+                    accessibilityLabel="Building, required"
                     placeholder="Main building"
                     placeholderTextColor={c.ink3}
                     style={[styles.input, box]}
                   />
                 </Field>
-                <Field flex label="ROOM OR AREA">
+                <Field flex label="ROOM OR AREA *">
                   <TextInput
                     value={roomOrArea}
                     onChangeText={setRoomOrArea}
-                    accessibilityLabel="Room or area"
+                    accessibilityLabel="Room or area, required"
                     placeholder="Room 204"
                     placeholderTextColor={c.ink3}
                     style={[styles.input, box]}
                   />
                 </Field>
               </Row>
-              <Field label="DEPARTMENT">
+              <Field label="DEPARTMENT *">
                 <TextInput
                   value={department}
                   onChangeText={setDepartment}
-                  accessibilityLabel="Department"
+                  accessibilityLabel="Department, required"
                   placeholderTextColor={c.ink3}
                   style={[styles.input, box]}
                 />
@@ -1000,6 +1115,15 @@ function FormStep({
                   style={[styles.input, styles.multiline, box]}
                 />
               </Field>
+              <SectionLabel>PHOTOS (OPTIONAL)</SectionLabel>
+              <QueuedPhotosSection
+                photos={queuedPhotos}
+                max={MAINTENANCE_MAX_PHOTOS}
+                onCamera={onCamera}
+                onLibrary={onLibrary}
+                onRemove={onRemovePhoto}
+                capsuleStyle={lg && glassGrayCapsule(lg)}
+              />
             </>
           )}
 
@@ -1018,11 +1142,22 @@ function FormStep({
       </KeyboardAvoidingView>
 
       <View
-        style={[styles.footer, { backgroundColor: c.paper, borderTopColor: c.hair }]}
+        style={[
+          styles.footer,
+          { backgroundColor: c.paper, borderTopColor: c.hair },
+          // Liquid Glass: the floating glass action bar.
+          lg && GLASS_ACTION_BAR,
+        ]}
         onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
       >
+        {lg ? <GlassFootBackdrop /> : null}
         {escalation?.state.reason ? (
-          <Body size={13} muted accessibilityRole="alert" style={{ marginBottom: 10 }}>
+          <Body
+            size={13}
+            muted
+            accessibilityRole="alert"
+            style={lg ? [{ marginBottom: 10 }, GLASS_ACTION_BAR_NOTE] : { marginBottom: 10 }}
+          >
             {escalation.state.reason}
           </Body>
         ) : null}
@@ -1034,12 +1169,18 @@ function FormStep({
           style={({ pressed }) => [
             styles.saveBtn,
             { backgroundColor: c.ink, opacity: pressed || saveDisabled ? 0.7 : 1 },
+            // Liquid Glass: the iOS primary button.
+            lg && glassAccentButton(lg),
           ]}
         >
           {saving ? (
-            <ActivityIndicator color={c.paper} />
+            <ActivityIndicator color={lg ? lg.g.onAccent : c.paper} />
           ) : (
-            <Body size={15} color={c.paper} style={{ fontFamily: FONT.display }}>
+            <Body
+              size={lg ? 17 : 15}
+              color={c.paper}
+              style={[{ fontFamily: FONT.display }, lg && glassAccentLabel(lg)]}
+            >
               Save request
             </Body>
           )}
@@ -1142,6 +1283,7 @@ function PhotosStep({
   onFinish: () => void;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   const doneCount = entries.filter((e) => e.status === 'done').length;
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
 
@@ -1149,9 +1291,11 @@ function PhotosStep({
     <>
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: 20,
+          paddingHorizontal: lg ? 16 : 20,
           paddingTop: 8,
-          paddingBottom: footerReservation(footerHeight, 140),
+          paddingBottom: lg
+            ? footerReservation(footerHeight, 140) + GLASS_ACTION_BAR_LIFT
+            : footerReservation(footerHeight, 140),
         }}
       >
         <Body muted size={13} style={{ marginBottom: 14 }}>
@@ -1173,6 +1317,7 @@ function PhotosStep({
             style={({ pressed }) => [
               photoStyles.addBtn,
               { borderColor: c.hair2, backgroundColor: c.card, opacity: pressed ? 0.7 : 1 },
+              lg && glassGrayCapsule(lg),
             ]}
           >
             <Camera size={18} color={c.ink} strokeWidth={1.5} />
@@ -1187,6 +1332,7 @@ function PhotosStep({
             style={({ pressed }) => [
               photoStyles.addBtn,
               { borderColor: c.hair2, backgroundColor: c.card, opacity: pressed ? 0.7 : 1 },
+              lg && glassGrayCapsule(lg),
             ]}
           >
             <ImageIcon size={18} color={c.ink} strokeWidth={1.5} />
@@ -1202,15 +1348,28 @@ function PhotosStep({
       </ScrollView>
 
       <View
-        style={[styles.footer, { backgroundColor: c.paper, borderTopColor: c.hair }]}
+        style={[
+          styles.footer,
+          { backgroundColor: c.paper, borderTopColor: c.hair },
+          lg && GLASS_ACTION_BAR,
+        ]}
         onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
       >
+        {lg ? <GlassFootBackdrop /> : null}
         <Pressable
           onPress={onFinish}
           accessibilityRole="button"
-          style={({ pressed }) => [styles.saveBtn, { backgroundColor: c.ink, opacity: pressed ? 0.7 : 1 }]}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            { backgroundColor: c.ink, opacity: pressed ? 0.7 : 1 },
+            lg && glassAccentButton(lg),
+          ]}
         >
-          <Body size={15} color={c.paper} style={{ fontFamily: FONT.display }}>
+          <Body
+            size={lg ? 17 : 15}
+            color={c.paper}
+            style={[{ fontFamily: FONT.display }, lg && glassAccentLabel(lg)]}
+          >
             Done
           </Body>
         </Pressable>
@@ -1283,9 +1442,15 @@ function PhotoRow({ entry, onRetry }: { entry: PhotoEntry; onRetry: () => void }
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
+  // Liquid Glass: an iOS section heading (.ios-h) in sentence case.
+  const lg = useGlass();
   return (
     <View style={{ marginTop: 22, marginBottom: 4 }}>
-      <Eyebrow>{String(children)}</Eyebrow>
+      {lg ? (
+        <GlassHeading>{sentenceCase(String(children))}</GlassHeading>
+      ) : (
+        <Eyebrow>{String(children)}</Eyebrow>
+      )}
     </View>
   );
 }
@@ -1405,6 +1570,8 @@ function ChoiceChip({
   onPress: () => void;
 }) {
   const { c } = useTheme();
+  // Liquid Glass: the iOS capsule (the chosen one in ink), its check kept.
+  const lg = useGlass();
   return (
     <Pressable
       onPress={onPress}
@@ -1418,12 +1585,13 @@ function ChoiceChip({
           selected
             ? { backgroundColor: c.ink, borderColor: c.ink }
             : { backgroundColor: 'transparent', borderColor: c.hair2 },
+          lg && glassChip(lg, selected),
         ]}
       >
         <Body
-          size={13}
+          size={lg ? 15 : 13}
           color={selected ? c.paper : c.ink}
-          style={{ fontFamily: FONT.display, flexShrink: 1 }}
+          style={[{ fontFamily: FONT.display, flexShrink: 1 }, lg && glassChipLabel(lg, selected)]}
         >
           {label}
         </Body>

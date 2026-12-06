@@ -30,6 +30,10 @@ vi.mock('./audit', () => ({ audit: vi.fn(async () => {}), insertAuditRowReported
 const { reportError } = vi.hoisted(() => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
+// Export events are recorded through the service client (server/lib/outbox-events.ts).
+const adminHolder = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHolder.client }));
+
 vi.mock('./integration-events', () => ({ dispatchEvent: vi.fn(async () => {}) }));
 
 vi.mock('./item-images', () => ({
@@ -71,8 +75,12 @@ const TEMPLATE_BASE = {
 /** The orderable-items read answering that item-1 may still be ordered. */
 const ORDERABLE_ITEM_1 = { data: [{ id: 'item-1' }], error: null };
 
+let admin: ReturnType<typeof makeSupabaseStub>;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  admin = makeSupabaseStub({ 'rpc:publish_outbox': { data: 'evt-1', error: null } });
+  adminHolder.client = admin.client;
 });
 
 // ─────────────────────────────────────────────────────────────────
@@ -110,6 +118,33 @@ describe('RecurringPoTemplatesService.runDueTemplates', () => {
     expect(save?.args).toMatchObject({ p_po_id: null, p_actor: 'user-test', p_supplier_id: 'sup-1' });
   });
 
+  it('a template the cron did not reach for three weeks makes ONE purchase order, and its next run moves past now', async () => {
+    // The scheduled job can leave an organization for a later run (its soft
+    // deadline). When it is reached, the missed periods are not made up.
+    const threeWeeksLate = new Date(DUE_AT.getTime() - 21 * 24 * 60 * 60_000).toISOString();
+    const template = { ...TEMPLATE_BASE, send_mode: 'draft' as const, next_run_at: threeWeeksLate };
+    const stub = makeSupabaseStub({
+      'recurring_po_templates.select': { data: [template], error: null },
+      'inventory_items.select': ORDERABLE_ITEM_1,
+      'rpc:save_purchase_order_draft': { data: { id: 'po-new', stamped: 0, stamp_error: null }, error: null },
+      'purchase_orders.update': { data: { id: 'po-new' }, error: null },
+      'recurring_po_templates.update': { data: { id: 'tpl-1' }, error: null },
+      'rpc:next_po_number': { data: 'PO-100', error: null },
+      'suppliers.select': { data: { id: 'sup-1' }, error: null },
+    });
+    const svc = new RecurringPoTemplatesService(makeServiceContext(stub.client, { role: 'owner' }) as never);
+    const result = await svc.runDueTemplates(NOW);
+
+    expect(result.created).toBe(1);
+    expect(stub.rpcCalls.filter((c) => c.name === 'save_purchase_order_draft')).toHaveLength(1);
+    const advances = stub.chainArgsAll.get('recurring_po_templates.update') ?? [];
+    expect(advances).toHaveLength(1);
+    const patch = advances[0]![0]![0] as { next_run_at: string };
+    expect(Date.parse(patch.next_run_at)).toBeGreaterThan(NOW.getTime());
+    // The claim compares the value it read.
+    expect(advances[0]).toContainEqual(['next_run_at', threeWeeksLate]);
+  });
+
   it('send mode within cap and approval threshold: auto-sends the PO', async () => {
     const template = {
       ...TEMPLATE_BASE,
@@ -136,7 +171,6 @@ describe('RecurringPoTemplatesService.runDueTemplates', () => {
       },
       'recurring_po_templates.update': { data: { id: 'tpl-1' }, error: null },
       'rpc:next_po_number': { data: 'PO-100', error: null },
-      'rpc:publish_outbox': { data: null, error: null },
       // supplier_id 'sup-1' is in-org — assertSupplierInOrg must find it
       'suppliers.select': { data: { id: 'sup-1' }, error: null },
     });
@@ -148,6 +182,21 @@ describe('RecurringPoTemplatesService.runDueTemplates', () => {
     expect(result.sent).toBe(1);
     expect(result.heldForReview).toBe(0);
     expect(result.failures).toBe(0);
+    // The auto-sent PO's export event, through the service client.
+    expect(stub.rpcCalls.filter((c) => c.name === 'publish_outbox')).toHaveLength(0);
+    expect(admin.rpcCalls.filter((c) => c.name === 'publish_outbox')).toEqual([
+      {
+        name: 'publish_outbox',
+        args: {
+          p_org_id: 'org-test',
+          p_topic: 'purchase_order.ordered',
+          p_aggregate_type: 'purchase_order',
+          p_aggregate_id: 'po-new',
+          p_payload: { poId: 'po-new' },
+          p_dedupe_key: 'purchase_order.ordered:po-new',
+        },
+      },
+    ]);
   });
 
   it('send mode over cap: holds as draft', async () => {
@@ -1059,10 +1108,16 @@ describe('recurringRunNotice — what the admins are told', () => {
     expect(recurringRunNotice(base)).toBeNull();
   });
 
+  // Re-pinned by fix/recurring-po-auto-order-words-b64-b105 (B64, B105,
+  // 2026-11-02; was: "..., 1 sent." and "Edit the template to remove it.",
+  // "Edit or disable it.", "Edit the templates to remove them."): the run
+  // marks a purchase order as ordered and sends nothing, and a template is
+  // edited on the web only (the phone's Recurring POs can turn it off or
+  // delete it).
   it('a run that created POs, unchanged when nothing was left off', () => {
     expect(recurringRunNotice({ ...base, created: 2, sent: 1 })).toEqual({
       title: 'Recurring purchase orders ran',
-      body: 'Recurring purchase orders created 2 purchase orders, 1 sent.',
+      body: 'Recurring purchase orders created 2 purchase orders, 1 marked as ordered.',
     });
   });
 
@@ -1072,7 +1127,7 @@ describe('recurringRunNotice — what the admins are told', () => {
     ).toEqual({
       title: 'Recurring purchase orders ran',
       body:
-        'Recurring purchase orders created 1 purchase order, 1 sent. 1 template line was left off ("Weekly Supplies") because the item was deleted or is a pre-assembled kit, which is never ordered. Edit the template to remove it.',
+        'Recurring purchase orders created 1 purchase order, 1 marked as ordered. 1 template line was left off ("Weekly Supplies") because the item was deleted or is a pre-assembled kit, which is never ordered. On the web, open Recurring POs and edit the template to remove it.',
     });
   });
 
@@ -1088,7 +1143,7 @@ describe('recurringRunNotice — what the admins are told', () => {
     ).toEqual({
       title: 'Recurring purchase orders need attention',
       body:
-        '1 template line was left off ("Monthly Pens") because the item was deleted or is a pre-assembled kit, which is never ordered. Edit the template to remove it. "Monthly Pens" created no purchase order: none of its items can be ordered any more. Edit or disable it.',
+        '1 template line was left off ("Monthly Pens") because the item was deleted or is a pre-assembled kit, which is never ordered. On the web, open Recurring POs and edit the template to remove it. "Monthly Pens" created no purchase order: none of its items can be ordered any more. In Recurring POs, edit it on the web or turn it off.',
     });
   });
 
@@ -1099,6 +1154,8 @@ describe('recurringRunNotice — what the admins are told', () => {
       templatesWithLinesLeftOff: ['A', 'B', 'C', 'D', 'E'],
     });
     expect(notice?.body).toContain('5 template lines were left off ("A", "B", "C" and 2 more)');
-    expect(notice?.body).toContain('Edit the templates to remove them.');
+    expect(notice?.body).toContain(
+      'On the web, open Recurring POs and edit the templates to remove them.',
+    );
   });
 });

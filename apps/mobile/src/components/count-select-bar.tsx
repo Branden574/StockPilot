@@ -1,13 +1,16 @@
 import { useRouter } from 'expo-router';
 import { ClipboardCheck } from 'lucide-react-native';
 import * as React from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { GROUP_COPY, UNGROUP_COPY } from '@stockpilot/core';
 
+import { GlassSurface } from '@/components/ui/glass/glass-surface';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { Mono } from '@/components/ui/text';
-import { showWriteCtaForRole } from '@/lib/cta-gating';
+import { countSelectOffers } from '@/lib/count-select-offers';
 import { groupSelectedHref, phoneGroupingCheck } from '@/lib/display-groups';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { isOnline } from '@/lib/sync';
 import { SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -20,7 +23,9 @@ import { useTheme } from '@/lib/use-theme';
 /**
  * Floating bar shown while a list tab is in cycle-count select mode.
  * Reads the shared count-selection store so it reflects picks made across
- * both the Items and Books tabs. "Review" opens the confirm screen.
+ * both the Items and Books tabs. "Review" opens the confirm screen, and is
+ * drawn only for someone who can start a count (B42: a manager with
+ * cycle_counts:assign and stock:adjust, the module on; countSelectOffers).
  *
  * "Group" (Group selected, migration 0400) opens the grouping review for the
  * picks, offered to someone who can edit items (the permission alone decides,
@@ -55,16 +60,32 @@ export function CountSelectBar({
 }) {
   const router = useRouter();
   const { c } = useTheme();
+  // Liquid Glass (inferred from the Items board's floating selection bar,
+  // layer 2): the bar on the overlay glass with the glass ring as its edge, a
+  // 22 pt capsule, and Review as the accent button; the same count, choices
+  // and gates.
+  const lg = useGlass();
   const count = useCountSelectionCount();
   const picks = useCountPicks();
   const { role } = useRole();
   const permissions = useEffectivePermissions();
-  const canGroup = showWriteCtaForRole(role, permissions, 'items:update');
   const enabledModules = useEnabledModules();
+  // One read of who may do what here (B42): Review only for someone who can
+  // start a count, Group and Ungroup by their own rules, unchanged.
+  const offers = countSelectOffers({ role, permissions, enabledModules });
+  // A live text-size change left the count and the actions at their old
+  // measured size, cut off (the same stale measurement as docket B10, React
+  // Native's). The words inside the bar carry this key, so a new size
+  // remounts and measures them afresh. The bar itself stays mounted: its
+  // role, permission and module hooks would start a workspace load on a
+  // remount. Its frame keeps onLayout, so the height it reports follows the
+  // re-measured words.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
+  const canGroup = offers.group;
   const canUngroup = phoneUngroupOffer(picks, {
-    editItems: canGroup,
-    unlinkFamilies:
-      showWriteCtaForRole(role, permissions, 'sports:manage') && enabledModules.has('sports'),
+    editItems: offers.group,
+    unlinkFamilies: offers.unlinkFamilies,
   });
 
   if (!visible) return null;
@@ -102,14 +123,27 @@ export function CountSelectBar({
         styles.wrap,
         SHADOW.fab,
         { bottom: bottomInset + 12, backgroundColor: c.card, borderColor: c.hair2 },
+        lg && {
+          backgroundColor: 'transparent',
+          borderColor: lg.g.glassRing,
+          borderRadius: 22,
+          shadowOpacity: 0,
+          elevation: 0,
+        },
       ]}
     >
+      {lg ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <GlassSurface variant="overlay" radius={22} style={StyleSheet.absoluteFill} />
+        </View>
+      ) : null}
       {/* Dynamic Type: the bar is absolutely positioned with left/right pinned,
           so it cannot grow sideways. The count label is the one thing here that
           can give, so it shrinks and wraps; without that, Review was pushed off
           the right edge and the whole selection flow dead-ended with no way to
           submit the count. */}
       <Mono
+        key={`count-${scaleKey}`}
         size={13}
         color={c.ink}
         style={{ fontVariant: ['tabular-nums'], flexShrink: 1, minWidth: 0 }}
@@ -119,7 +153,7 @@ export function CountSelectBar({
       {/* The actions wrap onto a second line inside the bar rather than run
           off its edge (maxWidth): at large Dynamic Type sizes Clear, Group and
           Review together are wider than a phone. */}
-      <View style={styles.actions}>
+      <View key={`actions-${scaleKey}`} style={styles.actions}>
         {/* A button with a name now (VoiceOver read the word with no role). */}
         <Pressable
           onPress={() => countSelection.clear()}
@@ -168,23 +202,26 @@ export function CountSelectBar({
             </Mono>
           </Pressable>
         ) : null}
-        <Pressable
-          onPress={() => {
-            if (count === 0) return;
-            router.push('/cycle-count/new');
-          }}
-          disabled={count === 0}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.reviewBtn,
-            { backgroundColor: c.ink, opacity: count === 0 ? 0.4 : pressed ? 0.85 : 1 },
-          ]}
-        >
-          <ClipboardCheck size={15} color={c.paper} strokeWidth={1.8} />
-          <Mono size={13} color={c.paper}>
-            Review
-          </Mono>
-        </Pressable>
+        {offers.review ? (
+          <Pressable
+            onPress={() => {
+              if (count === 0) return;
+              router.push('/cycle-count/new');
+            }}
+            disabled={count === 0}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.reviewBtn,
+              { backgroundColor: c.ink, opacity: count === 0 ? 0.4 : pressed ? 0.85 : 1 },
+              lg && { backgroundColor: lg.g.accent },
+            ]}
+          >
+            <ClipboardCheck size={15} color={lg ? lg.g.onAccent : c.paper} strokeWidth={1.8} />
+            <Mono size={13} color={lg ? lg.g.onAccent : c.paper}>
+              Review
+            </Mono>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

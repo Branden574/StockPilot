@@ -1,16 +1,19 @@
 import 'server-only';
 
-import { revalidateTag, unstable_cache } from 'next/cache';
+import { cache } from 'react';
 
+import { LINK_UNCHECKED_DIGEST } from '@/lib/known-error-states';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 
 import { fetchAllRowsByIds, reportDegradedRead, settleAsDataError } from './lib/fetch-by-ids';
-import { withoutRecentlyHidden } from './lib/order-catalog-hidden';
-import { fetchAllRows } from './lib/paginate';
+import {
+  forgetOrgPublicCatalogs,
+  keptPublicCatalog,
+  replaceKeptPublicCatalog,
+  type PublicCatalogKey,
+} from './lib/public-catalog-memory';
 import type { PublicAvailability, PublicCatalogItem } from '@/components/orders/public-v2/types';
-
-import { publicCatalogTag } from './public-links';
 
 /**
  * Public, link-aware catalog loader for the `/r/[token]` order page
@@ -32,19 +35,28 @@ import { publicCatalogTag } from './public-links';
  * or charter data; leaking any of those is now a compile error, not a
  * remember-to-null-it convention.
  *
- * CACHE: per-(link, warehouse) unstable_cache, 60s revalidate, tag
- * `public-catalog-<linkId>`. Admin mutations (PublicLinksService) call
- * revalidateTag(tag, 'max') so config changes surface immediately; the 60s
- * window only covers organic stock drift. Submit always re-validates fresh,
- * so a stale render fails closed.
+ * NO SHARED DATA CACHE. Link pages do not use Next's data cache
+ * (unstable_cache, 'use cache'): it labels what it keeps with the page's
+ * address, which on a link page is the link itself
+ * (app/token-route-cache.guard.test.ts). The link is resolved once per
+ * request (resolvePublicRequestToken, React cache()).
  *
- * ORDERING VISIBILITY (0413, design 7.2 item 5). The predicate leaves out an
- * item hidden from new ordering, and a Show or Hide expires every link of the
- * organization with { expire: 0 } (expireOrgPublicCatalogs). An entry read
- * before a hide can still be served after it, so the cached value carries
- * `readStartedAt` and every render removes, uncached, the items hidden since
- * (withoutRecentlyHidden). This page has no request context and so no hide
- * mark: the check runs on every render that has rows.
+ * WHICH ITEMS ARE SHOWN IS DECIDED ON EVERY VIEW. getPublicCatalogForLink
+ * calls the eligibility predicate on every render, so a Hide (ordering, item,
+ * bulk or category), an entry removed from the link, a switched-off books,
+ * items or public-pool setting, and a Show all take effect on the next view
+ * from every server instance; the per-request cap (max_qty) comes from that
+ * same answer. Only the item DETAILS are kept, for 60 s in this instance's
+ * memory per (link, organization, warehouse, display mode)
+ * (lib/public-catalog-memory.ts): an instance that kept them can show, for
+ * up to 60 s after a change, the old public name, description, category
+ * label, cover, blur placeholder, stock shown and sort order. A newly
+ * eligible item the kept details do not hold makes the details load again on
+ * that view. Submit re-validates every line either way.
+ *
+ * The recently-hidden overlay (lib/order-catalog-hidden.ts) is not used here:
+ * the predicate leaves out an item hidden from ordering (0413), and it is
+ * asked on every view, after any hide that committed.
  */
 
 // ── Public schema ───────────────────────────────────────────────────────────
@@ -115,95 +127,152 @@ function externalCoverUrl(customFields: Record<string, unknown> | null): string 
   if (typeof raw !== 'string') return null;
   const url = raw.trim();
   if (!/^https?:\/\//i.test(url)) return null;
+  // Under 2,000 characters, as the thumbnails route's cover fallback: the
+  // field is free-form, and the kept details are sized by it
+  // (PUBLIC_CATALOG_MAX_ITEMS).
+  if (url.length >= 2000) return null;
   return url;
 }
 
 // ── Token → link/org resolution ─────────────────────────────────────────────
 
 /**
+ * The link's page cannot be answered right now: a read that decides it (the
+ * link, its organization, the organization's public_requests module) did not
+ * answer. Neither "open" nor "not found". The page reaches its error state
+ * with Try again, and `digest` lets that error card say which state it is
+ * ("We couldn't check this link just now": lib/known-error-states).
+ */
+export class PublicLinkUnavailableError extends Error {
+  readonly code = 'PUBLIC_LINK_UNAVAILABLE';
+  readonly digest = LINK_UNCHECKED_DIGEST;
+
+  constructor() {
+    super('This link could not be checked. Please try again.');
+    this.name = 'PublicLinkUnavailableError';
+  }
+}
+
+/**
+ * What the three reads said.
+ *
+ *   resolved  the token names a link (or, for an older organization token,
+ *             an organization alone) whose module is on;
+ *   none      the reads answered and there is no such page: no row, or the
+ *             module is off;
+ *   unread    a read did not answer. Not a decision, and never treated as
+ *             one: see resolvePublicRequestToken.
+ */
+type TokenResolution =
+  { state: 'resolved'; context: PublicRequestContext } | { state: 'none' } | { state: 'unread' };
+
+/**
  * Resolves a /r/<token> token: links-table-FIRST (the migrated "General
  * request link" carries each org's legacy token, so existing URLs land
  * here), then the organizations.public_request_token fallback for any
- * token that predates/escaped the 0261 backfill. Cached 60s — same
- * staleness posture as the old getOrgByPublicToken: renders may lag a
- * rotation by up to 60s but submit validates fresh and fails closed.
+ * token that predates/escaped the 0261 backfill. Null means "no such page":
+ * the page answers its 404 without saying whether the organization exists.
+ *
+ * ONCE PER REQUEST, NEVER KEPT BETWEEN REQUESTS. React cache() shares one
+ * lookup between the page's metadata and the page itself within a request;
+ * the next request reads again. So a link change (switched off, new token,
+ * module off, new logo) shows on the very next request, with nothing to
+ * expire. Submit validates fresh and fails closed either way.
+ *
+ * ONLY AN ANSWER IS TRUSTED. supabase-js resolves a failed read as `{ data:
+ * null, error }`, the shape of "no row", so every read's error is checked,
+ * and a read that did not answer is PublicLinkUnavailableError (the page's
+ * error state with Try again), never "not found" and never "open".
  */
-export async function resolvePublicRequestToken(
-  token: string,
-): Promise<PublicRequestContext | null> {
-  return resolvePublicRequestTokenCached(token);
-}
-
-const resolvePublicRequestTokenCached = unstable_cache(
+export const resolvePublicRequestToken = cache(
   async (token: string): Promise<PublicRequestContext | null> => {
-    const admin = createAdminClient();
+    const read = await readPublicRequestToken(token);
+    if (read.state === 'unread') throw new PublicLinkUnavailableError();
+    return read.state === 'resolved' ? read.context : null;
+  },
+);
 
-    // Module gate for the READ path (review finding 2026-07-12): the submit
-    // route already 404s when `public_requests` is disabled, but without
-    // this check a previously-shared /r/<token> URL kept rendering the full
-    // catalog after an org turned the module off (entitlement boundary
-    // enforced write-only). Same posture as submit: optional module, an
-    // explicit enabled row is required; resolver returns null → the page
-    // 404s without leaking that the org exists. A query error also lands on
-    // null (fail closed). Cached with the resolution (60s TTL bounds a
-    // module toggle; link mutations revalidate the tag).
-    const moduleEnabled = async (orgId: string): Promise<boolean> => {
-      const { data } = await admin
-        .from('organization_modules')
-        .select('module_id')
-        .eq('organization_id', orgId)
-        .eq('module_id', 'public_requests')
-        .eq('enabled', true)
-        .maybeSingle();
-      return Boolean(data);
-    };
+/** The three reads. `unread` when any of them did not answer. */
+async function readPublicRequestToken(token: string): Promise<TokenResolution> {
+  const admin = createAdminClient();
+  /** Logs the read that did not answer (its code only: a message can quote request details). */
+  const unread = (what: string, error: { code?: string }): TokenResolution => {
+    console.error(`[public-catalog] ${what} unreadable:`, error.code || 'unknown');
+    return { state: 'unread' };
+  };
 
-    // Migration 0330: the DB stores sha256(token); hash the presented
-    // plaintext and compare on the hash column. Equality via the btree
-    // index is fine here — see sha256Hex()'s doc comment for why a
-    // timing-safe compare buys nothing on this path.
-    const tokenHash = sha256Hex(token);
-    const { data: linkRow } = await admin
-      .from('public_request_links')
-      .select(
-        'id, organization_id, name, instructions, active, expires_at, available_from, available_until, availability_display, books_enabled, items_enabled, include_public_pool, default_max_qty',
-      )
-      .eq('token_hash', tokenHash)
+  // Module gate for the READ path (review finding 2026-07-12): the submit
+  // route already 404s when `public_requests` is disabled, but without
+  // this check a previously-shared /r/<token> URL kept rendering the full
+  // catalog after an org turned the module off (entitlement boundary
+  // enforced write-only). Same posture as submit: optional module, an
+  // explicit enabled row is required; no row is "no such page". A module
+  // state that could not be read is not that: it is `unread`.
+  const moduleState = async (orgId: string): Promise<'on' | 'off' | TokenResolution> => {
+    const { data, error } = await admin
+      .from('organization_modules')
+      .select('module_id')
+      .eq('organization_id', orgId)
+      .eq('module_id', 'public_requests')
+      .eq('enabled', true)
       .maybeSingle();
+    if (error) return unread('module state', error);
+    return data ? 'on' : 'off';
+  };
 
-    type LinkRow = {
-      id: string;
-      organization_id: string;
-      name: string;
-      instructions: string | null;
-      active: boolean;
-      expires_at: string | null;
-      available_from: string | null;
-      available_until: string | null;
-      availability_display: 'exact' | 'bucket' | 'none';
-      books_enabled: boolean;
-      items_enabled: boolean;
-      include_public_pool: boolean;
-      default_max_qty: number | null;
-    };
+  // Migration 0330: the DB stores sha256(token); hash the presented
+  // plaintext and compare on the hash column. Equality via the btree
+  // index is fine here — see sha256Hex()'s doc comment for why a
+  // timing-safe compare buys nothing on this path.
+  const tokenHash = sha256Hex(token);
+  const { data: linkRow, error: linkError } = await admin
+    .from('public_request_links')
+    .select(
+      'id, organization_id, name, instructions, active, expires_at, available_from, available_until, availability_display, books_enabled, items_enabled, include_public_pool, default_max_qty',
+    )
+    .eq('token_hash', tokenHash)
+    .maybeSingle();
+  if (linkError) return unread('link', linkError);
 
-    const orgSelect = 'id, name, logo_url, public_request_blurb';
-    type OrgRow = {
-      id: string;
-      name: string;
-      logo_url: string | null;
-      public_request_blurb: string | null;
-    };
+  type LinkRow = {
+    id: string;
+    organization_id: string;
+    name: string;
+    instructions: string | null;
+    active: boolean;
+    expires_at: string | null;
+    available_from: string | null;
+    available_until: string | null;
+    availability_display: 'exact' | 'bucket' | 'none';
+    books_enabled: boolean;
+    items_enabled: boolean;
+    include_public_pool: boolean;
+    default_max_qty: number | null;
+  };
 
-    if (linkRow) {
-      const l = linkRow as LinkRow;
-      const { data: orgRow } = await admin
-        .from('organizations')
-        .select(orgSelect)
-        .eq('id', l.organization_id)
-        .maybeSingle();
-      if (!orgRow || !(await moduleEnabled(l.organization_id))) return null;
-      return {
+  const orgSelect = 'id, name, logo_url, public_request_blurb';
+  type OrgRow = {
+    id: string;
+    name: string;
+    logo_url: string | null;
+    public_request_blurb: string | null;
+  };
+
+  if (linkRow) {
+    const l = linkRow as LinkRow;
+    const { data: orgRow, error: orgError } = await admin
+      .from('organizations')
+      .select(orgSelect)
+      .eq('id', l.organization_id)
+      .maybeSingle();
+    if (orgError) return unread('organization', orgError);
+    if (!orgRow) return { state: 'none' };
+    const mod = await moduleState(l.organization_id);
+    if (typeof mod !== 'string') return mod;
+    if (mod === 'off') return { state: 'none' };
+    return {
+      state: 'resolved',
+      context: {
         org: orgRow as OrgRow,
         link: {
           id: l.id,
@@ -220,23 +289,25 @@ const resolvePublicRequestTokenCached = unstable_cache(
           includePublicPool: l.include_public_pool,
           defaultMaxQty: l.default_max_qty,
         },
-      };
-    }
+      },
+    };
+  }
 
-    // Legacy fallback — org token without a links row. Droppable once
-    // verified unused in prod (plan, locked decision 1).
-    const { data: orgByToken } = await admin
-      .from('organizations')
-      .select(orgSelect)
-      .eq('public_request_token_hash', tokenHash)
-      .maybeSingle();
-    const legacyOrg = orgByToken as OrgRow | null;
-    if (!legacyOrg || !(await moduleEnabled(legacyOrg.id))) return null;
-    return { org: legacyOrg, link: null };
-  },
-  ['public-link-by-token-v1'],
-  { revalidate: 60, tags: ['public-org-by-token'] },
-);
+  // Legacy fallback — org token without a links row. Droppable once
+  // verified unused in prod (plan, locked decision 1).
+  const { data: orgByToken, error: orgByTokenError } = await admin
+    .from('organizations')
+    .select(orgSelect)
+    .eq('public_request_token_hash', tokenHash)
+    .maybeSingle();
+  if (orgByTokenError) return unread('organization', orgByTokenError);
+  const legacyOrg = orgByToken as OrgRow | null;
+  if (!legacyOrg) return { state: 'none' };
+  const mod = await moduleState(legacyOrg.id);
+  if (typeof mod !== 'string') return mod;
+  if (mod === 'off') return { state: 'none' };
+  return { state: 'resolved', context: { org: legacyOrg, link: null } };
+}
 
 /** true when the link is enabled AND inside its expiry/date window. */
 export function isLinkOpen(
@@ -253,103 +324,129 @@ export function isLinkOpen(
 
 // ── Link-aware catalog ──────────────────────────────────────────────────────
 
-interface CachedPublicCatalog {
-  items: PublicCatalogItem[];
-  /** Epoch ms, taken before the entry's eligibility read. */
-  readStartedAt: number;
+/** One row of the eligibility predicate's answer. */
+interface EligibleRow {
+  item_id: string;
+  max_qty: number | null;
+}
+
+/**
+ * The item details kept in this instance's memory (lib/public-catalog-memory):
+ * deep-frozen, because every request on the instance reads the same objects.
+ */
+interface KeptPublicCatalog {
+  /** Sorted for display, at most CATALOG_LIMIT. Their maxQty is not used:
+   *  each view takes it from its own eligibility answer. */
+  items: readonly Readonly<PublicCatalogItem>[];
+  /** When more items were eligible than CATALOG_LIMIT and the list was cut:
+   *  a digest of every eligible id at the read, else null. */
+  cutFrom: string | null;
+}
+
+/** A digest of a set of ids, the same for the same set in any order. */
+function idSetDigest(ids: readonly string[]): string {
+  return sha256Hex([...ids].sort().join('\n'));
+}
+
+/**
+ * Whether the kept details can answer this view. Uncut: when they hold every
+ * item the fresh answer names (items no longer named are left out below). Cut
+ * at CATALOG_LIMIT: only when the eligible set is unchanged, since any change
+ * can change which items make the cut.
+ */
+function keptCovers(entry: KeptPublicCatalog, freshIds: readonly string[]): boolean {
+  if (entry.cutFrom !== null) return entry.cutFrom === idSetDigest(freshIds);
+  const held = new Set(entry.items.map((i) => i.id));
+  return freshIds.every((id) => held.has(id));
+}
+
+function deepFreeze(items: PublicCatalogItem[]): readonly Readonly<PublicCatalogItem>[] {
+  for (const item of items) {
+    Object.freeze(item.availability);
+    Object.freeze(item);
+  }
+  return Object.freeze(items);
 }
 
 export async function getPublicCatalogForLink(
   link: Pick<PublicLinkConfig, 'id' | 'organizationId' | 'availabilityDisplay'>,
   warehouseId: string,
 ): Promise<PublicCatalogItem[]> {
-  // The wrapper is created per call so the cache TAG can carry the linkId
-  // (unstable_cache tags are fixed at wrap time). The cache KEY is keyParts +
-  // the serialized args, so entries stay per-(link, warehouse).
-  // v2 (2026-10-26, ordering visibility 0413): the value is
-  // { items, readStartedAt } and the eligibility leaves out hidden items.
-  const cached = unstable_cache(
-    async (
-      linkId: string,
-      orgId: string,
-      whId: string,
-      availabilityDisplay: 'exact' | 'bucket' | 'none',
-    ): Promise<CachedPublicCatalog> => {
-      const readStartedAt = Date.now();
-      const items = await loadPublicCatalogUncached(linkId, orgId, whId, availabilityDisplay);
-      return { items, readStartedAt };
-    },
-    ['public-link-catalog-v2'],
-    {
-      revalidate: 60,
-      tags: [publicCatalogTag(link.id)],
-    },
-  );
-  const entry = await cached(link.id, link.organizationId, warehouseId, link.availabilityDisplay);
-  return withoutRecentlyHidden(entry.items, {
+  const admin = createAdminClient();
+
+  // 1. THE eligibility predicate (shared with submit), on EVERY view: which
+  // items are shown and their per-request caps never come from memory.
+  const { data: eligibleRows, error: eligErr } = await admin.rpc('public_link_eligible_items', {
+    p_link_id: link.id,
+    p_warehouse_id: warehouseId,
+  });
+  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
+  const eligible = (eligibleRows ?? []) as EligibleRow[];
+  if (eligible.length === 0) return [];
+  const freshIds = eligible.map((r) => r.item_id);
+  const maxQtyByItem = new Map<string, number | null>(eligible.map((r) => [r.item_id, r.max_qty]));
+
+  // 2. The item details: kept 60 s in this instance's memory, never in the
+  // shared data cache (see the header). A failed read throws and is not kept.
+  // A load reuses this view's eligibility answer, so it never asks twice.
+  const key: PublicCatalogKey = {
+    linkId: link.id,
     organizationId: link.organizationId,
     warehouseId,
-    readStartedAt: entry.readStartedAt,
-    // No request context here, so the mark is unknown: always check.
-    lastHideAt: undefined,
+    availabilityDisplay: link.availabilityDisplay,
+  };
+  const load = async (): Promise<KeptPublicCatalog> => ({
+    items: deepFreeze(
+      await loadPublicCatalogDetails(
+        admin,
+        link.organizationId,
+        eligible,
+        link.availabilityDisplay,
+      ),
+    ),
+    cutFrom: eligible.length > CATALOG_LIMIT ? idSetDigest(freshIds) : null,
   });
+  const count = (entry: KeptPublicCatalog) => entry.items.length;
+  let entry = await keptPublicCatalog(key, load, count);
+  if (!keptCovers(entry, freshIds)) {
+    // A Show (or a cut list whose eligible set changed): load the details
+    // again on this view, so a newly eligible item appears now.
+    entry = await replaceKeptPublicCatalog(key, entry, load, count);
+  }
+
+  // 3. Only what this view's answer names, with this view's caps. Each request
+  // gets its own array and item objects; the nested availability object is
+  // the kept one, frozen.
+  return entry.items
+    .filter((item) => maxQtyByItem.has(item.id))
+    .map((item) => ({ ...item, maxQty: maxQtyByItem.get(item.id) ?? null }));
 }
 
 /**
- * Expires every public request link's catalog of `organizationId` NOW
- * (`{ expire: 0 }`): a Show or Hide changes what each link's eligibility
- * answers. The PublicLinksService helpers expire with 'max' (serve stale once,
- * recompute in the background), which is right for a link's own settings but
- * not for a hide; the overlay in getPublicCatalogForLink covers the stale
- * window either way. Admin client: the links table is read for its ids only.
- * Answers how many links were expired; THROWS on a failed read (the caller
- * logs it: the write already committed and the overlay still holds).
+ * Drops every public request link's kept item details of `organizationId` on
+ * THIS server instance, at once, so this instance reads them again. Which
+ * items are shown never depended on it: every view asks the eligibility
+ * predicate. Answers how many kept entries were dropped. Reads nothing and
+ * never throws.
  */
 export async function expireOrgPublicCatalogs(organizationId: string): Promise<number> {
-  const admin = createAdminClient();
-  const rows = await fetchAllRows<{ id: string }>(
-    (from, to) =>
-      admin
-        .from('public_request_links')
-        .select('id')
-        .eq('organization_id', organizationId)
-        .order('id', { ascending: true })
-        .range(from, to) as unknown as PromiseLike<{
-        data: Array<{ id: string }> | null;
-        error: { message: string } | null;
-      }>,
-    { cap: 10_000 },
-  );
-  for (const row of rows) revalidateTag(publicCatalogTag(row.id), { expire: 0 });
-  return rows.length;
+  return forgetOrgPublicCatalogs(organizationId);
 }
 
-async function loadPublicCatalogUncached(
-  linkId: string,
+/** The display details of the eligible items, sorted for display and cut at
+ *  CATALOG_LIMIT. THROWS on a failed item or reservation read. */
+async function loadPublicCatalogDetails(
+  admin: ReturnType<typeof createAdminClient>,
   orgId: string,
-  warehouseId: string,
+  eligible: readonly EligibleRow[],
   availabilityDisplay: 'exact' | 'bucket' | 'none',
 ): Promise<PublicCatalogItem[]> {
-  const admin = createAdminClient();
-
-  // 1. THE eligibility predicate (shared with submit) → eligible ids + caps.
-  const { data: eligibleRows, error: eligErr } = await admin.rpc(
-    'public_link_eligible_items',
-    { p_link_id: linkId, p_warehouse_id: warehouseId },
-  );
-  if (eligErr) throw new Error(`public catalog eligibility failed: ${eligErr.message}`);
-  const eligible = (eligibleRows ?? []) as Array<{
-    item_id: string;
-    max_qty: number | null;
-  }>;
-  if (eligible.length === 0) return [];
-
   const maxQtyByItem = new Map<string, number | null>(
     eligible.map((r) => [r.item_id, r.max_qty]),
   );
   const eligibleIds = eligible.map((r) => r.item_id);
 
-  // 2. Item rows for the eligible set. ONLY public-safe columns are selected —
+  // Item rows for the eligible set. ONLY public-safe columns are selected —
   // never unit_cost, retail_price, sku, reorder_point, bin_location,
   // charter_id, or custom_fields.
   type ItemRow = {
@@ -365,9 +462,9 @@ async function loadPublicCatalogUncached(
   //
   // Batched (100 ids per request) and THROWS on a failed batch. The old
   // 200-id chunks ignored their errors, so a failed chunk silently dropped
-  // its items from the public catalog; this loader is wrapped in
-  // unstable_cache, and a throw is never cached, whereas a short list was
-  // served for 60 s.
+  // its items from the public catalog; this loader's answer is kept for
+  // 60 s, and a throw is never kept, whereas a short list was served for
+  // 60 s.
   const items = await fetchAllRowsByIds<ItemRow>(
     eligibleIds,
     (batch) => (from, to) =>
@@ -392,7 +489,7 @@ async function loadPublicCatalogUncached(
     ...new Set(page.map((i) => i.category_id).filter((v): v is string => Boolean(v))),
   ];
 
-  // 3. Reservations (only when a stock signal ships), category labels, and
+  // Reservations (only when a stock signal ships), category labels, and
   // LQIP blurs in parallel. Signed thumbnail URLs stay deferred to the client.
   //
   // All three are batched: a page is up to CATALOG_LIMIT ids, and one `.in()`

@@ -1,21 +1,36 @@
 import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 
+import { POLICY_PAGE_COPY } from '@stockpilot/core';
+
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { ActiveSessions } from '@/components/settings/active-sessions';
 import { ChangePasswordForm } from '@/components/settings/change-password-form';
 import { MfaEnrollment } from '@/components/settings/mfa-enrollment';
 import { MfaPolicyEditor } from '@/components/settings/mfa-policy-editor';
 import { MfaRecoveryCodes } from '@/components/settings/mfa-recovery-codes';
+import { PasskeysPanel } from '@/components/settings/passkeys-panel';
+import { PASSKEYS_PANEL_WORDS } from '@/components/settings/passkeys-copy';
 import { SettingsPage, SettingsPanel } from '@/components/settings/settings-nav';
 import { Button } from '@/components/ui/button';
+import { contextFactorsOf } from '@/lib/auth/context-factor-list';
 import { enforcedMfaPolicy } from '@/lib/auth/mfa-policy';
+import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
+import { readPasskeyBridge, withoutPasskeyBridge } from '@/lib/auth/passkey-bridge';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getVerifiedSessionClaimsForRequest } from '@/lib/auth/verified-claims';
+import { POLICY_ADMIN_PATH, POLICY_MEMBER_PATH } from '@/lib/policies/policy-links';
 import { createClient } from '@/lib/supabase/server';
 import { getMfaRecoveryCodeStatus } from '@/server/actions/mfa-recovery';
+import { passkeysPanelFor, servingPasskeyIds } from '@/server/security/passkeys';
 import { withContext } from '@/server/services/context';
 import { SessionsService } from '@/server/services/sessions';
+import { SignInAlertsService } from '@/server/services/sign-in-alerts';
+
+// The Liquid Glass settings and administration composition (stage 4:
+// pages/admin.css): every rule is scoped to this area's [data-glass-page] root
+// and to glass, so Classic never matches it (glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/admin.css';
 
 type Policy = 'optional' | 'admins_required' | 'all_required';
 
@@ -44,27 +59,62 @@ export default async function SecuritySettingsPage({
     withContext(),
   ]);
   const currentSessionId = claims?.sessionId ?? null;
-  const activeSessions = await new SessionsService(serviceContext)
-    .list(currentSessionId)
-    .catch(() => []);
+  // The member's own sign-in alerts (part 3) are read beside the sessions,
+  // not after them: Active sessions shows each on the session it made. Null
+  // when they could not be read (the panel says so).
+  const [activeSessions, myAlerts] = await Promise.all([
+    new SessionsService(serviceContext).list(currentSessionId).catch(() => []),
+    new SignInAlertsService(serviceContext).mine().catch(() => null),
+  ]);
 
-  const [factorsRes, orgRow, recoveryStatus] = await Promise.all([
+  const [factorsRes, orgRow, recoveryStatus, passkeys] = await Promise.all([
     supabase.auth.mfa.listFactors(),
     supabase.from('organizations').select('mfa_policy').eq('id', ctx.organizationId).maybeSingle(),
     getMfaRecoveryCodeStatus(),
+    // Stage 4: the Passkeys panel, or null when it must be ABSENT
+    // (server/security/passkeys.ts passkeysPanelFor). Names first, with the
+    // factor list the service context already read: a member with no factor
+    // carrying the passkey bridge name gets the panel only when they can add
+    // a passkey. Otherwise no site or no bridge key reads nothing at all, and
+    // anything else (the kill switch, new passkeys or an organization off)
+    // reads only the one passkey_add_allowed answer; no passkey table, no
+    // Auth call and no second session read (review 4 finding 6, review B3).
+    contextFactorsOf(serviceContext, ctx.userId)
+      .then((factors) => passkeysPanelFor(ctx.userId, factors))
+      .catch(() => null),
   ]);
 
   // Display only (every action on this page re-checks server-side), but an
   // unreadable list must not read as "not enrolled": that tells an enrolled
   // user to set up an authenticator they already have. It gets its own state.
   const factorsUnreadable = Boolean(factorsRes.error);
-  const verifiedFactors = (factorsRes.data?.all ?? [])
-    .filter((f) => f.status === 'verified')
-    .map((f) => ({
-      id: f.id,
-      status: 'verified' as const,
-      friendlyName: f.friendly_name ?? null,
-    }));
+  const verifiedFactors = (factorsRes.data?.all ?? []).filter((f) => f.status === 'verified');
+  // The authenticator card lists the apps: never the account's recorded
+  // passkey bridge (lib/auth/passkey-bridge), which its Remove button would
+  // take away from the passkey. A record that cannot be read hides nothing.
+  // The bridge still counts as a second step below (the password change, the
+  // recovery codes, the set-up banner).
+  const bridge = await readPasskeyBridge(ctx.userId, verifiedFactors, 'security_page');
+  const appFactors = withoutPasskeyBridge(verifiedFactors, bridge).map((f) => ({
+    id: f.id,
+    status: 'verified' as const,
+    friendlyName: f.friendly_name ?? null,
+  }));
+
+  // A passkey that serves as the second step now (the passkey core's own
+  // rule, the one the sign-in page and the last-method rule use). Asked only
+  // when no app is listed AND the member's factor list carries the reserved
+  // bridge name, exactly as the sign-in step decides it (stepOf): a member
+  // with no passkey causes no passkey read on this page. Unknown (null) reads
+  // as no, so the card keeps its plain wording.
+  let passkeySecondStep = false;
+  if (!factorsUnreadable && appFactors.length === 0) {
+    const listed = await contextFactorsOf(serviceContext, ctx.userId).catch(() => null);
+    if (listed?.some(carriesBridgeName)) {
+      const serving = await servingPasskeyIds(ctx.userId, listed).catch(() => null);
+      passkeySecondStep = (serving ?? []).length > 0;
+    }
+  }
 
   // Same rule as the gates that send people here and the action behind the
   // Remove button: a row this member cannot read is held to the strictest
@@ -164,15 +214,25 @@ export default async function SecuritySettingsPage({
             </div>
           </div>
         ) : (
-          <MfaEnrollment verifiedFactors={verifiedFactors} policyRequired={policyRequired} />
+          <MfaEnrollment
+            verifiedFactors={appFactors}
+            policyRequired={policyRequired}
+            passkeySecondStep={passkeySecondStep}
+          />
         )}
       </SettingsPanel>
+
+      {passkeys ? (
+        <SettingsPanel title="Passkeys" description={PASSKEYS_PANEL_WORDS.description}>
+          <PasskeysPanel data={passkeys} />
+        </SettingsPanel>
+      ) : null}
 
       <SettingsPanel
         title="Active sessions"
         description="Devices you're signed in on. Sign out any you don't recognize."
       >
-        <ActiveSessions sessions={activeSessions} />
+        <ActiveSessions sessions={activeSessions} alerts={myAlerts} />
       </SettingsPanel>
 
       {verifiedFactors.length > 0 && (
@@ -192,6 +252,48 @@ export default async function SecuritySettingsPage({
           <MfaPolicyEditor current={policy} />
         </SettingsPanel>
       )}
+
+      {isAdmin && (
+        <SettingsPanel
+          title="Blocked activity"
+          description="Wrong passwords and codes the app refused for the accounts in your organization, and files it refused at upload."
+        >
+          <Button asChild size="sm" variant="outline">
+            <Link href="/dashboard/settings/security/activity">View blocked activity</Link>
+          </Button>
+        </SettingsPanel>
+      )}
+
+      {isAdmin && (
+        <SettingsPanel
+          title="Sign-in alerts"
+          description="Sign-ins from a new device or a new country for the accounts in your organization, and how each member answered."
+        >
+          <Button asChild size="sm" variant="outline">
+            <Link href="/dashboard/settings/security/sign-ins">View sign-in alerts</Link>
+          </Button>
+        </SettingsPanel>
+      )}
+
+      {/* Policy sign-off (part 8): every member reads their own list; owners and
+          admins also manage the policies. */}
+      <SettingsPanel
+        title={POLICY_PAGE_COPY.adminLinkTitle}
+        description={
+          isAdmin ? POLICY_PAGE_COPY.adminLinkDescription : POLICY_PAGE_COPY.memberLinkDescription
+        }
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link href={POLICY_MEMBER_PATH}>{POLICY_PAGE_COPY.memberLinkButton}</Link>
+          </Button>
+          {isAdmin && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={POLICY_ADMIN_PATH}>{POLICY_PAGE_COPY.adminLinkButton}</Link>
+            </Button>
+          )}
+        </div>
+      </SettingsPanel>
     </SettingsPage>
   );
 }

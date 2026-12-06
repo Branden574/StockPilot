@@ -1,19 +1,20 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { countRowsWithImages } from '@/lib/exports/export-images';
+import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { inventoryExportPreviewRequestSchema } from '@/lib/exports/export-request';
 import {
   buildInventoryExportSourceRows,
   type InventoryExportFilters,
 } from '@/lib/inventory-export';
-import { internalErrorResponse } from '@/server/lib/api-error-response';
-import { ServiceError } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import type { ItemListSort } from '@/server/services/inventory';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,10 +36,17 @@ const EXPORT_PREVIEW_LIMIT = 10;
 
 export async function POST(request: NextRequest) {
   try {
-    const ctx = await withApiContext(request);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    const read = await apiReadContext(request, 'read');
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return signedOutAnswer(request, { error: 'unauthenticated' });
     if (!can(ctx, 'items:export')) {
-      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      // Words with the code (B68): the export dialog and a link opened in the
+      // browser say which permission to ask for, never "forbidden" alone.
+      return NextResponse.json(
+        { error: 'forbidden', message: EXPORT_FORBIDDEN_COPY },
+        { status: 403 },
+      );
     }
     const rl = await checkRateLimit(`export-preview:${ctx.userId}`, 120, 60 * 60 * 1000, 'open');
     if (!rl.allowed) {
@@ -113,9 +121,6 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: 500 });
-    }
-    return internalErrorResponse(e, 'inventory.export.preview');
+    return serviceErrorResponse(e, 'inventory.export.preview');
   }
 }

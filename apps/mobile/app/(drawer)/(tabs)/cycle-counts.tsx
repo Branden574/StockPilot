@@ -27,6 +27,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 
 import {
+  countStartAllowed,
   CYCLE_COUNT_REFERENCE_UNAVAILABLE,
   CYCLE_COUNT_SEARCH_MAX_LENGTH,
   CYCLE_COUNT_STATUS_LABELS,
@@ -40,6 +41,11 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { GlassSubline } from '@/components/ui/glass/parts';
+import { glassSearchBox, glassSearchInput } from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_LIST } from '@/components/ui/glass/screens/list';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { StockBar } from '@/components/ui/stock-bar';
@@ -47,6 +53,7 @@ import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import {
   dirtyLineCounts,
   listCachedCycleCounts,
+  listCountsStoredForLiveAccount,
   type CachedCycleCountHeader,
 } from '@/lib/cycle-count-cache';
 import {
@@ -59,16 +66,25 @@ import {
   type CycleCountListSummary,
   type CycleCountListView,
 } from '@/lib/cycle-count-history';
+import { ApiError } from '@/lib/api';
 import { listCycleCounts } from '@/lib/cycle-counts-api';
-import { showWriteCta } from '@/lib/cta-gating';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
 import { createDebouncedScheduler, createSequenceGuard } from '@/lib/debounced-list-load';
-import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
+import {
+  CYCLE_COUNTS_NOT_AVAILABLE,
+  NOT_SYNCED_YET,
+  SAVED_ACCESS_UNREADABLE,
+} from '@/lib/screen-access';
+import { useAuth } from '@/lib/auth-context';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
+import { retrySavedAccess, useDrawerEntryAccess } from '@/lib/use-screen-access';
+import { retryWorkspace } from '@/lib/use-workspace';
 import { FONT, RADIUS, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
+import { useRole } from '@/lib/use-role';
 
 /** Typing settles for this long before the list is asked for again. */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -161,6 +177,20 @@ async function readDownloaded(): Promise<CachedCycleCountHeader[] | null> {
   }
 }
 
+/**
+ * Of the downloaded counts, only those this account fetched from the server in
+ * this workspace (cycle-count-cache.ts listCountsStoredForLiveAccount), or
+ * null when the device store cannot be read: what is shown while the member's
+ * access is 'not-synced' (screen-access.ts).
+ */
+async function readDownloadedForAccount(): Promise<CachedCycleCountHeader[] | null> {
+  try {
+    return await listCountsStoredForLiveAccount();
+  } catch {
+    return null;
+  }
+}
+
 function sameView(a: CycleCountListView, b: CycleCountListView): boolean {
   return a.q === b.q && a.status === b.status && a.page === b.page;
 }
@@ -169,25 +199,56 @@ export default function CycleCounts() {
   const router = useRouter();
   const navigation = useNavigation();
   const { c } = useTheme();
+  // Liquid Glass (inferred: the Cycle-Counts board's content as an iOS
+  // grouped list, in the shared list frame's shapes): the scene, the glass
+  // nav, the large title with the status line under it, the iOS search, and
+  // the count cards on the grouped glass surface; every figure, filter, state
+  // and the Start a count choices stay.
+  const lg = useGlass();
   const tabBarHeight = useBottomTabBarHeight();
   const sync = useSyncStatus();
   // Live scale (re-renders when the user changes Larger Text mid-session);
   // threshold lives in the pure, unit-tested helper.
-  const stackedSummary = shouldStackRow(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stackedSummary = shouldStackRow(fontScale);
+  // A live text-size change left the head, the tiles, the cards and the
+  // footer at their old measured size with the text drawn at the new one, so
+  // it clipped until the screen was opened again (the same stale measurement
+  // as docket B10, React Native's). What is laid out at one size carries this
+  // key, so a new size remounts and measures it afresh. The list itself keeps
+  // its place; the search words, filter and page are this screen's state.
+  const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
-  const { orgId } = useOrg();
-  // Write-CTA gate: starting a count posts stock adjustments, so the "+"
-  // follows stock:adjust. Cosmetic (the API enforces server-side); while the
-  // effective set is loading (undefined) the CTA shows — today's behavior.
+  const { orgId, loading: workspaceLoading } = useOrg();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  // Who is offered ＋ and the start hint (B42): someone who can start a count,
+  // by the server's floors (core countStartAllowed: a manager with
+  // cycle_counts:assign and stock:adjust, the module on). It followed
+  // stock:adjust alone, which staff hold, so staff were offered a start the
+  // server always refused. Cosmetic (the API enforces it); while the role is
+  // unknown (a cold start offline, before it is read) the start is not
+  // offered, as for Distribute.
+  const { role } = useRole();
   const perms = useEffectivePermissions();
-  const canStartCount = showWriteCta(perms, 'stock:adjust');
+  const enabledModules = useEnabledModules();
+  const canStartCount = countStartAllowed({
+    role,
+    permissions: perms,
+    cycleCountsEnabled: enabledModules.has('cycle_counts'),
+  });
   // Whether the start may offer Books (startCountChoices). Permissive until
   // the first snapshot lands, as the tab bar is: the default module set
   // includes Books. The hint is worked out here, not inside the empty-list
   // element: with the call in that element the React Compiler could no
   // longer keep load's memoization (react-hooks/preserve-manual-memoization).
-  const booksOn = useEnabledModules().has('books');
+  const booksOn = enabledModules.has('books');
   const startHint = startCountHint(booksOn);
+  // The counts downloaded to this phone are shown (offline, or under a read
+  // that failed) only to a member who may see cycle counts: the side menu's
+  // rule, decided once the saved permissions and modules are read
+  // (screen-access.ts). The list itself is the server's, which decides.
+  const storedAccess = useDrawerEntryAccess('/cycle-counts');
 
   // What the list shows (search, status, page), restored per workspace when
   // the screen comes back, so opening a count and returning keeps the view.
@@ -198,6 +259,11 @@ export default function CycleCounts() {
   const [downloaded, setDownloaded] = React.useState<CachedCycleCountHeader[] | null>(null);
   const [offline, setOffline] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // No workspace known once the workspace load has ended (a first sign-in
+  // offline): the not-synced sentence, with Try again, in place of the list.
+  // While it is still loading (a cold start), the spinner, as before.
+  const noWorkspace = !orgId && !workspaceLoading;
+  const shownError = noWorkspace ? NOT_SYNCED_YET : error;
   const [busy, setBusy] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   // This phone's unsynced count lines per count. Null when the phone's store
@@ -211,11 +277,16 @@ export default function CycleCounts() {
   const inFlight = React.useRef<AbortController | null>(null);
   const orgRef = React.useRef(orgId);
   const viewRef = React.useRef(view);
+  const storedAccessRef = React.useRef(storedAccess);
+  // The last load's outcome depended on storedAccess (it was offline, or its
+  // read failed), so a change of it loads again.
+  const needsAccessRef = React.useRef(false);
   // Kept current for the async load (a layout effect runs before every effect
   // below that reads them).
   React.useLayoutEffect(() => {
     orgRef.current = orgId;
     viewRef.current = view;
+    storedAccessRef.current = storedAccess;
   });
   // The view (and workspace) the last load was started for, so a view change
   // that only reconciles the page to what the server answered does not load
@@ -230,6 +301,7 @@ export default function CycleCounts() {
       inFlight.current = ctrl;
       const activeOrg = orgRef.current;
       requested.current = { orgId: activeOrg, view: target };
+      needsAccessRef.current = false;
 
       let online = true;
       try {
@@ -249,15 +321,54 @@ export default function CycleCounts() {
         },
       );
 
-      if (!activeOrg) return; // the workspace is still resolving; its switch loads
+      if (!activeOrg) {
+        // No workspace is known for this account yet: nothing of any
+        // workspace is read or shown. The render says so once the workspace
+        // load has ended without one (noWorkspace), and spins while it runs;
+        // online, the workspace is asked for again. When it arrives, the
+        // switch effect below loads its list; a sync that lands changes the
+        // saved access, which runs this load again.
+        needsAccessRef.current = true;
+        setPage(null);
+        setDownloaded(null);
+        setError(null);
+        setBusy(false);
+        if (online) void retryWorkspace();
+        return;
+      }
       if (!online) {
-        // Offline: only what this device downloaded. Read, never written back.
-        const cached = await readDownloaded();
+        // Offline: only what this device downloaded, and only for a member
+        // who may see cycle counts; until that is known, nothing is claimed.
+        // Not synced yet for this member: only the counts this account
+        // fetched here (screen-access.ts), and said when there are none.
+        needsAccessRef.current = true;
+        const access = storedAccessRef.current;
+        if (access !== 'allowed' && access !== 'not-synced') {
+          setPage(null);
+          setDownloaded(null);
+          setError(
+            access === 'denied'
+              ? CYCLE_COUNTS_NOT_AVAILABLE
+              : access === 'unreadable'
+                ? SAVED_ACCESS_UNREADABLE
+                : null,
+          );
+          setBusy(false);
+          return;
+        }
+        // Read, never written back.
+        const cached = access === 'allowed' ? await readDownloaded() : await readDownloadedForAccount();
         if (!guard.current.isCurrent(token)) return;
         // null (the read failed) stays null: the screen never claims "none
         // downloaded" about a store it could not read.
         setDownloaded(cached);
-        setError(cached ? null : 'Could not read the counts saved on this device.');
+        setError(
+          !cached
+            ? 'Could not read the counts saved on this device.'
+            : access === 'not-synced' && cached.length === 0
+              ? NOT_SYNCED_YET
+              : null,
+        );
         setBusy(false);
         return;
       }
@@ -295,7 +406,26 @@ export default function CycleCounts() {
         // labelled as downloaded counts only.
         setPage(null);
         setError(e instanceof Error ? e.message : 'Could not load cycle counts.');
-        const cached = await readDownloaded();
+        // A 403 with the route's `forbidden` or `module_disabled` is the
+        // server's answer about this member, so the list shows that answer
+        // alone. Any other 403 is a failed read, and the downloaded counts
+        // follow the saved access: shown when allowed, only the counts this
+        // account fetched here when not synced yet, none when denied.
+        if (
+          e instanceof ApiError &&
+          e.status === 403 &&
+          (e.code === 'forbidden' || e.code === 'module_disabled')
+        ) {
+          setDownloaded(null);
+          return;
+        }
+        needsAccessRef.current = true;
+        const access = storedAccessRef.current;
+        if (access !== 'allowed' && access !== 'not-synced') {
+          setDownloaded(null);
+          return;
+        }
+        const cached = access === 'allowed' ? await readDownloaded() : await readDownloadedForAccount();
         if (guard.current.isCurrent(token)) setDownloaded(cached);
       } finally {
         if (guard.current.isCurrent(token)) setBusy(false);
@@ -304,11 +434,15 @@ export default function CycleCounts() {
     [],
   );
 
-  // A workspace switch starts that workspace's own view.
+  // A workspace switch, or another account signed in, starts that workspace's
+  // own view: a new load, so an answer still out for the previous one is
+  // dropped when it lands (the sequence guard).
   const lastOrg = React.useRef(orgId);
+  const lastUser = React.useRef(userId);
   React.useEffect(() => {
-    if (lastOrg.current === orgId) return;
+    if (lastOrg.current === orgId && lastUser.current === userId) return;
     lastOrg.current = orgId;
+    lastUser.current = userId;
     const next = recallListView(orgId);
     debounce.current.cancel();
     setPage(null);
@@ -318,11 +452,21 @@ export default function CycleCounts() {
     setDraftQ(next.q);
     setView(next);
     void load(next, { withSummary: true });
-  }, [orgId, load]);
+  }, [orgId, userId, load]);
 
   React.useEffect(() => {
     rememberListView(orgId, view);
   }, [orgId, view]);
+
+  // Whether the downloaded counts may be shown became known, or changed: a
+  // load that depended on it (offline, or under a failed read) runs again.
+  const lastStoredAccess = React.useRef(storedAccess);
+  React.useEffect(() => {
+    if (lastStoredAccess.current === storedAccess) return;
+    lastStoredAccess.current = storedAccess;
+    if (!needsAccessRef.current) return;
+    void load(viewRef.current, { withSummary: true });
+  }, [storedAccess, load]);
 
   // Every return to the screen reloads the SAME view (never page 1), with the
   // tile totals.
@@ -388,8 +532,20 @@ export default function CycleCounts() {
 
   async function refresh() {
     setRefreshing(true);
+    // What the phone saved about this member's access could not be read: a
+    // pull reads it again first (a change of it loads the list again too).
+    if (storedAccessRef.current === 'unreadable') await retrySavedAccess();
+    // No workspace known yet: it is asked for first (its arrival loads the list).
+    if (!orgRef.current) await retryWorkspace();
     await load(viewRef.current, { withSummary: true });
     setRefreshing(false);
+  }
+
+  // Try again under the error: with no workspace known yet, the workspace is
+  // asked for first, offline too (the member asked).
+  async function tryAgain() {
+    if (!orgRef.current) await retryWorkspace();
+    await load(view, { withSummary: !summary });
   }
 
   // Downloaded counts are shown offline, and under the error when an online
@@ -417,7 +573,7 @@ export default function CycleCounts() {
       : '';
 
   const header = (
-    <View>
+    <View key={`header-${scaleKey}`}>
       {offline ? (
         // A recessed panel: paper2 is the card colour in dark mode, so the
         // banner's fill showed nothing there.
@@ -452,8 +608,14 @@ export default function CycleCounts() {
       <View style={styles.searchWrap}>
         {/* The shared input look: the card fill and the stronger border, the
             muted-ink icon and placeholder (ink4 held the placeholder under AA). */}
-        <View style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}>
-          <Search size={16} color={c.ink3} strokeWidth={1.4} />
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: c.card, borderColor: c.hair2 },
+            lg && glassSearchBox(lg),
+          ]}
+        >
+          <Search size={lg ? 20 : 16} color={c.ink3} strokeWidth={lg ? 1.8 : 1.4} />
           <TextInput
             value={draftQ}
             onChangeText={setDraftQ}
@@ -465,7 +627,11 @@ export default function CycleCounts() {
             autoCorrect={false}
             returnKeyType="search"
             maxLength={CYCLE_COUNT_SEARCH_MAX_LENGTH}
-            style={[styles.searchInput, { color: c.ink, fontFamily: FONT.displayRegular }]}
+            style={[
+              styles.searchInput,
+              { color: c.ink, fontFamily: FONT.displayRegular },
+              lg && glassSearchInput(lg),
+            ]}
           />
           {busy && !refreshing ? <ActivityIndicator size="small" color={c.ink3} /> : null}
           {draftQ ? (
@@ -490,18 +656,18 @@ export default function CycleCounts() {
             />
           ))}
         </View>
-        {error ? (
+        {shownError ? (
           <Card padding={16} style={{ gap: 10 }}>
             <Body>Cycle counts did not load.</Body>
             <Body size={12.5} muted>
-              {error}
+              {shownError}
             </Body>
-            {offline ? null : (
+            {offline && orgId ? null : (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                onPress={() => void load(view, { withSummary: !summary })}
+                onPress={() => void tryAgain()}
                 style={TAP}
               >
                 {busy ? 'Trying again…' : 'Try again'}
@@ -516,14 +682,14 @@ export default function CycleCounts() {
   // Under an error, "none downloaded" is said only after the device store was
   // actually read (downloaded is null while unread or when the read failed;
   // the error card above already explains).
-  const empty = error ? (
+  const empty = shownError ? (
     downloaded ? (
-      <View style={{ paddingVertical: 12 }}>
+      <View key={`empty-${scaleKey}`} style={{ paddingVertical: 12 }}>
         <Body muted>No counts are downloaded to this device{view.q || view.status ? ' that match' : ''}.</Body>
       </View>
     ) : null
   ) : searching ? (
-    <View style={styles.empty}>
+    <View key={`empty-${scaleKey}`} style={styles.empty}>
       <Display size={18}>No counts <Em>match.</Em></Display>
       <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
         {offline
@@ -544,7 +710,7 @@ export default function CycleCounts() {
       </View>
     </View>
   ) : (
-    <View style={styles.empty}>
+    <View key={`empty-${scaleKey}`} style={styles.empty}>
       <Display size={18}>
         {offline ? 'No counts ' : 'No cycle counts '}
         <Em>{offline ? 'downloaded.' : 'yet.'}</Em>
@@ -554,14 +720,14 @@ export default function CycleCounts() {
           ? 'Open counts download when you are online. Connect to see your full history.'
           : canStartCount
             ? startHint
-            : 'Counts started from the web appear here for review.'}
+            : 'Counts a manager starts appear here.'}
       </Body>
     </View>
   );
 
   const footer =
     rows.length > 0 || (page && !error && !showingDownloaded) ? (
-      <View style={styles.footer}>
+      <View key={`footer-${scaleKey}`} style={styles.footer}>
         <Mono
           size={11}
           tracking={0.04}
@@ -589,10 +755,15 @@ export default function CycleCounts() {
     ) : null;
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
+          <View
+            style={
+              lg ? GLASS_LIST.navGroup : { flexDirection: 'row', alignItems: 'center', gap: 2 }
+            }
+          >
             <IconChip
               icon={ArrowLeft}
               onPress={() => {
@@ -621,22 +792,38 @@ export default function CycleCounts() {
             />
           ) : null}
         </View>
-        <View style={styles.head}>
-          <Eyebrow>
-            {offline
-              ? downloaded
-                ? `OFFLINE · ${downloaded.length} DOWNLOADED`
-                : 'OFFLINE'
-              : `${inProgressText} IN PROGRESS`}
-          </Eyebrow>
-          <Display size={34} style={{ marginTop: 12 }}>
-            Cycle <Em>counts.</Em>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
+          {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
+          {lg ? null : (
+            <Eyebrow>
+              {offline
+                ? downloaded
+                  ? `OFFLINE · ${downloaded.length} DOWNLOADED`
+                  : 'OFFLINE'
+                : `${inProgressText} IN PROGRESS`}
+            </Eyebrow>
+          )}
+          <Display
+            size={34}
+            style={lg ? GLASS_LIST.title : { marginTop: 12 }}
+            accessibilityRole={lg ? 'header' : undefined}
+          >
+            Cycle {lg ? 'counts' : <Em>counts.</Em>}
           </Display>
+          {lg ? (
+            <GlassSubline style={GLASS_LIST.sub}>
+              {offline
+                ? downloaded
+                  ? `OFFLINE · ${downloaded.length} DOWNLOADED`
+                  : 'OFFLINE'
+                : `${inProgressText} IN PROGRESS`}
+            </GlassSubline>
+          ) : null}
         </View>
       </SafeAreaView>
 
       {/* Nothing to show yet: a spinner, never an empty-history claim. */}
-      {!page && !downloaded && !error ? (
+      {!page && !downloaded && !shownError ? (
         <ActivityIndicator color={c.ink} style={{ marginTop: 32 }} />
       ) : (
         <FlatList
@@ -644,13 +831,18 @@ export default function CycleCounts() {
           keyExtractor={(r) => r.id}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={header}
-          ListHeaderComponentStyle={{ marginHorizontal: -20 }}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: tabBarHeight + 24, gap: 10 }}
+          ListHeaderComponentStyle={{ marginHorizontal: lg ? -16 : -20 }}
+          contentContainerStyle={{
+            paddingHorizontal: lg ? 16 : 20,
+            paddingBottom: tabBarHeight + 24,
+            gap: 10,
+          }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink} />}
           ListEmptyComponent={empty}
           ListFooterComponent={footer}
           renderItem={({ item }) => (
             <CountCard
+              key={`row-${scaleKey}`}
               row={item}
               pending={pendingByCount ? (pendingByCount.get(item.id) ?? 0) : null}
               timeZone={tz}

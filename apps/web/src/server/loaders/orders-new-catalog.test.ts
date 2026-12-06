@@ -3,9 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { holdMembership, type BundleMembership } from '@/lib/auth/request-context-bundle';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
-const { createAdminClientMock, createClientMock } = vi.hoisted(() => ({
+const { createAdminClientMock, createClientMock, ceiling, reportError } = vi.hoisted(() => ({
   createAdminClientMock: vi.fn(),
   createClientMock: vi.fn(),
+  // The shared LOOKUP_ROW_CEILING, lowered by the delivery sites ceiling test.
+  ceiling: { value: 10_000 },
+  reportError: vi.fn(async (..._args: unknown[]) => {}),
+}));
+
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
+// A getter, so a test can lower the ceiling: the loader reads the binding on
+// every call.
+vi.mock('@/server/services/lib/lookup-ceiling', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/services/lib/lookup-ceiling')>()),
+  get LOOKUP_ROW_CEILING() {
+    return ceiling.value;
+  },
 }));
 
 vi.mock('next/cache', () => ({
@@ -25,7 +38,10 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { unstable_cache } from 'next/cache';
 
+import { catalogEntryTags } from '@/test/orders-catalog-tags';
+
 import {
+  CATALOG_ENTRY_WARN_CHARS,
   CATALOG_ROW_CEILING,
   FULL_CATALOG_SCOPE_KEY,
   loadCatalogBundle,
@@ -333,12 +349,56 @@ function makeCallerClient(answers: {
     rls_cat_allowed_category_ids: { data: answers.allowed ?? [], error: null },
     ...answers.override,
   };
-  const rpc = vi.fn(async (name: string) => {
+  // Chainable, as supabase-js's rpc is: the two table-returning helpers are
+  // read page by page, filtered and ordered (B90), so `.eq`, `.order` and
+  // `.range` are applied to a list of rows the way PostgREST would. An error
+  // or a non-list answer passes through unchanged.
+  const rpc = vi.fn((name: string) => {
     const answer = byName[name];
-    if (!answer) throw new Error(`unexpected rpc ${name}`);
-    return answer;
+    if (!answer) return Promise.reject(new Error(`unexpected rpc ${name}`));
+    return rpcChain(answer);
   });
   return { rpc };
+}
+
+function rpcChain(answer: RpcAnswer) {
+  const filters: Array<[string, unknown]> = [];
+  const orders: string[] = [];
+  let window: [number, number] | null = null;
+  const resolved = (): RpcAnswer => {
+    if (answer.error || !Array.isArray(answer.data)) return answer;
+    let rows = answer.data as unknown[];
+    for (const [col, value] of filters) {
+      rows = rows.filter((r) => (r as Record<string, unknown> | null)?.[col] === value);
+    }
+    for (const col of [...orders].reverse()) {
+      rows = [...rows].sort((a, b) => {
+        const x = String((a as Record<string, unknown>)[col]);
+        const y = String((b as Record<string, unknown>)[col]);
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+    }
+    if (window) rows = rows.slice(window[0], Math.min(window[1], window[0] + 999) + 1);
+    return { ...answer, data: rows };
+  };
+  const chain = {
+    eq(col: string, value: unknown) {
+      filters.push([col, value]);
+      return chain;
+    },
+    order(col: string) {
+      orders.push(col);
+      return chain;
+    },
+    range(from: number, to: number) {
+      window = [from, to];
+      return chain;
+    },
+    then<T>(onOk: (v: RpcAnswer) => T, onErr?: (e: unknown) => T) {
+      return Promise.resolve(resolved()).then(onOk, onErr);
+    },
+  };
+  return chain;
 }
 
 async function catalogIds(
@@ -619,6 +679,86 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
     errorSpy.mockRestore();
   });
 
+  // Next stores no unstable_cache entry over 2 MB (no custom cache handler),
+  // so past it every visit reads the whole catalog again. The loader says so
+  // first, measured as Next measures the entry (the value JSON-encoded twice).
+  describe('the entry size warning', () => {
+    const WH_BIG = '00000000-0000-4000-8000-0000000000b7';
+    const WH_SMALL = '00000000-0000-4000-8000-0000000000b8';
+    const rowsAt = (warehouse: string, nameChars: number) =>
+      Array.from({ length: 1000 }, (_, i) => ({
+        ...item(`i-${String(i).padStart(4, '0')}`, warehouse, null, CAT_X),
+        name: `${'n'.repeat(nameChars)}${String(i).padStart(4, '0')}`,
+      }));
+    const measured = (items: unknown) => JSON.stringify(JSON.stringify(items)).length;
+    const sizeWarnings = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('catalog entry'));
+    const sizeReports = () =>
+      reportError.mock.calls.filter(
+        (c) => (c[1] as { tag?: string } | undefined)?.tag === 'orders_new.catalog_entry_size',
+      );
+
+    it('past 1.5 MB: warns with the warehouse, rows and size, and reports it once an hour per warehouse', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_BIG, 1200)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const items = await loadCatalogItems(viewer('owner'), WH_BIG);
+
+      const size = measured(items);
+      expect(size).toBeGreaterThan(CATALOG_ENTRY_WARN_CHARS);
+      expect(size).toBeLessThan(CATALOG_ENTRY_WARN_CHARS * 1.05);
+      expect(items).toHaveLength(1000);
+      const warnings = sizeWarnings(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(WH_BIG);
+      expect(warnings[0]).toContain('1000 rows');
+      expect(warnings[0]).toContain(`${size} chars`);
+      expect(sizeReports()).toEqual([
+        [
+          expect.any(Error),
+          {
+            tag: 'orders_new.catalog_entry_size',
+            level: 'warning',
+            organizationId: ORG,
+            extra: { warehouseId: WH_BIG, rows: 1000, chars: size },
+          },
+        ],
+      ]);
+
+      // The next recompute warns again, but is not reported again within the hour.
+      await loadCatalogItems(viewer('owner'), WH_BIG);
+      expect(sizeWarnings(warn)).toHaveLength(2);
+      expect(sizeReports()).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it('just under 1.5 MB: no warning and no report', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_SMALL, 1150)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const items = await loadCatalogItems(viewer('owner'), WH_SMALL);
+
+      const size = measured(items);
+      expect(size).toBeLessThanOrEqual(CATALOG_ENTRY_WARN_CHARS);
+      expect(size).toBeGreaterThan(CATALOG_ENTRY_WARN_CHARS * 0.95);
+      expect(sizeWarnings(warn)).toEqual([]);
+      expect(sizeReports()).toEqual([]);
+      warn.mockRestore();
+    });
+
+    it('is measured in the uncached loader body: the cached wrapper is the pinned one, unchanged', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_BIG, 1200)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await loadCatalogItems(viewer('owner'), WH_BIG);
+      // The callback unstable_cache wraps calls the body, which warns.
+      const call = vi.mocked(unstable_cache).mock.calls.at(-1)!;
+      warn.mockClear();
+      await (call[0] as (...a: string[]) => Promise<unknown>)(ORG, WH_BIG, FULL_CATALOG_SCOPE_KEY);
+      expect(sizeWarnings(warn)).toHaveLength(1);
+      warn.mockRestore();
+    });
+  });
+
   it('a failed second page rejects the catalog (never a partial one cached as whole)', async () => {
     const rows: Array<Row & { name: string }> = [];
     for (let i = 0; i < 1500; i += 1) {
@@ -656,7 +796,7 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
 
 /* ---- long scope and name lists stay under the URL limits ---- */
 
-// A viewer may hold up to 500 category grants (user-categories.ts). In one
+// A viewer may hold up to 10,000 category grants (500 before B90). In one
 // `.in()` that is ~19.5 KB of URL: the local gateway answers 414 past ~8 KB
 // and production fails past ~15 KB after ~7 s of retries. RLS is bypassed in
 // this loader, so the grant list is the security filter and cannot simply be
@@ -1159,6 +1299,176 @@ describe('storefront loaders throw on a failed read instead of caching it', () =
     await expect(loadChartersForWarehouse(WH)).resolves.toEqual([
       { id: CHARTER_A, name: 'Alpha', code: 'A', address: null },
     ]);
+  });
+
+  it('charters: the failed read keeps the PostgREST text in its message, for the log', async () => {
+    const stub = makeSupabaseStub({ 'warehouse_charters.select': FAILED });
+    createAdminClientMock.mockReturnValue(stub.client);
+    await expect(loadChartersForWarehouse(WH)).rejects.toThrow(
+      /\[orders-new\] warehouse charters read failed: fetch failed/,
+    );
+  });
+});
+
+/* ---- delivery sites past 1000 links on one warehouse (B47 part B) ---- */
+
+// Orders > New lists a warehouse's delivery sites from its warehouse_charters
+// links (and serves the phone's order sites through /api/v1/orders/catalog).
+// That read had no order and no range, and archived charters' links count
+// too (the active filter runs after the read), so past 1000 links on one
+// warehouse PostgREST answered an arbitrary 1000 and the rest were missing.
+// It is now read page by page, ordered by charter.
+describe('loadChartersForWarehouse: every delivery site, past 1000 links', () => {
+  const charterId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  const link = (i: number, status: string, warehouseId = WH) => ({
+    warehouse_id: warehouseId,
+    charter_id: charterId(i),
+    charter: {
+      id: charterId(i),
+      name: `Site ${String(i).padStart(4, '0')}`,
+      code: null,
+      status,
+      address: null,
+    },
+  });
+  // 1,200 active and 30 archived links on WH, stored with the archived ones
+  // first, and another warehouse's links that must never be listed.
+  const LINKS = [
+    ...Array.from({ length: 30 }, (_, i) => link(5000 + i, 'archived')),
+    ...Array.from({ length: 1200 }, (_, i) => link(i, 'active')),
+    ...Array.from({ length: 5 }, (_, i) => link(8000 + i, 'active', WH2)),
+  ];
+
+  function argsOf(stub: ReturnType<typeof makeSupabaseStub>, page: number, method: string) {
+    const methods = stub.chainsAll.get('warehouse_charters.select')?.[page] ?? [];
+    const args = stub.chainArgsAll.get('warehouse_charters.select')?.[page] ?? [];
+    return methods.flatMap((m, i) => (m === method ? [args[i]] : []));
+  }
+
+  beforeEach(() => {
+    ceiling.value = 10_000;
+    reportError.mockClear();
+  });
+
+  it('lists the 1,200 active sites, in two pages ordered by charter, keeping the warehouse on every page', async () => {
+    const stub = makeSupabaseStub({ 'warehouse_charters.select': servedLikePostgrest(LINKS) });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    const sites = await loadChartersForWarehouse(WH);
+    expect(reportError).not.toHaveBeenCalled();
+
+    expect(sites).toHaveLength(1200);
+    expect(new Set(sites.map((s) => s.id))).toEqual(
+      new Set(Array.from({ length: 1200 }, (_, i) => charterId(i))),
+    );
+    expect(stub.chainsAll.get('warehouse_charters.select')).toHaveLength(2);
+    expect(argsOf(stub, 0, 'order').map((a) => a![0])).toEqual(['charter_id']);
+    expect(argsOf(stub, 0, 'range')).toEqual([[0, 999]]);
+    expect(argsOf(stub, 1, 'range')).toEqual([[1000, 1999]]);
+    for (const page of [0, 1]) {
+      expect(argsOf(stub, page, 'eq')).toContainEqual(['warehouse_id', WH]);
+    }
+  });
+
+  it('a failed second page rejects with the PostgREST text, never a partial list cached for 5 minutes', async () => {
+    const served = servedLikePostgrest(LINKS);
+    let calls = 0;
+    const stub = makeSupabaseStub({
+      'warehouse_charters.select': (call) => {
+        calls += 1;
+        return calls === 1 ? served(call) : { data: null, error: { message: 'statement timeout' } };
+      },
+    });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    await expect(loadChartersForWarehouse(WH)).rejects.toThrow(
+      /\[orders-new\] warehouse charters read failed: .*statement timeout/,
+    );
+    expect(calls).toBe(2);
+  });
+
+  // The pages are read in charter order only so that they are stable. A
+  // charter id is a random uuid, and nothing after this loader sorts: the web
+  // site picker (orders-storefront.tsx) and the phone's site sheet (through
+  // /api/v1/orders/catalog) list the sites as given. So the loader lists them
+  // by name, then id: the returns chooser's rule (readDeliverySites). The
+  // tests above check which sites are listed; these check their order.
+  const named = (i: number, name: string, status = 'active') => ({
+    warehouse_id: WH,
+    charter_id: charterId(i),
+    charter: { id: charterId(i), name, code: null, status, address: null },
+  });
+
+  it('lists a handful of sites by name, then id, whatever order the rows arrive in', async () => {
+    // Arrival order is neither charter order nor name order. Two sites share
+    // a name and arrive larger id first; one name starts in lower case (name
+    // order, not character-code order); the archived charter stays out.
+    const stub = makeSupabaseStub({
+      'warehouse_charters.select': {
+        data: [
+          named(9, 'Delta Site'),
+          named(3, 'Bravo Site'),
+          named(1, 'charlie Site'),
+          named(8, 'Archived Site', 'archived'),
+          named(7, 'Alpha Site'),
+          named(5, 'Delta Site'),
+        ],
+        error: null,
+      },
+    });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    const sites = await loadChartersForWarehouse(WH);
+
+    expect(sites.map((s) => [s.name, s.id])).toEqual([
+      ['Alpha Site', charterId(7)],
+      ['Bravo Site', charterId(3)],
+      ['charlie Site', charterId(1)],
+      ['Delta Site', charterId(5)],
+      ['Delta Site', charterId(9)],
+    ]);
+  });
+
+  it('past 1000 links, lists every site by name across both pages, not in the charter order they are read in', async () => {
+    // Charter i is named Site <1199 - i>, so the first site by name has the
+    // largest charter id and is read on the second page.
+    const pad = (n: number) => String(n).padStart(4, '0');
+    const REVERSED = Array.from({ length: 1200 }, (_, i) => named(i, `Site ${pad(1199 - i)}`));
+    const stub = makeSupabaseStub({ 'warehouse_charters.select': servedLikePostgrest(REVERSED) });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    const sites = await loadChartersForWarehouse(WH);
+
+    expect(stub.chainsAll.get('warehouse_charters.select')).toHaveLength(2);
+    expect(argsOf(stub, 0, 'order').map((a) => a![0])).toEqual(['charter_id']);
+    expect(sites.map((s) => s.id)).toEqual(
+      Array.from({ length: 1200 }, (_, k) => charterId(1199 - k)),
+    );
+    expect(sites[0]!.name).toBe('Site 0000');
+    expect(sites[1199]!.name).toBe('Site 1199');
+  });
+
+  /**
+   * B47 decisions round (2026-11-01): the read stops at LOOKUP_ROW_CEILING
+   * links, the first by charter, and reports it once with the warehouse only.
+   * The cached value is then the active sites among those links, by name.
+   */
+  it('stops at the ceiling: the active sites of the first links by charter, by name, reported once', async () => {
+    ceiling.value = 1100;
+    const stub = makeSupabaseStub({ 'warehouse_charters.select': servedLikePostgrest(LINKS) });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    const sites = await loadChartersForWarehouse(WH);
+
+    // Charters 0-1199 are active and sort before the archived 5000-5029.
+    expect(sites.map((s) => s.id)).toEqual(Array.from({ length: 1100 }, (_, i) => charterId(i)));
+    expect(argsOf(stub, 1, 'range')).toEqual([[1000, 1099]]);
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({
+      tag: 'lookup_ceiling.orders_new.delivery_sites',
+      organizationId: null,
+      extra: { lookup: 'orders_new.delivery_sites', warehouseId: WH },
+    });
   });
 });
 
@@ -1666,6 +1976,8 @@ describe('loadCatalogItems: an item hidden after a cached read is never offered'
       // for exactly the warehouses it touched.
       tags: ['orders-new-v2-catalog', `orders-new-v2-catalog:${ORG}`, `orders-new-v2-catalog:${ORG}:${WH}`],
     });
+    // The list the write-site tests check their expiries against.
+    expect((call[2] as { tags: string[] }).tags).toEqual(catalogEntryTags(ORG, WH));
     // The wrapped callback answers { rows, readStartedAt }.
     const value = (await (call[0] as (...a: string[]) => Promise<unknown>)(
       ORG,

@@ -13,8 +13,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
-const { mockResolve, ctxRef } = vi.hoisted(() => ({
+const { mockResolve, mockCreate, mockUpdate, ctxRef } = vi.hoisted(() => ({
   mockResolve: vi.fn(async () => undefined),
+  mockCreate: vi.fn(async (..._a: unknown[]) => ({ id: 'r1', requestNumber: 1, createdAt: 'x' })),
+  mockUpdate: vi.fn(async (..._a: unknown[]) => undefined),
   ctxRef: { ctx: null as unknown },
 }));
 
@@ -29,6 +31,8 @@ vi.mock('@/server/services/context', async (importOriginal) => {
 vi.mock('@/server/services/maintenance-requests', () => ({
   MaintenanceRequestsService: class {
     resolve = mockResolve;
+    create = mockCreate;
+    update = mockUpdate;
   },
 }));
 
@@ -36,7 +40,11 @@ import { revalidatePath } from 'next/cache';
 
 import { ServiceError } from '@/server/services/context';
 
-import { resolveMaintenanceRequestAction } from './maintenance-requests';
+import {
+  createMaintenanceRequestAction,
+  resolveMaintenanceRequestAction,
+  updateMaintenanceRequestAction,
+} from './maintenance-requests';
 
 const ORG_ID = 'org-test';
 const USER_ID = 'user-test';
@@ -89,5 +97,25 @@ describe('resolveMaintenanceRequestAction', () => {
     mockResolve.mockRejectedValueOnce(new Error('some internal DB detail'));
     const res = await resolveMaintenanceRequestAction(VALID_ID, NOTE_VALUES);
     expect(res).toEqual({ error: { message: 'Something went wrong. Please try again.' } });
+  });
+});
+
+describe('the web create and edit actions apply the web form rule on the server', () => {
+  it('create passes webForm: true to the service, with the values untouched', async () => {
+    const values = { subject: 'AC is out' };
+    const res = await createMaintenanceRequestAction(values);
+    expect(res).toMatchObject({ ok: true, id: 'r1' });
+    expect(mockCreate).toHaveBeenCalledWith(values, { webForm: true });
+  });
+
+  it('a refusal from the service reaches the form as its sentence', async () => {
+    mockCreate.mockRejectedValueOnce(new ServiceError('validation_error', 'Enter the building.'));
+    const res = await createMaintenanceRequestAction({});
+    expect(res).toEqual({ error: { message: 'Enter the building.' } });
+  });
+
+  it('edit passes webForm: true too', async () => {
+    await updateMaintenanceRequestAction(VALID_ID, { building: 'B' });
+    expect(mockUpdate).toHaveBeenCalledWith(VALID_ID, { building: 'B' }, { webForm: true });
   });
 });

@@ -2,6 +2,7 @@ import { Download } from 'lucide-react';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { CountTitleStatus } from '@/components/cycle-counts/count-glass-summary';
 import { CopyReferenceButton } from '@/components/cycle-counts/copy-reference-button';
 import { CycleCountDetail } from '@/components/cycle-counts/cycle-count-detail';
 import { BackToCycleCounts } from '@/components/cycle-counts/cycle-count-list-memory';
@@ -12,6 +13,7 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { createClient } from '@/lib/supabase/server';
 import { fetchCountAssignees, type CountAssignee } from '@/server/lib/count-assignees';
+import { notFoundUnlessUuid } from '@/server/lib/path-id';
 import { ServiceError } from '@/server/services/context';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { WarehousesService } from '@/server/services/warehouses';
@@ -26,6 +28,13 @@ import {
   resolveOrgTimezone,
 } from '@stockpilot/core';
 
+// The Liquid Glass operations composition (stage 4: pages/ops.css, the
+// shared frame, and the board's own file where there is one): every rule is
+// scoped to this page's [data-glass-page] root and to glass, so Classic never
+// matches it (styles/liquid-glass/glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/ops.css';
+import '@/styles/liquid-glass/pages/counts.css';
+
 const LINE_PAGE_SIZE = 50;
 
 /** The page area (DESIGN-SPEC 4 and 5.3), the same box the list page and the
@@ -38,6 +47,14 @@ type DetailSearchParams = {
   filter?: string;
 };
 
+/** The count's notes on one line under the title. A finished count's notes can
+ *  hold many added notes, shown whole in the Notes card, so here only the start. */
+function notesForSubline(notes: string, status: string): string {
+  if (status === 'in_progress') return notes;
+  const flat = notes.replace(/\s+/g, ' ').trim();
+  return flat.length > 160 ? `${flat.slice(0, 160).trimEnd()}…` : flat;
+}
+
 /** The h1's id: the count's reference names the count table's scroll region. */
 const TITLE_ID = 'cycle-count-title';
 
@@ -49,6 +66,9 @@ export default async function CycleCountDetailPage({
   searchParams: Promise<DetailSearchParams>;
 }) {
   const { id } = await params;
+  // A malformed id (a mistyped or cut-off link) is Page not found before
+  // anything is read with it (B63).
+  notFoundUnlessUuid(id);
   const sp = await searchParams;
   const requestedPage = Math.max(1, Number(sp.page) || 1);
   const search = (sp.q ?? '').trim();
@@ -143,7 +163,7 @@ export default async function CycleCountDetailPage({
   }
 
   return (
-    <div className={PAGE}>
+    <div className={PAGE} data-glass-page="ops" data-glass-view="cycle-count">
       {/* The count's record header (DESIGN-SPEC 6.1, 7.7): the way back to the
           remembered list view, the reference as the page's one h1 with its
           copy button, what the count covers and when it started, and the
@@ -174,12 +194,22 @@ export default async function CycleCountDetailPage({
           )
         }
         titleId={TITLE_ID}
-        titleAside={reference ? <CopyReferenceButton reference={reference} /> : null}
+        titleAside={
+          reference ? (
+            <>
+              {/* Liquid Glass only: the count's status beside the title, as
+                  the board draws it (count-glass-summary.tsx), between the h1
+                  and the copy button. */}
+              <CountTitleStatus status={header.status} />
+              <CopyReferenceButton reference={reference} />
+            </>
+          ) : null
+        }
         meta={reference ? null : <span>{CYCLE_COUNT_REFERENCE_UNAVAILABLE}</span>}
         subline={
           <>
             {scopeLabel}
-            {header.notes ? ` · ${header.notes}` : ''}
+            {header.notes ? ` · ${notesForSubline(header.notes, header.status)}` : ''}
           </>
         }
         actions={

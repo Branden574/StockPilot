@@ -1,0 +1,577 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  MODULE_REGISTRY,
+  PERMISSIONS,
+  type ModuleId,
+  type Release,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+
+import { ANNOUNCEMENTS } from '@/lib/onboarding/announcements';
+
+import {
+  buildReleaseList,
+  legacyAnnouncementsFor,
+  registryFingerprint,
+  visibleReleases,
+} from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-2026-11-02b (2026-11-02): the web changes merged on
+ * 2026-11-02 (the last, #437, at 05:28:31Z; its web build answered from
+ * 05:29:49Z) and S4 (#379, merged 02:00Z), in one release. No phone update
+ * ships with it. It is the newest published release and sits directly below
+ * the B44 phone update draft, which is dated later and stays a draft.
+ * Re-pinned by docs/whats-new-2026-11-02 (2026-11-02): the B44 draft is folded
+ * into update-ready-and-fixes-2026-11, published at 04:21Z, so that release
+ * sits directly below this one, above the export fixes release, and no draft
+ * is left.
+ *
+ * Its own file, so the release tests other open branches edit stay as they
+ * are. These tests pin what a published release must hold: its id, status,
+ * revision and date, its entries, its links and who they reach, the notice
+ * and the old phone builds' list.
+ */
+const ID = 'lists-delivery-sites-and-fixes-2026-11';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+const everyone: ReleaseViewer = {
+  role: 'owner',
+  permissions: [...PERMISSIONS],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+/** A member who holds no permission and no module. */
+const member: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
+
+/** '/dashboard/orders?x=y' -> does app/(dashboard)/dashboard/orders/page.tsx exist? */
+const DASHBOARD_APP_DIR = resolve(__dirname, '../../app/(dashboard)');
+function pageExistsFor(href: string): boolean {
+  const path = href.split('?')[0]!.replace(/\/+$/, '');
+  return existsSync(resolve(DASHBOARD_APP_DIR, `.${path}`, 'page.tsx'));
+}
+
+/** Every string a reader can see in the release. */
+function readerText(r: Release): string[] {
+  return [
+    r.title,
+    r.summary,
+    ...r.entries.flatMap((e) => [
+      e.title,
+      e.area ?? '',
+      e.whatChanged,
+      e.whyItMatters,
+      e.howItAffectsYou,
+      e.whatToDo,
+      e.link?.label ?? '',
+    ]),
+  ];
+}
+
+/**
+ * Added by docs/whats-new-s43a-2026-11 (2026-11-02): the two releases
+ * published after this one, directly below the B44 phone update draft and
+ * above this release. The authenticator code release reaches every member (no
+ * entry has an audience); the integration retries release reaches whoever
+ * manages integrations with the Integrations module on, the owner here among
+ * them. A test that expects this release to be a reader's notice, or first in
+ * an old phone build's list, reads or sees both first (a read of a release a
+ * reader is not told changes nothing).
+ */
+const AUTH_CODE_ID = 'authenticator-code-requests-2026-11';
+const RETRIES_ID = 'integration-retries-2026-11';
+/**
+ * Added by docs/whats-new-2026-11-02d (2026-11-02): the Export items, phone
+ * update, clearer web messages and QW1 releases, published later still, at
+ * the top. All four reach every member (each has an entry with no
+ * audience), so they are read or seen with the releases below them.
+ */
+const NIGHT_IDS = [
+  // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: without it): the S2 release is published later, at the top, and reaches an owner, so it is read or seen with the newer releases.
+  // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: without it): the count sheet release is published later, at the top, and reaches an owner with every permission and module, so it is read, seen or listed with the newer releases, and every older notice these lead to is the one each test checked before.
+  // Re-pinned by feat/order-add-all (2026-11-10; was: without it): the Add all release is published later, at the top, and reaches whoever may place orders where Orders is on, an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every older notice these lead to is the one each test checked before.
+  // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: without it): the returns request and names release is published later, at the top, and reaches returns readers and requesters where Returns is on, an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every older notice these lead to is the one each test checked before.
+  // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: without it): the phone appearance and returns release is published later, at the top, and reaches every member (its Appearance entry has no audience), so it is read, seen or listed with the newer releases, and every older notice these lead to is the one each test checked before.
+  // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: without them): the Release count, AI Assistant and not found releases are published later, at the top, and reach an owner with every permission and module, so they are read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: without it): the emailed links release is published later, at the top, and reaches every member (it has no audience), so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: without them): the phone authenticator code and access check releases are published later, at the top; the authenticator code release reaches every member and the access check release reaches whoever can adjust stock, check out rentals or escalate exceptions, an owner with every permission and module included, so they are read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: without it): the order request alerts release is published later, at the top, and reaches owners, admins and managers where Orders is on and, where the AI module is on too, whoever can open Today's briefing, an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: without it): the phone screens by access release is published later, at the top, and reaches every member (two of its three entries have no audience), so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: without them): the count read rule and email change releases are published later, at the top; the email change release reaches every member and the count read rule release reaches whoever can open Cycle counts or assigns counts where Cycle counts is on, an owner with every permission and module included, so they are read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: without them): the settings and module check releases are published later, at the top; the module check release reaches every member and the settings release reaches whoever can open the settings pages and panels it names, an owner with every permission and module included, so they are read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: without it): the navigation release is published later, at the top, and reaches owners and admins who can open Settings, Navigation, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: without it): the invitation audit release is published later, at the top, and reaches whoever can view the audit log (owners, admins and managers by default), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: without it): the API key audit release is published later, at the top, and reaches whoever can view the audit log (owners, admins and managers by default), as the invitation audit release does, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: without it): the authenticator set-up release is published later, at the top, and reaches every member (its entry has no audience), so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: without it): the delete account release is published later, at the top, and reaches every member (its entry has no audience), so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: without it): the Integrations and schedule event release is published later, at the top, and reaches whoever can manage integrations where Integrations is on and whoever can manage the schedule where Schedule is on, an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: without it): the emptied fields and schedule completion release is published later, at the top, and reaches whoever can manage the schedule or suppliers where those modules are on and whoever can manage the organization, locations or categories (owners and admins, and managers for all but its charter and warehouse entry, by default), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: without it): the Low + critical pages and list value release is published later, at the top, and reaches whoever can read items (every role by default; not a member with no permission), an owner with every permission included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, and reaches every member (three of its five entries have no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, and reaches owners and Super Admins (their roles are its audience), so it is read, seen or listed with the newer releases for them, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
+  // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: without it): the phone large text release is published later, at the top, and reaches every member (its one entry has no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published later, at the top, and reaches every member (its entries have no audience), an owner with every permission and module included, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: without it): the upload checks release is published later, at the top, and reaches every member (its first entry has no audience), so it is read, seen or listed with the newer releases.
+  // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the list takes it too.
+  // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes it too.
+  // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  'picking-permissions-and-messages-2026-12',
+  'phone-tour-and-sign-out-2026-12',
+  'phone-workspace-and-sign-in-2026-12',
+  'phone-rack-choice-2026-12',
+  'picking-racks-shown-first-2026-12',
+  'picking-rack-choice-2026-12',
+  'phone-workspaces-and-unsent-work-2026-12',
+  'purchase-order-access-2026-12', 'phone-sync-label-2026-12',
+  'clearer-refusals-and-audit-details-2026-12',
+  'admin-screens-follow-permissions-2026-12',
+  'picture-upload-limits-2026-12',
+  'api-key-paused-by-stockpilot-2026-12',
+  'phone-lists-text-size-2026-12',
+  'clearer-error-messages-2026-12',
+  'count-screen-large-text-2026-12',
+  'sign-in-alert-network-mark-2026-12',
+  'count-notes-and-maintenance-2026-12',
+  // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  'crate-on-rack-and-assistant-2026-12',
+  // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: without it): the stock entry guards release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  'stock-entry-guards-2026-12',
+  'maintenance-photos-link-2026-12',
+  'po-import-keeps-number-2026-11',
+  'bundle-component-search-2026-11',
+  // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes it too.
+  'phone-item-photos-2026-11',
+  'upload-messages-2026-11',
+  'policy-sign-off-phone-2026-11',
+  'policy-sign-off-2026-11',
+  'vendor-risk-reviews-2026-11',
+  'upload-checks-2026-11',
+  'recovery-code-signs-out-other-devices-2026-11',
+  'phone-large-text-2026-11',
+  'sign-in-alerts-2026-11',
+  'blocked-activity-current-password-and-set-up-code-2026-11',
+  'blocked-activity-2026-11',
+  'phone-authenticator-set-up-2026-11',
+  // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: without it): the count start access check release is published later, at the top, and reaches a manager or above who can assign counts where Cycle Counts is on (an owner with every permission and module among them), so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before. A read of a release by a reader it does not reach changes nothing.
+  'count-start-access-check-2026-11',
+  // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: without it): the export, receipt and access release is published later, at the top, and reaches every member (its access entry has no audience), an owner with every permission and module among them, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  'export-receipt-access-fixes-2026-11',
+  // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: without it): the receiving release is published later, at the top, and reaches whoever can open a purchase order where Receiving is on (owners, admins, managers, staff and viewers by default), an owner with every permission and module among them, so it is read, seen or listed with the newer releases, and every notice this test checks is the one it checked before.
+  'receiving-shown-to-managers-2026-11',
+  'low-critical-pages-and-list-value-2026-11',
+  'emptied-fields-and-schedule-completion-2026-11',
+  'connection-and-schedule-messages-2026-11',
+  'delete-account-confirm-2026-11',
+  'authenticator-set-up-first-2026-11',
+  'api-key-audit-2026-11',
+  'invitation-audit-2026-11',
+  'navigation-keeps-choices-2026-11',
+  'settings-not-loaded-2026-11',
+  'module-check-try-again-2026-11',
+  'count-read-rule-2026-11',
+  'email-change-expired-2026-11',
+  'phone-screens-by-access-2026-11',
+  'order-request-alerts-follow-approve-2026-11',
+  'phone-authenticator-code-2026-11',
+  'phone-access-check-retry-2026-11',
+  'emailed-links-name-their-account-2026-11',
+  'cycle-count-already-released-2026-11',
+  'ai-assistant-plain-words-2026-11',
+  'changes-that-did-not-happen-2026-11',
+  'phone-appearance-returns-2026-11',
+  'returns-request-email-names-2026-11',
+  'order-add-all-2026-11',
+  'count-sheet-long-names-2026-11',
+  'approver-controls-own-warehouses-2026-11',
+  'export-items-permission-2026-11',
+  'mobile-app-fixes-2026-11-02',
+  'clearer-web-messages-2026-11',
+  'invites-calendar-record-pages-2026-11',
+];
+// Added by docs/whats-new-2026-11-02c (2026-11-02): the web fixes and archived charters releases, published later, at the top; read and seen with the newer releases below.
+const WEB_FIXES_ID = 'web-fixes-2026-11-02';
+const CHARTERS_ID = 'archived-charters-2026-11';
+// Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: without NIGHT_IDS): the releases in NIGHT_IDS are published later, at the top.
+const newerReads = [...NIGHT_IDS, WEB_FIXES_ID, CHARTERS_ID, AUTH_CODE_ID, RETRIES_ID].map(
+  (id) => ({
+    release_id: id,
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: revision 1): the API key audit release is re-announced as revision 2, so a read of it is recorded at revision 2.
+    // Re-pinned by bundles/hand-out-follows-the-manager-rule (2026-11-16; was: id === 'api-key-audit-2026-11' ? 2 : 1): the emptied fields and schedule completion release is re-announced as revision 2, so a read of it is recorded at revision 2.
+    revision:
+      id === 'api-key-audit-2026-11' || id === 'emptied-fields-and-schedule-completion-2026-11'
+        ? 2
+        : 1,
+    dismissed_at: null,
+    opened_at: '2026-11-02T15:50:00Z',
+    read_at: '2026-11-02T15:50:00Z',
+  }),
+);
+const newerSeen: Record<string, boolean> = {
+  // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: without NIGHT_IDS): the releases in NIGHT_IDS are published later, at the top.
+  ...Object.fromEntries(NIGHT_IDS.map((id) => [id, true])),
+  [WEB_FIXES_ID]: true,
+  [CHARTERS_ID]: true,
+  [AUTH_CODE_ID]: true,
+  [RETRIES_ID]: true,
+};
+
+describe('the lists, delivery sites and fixes release (2026-11-02)', () => {
+  // Renamed by docs/whats-new-s43a-2026-11 (2026-11-02; was: "is published once, as revision 1, directly below the B44 phone update draft and above the export fixes release", with ID at RELEASES[11], the export fixes release at RELEASES[12] and ID the first published release): the authenticator code and integration retries releases are published later, directly below the B44 phone update draft and above this one, so it and the export fixes release move down by two, and it is the third published release. Claim kept: published once, as revision 1, below the B44 phone update draft and directly above the export fixes release.
+  // Renamed by docs/whats-new-2026-11-02 (2026-11-02; was: "... (published later, below the B44 phone update draft) and above the export fixes release", with the draft at RELEASES[0], ID at RELEASES[13] and the export fixes release at RELEASES[14]): the draft is folded into the update-ready-and-fixes release, published at 04:21Z, directly below this one and above the export fixes release. Claim kept: directly below the authenticator code and integration retries releases.
+  it('is published once, as revision 1, directly below the authenticator code and integration retries releases (published later, at the top) and above the update-ready-and-fixes release, which is above the export fixes release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: the B44 phone update draft at 0, a draft, the two newer releases at 1 and 2, ID at 3 and the export fixes release at 4): the two newer releases and ID each move up one place, the update-ready-and-fixes release takes 3, and the export fixes release stays at 4.
+    // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: every pinned position four places higher): the Export items, phone update, clearer web messages and QW1 releases are published at the top, so every position below them moves down by four.
+    // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: every pinned position one place higher): the S2 release is published at the top, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: every pinned position one place higher): the count sheet release is published at the top, so every position below it moves down by one.
+    // Re-pinned by feat/order-add-all (2026-11-10; was: every pinned position one place higher): the Add all release is published at the top, so every position below it moves down by one.
+    // Re-pinned by lg/s5-flag-home (2026-11-09; was: every pinned position one place higher, and no draft): the Liquid Glass release is held as a draft at the top until G5, so every position below it moves down by one and it is the one draft.
+    // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: every pinned position one place higher): the returns request and names release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: every pinned position one place higher): the phone appearance and returns release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: every pinned position three places higher): the Release count, AI Assistant and not found releases are published at the top, below the Liquid Glass draft, so every position below it moves down by three.
+    // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: every pinned position one place higher): the emailed links release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: every pinned position two places higher): the phone authenticator code and access check releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: every pinned position one place higher): the order request alerts release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: every pinned position one place higher): the phone screens by access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: every pinned position two places higher): the count read rule and email change releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: every pinned position two places higher): the settings and module check releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: every pinned position one place higher): the navigation release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[42]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[43]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[44]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[45]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[46]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[49]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[50]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[52]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[53]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[56]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[70]?.id).toBe(AUTH_CODE_ID);
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[42]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[43]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[44]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[45]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[46]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[49]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[50]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[52]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[53]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[56]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[70]?.status).toBe('published');
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[43]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[44]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[45]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[46]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[47]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[50]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[51]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[53]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[54]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[57]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[71]?.id).toBe(RETRIES_ID);
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[43]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[44]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[45]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[46]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[47]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[50]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[51]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[53]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[54]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[57]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[71]?.status).toBe('published');
+    // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: every pinned position one place higher): the emailed links release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: every pinned position two places higher): the phone authenticator code and access check releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: every pinned position one place higher): the order request alerts release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: every pinned position one place higher): the phone screens by access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: every pinned position two places higher): the count read rule and email change releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: every pinned position two places higher): the settings and module check releases are published at the top, below the Liquid Glass draft, so every position below them moves down by two.
+    // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: every pinned position one place higher): the navigation release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[44]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[45]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[46]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[47]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[48]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[51]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[52]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[54]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[55]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[58]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[72]?.id).toBe(ID);
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[44]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[45]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[46]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[47]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[48]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[51]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[52]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[54]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[55]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[58]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[72]?.status).toBe('published');
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[45]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[46]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[47]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[48]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[49]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[52]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[53]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[55]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[56]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[59]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[73]?.id).toBe('update-ready-and-fixes-2026-11');
+    // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: every pinned position one place higher): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: every pinned position one place higher): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: every pinned position one place higher): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: every pinned position one place higher): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: every pinned position one place higher): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: every pinned position one place higher): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: every pinned position one place higher): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: RELEASES[46]): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: RELEASES[47]): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES[48]): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES[49]): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: RELEASES[50]): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: RELEASES[53]): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: RELEASES[54]): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: earlier positions, lists and reads): the upload checks release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[56]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[57]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[60]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[74]?.id).toBe('export-fixes-2026-10');
+    expect(
+      // Re-pinned by docs/whats-new-2026-11-02c (2026-11-02; was: slice(0, 3)): the web fixes and archived charters releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: slice(2, 5)): the Export items, phone update, clearer web messages and QW1 releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: slice(6, 9)): the S2 release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: slice(7, 10)): the count sheet release is published later, at the top.
+      RELEASES.filter((r) => r.status === 'published')
+        // Re-pinned by feat/order-add-all (2026-11-10; was: slice(8, 11)): the Add all release is published later, at the top.
+        // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: slice(9, 12)): the returns request and names release is published later, at the top.
+        // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: slice(10, 13)): the phone appearance and returns release is published later, at the top, and reaches every member.
+        // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: .slice(11, 14)): the Release count, AI Assistant and not found releases are published later, at the top, so these move down by three.
+        // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: .slice(14, 17)): the emailed links release is published later, at the top, so these move down by one.
+        // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: .slice(15, 18)): the phone authenticator code and access check releases are published later, at the top, so these move down by two.
+        // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: .slice(17, 20)): the order request alerts release is published later, at the top, so these move down by one.
+        // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: .slice(18, 21)): the phone screens by access release is published later, at the top, so these move down by one.
+        // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: .slice(19, 22)): the count read rule and email change releases are published later, at the top, so these move down by two.
+        // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: .slice(21, 24)): the settings and module check releases are published later, at the top, so these move down by two.
+        // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: .slice(23, 26)): the navigation release is published later, at the top, so these move down by one.
+        // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: .slice(24, 27) of the published releases): the invitation audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: .slice(25, 28) of the published releases): the API key audit release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: .slice(26, 29) of the published releases): the authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: .slice(27, 30) of the published releases): the delete account release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: .slice(28, 31) of the published releases): the Integrations and schedule event release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: .slice(29, 32) of the published releases): the emptied fields and schedule completion release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: .slice(30, 33) of the published releases): the Low + critical pages and list value release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: .slice(31, 34) of the published releases): the receiving release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: .slice(32, 35) of the published releases): the export, receipt and access release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: .slice(33, 36) of the published releases): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: .slice(34, 37)): the phone authenticator set-up release is published at the top of the published list, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: .slice(35, 38)): the Blocked activity release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: .slice(38, 41)): the phone large text release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: .slice(39, 42)): the recovery code release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: .slice(41, 44)): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: .slice(42, 45)): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+        // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: .slice(47, 50)): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+        // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: .slice(48, 51): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+        // Re-pinned by docs/whats-new-count-screen-large-text (2026-12-02; was: .slice(53, 56)): the open cycle count at the largest text sizes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: .slice(56, 59)): the paused key list release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+        .slice(69, 72)
+        .map((r) => r.id),
+    ).toEqual([AUTH_CODE_ID, RETRIES_ID, ID]);
+  });
+
+  it('is dated in the past on a whole minute, after its last change went live, and after every release below it', () => {
+    const at = Date.parse(release().publishedAt);
+    expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    expect(at).toBeLessThanOrEqual(Date.now());
+    // #437 merged at 05:28:31Z and its web build answered from 05:29:49Z.
+    expect(at).toBeGreaterThanOrEqual(Date.parse('2026-11-02T05:28:31Z'));
+    expect(at).toBeGreaterThanOrEqual(Date.parse('2026-11-02T05:29:49Z'));
+    expect(at).toBeLessThanOrEqual(Date.parse('2026-11-03T00:00:00Z'));
+    const index = RELEASES.findIndex((r) => r.id === ID);
+    for (const r of RELEASES.slice(index + 1)) {
+      expect(at, r.id).toBeGreaterThan(Date.parse(r.publishedAt));
+    }
+  });
+
+  it('has at most twelve entries, each with its own id and an answer to all four questions', () => {
+    const entries = release().entries;
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.length).toBeLessThanOrEqual(12);
+    expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
+    for (const e of entries) {
+      expect(e.whatChanged.length, e.id).toBeGreaterThan(0);
+      expect(e.whyItMatters.length, e.id).toBeGreaterThan(0);
+      expect(e.howItAffectsYou.length, e.id).toBeGreaterThan(0);
+      expect(e.whatToDo.length, e.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('links only to dashboard pages that exist, and every linked entry says who can reach it, with real permission and module names', () => {
+    const linked = release().entries.filter((e) => e.link);
+    expect(linked.map((e) => e.id)).toEqual([
+      'lists-keep-search-and-filters',
+      'delivery-sites-by-name-and-deleted-driver',
+      'calendar-more-lists-the-day',
+      'maintenance-draft-reminder-setting-words',
+    ]);
+    const known = new Set<string>(PERMISSIONS);
+    for (const e of linked) {
+      expect(e.link!.href, e.id).toMatch(/^\/dashboard(\/|$)/);
+      expect(pageExistsFor(e.link!.href), `${e.id} -> ${e.link!.href}`).toBe(true);
+      expect(e.audience, e.id).toBeDefined();
+      for (const p of e.audience?.anyPermission ?? []) {
+        expect(known.has(p), `${e.id}: ${p}`).toBe(true);
+      }
+      for (const m of e.audience?.modules ?? []) {
+        expect(Object.keys(MODULE_REGISTRY), `${e.id}: ${m}`).toContain(m);
+      }
+    }
+    expect(release().audience).toBeUndefined();
+  });
+
+  // Renamed by docs/whats-new-s43a-2026-11 (2026-11-02; was: "reaches every member, so it is the first notice for an owner and for a member with no permission, and an old phone build lists it first", with nothing read or seen): the authenticator code release, published later above it, reaches every member, and the integration retries release, published later too, reaches the owner, so every reader here reads or sees both first. Claim kept: it reaches every member, it is the first notice for an owner and for a member with no permission once those newer releases are read, and an old phone build lists it first once they are seen.
+  it('reaches every member, so it is the first notice for an owner and for a member with no permission once the newer releases are read, and an old phone build lists it first once they are seen', () => {
+    expect(
+      visibleReleases(RELEASES, member)
+        .find((r) => r.id === ID)
+        ?.entries.map((e) => e.id),
+    ).toEqual([
+      'pdf-photos-on-white',
+      'mistyped-link-not-found',
+      'password-reset-asks-for-authenticator-code',
+    ]);
+    expect(
+      visibleReleases(RELEASES, everyone)
+        .find((r) => r.id === ID)
+        ?.entries.map((e) => e.id),
+    ).toEqual(release().entries.map((e) => e.id));
+    for (const v of [everyone, member]) {
+      expect(buildReleaseList(RELEASES, v, newerReads, null).latestUnread?.id, v.role).toBe(ID);
+    }
+    expect(legacyAnnouncementsFor(RELEASES, everyone, newerSeen)[0]).toEqual({
+      id: ID,
+      date: '2026-11-02',
+      title: release().title,
+      body: release().summary,
+      cta: { href: '/dashboard/inventory', label: 'Open Items' },
+    });
+    // A member reaches no linked entry, so an old phone build shows the title
+    // and the summary alone.
+    expect(legacyAnnouncementsFor(RELEASES, member, newerSeen)[0]).toEqual({
+      id: ID,
+      date: '2026-11-02',
+      title: release().title,
+      body: release().summary,
+    });
+  });
+
+  it('is in every feed and in the fingerprint, so publishing it changes what clients observe', () => {
+    expect(buildReleaseList(RELEASES, everyone, [], null).releases.map((r) => r.id)).toContain(ID);
+    expect(ANNOUNCEMENTS.map((a) => a.id)).toContain(ID);
+    expect(registryFingerprint(RELEASES)).toContain(`${ID}@1:published`);
+    expect(registryFingerprint(RELEASES)).not.toBe(
+      registryFingerprint(RELEASES.filter((r) => r.id !== ID)),
+    );
+  });
+
+  it('promises no phone update, and says which lines are on the web and which in the mobile app', () => {
+    const text = readerText(release()).join(' ');
+    expect(text).not.toMatch(
+      /App Store|TestFlight|update the (mobile )?app|after the latest update/i,
+    );
+    expect(release().summary).toMatch(/^On the web, /);
+    expect(release().summary).toContain('On the web and in the mobile app, delivery sites');
+    expect(release().summary).toContain('In the mobile app, long AI Assistant chats');
+  });
+});

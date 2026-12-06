@@ -24,6 +24,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { BUNDLE_NO_REQUIRED_COMPONENT, componentsHaveRequired } from '@/lib/bundles/component-set';
 import { generateSku } from '@/lib/utils';
 import { createBundleAction, updateBundleAction } from '@/server/actions/bundles';
 
@@ -90,6 +91,10 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
     }
     if (components.length === 0) {
       toast.error('Add at least one component to the bundle.');
+      return;
+    }
+    if (!componentsHaveRequired(components)) {
+      toast.error(BUNDLE_NO_REQUIRED_COMPONENT);
       return;
     }
     setSubmitting(true);
@@ -219,9 +224,19 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
 
       {/* The recipe: the component search, then one line per component (the
           purchase order line-entry card). */}
-      <DetailSection title="Components" bodyClassName="flex flex-col gap-3">
+      {/* overflow-visible: the section clips with overflow-hidden, which cut the
+          search list (it hangs below the box, up to 288 px) down to a row or two
+          when there are few components. Nothing in this card paints a
+          background that needs the rounded clip: the header and body are
+          transparent and the table clips its own corners. */}
+      <DetailSection
+        title="Components"
+        className="overflow-visible"
+        bodyClassName="flex flex-col gap-3"
+      >
         <p className="text-muted-foreground -mt-1 text-[12px]">
           Items + per-kit quantities. Optional items don't block distribution when stock is short.
+          At least one item must be required.
         </p>
 
         <BundleComponentPicker addedIds={addedIds} onAdd={addComponent} />
@@ -233,8 +248,9 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
         ) : (
           // On a phone the lines run edge to edge in the card, with tighter
           // cells and a narrower Qty / kit box, so Optional and Remove stay
-          // on screen; a name wraps at word breaks, never letter by letter.
-          <div className="border-border min-w-0 overflow-hidden rounded-md border max-sm:-mx-[18px] max-sm:rounded-none max-sm:border-x-0">
+          // on screen (the margin is the body's padding: 18, or 16 in the glass look,
+          // which sets --detail-pad, so the lines end at the card's inner edge); a name wraps at word breaks, never letter by letter.
+          <div className="border-border min-w-0 overflow-hidden rounded-md border max-sm:-mx-[var(--detail-pad,18px)] max-sm:rounded-none max-sm:border-x-0">
             <Table className="[&_td]:max-sm:px-2 [&_td]:max-sm:first:pl-4 [&_td]:max-sm:last:pr-4 [&_th]:max-sm:px-2 [&_th]:max-sm:first:pl-4 [&_th]:max-sm:last:pr-4">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">

@@ -1,10 +1,15 @@
 import { useNetworkState } from 'expo-network';
 import { Check, ChevronDown } from 'lucide-react-native';
 import * as React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { Button } from '@/components/ui/button';
+import { Modal } from '@/components/ui/modal';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
+import { GlassSheetBackdrop } from '@/components/ui/glass/parts';
+import { GLASS_SHEET_CARD, glassScrim } from '@/components/ui/glass/primitive-styles';
+import { useGlass } from '@/components/ui/glass/use-glass';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { isOfflineState } from '@/lib/exceptions-api';
 import { FONT, RADIUS } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -32,6 +37,12 @@ import { setActiveOrg, setActiveWarehouse, useWorkspace } from '@/lib/use-worksp
 export function WorkspaceHeaderChip({ onPress }: { onPress: () => void }) {
   const { c } = useTheme();
   const { activeOrgName, activeWarehouseName, loading, orgs } = useWorkspace();
+  // A live text-size change left the chip's words at their old measured size,
+  // cut off (the same stale measurement as docket B10, React Native's). Only
+  // the words carry this key, so a new size remounts and measures them
+  // afresh; the chip stays mounted, so its workspace hook starts no load.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   if (loading || orgs.length === 0) return null;
   const orgLabel = activeOrgName ?? 'Workspace';
   const warehouseLabel = activeWarehouseName ?? 'All warehouses';
@@ -48,7 +59,7 @@ export function WorkspaceHeaderChip({ onPress }: { onPress: () => void }) {
       // which VoiceOver could not hear before (the label hid the chip's words).
       accessibilityValue={{ text: `${orgLabel}, ${warehouseLabel}` }}
     >
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View key={`words-${scaleKey}`} style={{ flex: 1, minWidth: 0 }}>
         <Mono size={9.5} tracking={0.16} upper color={c.ink3}>
           WORKSPACE
         </Mono>
@@ -77,6 +88,7 @@ export function WorkspaceSwitcherSheet({
   onDismiss: () => void;
 }) {
   const { c, mode } = useTheme();
+  const lg = useGlass();
   const { orgs, activeOrgId, warehouses, activeWarehouseId } = useWorkspace();
   // A switch of organization clears this phone's offline copy of the old one
   // (items, purchase orders, counts) and pulls the new one in full. Offline
@@ -108,10 +120,20 @@ export function WorkspaceSwitcherSheet({
           style={[
             StyleSheet.absoluteFill,
             { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+            // Liquid Glass: the --scrim tint (it never blurs the page).
+            lg && glassScrim(lg),
           ]}
         />
-        <View style={[styles.sheet, { backgroundColor: c.card, borderColor: c.hair }]}>
-          <View style={[styles.grabber, { backgroundColor: c.ink5 }]} />
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: c.card, borderColor: c.hair },
+            // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+            lg && GLASS_SHEET_CARD,
+          ]}
+        >
+          {lg ? <GlassSheetBackdrop /> : null}
+          <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 24 }}

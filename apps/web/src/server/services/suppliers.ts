@@ -3,7 +3,10 @@ import 'server-only';
 import { z } from 'zod';
 
 import { audit } from './audit';
+import { editBeforeAfter } from './lib/edit-audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
+import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
+import { fetchAllRows } from './lib/paginate';
 import {
   assertModuleEnabled,
   assertPermission,
@@ -35,12 +38,6 @@ export class SuppliersService {
     return new SuppliersService(await withContext());
   }
 
-  /**
-   * Lists active suppliers by default. When `opts.includeArchived` is true,
-   * returns ONLY archived rows (rows with `deleted_at` set). The active
-   * vs. archived view is a binary toggle — there's no combined "show all"
-   * mode.
-   */
   /**
    * Active suppliers for a PICKER, FILTER or LABEL on a page that is not
    * itself about suppliers (item forms, the Items and Books filters, purchase
@@ -92,19 +89,44 @@ export class SuppliersService {
     );
   }
 
+  /**
+   * Lists active suppliers by default. When `opts.includeArchived` is true,
+   * returns ONLY archived rows (rows with `deleted_at` set). The active
+   * vs. archived view is a binary toggle — there's no combined "show all"
+   * mode.
+   *
+   * Every row, page by page (fetchAllRows), ordered by name and then id so the
+   * pages are stable (names are not unique). It was one read, so PostgREST's
+   * 1000-row max_rows cut it off with no error: past 1000 suppliers (a Sage 50
+   * import can create that many at once), every supplier whose name sorts
+   * after them was missing from the Supplier pickers, the purchase orders and
+   * the Suppliers page (B47). The module gate still refuses before any read.
+   * It stops at LOOKUP_ROW_CEILING rows (the first by name, then id),
+   * reported once.
+   */
   async list(opts: { includeArchived?: boolean } = {}) {
     assertModuleEnabled(this.ctx, 'suppliers');
-    let query = this.ctx.supabase
-      .from('suppliers')
-      .select('id, name, contact_name, email, phone, website, notes, deleted_at, created_at, updated_at')
-      .eq('organization_id', this.ctx.organizationId)
-      .order('name', { ascending: true });
-    query = opts.includeArchived
-      ? query.not('deleted_at', 'is', null)
-      : query.is('deleted_at', null);
-    const { data, error } = await query;
-    if (error) throw new ServiceError('internal_error', error.message);
-    return data ?? [];
+    const rows = await fetchAllRows(
+      (from, to) => {
+        const query = this.ctx.supabase
+          .from('suppliers')
+          .select(
+            'id, name, contact_name, email, phone, website, notes, deleted_at, created_at, updated_at',
+          )
+          .eq('organization_id', this.ctx.organizationId);
+        return (
+          opts.includeArchived ? query.not('deleted_at', 'is', null) : query.is('deleted_at', null)
+        )
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to);
+      },
+      { cap: LOOKUP_ROW_CEILING },
+    );
+    if (rows.length >= LOOKUP_ROW_CEILING) {
+      reportLookupCeiling('suppliers.list', { organizationId: this.ctx.organizationId });
+    }
+    return rows;
   }
 
   async create(input: CreateSupplierInput) {
@@ -130,21 +152,49 @@ export class SuppliersService {
   async update(id: string, patch: UpdateSupplierInput) {
     assertModuleEnabled(this.ctx, 'suppliers');
     assertPermission(this.ctx, 'suppliers:manage');
+    // A key left out keeps its column; an emptied field ('') is stored as null.
     const updates: Record<string, unknown> = {};
     if (patch.name !== undefined) updates.name = patch.name;
-    if (patch.contactName !== undefined) updates.contact_name = patch.contactName ?? null;
+    if (patch.contactName !== undefined) updates.contact_name = patch.contactName || null;
     if (patch.email !== undefined) updates.email = patch.email ? patch.email.toLowerCase() : null;
-    if (patch.phone !== undefined) updates.phone = patch.phone ?? null;
+    if (patch.phone !== undefined) updates.phone = patch.phone || null;
     if (patch.website !== undefined) updates.website = patch.website || null;
-    if (patch.notes !== undefined) updates.notes = patch.notes ?? null;
+    if (patch.notes !== undefined) updates.notes = patch.notes || null;
+    // The supplier as it stands, for the audit row's before (B158 b). A miss
+    // is answered by the update below, which then matches no row.
+    const { data: prior, error: readError } = await this.ctx.supabase
+      .from('suppliers')
+      .select('id, name, contact_name, email, phone, website, notes')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
     const { data, error } = await this.ctx.supabase
       .from('suppliers')
       .update(updates)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('*')
-      .single();
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // A filtered update that matches no row is not an error: only the
+    // returned row proves a supplier of this organization changed (B158 c).
+    if (!data) throw new ServiceError('not_found', 'Supplier not found.');
+    // The Audit log words it "Supplier details changed" and lists each
+    // written field as it was and as it is (lib/audit/format.ts).
+    void audit(
+      {
+        event: 'supplier.updated',
+        entityType: 'supplier',
+        entityId: id,
+        ...editBeforeAfter(
+          Object.keys(updates),
+          prior as Record<string, unknown> | null,
+          data as Record<string, unknown>,
+        ),
+      },
+      this.ctx,
+    );
     return data;
   }
 

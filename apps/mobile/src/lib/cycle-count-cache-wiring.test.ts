@@ -3,7 +3,11 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { CACHED_CYCLE_COUNTS_LIST_SQL, CYCLE_COUNT_CACHE_HEADER_SQL } from './cycle-count-snapshot-sql';
+import {
+  CACHED_CYCLE_COUNTS_FOR_ACCOUNT_LIST_SQL,
+  CACHED_CYCLE_COUNTS_LIST_SQL,
+  CYCLE_COUNT_CACHE_HEADER_SQL,
+} from './cycle-count-snapshot-sql';
 
 /**
  * WIRING PINS for two offline cycle-count fixes. The cache module imports
@@ -42,7 +46,10 @@ describe('assigned_to round-trips through the cache (SP-003)', () => {
     const selects = cache.match(/select id, organization_id, status, warehouse_id, warehouse_name,\s+started_at, posted_at, assigned_to, cached_at/g) ?? [];
     expect(selects.length, 'the detail header select must read assigned_to').toBe(1);
     expect(CACHED_CYCLE_COUNTS_LIST_SQL).toMatch(/cc\.assigned_to/);
-    expect(cache).toMatch(/\}>\(CACHED_CYCLE_COUNTS_LIST_SQL\);/);
+    expect(CACHED_CYCLE_COUNTS_FOR_ACCOUNT_LIST_SQL).toMatch(/cc\.assigned_to/);
+    // S75: both lists run through one mapper (readCachedHeaders).
+    expect(cache).toMatch(/readCachedHeaders\(CACHED_CYCLE_COUNTS_LIST_SQL, \[\]\)/);
+    expect(cache).toMatch(/\}>\(sql, params\);/);
     const maps = cache.match(/assignedTo: (headerRow|r)\.assigned_to \?\? null/g) ?? [];
     expect(maps.length, 'both header mappers must expose assignedTo').toBe(2);
   });
@@ -100,10 +107,11 @@ describe('one live outbox row per line (SP-021)', () => {
     expect(engine).toMatch(/import \{ latestRowsPerLine \} from '\.\/outbox-order'/);
     const drain = engine.slice(engine.indexOf('private async drainOutbox'), engine.indexOf('private async sendRecordCount'));
     expect(drain).toMatch(/latestRowsPerLine\(cycleRows\)/);
-    // Superseded rows are settled only with an account signed in, and only
-    // the live account's own are acked (another's are parked, outbox-scope.ts).
+    // Superseded rows are settled only with an account signed in that has
+    // entered its authenticator code (outbox-scope.ts canSettleOutbox, docket
+    // S43b), and only the live account's own are acked (another's are parked).
     expect(drain).toMatch(
-      /for \(const stale of staleScope\.userId \? superseded : \[\]\)[\s\S]*?isOwnedBy\(stale, staleScope\.userId\)\) await outboxAck\(stale\.id\)/,
+      /for \(const stale of canSettleOutbox\(staleScope\) \? superseded : \[\]\)[\s\S]*?isOwnedBy\(stale, staleScope\.userId\)\) await outboxAck\(stale\.id\)/,
     );
     expect(drain).toMatch(/for \(const row of send\)/);
   });

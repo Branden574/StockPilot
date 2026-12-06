@@ -22,7 +22,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Linking,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -37,16 +36,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   can,
+  checkManualStockReason,
   collectLegacyRefIdsByKind,
   COUNT_THIS_ITEM_LABEL,
   countStartAllowed,
   DISPLAY_GROUP_FALLBACK_NAME,
   formatCycleCountNumber,
   isCountableItem,
+  isUuid,
   formatOrderNumber,
   GROUP_COPY,
   GROUPING_ERROR_WORDS,
   legacyOrderRefId,
+  purchaseOrderIdsShown,
   randomRequestUuid,
   readDisplayStorage,
   reasonWithoutRefLabel,
@@ -69,11 +71,42 @@ import {
 import { MoveStockModal } from '@/components/move-stock-modal';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { RemoveFromRackModal } from '@/components/remove-from-rack-modal';
+import {
+  chosenStockReason,
+  EMPTY_STOCK_REASON,
+  OpenPurchaseOrderNotice,
+  StockReasonFields,
+  type StockReasonDraft,
+} from '@/components/stock-reason-fields';
+import { AdjustSheetFrame } from '@/components/adjust-sheet-frame';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
 import { Card, Hair } from '@/components/ui/card';
+import { Modal } from '@/components/ui/modal';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
+import { GlassSheetBackdrop } from '@/components/ui/glass/parts';
+import {
+  GLASS_SHEET_CARD,
+  GLASS_SHEET_PADDING,
+  glassFieldBox,
+  glassFieldInput,
+  glassFieldLabel,
+  glassScrim,
+  glassSegLabel,
+  glassSegment,
+  glassSegTrack,
+  glassTintedStep,
+  glassTintedStepLabel,
+} from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import {
+  GLASS_ITEM,
+  GlassItemFigures,
+  glassItemStyles,
+  sentenceCase,
+} from '@/components/ui/glass/screens/item';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { PHOTO_BACKGROUND, pillTone, type PillStatus } from '@/components/ui/tones';
 import { api } from '@/lib/api';
@@ -84,12 +117,17 @@ import { useEnabledModules } from '@/lib/enabled-modules';
 import { isOfflineState } from '@/lib/exceptions-api';
 import { canOpenCountScreen } from '@/lib/verification-api';
 import { useOrg } from '@/lib/use-org';
+import { waitForWorkspace } from '@/lib/item-workspace-wait';
+import { workspaceLoadingNow } from '@/lib/use-workspace';
 import { signItemImage } from '@/lib/image-cache';
-import { replacePrimaryPhoto } from '@/lib/item-photo-replace';
-import { uploadItemPhoto } from '@/lib/item-photo-upload';
+import { uploadItemPhoto, type ItemPhotoPlacement } from '@/lib/item-photo-upload';
 import { ADJUST_STOCK_KIND, describeQueuedChanges } from '@/lib/adjust-outbox';
 import { cycleCountSync, useSyncStatus } from '@/lib/cycle-count-sync';
-import { submitItemAdjust, type ItemAdjustOutcome } from '@/lib/item-adjust';
+import {
+  submitItemAdjust,
+  type ItemAdjustOutcome,
+  type StockReasonChoice,
+} from '@/lib/item-adjust';
 import { enqueue, pendingAdjustFor } from '@/lib/queue';
 import { isOnline, syncNow } from '@/lib/sync';
 import {
@@ -162,6 +200,8 @@ import { FONT, SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useRole } from '@/lib/use-role';
 import { useTheme } from '@/lib/use-theme';
+import { useHoldUpdatePrompt, whileUpdatePromptHeld } from '@/lib/update-prompt-holds';
+import { webLink } from '@/lib/web-links';
 
 interface Item {
   id: string;
@@ -496,11 +536,43 @@ async function resolveReceiptPoNumbers(
   return map;
 }
 
+/**
+ * Why there is no item to show (core verificationRefusalCopy('not_found',
+ * 'item')). True for an item this member's warehouse, charter or category
+ * access hides, one that is gone, and a link whose id is not a uuid; "This
+ * item no longer exists." was not.
+ */
+const ITEM_NOT_FOUND_COPY = 'This item is not available to you, or it no longer exists.';
+
+/**
+ * Why a record of ANOTHER workspace is not shown (docket B127): one this
+ * member can read, opened from a row or a notification of that workspace while
+ * this one is shown. ITEM_NOT_FOUND_COPY is not true of it.
+ */
+const ITEM_NOT_IN_WORKSPACE_COPY = 'This item is not in this workspace.';
+
+type Router = ReturnType<typeof useRouter>;
+
+/**
+ * Leave the item screen: back when there is a screen behind it, else Home.
+ * Opened from a link on a cold start there is nothing behind it, and a bare
+ * router.back() left the person on the spinner with no way out (B65). Not a
+ * hook, so `load` keeps its dependency list.
+ */
+function leaveItemScreen(router: Router): void {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+}
+
 export default function ItemDetail() {
   const { id, tab: tabParam } = useLocalSearchParams<{ id: string; tab?: string }>();
+  // `addPhoto`: New item sends a person here to add a photo that was not
+  // saved (stage 6c-1a); the add sheet opens once the item is shown.
+  const { addPhoto: addPhotoParam } = useLocalSearchParams<{ addPhoto?: string }>();
   const router = useRouter();
   const { c } = useTheme();
-  const { orgId } = useOrg();
+  const lg = useGlass();
+  const { orgId, loading: workspaceLoading } = useOrg();
   const { role } = useRole();
   // The three tabs stack, one per line, when Movements at the user's text size
   // is wider than its segment (docket B10), rather than being cut or shrunk.
@@ -564,9 +636,19 @@ export default function ItemDetail() {
     tabParam === 'movements' || tabParam === 'activity' ? tabParam : 'overview',
   );
   const [adjustOpen, setAdjustOpen] = React.useState(false);
+  // The change a quick button (-5/-1/+1/+5) fills the sheet with; null for
+  // "Adjust with reason", which starts blank. Every change needs a reason, so
+  // a quick button opens the sheet instead of saving at once.
+  const [adjustDelta, setAdjustDelta] = React.useState<number | null>(null);
+  // Set from the tap to the answer: a second tap in the same frame, before
+  // `busy` has disabled the button, must not send the change twice.
+  const adjustInFlight = React.useRef(false);
   const [moveOpen, setMoveOpen] = React.useState(false);
   const [removeOpen, setRemoveOpen] = React.useState(false);
   const [photoBusy, setPhotoBusy] = React.useState(false);
+  // A photo going up holds the phone update pop-up until it is saved
+  // (update-prompt-holds.ts): a restart would cut the upload.
+  useHoldUpdatePrompt(photoBusy, 'photo');
   const [photoViewerOpen, setPhotoViewerOpen] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
   const [serialCount, setSerialCount] = React.useState(0);
@@ -668,9 +750,56 @@ export default function ItemDetail() {
   // The item id this screen has already painted. A failed REFRESH keeps what
   // is on screen; only a failed FIRST read has nothing to keep.
   const paintedItemId = React.useRef<string | null>(null);
+  // The malformed link id whose "Not found" alert is up: `load` runs again
+  // whenever `role` changes, and nothing awaits before the alert, so without
+  // this a second alert would stack on the first.
+  const notFoundAlertedFor = React.useRef<string | null>(null);
+  // The workspace and item whose "not in this workspace" alert is up: `load`
+  // runs again when the role or the workspace changes, after the alert.
+  const notInWorkspaceAlertedFor = React.useRef<string | null>(null);
+  // Whether a "Could not load this item" alert is up. Two things raise it, a
+  // first item read that failed and a workspace that never came, and at a
+  // cold start offline both happen, seconds apart: it is raised once, and OK
+  // leaves the screen.
+  const couldNotLoadAlerted = React.useRef(false);
+
+  // NO ENDLESS SPINNER (review of docket B170). Nothing of the item is drawn
+  // until the workspace is known (load), and the spinner shows the screen's
+  // back control meanwhile. When the account turns out to have no workspace,
+  // or none is known within 20 seconds (item-workspace-wait.ts), the screen
+  // says it could not load the item, and OK leaves it: back, or Home at a
+  // cold start from a notification, where nothing is behind it. Nobody signed
+  // in yet (a cold start from a link, the session still being read) and a
+  // load just started in this commit (workspaceLoadingNow) are still waiting.
+  const signedIn = user !== null;
+  React.useEffect(
+    () =>
+      waitForWorkspace(
+        { orgId, loading: workspaceLoading || workspaceLoadingNow(), signedIn },
+        () => {
+          if (couldNotLoadAlerted.current) return;
+          couldNotLoadAlerted.current = true;
+          Alert.alert('Could not load this item', 'Check your connection and try again.', [
+            { text: 'OK', onPress: () => leaveItemScreen(router) },
+          ]);
+        },
+      ),
+    [orgId, workspaceLoading, signedIn, router],
+  );
 
   const load = React.useCallback(async () => {
     if (!id) return;
+    // A link id that is not a uuid (mistyped or cut off; B65) names no item,
+    // so nothing is read: Postgres refuses it, and the failed read said
+    // "Check your connection and try again." Sets no state.
+    if (!isUuid(id)) {
+      if (notFoundAlertedFor.current === id) return;
+      notFoundAlertedFor.current = id;
+      Alert.alert('Not found', ITEM_NOT_FOUND_COPY, [
+        { text: 'OK', onPress: () => leaveItemScreen(router) },
+      ]);
+      return;
+    }
     const seq = ++loadSeq.current;
     // STOCK IN WAREHOUSES THIS MEMBER CANNOT SEE (0371). It needs only the id,
     // so it starts NOW, alongside the item read and well before the holdings
@@ -708,18 +837,38 @@ export default function ItemDetail() {
       // exact moment the adjust path re-reads after an unconfirmed write —
       // told the operator the item no longer existed and navigated away.
       if (paintedItemId.current === id) return;
+      if (couldNotLoadAlerted.current) return;
+      couldNotLoadAlerted.current = true;
       Alert.alert('Could not load this item', 'Check your connection and try again.', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => leaveItemScreen(router) },
       ]);
       return;
     }
     if (!data) {
-      Alert.alert('Not found', 'This item no longer exists.', [
-        { text: 'OK', onPress: () => router.back() },
+      Alert.alert('Not found', ITEM_NOT_FOUND_COPY, [
+        { text: 'OK', onPress: () => leaveItemScreen(router) },
       ]);
       return;
     }
     const r = data as Record<string, unknown>;
+    // ONLY A RECORD OF THE WORKSPACE SHOWN (docket B127). The read is by id,
+    // and a member of two workspaces reads both, so a row or a notification of
+    // the other one opened this screen over this one: the record was drawn
+    // here, and every write from it went to the other workspace. Nothing of it
+    // is drawn, so nothing can be written from it. With no workspace known yet
+    // (a cold start from a notification) nothing is drawn until one is: this
+    // load runs again then, as it does whenever the workspace changes.
+    if (orgId === null) return;
+    if (r.organization_id !== orgId) {
+      paintedItemId.current = null;
+      const alertKey = `${orgId} ${id}`;
+      if (notInWorkspaceAlertedFor.current === alertKey) return;
+      notInWorkspaceAlertedFor.current = alertKey;
+      Alert.alert('Not found', ITEM_NOT_IN_WORKSPACE_COPY, [
+        { text: 'OK', onPress: () => leaveItemScreen(router) },
+      ]);
+      return;
+    }
     const cat = r.category as { name?: string } | { name?: string }[] | null;
     const sup = r.supplier as { name?: string } | { name?: string }[] | null;
     const loc = r.primary_location as { name?: string } | { name?: string }[] | null;
@@ -875,7 +1024,7 @@ export default function ItemDetail() {
     });
     setSkuSiblings(skuSiblingCount);
     setDisplayGroup(itemGroup);
-  }, [id, router, role]);
+  }, [id, router, role, orgId]);
 
   // ═══ MAKE THIS ITS OWN ITEM (Ungroup, 0399) ═══
   // One record, ONLINE ONLY (never queued: the answer is the point). One key
@@ -1042,7 +1191,9 @@ export default function ItemDetail() {
     ): Promise<
       { ok: true; rows: MovementRow[]; count: number } | { ok: false; error: string }
     > => {
-      if (!id || !orgId) return { ok: true, rows: [], count: 0 };
+      // A link id that is not a uuid reads nothing (B65): a ?tab=movements
+      // link runs this beside the load that says "Not found".
+      if (!id || !orgId || !isUuid(id)) return { ok: true, rows: [], count: 0 };
       const {
         data,
         count,
@@ -1269,7 +1420,8 @@ export default function ItemDetail() {
       offset: number,
       pageSize: number,
     ): Promise<{ ok: true; rows: AuditRow[]; count: number } | { ok: false; error: string }> => {
-      if (!id || !orgId) return { ok: true, rows: [], count: 0 };
+      // A link id that is not a uuid reads nothing (B65), as above.
+      if (!id || !orgId || !isUuid(id)) return { ok: true, rows: [], count: 0 };
       const {
         data,
         count,
@@ -1480,12 +1632,18 @@ export default function ItemDetail() {
    * re-reads at all: a manual add lands on a rack or Unplaced, a removal draws
    * one down.
    */
-  async function adjust(delta: number, reason?: string): Promise<ItemAdjustOutcome['kind'] | null> {
-    if (!item) return null;
+  async function adjust(
+    delta: number,
+    reason: StockReasonChoice,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
+  ): Promise<ItemAdjustOutcome | null> {
+    if (!item || adjustInFlight.current) return null;
+    adjustInFlight.current = true;
     const itemId = item.id;
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
       reason,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
       offline: {
         isOnline,
@@ -1494,7 +1652,13 @@ export default function ItemDetail() {
         itemLabel: `${item.name} (${item.sku})`,
       },
     });
+    adjustInFlight.current = false;
     setBusy(false);
+
+    if (outcome.kind === 'open_po') {
+      // Nothing was written: the sheet shows the orders and waits.
+      return outcome;
+    }
 
     if (outcome.kind === 'queued') {
       // Nothing was sent, so nothing changes on screen but the queued note.
@@ -1502,20 +1666,20 @@ export default function ItemDetail() {
       void refreshQueuedAdjust();
       // The header badge counts outbox rows; show this one now.
       void cycleCountSync.refreshPendingCount();
-      return outcome.kind;
+      return outcome;
     }
     if (outcome.kind === 'refused') {
       // Nothing was written, so the total on screen is still the last one the
       // server gave us.
       Alert.alert(outcome.alert.title, outcome.alert.message);
-      return outcome.kind;
+      return outcome;
     }
     if (outcome.kind === 'unconfirmed') {
       // The number stays labelled (the store now holds the doubt); this read
       // clears it only if it already shows the write.
       Alert.alert(outcome.alert.title, outcome.alert.message);
       refreshAfterAdjust();
-      return outcome.kind;
+      return outcome;
     }
     const q = outcome.quantityOnHand;
     if (q !== null) {
@@ -1524,7 +1688,13 @@ export default function ItemDetail() {
     // q === null: written, but the answer carried no total. The store marks
     // the number as old until the re-read below replaces it.
     refreshAfterAdjust();
-    return outcome.kind;
+    return outcome;
+  }
+
+  /** Open the adjust sheet, filled with a quick button's change (or blank). */
+  function openAdjust(delta: number | null) {
+    setAdjustDelta(delta);
+    setAdjustOpen(true);
   }
 
   /**
@@ -1571,12 +1741,12 @@ export default function ItemDetail() {
 
   function openEdit() {
     if (!item) return;
-    Linking.openURL(`https://stockpilotusa.com/dashboard/inventory/${item.id}/edit`).catch(
+    Linking.openURL(webLink(`/dashboard/inventory/${item.id}/edit`)).catch(
       () => undefined,
     );
   }
 
-  async function pickFromCamera() {
+  async function pickFromCamera(placement: ItemPhotoPlacement) {
     let perm = await ImagePicker.getCameraPermissionsAsync();
     if (!perm.granted) perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -1595,15 +1765,13 @@ export default function ItemDetail() {
         cameraType: ImagePicker.CameraType.back,
       });
       if (result.canceled || !result.assets[0]) return;
-      const a = result.assets[0];
-      const ext = (a.uri.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpg').toLowerCase();
-      await uploadAndReplace(a.uri, ext);
+      await uploadAndReplace(result.assets[0], placement);
     } catch (e) {
       Alert.alert('Camera unavailable', e instanceof Error ? e.message : 'Use Library instead.');
     }
   }
 
-  async function pickFromLibrary() {
+  async function pickFromLibrary(placement: ItemPhotoPlacement) {
     let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
     if (!perm.granted) perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
@@ -1616,58 +1784,68 @@ export default function ItemDetail() {
       allowsMultipleSelection: false,
     });
     if (result.canceled || !result.assets[0]) return;
-    const a = result.assets[0];
-    const ext = (a.uri.match(/\.([a-z0-9]+)$/i)?.[1] ?? 'jpg').toLowerCase();
-    await uploadAndReplace(a.uri, ext);
+    await uploadAndReplace(result.assets[0], placement);
   }
 
-  function openPhotoActions() {
+  /**
+   * The photo sheet. `mode` 'add' (New item's Add photo, for a photo it could
+   * not save) adds a photo without replacing the main one: it becomes the
+   * main photo only when the item has none.
+   */
+  function openPhotoActions(mode: 'auto' | 'add' = 'auto') {
     if (!item || photoBusy) return;
     const hasPhoto = !!item.imageUrl;
-    Alert.alert(hasPhoto ? 'Replace photo' : 'Add photo', undefined, [
-      { text: 'Take photo', onPress: () => void pickFromCamera() },
-      { text: 'Choose from library', onPress: () => void pickFromLibrary() },
+    const placement: ItemPhotoPlacement =
+      mode === 'add' || !hasPhoto
+        ? { kind: 'add', primary: !hasPhoto }
+        : { kind: 'replace_primary' };
+    Alert.alert(placement.kind === 'replace_primary' ? 'Replace photo' : 'Add photo', undefined, [
+      // Held from the tap through the picker, the upload and the save.
+      {
+        text: 'Take photo',
+        onPress: () => void whileUpdatePromptHeld(() => pickFromCamera(placement)),
+      },
+      {
+        text: 'Choose from library',
+        onPress: () => void whileUpdatePromptHeld(() => pickFromLibrary(placement)),
+      },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
 
-  async function uploadAndReplace(uri: string, ext: string) {
+  // New item's Add photo (stage 6c-1a): the sheet once, when this item is shown.
+  const addPhotoAsked = React.useRef(false);
+  React.useEffect(() => {
+    if (addPhotoParam !== '1' || addPhotoAsked.current || !item || item.id !== id) return;
+    addPhotoAsked.current = true;
+    openPhotoActions('add');
+    // Once per arrival (the ref); openPhotoActions is this render's own function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addPhotoParam, item, id]);
+
+  async function uploadAndReplace(asset: { uri: string }, placement: ItemPhotoPlacement) {
     if (!item || !orgId) return;
     const itemId = item.id;
     setPhotoBusy(true);
     try {
-      // The photo, resized on the device (~400 KB JPEGs instead of
-      // multi-megapixel phone photos), and its thumbnail beside it, so lists
-      // never need the full photo (lib/item-photo-upload.ts builds both paths).
-      const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri });
+      // Through the server (lib/item-photo-upload.ts): resized on the device,
+      // then mint, upload and finalize, where the server checks the photo,
+      // makes its thumbnail and writes its row. "Replace photo" is the
+      // server's too (stage 6c-1a): it writes the new main photo FIRST and
+      // only then removes the earlier one, so a failure leaves the item with
+      // the photo it had (the order SP-078 set on the phone).
+      const upload = await uploadItemPhoto({ itemId, uri: asset.uri, placement });
       if (!upload.ok) {
         Alert.alert('Upload failed', upload.error);
         return;
       }
-      const path = upload.path;
-      // SP-078 — this block USED to remove the old storage objects and delete
-      // every item_images row for the item BEFORE inserting the new row, with
-      // neither destructive result checked and no compensation if the insert
-      // failed. On a flaky warehouse link that lost the item's photo outright
-      // (delete succeeded, insert did not) or left rows pointing at deleted
-      // objects (row delete failed, insert ran anyway). The whole sequence now
-      // lives in replacePrimaryPhoto, which inserts FIRST with row proof and
-      // only then sweeps the PREVIOUS primary — see the WHY there, including
-      // why the legacy 0-byte bulk wipe is gone.
-      const outcome = await replacePrimaryPhoto({
-        supabase,
-        orgId,
-        itemId,
-        newPath: path,
-        newThumbPath: upload.thumbPath,
-      });
-      if (!outcome.ok) {
-        Alert.alert('Save failed', outcome.error);
+      // An added photo that is not the main one leaves the shown photo as it
+      // is, so the person is told it was saved.
+      if (placement.kind === 'add' && !placement.primary) {
+        Alert.alert('Photo added', 'The photo was added to this item.');
         return;
       }
-      // The photo IS saved at this point; cleanup trouble is logged, never
-      // reported as a failed save.
-      for (const w of outcome.warnings) console.warn('[item photo]', w);
+      const path = upload.path;
       const signedUrl = await signItemImage(path);
       // ONLY the photo changes, merged into the item as it is NOW. This used
       // to spread the copy of the item taken when the upload started, and an
@@ -1684,15 +1862,26 @@ export default function ItemDetail() {
     }
   }
 
-  if (!item) {
+  // Nothing of a record of another workspace, or of one shown before the
+  // workspace changed and not yet read again for it (load, docket B127). The
+  // back control is there while it waits (review of docket B170).
+  if (!item || item.organization_id !== orgId) {
     return (
-      <View
-        style={[
-          styles.root,
-          { backgroundColor: c.paper, justifyContent: 'center', alignItems: 'center' },
-        ]}
-      >
-        <ActivityIndicator color={c.ink} />
+      <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+        {lg ? <SceneBackground /> : null}
+        <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+          <View style={lg ? GLASS_ITEM.nav : styles.topbar}>
+            <IconChip
+              icon={ChevronLeft}
+              onPress={() => leaveItemScreen(router)}
+              accessibilityLabel="Back"
+              minTap
+            />
+          </View>
+        </SafeAreaView>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator color={c.ink} />
+        </View>
       </View>
     );
   }
@@ -1711,10 +1900,28 @@ export default function ItemDetail() {
   const inventoryValue = item.unit_cost * item.quantity_on_hand;
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
-          <IconChip icon={ChevronLeft} onPress={() => router.back()} accessibilityLabel="Back" minTap />
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_ITEM.nav : styles.topbar}>
+          <IconChip
+            icon={ChevronLeft}
+            onPress={() => leaveItemScreen(router)}
+            accessibilityLabel="Back"
+            minTap
+          />
+          {/* Liquid Glass: the item's name as the nav title (.ios-nav .ttl);
+              the name under it is the one VoiceOver reads. */}
+          {lg ? (
+            <Text
+              style={glassItemStyles(lg).navTitle}
+              numberOfLines={1}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              {item.name}
+            </Text>
+          ) : null}
           <IconChip icon={Edit3} onPress={openEdit} accessibilityLabel="Edit item" minTap />
         </View>
       </SafeAreaView>
@@ -1729,14 +1936,22 @@ export default function ItemDetail() {
             the SKU in mono over the 26pt name, then category and barcode. The
             SKU and the meta line are information, so they read in the muted
             ink (ink4 held them at 3.2-3.6:1, under AA). */}
-        <View key={`hero-${scaleKey}`} style={styles.hero}>
-          <Mono size={11.5} tracking={0.12} upper color={c.ink3}>
-            — {item.sku}
-          </Mono>
-          <Display size={26} style={{ marginTop: 6 }}>
+        <View key={`hero-${scaleKey}`} style={lg ? GLASS_ITEM.hero : styles.hero}>
+          {lg ? null : (
+            <Mono size={11.5} tracking={0.12} upper color={c.ink3}>
+              — {item.sku}
+            </Mono>
+          )}
+          <Display size={26} style={lg ? GLASS_ITEM.name : { marginTop: 6 }}>
             {item.name}
           </Display>
-          {item.category_name || item.barcode ? (
+          {/* Liquid Glass: the SKU, category and barcode on the board's one
+              mono line under the name. */}
+          {lg ? (
+            <Mono size={12.5} tracking={0.04} color={c.ink3} style={glassItemStyles(lg).metaLine}>
+              {[item.sku, item.category_name, item.barcode].filter(Boolean).join(' · ')}
+            </Mono>
+          ) : item.category_name || item.barcode ? (
             <Mono size={12.5} tracking={0.04} color={c.ink3} style={{ marginTop: 6 }}>
               {[item.category_name, item.barcode].filter(Boolean).join(' · ')}
             </Mono>
@@ -1818,30 +2033,36 @@ export default function ItemDetail() {
             the REPLACE pill is its own sibling Pressable stacked above, so
             replace never hijacks the view tap. With no photo the whole tile
             keeps opening the add sheet. photoBusy disables both paths. */}
-        <View style={{ paddingHorizontal: 20, marginTop: 10 }}>
+        <View style={lg ? GLASS_ITEM.photoBlock : { paddingHorizontal: 20, marginTop: 10 }}>
           <View>
             <Pressable
-              onPress={item.imageUrl ? () => setPhotoViewerOpen(true) : openPhotoActions}
+              onPress={item.imageUrl ? () => setPhotoViewerOpen(true) : () => openPhotoActions()}
               disabled={photoBusy}
               style={({ pressed }) => ({ opacity: pressed && !photoBusy ? 0.85 : 1 })}
               accessibilityRole="button"
               accessibilityLabel={item.imageUrl ? 'View photo' : 'Add photo'}
             >
               <View
-                style={{
-                  aspectRatio: 4 / 3,
-                  borderRadius: 14,
-                  overflow: 'hidden',
-                  borderWidth: 1,
-                  borderColor: c.hair,
-                  // A photo sits on white in both modes (DESIGN-SPEC 6.14), so a
-                  // photo shot on white reads the same in light and dark; the
-                  // empty tile is the recessed fill (paper2 is the card colour
-                  // in dark, so it showed nothing there).
-                  backgroundColor: item.imageUrl ? PHOTO_BACKGROUND : c.sunk,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }}
+                style={[
+                  {
+                    aspectRatio: 4 / 3,
+                    borderRadius: 14,
+                    overflow: 'hidden',
+                    borderWidth: 1,
+                    borderColor: c.hair,
+                    // A photo sits on white in both modes (DESIGN-SPEC 6.14), so a
+                    // photo shot on white reads the same in light and dark; the
+                    // empty tile is the recessed fill (paper2 is the card colour
+                    // in dark, so it showed nothing there).
+                    backgroundColor: item.imageUrl ? PHOTO_BACKGROUND : c.sunk,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  },
+                  // Liquid Glass: the grouped tile's corner and line; an empty
+                  // tile is the content glass.
+                  lg && glassItemStyles(lg).photoTile,
+                  lg && (item.imageUrl ? null : glassItemStyles(lg).photoEmpty),
+                ]}
               >
                 {item.imageUrl ? (
                   <CachedImage
@@ -1881,6 +2102,8 @@ export default function ItemDetail() {
                         borderWidth: 1,
                         borderColor: c.hair2,
                         backgroundColor: c.card,
+                        // The chip's glass fill and edge (a code palette, never a stored colour).
+                        ...(lg && glassItemStyles(lg).photoChip),
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
@@ -1898,7 +2121,7 @@ export default function ItemDetail() {
               // hitSlop.
               <Pressable
                 key={`replace-${scaleKey}`}
-                onPress={openPhotoActions}
+                onPress={() => openPhotoActions()}
                 disabled={photoBusy}
                 accessibilityRole="button"
                 accessibilityLabel="Replace photo"
@@ -1910,8 +2133,10 @@ export default function ItemDetail() {
                   backgroundColor: c.card,
                   borderWidth: 1,
                   borderColor: c.hair2,
-                  paddingHorizontal: 12,
-                  borderRadius: 10,
+                  // The chip's glass fill and edge (a code palette, never a stored colour).
+                  ...(lg && glassItemStyles(lg).photoChip),
+                  paddingHorizontal: lg ? 14 : 12,
+                  borderRadius: lg ? MIN_TAP / 2 : 10,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 6,
@@ -1937,6 +2162,9 @@ export default function ItemDetail() {
             styles.tabsRow,
             stackTabs ? styles.tabsStacked : null,
             { backgroundColor: c.sunk, borderColor: c.hair },
+            // Liquid Glass: the iOS segmented track (.ios-seg).
+            lg && glassSegTrack(lg),
+            lg && GLASS_ITEM.tabsTrack,
           ]}
         >
           <TabButton
@@ -1960,32 +2188,50 @@ export default function ItemDetail() {
         </View>
 
         {tab === 'overview' ? (
-          <View style={{ paddingHorizontal: 20, gap: 14 }}>
+          <View style={lg ? GLASS_ITEM.column : { paddingHorizontal: 20, gap: 14 }}>
+            {/* Liquid Glass: the board's figure tiles over the stock card,
+                which then holds the doubts, the steps and the actions. */}
+            {lg ? (
+              <GlassItemFigures
+                lg={lg}
+                onHand={item.quantity_on_hand}
+                unit={item.unit_of_measure}
+                status={status}
+                reorderPoint={item.reorder_point}
+                reorderQuantity={item.reorder_quantity}
+              />
+            ) : null}
             {/* Stock card */}
-            <Card hero style={{ padding: 20 }}>
-              <Eyebrow>ON HAND</Eyebrow>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 8 }}>
-                {/* capTo(56, 48) resolves to exactly 1 — no growth, by design.
-                    56pt is already ~4x body; doubling it evicts the unit of
-                    measure and the status pill from the hero card entirely. */}
-                <Mono
-                  size={56}
-                  tracking={-0.025}
-                  color={c.ink}
-                  maxFontSizeMultiplier={capTo(56, TYPE_CEILING.display)}
-                  style={{ fontFamily: FONT.display }}
+            {/* Liquid Glass: the figures sit over the card, so it opens 4pt
+                under its edge (the steps' own 16 above them, or a doubt's 6). */}
+            <Card hero style={{ padding: lg ? 16 : 20, paddingTop: lg ? 4 : undefined }}>
+              {lg ? null : <Eyebrow>ON HAND</Eyebrow>}
+              {lg ? null : (
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 8 }}
                 >
-                  {item.quantity_on_hand}
-                </Mono>
-                <Body size={16} color={c.ink3}>
-                  {item.unit_of_measure}
-                </Body>
-                <View style={{ marginLeft: 'auto' }}>
-                  {status === 'ok' ? <Pill status="ok">OK</Pill> : null}
-                  {status === 'warn' ? <Pill status="warn">LOW</Pill> : null}
-                  {status === 'crit' ? <Pill status="crit">OUT</Pill> : null}
+                  {/* capTo(56, 48) resolves to exactly 1 — no growth, by design.
+                      56pt is already ~4x body; doubling it evicts the unit of
+                      measure and the status pill from the hero card entirely. */}
+                  <Mono
+                    size={56}
+                    tracking={-0.025}
+                    color={c.ink}
+                    maxFontSizeMultiplier={capTo(56, TYPE_CEILING.display)}
+                    style={{ fontFamily: FONT.display }}
+                  >
+                    {item.quantity_on_hand}
+                  </Mono>
+                  <Body size={16} color={c.ink3}>
+                    {item.unit_of_measure}
+                  </Body>
+                  <View style={{ marginLeft: 'auto' }}>
+                    {status === 'ok' ? <Pill status="ok">OK</Pill> : null}
+                    {status === 'warn' ? <Pill status="warn">LOW</Pill> : null}
+                    {status === 'crit' ? <Pill status="crit">OUT</Pill> : null}
+                  </View>
                 </View>
-              </View>
+              )}
               {/* The doubt over the number, and what waits in the outbox, in the
                   mode's warning ink (5.40:1 on the light card, 9.33:1 on the
                   dark one; the single-mode amber was 3.58:1 on the light card). */}
@@ -1999,23 +2245,25 @@ export default function ItemDetail() {
                   {queuedOnHandLabel(queuedAdjust)}
                 </Mono>
               ) : null}
-              <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 6 }}>
-                Reorder at {item.reorder_point} · suggested reorder {item.reorder_quantity}
-              </Mono>
+              {lg ? null : (
+                <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 6 }}>
+                  Reorder at {item.reorder_point} · suggested reorder {item.reorder_quantity}
+                </Mono>
+              )}
 
               {canQuickAdjust ? (
                 <>
                   <View style={styles.quickAdjust}>
-                    <QuickBtn label="−5" onPress={() => void adjust(-5)} disabled={busy} />
-                    <QuickBtn label="−1" onPress={() => void adjust(-1)} disabled={busy} />
-                    <QuickBtn label="+1" onPress={() => void adjust(1)} disabled={busy} />
-                    <QuickBtn label="+5" onPress={() => void adjust(5)} disabled={busy} />
+                    <QuickBtn label="−5" onPress={() => openAdjust(-5)} disabled={busy} />
+                    <QuickBtn label="−1" onPress={() => openAdjust(-1)} disabled={busy} />
+                    <QuickBtn label="+1" onPress={() => openAdjust(1)} disabled={busy} />
+                    <QuickBtn label="+5" onPress={() => openAdjust(5)} disabled={busy} />
                   </View>
 
                   <Button
                     block
                     variant="outline"
-                    onPress={() => setAdjustOpen(true)}
+                    onPress={() => openAdjust(null)}
                     leading={<ArrowLeftRight size={16} color={c.ink} strokeWidth={1.5} />}
                     style={{ marginTop: 12 }}
                   >
@@ -2298,7 +2546,7 @@ export default function ItemDetail() {
         ) : null}
 
         {tab === 'movements' ? (
-          <View style={{ paddingHorizontal: 20 }}>
+          <View style={{ paddingHorizontal: lg ? 16 : 20 }}>
             {movementsError ? (
               <Body
                 size={12.5}
@@ -2344,7 +2592,7 @@ export default function ItemDetail() {
         ) : null}
 
         {tab === 'activity' ? (
-          <View style={{ paddingHorizontal: 20 }}>
+          <View style={{ paddingHorizontal: lg ? 16 : 20 }}>
             {activityError ? (
               <Body
                 size={12.5}
@@ -2398,18 +2646,27 @@ export default function ItemDetail() {
       <AdjustModal
         visible={adjustOpen}
         item={item}
+        initialDelta={adjustDelta}
         unconfirmed={unconfirmed}
         queued={queuedAdjust.count > 0 ? queuedAdjust : null}
         busy={busy}
         onClose={() => setAdjustOpen(false)}
-        onConfirm={async (delta, reason) => {
-          const kind = await adjust(delta, reason);
+        onConfirm={async (delta, reason, acknowledgedPurchaseOrderIds) => {
+          const outcome = await adjust(delta, reason, acknowledgedPurchaseOrderIds);
           // A REFUSAL keeps the sheet open with the typed change and reason, so
           // the operator can fix what the server objected to instead of typing
-          // both again. Saved and unconfirmed close it: after an unconfirmed
+          // both again; so does the open purchase order warning, which the
+          // sheet shows. Saved and unconfirmed close it: after an unconfirmed
           // write, a sheet still holding the same change is one tap from
           // applying it twice.
-          if (kind !== 'refused') setAdjustOpen(false);
+          if (outcome && outcome.kind !== 'refused' && outcome.kind !== 'open_po') {
+            setAdjustOpen(false);
+          }
+          return outcome;
+        }}
+        onOpenOrder={(purchaseOrderId) => {
+          setAdjustOpen(false);
+          router.push({ pathname: '/po/[id]', params: { id: purchaseOrderId } } as never);
         }}
       />
 
@@ -2486,6 +2743,7 @@ function TabButton({
   onPress: () => void;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   return (
     // A tab that says which one is open (it was a bare Pressable with no role
     // or state, so VoiceOver read three plain words). The open tab sits on the
@@ -2504,6 +2762,8 @@ function TabButton({
           backgroundColor: active ? c.card : 'transparent',
           opacity: pressed ? 0.7 : 1,
         },
+        // Liquid Glass: the iOS segment, its ring kept on the open one.
+        lg && glassSegment(lg, active),
       ]}
     >
       {/* Chrome cap: three equal `flex: 1` columns with no break opportunity
@@ -2519,7 +2779,7 @@ function TabButton({
         numberOfLines={1}
         maxFontSizeMultiplier={TAB_CAP}
         color={active ? c.ink : c.ink3}
-        style={{ fontFamily: active ? FONT.displaySemi : FONT.display }}
+        style={lg ? glassSegLabel(lg) : { fontFamily: active ? FONT.displaySemi : FONT.display }}
       >
         {label}
       </Body>
@@ -2554,6 +2814,7 @@ function QuickBtn({
   disabled?: boolean;
 }) {
   const { c } = useTheme();
+  const lg = useGlass();
   return (
     <Pressable
       onPress={onPress}
@@ -2566,6 +2827,8 @@ function QuickBtn({
           borderColor: c.hair2,
           opacity: disabled ? 0.4 : pressed ? 0.85 : 1,
         },
+        // Liquid Glass: the board's tinted step (.ios-btn.tinted).
+        lg && glassTintedStep(lg),
       ]}
     >
       {/* Four fixed `flex: 1` columns of pinned chrome — capped at the control
@@ -2577,7 +2840,7 @@ function QuickBtn({
         numberOfLines={1}
         maxFontSizeMultiplier={capTo(17, TYPE_CEILING.control)}
         color={c.ink}
-        style={{ fontFamily: FONT.display, flexShrink: 1 }}
+        style={lg ? glassTintedStepLabel(lg) : { fontFamily: FONT.display, flexShrink: 1 }}
       >
         {label}
       </Mono>
@@ -2587,6 +2850,7 @@ function QuickBtn({
 
 function MetaRow({ label, value, dot }: { label: string; value: string; dot?: string | null }) {
   const { c } = useTheme();
+  const lg = useGlass();
   const { fontScale } = useWindowDimensions();
   // Reflow, not a cap: label and value are both content (LOCATION / a rack
   // name, SUPPLIER / a vendor name) and `justify: space-between` gives neither
@@ -2595,20 +2859,31 @@ function MetaRow({ label, value, dot }: { label: string; value: string; dot?: st
   const stacked = shouldStackRow(fontScale);
   return (
     <View
-      style={{
-        flexDirection: stacked ? 'column' : 'row',
-        justifyContent: 'space-between',
-        alignItems: stacked ? 'flex-start' : 'center',
-        gap: stacked ? 4 : 0,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-      }}
+      style={[
+        {
+          flexDirection: stacked ? 'column' : 'row',
+          justifyContent: 'space-between',
+          alignItems: stacked ? 'flex-start' : 'center',
+          gap: stacked ? 4 : 0,
+          paddingVertical: 14,
+          paddingHorizontal: 16,
+        },
+        // Liquid Glass: the iOS row (56 at least, 10/16).
+        lg && GLASS_ITEM.metaRow,
+      ]}
     >
       {/* The label names the value beside it: muted ink, the reference's
-          key colour (ink4 held it under AA). */}
-      <Mono size={10.5} tracking={0.12} upper color={c.ink3} style={{ flexShrink: 1 }}>
-        {label}
-      </Mono>
+          key colour (ink4 held it under AA). Liquid Glass: an iOS row's key
+          in the ink and the system face, in sentence case. */}
+      {lg ? (
+        <Text style={[glassItemStyles(lg).metaLabel, { flexShrink: 1 }]}>
+          {sentenceCase(label)}
+        </Text>
+      ) : (
+        <Mono size={10.5} tracking={0.12} upper color={c.ink3} style={{ flexShrink: 1 }}>
+          {label}
+        </Mono>
+      )}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
         {dot ? (
           // The crate colour's dot, ringed in muted ink so a white or a pale
@@ -2624,7 +2899,11 @@ function MetaRow({ label, value, dot }: { label: string; value: string; dot?: st
             }}
           />
         ) : null}
-        <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }}>
+        <Body
+          size={15}
+          color={c.ink}
+          style={lg ? glassItemStyles(lg).metaValue : { fontFamily: FONT.display }}
+        >
           {value}
         </Body>
       </View>
@@ -2883,6 +3162,7 @@ function MovementNoteModalContent({
   onSaved: (note: string | null) => void;
 }) {
   const { c, mode } = useTheme();
+  const lg = useGlass();
   const [text, setText] = React.useState(initialNote ?? '');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -2895,6 +3175,8 @@ function MovementNoteModalContent({
   // both being empty) — mirrors "no-op edit" so we never round-trip needlessly.
   const nextNote = normalizeMovementNote(text);
   const isDirty = nextNote !== normalizeMovementNote(initialNote);
+  // An unsaved note holds the phone update pop-up (update-prompt-holds.ts).
+  useHoldUpdatePrompt(isDirty, 'item-note');
 
   async function submit() {
     if (busy || !isDirty) return;
@@ -2934,6 +3216,8 @@ function MovementNoteModalContent({
             style={[
               StyleSheet.absoluteFill,
               { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+              // Liquid Glass: the --scrim tint (it never blurs the page).
+              lg && glassScrim(lg),
             ]}
           />
           <View
@@ -2947,10 +3231,14 @@ function MovementNoteModalContent({
                 paddingHorizontal: 22,
               },
               SHADOW.sheet,
+              // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+              lg && GLASS_SHEET_CARD,
+              lg && GLASS_SHEET_PADDING,
             ]}
           >
-            <View style={{ alignItems: 'center', marginBottom: 18 }}>
-              <View style={[styles.grabber, { backgroundColor: c.ink5 }]} />
+            {lg ? <GlassSheetBackdrop /> : null}
+            <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
+              <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
             </View>
             <Eyebrow>{hadNote ? 'EDIT NOTE' : 'ADD NOTE'}</Eyebrow>
             <Body muted size={12} style={{ marginTop: 6 }}>
@@ -3163,23 +3451,38 @@ function unconfirmedOnHandLabel(u: UnconfirmedStock): string {
     : 'Not confirmed · pull down to refresh';
 }
 
+/**
+ * The sheet's save: the change, the chosen reason, and the ids of the orders
+ * the open purchase order warning showed (empty on a first send).
+ */
+type AdjustConfirm = (
+  delta: number,
+  reason: StockReasonChoice,
+  acknowledgedPurchaseOrderIds: readonly string[],
+) => Promise<ItemAdjustOutcome | null>;
+
 function AdjustModal({
   visible,
   item,
+  initialDelta,
   unconfirmed,
   queued,
   busy,
   onClose,
   onConfirm,
+  onOpenOrder,
 }: {
   visible: boolean;
   item: Item;
+  /** A quick button's change, filled in; null starts the change blank. */
+  initialDelta: number | null;
   unconfirmed: UnconfirmedStock | null;
   /** Changes queued offline for this item and not sent yet; null = none. */
   queued: { count: number; net: number } | null;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (delta: number, reason: string) => Promise<void>;
+  onConfirm: AdjustConfirm;
+  onOpenOrder: (purchaseOrderId: string) => void;
 }) {
   return (
     <Modal
@@ -3195,11 +3498,13 @@ function AdjustModal({
       <AdjustModalContent
         key={String(visible)}
         item={item}
+        initialDelta={initialDelta}
         unconfirmed={unconfirmed}
         queued={queued}
         busy={busy}
         onClose={onClose}
         onConfirm={onConfirm}
+        onOpenOrder={onOpenOrder}
       />
     </Modal>
   );
@@ -3207,220 +3512,220 @@ function AdjustModal({
 
 function AdjustModalContent({
   item,
+  initialDelta,
   unconfirmed,
   queued,
   busy,
   onClose,
   onConfirm,
+  onOpenOrder,
 }: {
   item: Item;
+  initialDelta: number | null;
   unconfirmed: UnconfirmedStock | null;
   queued: { count: number; net: number } | null;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (delta: number, reason: string) => Promise<void>;
+  onConfirm: AdjustConfirm;
+  onOpenOrder: (purchaseOrderId: string) => void;
 }) {
   const { c, mode } = useTheme();
-  const [delta, setDelta] = React.useState('');
-  const [reason, setReason] = React.useState('');
+  const lg = useGlass();
+  const [delta, setDelta] = React.useState(initialDelta === null ? '' : String(initialDelta));
+  const [reason, setReason] = React.useState<StockReasonDraft>(EMPTY_STOCK_REASON);
+  // The open purchase order warning the server answered for this change.
+  // Any edit clears it, so "Add by hand anyway" is only ever for what was shown.
+  const [warning, setWarning] = React.useState<
+    Extract<ItemAdjustOutcome, { kind: 'open_po' }>['warning'] | null
+  >(null);
   // Which box is being typed in: its border deepens to ink, as the shared
   // Field's does.
-  const [focusedBox, setFocusedBox] = React.useState<'delta' | 'reason' | null>(null);
+  const [focusedBox, setFocusedBox] = React.useState<'delta' | null>(null);
 
   const parsedDelta = parseInt(delta, 10);
   const isValid = !Number.isNaN(parsedDelta) && parsedDelta !== 0;
   const preview = isValid ? item.quantity_on_hand + parsedDelta : item.quantity_on_hand;
+  const direction = isValid && parsedDelta < 0 ? 'remove' : 'add';
+  const reasonCode = chosenStockReason(reason, direction);
+  const reasonOk =
+    isValid &&
+    checkManualStockReason({
+      quantityChange: parsedDelta,
+      reasonCode,
+      reasonText: reason.details,
+    }).ok;
+
+  async function confirm(acknowledgedPurchaseOrderIds: readonly string[]) {
+    if (!isValid || !reasonCode || !reasonOk) return;
+    const outcome = await onConfirm(
+      parsedDelta,
+      { code: reasonCode, details: reason.details },
+      acknowledgedPurchaseOrderIds,
+    );
+    if (outcome?.kind === 'open_po') setWarning(outcome.warning);
+  }
 
   return (
-    <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        {/*
-         * THE BACKDROP IS A SIBLING BEHIND THE SHEET, NEVER ITS PARENT.
-         *
-         * This card used to be a `Pressable onPress={() => undefined}` inside a
-         * scrim Pressable, only to stop taps inside it from closing the sheet.
-         * A Pressable is an accessibility element by default, and iOS collapses
-         * everything inside one into a single element: VoiceOver read the whole
-         * sheet as one label (title, on-hand line, both field placeholders,
-         * NEW TOTAL, Cancel, Confirm) and could not reach the CHANGE field or
-         * the Confirm button on their own (simulator walk, 2026-09-25). The same
-         * wrapper also claims the touch responder, which blocks scrolling —
-         * see add-order-items-sheet.tsx.
-         *
-         * Now the scrim is an absolute-fill sibling painted first (so the card
-         * covers it and a tap on the card never reaches it) and is itself a
-         * labelled "Close" button, and the card is a plain View, which is not
-         * an accessibility element. accessibilityViewIsModal (iOS) keeps
-         * VoiceOver inside the open sheet. The sheet guard test
-         * (src/lib/sheet-backdrop-guard.test.ts) fails if the old shape
-         * comes back anywhere in the app.
-         *
-         * The scrim also sets onAccessibilityTap. Without it, a VoiceOver
-         * double-tap on "Close" is a synthetic touch at the CENTRE of the
-         * scrim's frame; with the keyboard up this card covers that point
-         * (it lands on the CHANGE field), so "Close" did not close. With it,
-         * iOS calls the handler directly. onAccessibilityEscape on the
-         * container makes the two-finger scrub close the sheet too.
-         */}
-        <View
-          style={{ flex: 1, justifyContent: 'flex-end' }}
-          accessibilityViewIsModal
-          onAccessibilityEscape={onClose}
-        >
-          <Pressable
-            onPress={onClose}
-            onAccessibilityTap={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
-            ]}
-          />
-          <View
+    // The frame (adjust-sheet-frame.tsx) is the sheet's shape, shared with the
+    // scan tab's: the scrim is a sibling BEHIND the card (never its parent, so
+    // VoiceOver reaches every control), the body scrolls, and Cancel/Confirm
+    // stay fixed at the foot, below the top safe area.
+    <AdjustSheetFrame
+      onClose={onClose}
+      scrimStyle={[
+        { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+        // Liquid Glass: the --scrim tint (it never blurs the page).
+        lg && glassScrim(lg),
+      ]}
+      cardStyle={[
+        // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+        lg && GLASS_SHEET_CARD,
+        lg && GLASS_SHEET_PADDING,
+      ]}
+      top={
+        <>
+          {lg ? <GlassSheetBackdrop /> : null}
+          <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
+            <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
+          </View>
+        </>
+      }
+      actions={
+        <>
+            <View style={{ flex: 1 }}>
+              <Button block variant="ghost" onPress={onClose}>
+                Cancel
+              </Button>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                block
+                wrap
+                onPress={() => void confirm(purchaseOrderIdsShown(warning))}
+                disabled={!reasonOk || busy}
+              >
+                {busy ? 'Saving…' : warning ? 'Add by hand anyway' : 'Confirm'}
+              </Button>
+            </View>
+        </>
+      }
+    >
+      <Eyebrow>ADJUST STOCK</Eyebrow>
+      <Display size={24} style={{ marginTop: 10 }}>
+        {item.name}
+      </Display>
+      {/* The base the NEW TOTAL is built on: information, in the muted
+          ink. Field labels below likewise (ink4 held them under AA). */}
+      <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
+        on hand {item.quantity_on_hand} {item.unit_of_measure}
+        {/* The NEW TOTAL below is built on this number, so when the last
+            adjustment's outcome is unknown the sheet says so too — the
+            moment someone re-enters a change is the moment a stale base
+            turns into a double count. */}
+        {unconfirmed ? ' · not confirmed' : ''}
+        {/* Same reason for changes still waiting in the outbox: the base
+            below does not include them. Worded as the card's note, so
+            two changes that net to 0 never read as nothing queued. */}
+        {queued !== null ? ` · ${describeQueuedChanges(queued)} queued offline` : ''}
+      </Mono>
+
+      <View style={{ marginTop: 20, gap: 14 }}>
+        <View style={{ gap: 6 }}>
+          <Mono
+            size={10}
+            tracking={0.12}
+            upper
+            color={c.ink3}
+            style={lg ? glassFieldLabel(lg) : undefined}
+          >
+            CHANGE (+ ADDS, − REMOVES)
+          </Mono>
+          <TextInput
+            value={delta}
+            onChangeText={(next) => {
+              setDelta(next);
+              setWarning(null);
+            }}
+            placeholder="e.g. -3 or 12"
+            accessibilityLabel="Change, plus adds, minus removes"
+            placeholderTextColor={c.ink3}
+            keyboardType="numbers-and-punctuation"
+            // A quick button filled the change in: the reason is what is left.
+            autoFocus={initialDelta === null}
+            onFocus={() => setFocusedBox('delta')}
+            onBlur={() => setFocusedBox(null)}
+            // Dynamic Type: minHeight + padding, not a hard 52pt frame —
+            // this is the box the user types the adjustment INTO, and a
+            // clipped value or caret here is a stock error. The box is
+            // the recessed fill with the control border (paper2 is the
+            // card colour in dark, so the box did not show there).
             style={[
               {
-                backgroundColor: c.card,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-                paddingTop: 12,
-                paddingBottom: 36,
-                paddingHorizontal: 22,
+                fontFamily: FONT.display,
+                fontSize: 18,
+                minHeight: 52,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                borderWidth: 1,
+                borderColor: focusedBox === 'delta' ? c.ink : c.hair2,
+                borderRadius: 8,
+                color: c.ink,
+                backgroundColor: c.sunk,
               },
-              SHADOW.sheet,
+              // Liquid Glass: the field with the 3:1 line, in the system face.
+              lg && glassFieldBox(lg, focusedBox === 'delta'),
+              lg && glassFieldInput(lg),
             ]}
-          >
-            <View style={{ alignItems: 'center', marginBottom: 18 }}>
-              <View style={[styles.grabber, { backgroundColor: c.ink5 }]} />
-            </View>
-            <Eyebrow>ADJUST STOCK</Eyebrow>
-            <Display size={24} style={{ marginTop: 10 }}>
-              {item.name}
-            </Display>
-            {/* The base the NEW TOTAL is built on: information, in the muted
-                ink. Field labels below likewise (ink4 held them under AA). */}
-            <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
-              on hand {item.quantity_on_hand} {item.unit_of_measure}
-              {/* The NEW TOTAL below is built on this number, so when the last
-                  adjustment's outcome is unknown the sheet says so too — the
-                  moment someone re-enters a change is the moment a stale base
-                  turns into a double count. */}
-              {unconfirmed ? ' · not confirmed' : ''}
-              {/* Same reason for changes still waiting in the outbox: the base
-                  below does not include them. Worded as the card's note, so
-                  two changes that net to 0 never read as nothing queued. */}
-              {queued !== null ? ` · ${describeQueuedChanges(queued)} queued offline` : ''}
-            </Mono>
-
-            <View style={{ marginTop: 20, gap: 14 }}>
-              <View style={{ gap: 6 }}>
-                <Mono size={10} tracking={0.12} upper color={c.ink3}>
-                  CHANGE (+ ADDS, − REMOVES)
-                </Mono>
-                <TextInput
-                  value={delta}
-                  onChangeText={setDelta}
-                  placeholder="e.g. -3 or 12"
-                  accessibilityLabel="Change, plus adds, minus removes"
-                  placeholderTextColor={c.ink3}
-                  keyboardType="numbers-and-punctuation"
-                  autoFocus
-                  onFocus={() => setFocusedBox('delta')}
-                  onBlur={() => setFocusedBox(null)}
-                  // Dynamic Type: minHeight + padding, not a hard 52pt frame —
-                  // this is the box the user types the adjustment INTO, and a
-                  // clipped value or caret here is a stock error. The box is
-                  // the recessed fill with the control border (paper2 is the
-                  // card colour in dark, so the box did not show there).
-                  style={{
-                    fontFamily: FONT.display,
-                    fontSize: 18,
-                    minHeight: 52,
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
-                    borderWidth: 1,
-                    borderColor: focusedBox === 'delta' ? c.ink : c.hair2,
-                    borderRadius: 8,
-                    color: c.ink,
-                    backgroundColor: c.sunk,
-                  }}
-                />
-              </View>
-              <View style={{ gap: 6 }}>
-                <Mono size={10} tracking={0.12} upper color={c.ink3}>
-                  REASON (OPTIONAL)
-                </Mono>
-                <TextInput
-                  value={reason}
-                  onChangeText={setReason}
-                  placeholder="Cycle count variance, damage, etc."
-                  accessibilityLabel="Reason, optional"
-                  placeholderTextColor={c.ink3}
-                  // The /adjust route refuses a reason over 500 characters;
-                  // stop the typing there instead of failing the whole save.
-                  maxLength={500}
-                  onFocus={() => setFocusedBox('reason')}
-                  onBlur={() => setFocusedBox(null)}
-                  // minHeight for the same reason as the CHANGE box above.
-                  style={{
-                    fontFamily: FONT.displayRegular,
-                    fontSize: 15,
-                    minHeight: 50,
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
-                    borderWidth: 1,
-                    borderColor: focusedBox === 'reason' ? c.ink : c.hair2,
-                    borderRadius: 8,
-                    color: c.ink,
-                    backgroundColor: c.sunk,
-                  }}
-                />
-              </View>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'baseline',
-                  marginTop: 4,
-                }}
-              >
-                <Mono size={10.5} tracking={0.12} upper color={c.ink3}>
-                  NEW TOTAL
-                </Mono>
-                {/* Below zero in the mode's refusal red, at zero in its warning
-                    amber (the single-mode values were under AA in one mode). */}
-                <Mono
-                  size={28}
-                  tracking={-0.022}
-                  color={preview < 0 ? c.critText : preview === 0 ? c.warnText : c.ink}
-                  style={{ fontFamily: FONT.display }}
-                >
-                  {preview}
-                </Mono>
-              </View>
-            </View>
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-              <View style={{ flex: 1 }}>
-                <Button block variant="ghost" onPress={onClose}>
-                  Cancel
-                </Button>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  block
-                  onPress={() => isValid && onConfirm(parsedDelta, reason || 'Mobile detail')}
-                  disabled={!isValid || busy}
-                >
-                  {busy ? 'Saving…' : 'Confirm'}
-                </Button>
-              </View>
-            </View>
-          </View>
+          />
         </View>
-      </KeyboardAvoidingView>
+        {/* The reason, from core's list for this direction (a removal is
+            offered the removal reasons), with details required for
+            Other: core manual-stock-reason.ts, the rule the server asks
+            again. */}
+        <StockReasonFields
+          direction={direction}
+          value={reason}
+          onChange={(next) => {
+            setReason(next);
+            setWarning(null);
+          }}
+        />
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            marginTop: 4,
+          }}
+        >
+          <Mono
+            size={10.5}
+            tracking={0.12}
+            upper
+            color={c.ink3}
+            style={lg ? glassFieldLabel(lg) : undefined}
+          >
+            NEW TOTAL
+          </Mono>
+          {/* Below zero in the mode's refusal red, at zero in its warning
+              amber (the single-mode values were under AA in one mode). */}
+          <Mono
+            size={28}
+            tracking={-0.022}
+            color={preview < 0 ? c.critText : preview === 0 ? c.warnText : c.ink}
+            style={lg ? glassItemStyles(lg).newTotal : { fontFamily: FONT.display }}
+          >
+            {preview}
+          </Mono>
+        </View>
+      </View>
+
+      {warning ? (
+        <View style={{ marginTop: 14 }}>
+          <OpenPurchaseOrderNotice warning={warning} onOpenOrder={onOpenOrder} />
+        </View>
+      ) : null}
+    </AdjustSheetFrame>
   );
 }
 
@@ -3824,6 +4129,7 @@ function SerialStatusSheet({
   onSelect: (status: SerialStatus) => void;
 }) {
   const { c, mode } = useTheme();
+  const lg = useGlass();
   return (
     <Modal
       visible={!!row}
@@ -3848,6 +4154,8 @@ function SerialStatusSheet({
           style={[
             StyleSheet.absoluteFill,
             { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+            // Liquid Glass: the --scrim tint (it never blurs the page).
+            lg && glassScrim(lg),
           ]}
         />
         <View
@@ -3861,10 +4169,14 @@ function SerialStatusSheet({
               paddingHorizontal: 22,
             },
             SHADOW.sheet,
+            // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+            lg && GLASS_SHEET_CARD,
+            lg && GLASS_SHEET_PADDING,
           ]}
         >
-          <View style={{ alignItems: 'center', marginBottom: 18 }}>
-            <View style={[styles.grabber, { backgroundColor: c.ink5 }]} />
+          {lg ? <GlassSheetBackdrop /> : null}
+          <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
+            <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
           </View>
           <Eyebrow>SET STATUS</Eyebrow>
           <Mono size={14} tracking={-0.012} style={{ marginTop: 8 }} numberOfLines={1}>
@@ -4040,6 +4352,7 @@ function AddSerialsModalContent({
   onAdded: (added: number) => void;
 }) {
   const { c, mode } = useTheme();
+  const lg = useGlass();
   const [text, setText] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
@@ -4105,6 +4418,8 @@ function AddSerialsModalContent({
             style={[
               StyleSheet.absoluteFill,
               { backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)' },
+              // Liquid Glass: the --scrim tint (it never blurs the page).
+              lg && glassScrim(lg),
             ]}
           />
           <View
@@ -4118,10 +4433,14 @@ function AddSerialsModalContent({
                 paddingHorizontal: 22,
               },
               SHADOW.sheet,
+              // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+              lg && GLASS_SHEET_CARD,
+              lg && GLASS_SHEET_PADDING,
             ]}
           >
-            <View style={{ alignItems: 'center', marginBottom: 18 }}>
-              <View style={[styles.grabber, { backgroundColor: c.ink5 }]} />
+            {lg ? <GlassSheetBackdrop /> : null}
+            <View style={{ alignItems: 'center', marginBottom: lg ? 12 : 18 }}>
+              <View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />
             </View>
             <Eyebrow>ADD SERIALS</Eyebrow>
 

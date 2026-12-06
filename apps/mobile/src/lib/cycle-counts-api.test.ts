@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listCycleCounts, postCycleCount } from './cycle-counts-api';
+import { addCycleCountNote, listCycleCounts, postCycleCount } from './cycle-counts-api';
 
 // ./api reaches for expo-constants, AsyncStorage and the Supabase client at
 // import time, none of which exist under the node test environment. Same idiom
@@ -44,5 +44,21 @@ describe('listCycleCounts', () => {
     apiMock.api.mockResolvedValueOnce({ items: [], page: 1 });
     await listCycleCounts({ q: '  ', status: null, page: 1 });
     expect(apiMock.api).toHaveBeenCalledWith('/api/v1/cycle-counts', { signal: undefined });
+  });
+});
+
+describe('addCycleCountNote', () => {
+  it('POSTs the text to the notes route and returns the whole notes', async () => {
+    apiMock.api.mockResolvedValueOnce({ ok: true, notes: 'Earlier\n\n[Stamp] New' });
+    const out = await addCycleCountNote('cc-1', 'New');
+    expect(apiMock.api).toHaveBeenCalledWith('/api/v1/cycle-counts/cc-1/notes', {
+      method: 'POST',
+      body: { text: 'New' },
+    });
+    expect(out.notes).toBe('Earlier\n\n[Stamp] New');
+  });
+  it('propagates a refusal so the card can show its sentence', async () => {
+    apiMock.api.mockRejectedValueOnce(new Error('Cycle count not found.'));
+    await expect(addCycleCountNote('cc-1', 'x')).rejects.toThrow('Cycle count not found.');
   });
 });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reportError } from '@/lib/error-reporter';
+import { NOT_A_LIST } from '@/test/postgrest-answers';
 import {
   inFilters,
   makeSupabaseStub,
@@ -70,6 +71,9 @@ function run(summary: RecurringRunSummary) {
     'organization_modules.select': { data: [{ organization_id: 'org-1', module_id: 'purchase_orders' }], error: null },
     'organizations.select': { data: { plan: 'pro' }, error: null },
     'organization_members.select': { data: [{ user_id: 'admin-1', role: 'owner' }], error: null },
+    // The organization has no permission overrides.
+    'role_permission_overrides.select': { data: [], error: null },
+    'user_permission_overrides.select': { data: [], error: null },
   }).client;
   return GET(
     new Request('https://test.local/api/cron/recurring-pos', {
@@ -171,30 +175,65 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
     role: QueryResult | null;
     user: QueryResult | null;
   } = { role: null, user: null };
+  /** A failed read: its error, and the status line postgrest-js gives with it
+   *  when set (a gateway's 502 with an empty body has an empty message). */
+  type FailedRead = { error: QueryResult['error']; status?: number; statusText?: string };
   /** When set, the read of the creators' memberships (by user id) fails with
    *  this error. The owners and admins read (by role) still answers. */
-  const creatorsRead: { error: QueryResult['error'] } = { error: null };
+  const creatorsRead: FailedRead = { error: null };
+  /** When set, notifyAdmins' read of every owner and admin fails with this
+   *  error (buildSystemContext's read of one, with its limit, still answers). */
+  const adminsRead: FailedRead = { error: null };
+  /** The failed read as postgrest-js answers it. */
+  const failedAnswer = (read: FailedRead) =>
+    ({
+      data: null,
+      error: read.error,
+      status: read.status,
+      statusText: read.statusText,
+    }) as QueryResult;
+  /** When set, that read answers with no error and no list (docket S27):
+   *  the creators' memberships, the owners and admins, either override. */
+  const oddAnswer: Record<'creators' | 'admins' | 'role' | 'user', QueryResult | null> = {
+    creators: null,
+    admins: null,
+    role: null,
+    user: null,
+  };
   beforeEach(() => {
     overrides.role = null;
     overrides.user = null;
-    creatorsRead.error = null;
+    Object.assign(creatorsRead, { error: null, status: undefined, statusText: undefined });
+    Object.assign(adminsRead, { error: null, status: undefined, statusText: undefined });
+    oddAnswer.creators = null;
+    oddAnswer.admins = null;
+    oddAnswer.role = null;
+    oddAnswer.user = null;
   });
 
   /**
    * organization_members answered as PostgREST would: each read's own
    * filters (its organization, the roles or user ids it names, accepted, not
-   * a support session), its limit and its selected columns are applied to
-   * MEMBERS, so a read that drops a filter gets a row it must not and a test
-   * fails. Evaluated here because servedLikePostgrest cannot evaluate `.not`;
-   * any other method throws.
+   * a support session), its order, its limit or range and its selected
+   * columns are applied to MEMBERS, so a read that drops a filter gets a row
+   * it must not and a test fails. Evaluated here because servedLikePostgrest
+   * cannot evaluate `.not`; any other method throws.
    */
   function members(call: MockCall): QueryResult {
     if (creatorsRead.error && inFilters(call).some(([col]) => col === 'user_id')) {
-      return { data: null, error: creatorsRead.error };
+      return failedAnswer(creatorsRead);
+    }
+    if (oddAnswer.creators && inFilters(call).some(([col]) => col === 'user_id')) {
+      return oddAnswer.creators;
+    }
+    if (inFilters(call).some(([col]) => col === 'role') && !call.methods.includes('limit')) {
+      if (adminsRead.error) return failedAnswer(adminsRead);
+      if (oddAnswer.admins) return oddAnswer.admins;
     }
     let rows: Array<Record<string, unknown>> = [...MEMBERS];
     let columns: string[] = [];
     let limit = Infinity;
+    let offset = 0;
     call.methods.forEach((method, i) => {
       const [col, a, b] = (call.args[i] ?? []) as [string, unknown, unknown];
       const get = (r: Record<string, unknown>) => r[col] ?? null;
@@ -223,12 +262,21 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
         case 'limit':
           limit = Number(col);
           break;
+        case 'order':
+          rows = [...rows].sort((x, y) => String(get(x)).localeCompare(String(get(y))));
+          break;
+        case 'range':
+          offset = Number(col);
+          limit = Number(a) - offset + 1;
+          break;
         default:
           throw new Error(`members cannot evaluate .${method}()`);
       }
     });
     return {
-      data: rows.slice(0, limit).map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))),
+      data: rows
+        .slice(offset, offset + limit)
+        .map((r) => Object.fromEntries(columns.map((c) => [c, r[c]]))),
       error: null,
     };
   }
@@ -245,8 +293,8 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
       'organization_modules.select': { data: [{ organization_id: 'org-1', module_id: 'purchase_orders' }], error: null },
       'organizations.select': { data: { plan: 'pro' }, error: null },
       'organization_members.select': members,
-      'role_permission_overrides.select': served(overrides.role),
-      'user_permission_overrides.select': served(overrides.user),
+      'role_permission_overrides.select': oddAnswer.role ?? served(overrides.role),
+      'user_permission_overrides.select': oddAnswer.user ?? served(overrides.user),
     }).client;
     return GET(
       new Request('https://test.local/api/cron/recurring-pos', {
@@ -352,7 +400,7 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
   // template they cannot open (slice 8 review). The creator is told only
   // while they hold it: role defaults, then the organization's role
   // overrides, then their own (the owner always), as the gate resolves it.
-  describe('only while the creator can still edit templates (purchase_orders:manage)', () => {
+  describe('only while the creator can still manage and read purchase orders', () => {
     it('a creator moved to staff or viewer is not told', async () => {
       await runWith(skipped('staff-1'));
       expect(told()).toEqual(['admin-1']);
@@ -403,13 +451,59 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
       expect(told()).toEqual(['admin-1']);
     });
 
+    // The notice is about the organization's purchase orders, so a creator
+    // is told only while they can also still read them, like the owners and
+    // admins: purchase_orders:read as well as purchase_orders:manage.
+    it('a creator who can still edit templates but can no longer read purchase orders is not told', async () => {
+      overrides.user = {
+        data: [
+          {
+            organization_id: 'org-1',
+            user_id: 'manager-1',
+            permission: 'purchase_orders:read',
+            granted: false,
+          },
+          {
+            organization_id: 'org-1',
+            user_id: 'staff-1',
+            permission: 'purchase_orders:manage',
+            granted: true,
+          },
+        ],
+        error: null,
+      };
+      await runWith({
+        ...EMPTY,
+        failures: 2,
+        templatesSkipped: [
+          {
+            templateId: 'tpl-1',
+            name: 'Annex Paper',
+            reason: 'Its destination was deleted.',
+            createdBy: 'manager-1',
+          },
+          {
+            templateId: 'tpl-2',
+            name: 'Dock Tape',
+            reason: 'Its destination was deleted.',
+            createdBy: 'staff-1',
+          },
+        ],
+      });
+      // manager-1 still holds purchase_orders:manage but lost read; staff-1
+      // holds both (read by the role's defaults, manage granted).
+      expect(told()).toEqual(['admin-1', 'staff-1']);
+    });
+
     // A failed read used to fall back to the role's defaults, so a manager
     // whose purchase_orders:manage an override had taken away was still told,
     // and the notice names the organization's other skipped templates too.
     // A creator's notice is optional, so when the creator's membership or
     // either override cannot be read, no creator is told this run: the
-    // failure is reported once, and the owners and admins (read by role,
-    // before this) are told as always.
+    // failure is reported once. The owners and admins are told when only the
+    // creators' memberships failed; an override read that fails stops their
+    // notice too (their own lookup reads the same overrides and reports it
+    // under its own tag).
     describe('fails closed: a failed read tells no creator this run', () => {
       /** The same run each time: one skipped template, created by manager-1,
        *  a manager, who holds purchase_orders:manage by the role's defaults. */
@@ -420,6 +514,10 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
           .mock.calls.filter(([, context]) => context.tag === 'cron.recurring-pos.creator_permissions');
       const notice = (userId: string) =>
         createNotification.mock.calls.find(([a]) => (a as { userId: string }).userId === userId)?.[0];
+      const adminReports = () =>
+        vi
+          .mocked(reportError)
+          .mock.calls.filter(([, context]) => context.tag === 'cron.recurring-pos.admins');
 
       it('with every read OK, the manager creator is told (unchanged)', async () => {
         await runManagerTemplate();
@@ -437,6 +535,34 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
         expect(permissionReports()).toEqual([]);
       });
 
+      it("when the read of the creators' memberships fails, the creator is not told, the owners and admins are, and it is reported once", async () => {
+        creatorsRead.error = { message: 'memberships unavailable' };
+        const res = await runManagerTemplate();
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ failures: 1, templatesSkipped: 1 });
+        expect(told()).toEqual(['admin-1']);
+        expect(notice('admin-1')).toEqual(
+          expect.objectContaining({
+            organizationId: 'org-1',
+            title: 'Recurring purchase orders need attention',
+            body: expect.stringContaining('"Annex Paper" created no purchase order.'),
+          }),
+        );
+        const reports = permissionReports();
+        expect(reports).toHaveLength(1);
+        expect((reports[0]?.[0] as Error).message).toBe('memberships unavailable');
+        expect(reports[0]?.[1]).toEqual(
+          expect.objectContaining({
+            level: 'warning',
+            extra: expect.objectContaining({ orgId: 'org-1' }),
+          }),
+        );
+        expect(adminReports()).toEqual([]);
+      });
+
+      // Without the overrides nobody can tell whose permission was taken
+      // away, so nobody is told: each lookup reports the failure once.
       it.each([
         [
           'the role override read',
@@ -452,37 +578,43 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
           },
           'member overrides unavailable',
         ],
-        [
-          "the read of the creators' memberships",
-          () => {
-            creatorsRead.error = { message: 'memberships unavailable' };
-          },
-          'memberships unavailable',
-        ],
       ])(
-        'when %s fails, the creator is not told, the owners and admins are, and it is reported once',
+        'when %s fails, nobody is told, and each lookup reports it once',
         async (_read, fail, message) => {
           fail();
           const res = await runManagerTemplate();
 
           expect(res.status).toBe(200);
           expect(await res.json()).toMatchObject({ failures: 1, templatesSkipped: 1 });
-          expect(told()).toEqual(['admin-1']);
-          expect(notice('admin-1')).toEqual(
-            expect.objectContaining({
-              organizationId: 'org-1',
-              title: 'Recurring purchase orders need attention',
-              body: expect.stringContaining('"Annex Paper" created no purchase order.'),
-            }),
-          );
-          const reports = permissionReports();
-          expect(reports).toHaveLength(1);
-          expect((reports[0]?.[0] as Error).message).toBe(message);
-          expect(reports[0]?.[1]).toEqual(
-            expect.objectContaining({ level: 'warning', extra: expect.objectContaining({ orgId: 'org-1' }) }),
-          );
+          expect(told()).toEqual([]);
+          for (const reports of [permissionReports(), adminReports()]) {
+            expect(reports).toHaveLength(1);
+            expect((reports[0]?.[0] as Error).message).toBe(message);
+            expect(reports[0]?.[1]).toEqual(
+              expect.objectContaining({ level: 'warning', extra: { orgId: 'org-1' } }),
+            );
+          }
         },
       );
+
+      // A gateway's 502 with an empty body: postgrest-js reads the body as the
+      // error's message, so the message is empty and a report of it said
+      // nothing. The report names the status line instead (docket S27 review).
+      it("a gateway error with an empty body on the creators' read is reported with its status", async () => {
+        Object.assign(creatorsRead, {
+          error: { message: '' },
+          status: 502,
+          statusText: 'Bad Gateway',
+        });
+        await runManagerTemplate();
+
+        expect(told()).toEqual(['admin-1']);
+        const reports = permissionReports();
+        expect(reports).toHaveLength(1);
+        expect((reports[0]?.[0] as Error).message).toBe(
+          'HTTP 502 Bad Gateway (empty error message)',
+        );
+      });
 
       it('when every read fails, it is still reported once', async () => {
         overrides.role = { data: null, error: { message: 'role overrides unavailable' } };
@@ -490,9 +622,285 @@ describe('GET /api/cron/recurring-pos — a skipped template is told to its crea
         creatorsRead.error = { message: 'memberships unavailable' };
         await runManagerTemplate();
 
-        expect(told()).toEqual(['admin-1']);
+        expect(told()).toEqual([]);
         expect(permissionReports()).toHaveLength(1);
       });
+
+      // docket S27: an answer with no error that is not a list (postgrest-js
+      // resolves an empty body with data null) was read as "no rows". An
+      // override read so answered dropped the organization's revoke, so a
+      // manager whose purchase_orders:manage it took away was told; a
+      // membership read so answered told no creator, silently. It is a failed
+      // read like the ones above: no creator this run, one report naming the
+      // table and the status. An override read so answered stops the owners'
+      // and admins' notice too; a membership read so answered does not.
+      describe('an answer that is not a list is a failed read too', () => {
+        function expectOneListReport(table: string, status: number) {
+          const reports = permissionReports();
+          expect(reports).toHaveLength(1);
+          expect((reports[0]?.[0] as Error).message).toBe(
+            `${table} answered no list (status ${status})`,
+          );
+          expect(reports[0]?.[1]).toEqual({
+            tag: 'cron.recurring-pos.creator_permissions',
+            level: 'warning',
+            extra: { orgId: 'org-1', table, status },
+          });
+        }
+
+        it.each(NOT_A_LIST)(
+          '%s from the role override read (the organization took the permission from managers): the manager creator is not told',
+          async (_shape, answer) => {
+            oddAnswer.role = answer;
+            await runManagerTemplate();
+            expect(told()).toEqual([]);
+            expectOneListReport('role_permission_overrides', answer.status);
+          },
+        );
+
+        it.each(NOT_A_LIST)(
+          "%s from the member override read (the creator's own revoke): the manager creator is not told",
+          async (_shape, answer) => {
+            oddAnswer.user = answer;
+            await runManagerTemplate();
+            expect(told()).toEqual([]);
+            expectOneListReport('user_permission_overrides', answer.status);
+          },
+        );
+
+        it.each(NOT_A_LIST)(
+          "%s from the read of the creators' memberships is reported, never a silent no one",
+          async (_shape, answer) => {
+            oddAnswer.creators = answer;
+            await runManagerTemplate();
+            expect(told()).toEqual(['admin-1']);
+            expectOneListReport('organization_members', answer.status);
+          },
+        );
+      });
+    });
+
+    // docket S27: notifyAdmins ignored its read of every owner and admin, so a
+    // failed or empty answer told no owner or admin, silently (the contract
+    // above says they are told as always). It is reported now, and a creator
+    // who can still edit templates is still told.
+    describe('the read of the owners and admins', () => {
+      const runManagerTemplate = () => runWith(skipped('manager-1'));
+      const adminReports = () =>
+        vi
+          .mocked(reportError)
+          .mock.calls.filter(([, context]) => context.tag === 'cron.recurring-pos.admins');
+
+      it('a failed read is reported, and the creator who can edit templates is still told', async () => {
+        adminsRead.error = { message: 'owners and admins unavailable' };
+        await runManagerTemplate();
+        expect(told()).toEqual(['manager-1']);
+        const reports = adminReports();
+        expect(reports).toHaveLength(1);
+        expect((reports[0]?.[0] as Error).message).toBe('owners and admins unavailable');
+        expect(reports[0]?.[1]).toEqual({
+          tag: 'cron.recurring-pos.admins',
+          level: 'warning',
+          extra: { orgId: 'org-1' },
+        });
+      });
+
+      it('a gateway error with an empty body is reported with its status, not an empty message', async () => {
+        Object.assign(adminsRead, {
+          error: { message: '' },
+          status: 502,
+          statusText: 'Bad Gateway',
+        });
+        await runManagerTemplate();
+        expect(told()).toEqual(['manager-1']);
+        const reports = adminReports();
+        expect(reports).toHaveLength(1);
+        expect((reports[0]?.[0] as Error).message).toBe(
+          'HTTP 502 Bad Gateway (empty error message)',
+        );
+      });
+
+      it.each(NOT_A_LIST)(
+        '%s is reported the same way, and the creator is still told',
+        async (_shape, answer) => {
+          oddAnswer.admins = answer;
+          await runManagerTemplate();
+          expect(told()).toEqual(['manager-1']);
+          const reports = adminReports();
+          expect(reports).toHaveLength(1);
+          expect((reports[0]?.[0] as Error).message).toBe(
+            `organization_members answered no list (status ${answer.status})`,
+          );
+          expect(reports[0]?.[1]).toEqual({
+            tag: 'cron.recurring-pos.admins',
+            level: 'warning',
+            extra: { orgId: 'org-1', table: 'organization_members', status: answer.status },
+          });
+        },
+      );
+    });
+  });
+});
+
+/**
+ * The run's notice went to every accepted owner and admin by role, so an
+ * admin whose purchase-order permissions an override took away was still
+ * told. It goes now to the owners and admins who hold both
+ * purchase_orders:manage and purchase_orders:read with the organization's
+ * overrides applied. Nobody is added by a grant: a manager or staff member
+ * is told only as a skipped template's creator (above).
+ */
+describe('GET /api/cron/recurring-pos — only owners and admins who still hold the purchase-order permissions', () => {
+  const member = (
+    user_id: string,
+    role: string,
+    extra: { impersonation_expires_at?: string } = {},
+  ) => ({
+    organization_id: 'org-1',
+    user_id,
+    role,
+    accepted_at: '2026-01-01T00:00:00Z',
+    impersonation_expires_at: null,
+    ...extra,
+  });
+  /** owner-1 comes first, so the run's own context is the owner. support-1
+   *  is an Act-as seat (an accepted owner row with an expiry). */
+  const MEMBERS = [
+    member('owner-1', 'owner'),
+    member('admin-1', 'admin'),
+    member('admin-2', 'admin'),
+    member('manager-1', 'manager'),
+    member('staff-1', 'staff'),
+    member('support-1', 'owner', { impersonation_expires_at: '2026-01-01T01:00:00Z' }),
+  ];
+  type Override = { organization_id: string; permission: string; granted: boolean };
+  const state: {
+    roleOverrides: Array<Override & { role: string }>;
+    userOverrides: Array<Override & { user_id: string }>;
+    roleRead: QueryResult | null;
+  } = { roleOverrides: [], userOverrides: [], roleRead: null };
+
+  beforeEach(() => {
+    state.roleOverrides = [];
+    state.userOverrides = [];
+    state.roleRead = null;
+  });
+
+  function runWithMembers(summary: RecurringRunSummary = { ...EMPTY, created: 1 }) {
+    summaryHolder.summary = summary;
+    adminHolder.client = makeSupabaseStub({
+      'organization_modules.select': {
+        data: [{ organization_id: 'org-1', module_id: 'purchase_orders' }],
+        error: null,
+      },
+      'organizations.select': { data: { plan: 'pro' }, error: null },
+      'organization_members.select': servedLikePostgrest(MEMBERS),
+      'role_permission_overrides.select': (call: MockCall) =>
+        state.roleRead ?? servedLikePostgrest(state.roleOverrides)(call),
+      'user_permission_overrides.select': (call: MockCall) =>
+        servedLikePostgrest(state.userOverrides)(call),
+    }).client;
+    return GET(
+      new Request('https://test.local/api/cron/recurring-pos', {
+        headers: { authorization: 'Bearer test-cron-secret' },
+      }),
+    );
+  }
+
+  const told = () =>
+    createNotification.mock.calls.map(([a]) => (a as { userId: string }).userId).sort();
+  const adminReports = () =>
+    vi
+      .mocked(reportError)
+      .mock.calls.filter(([, context]) => context.tag === 'cron.recurring-pos.admins');
+
+  it('with no overrides, every accepted owner and admin is told, never an Act-as seat (unchanged)', async () => {
+    await runWithMembers();
+    expect(told()).toEqual(['admin-1', 'admin-2', 'owner-1']);
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Recurring purchase orders ran',
+        link: '/dashboard/purchase-orders',
+      }),
+    );
+  });
+
+  it("an admin whose purchase_orders:manage the admin's own override took away is not told", async () => {
+    state.userOverrides = [
+      {
+        organization_id: 'org-1',
+        user_id: 'admin-1',
+        permission: 'purchase_orders:manage',
+        granted: false,
+      },
+    ];
+    await runWithMembers();
+    expect(told()).toEqual(['admin-2', 'owner-1']);
+  });
+
+  it("an admin whose purchase_orders:read the admin's own override took away is not told", async () => {
+    state.userOverrides = [
+      {
+        organization_id: 'org-1',
+        user_id: 'admin-2',
+        permission: 'purchase_orders:read',
+        granted: false,
+      },
+    ];
+    await runWithMembers();
+    expect(told()).toEqual(['admin-1', 'owner-1']);
+  });
+
+  it('a role override that takes purchase_orders:manage from admins leaves only the owner', async () => {
+    state.roleOverrides = [
+      {
+        organization_id: 'org-1',
+        role: 'admin',
+        permission: 'purchase_orders:manage',
+        granted: false,
+      },
+    ];
+    await runWithMembers();
+    expect(told()).toEqual(['owner-1']);
+  });
+
+  it('a manager or staff member granted both permissions is not added', async () => {
+    state.userOverrides = [
+      {
+        organization_id: 'org-1',
+        user_id: 'manager-1',
+        permission: 'purchase_orders:manage',
+        granted: true,
+      },
+      {
+        organization_id: 'org-1',
+        user_id: 'staff-1',
+        permission: 'purchase_orders:manage',
+        granted: true,
+      },
+      {
+        organization_id: 'org-1',
+        user_id: 'staff-1',
+        permission: 'purchase_orders:read',
+        granted: true,
+      },
+    ];
+    await runWithMembers();
+    expect(told()).toEqual(['admin-1', 'admin-2', 'owner-1']);
+  });
+
+  it('a failed role override read tells nobody and is reported once', async () => {
+    state.roleRead = { data: null, error: { message: 'role overrides unavailable' } };
+    const res = await runWithMembers();
+    expect(res.status).toBe(200);
+    expect(createNotification).not.toHaveBeenCalled();
+    const reports = adminReports();
+    expect(reports).toHaveLength(1);
+    expect((reports[0]?.[0] as Error).message).toBe('role overrides unavailable');
+    expect(reports[0]?.[1]).toEqual({
+      tag: 'cron.recurring-pos.admins',
+      level: 'warning',
+      extra: { orgId: 'org-1' },
     });
   });
 });

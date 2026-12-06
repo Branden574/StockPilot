@@ -10,9 +10,11 @@ import type {
 } from '@stockpilot/core';
 
 import { env } from '@/lib/env';
+import { postgrestMessageText } from '@/server/services/lib/postgrest-error';
 
+import { MappingReadError } from '../mapping-read-error';
 import { buildBillFromReceipt, resolveVendor, round2, type BillLine } from './bill';
-import { QboClient, type QboEnv } from './client';
+import { QboApiError, QboClient, type QboEnv } from './client';
 import { buildReturnCreditJournalEntry, type ReturnCreditLine } from './creditmemo';
 import { refreshTokens } from './oauth';
 import { buildPurchaseOrderFromPo } from './purchase-order';
@@ -32,10 +34,21 @@ interface QboSettings {
 
 /** Classify a thrown QBO error as transient (retryable) vs caller-error. */
 function isRetryableQboError(e: unknown): boolean {
-  const status = (e as { status?: number })?.status ?? 0;
+  // A failed mapping read is StockPilot's own read, made before anything is
+  // posted, not a QuickBooks answer: retry it with backoff (docket S27). Its
+  // cause can carry PostgREST's status (200 or 204), which is no QuickBooks status.
+  if (e instanceof MappingReadError) return true;
+  // No Intuit HTTP answer: fetch threw (a failed lookup, a refused or reset
+  // connection), the call timed out, or a 2xx body could not be read. That
+  // read as status 0, a caller error, and the export went to dead on its first
+  // try (docket B81). Every create carries a fixed requestid (client.ts), so
+  // posting again cannot create a second Bill, purchase order, journal entry
+  // or vendor. `instanceof`, not "has a numeric status": a ListReadError
+  // carries PostgREST's status (200 or 204), which is no Intuit answer.
+  if (!(e instanceof QboApiError)) return true;
   // 429 (rate limit) / 5xx (server) / 401 (token, refreshed next tick) are
   // transient → retryable. Other 4xx are caller errors → not retryable.
-  return status === 429 || status >= 500 || status === 401;
+  return e.status === 429 || e.status >= 500 || e.status === 401;
 }
 
 /**
@@ -135,7 +148,7 @@ async function handlePurchaseOrderOrdered(
     .eq('id', event.aggregateId)
     .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
     .maybeSingle();
-  if (poErr) throw new Error(`purchase_orders select: ${poErr.message}`);
+  if (poErr) throw new Error(`purchase_orders select: ${postgrestMessageText(poErr)}`);
   if (!po) return { ok: true };
 
   const { data: supplier, error: supplierErr } = po.supplier_id
@@ -146,7 +159,7 @@ async function handlePurchaseOrderOrdered(
         .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
         .maybeSingle()
     : { data: null, error: null };
-  if (supplierErr) throw new Error(`suppliers select: ${supplierErr.message}`);
+  if (supplierErr) throw new Error(`suppliers select: ${postgrestMessageText(supplierErr)}`);
 
   // Book the GOODS amount (subtotal), not po.total. Since migration 0235 an
   // imported PO's total also includes financial-only charges (tax/freight/
@@ -231,14 +244,14 @@ async function handleReceiptPosted(
       .eq('id', event.aggregateId)
       .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
       .maybeSingle();
-    if (receiptErr) throw new Error(`receipts select: ${receiptErr.message}`);
+    if (receiptErr) throw new Error(`receipts select: ${postgrestMessageText(receiptErr)}`);
     if (!receipt) return { ok: true };
 
     const { data: lines, error: linesErr } = await admin
       .from('receipt_lines')
       .select('qty_accepted_base, unit_cost')
       .eq('receipt_id', receipt.id);
-    if (linesErr) throw new Error(`receipt_lines select: ${linesErr.message}`);
+    if (linesErr) throw new Error(`receipt_lines select: ${postgrestMessageText(linesErr)}`);
 
     const { data: po, error: poErr } = receipt.purchase_order_id
       ? await admin
@@ -247,7 +260,7 @@ async function handleReceiptPosted(
           .eq('id', receipt.purchase_order_id)
           .maybeSingle()
       : { data: null, error: null };
-    if (poErr) throw new Error(`purchase_orders select: ${poErr.message}`);
+    if (poErr) throw new Error(`purchase_orders select: ${postgrestMessageText(poErr)}`);
 
     const { data: supplier, error: supplierErr } = po?.supplier_id
       ? await admin
@@ -257,7 +270,7 @@ async function handleReceiptPosted(
         .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
         .maybeSingle()
       : { data: null, error: null };
-    if (supplierErr) throw new Error(`suppliers select: ${supplierErr.message}`);
+    if (supplierErr) throw new Error(`suppliers select: ${postgrestMessageText(supplierErr)}`);
 
     // Normalize the lines once. `?? 0` keeps a null/undefined column (or a value
     // that doesn't parse) from becoming NaN, which JSON-serializes to null and
@@ -370,7 +383,7 @@ async function handleReturnClosed(
     .eq('id', event.aggregateId)
     .eq('organization_id', conn.organizationId) // defense-in-depth: tenant-scope the rehydration
     .maybeSingle();
-  if (retErr) throw new Error(`returns select: ${retErr.message}`);
+  if (retErr) throw new Error(`returns select: ${postgrestMessageText(retErr)}`);
   if (!ret) return { ok: true };
 
   // Rehydrate the lines + each source order line's unit cost (the credited
@@ -379,7 +392,7 @@ async function handleReturnClosed(
     .from('return_lines')
     .select('quantity, order_request_line:order_request_lines!order_request_line_id (unit_cost_at_request)')
     .eq('return_id', ret.id);
-  if (linesErr) throw new Error(`return_lines select: ${linesErr.message}`);
+  if (linesErr) throw new Error(`return_lines select: ${postgrestMessageText(linesErr)}`);
 
   const creditLines: ReturnCreditLine[] = (
     (lines ?? []) as Array<{

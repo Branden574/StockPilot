@@ -1,14 +1,26 @@
 import 'server-only';
 
+import { parseCookieHeader } from '@supabase/ssr';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 import { env } from '@/lib/env';
+import { reportError } from '@/lib/error-reporter';
+import { accessTokenFromAuthCookie, authCookieKey } from '@/lib/supabase/auth-cookie';
 import { createClient } from '@/lib/supabase/server';
 import { guardedServerSupabaseFetch } from '@/lib/supabase/url-length-guard.server';
 import { loadEffectivePermissions } from '@/lib/auth/effective-permissions';
-import { effectiveModules } from '@/lib/modules/effective-modules';
+import { effectiveModules, NON_CORE_MODULE_IDS } from '@/lib/modules/effective-modules';
+import { moduleSetFromReads } from '@/lib/modules/module-state';
 import { accountIsDisabledOrThrow, loadAccountStatus } from '@/lib/auth/account-status';
+import {
+  authCheckDidNotAnswer,
+  forgetApiRefusal,
+  noteApiRefusal,
+  tokenMayStillBeCurrent,
+} from '@/lib/auth/api-refusal';
 import { bearerTokenFrom, refusesCrossSiteCookieWrite } from '@/lib/auth/cross-site-request';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
 import type { ServiceContext } from '@/server/services/context';
 
 import {
@@ -18,9 +30,82 @@ import {
 } from '@/lib/auth/request-context-bundle';
 
 import type { Role, Database, ModuleId, Permission } from '@stockpilot/core';
-import { effectivePermissions, isAdminRole } from '@stockpilot/core';
+import {
+  authenticatorSetUpOwed,
+  effectivePermissions,
+  policyRequiresAuthenticator,
+  stepUpOwed,
+  unwrapOrganizationEmbed,
+} from '@stockpilot/core';
 
-import { enforcedMfaPolicy, type MfaPolicy } from '@/lib/auth/mfa-policy';
+import {
+  enforcedMfaPolicy,
+  markMfaPolicyUnread,
+  mfaPolicyWasUnread,
+  readOrganizationMfaPolicy,
+  UNREADABLE_ORG_MFA_POLICY,
+  type MfaPolicy,
+} from '@/lib/auth/mfa-policy';
+
+/**
+ * The context, marked when the organization's authenticator policy behind it
+ * was not read (lib/auth/mfa-policy.ts markMfaPolicyUnread). The same object,
+ * with the same fields and values, either way.
+ */
+function withPolicyMark<T extends object>(ctx: T, policyUnread: boolean): T {
+  return policyUnread ? markMfaPolicyUnread(ctx) : ctx;
+}
+
+/** Why an organization's authenticator policy was not read. */
+type PolicyUnreadCause = 'hidden_row' | 'not_a_policy' | 'read_failed';
+
+/**
+ * At most one report per cause per this many milliseconds per server
+ * instance. Every request in the state still writes its console line; the
+ * report tells an operator the state exists (a phone sends a refused write
+ * again at every sync, so the requests repeat for as long as it lasts).
+ */
+const POLICY_UNREAD_REPORT_INTERVAL_MS = 10 * 60_000;
+const policyUnreadReportedAt = new Map<PolicyUnreadCause, number>();
+
+/** Test hook: forget when each cause was last reported. */
+export function resetPolicyUnreadReportsForTests(): void {
+  policyUnreadReportedAt.clear();
+}
+
+/**
+ * One warning report for the cause, unless one went out from this instance
+ * within the interval. It carries the cause code only: no organization, user,
+ * row value or address.
+ */
+function reportPolicyUnread(cause: PolicyUnreadCause): void {
+  const now = Date.now();
+  const last = policyUnreadReportedAt.get(cause);
+  const since = last === undefined ? null : now - last;
+  if (since !== null && since >= 0 && since < POLICY_UNREAD_REPORT_INTERVAL_MS) return;
+  policyUnreadReportedAt.set(cause, now);
+  void reportError(
+    new Error(
+      "An organization's authenticator policy could not be read; the request was held to the strictest policy",
+    ),
+    { tag: 'auth.mfa_policy.unread', level: 'warning', extra: { cause } },
+  );
+}
+
+/**
+ * Whether the organization row (or embed) that came back carries no policy
+ * this app knows: hidden from this member, or a value that is not a policy.
+ * When it does not, one log line with a fixed message and a cause code,
+ * never a value, id or address from the row, and the cause's report
+ * (reportPolicyUnread). A read that errors logs in its own catch instead.
+ */
+function policyNotReadFrom(org: Parameters<typeof readOrganizationMfaPolicy>[0]): boolean {
+  if (readOrganizationMfaPolicy(org) !== null) return false;
+  const cause = unwrapOrganizationEmbed(org) === null ? 'hidden_row' : 'not_a_policy';
+  console.warn('[api-context] authenticator policy not read:', cause);
+  reportPolicyUnread(cause);
+  return true;
+}
 
 /**
  * Mirror of resolveMfaState() in context.ts but parameterized over an
@@ -50,22 +135,40 @@ export function aalFromJwt(token: string): 'aal1' | 'aal2' | null {
   }
 }
 
+/** A session's assurance level; null when it cannot be read, which counts as not aal2. */
+type SessionAal = 'aal1' | 'aal2' | null;
+
+/**
+ * The level of the session the request came with, read only when a rule needs
+ * it: the bearer token's own claim (aalFromJwt), or on the cookie path the
+ * level of the validated user's own session (cookieSessionLevel).
+ */
+type SessionLevelReader = () => Promise<SessionAal>;
+
+/** A GoTrue user's factors, as getUser() returns them; only `status` is read. */
+type UserFactors = Array<{ status?: string }> | null | undefined;
+
 async function resolveApiMfaState(
   supabase: any,
   organizationId: string,
   role: Role,
-  // True when the (already validated) user has a verified TOTP factor —
-  // read off the GoTrue user object both paths have in hand, so it costs
-  // no extra auth round-trip. Enrollment escalates: an enrolled factor
-  // must be satisfied regardless of org policy (HI-6), and it decides the
-  // gate's error shape ('aal2_required' vs 'mfa_required').
-  hasVerifiedFactor: boolean,
-  // When provided (bearer path), AAL is read from the token's verified `aal`
-  // claim instead of getAuthenticatorAssuranceLevel() (which needs a stored
-  // session the bearer client doesn't have). null = couldn't read → fail closed.
-  bearerAal?: 'aal1' | 'aal2' | null,
+  // The (already validated) user's factors — read off the GoTrue user
+  // object both paths have in hand, so it costs no extra auth round-trip.
+  // A verified one escalates: an enrolled factor must be satisfied
+  // regardless of org policy, and it decides the gate's error shape
+  // ('aal2_required' vs 'mfa_required').
+  factors: UserFactors,
+  // The session's level, read only when MFA is required. Couldn't read
+  // (null, or a throw) → fail closed.
+  level: SessionLevelReader,
 ): Promise<{ mfaRequired: boolean; mfaSatisfied: boolean; mfaEnrolled: boolean }> {
+  // The factor list is read first: a list that cannot be read throws here,
+  // before the organization's policy is read.
+  userHasVerifiedFactor({ factors });
   let policy: MfaPolicy;
+  // Not read: the read failed, or the row came back hidden or with no policy
+  // it knows. The labels below are then marked (withPolicyMark).
+  let policyUnread = false;
   try {
     const { data: org, error } = await supabase
       .from('organizations')
@@ -80,10 +183,10 @@ async function resolveApiMfaState(
     // 'admins_required', so that fallback was more permissive than any real
     // organization's policy.
     //
-    // An unreadable authorization input must deny. This is what the page path
-    // already does (lib/dashboard/request-cache.ts throws on `error`, and
-    // resolveMfaState's catch fails closed) and what the sibling read in this
-    // same file already does ("an unreadable flag grants NOTHING").
+    // An unreadable policy never yields a lesser policy: the error is thrown
+    // here and the catch below holds the session to the strictest policy, as
+    // the page path does for a failed organization read (resolveMfaState in
+    // services/context.ts).
     //
     // Zero rows is not an error: `maybeSingle()` reports it as
     // `{ data: null, error: null }`. It means row level security hid the row
@@ -91,15 +194,25 @@ async function resolveApiMfaState(
     // policy instead of 'optional' (lib/auth/mfa-policy.ts).
     if (error) throw new Error(`mfa_policy unreadable: ${error.code || 'unknown'}`);
     policy = enforcedMfaPolicy(org);
+    policyUnread = policyNotReadFrom(org);
   } catch (err) {
-    // Fail CLOSED — assume MFA is required and unsatisfied. A flaky
-    // org lookup must NOT silently let an admin bypass MFA on the
-    // bearer/API path either. Mirrors resolveMfaState() in
-    // services/context.ts for parity between cookie and bearer flows.
+    // Fail CLOSED: a read that errors is held to the STRICTEST policy, exactly
+    // like a hidden row, never to a lesser one. A flaky org lookup must NOT
+    // let an admin bypass MFA on the bearer/API path.
+    //
+    // The strictest policy, not "unsatisfied whatever the session": that would
+    // be stricter than any policy an organization can have, and would answer
+    // a session at aal2, which every policy lets through, "Re-authenticate
+    // with MFA" when no code can help. all_required lets through only a
+    // session at aal2, and every other policy lets that session through too,
+    // so nothing passes here that the unread policy would refuse. Mirrors
+    // resolveMfaState() in services/context.ts.
     console.error('[resolveApiMfaState] failed:', err);
-    return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: hasVerifiedFactor };
+    reportPolicyUnread('read_failed');
+    policy = UNREADABLE_ORG_MFA_POLICY;
+    policyUnread = true;
   }
-  return mfaFromPolicy(supabase, policy, role, hasVerifiedFactor, bearerAal);
+  return withPolicyMark(await mfaFromPolicy(policy, role, factors, level), policyUnread);
 }
 
 /**
@@ -108,42 +221,42 @@ async function resolveApiMfaState(
  * straight over: it already came back with the membership.
  */
 async function mfaFromPolicy(
-  supabase: any,
   policy: MfaPolicy,
   role: Role,
-  hasVerifiedFactor: boolean,
-  bearerAal?: 'aal1' | 'aal2' | null,
+  factors: UserFactors,
+  level: SessionLevelReader,
 ): Promise<{ mfaRequired: boolean; mfaSatisfied: boolean; mfaEnrolled: boolean }> {
+  const hasVerifiedFactor = userHasVerifiedFactor({ factors });
   let mfaRequired = false;
   let mfaSatisfied = false;
   try {
-    const policyRequired =
-      policy === 'all_required' || (policy === 'admins_required' && isAdminRole(role));
+    // The one rule (@stockpilot/core): everyone under all_required, owners
+    // and admins under admins_required.
+    const policyRequired = policyRequiresAuthenticator(policy, role);
     // ENROLLMENT ESCALATES (HI-6): mirrors resolveMfaState() in
     // services/context.ts — a verified factor must be satisfied even under
     // an 'optional' policy, or a stolen password alone reaches the API at
     // AAL1 untouched.
     mfaRequired = policyRequired || hasVerifiedFactor;
+    // A policy that requires an authenticator is met only by an account that
+    // has one (the core rule, authenticatorSetUpOwed): the same answer
+    // resolveMfaState() in services/context.ts gives pages and Server Actions
+    // ('mfa_required', set one up first), with no level read.
+    if (authenticatorSetUpOwed(policy, role, factors)) {
+      return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false };
+    }
     if (mfaRequired) {
-      if (bearerAal !== undefined) {
-        // Bearer/API path: trust the verified token's own AAL claim.
-        mfaSatisfied = bearerAal === 'aal2';
-      } else {
-        // Cookie path: withApiContext() ran auth.getUser() on THIS client
-        // first, so the stored token decoded here is one the Auth server just
-        // accepted (the bearer path's rule), and auth-js does not log its
-        // insecure-user warning after a successful getUser().
-        const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        mfaSatisfied = data?.currentLevel === 'aal2';
-      }
+      // The bearer token's own claim, or the validated cookie user's own
+      // level: never a level read from a session the request cannot tie to
+      // the user it validated (docket S43a, review round 1).
+      mfaSatisfied = (await level()) === 'aal2';
     } else {
       mfaSatisfied = true;
     }
   } catch (err) {
-    // Fail CLOSED — assume MFA is required and unsatisfied. A flaky
-    // org lookup must NOT silently let an admin bypass MFA on the
-    // bearer/API path either. Mirrors resolveMfaState() in
-    // services/context.ts for parity between cookie and bearer flows.
+    // Fail CLOSED — the session's level could not be read, so MFA is
+    // required and unsatisfied. The policy is already known here; this
+    // catch covers the level read only.
     console.error('[resolveApiMfaState] failed:', err);
     return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: hasVerifiedFactor };
   }
@@ -186,12 +299,25 @@ async function mfaFromPolicy(
  * when the legacy loader cannot read a non-owner's, it throws
  * PermissionsUnavailableError, a 5xx, never the role's defaults and never the
  * `null` every route answers as 401 (docket S19).
+ *
+ * Neither path writes the request's work: this module and everything it loads
+ * only read (lib/auth/api-context.read-only.guard.test.ts). That is what lets
+ * apiContextGate (server/lib/api-context-gate.ts) answer those throws, and the
+ * membership choice's MembershipUnavailableError, as a 503 marked as refused
+ * before any write, which the phone may send again (docket S26). A write added
+ * here would make it send a change twice.
  */
 type ApiBundleResolution =
   /** Use the legacy reads. */
   | null
-  /** The bundle answered, and the answer is "no": 401, exactly as the legacy path would. */
-  | { ok: false }
+  /**
+   * The bundle answered, and the answer is "no": 401, exactly as the legacy
+   * path would. `disabled` when the no is the account's disable flag;
+   * `noMembership` when the account is active and the membership asked for
+   * (named, default or oldest) was not among its accepted ones
+   * (noteNoMembership).
+   */
+  | { ok: false; disabled?: true; noMembership?: true }
   | {
       ok: true;
       organizationId: string;
@@ -232,7 +358,7 @@ async function resolveApiContextFromBundle(
     // that into a 5xx through accountIsDisabledOrThrow, and it must keep doing
     // so. That IS a legitimate answer, so it stays quiet.
     if (!bundle.profile) return null;
-    if (bundle.profile.disabled_at !== null) return { ok: false };
+    if (bundle.profile.disabled_at !== null) return { ok: false, disabled: true };
 
     // The same three-step choice pickActiveMembership makes, against the same
     // accepted-memberships-only set, already ordered oldest first by 0355.
@@ -249,7 +375,7 @@ async function resolveApiContextFromBundle(
         null);
     // A requested organization the caller is not an accepted member of is a
     // refusal, not a fallback — the legacy path returns null for it too.
-    if (!held) return { ok: false };
+    if (!held) return { ok: false, noMembership: true };
     // No organization row means row level security hid it from a member, which
     // should not happen. Hand it to the legacy reads rather than invent a comp
     // flag here. They hold the session to the STRICTEST MFA policy, not
@@ -287,8 +413,101 @@ async function resolveApiContextFromBundle(
  * A missing `factors` array reads as unenrolled — identical to the
  * pre-HI-6 behavior for that user, never wider.
  */
-function userHasVerifiedFactor(user: { factors?: Array<{ status?: string }> | null }): boolean {
+function userHasVerifiedFactor(user: { factors?: UserFactors }): boolean {
   return (user.factors ?? []).some((f) => f.status === 'verified');
+}
+
+/**
+ * The assurance level of a COOKIE session, as the session of `userId`, the
+ * user getUser() just validated on this client: the `aal` of the access token
+ * the session holds once its signature checks out, and only when that token's
+ * subject is `userId` (readVerifiedSessionClaimsOf). Anything else is null,
+ * which every rule here counts as not aal2.
+ *
+ * WHY NOT getAuthenticatorAssuranceLevel() (docket S43a, review round 1). It
+ * LOADS the stored session again and decodes whatever that load returns, and a
+ * load refreshes the session, with the cookie's own refresh token, whenever the
+ * cookie's own `expires_at` says it is within 90 s of expiry (auth-js
+ * __loadSession). Whoever sends the cookie writes both fields: an enrolled
+ * member's aal1 access token (the password alone gives it), which getUser()
+ * validates, beside the refresh token of ANOTHER account's aal2 session, timed
+ * to pass the margin while GoTrue answers /user. The level then came from the
+ * other account's session, so the refusal below passed and the context was
+ * labelled satisfied. A refresh of the member's own session keeps its subject,
+ * so it still answers.
+ */
+async function cookieSessionLevel(supabase: any, userId: string): Promise<SessionAal> {
+  try {
+    return (await readVerifiedSessionClaimsOf(supabase, userId))?.aal ?? null;
+  } catch {
+    // Unreadable: null, which the rules count as not aal2.
+    return null;
+  }
+}
+
+/**
+ * core's stepUpOwed() over `factors`, with the level read only when it can
+ * matter: the rule owes nothing to an account with no verified factor at any
+ * level, so a caller who never enrolled pays no read.
+ */
+async function owesStepUp(
+  factors: Array<{ status?: string }> | null | undefined,
+  level: SessionLevelReader,
+): Promise<boolean> {
+  // Owed at no level at all means never owed: no verified factor, no read.
+  if (!stepUpOwed(factors, null)) return false;
+  return stepUpOwed(factors, await level());
+}
+
+/**
+ * Whether a COOKIE session still owes its authenticator code (docket S43a):
+ * core's stepUpOwed() over the user getUser() just returned and the level of
+ * THAT user's own session (cookieSessionLevel). An error, a throw, a missing
+ * level, or a session that now holds another account counts as not aal2
+ * (fail closed).
+ *
+ * Exported for the routes that build their own principal from the cookie
+ * session instead of calling withApiContext (the QuickBooks and Sage Intacct
+ * OAuth callbacks), so they ask the same question the same way
+ * (src/test/api-step-up.guard.test.ts holds them to it). Call it with the user
+ * getUser() returned on the same client.
+ */
+export async function cookieSessionOwesStepUp(
+  supabase: any,
+  user: { id: string; factors?: Array<{ status?: string }> | null },
+): Promise<boolean> {
+  return owesStepUp(user.factors, () => cookieSessionLevel(supabase, user.id));
+}
+
+/** The authenticator state a ServiceContext carries (mfaRequired, mfaSatisfied, mfaEnrolled). */
+export type SessionMfaState = Awaited<ReturnType<typeof resolveApiMfaState>>;
+
+/**
+ * The authenticator state of a COOKIE session in one organization, for the
+ * routes that build their own principal instead of calling withApiContext (the
+ * QuickBooks and Sage Intacct OAuth callbacks). The same decision
+ * withApiContext makes on its cookie path (resolveApiMfaState, the
+ * organization's policy through enforcedMfaPolicy, an unreadable or hidden
+ * policy held to the strictest one) and the one pages and Server Actions get
+ * from resolveMfaState in services/context.ts
+ * (api-context.page-parity.test.ts pins all three to one answer).
+ *
+ * A route refuses when `mfaRequired && !mfaSatisfied`, as assertPermission
+ * does, and hands the three values to any context it builds (the one it passes
+ * to audit() included), so that context describes the session as it was.
+ * src/test/api-step-up.guard.test.ts holds the listed routes to both. Call it
+ * with the user getUser() returned on the same client and the member's role in
+ * `organizationId`.
+ */
+export async function cookieSessionMfaState(
+  supabase: any,
+  user: { id: string; factors?: Array<{ status?: string }> | null },
+  organizationId: string,
+  role: Role,
+): Promise<SessionMfaState> {
+  return resolveApiMfaState(supabase, organizationId, role, user.factors, () =>
+    cookieSessionLevel(supabase, user.id),
+  );
 }
 
 /**
@@ -297,6 +516,11 @@ function userHasVerifiedFactor(user: { factors?: Array<{ status?: string }> | nu
  * bearer API paths populate ctx.enabledModules and assertModuleEnabled()
  * works inside API route handlers. Core modules are always treated as
  * enabled by assertModuleEnabled even if absent from this set.
+ *
+ * One difference from withContext(), on purpose (docket S81): when a read
+ * fails, the module state that read would have decided is unknown here, not
+ * off (lib/modules/module-state.ts), so a phone is never told a module is off
+ * because a read failed.
  */
 async function resolveApiEnabledModules(
   supabase: any,
@@ -318,23 +542,130 @@ async function resolveApiEnabledModules(
       .eq('id', organizationId)
       .maybeSingle(),
   ]);
+  // A failed read is NOT "off" (docket S81). supabase-js resolves it as
+  // `{ data: null, error }`, and a set built from that alone would be the set
+  // of an organization that switched every module off. So what the reads that
+  // worked say is on stays on (an unreadable flag still grants nothing); any
+  // other module's state is unknown, and asking about it, or listing the set,
+  // throws ModulesUnavailableError (lib/modules/module-state.ts), which the
+  // phone retries. Codes only: the message can quote request details.
+  //
+  // Only a list of rows that each name a module is an answer. postgrest-js
+  // resolves an empty body with no error and data null (a 2xx as it came, a
+  // 404 rewritten to 204), the same shape effective-permissions.ts refuses
+  // for the overrides, so that counts as a failed read too.
+  const rowsUnread =
+    Boolean(mods.error) ||
+    !Array.isArray(mods.data) ||
+    (mods.data as unknown[]).some(
+      (r) =>
+        !r || typeof r !== 'object' || typeof (r as { module_id?: unknown }).module_id !== 'string',
+    );
   if (mods.error) {
-    // Fail open for core / closed for optional (empty set). Log so a silent
-    // empty set is distinguishable from "org genuinely has no optional modules".
-    console.error('[resolveApiEnabledModules] failed:', mods.error);
+    console.error('[resolveApiEnabledModules] rows unreadable:', mods.error.code || 'unknown');
+  } else if (rowsUnread) {
+    console.error('[resolveApiEnabledModules] rows unreadable: not a list of module rows');
   }
+  // The comp flag is a NOT NULL boolean, so only an organization row that
+  // carries a boolean flag is an answer. No row without an error is row
+  // level security hiding it from a member, the case the one-round-trip read
+  // hands here on purpose (resolveApiContextFromBundle: `if
+  // (!held.organization) return null`); the MFA policy read above holds a
+  // hidden row to the strictest policy. Either way the flag was never seen,
+  // so it counts as a failed read and grants nothing.
+  const orgRow = org.data as { all_modules_comp?: unknown } | null;
+  const compUnread =
+    Boolean(org.error) ||
+    !orgRow ||
+    typeof orgRow !== 'object' ||
+    typeof orgRow.all_modules_comp !== 'boolean';
   if (org.error) {
-    // An unreadable flag grants NOTHING: fall back to the explicit rows.
-    console.error('[resolveApiEnabledModules] comp flag unreadable:', org.error);
+    console.error('[resolveApiEnabledModules] comp flag unreadable:', org.error.code || 'unknown');
   }
-  const comped = org.error
-    ? false
-    : (org.data as { all_modules_comp?: boolean | null } | null)?.all_modules_comp === true;
-  return effectiveModules(mods.data as Array<{ module_id: string }> | null, comped);
+  const comped = compUnread ? false : orgRow!.all_modules_comp === true;
+  const known = effectiveModules(
+    rowsUnread ? null : (mods.data as Array<{ module_id: string }>),
+    comped,
+  );
+  const readFailed = rowsUnread || compUnread;
+  return moduleSetFromReads(known, readFailed, NON_CORE_MODULE_IDS);
+}
+
+type ActiveMembership = { organization_id: string; role: Role };
+
+/** The reads pickActiveMembership makes, named in its log line. */
+type MembershipRead =
+  | 'membership_named'
+  | 'profile_default'
+  | 'membership_default'
+  | 'membership_oldest'
+  | 'membership_any';
+
+/**
+ * The text Postgres reads as the uuid in `X-Organization-Id`, in the spelling
+ * the one-round-trip read compares (lowercased, so any case). Any other text
+ * names no organization of anyone's.
+ */
+const ORGANIZATION_ID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One line naming the read and its code (never the message), then the refusal. */
+function membershipUnread(read: MembershipRead, code: string): never {
+  console.error('[pickActiveMembership] read did not answer, request refused:', read, code);
+  throw new MembershipUnavailableError();
+}
+
+type ListRead = { data: unknown; error: { code?: string } | null; status?: number };
+
+/**
+ * Runs one LIST read (at most one row: the reads below filter by a key or
+ * `.limit(1)`) and keeps only an answer: its row, or null when the list is
+ * empty. Only a list answered with status 200 is an answer. supabase-js
+ * RESOLVES a failed read as `{ data: null, error }`, and postgrest-js resolves
+ * four gateway answers with no error and data null (a 404 with an empty body,
+ * rewritten to 204; a 2xx with an empty body or the body `null`; a non-2xx
+ * whose body is JSON `null`). None is a list, so each refuses, the same rule
+ * the module rows above follow. A single-row read (`maybeSingle`) would turn
+ * an empty list into the same null, which is why these read a list.
+ */
+async function answerOf(
+  read: MembershipRead,
+  query: () => PromiseLike<ListRead>,
+): Promise<unknown> {
+  let res: ListRead;
+  try {
+    res = await query();
+  } catch {
+    return membershipUnread(read, 'threw');
+  }
+  if (res.error) return membershipUnread(read, res.error.code || 'unknown');
+  if (res.status !== 200 || !Array.isArray(res.data)) {
+    return membershipUnread(read, `no list (status ${res.status ?? 'none'})`);
+  }
+  if (res.data.length > 1) return membershipUnread(read, 'more than one row');
+  return res.data[0] ?? null;
 }
 
 /**
- * Resolves the active membership for a bearer-authenticated user.
+ * A membership read's answer: no row (null), or a row naming an organization
+ * and a role. A row without them was not an answer about this person's
+ * membership, so it refuses as a failed read does.
+ */
+function membershipFrom(read: MembershipRead, data: unknown): ActiveMembership | null {
+  if (data === null) return null;
+  const row = data as { organization_id?: unknown; role?: unknown };
+  if (
+    typeof row !== 'object' ||
+    Array.isArray(row) ||
+    typeof row.organization_id !== 'string' ||
+    typeof row.role !== 'string'
+  ) {
+    return membershipUnread(read, 'unexpected');
+  }
+  return { organization_id: row.organization_id, role: row.role as Role };
+}
+
+/**
+ * Resolves the active membership for an API request (both sign-in paths).
  *
  *   1. If the request carries `X-Organization-Id`, use that — but only
  *      after verifying the user actually belongs to it. A bad header
@@ -343,55 +674,287 @@ async function resolveApiEnabledModules(
  *      requested org was deleted/revoked.
  *   2. Otherwise honor `user_profiles.default_organization_id` (parity
  *      with the cookie path's loadSessionAndContext).
- *   3. Last resort: any active membership.
+ *   3. Last resort: the oldest accepted membership.
+ *
+ * Only an ANSWER moves the choice along (docket S90). "No row" is one: no
+ * membership in the named organization, or none at all, is null; no profile
+ * row, no default, or a default the person is no longer a member of goes on
+ * to step 3. A read that did not answer (an error, a thrown call, an answer
+ * that is not a list at status 200, a row without the columns asked for)
+ * throws MembershipUnavailableError: a retryable 5xx, never the null every
+ * route answers as 401. The choice moves
+ * to step 3 only on an answer, so a request is served in the oldest
+ * membership only when the reads said there is no usable default.
  */
 async function pickActiveMembership(
   supabase: any,
   userId: string,
   requestedOrgId: string | null,
-): Promise<{ organization_id: string; role: Role } | null> {
+): Promise<ActiveMembership | null> {
   if (requestedOrgId) {
-    const { data } = await supabase
-      .from('organization_members')
-      .select('organization_id, role')
-      .eq('user_id', userId)
-      .eq('organization_id', requestedOrgId)
-      .not('accepted_at', 'is', null)
-      .maybeSingle();
-    return (data as { organization_id: string; role: Role } | null) ?? null;
+    // Not an organization id: no membership, as the one-round-trip read
+    // answers it. Not sent to Postgres, whose answer to it is an error (22P02),
+    // which a phone with a damaged saved workspace would retry for ever.
+    if (!ORGANIZATION_ID_TEXT.test(requestedOrgId)) return null;
+    return membershipFrom(
+      'membership_named',
+      await answerOf('membership_named', () =>
+        supabase
+          .from('organization_members')
+          .select('organization_id, role')
+          .eq('user_id', userId)
+          .eq('organization_id', requestedOrgId)
+          .not('accepted_at', 'is', null)
+          .limit(1),
+      ),
+    );
   }
 
-  const { data: profile } = await supabase
-    .from('user_profiles')
-    .select('default_organization_id')
-    .eq('id', userId)
-    .maybeSingle();
-  const defaultOrgId =
-    (profile as { default_organization_id: string | null } | null)?.default_organization_id ?? null;
+  const profile = await answerOf('profile_default', () =>
+    supabase.from('user_profiles').select('default_organization_id').eq('id', userId).limit(1),
+  );
+  // No profile row is an answer: no default. A row is one only when it
+  // carries the column asked for, a uuid or null.
+  let defaultOrgId: string | null = null;
+  if (profile !== null) {
+    if (typeof profile !== 'object' || Array.isArray(profile)) {
+      membershipUnread('profile_default', 'unexpected');
+    }
+    const value = (profile as { default_organization_id?: unknown }).default_organization_id;
+    if (typeof value === 'string') defaultOrgId = value;
+    else if (value !== null) membershipUnread('profile_default', 'unexpected');
+  }
   if (defaultOrgId) {
-    const { data } = await supabase
-      .from('organization_members')
-      .select('organization_id, role')
-      .eq('user_id', userId)
-      .eq('organization_id', defaultOrgId)
-      .not('accepted_at', 'is', null)
-      .maybeSingle();
-    if (data) return data as { organization_id: string; role: Role };
+    const member = membershipFrom(
+      'membership_default',
+      await answerOf('membership_default', () =>
+        supabase
+          .from('organization_members')
+          .select('organization_id, role')
+          .eq('user_id', userId)
+          .eq('organization_id', defaultOrgId)
+          .not('accepted_at', 'is', null)
+          .limit(1),
+      ),
+    );
+    if (member) return member;
   }
 
-  const { data } = await supabase
-    .from('organization_members')
-    .select('organization_id, role')
-    .eq('user_id', userId)
-    .not('accepted_at', 'is', null)
-    // Oldest first, like loadSessionAndContext and get_request_context() (0355):
-    // the page and the cookie-authed /api calls it makes must agree on the
-    // organization of a user who has several and no valid default.
-    .order('created_at', { ascending: true })
-    .order('organization_id', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  return (data as { organization_id: string; role: Role } | null) ?? null;
+  return membershipFrom(
+    'membership_oldest',
+    await answerOf('membership_oldest', () =>
+      supabase
+        .from('organization_members')
+        .select('organization_id, role')
+        .eq('user_id', userId)
+        .not('accepted_at', 'is', null)
+        // Oldest first, like loadSessionAndContext and get_request_context() (0355):
+        // the page and the cookie-authed /api calls it makes must agree on the
+        // organization of a user who has several and no valid default.
+        .order('created_at', { ascending: true })
+        .order('organization_id', { ascending: true })
+        .limit(1),
+    ),
+  );
+}
+
+/**
+ * memberAndStatus's answer for an active account whose membership reads
+ * answered "none": withApiContext still answers null for it, as before.
+ */
+const NO_MEMBERSHIP = Symbol('no-membership');
+
+/**
+ * The membership choice and the account status, read in parallel, answered in
+ * one order on both API paths. null is the uniform 401 an anonymous caller
+ * gets.
+ *
+ *   1. A disabled account is null, whatever the membership reads answered.
+ *      The GoTrue ban normally rejects the request earlier, at getUser(); this
+ *      is the backstop for the window where the flag landed but the ban write
+ *      did not.
+ *   2. An UNREADABLE status throws AccountStatusUnavailableError, and a
+ *      membership read that did not answer throws MembershipUnavailableError
+ *      (pickActiveMembership). Each still refuses the request (an authz check
+ *      that cannot read its input must deny), but as a 5xx the client words as
+ *      retryable rather than as the 401 it words as "you do not have access to
+ *      that". Through apiContextGate either is the 503 marked as refused
+ *      before any write (docket S26), since nothing here writes. When both
+ *      reads of the profile row fail, the status refusal is the one thrown.
+ *   3. No membership (the reads answered "none") is null.
+ *
+ * Every null for a disabled account marks the request `account_disabled`
+ * (lib/auth/api-refusal.ts): the caller's identity was verified before this
+ * runs, so the route may tell that account why. That includes a disabled
+ * account whose membership reads answered "none" (the membership policies
+ * refuse a disabled account, migration 0310), while an unreadable status
+ * there stays the plain null it was.
+ */
+async function memberAndStatus(
+  supabase: any,
+  userId: string,
+  requestedOrgId: string | null,
+  req: Request | undefined,
+): Promise<ActiveMembership | typeof NO_MEMBERSHIP | null> {
+  const [picked, status] = await Promise.all([
+    pickActiveMembership(supabase, userId, requestedOrgId).then(
+      (member) => ({ member }),
+      (error: unknown) => ({ error }),
+    ),
+    loadAccountStatus(supabase, userId),
+  ]);
+  if ('error' in picked) {
+    if (accountIsDisabledOrThrow(status)) return refusedAsDisabled(req);
+    throw picked.error;
+  }
+  if (!picked.member) {
+    if (status === 'disabled') return refusedAsDisabled(req);
+    // An active account with no membership the reads chose: the same null,
+    // told apart for accountContextWithoutMembership (B157). An unreadable
+    // status stays the plain null it was.
+    return status === 'active' ? NO_MEMBERSHIP : null;
+  }
+  if (accountIsDisabledOrThrow(status)) return refusedAsDisabled(req);
+  return picked.member;
+}
+
+/** The null of a verified identity whose account is disabled, marked so the route can say so. */
+function refusedAsDisabled(req: Request | undefined): null {
+  noteApiRefusal(req, 'account_disabled');
+  return null;
+}
+
+/**
+ * What withApiContext had verified about a request it answered null only
+ * because the account has no membership it could serve: the user GoTrue
+ * validated (past the cross-site rule and the step-up refusal), with an
+ * active account status, the client bound to that user, and its factors and
+ * session level. Read only by accountContextWithoutMembership (B157).
+ */
+interface NoMembershipSeen {
+  userId: string;
+  supabase: ServiceContext['supabase'];
+  factors: UserFactors;
+  level: SessionLevelReader;
+}
+
+/**
+ * Per request object (a WeakMap: nothing outlives the request). Each
+ * withApiContext call first overwrites its request's entry with null, so a
+ * judgment never carries over to a later one of the same request.
+ */
+const noMembershipSeen = new WeakMap<Request, NoMembershipSeen | null>();
+
+/** The null withApiContext answers when the account has no membership it could serve, noted (B157). */
+function noteNoMembership(req: Request | undefined, seen: NoMembershipSeen): null {
+  if (req) noMembershipSeen.set(req, seen);
+  return null;
+}
+
+/**
+ * The context of the account-deletion routes (B157): a ServiceContext for a
+ * member, exactly as withApiContext builds it, or for an account with no
+ * accepted membership at all, the verified user with no organization
+ * (accountContextWithoutMembership).
+ */
+export interface ApiAccountContext {
+  organizationId: string | null;
+  userId: string;
+  supabase: ServiceContext['supabase'];
+  mfaRequired: boolean;
+  mfaSatisfied: boolean;
+  mfaEnrolled?: boolean;
+}
+
+/**
+ * For the two routes that delete the caller's own account
+ * (/api/v1/account/delete and /api/v1/account/delete/code) only, called right
+ * after withApiContext answered null for the SAME request: the account's own
+ * context when that null was for an account with no accepted membership at
+ * all (invited and never accepted, or removed from its last organization), so
+ * it can still delete itself from the phone, as the website lets it through
+ * /onboarding. That is no parity of confirmation: deleteOwnAccountAction needs
+ * no organization context, but it always requires the password or the emailed
+ * code from an account with no authenticator (aal2 from one with one). Null for
+ * every other null, which the route answers as before (signedOutAnswer reads
+ * the request's marks, which this never sets).
+ *
+ * Everything withApiContext checks before the membership still decided: the
+ * token or cookie session was verified, a cookie write from another origin
+ * was refused, a session that owes its authenticator code was refused, and a
+ * disabled account (or one whose status could not be read) never gets here.
+ * Then one read with the user's own client: any accepted membership at all.
+ * One found (the request named an organization it is not in, or one joined
+ * meanwhile) is null, the 401 it is today. A read that does not answer throws
+ * MembershipUnavailableError, as the membership reads above do.
+ *
+ * The authenticator labels: with no organization, no policy requires an
+ * authenticator of the account, so they are what an organization whose policy
+ * requires none of the member gives (mfaFromPolicy): a verified authenticator
+ * must be satisfied (aal2; a session at aal1 was refused above), and an
+ * account with none is not required one. So the delete route answers such an
+ * account as it answers such a member: with its password or the emailed code
+ * by the web's rule, and with the typed word alone (what the installed
+ * phone's Settings sends) by the policy answer, only for a bearer request,
+ * still subject to the route's last check of the account's factors before
+ * the delete. The route holds a cookie session of such an account to the
+ * web's rule (password or code).
+ */
+export async function accountContextWithoutMembership(
+  req: Request,
+): Promise<ApiAccountContext | null> {
+  const seen = noMembershipSeen.get(req) ?? null;
+  if (!seen) return null;
+  // One use per judgment.
+  noMembershipSeen.set(req, null);
+  const any = await answerOf('membership_any', () =>
+    (seen.supabase as any)
+      .from('organization_members')
+      .select('organization_id')
+      .eq('user_id', seen.userId)
+      .not('accepted_at', 'is', null)
+      .limit(1),
+  );
+  if (any !== null) return null;
+  const mfaEnrolled = userHasVerifiedFactor({ factors: seen.factors });
+  // Required only by an enrolled authenticator (HI-6, as in mfaFromPolicy).
+  let mfaSatisfied = !mfaEnrolled;
+  if (mfaEnrolled) {
+    try {
+      mfaSatisfied = (await seen.level()) === 'aal2';
+    } catch {
+      // Unreadable: not aal2 (fail closed).
+      mfaSatisfied = false;
+    }
+  }
+  return {
+    organizationId: null,
+    userId: seen.userId,
+    supabase: seen.supabase,
+    mfaRequired: mfaEnrolled,
+    mfaSatisfied,
+    mfaEnrolled,
+  };
+}
+
+/**
+ * Whether the session the request's auth cookie holds has an access token
+ * that may still be good (lib/auth/api-refusal.ts tokenMayStillBeCurrent):
+ * the cookie read as @supabase/ssr reads it (lib/supabase/auth-cookie.ts),
+ * with no client, no network call and no cookie written. False for a cookie
+ * that does not read as a session. Used only to choose between the 401 and
+ * the retryable 503 when the auth server gave no verdict.
+ */
+async function cookieSessionMayStillBeCurrent(
+  cookieHeader: string,
+  nowMs: number,
+): Promise<boolean> {
+  const cookies = parseCookieHeader(cookieHeader);
+  const token = await accessTokenFromAuthCookie(
+    (name) => cookies.find((c) => c.name === name)?.value,
+    authCookieKey(env.NEXT_PUBLIC_SUPABASE_URL),
+  );
+  return token !== null && tokenMayStillBeCurrent(token, nowMs);
 }
 
 /**
@@ -434,6 +997,29 @@ function logRefusedCrossSiteWrite(req: Request): void {
 }
 
 /**
+ * One info line per request refused because its session still owes the
+ * authenticator code (docket S43a), so the refusal of a real person's phone or
+ * tab shows in the runtime logs. Info, not a report: a phone that is not
+ * updated yet makes a few of these a minute at its code screen, and that is
+ * the rule working, not a fault. The method, the path and which way the
+ * session came (bearer or cookie): never the query string, a token, a cookie
+ * or an address.
+ */
+function logStepUpRefused(req: Request | undefined, via: 'bearer' | 'cookie'): void {
+  let path = '(unreadable)';
+  try {
+    if (req) path = new URL(req.url).pathname;
+  } catch {
+    // Keep the placeholder.
+  }
+  console.info('[api-context] refused a session that still owes its authenticator code', {
+    method: req?.method ?? '(none)',
+    path,
+    via,
+  });
+}
+
+/**
  * Builds a ServiceContext for use inside an API route handler. Two paths:
  *
  *   1. Cookie-based (web fetches from the dashboard) — uses the SSR
@@ -448,14 +1034,46 @@ function logRefusedCrossSiteWrite(req: Request): void {
  * 401. Redirect-to-/signin behavior is intentionally NOT done here
  * because API routes don't have a useful redirect target.
  *
+ * Two nulls are marked on the request (lib/auth/api-refusal.ts), and a route
+ * that answers its null through signedOutAnswer (server/lib/api-signed-out.ts)
+ * says so: `auth_unavailable` when the auth server gave no verdict on a token
+ * that may be good (a retryable 503 instead of the 401), and
+ * `account_disabled` when the verified identity's account is disabled (the
+ * route's 401 body plus `reason: 'account_disabled'`). Every other null leaves
+ * no mark.
+ *
  * The cookie path also returns null for a write (any method but GET, HEAD and
  * OPTIONS) that a browser did not send from a page of this origin, before the
  * session is read: another origin, one it will not name, or neither Origin nor
  * Sec-Fetch-Site at all (docket S14, lib/auth/cross-site-request.ts). Pass the
  * request the route received, or one built from it with the same method, URL
  * and headers: the rule reads all three.
+ *
+ * Both paths return null, right after the identity check and before anything
+ * is read, for an account with a verified authenticator factor whose session
+ * is not aal2 (docket S43a, core stepUpOwed): a password alone reads nothing
+ * through the API. Before, the session was only labelled (mfaRequired,
+ * mfaSatisfied) and the refusal was left to assertPermission, which the
+ * snapshot, the order reads and the exports never call. Null, not a 403:
+ * every route answers it as its own 401, and phones already installed retry a
+ * 401 and keep their queued work, where a 403 would drop it. The level is the
+ * validated user's own: the bearer token's claim, or on the cookie path the
+ * verified token of a session whose subject is the user getUser() returned
+ * (cookieSessionLevel), so a cookie that refreshes into another account's
+ * session mid-request reads as not aal2, for the refusal and the label alike.
+ * `opts.allowStepUpPending` skips that one refusal, for a route that must
+ * answer before the code (AAL1_ROUTES in src/test/api-step-up.guard.test.ts,
+ * the only files allowed to pass it). Such a route gets the context as
+ * before, labelled mfaSatisfied false, so assertPermission still refuses it
+ * every permission.
  */
-export async function withApiContext(req?: Request): Promise<ServiceContext | null> {
+export async function withApiContext(
+  req?: Request,
+  opts?: { allowStepUpPending?: true },
+): Promise<ServiceContext | null> {
+  // A mark from an earlier judgment of the same request never carries over.
+  forgetApiRefusal(req);
+  if (req) noMembershipSeen.set(req, null);
   const bearer = bearerTokenFrom(req);
 
   if (bearer) {
@@ -466,7 +1084,29 @@ export async function withApiContext(req?: Request): Promise<ServiceContext | nu
       env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     );
     const { data: userRes, error } = await adminAuth.auth.getUser(bearer);
-    if (error || !userRes.user) return null;
+    if (error || !userRes.user) {
+      // The auth server gave no verdict on a token that may be good: the
+      // route answers a retryable 503, not a 401 (lib/auth/api-refusal.ts).
+      // A malformed or expired token keeps its 401 even then.
+      if (authCheckDidNotAnswer(error) && tokenMayStillBeCurrent(bearer, Date.now())) {
+        noteApiRefusal(req, 'auth_unavailable');
+      }
+      return null;
+    }
+
+    // THE AUTHENTICATOR CODE (docket S43a). The factors are GoTrue's answer for
+    // this token's user; the level is the token's own claim, safe to read now
+    // that GoTrue accepted the token. Refused before the client below exists,
+    // so nothing is read for it.
+    const bearerAal = aalFromJwt(bearer);
+    if (!opts?.allowStepUpPending && stepUpOwed(userRes.user.factors, bearerAal)) {
+      logStepUpRefused(req, 'bearer');
+      return null;
+    }
+    // The bearer client has no stored session, so the MFA label reads the
+    // level from the token itself too (already verified above by
+    // adminAuth.auth.getUser(bearer)).
+    const level: SessionLevelReader = async () => bearerAal;
 
     const supabase = createSupabaseClient<Database>(
       env.NEXT_PUBLIC_SUPABASE_URL,
@@ -486,57 +1126,47 @@ export async function withApiContext(req?: Request): Promise<ServiceContext | nu
     // One round trip for membership, account status, MFA policy, modules and
     // permissions. Falls through to the reads below whenever it cannot answer.
     const fast = await resolveApiContextFromBundle(supabase, userRes.user.id, requestedOrgId);
+    const seen: NoMembershipSeen = {
+      userId: userRes.user.id,
+      supabase: supabase as unknown as ServiceContext['supabase'],
+      factors: userRes.user.factors,
+      level,
+    };
     if (fast) {
-      if (!fast.ok) return null;
-      return holdMembership<ServiceContext>(
-        {
-          organizationId: fast.organizationId,
-          userId: userRes.user.id,
-          role: fast.role,
-          permissions: fast.permissions,
-          supabase,
-          ...(await mfaFromPolicy(
+      if (!fast.ok) {
+        if (fast.disabled) return refusedAsDisabled(req);
+        return fast.noMembership ? noteNoMembership(req, seen) : null;
+      }
+      return withPolicyMark(
+        holdMembership<ServiceContext>(
+          {
+            organizationId: fast.organizationId,
+            userId: userRes.user.id,
+            role: fast.role,
+            permissions: fast.permissions,
             supabase,
-            fast.mfaPolicy,
-            fast.role,
-            userHasVerifiedFactor(userRes.user),
-            // The bearer client has no stored session, so read AAL from the token
-            // itself (already verified above by adminAuth.auth.getUser(bearer)).
-            aalFromJwt(bearer),
-          )),
-          enabledModules: fast.enabledModules,
-        },
-        fast.held,
+            ...(await mfaFromPolicy(fast.mfaPolicy, fast.role, userRes.user.factors, level)),
+            enabledModules: fast.enabledModules,
+          },
+          fast.held,
+        ),
+        policyNotReadFrom(fast.held.organization),
       );
     }
 
-    // Status and membership in parallel. The status read is NOT free on this
-    // path: pickActiveMembership returns before touching user_profiles whenever
-    // an org header is present, which is every mobile request. Issuing both at
-    // once keeps the added latency off the hot path.
-    const [member, status] = await Promise.all([
-      pickActiveMembership(supabase, userRes.user.id, requestedOrgId),
-      loadAccountStatus(supabase, userRes.user.id),
-    ]);
+    // Status and membership in parallel (memberAndStatus). The status read is
+    // NOT free on this path: pickActiveMembership returns before touching
+    // user_profiles whenever an org header is present, which is every mobile
+    // request. Issuing both at once keeps the added latency off the hot path.
+    const member = await memberAndStatus(supabase, userRes.user.id, requestedOrgId, req);
+    if (member === NO_MEMBERSHIP) return noteNoMembership(req, seen);
     if (!member) return null;
-    // A disabled account gets the same uniform 401 an anonymous caller gets.
-    // The GoTrue ban normally rejects this request one line earlier at
-    // getUser(); this is the backstop for the window where the flag landed but
-    // the ban write did not.
-    //
-    // An UNREADABLE status throws instead: it still refuses the request (an
-    // authz check that cannot read its input must deny), but as a 5xx the
-    // client words as retryable rather than as the 401 it words as "you do not
-    // have access to that".
-    if (accountIsDisabledOrThrow(status)) return null;
     const mfa = await resolveApiMfaState(
       supabase,
       member.organization_id as string,
       member.role as Role,
-      userHasVerifiedFactor(userRes.user),
-      // The bearer client has no stored session, so read AAL from the token
-      // itself (already verified above by adminAuth.auth.getUser(bearer)).
-      aalFromJwt(bearer),
+      userRes.user.factors,
+      level,
     );
     const enabledModules = await resolveApiEnabledModules(
       supabase,
@@ -548,17 +1178,20 @@ export async function withApiContext(req?: Request): Promise<ServiceContext | nu
       userRes.user.id,
       member.role as Role,
     );
-    return {
-      organizationId: member.organization_id as string,
-      userId: userRes.user.id,
-      role: member.role as Role,
-      permissions,
-      supabase,
-      mfaRequired: mfa.mfaRequired,
-      mfaSatisfied: mfa.mfaSatisfied,
-      mfaEnrolled: mfa.mfaEnrolled,
-      enabledModules,
-    };
+    return withPolicyMark(
+      {
+        organizationId: member.organization_id as string,
+        userId: userRes.user.id,
+        role: member.role as Role,
+        permissions,
+        supabase,
+        mfaRequired: mfa.mfaRequired,
+        mfaSatisfied: mfa.mfaSatisfied,
+        mfaEnrolled: mfa.mfaEnrolled,
+        enabledModules,
+      },
+      mfaPolicyWasUnread(mfa),
+    );
   }
 
   // Cookie path (existing web flow). Mirrors the bearer path's
@@ -600,45 +1233,75 @@ export async function withApiContext(req?: Request): Promise<ServiceContext | nu
   const supabase = await createClient();
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (!user) {
+    // As on the bearer path: no verdict from the auth server is a retryable
+    // 503, and only for a session whose access token may still be good. A
+    // cookie that does not read as a session, or whose access token is
+    // malformed or already expired (its refresh then failed too), keeps the
+    // 401 it has always had.
+    if (
+      authCheckDidNotAnswer(userError) &&
+      (await cookieSessionMayStillBeCurrent(cookieHeader, Date.now()))
+    ) {
+      noteApiRefusal(req, 'auth_unavailable');
+    }
+    return null;
+  }
+
+  // The level of THIS user's own session (cookieSessionLevel), read at most
+  // once and only when a rule needs it: the refusal below and the MFA label
+  // further down take the same answer.
+  let levelRead: Promise<SessionAal> | undefined;
+  const level: SessionLevelReader = () => (levelRead ??= cookieSessionLevel(supabase, user.id));
+
+  // The same rule as the bearer path, with this user's own level, before the
+  // context read below (docket S43a).
+  if (!opts?.allowStepUpPending && (await owesStepUp(user.factors, level))) {
+    logStepUpRefused(req, 'cookie');
+    return null;
+  }
 
   const requestedOrgId = req?.headers.get('x-organization-id') ?? null;
 
   // Same one round trip as the bearer branch above.
   const fast = await resolveApiContextFromBundle(supabase, user.id, requestedOrgId);
+  const seen: NoMembershipSeen = { userId: user.id, supabase, factors: user.factors, level };
   if (fast) {
-    if (!fast.ok) return null;
-    return holdMembership<ServiceContext>(
-      {
-        organizationId: fast.organizationId,
-        userId: user.id,
-        role: fast.role,
-        permissions: fast.permissions,
-        supabase,
-        // No bearer AAL on this path: the cookie client reads its own assurance
-        // level, exactly as it did before.
-        ...(await mfaFromPolicy(supabase, fast.mfaPolicy, fast.role, userHasVerifiedFactor(user))),
-        enabledModules: fast.enabledModules,
-      },
-      fast.held,
+    if (!fast.ok) {
+      if (fast.disabled) return refusedAsDisabled(req);
+      return fast.noMembership ? noteNoMembership(req, seen) : null;
+    }
+    return withPolicyMark(
+      holdMembership<ServiceContext>(
+        {
+          organizationId: fast.organizationId,
+          userId: user.id,
+          role: fast.role,
+          permissions: fast.permissions,
+          supabase,
+          ...(await mfaFromPolicy(fast.mfaPolicy, fast.role, user.factors, level)),
+          enabledModules: fast.enabledModules,
+        },
+        fast.held,
+      ),
+      policyNotReadFrom(fast.held.organization),
     );
   }
 
-  // Same parallel shape as the bearer branch above — a disabled account is
-  // refused with the same uniform null (401) an anonymous caller gets.
-  const [member, status] = await Promise.all([
-    pickActiveMembership(supabase, user.id, requestedOrgId),
-    loadAccountStatus(supabase, user.id),
-  ]);
+  // Same parallel reads and the same order of answers as the bearer branch
+  // above (memberAndStatus).
+  const member = await memberAndStatus(supabase, user.id, requestedOrgId, req);
+  if (member === NO_MEMBERSHIP) return noteNoMembership(req, seen);
   if (!member) return null;
-  if (accountIsDisabledOrThrow(status)) return null;
 
   const mfa = await resolveApiMfaState(
     supabase,
     member.organization_id as string,
     member.role as Role,
-    userHasVerifiedFactor(user),
+    user.factors,
+    level,
   );
   const enabledModules = await resolveApiEnabledModules(supabase, member.organization_id as string);
   const permissions = await loadEffectivePermissions(
@@ -647,15 +1310,18 @@ export async function withApiContext(req?: Request): Promise<ServiceContext | nu
     user.id,
     member.role as Role,
   );
-  return {
-    organizationId: member.organization_id as string,
-    userId: user.id,
-    role: member.role as Role,
-    permissions,
-    supabase,
-    mfaRequired: mfa.mfaRequired,
-    mfaSatisfied: mfa.mfaSatisfied,
-    mfaEnrolled: mfa.mfaEnrolled,
-    enabledModules,
-  };
+  return withPolicyMark(
+    {
+      organizationId: member.organization_id as string,
+      userId: user.id,
+      role: member.role as Role,
+      permissions,
+      supabase,
+      mfaRequired: mfa.mfaRequired,
+      mfaSatisfied: mfa.mfaSatisfied,
+      mfaEnrolled: mfa.mfaEnrolled,
+      enabledModules,
+    },
+    mfaPolicyWasUnread(mfa),
+  );
 }

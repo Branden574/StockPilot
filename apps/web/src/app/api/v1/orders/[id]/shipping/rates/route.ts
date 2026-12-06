@@ -2,10 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ShippingService } from '@/server/services/shipping';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle: each call creates a (non-billable) EasyPost shipment.
   // 20/min is plenty for real rate-shopping; caps abuse of the carrier API.
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
 
   const json = await req.json().catch(() => null);
   const parsed = bodySchema.safeParse(json);
@@ -59,13 +63,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const result = await ShippingService.forApiContext(ctx).getRates(id, parsed.data.parcel);
     return NextResponse.json(result);
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.orders.shipping.rates' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.orders.shipping.rates');
   }
 }

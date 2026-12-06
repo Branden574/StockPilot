@@ -82,7 +82,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'push_order_request_created',
     label: 'New order requests',
-    hint: "In-app/push alert when anyone submits a new order request (managers and above). Turn off to stop being notified about the whole team's order queue.",
+    hint: 'In-app and push alert when a new order request is waiting in a warehouse where you can approve orders. Turn off to stop these alerts.',
     group: 'push',
   },
   {
@@ -124,7 +124,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'push_maintenance_draft_reminder',
     label: 'Maintenance draft reminders',
-    hint: 'In-app reminder when you opened an email draft for a maintenance request but StockPilot cannot confirm send.',
+    hint: 'One in-app reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later.',
     group: 'push',
   },
   {

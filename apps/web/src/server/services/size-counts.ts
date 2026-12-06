@@ -4,13 +4,11 @@ import type { CountingUnit } from '@stockpilot/core';
 
 import { assertWarehouseAccess } from '@/lib/auth/warehouse';
 import { SIZE_SCAN_SIZES } from '@/lib/ai/size-scan';
-import { scanDocumentBytes, THREAT_MESSAGES } from '@/lib/document-threat-scan';
-import {
-  isSniffedKindAllowedInBucket,
-  MIME_FOR_KIND,
-  sniffImage,
-} from '@/lib/image-signature';
+import { reportError } from '@/lib/error-reporter';
+import { MIME_FOR_KIND } from '@/lib/image-signature';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 
 import { audit } from './audit';
 import { fetchAllRows } from './lib/paginate';
@@ -18,6 +16,7 @@ import { ProductGroupsService } from './product-groups';
 import {
   assertModuleEnabled,
   assertPermission,
+  mfaGateError,
   ServiceError,
   type ServiceContext,
 } from './context';
@@ -258,16 +257,15 @@ export class SizeCountsService {
     // The bytes pass THROUGH this method, so the check goes before the upload
     // rather than as the fetch-back-and-delete a client-direct finalize needs.
     // Nothing unverified reaches storage at all.
-    const sniffed = sniffImage(new Uint8Array(input.imageBytes));
-    if (!sniffed || !isSniffedKindAllowedInBucket(sniffed.kind, 'size-count-training')) {
-      throw new ServiceError(
-        'validation_error',
-        'This file could not be uploaded because it failed our security checks.',
-      );
-    }
-    // And whether anything is hiding after the end of the image.
-    const threat = scanDocumentBytes(new Uint8Array(input.imageBytes), sniffed.kind);
-    if (threat) throw new ServiceError('validation_error', THREAT_MESSAGES[threat.code]);
+    // And whether anything is hiding after the end of the image. Both are the
+    // one upload check (part 6), which records a refusal as a security event.
+    const checked = await checkUploadBytes(new Uint8Array(input.imageBytes), {
+      surface: 'size_count_training',
+      accept: ['png', 'jpeg', 'webp'],
+      organizationId: this.ctx.organizationId,
+    });
+    if (!checked.ok) throw new ServiceError('validation_error', checked.message);
+    const sniffed = { kind: checked.kind as 'png' | 'jpeg' | 'webp' };
 
     // Extension and stored content-type both follow the BYTES, not the claim.
     const ext = sniffed.kind === 'webp' ? 'webp' : sniffed.kind === 'png' ? 'png' : 'jpg';
@@ -301,6 +299,15 @@ export class SizeCountsService {
       await admin.storage.from('size-count-training').remove([path]);
       throw new ServiceError('forbidden', 'Could not save the training sample.');
     }
+    // The stored photo (the bytes the check passed above), sent to the
+    // known-malware scanner after the response; record only (stage 6e-2).
+    scanStoredUploadLater({
+      store: admin.storage.from('size-count-training'),
+      path,
+      sizeBytes: input.imageBytes.byteLength,
+      surface: 'size_count_training',
+      organizationId: this.ctx.organizationId,
+    });
     return { id: (data as { id: string }).id };
   }
 
@@ -377,9 +384,21 @@ export class SizeCountsService {
     }>;
     if (rows.length === 0) return [];
     const admin = createAdminClient();
-    const { data: signed } = await admin.storage
+    // sign-bound: one path a sample, and the read above is limited to at most
+    // 1,000 rows, the most one createSignedUrls call takes. (Its route has had
+    // no caller since the phone's size scanner screen was removed.)
+    const { data: signed, error: signErr } = await admin.storage
       .from('size-count-training')
       .createSignedUrls(rows.map((r) => r.image_storage_path), 3600);
+    // A failed call signed nothing. It is reported (B20a: it was ignored), and
+    // the samples still come back, each without a photo (url null).
+    if (signErr) {
+      void reportError(signErr, {
+        tag: 'size-counts.samples.sign',
+        organizationId: this.ctx.organizationId,
+        extra: { samples: rows.length },
+      });
+    }
     const urlByPath = new Map<string, string>();
     for (const s of signed ?? []) {
       if (s.path && s.signedUrl) urlByPath.set(s.path, s.signedUrl);
@@ -397,6 +416,8 @@ export class SizeCountsService {
    *  the 0284 RLS; a non-manager gets a clean forbidden. */
   async deleteTrainingSample(id: string): Promise<void> {
     assertModuleEnabled(this.ctx, 'instant_size_count');
+    // The authenticator answer first (mfaGateError, as assertPermission gives it).
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     const { data: row, error } = await this.ctx.supabase
       .from('size_count_training_samples')
       .select('image_storage_path')

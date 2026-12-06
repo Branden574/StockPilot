@@ -14,8 +14,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const poGet = vi.fn();
 const inventoryByIds = vi.fn();
 const locationsList = vi.fn();
+const listForPurchaseOrder = vi.fn(async () => ({ receipts: [], lines: [] }));
+const attachmentsList = vi.fn(async () => []);
 let role = 'owner';
 
+// The page's own module is on: the page checks it before it reads (B66).
+vi.mock('@/lib/modules/module-gate', () => ({
+  checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: true })),
+}));
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     organizationId: 'org-1',
@@ -80,6 +86,14 @@ vi.mock('@/components/items/item-thumb', () => ({
   ),
 }));
 
+// B56: the bill-to charter's label read.
+const namesByIds = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/charters', () => ({
+  ChartersService: { forCurrentUser: vi.fn(async () => ({ namesByIds })) },
+}));
+const reportDegradedRead = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/lib/fetch-by-ids', () => ({ reportDegradedRead }));
+
 vi.mock('@/server/services/purchase-orders', () => ({
   PurchaseOrdersService: { forCurrentUser: vi.fn(async () => ({ get: poGet })) },
 }));
@@ -94,11 +108,7 @@ vi.mock('@/server/services/locations', () => ({
   LocationsService: { forCurrentUser: vi.fn(async () => ({ list: locationsList })) },
 }));
 vi.mock('@/server/services/receiving', () => ({
-  ReceivingService: {
-    forCurrentUser: vi.fn(async () => ({
-      listForPurchaseOrder: vi.fn(async () => ({ receipts: [], lines: [] })),
-    })),
-  },
+  ReceivingService: { forCurrentUser: vi.fn(async () => ({ listForPurchaseOrder })) },
 }));
 vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: {
@@ -108,7 +118,7 @@ vi.mock('@/server/services/warehouses', () => ({
   },
 }));
 vi.mock('@/server/services/po-attachments', () => ({
-  PoAttachmentsService: { forCurrentUser: vi.fn(async () => ({ list: vi.fn(async () => []) })) },
+  PoAttachmentsService: { forCurrentUser: vi.fn(async () => ({ list: attachmentsList })) },
 }));
 vi.mock('@/server/services/inventory', () => ({
   InventoryService: { forCurrentUser: vi.fn(async () => ({ byIds: inventoryByIds })) },
@@ -128,6 +138,8 @@ vi.mock('@/server/services/context', () => ({
 }));
 
 import PoDetailPage from './page';
+
+const PO_ID = '5eed0000-0000-4000-8000-0000000000f1';
 
 function po(status = 'partially_received') {
   return {
@@ -168,7 +180,7 @@ function po(status = 'partially_received') {
 }
 
 async function renderPage() {
-  return render(await PoDetailPage({ params: Promise.resolve({ id: 'po-1' }) }));
+  return render(await PoDetailPage({ params: Promise.resolve({ id: PO_ID }) }));
 }
 
 beforeEach(() => {
@@ -202,7 +214,7 @@ describe('the PO page header', () => {
   it('keeps every action, with the status actions after the files and Mark as ordered last', async () => {
     await renderPage();
     const pdf = screen.getByRole('link', { name: /download pdf/i });
-    expect(pdf).toHaveAttribute('href', '/api/purchase-orders/po-1/pdf');
+    expect(pdf).toHaveAttribute('href', `/api/purchase-orders/${PO_ID}/pdf`);
     expect(pdf).toHaveAttribute('target', '_blank');
     const order = [
       pdf,
@@ -352,5 +364,83 @@ describe('the PO page lines', () => {
     const receipts = screen.getByRole('heading', { name: 'Receipts' }).closest('section')!;
     expect(within(receipts).getByTestId('receipt-history')).toBeInTheDocument();
     expect(screen.getByTestId('attachments')).toBeInTheDocument();
+  });
+});
+
+// B63: a mistyped or cut-off link is Page not found before anything is read.
+// The PO read's invalid-uuid error reached the error boundary, and the
+// receipts and attachments reads beside it started with the bad id too.
+describe('PO page: an id that is not a uuid', () => {
+  it('is the not-found page, with no PO, receipts or attachments read', async () => {
+    const { requireOrgContext } = await import('@/lib/auth/session');
+    for (const id of ['not-a-uuid', PO_ID.slice(0, -1)]) {
+      await expect(PoDetailPage({ params: Promise.resolve({ id }) }), id).rejects.toThrow(
+        'notFound',
+      );
+    }
+    expect(poGet).not.toHaveBeenCalled();
+    expect(listForPurchaseOrder).not.toHaveBeenCalled();
+    expect(attachmentsList).not.toHaveBeenCalled();
+    expect(requireOrgContext).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * B56: the PDF prints the charter a PO is billed to, and the page did not
+ * show it anywhere. Summary now names it after the supplier, as the PDF's
+ * "Bill to" does, only when the PO has one.
+ */
+describe('the PO page: Bill to (B56)', () => {
+  const CHARTER = '0c000000-0000-4000-8000-0000000000c1';
+
+  function summaryRows() {
+    const summary = screen.getByRole('heading', { name: 'Summary' }).closest('section')!;
+    return Array.from(summary.querySelectorAll('dt')).map((dt) => [
+      dt.textContent,
+      dt.nextElementSibling?.textContent,
+    ]);
+  }
+
+  function billedTo(charterId: string | null) {
+    const row = po();
+    poGet.mockResolvedValue({ ...row, po: { ...row.po, charter_id: charterId } });
+  }
+
+  it('names the charter after the supplier', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockResolvedValue([{ id: CHARTER, name: 'North Campus', status: 'active' }]);
+    await renderPage();
+    expect(namesByIds).toHaveBeenCalledWith([CHARTER]);
+    expect(summaryRows().slice(0, 3)).toEqual([
+      ['Supplier', 'Lantern Peak School Supply'],
+      ['Bill to', 'North Campus'],
+      ['Destination', 'North DC Building'],
+    ]);
+  });
+
+  it('names an archived charter as archived', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockResolvedValue([{ id: CHARTER, name: 'North Campus', status: 'archived' }]);
+    await renderPage();
+    expect(summaryRows()).toContainEqual(['Bill to', 'North Campus (archived)']);
+  });
+
+  it('a read that fails says it could not be loaded, reports it, and keeps the page', async () => {
+    billedTo(CHARTER);
+    namesByIds.mockRejectedValue(new Error('connection reset'));
+    await renderPage();
+    expect(summaryRows()).toContainEqual(['Bill to', 'Could not be loaded']);
+    expect(reportDegradedRead).toHaveBeenCalledWith(
+      'purchase_orders.detail.bill_to',
+      expect.any(Error),
+      { ids: 1 },
+    );
+  });
+
+  it('a PO billed to no charter has no Bill to row and reads nothing for it', async () => {
+    billedTo(null);
+    await renderPage();
+    expect(summaryRows().map(([label]) => label)).not.toContain('Bill to');
+    expect(namesByIds).not.toHaveBeenCalled();
   });
 });

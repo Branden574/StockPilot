@@ -2,11 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { OrderRequestsService } from '@/server/services/order-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,7 +33,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Picking a large order fires one save per line; 120/min/user comfortably
   // covers a real pick pass while stopping scripted abuse.
@@ -49,6 +49,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
@@ -61,20 +64,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     await new OrderRequestsService(ctx).recordPickedLine(id, parsed.data.lineId, parsed.data.quantity);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // The warehouse check (write access to the order's warehouse) throws
-    // ForbiddenError, a separate class from ServiceError: a refusal with a
-    // sentence for the picker, as the transition and lines routes answer it,
-    // never a reported 500 (small fixes slice 2 review).
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.pick_line' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.pick_line', {
+      organizationId: ctx.organizationId,
+    });
   }
 }

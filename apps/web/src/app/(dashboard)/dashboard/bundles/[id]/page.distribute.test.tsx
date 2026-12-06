@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { effectivePermissions, type Role } from '@stockpilot/core';
+import { effectivePermissions, roleCanHandOutKits, type Role } from '@stockpilot/core';
 
 /**
  * The Distribute button matches the database (2026-09-27).
@@ -18,6 +18,10 @@ const ctx: { role: Role; permissions: ReadonlySet<string> } = {
   permissions: effectivePermissions('staff'),
 };
 
+// The page's own module is on: the page checks it before it reads (B66).
+vi.mock('@/lib/modules/module-gate', () => ({
+  checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: true })),
+}));
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(() => {
     throw new Error('notFound');
@@ -49,7 +53,7 @@ vi.mock('@/server/services/bundles', () => ({
     forCurrentUser: vi.fn(async () => ({
       get: vi.fn(async () => ({
         bundle: {
-          id: 'b-1',
+          id: '5eed0000-0000-4000-8000-0000000000b9',
           name: 'New Hire Bundle',
           sku: null,
           description: null,
@@ -82,7 +86,11 @@ import BundleDetailPage from './page';
 async function renderAs(role: Role, permissions: ReadonlySet<string> = effectivePermissions(role)) {
   ctx.role = role;
   ctx.permissions = permissions;
-  return render(await BundleDetailPage({ params: Promise.resolve({ id: 'b-1' }) }));
+  return render(
+    await BundleDetailPage({
+      params: Promise.resolve({ id: '5eed0000-0000-4000-8000-0000000000b9' }),
+    }),
+  );
 }
 
 beforeEach(() => {
@@ -109,4 +117,16 @@ describe('bundle page: Distribute is offered only where the database accepts it'
     );
     expect(screen.queryByRole('button', { name: 'Distribute' })).toBeNull();
   });
+
+  it.each(['owner', 'admin', 'manager', 'staff', 'viewer'] as const)(
+    '%s holding bundles:distribute is offered Distribute exactly when the role may hand out kits (the service and the Schedule use the same rule)',
+    async (role) => {
+      await renderAs(
+        role,
+        effectivePermissions(role, [{ permission: 'bundles:distribute', granted: true }]),
+      );
+      expect(screen.getByRole('heading', { name: 'New Hire Bundle' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Distribute' }) !== null).toBe(roleCanHandOutKits(role));
+    },
+  );
 });

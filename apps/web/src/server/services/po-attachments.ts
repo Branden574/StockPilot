@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { reportError } from '@/lib/error-reporter';
 import { isValidStoragePath, poAttachmentPathShape } from '@/lib/storage-path';
 
 
@@ -24,8 +25,10 @@ export interface PoAttachment {
 /**
  * File attachments on purchase orders (supplier packing slips, etc.). Mirrors
  * OrderAttachmentsService. Upload/delete gate on purchase_orders:manage (so a
- * member granted that permission can attach); view rides RLS (any org member —
- * the PO section already gates purchase_orders:read).
+ * member granted that permission can attach) and purchase_orders:read; view
+ * rides RLS, which follows the purchase order: the rows and the stored files
+ * are read and written only by someone who may read it (the PO section
+ * already gates purchase_orders:read).
  */
 export class PoAttachmentsService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -65,9 +68,21 @@ export class PoAttachmentsService {
     const paths = rows.map((r) => r.storage_path as string);
     const signed = new Map<string, string>();
     if (paths.length > 0) {
-      const { data: urls } = await this.ctx.supabase.storage
+      // sign-bound: one path a row, and the rows are one purchase order's
+      // attachments, read above in one request that PostgREST caps at
+      // max_rows (1,000), the most one createSignedUrls call takes.
+      const { data: urls, error: signErr } = await this.ctx.supabase.storage
         .from(BUCKET)
         .createSignedUrls(paths, 60 * 60);
+      // A failed call signed nothing. It is reported (B20a: it was ignored),
+      // and the rows still come back, each without a link (url null).
+      if (signErr) {
+        void reportError(signErr, {
+          tag: 'purchase-orders.attachments.sign',
+          organizationId: this.ctx.organizationId,
+          extra: { purchaseOrderId, paths: paths.length },
+        });
+      }
       for (const u of (urls ?? []) as Array<{ path?: string | null; signedUrl: string }>) {
         if (u.path) signed.set(u.path, u.signedUrl);
       }
@@ -101,6 +116,9 @@ export class PoAttachmentsService {
     sizeBytes: number | null;
   }): Promise<{ id: string }> {
     assertPermission(this.ctx, 'purchase_orders:manage');
+    // An attachment follows its purchase order: the row and the stored file
+    // are written only by someone who may read that purchase order.
+    assertPermission(this.ctx, 'purchase_orders:read');
 
     // Org-verify the PO before attaching — the attachment row's org must own the
     // PO (defense-in-depth alongside the RLS purchase_order_in_org guard).
@@ -147,7 +165,7 @@ export class PoAttachmentsService {
     // manager opens it passes the sniff and fails the scan. On either failure
     // it REMOVES the object and throws, so no row is ever written pointing at
     // an object we did not verify.
-    const sniffed = await verifyStoredDocumentOrDelete(BUCKET, input.storagePath);
+    const sniffed = await verifyStoredDocumentOrDelete(this.ctx, BUCKET, input.storagePath);
 
     const { data, error } = await this.ctx.supabase
       .from('po_attachments')
@@ -171,6 +189,19 @@ export class PoAttachmentsService {
 
   async delete(attachmentId: string, purchaseOrderId: string): Promise<void> {
     assertPermission(this.ctx, 'purchase_orders:manage');
+    assertPermission(this.ctx, 'purchase_orders:read'); // as add()
+
+    // The purchase order first, read as the caller, as add() does: one they
+    // may not read is not found, and nothing is removed. (The database holds
+    // the row and the stored file to the same rule.)
+    const { data: po, error: poErr } = await this.ctx.supabase
+      .from('purchase_orders')
+      .select('id')
+      .eq('id', purchaseOrderId)
+      .eq('organization_id', this.ctx.organizationId)
+      .maybeSingle();
+    if (poErr) throw new ServiceError('internal_error', poErr.message);
+    if (!po) throw new ServiceError('not_found', 'Purchase order not found.');
 
     const { data: row, error: selErr } = await this.ctx.supabase
       .from('po_attachments')

@@ -49,6 +49,8 @@ import { GET } from './route';
 describe('GET /api/purchase-orders/[id]/pdf — the header logo', () => {
   const STORED = 'https://proj.supabase.co/storage/v1/object/public/org-logos/org-1/logo-1.png';
   const LOGO_BYTES = 'data:image/png;base64,TE9HTw==';
+  /** The route answers 400 for an id that is not a uuid (B63). */
+  const PO_ID = '0a000000-0000-4000-8000-0000000000f1';
 
   function signInWithLogo(logoUrl: string | null) {
     const stub = makeSupabaseStub({
@@ -71,8 +73,8 @@ describe('GET /api/purchase-orders/[id]/pdf — the header logo', () => {
   }
 
   async function getPdf() {
-    return GET(new NextRequest('https://test.local/api/purchase-orders/po-1/pdf'), {
-      params: Promise.resolve({ id: 'po-1' }),
+    return GET(new NextRequest(`https://test.local/api/purchase-orders/${PO_ID}/pdf`), {
+      params: Promise.resolve({ id: PO_ID }),
     });
   }
 
@@ -83,7 +85,7 @@ describe('GET /api/purchase-orders/[id]/pdf — the header logo', () => {
       return {
         get: async () => ({
           po: {
-            id: 'po-1',
+            id: PO_ID,
             po_number: 'PO-0001',
             status: 'sent',
             notes: null,
@@ -140,5 +142,121 @@ describe('GET /api/purchase-orders/[id]/pdf — the header logo', () => {
     expect(res.status).toBe(200);
     expect(prefetchPdfLogo).toHaveBeenCalledWith(null);
     expect(renderedOrg().logoUrl).toBeNull();
+  });
+});
+
+/**
+ * The download name comes from the purchase order number, which is free text.
+ * Whatever it holds, the Content-Disposition header is one parseable value
+ * with one plain ASCII file name, and the real number rides in filename*.
+ */
+describe('GET /api/purchase-orders/[id]/pdf — the download file name', () => {
+  const PO_ID = '0a000000-0000-4000-8000-0000000000f1';
+
+  function signIn() {
+    const stub = makeSupabaseStub({
+      'purchase_order_charges.select': { data: [], error: null },
+      'organizations.select': { data: { name: 'Acme', logo_url: null, po_terms: null }, error: null },
+    });
+    vi.mocked(withApiContext).mockResolvedValue(
+      makeServiceContext(stub.client, { organizationId: 'org-1', role: 'admin' }) as never,
+    );
+  }
+
+  function withNumber(poNumber: string) {
+    vi.mocked(PurchaseOrdersService).mockImplementation(function () {
+      return {
+        get: async () => ({
+          po: {
+            id: PO_ID,
+            po_number: poNumber,
+            status: 'sent',
+            notes: null,
+            expected_at: null,
+            created_at: '2026-10-01T00:00:00.000Z',
+            subtotal: 0,
+            total: 0,
+            supplier_id: null,
+            destination_location_id: null,
+            charter_id: null,
+          },
+          lines: [],
+        }),
+      } as never;
+    });
+  }
+
+  async function headerFor(poNumber: string): Promise<string> {
+    signIn();
+    withNumber(poNumber);
+    const res = await GET(new NextRequest(`https://test.local/api/purchase-orders/${PO_ID}/pdf`), {
+      params: Promise.resolve({ id: PO_ID }),
+    });
+    expect(res.status).toBe(200);
+    return res.headers.get('content-disposition') as string;
+  }
+
+  /** A strict reading: exactly `inline; filename="<ascii>"; filename*=UTF-8''<pct>`. */
+  function parse(header: string) {
+    const m = /^inline; filename="([A-Za-z0-9._-]+)"(?:; filename\*=UTF-8''([A-Za-z0-9%._~-]+))?$/.exec(
+      header,
+    );
+    expect(m, header).not.toBeNull();
+    return { ascii: m![1]!, utf8: m![2] ? decodeURIComponent(m![2]) : null };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(exportRateLimited).mockResolvedValue(null as never);
+    vi.mocked(InventoryService).mockImplementation(function () {
+      return { byIds: async () => [] } as never;
+    });
+    vi.mocked(SuppliersService).mockImplementation(function () {
+      return { listForLookups: async () => [] } as never;
+    });
+    vi.mocked(LocationsService).mockImplementation(function () {
+      return { list: async () => [] } as never;
+    });
+    vi.mocked(WarehousesService).mockImplementation(function () {
+      return { list: async () => [] } as never;
+    });
+    vi.mocked(ReceivingService).mockImplementation(function () {
+      return { listForPurchaseOrder: async () => ({ receipts: [], lines: [] }) } as never;
+    });
+  });
+
+  it('keeps an ordinary number readable', async () => {
+    const h = parse(await headerFor('PO-0001'));
+    expect(h.ascii).toBe('po-PO-0001.pdf');
+    expect(h.utf8).toBe('po-PO-0001.pdf');
+  });
+
+  it.each([
+    ['a double quote', 'A"B'],
+    ['a backslash', 'A\\B'],
+    ['a semicolon', 'A;B; filename=x'],
+    ['a line break', 'A\r\nX-Test: 1'],
+    ['a non-Latin letter', 'Заказ-42'],
+    ['100 characters', 'N'.repeat(100)],
+    ['only forbidden characters', '"\\;\r\n'],
+    ['spaces and slashes', 'PO 12/34 rev B'],
+  ])('answers one parseable file name for %s', async (_label, number) => {
+    const h = parse(await headerFor(number));
+    expect(h.ascii.endsWith('.pdf')).toBe(true);
+    expect(h.ascii.length).toBeLessThanOrEqual(130);
+    expect(h.ascii).toMatch(/^po-[A-Za-z0-9._-]+\.pdf$/);
+    if (h.utf8) {
+      expect(h.utf8).not.toMatch(/[\u0000-\u001f"\\;/]/);
+    }
+  });
+
+  it('carries the real non-Latin number in filename*', async () => {
+    const h = parse(await headerFor('Заказ-42'));
+    expect(h.utf8).toBe('po-Заказ-42.pdf');
+  });
+
+  it('falls back to the first 8 characters of the id when nothing usable remains', async () => {
+    const h = parse(await headerFor('"\\;\r\n'));
+    expect(h.ascii).toBe('po-0a000000.pdf');
   });
 });

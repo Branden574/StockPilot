@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 import { env } from '@/lib/env';
+import { DecodeBusy } from '@/lib/image-decode';
 import { isSniffedKindAllowedInBucket, sniffImage } from '@/lib/image-signature';
 import { makeItemPhotoThumbnail } from '@/lib/item-photo-thumbnail';
 import { isValidStoragePath, itemImageAnyPathShape } from '@/lib/storage-path';
@@ -203,7 +204,17 @@ async function backfillRow(
   if (!photo) return { id, outcome: 'failed', error: 'the photo could not be read' };
   if (!isAcceptedImage(photo))
     return { id, outcome: 'failed', error: 'the photo is not an accepted image' };
-  const thumb = await makeItemPhotoThumbnail(photo);
+  let thumb: Uint8Array | null;
+  try {
+    thumb = await makeItemPhotoThumbnail(photo);
+  } catch (e) {
+    // The decoder was too busy (DecodeBusy): nothing was written, and the
+    // next run makes it. Not a photo that cannot be decoded.
+    if (e instanceof DecodeBusy) {
+      return { id, outcome: 'failed', error: 'the server was busy; run it again' };
+    }
+    throw e;
+  }
   if (!thumb) return { id, outcome: 'failed', error: 'the photo could not be decoded' };
   if (dryRun) return { id, outcome: 'would-create', thumbPath: target };
   // Never over an existing object (upsert false): one stored since the check

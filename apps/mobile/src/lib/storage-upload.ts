@@ -30,11 +30,23 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { supabase } from './supabase';
+import { trackWrite } from './update-prompt-holds';
 
 export type StorageUploadResult = { ok: true } | { ok: false; error: string };
 
+/**
+ * The buckets this helper may write to: the two RLS-gated document buckets it
+ * was made for, whose own finalize on the server checks every file. Nothing
+ * else is reachable through it, by type or at run time (a bucket name built
+ * in code is refused too): in particular not the item photo bucket, whose
+ * photos go through the server's mint and finalize
+ * (item-photo-upload.ts), which checks them and makes their thumbnails.
+ */
+export const DIRECT_UPLOAD_BUCKETS = ['po-attachments', 'order-attachments'] as const;
+export type DirectUploadBucket = (typeof DIRECT_UPLOAD_BUCKETS)[number];
+
 export async function uploadFileToBucket(args: {
-  bucket: string;
+  bucket: DirectUploadBucket;
   /** Full storage object path — callers keep their existing path schemes. */
   path: string;
   /** Local file uri (file://…) — streamed natively, never read into JS. */
@@ -44,6 +56,9 @@ export async function uploadFileToBucket(args: {
    *  values; never called after a failure to claim completion. */
   onProgress?: (fraction: number) => void;
 }): Promise<StorageUploadResult> {
+  if (!(DIRECT_UPLOAD_BUCKETS as readonly string[]).includes(args.bucket)) {
+    return { ok: false, error: 'This kind of file cannot be uploaded this way.' };
+  }
   // Mint with the RLS-scoped client: storage checks the bucket's insert
   // policy HERE, so a viewer who couldn't `.upload()` before can't mint a
   // signed URL now — the permission gate is unchanged, only the transport is.
@@ -74,7 +89,9 @@ export async function uploadFileToBucket(args: {
 
   let result: { status: number } | null | undefined;
   try {
-    result = await task.uploadAsync();
+    // A write in flight for the phone update's Restart now, which waits for
+    // it: a restart drops the upload task (update-prompt-holds.ts).
+    result = await trackWrite(task.uploadAsync());
   } catch (e) {
     return {
       ok: false,

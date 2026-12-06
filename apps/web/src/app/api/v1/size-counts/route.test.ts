@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModuleId } from '@stockpilot/core';
+import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, type ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError } from '@/server/services/context';
@@ -79,7 +80,20 @@ describe('sizeCountError — S13, no raw DB text in the 500 body', () => {
   it('reports the swallowed detail server-side so the leak is not just deleted', async () => {
     createSession.mockRejectedValue(new Error(rlsText));
     await POST(buildRequest({}));
-    expect(vi.mocked(reportError)).toHaveBeenCalled();
+    // The route's tag, at the reporter's default level (error).
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(expect.any(Error), {
+      tag: 'size-counts.api',
+    });
+  });
+
+  it('answers the body an internal_error ServiceError answers, so the two cannot be told apart', async () => {
+    const unexpected = await sizeCountError(new Error(rlsText)).json();
+    const sanitized = await sizeCountError(new ServiceError('internal_error', rlsText)).json();
+    expect(unexpected).toEqual({
+      error: 'internal_error',
+      message: 'An internal error occurred. Please try again.',
+    });
+    expect(sanitized).toEqual(unexpected);
   });
 
   it('still returns a human sentence so the phone does not render "internal_error"', () => {
@@ -110,5 +124,121 @@ describe('sizeCountError — app-authored ServiceError text is still verbatim', 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { message?: string };
     expect(JSON.stringify(body)).not.toContain('permission denied');
+  });
+});
+
+/**
+ * B73: assertWarehouseAccess refuses with a ForbiddenError, which is not a
+ * ServiceError. It is a refusal, not a failure: never a reported 500.
+ * warehouse-refusal.test.ts drives the same answers through the real routes.
+ */
+describe('sizeCountError — a warehouse refusal is not an internal error (B73)', () => {
+  const words = 'User does not have write access to warehouse X.';
+
+  it('answers a refusal with a 403 and its own words, and does not report it', async () => {
+    const res = sizeCountError(new ForbiddenError(words));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden', message: words });
+    expect(vi.mocked(reportError)).not.toHaveBeenCalled();
+  });
+
+  it('answers access that could not be read with a 503 to retry, reported as a warning', async () => {
+    const e = new ForbiddenError(words, { accessUnreadable: true });
+    const res = sizeCountError(e);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'check_failed',
+      message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+    });
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(e, {
+      tag: 'size-counts.api',
+      level: 'warning',
+    });
+  });
+});
+
+/**
+ * Only the outbox's append route passes `forwardDetails`; every other
+ * size-count handler answers a refusal with its code and message alone, even
+ * when the ServiceError's details carry a reason.
+ */
+describe('sizeCountError: the other size-count handlers answer no details', () => {
+  const SESSION = '11111111-0000-4000-8000-0000000000aa';
+  const refusal = () =>
+    new ServiceError('forbidden', 'Example refusal sentence.', { reason: 'mfa_required' });
+  const EXPECTED = { error: 'forbidden', message: 'Example refusal sentence.' };
+
+  it('the helper with no options', async () => {
+    const res = sizeCountError(refusal());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual(EXPECTED);
+  });
+
+  it.each([
+    ['POST /api/v1/size-counts', async () => (await import('./route')).POST(buildRequest({}))],
+    [
+      'GET /api/v1/size-counts/[id]',
+      async () =>
+        (await import('./[id]/route')).GET(
+          new Request(`https://test.local/api/v1/size-counts/${SESSION}`) as never,
+          { params: Promise.resolve({ id: SESSION }) },
+        ),
+    ],
+    [
+      'POST /api/v1/size-counts/[id]/complete',
+      async () =>
+        (await import('./[id]/complete/route')).POST(
+          new Request(`https://test.local/api/v1/size-counts/${SESSION}/complete`, {
+            method: 'POST',
+          }) as never,
+          { params: Promise.resolve({ id: SESSION }) },
+        ),
+    ],
+    [
+      'POST /api/v1/size-counts/[id]/scan',
+      async () =>
+        (await import('./[id]/scan/route')).POST(
+          new Request(`https://test.local/api/v1/size-counts/${SESSION}/scan`, {
+            method: 'POST',
+          }) as never,
+          { params: Promise.resolve({ id: SESSION }) },
+        ),
+    ],
+    [
+      'GET /api/v1/size-counts/training',
+      async () =>
+        (await import('./training/route')).GET(
+          new Request('https://test.local/api/v1/size-counts/training') as never,
+        ),
+    ],
+    [
+      'GET /api/v1/size-counts/training/samples',
+      async () =>
+        (await import('./training/samples/route')).GET(
+          new Request('https://test.local/api/v1/size-counts/training/samples') as never,
+        ),
+    ],
+    [
+      'DELETE /api/v1/size-counts/training/samples/[id]',
+      async () =>
+        (await import('./training/samples/[id]/route')).DELETE(
+          new Request(`https://test.local/api/v1/size-counts/training/samples/${SESSION}`, {
+            method: 'DELETE',
+          }) as never,
+          { params: Promise.resolve({ id: SESSION }) },
+        ),
+    ],
+  ])('%s: 403 with exactly the code and message', async (_name, send) => {
+    const refuse = vi.fn(async () => {
+      throw refusal();
+    });
+    vi.mocked(SizeCountsService).mockImplementation(function () {
+      return new Proxy({}, { get: () => refuse }) as unknown as SizeCountsService;
+    });
+    const res = await send();
+    expect(refuse).toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual(EXPECTED);
   });
 });

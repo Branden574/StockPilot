@@ -30,7 +30,7 @@ describe('hydrate() saves the workspace it chooses', () => {
     // Re-pinned by round c10: never when a repair the load owes could not be
     // recorded first (the save would erase its only record).
     expect(hydrate).toMatch(
-      /if \(\s*activeOrgId &&\s*\(choice\.persist \|\| saved\.ownerId !== userId \|\| olderBuildSince !== null\) &&\s*\(repairRecord !== null \|\| !resetCache\)\s*\) \{\s*try \{\s*await saveWorkspace\(AsyncStorage, activeOrgId, userId\);/,
+      /if \(\s*activeOrgId &&\s*\(choice\.persist \|\| saved\.ownerId !== userId \|\| olderBuildSince !== null\) &&\s*\(repairRecord !== null \|\| !resetCache\)\s*\) \{\s*try \{\s*workspaceSaves \+= 1;\s*await saveWorkspace\(AsyncStorage, activeOrgId, userId\);/,
     );
     // One writer and one reader for the writer and the header
     // (workspace-keys.wiring.test.ts keeps the literals to that one module).

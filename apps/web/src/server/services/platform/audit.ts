@@ -46,19 +46,87 @@ export type PlatformAuditAction =
    * in the same transaction as the change (never through recordPlatformAudit):
    * detail {permission, before, after, target_role}.
    */
-  | 'permission_exception_changed';
+  | 'permission_exception_changed'
+  /**
+   * The passkey switches (part 2, plan 2.6 H; server/actions/platform/passkeys.ts).
+   * passkeys_switched: a platform-wide setting, detail {setting: 'passkeys_on' |
+   * 'passkey_adds_on', from, to}. org_passkeys_switched: one organization's
+   * switch, target organization, detail {from, to}. The database accepts these
+   * two words only once the migration adding them to
+   * platform_admin_audit_action_check is live; until then the insert is
+   * refused, and the console refuses every ON before it switches anything
+   * (an ON never stands unrecorded), while an OFF still proceeds and says its
+   * record could not be written.
+   */
+  | 'passkeys_switched'
+  | 'org_passkeys_switched'
+  /**
+   * The words of the console's next tools and presses (migration 0485). The
+   * database accepts them from 0485 on; nothing writes them yet. Each tool's
+   * own release writes its words and says what its detail holds.
+   * The one-tap tools (security tools part 5, stage 5, design 3.2), S5-R2b:
+   */
+  | 'user_sessions_ended'
+  | 'user_password_reset_forced'
+  | 'api_key_paused'
+  | 'api_key_released'
+  | 'api_key_revoked_by_platform'
+  | 'org_mfa_required'
+  | 'org_mfa_requirement_restored'
+  /** S5-R2c: */
+  | 'org_form_closed'
+  | 'org_form_reopened'
+  | 'user_sign_in_method_removed'
+  | 'org_webhooks_paused'
+  | 'org_webhooks_released'
+  | 'org_signed_out'
+  | 'org_locked_down'
+  | 'org_lockdown_released'
+  | 'member_notified'
+  /** T13 (after S5-R3b): one endpoint family's limit tightened, and restored. */
+  | 'limiter_family_tightened'
+  | 'limiter_family_restored'
+  /** The held files' Release and Remove (migration 0483). */
+  | 'held_file_released'
+  | 'held_file_removed'
+  /** Automatic response's presses (migration 0484): a setting changed, an undo. */
+  | 'automatic_response_changed'
+  | 'automatic_response_undone';
 
-export interface RecordPlatformAuditInput {
-  actorUserId: string;
+/**
+ * Who acted. Normally a live account. For a record written on behalf of an
+ * admin whose account is gone (the timed release of a pause they set), the
+ * row carries no id and the deletion stamp 0393 requires, copied from the
+ * record that already names them (never made up): `actorDeletedAt` is the
+ * time on that record's `deleted_users.actor_user_id`.
+ */
+export type PlatformAuditActor =
+  | { actorUserId: string; actorDeletedAt?: undefined }
+  | { actorUserId: null; actorDeletedAt: string };
+
+export type RecordPlatformAuditInput = PlatformAuditActor & {
   actorEmail: string;
   action: PlatformAuditAction;
   targetOrganizationId?: string | null;
   targetUserId?: string | null;
   detail?: Record<string, unknown>;
-}
+  /**
+   * Told how the insert ended: the row landed, the database refused it (its
+   * error carries a code: nothing was written), or no answer came back (a
+   * timeout or a dropped connection: the row may or may not exist). For a
+   * caller that must NOT act before its record exists and tells the two
+   * failures apart (the console's key and rule tools).
+   */
+  onOutcome?: (outcome: PlatformAuditOutcome) => void;
+};
+
+/** How an audit insert ended. */
+export type PlatformAuditOutcome = 'written' | 'refused' | 'no_answer';
 
 /** @returns true when the audit row landed, false when it was reported instead. */
 export async function recordPlatformAudit(input: RecordPlatformAuditInput): Promise<boolean> {
+  let answered = false;
+  let outcome: PlatformAuditOutcome = 'no_answer';
   try {
     const admin = createAdminClient();
     const { error } = await admin.from('platform_admin_audit').insert({
@@ -68,16 +136,32 @@ export async function recordPlatformAudit(input: RecordPlatformAuditInput): Prom
       target_organization_id: input.targetOrganizationId ?? null,
       target_user_id: input.targetUserId ?? null,
       detail: input.detail ?? {},
+      // Only for a gone actor: the stamp 0393's check requires with a null id
+      // (its insert trigger keeps a service-role stamp for a null column).
+      ...(input.actorUserId === null
+        ? { deleted_users: { actor_user_id: input.actorDeletedAt } }
+        : {}),
     });
-    if (error) throw new Error(error.message);
-    return true;
+    if (error) {
+      const code = (error as { code?: unknown }).code;
+      answered = typeof code === 'string' && code.length > 0;
+      throw new Error(error.message);
+    }
+    outcome = 'written';
   } catch (e) {
     await reportError(e, {
       tag: 'platform-audit.record',
       extra: { action: input.action, targetOrg: input.targetOrganizationId ?? null },
     });
-    return false;
+    outcome = answered ? 'refused' : 'no_answer';
   }
+  // Outside the try: a callback that throws cannot make a written row read as failed.
+  try {
+    input.onOutcome?.(outcome);
+  } catch {
+    // The callback is the caller's; the row's own answer stands.
+  }
+  return outcome === 'written';
 }
 
 export interface PlatformAuditRow {
@@ -176,7 +260,11 @@ export async function listPlatformAudit(
     return {
       id: r.id as string,
       actorEmail: r.actor_email as string,
-      actorDeleted: isDeletedPerson((r.actor_user_id as string | null) ?? null, r.deleted_users, 'actor_user_id'),
+      actorDeleted: isDeletedPerson(
+        (r.actor_user_id as string | null) ?? null,
+        r.deleted_users,
+        'actor_user_id',
+      ),
       action: r.action as PlatformAuditAction,
       targetOrganizationId: (r.target_organization_id as string | null) ?? null,
       targetUserId,

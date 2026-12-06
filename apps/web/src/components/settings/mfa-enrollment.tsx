@@ -24,9 +24,24 @@ interface MfaFactor {
 interface MfaEnrollmentProps {
   verifiedFactors: MfaFactor[];
   policyRequired: boolean;
+  /**
+   * The account has a passkey that serves as its second step now (the
+   * passkey core's rule, server/security/passkeys servingPasskeyIds, read by
+   * the page). With no authenticator app, the card then says so instead of
+   * warning that two-factor is off.
+   */
+  passkeySecondStep?: boolean;
 }
 
-export function MfaEnrollment({ verifiedFactors, policyRequired }: MfaEnrollmentProps) {
+export const PASSKEY_SECOND_STEP_TITLE = 'A passkey is your second step';
+export const PASSKEY_SECOND_STEP_BODY =
+  'You can also add an authenticator app as another way to confirm it is you.';
+
+export function MfaEnrollment({
+  verifiedFactors,
+  policyRequired,
+  passkeySecondStep = false,
+}: MfaEnrollmentProps) {
   const router = useRouter();
   const [step, setStep] = React.useState<'idle' | 'enroll' | 'verify'>('idle');
   const [enrollment, setEnrollment] = React.useState<{
@@ -190,9 +205,10 @@ export function MfaEnrollment({ verifiedFactors, policyRequired }: MfaEnrollment
             inputMode="numeric"
             autoComplete="one-time-code"
             placeholder="123456"
-            maxLength={6}
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            // Digits only, the first six. No maxLength: a browser cuts a pasted
+            // "123 456" at six characters before this runs, leaving five digits.
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             className="font-mono tracking-widest"
           />
         </div>
@@ -235,17 +251,27 @@ export function MfaEnrollment({ verifiedFactors, policyRequired }: MfaEnrollment
 
   return (
     <div className="space-y-3">
-      <div className="border-warning/40 bg-warning-wash flex items-start gap-3 rounded-lg border p-4 text-[13px]">
-        <ShieldOff aria-hidden className="text-warning mt-0.5 h-5 w-5 shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">Two-factor authentication is off</p>
-          <p className="text-ink-2 mt-1 text-[12.5px]">
-            Add an authenticator app for an extra layer of sign-in security.
-            {policyRequired &&
-              ' Your organization requires MFA — please enroll to keep using StockPilot.'}
-          </p>
+      {passkeySecondStep ? (
+        <div className="border-success/30 bg-success-wash flex items-start gap-3 rounded-lg border p-4 text-[13px]">
+          <ShieldCheck aria-hidden className="text-success mt-0.5 h-5 w-5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{PASSKEY_SECOND_STEP_TITLE}</p>
+            <p className="text-ink-2 mt-1 text-[12.5px]">{PASSKEY_SECOND_STEP_BODY}</p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="border-warning/40 bg-warning-wash flex items-start gap-3 rounded-lg border p-4 text-[13px]">
+          <ShieldOff aria-hidden className="text-warning mt-0.5 h-5 w-5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Two-factor authentication is off</p>
+            <p className="text-ink-2 mt-1 text-[12.5px]">
+              Add an authenticator app for an extra layer of sign-in security.
+              {policyRequired &&
+                ' Your organization requires MFA — please enroll to keep using StockPilot.'}
+            </p>
+          </div>
+        </div>
+      )}
       <Button onClick={startEnroll} disabled={pending}>
         {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
         Set up authenticator app

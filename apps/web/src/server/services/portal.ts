@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
 import {
@@ -15,7 +16,10 @@ import {
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { accountIsDisabledOrThrow, loadAccountStatus } from '@/lib/auth/account-status';
+import { stepUpIsOwedByUser } from '@/lib/auth/step-up-gate';
 import { reportError } from '@/lib/error-reporter';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
+import { ServiceError } from '@/server/services/context';
 import { dispatchEvent } from '@/server/services/integration-events';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { pendingReturnQuantitiesByLine } from '@/server/services/returns';
@@ -46,7 +50,7 @@ async function fetchAllAdmin<T>(
     if (error) {
       const message = (error as { message?: string } | null)?.message ?? 'read failed';
       void reportError(new Error(message), { tag });
-      throw new Error('Catalog could not be loaded. Please try again.');
+      throw new ServiceError('validation_error', 'Catalog could not be loaded. Please try again.');
     }
     const rows = (data ?? []) as T[];
     out.push(...rows);
@@ -135,9 +139,20 @@ export interface PortalOrder {
 }
 
 /**
+ * Where the portal sends a session that still owes its authenticator code:
+ * the code page, which returns to the portal (its one page) after the code.
+ */
+export const PORTAL_CODE_PAGE = `/signin/mfa?${new URLSearchParams({ redirect: '/portal' }).toString()}`;
+
+/**
  * Resolve the signed-in user's portal context, or null when they are not a
  * portal user. First successful resolution stamps accepted_at. A user invited
  * to several customers gets the most recently invited one (switcher = later).
+ *
+ * An account that has a verified authenticator, on a session that has not
+ * entered its code, is sent to the code page before anything is resolved: the
+ * rule requireOrgContext() applies to a member (lib/auth/step-up-gate), here
+ * for the portal page and every portal action, which all build on this.
  */
 export async function resolvePortalContext(): Promise<PortalContext | null> {
   const supabase = await createClient();
@@ -159,6 +174,22 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   // because of a database error, and it is not what happened.
   const status = await loadAccountStatus(supabase, user.id);
   if (accountIsDisabledOrThrow(status)) return null;
+
+  // ═══ THE AUTHENTICATOR CODE COMES FIRST ═══
+  //
+  // Like the account-status gate above, this funnel inherits nothing from
+  // requireOrgContext() or withApiContext, and it reads with the service-role
+  // client, which no database rule narrows. So it asks the one step-up rule
+  // itself, before the service-role client is made and before accepted_at is
+  // stamped: an account with a verified factor is a portal customer only on a
+  // session at aal2. The factors are those of the getUser() answer above and
+  // the level is this account's own verified claims; an account with no
+  // authenticator is not asked and costs no extra Auth call. Every caller
+  // lets the redirect out: the page awaits this outside any try, and the
+  // portal actions' catch throws control flow again before it answers
+  // anything (the action-step-up, page-step-up and action-catch guards hold
+  // that they ask this first and never keep the redirect).
+  if (await stepUpIsOwedByUser(supabase, user)) redirect(PORTAL_CODE_PAGE);
 
   const admin = createAdminClient();
   const { data: mappings } = await admin
@@ -208,7 +239,16 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   // Module + plan gate: disabling b2b_portal OR downgrading below Business
   // shuts the customer portal off, mirroring the org-side gate. On the admin
   // client (portal users have no RLS grants), scoped to the customer's org.
-  const [{ data: moduleRow }, { data: org }] = await Promise.all([
+  //
+  // A module state that could not be read is not "off". supabase-js resolves
+  // a failed read as `{ data: null, error }`, the shape of "no enabled row",
+  // and "not a portal user" is not what happened: the same reasoning as the
+  // unreadable account status above, so this throws too
+  // (ModulesUnavailableError). The portal page reaches its error state with
+  // Try again; a portal action answers the try-again sentence as its result
+  // (server/actions/portal.ts portalContextFor). It opens nothing: no context
+  // is built on a read that failed.
+  const [{ data: moduleRow, error: moduleError }, { data: org }] = await Promise.all([
     admin
       .from('organization_modules')
       .select('module_id, settings')
@@ -224,8 +264,15 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
       .eq('id', customer.organization_id)
       .maybeSingle(),
   ]);
+  if (moduleError) {
+    // The code only: a message can quote request details.
+    console.error('[portal] module state unreadable:', moduleError.code || 'unknown');
+    throw new ModulesUnavailableError();
+  }
   if (!moduleRow) return null;
-  if (!planAllowsB2bPortal(((org as OrgBillingState | null) ?? { plan: null }) as OrgBillingState)) {
+  if (
+    !planAllowsB2bPortal(((org as OrgBillingState | null) ?? { plan: null }) as OrgBillingState)
+  ) {
     return null;
   }
 
@@ -283,13 +330,15 @@ export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogIt
     ),
     noCharge || !ctx.priceListId
       ? Promise.resolve([] as Array<{ item_id: string; unit_price: number }>)
-      : fetchAllAdmin<{ item_id: string; unit_price: number }>('portal.catalog.prices', (from, to) =>
-          admin
-            .from('price_list_items')
-            .select('item_id, unit_price')
-            .eq('price_list_id', ctx.priceListId as string)
-            .order('item_id', { ascending: true })
-            .range(from, to),
+      : fetchAllAdmin<{ item_id: string; unit_price: number }>(
+          'portal.catalog.prices',
+          (from, to) =>
+            admin
+              .from('price_list_items')
+              .select('item_id, unit_price')
+              .eq('price_list_id', ctx.priceListId as string)
+              .order('item_id', { ascending: true })
+              .range(from, to),
         ),
   ]);
   const prices = new Map(priceRows.map((r) => [r.item_id, Number(r.unit_price) || 0]));
@@ -336,7 +385,7 @@ export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogIt
     );
   } catch (err) {
     void reportError(new Error(rawErrorText(err)), { tag: 'portal.catalog.items' });
-    throw new Error('Catalog could not be loaded. Please try again.');
+    throw new ServiceError('validation_error', 'Catalog could not be loaded. Please try again.');
   }
 
   return items.map((i) => ({
@@ -379,12 +428,25 @@ export async function portalSubmitOrder(
   ctx: PortalContext,
   input: PortalSubmitInput,
 ): Promise<{ id: string }> {
-  const parsed = submitSchema.parse(input);
+  // A cart the schema refuses is the customer's to fix: its first issue's
+  // words, as a refusal (the action answers a ServiceError's words and the
+  // fixed sentence for anything else, S31).
+  const result = submitSchema.safeParse(input);
+  if (!result.success) {
+    throw new ServiceError(
+      'validation_error',
+      result.error.issues[0]?.message ?? 'Order could not be submitted. Please try again.',
+    );
+  }
+  const parsed = result.data;
   const catalog = await portalCatalog(ctx);
   const byId = new Map(catalog.map((c) => [c.itemId, c]));
   for (const line of parsed.lines) {
     if (!byId.has(line.itemId)) {
-      throw new Error('One of the items is no longer available to order.');
+      throw new ServiceError(
+        'validation_error',
+        'One of the items is no longer available to order.',
+      );
     }
   }
 
@@ -406,7 +468,7 @@ export async function portalSubmitOrder(
   // D2): placement's per-item cap, after the per-item sum. The database
   // refuses the same line (order_lines_invalid), mapped below.
   if (mergedLines.some((l) => l.quantity > ORDER_MAX_UNITS_PER_LINE)) {
-    throw new Error(PORTAL_LINE_TOO_LARGE_COPY);
+    throw new ServiceError('validation_error', PORTAL_LINE_TOO_LARGE_COPY);
   }
 
   const admin = createAdminClient();
@@ -426,7 +488,7 @@ export async function portalSubmitOrder(
   // used to read as "no warehouse" and cost 0.
   if (itemErr) {
     void reportError(new Error(itemErr.message), { tag: 'portal.submit.items' });
-    throw new Error('Order could not be submitted. Please try again.');
+    throw new ServiceError('validation_error', 'Order could not be submitted. Please try again.');
   }
   type ItemMeta = {
     id: string;
@@ -446,7 +508,8 @@ export async function portalSubmitOrder(
   for (const id of itemIds) {
     const row = itemMeta.get(id);
     if (row?.is_bundle === true) {
-      throw new Error(
+      throw new ServiceError(
+        'validation_error',
         `${row.name?.trim() || 'One of the items'} is a pre-assembled kit and can't be put on an order. Order the kit's items instead.`,
       );
     }
@@ -456,9 +519,11 @@ export async function portalSubmitOrder(
     const wh = itemMeta.get(id)?.warehouse_id;
     if (wh) warehouses.add(wh);
   }
-  if (warehouses.size === 0) throw new Error('Could not resolve a warehouse for this order.');
+  if (warehouses.size === 0)
+    throw new ServiceError('validation_error', 'Could not resolve a warehouse for this order.');
   if (warehouses.size > 1) {
-    throw new Error(
+    throw new ServiceError(
+      'validation_error',
       'These items ship from different warehouses — please place a separate order per warehouse.',
     );
   }
@@ -505,15 +570,18 @@ export async function portalSubmitOrder(
     // The ordering-visibility gate (0413): an item hidden after the catalog
     // read above. The customer hears what the pre-check says, never why.
     if ((writeErr as { hint?: string | null } | null)?.hint === 'order_item_hidden') {
-      throw new Error('One of the items is no longer available to order.');
+      throw new ServiceError(
+        'validation_error',
+        'One of the items is no longer available to order.',
+      );
     }
     if ((writeErr as { hint?: string | null } | null)?.hint === 'order_lines_invalid') {
-      throw new Error(PORTAL_LINE_TOO_LARGE_COPY);
+      throw new ServiceError('validation_error', PORTAL_LINE_TOO_LARGE_COPY);
     }
     void reportError(new Error(writeErr?.message ?? 'order write answered no row'), {
       tag: 'portal.submit.write',
     });
-    throw new Error('Order could not be submitted. Please try again.');
+    throw new ServiceError('validation_error', 'Order could not be submitted. Please try again.');
   }
 
   // Feed the org's integration/audit surfaces like any other new order.
@@ -575,7 +643,7 @@ export async function portalOrders(ctx: PortalContext): Promise<PortalOrder[]> {
   let pendingByLine = new Map<string, number>();
   try {
     const allLineIds = rows.flatMap((r) =>
-      (((r.lines as Array<Record<string, unknown>>) ?? []).map((l) => l.id as string)),
+      ((r.lines as Array<Record<string, unknown>>) ?? []).map((l) => l.id as string),
     );
     pendingByLine = await pendingReturnQuantitiesByLine(admin, ctx.organizationId, allLineIds);
   } catch (err) {
@@ -618,15 +686,24 @@ export async function portalOrders(ctx: PortalContext): Promise<PortalOrder[]> {
  * portal's "Request a return" affordance. UI-gating only: the create path
  * re-checks the module server-side (loadPortalReturnContext), so flipping
  * the flag client-side buys nothing.
+ *
+ * A state that could not be read is not "off": it throws
+ * (ModulesUnavailableError), and the portal page reaches its error state with
+ * Try again instead of leaving the button out as if returns were switched off.
  */
 export async function portalReturnsEnabled(ctx: PortalContext): Promise<boolean> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from('organization_modules')
     .select('module_id')
     .eq('organization_id', ctx.organizationId)
     .eq('module_id', 'returns')
     .eq('enabled', true)
     .maybeSingle();
+  if (error) {
+    // The code only: a message can quote request details.
+    console.error('[portal] returns module state unreadable:', error.code || 'unknown');
+    throw new ModulesUnavailableError();
+  }
   return Boolean(data);
 }

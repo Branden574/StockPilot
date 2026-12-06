@@ -17,6 +17,7 @@ const orderGet = vi.fn();
 const readinessResult = vi.fn();
 const readinessForCurrentUser = vi.fn(async () => ({ result: readinessResult }));
 const digitalPickProps = vi.fn();
+const pickRackOptions = vi.fn();
 const ctxHolder = vi.hoisted(() => ({
   current: { role: 'manager' as 'manager' | 'staff', userId: 'u1' },
 }));
@@ -50,7 +51,12 @@ vi.mock('@/lib/auth/warehouse', () => ({
   getWarehouseAccess: vi.fn(async () => ({ hasAllAccess: true, writableIds: [] })),
 }));
 vi.mock('@/lib/modules/module-gate', () => ({
-  checkModuleAccess: vi.fn(async () => ({ enabled: false, canManage: false })),
+  // Orders, the page's own module, is on (the page checks it before it reads,
+  // B66); Lots and serials is off.
+  checkModuleAccess: vi.fn(async (moduleId: string) => ({
+    enabled: moduleId === 'orders',
+    canManage: false,
+  })),
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => {
@@ -72,6 +78,7 @@ vi.mock('@/server/services/order-requests', () => ({
         events.push('order read');
         return orderGet(id);
       },
+      pickRackOptions: (id: string) => pickRackOptions(id),
     })),
   },
 }));
@@ -117,6 +124,7 @@ beforeEach(() => {
   orderGet.mockResolvedValue(detail());
   readinessResult.mockResolvedValue(FAILED);
   readinessForCurrentUser.mockImplementation(async () => ({ result: readinessResult }));
+  pickRackOptions.mockResolvedValue([]);
 });
 
 describe('orders/[id]/pick: readiness for the completion confirm (F2-2)', () => {
@@ -149,5 +157,52 @@ describe('orders/[id]/pick: readiness for the completion confirm (F2-2)', () => 
     await renderPage();
 
     expect(lastProps()).toMatchObject({ canPick: false, readiness: null });
+  });
+});
+
+// B63: a link whose id was mistyped or cut short is Page not found before the
+// readiness and order reads start (the order read's invalid-uuid error used to
+// be swallowed into a 404 only after both had run).
+describe('orders/[id]/pick: an order id that is not a uuid', () => {
+  it('is the not-found page, with nothing read and no request context asked for', async () => {
+    const { requireOrgContext } = await import('@/lib/auth/session');
+    for (const id of ['not-a-uuid', ORDER.slice(0, -1)]) {
+      vi.clearAllMocks();
+      await expect(DigitalPickPage({ params: Promise.resolve({ id }) }), id).rejects.toThrow(
+        'notFound',
+      );
+      expect(events).toEqual([]);
+      expect(orderGet).not.toHaveBeenCalled();
+      expect(readinessForCurrentUser).not.toHaveBeenCalled();
+      expect(requireOrgContext).not.toHaveBeenCalled();
+    }
+  });
+});
+
+// 0495: the racks for the rack choice, read beside the order, handed to the
+// pick only for a viewer who picks; a failed read is null (the pick still
+// works, and says the racks could not be loaded).
+describe('orders/[id]/pick: the racks for the rack choice (0495)', () => {
+  const RACKS = [{ lineId: 'l1', locationId: 'r1', listOrder: 1 }];
+
+  it("reads THIS order's racks and hands them to a picker", async () => {
+    pickRackOptions.mockResolvedValue(RACKS);
+    await renderPage();
+    expect(pickRackOptions).toHaveBeenCalledWith(ORDER);
+    expect(lastProps().rackOptions).toEqual(RACKS);
+  });
+
+  it('a viewer who cannot pick gets no racks', async () => {
+    ctxHolder.current = { role: 'staff', userId: 'u1' };
+    orderGet.mockResolvedValue(detail({ assigned_picker_id: 'someone-else' }));
+    pickRackOptions.mockResolvedValue(RACKS);
+    await renderPage();
+    expect(lastProps().rackOptions).toBeUndefined();
+  });
+
+  it('a failed read is null, never a thrown page', async () => {
+    pickRackOptions.mockRejectedValue(new Error('read failed'));
+    await renderPage();
+    expect(lastProps().rackOptions).toBeNull();
   });
 });

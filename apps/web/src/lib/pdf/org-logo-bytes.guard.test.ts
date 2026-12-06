@@ -14,14 +14,19 @@ import { describe, expect, it } from 'vitest';
  * (branding.test.tsx, book-order-totals.test.tsx), and every route that reads
  * logo_url for a PDF resolves it through the guarded image fetch first:
  * prefetchPdfLogo, or in Book Order Totals prefetchImagesAsDataUris, which it
- * has used since #291 and which also converts a WebP or AVIF logo to JPEG.
+ * has used since #291 and which also converts a WebP or AVIF logo to JPEG on
+ * white.
  * A route that skipped this would print no logo; this guard names it.
+ *
+ * The scan reads src/app and src/server: a route's PDF builder can live in
+ * src/server (server/lib/purchase-order-pdf.tsx, shared by the purchase order
+ * PDF route and its attachments zip) and is held to the same rule.
  */
 const WEB = path.resolve(__dirname, '..', '..', '..');
 
 function grep(flags: string, pattern: string): string[] {
   try {
-    return execFileSync('grep', [flags, pattern, 'src/app'], { cwd: WEB, encoding: 'utf8' })
+    return execFileSync('grep', [flags, pattern, 'src/app', 'src/server'], { cwd: WEB, encoding: 'utf8' })
       .split('\n')
       .filter(Boolean);
   } catch {

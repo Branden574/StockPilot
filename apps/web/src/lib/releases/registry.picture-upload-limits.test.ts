@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-picture-limits (2026-12-03): the photo uploads
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the paused API key list release. It has one improved entry, for every
+ * member who uploads a photo (no audience, no link), and it says in plain words
+ * what happens when the server is busy, that exports no longer slow photo
+ * uploads, and which picture kinds are no longer accepted.
+ */
+const ID = 'picture-upload-limits-2026-12';
+const PAUSEDKEY_ID = 'api-key-paused-by-stockpilot-2026-12';
+const AT = '2026-12-03T02:40:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the photo uploads when the server is busy release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the paused API key list release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[12]?.id).toBe(ID);
+    expect(RELEASES[13]?.id).toBe(PAUSEDKEY_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-05T22:00:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PAUSEDKEY_ID)!.publishedAt),
+    );
+  });
+
+  it('has one improved entry for every member who uploads a photo, with no audience and no link', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['picture-upload-limits', 'improved', 'Uploads'],
+    ]);
+    const entry = release().entries[0]!;
+    expect(entry.audience).toBeUndefined();
+    expect(entry.link).toBeUndefined();
+  });
+
+  it('says what happens when the server is busy, what exports no longer do and which pictures are refused, in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'When many large photos arrive at once, StockPilot now handles them in turn',
+      'If it is too busy, the app says so and you can send the photo again; nothing is saved for that attempt',
+      'PDF and spreadsheet exports with many photos now take their turn too, so they are much less likely to hold up photo uploads for everyone else',
+      'Animated WebP and progressive AVIF pictures are no longer accepted',
+      'save the picture as JPEG, PNG or a still WebP and upload it again',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, no internal detail', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['book', '!', 'claude', 'anthropic', ' ai ', 'secur', 'attack', 'bypass']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

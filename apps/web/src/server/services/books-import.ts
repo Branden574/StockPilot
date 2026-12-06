@@ -5,10 +5,15 @@ import {
   forcedWarehouseId,
   ForbiddenError,
 } from '@/lib/auth/warehouse';
+import { ASSISTANT_ISBN_LIMIT } from '@/lib/books/assistant-isbn-limit';
 import { COVER_HOST_ALLOWLIST } from '@/lib/books/cover-hosts';
 import { lookupIsbn, normalizeIsbn, type BookMetadata } from '@/lib/books/lookup';
+import { reportError } from '@/lib/error-reporter';
+import { asReportableError } from '@/lib/error-text';
 import { safeFetch } from '@/lib/ssrf-guard';
 import { generateSku } from '@/lib/utils';
+import { checkUploadBytes } from '@/server/security/upload-checks';
+import { scanStoredUploadLater } from '@/server/security/upload-scan';
 
 import { PLANS, bookCoverPath, isbnSearchKeys, isUnlimited, type PlanId } from '@stockpilot/core';
 
@@ -37,8 +42,8 @@ const MAX_COVER_BYTES = 5 * 1024 * 1024;
  *  server's `content-type` is attacker-influenced input, and Supabase
  *  Storage serves back whatever we upload it with — echoing e.g.
  *  `text/html` would turn our own storage origin into a stored-XSS host.
- *  Anything unrecognized is stored as a jpeg, matching the previous
- *  `ext` fallback. */
+ *  The kind is read from the cover's bytes (part 6); anything that is not
+ *  one of these three is not stored at all. */
 const COVER_MIME_BY_EXT = {
   png: 'image/png',
   webp: 'image/webp',
@@ -139,10 +144,22 @@ async function rehostCover(
 
     const arr = await readBoundedBody(res, MAX_COVER_BYTES);
     if (!arr || arr.byteLength === 0) return null;
-    const remoteType = res.headers.get('content-type') ?? '';
-    const ext =
-      remoteType.includes('png') ? 'png' :
-      remoteType.includes('webp') ? 'webp' : 'jpg';
+    // Part 6: the cover's type comes from its BYTES, never from the remote
+    // server's content-type (which used to pick the extension, with anything
+    // unrecognised stored as a JPEG). The one upload check reads the kind and
+    // looks for a file hidden after the picture. A refused cover is skipped
+    // like any other failed cover (the book keeps its original link) and is
+    // recorded nowhere: nobody sent it, so it is not a refused upload (a
+    // cover host answers a missing cover with a small placeholder picture of
+    // another kind). The backfill's own count of failed covers includes it.
+    const checked = await checkUploadBytes(arr, {
+      surface: 'book_cover',
+      accept: ['png', 'webp', 'jpeg'],
+      organizationId: ctx.organizationId,
+      notRecorded: 'server_fetched_cover',
+    });
+    if (!checked.ok) return null;
+    const ext = checked.kind === 'png' ? 'png' : checked.kind === 'webp' ? 'webp' : 'jpg';
     const contentType = COVER_MIME_BY_EXT[ext];
     // The books-import shape the database (0381) accepts: {org}/{item}/cover.{ext}.
     const path = bookCoverPath(ctx.organizationId, itemId, ext);
@@ -176,6 +193,17 @@ async function rehostCover(
       }
       return null;
     }
+    // The stored cover (the bytes the check passed above, kept as the item's
+    // photo), sent to the known-malware scanner after the response; record
+    // only (stage 6e-2). Its address can come from the item's own fields, so
+    // the bytes are not only a cover host's choice.
+    scanStoredUploadLater({
+      store: ctx.supabase.storage.from('item-images'),
+      path,
+      sizeBytes: arr.byteLength,
+      surface: 'book_cover',
+      organizationId: ctx.organizationId,
+    });
     return path;
   } catch {
     // Network/abort/etc. — best-effort, swallow and move on.
@@ -203,7 +231,7 @@ async function rehostCover(
  * `barcode = <isbn>`. (Bulk imports use the ISBN as the barcode.)
  */
 
-const MAX_PER_BATCH = 50;
+const MAX_PER_BATCH = ASSISTANT_ISBN_LIMIT;
 
 export type PreviewStatus =
   | 'ready'
@@ -402,6 +430,10 @@ export class BooksImportService {
 
     const concurrency = 4;
     let cursor = 0;
+    // S31: a lookup's own text (a book source's quota words, a network error)
+    // is reported once for the preview, never shown on the row.
+    let lookupFailures = 0;
+    let firstLookupFailure: unknown;
     const worker = async () => {
       while (cursor < lookupTargets.length) {
         const idx = cursor++;
@@ -416,13 +448,23 @@ export class BooksImportService {
           }
         } catch (err) {
           rows[t.rowIndex]!.status = 'lookup_failed';
-          rows[t.rowIndex]!.error = err instanceof Error ? err.message : 'Lookup error';
+          rows[t.rowIndex]!.error = 'Could not look this ISBN up. Try again later.';
+          lookupFailures += 1;
+          if (lookupFailures === 1) firstLookupFailure = err;
         }
       }
     };
     await Promise.all(
       Array.from({ length: Math.min(concurrency, lookupTargets.length) }, worker),
     );
+    if (lookupFailures > 0) {
+      void reportError(asReportableError(firstLookupFailure), {
+        tag: 'books_import.lookup',
+        organizationId: this.ctx.organizationId,
+        level: 'warning',
+        extra: { failed: lookupFailures },
+      });
+    }
 
     return { totals: tally(rows), rows };
   }
@@ -657,12 +699,18 @@ export class BooksImportService {
       if (insertErr.code === '23505') {
         // Unique violation — typically duplicate SKU/barcode across the
         // org. Postgres doesn't tell us WHICH row caused it on a batch
-        // insert, but the message usually carries the conflicting value.
-        // Surface a structured, user-actionable error.
+        // insert. Its text names the constraint and table, so it goes to
+        // the report (S31) and the person reads the app's sentence.
+        void reportError(new Error(insertErr.message), {
+          tag: 'books_import.conflict',
+          organizationId: this.ctx.organizationId,
+          level: 'warning',
+          extra: { batchSize: readyRows.length },
+        });
         throw new ServiceError(
           'conflict',
-          `Import rejected: at least one book conflicts with an existing item (duplicate SKU or barcode). No books were imported. ${insertErr.message}`,
-          { batchSize: readyRows.length, postgresMessage: insertErr.message },
+          'Import rejected: at least one book conflicts with an existing item (duplicate SKU or barcode). No books were imported.',
+          { batchSize: readyRows.length },
         );
       }
       throw new ServiceError('internal_error', insertErr.message);
@@ -778,6 +826,11 @@ export class BooksImportService {
     failed: number;
     scanned: number;
   }> {
+    // It adds photos to the organization's books: items:create, the
+    // permission the Books page shows its button for and the one execute()
+    // (which rehosts covers too) asks for. assertPermission gives the
+    // authenticator answer before it.
+    assertPermission(this.ctx, 'items:create');
     const limit = Math.min(options.limit ?? 200, 500);
     const stats = {
       rehosted: 0,

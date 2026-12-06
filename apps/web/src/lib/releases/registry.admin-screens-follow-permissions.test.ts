@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-admin-permissions (2026-12-03): the Admin screens
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the photo uploads release. It has one improved entry for every member
+ * (no audience, no link), and it says in plain words that the Admin links and
+ * screens follow permissions, what a member sees when a screen cannot be opened
+ * and what to do.
+ */
+const ID = 'admin-screens-follow-permissions-2026-12';
+const PICTURE_ID = 'picture-upload-limits-2026-12';
+const AT = '2026-12-03T06:53:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the Admin screens follow permissions release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the photo uploads release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[11]?.id).toBe(ID);
+    expect(RELEASES[12]?.id).toBe(PICTURE_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-05T22:00:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PICTURE_ID)!.publishedAt),
+    );
+  });
+
+  it('has one improved entry for every member, with no audience and no link', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['admin-screens-follow-permissions', 'improved', 'Admin'],
+    ]);
+    const entry = release().entries[0]!;
+    expect(entry.audience).toBeUndefined();
+    expect(entry.link).toBeUndefined();
+  });
+
+  it('says what the Admin links follow, what a closed screen says and what to do, in plain words', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'now follow the Edit organization details permission instead of the admin and owner roles',
+      "the phone's Audit log follows audit log access",
+      "the phone's Integrations follows the Manage integrations permission",
+      'With the standard roles nothing changes',
+      'A screen you cannot open says No access and who to ask',
+      'A phone that has not finished syncing a workspace says Not synced yet instead of guessing',
+      'ask someone who manages roles in your workspace',
+    ]) {
+      expect(text.replace("The phone's", "the phone's"), words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no recorded-quantity word, no exclamation marks, no internal detail', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['book', '!', 'claude', 'anthropic', ' ai ', 'secur', 'attack', 'bypass']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

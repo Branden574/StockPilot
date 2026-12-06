@@ -101,6 +101,32 @@ const VARIANT_COLUMNS =
   'variant_width, variant_fit, variant_color, jersey_number, player_name, variant_key, ' +
   'unit_of_measure, tracking_type, warehouse_id, status';
 
+/** Groups per page on Inventory > Product groups (listPage). */
+export const PRODUCT_GROUPS_PAGE_SIZE = 100;
+/** The highest page listPage reads; a larger hand-typed page reads this one
+ *  (then the last page, when this one is past the end). */
+export const PRODUCT_GROUPS_MAX_PAGE = 10_000;
+
+/** One page of listPage, and the page it really is (past the end clamps). */
+export interface ProductGroupsPage {
+  groups: ProductGroupRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** The search term as list() and listPage() use it: trimmed, with the
+ *  PostgREST `or` metacharacters removed so it cannot add a filter arm. */
+function productGroupSearchOr(search: string | undefined): string | null {
+  if (!search || search.trim().length === 0) return null;
+  const term = search.trim().replace(/[,()*\\]/g, '');
+  if (term.length === 0) return null;
+  return (
+    `name.ilike.%${term}%,brand.ilike.%${term}%,model.ilike.%${term}%,` +
+    `style_number.ilike.%${term}%,team.ilike.%${term}%`
+  );
+}
+
 export interface ProductGroupFilters {
   search?: string;
   categoryId?: string | null;
@@ -162,20 +188,97 @@ export class ProductGroupsService {
       .limit(Math.min(filters.limit ?? 100, 200));
     if (filters.categoryId) q = q.eq('category_id', filters.categoryId);
     if (filters.subcategoryKey) q = q.eq('subcategory_key', filters.subcategoryKey);
-    if (filters.search && filters.search.trim().length > 0) {
-      // Escape the PostgREST `or` metacharacters so a search string cannot
-      // inject a second filter arm.
-      const term = filters.search.trim().replace(/[,()*\\]/g, '');
-      if (term.length > 0) {
-        q = q.or(
-          `name.ilike.%${term}%,brand.ilike.%${term}%,model.ilike.%${term}%,` +
-            `style_number.ilike.%${term}%,team.ilike.%${term}%`,
-        );
-      }
-    }
+    // Escape the PostgREST `or` metacharacters so a search string cannot
+    // inject a second filter arm.
+    const searchOr = productGroupSearchOr(filters.search);
+    if (searchOr) q = q.or(searchOr);
     const { data, error } = await q;
     if (error) throw new ServiceError('internal_error', error.message);
     return (data ?? []) as unknown as ProductGroupRow[];
+  }
+
+  /**
+   * One page of Inventory > Product groups (docket B90, part 3): 100 groups
+   * by name, then id (a stable page boundary), with the exact total, so the
+   * page can say how many there are and link to the rest. The page showed
+   * list()'s first 100 and stopped there with no notice, so a later group
+   * could not be opened, archived or restored on it. list() is unchanged:
+   * the phone's picker calls it.
+   *
+   * A page that is not a whole number from 1 reads as 1; one above
+   * PRODUCT_GROUPS_MAX_PAGE reads that one. A page past the end answers the
+   * last page, in both shapes PostgREST gives: a 416 (PGRST103) when the
+   * window starts past the total, and no rows with no error when it starts
+   * exactly AT the total, which is what Archive or Restore leaves behind when
+   * the page refreshes on the last page's only group.
+   */
+  async listPage(
+    filters: { search?: string; status?: 'active' | 'archived'; page: number },
+  ): Promise<ProductGroupsPage> {
+    assertModuleEnabled(this.ctx, 'sports');
+    const pageSize = PRODUCT_GROUPS_PAGE_SIZE;
+    const asked = Number.isInteger(filters.page) && filters.page >= 1 ? filters.page : 1;
+    const page = Math.min(asked, PRODUCT_GROUPS_MAX_PAGE);
+    const searchOr = productGroupSearchOr(filters.search);
+    const status = filters.status ?? 'active';
+
+    const read = (n: number) => {
+      let q = this.ctx.supabase
+        .from('product_groups')
+        .select(GROUP_COLUMNS, { count: 'exact' })
+        .eq('organization_id', this.ctx.organizationId)
+        .is('deleted_at', null)
+        .eq('status', status);
+      if (searchOr) q = q.or(searchOr);
+      return q
+        .order('name', { ascending: true })
+        .order('id', { ascending: true })
+        .range((n - 1) * pageSize, n * pageSize - 1);
+    };
+    const answer = (
+      res: { data: unknown; count?: number | null },
+      n: number,
+    ): ProductGroupsPage | null => {
+      if (!Array.isArray(res.data) || typeof res.count !== 'number') return null;
+      return { groups: res.data as ProductGroupRow[], total: res.count, page: n, pageSize };
+    };
+
+    const first = await read(page);
+    let total: number;
+    if (first.error) {
+      // PGRST103: the window starts past the total. Count, then read the last page.
+      if ((first.error as { code?: string }).code !== 'PGRST103') {
+        throw new ServiceError('internal_error', first.error.message);
+      }
+      let counted = this.ctx.supabase
+        .from('product_groups')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', this.ctx.organizationId)
+        .is('deleted_at', null)
+        .eq('status', status);
+      if (searchOr) counted = counted.or(searchOr);
+      const head = await counted;
+      if (head.error || typeof head.count !== 'number') {
+        throw new ServiceError(
+          'internal_error',
+          head.error?.message ?? 'product_groups count: no count',
+        );
+      }
+      total = head.count;
+    } else {
+      const ok = answer(first, page);
+      if (!ok) throw new ServiceError('internal_error', 'product_groups page: unexpected shape');
+      // A page past 1 with no rows starts at (or past) the total.
+      if (ok.groups.length > 0 || page === 1) return ok;
+      total = ok.total;
+    }
+
+    const last = Math.max(1, Math.ceil(total / pageSize));
+    const res = await read(last);
+    if (res.error) throw new ServiceError('internal_error', res.error.message);
+    const ok = answer(res, last);
+    if (!ok) throw new ServiceError('internal_error', 'product_groups page: unexpected shape');
+    return ok;
   }
 
   /**

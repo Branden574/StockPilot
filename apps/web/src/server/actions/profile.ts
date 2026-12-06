@@ -3,17 +3,22 @@
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 
-import { getVerifiedEmail, isPlatformAdmin } from '@/lib/auth/platform-admin';
-import { getSessionMemberships, requireOrgContext, requireSession } from '@/lib/auth/session';
+import { isPlatformAdmin } from '@/lib/auth/platform-admin';
+import { readSessionMemberships, requireOrgContext, requireSession } from '@/lib/auth/session';
+import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
-import { isSniffedKindAllowedInBucket, sniffImage } from '@/lib/image-signature';
-import { fetchObjectPrefix } from '@/lib/storage-object-prefix';
-import { isValidStoragePath, orgLogoPathShape } from '@/lib/storage-path';
+import { DECODE_MAX_INPUT_PIXELS, readImageHeader } from '@/lib/image-decode';
+import { SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS } from '@/lib/image-signature';
+import { isValidStoragePath, orgLogoPathShape, userAvatarPathShape } from '@/lib/storage-path';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { uploadKindsForMimes } from '@/lib/upload-inspect';
+import { AVATAR_MAX_BYTES, ORG_LOGO_MAX_BYTES } from '@/lib/upload-size-limits';
+import { checkStoredUpload, removeUnlessNamed } from '@/server/security/upload-checks';
+import { uploadObjectsStillNamed } from '@/server/services/upload-still-named';
 import {
   ACCOUNT_DELETE_BLOCKED_COPY,
   ACCOUNT_DELETE_LAST_OWNER_COPY,
@@ -29,15 +34,33 @@ import {
   type CreatedStillActive,
   lastOwnerCopy,
   lateLastOwnerRefusal,
+  readAuthEmail,
   readDeletionReviewFacts,
   removeAvatarObjects,
   reportDeletionReviewFacts,
   settleFailedDelete,
   soleOwnedOrganizationsWithMembers,
 } from '@/server/lib/account-deletion';
+import {
+  ACCOUNT_DELETE_CODE_NOT_OFFERED_COPY,
+  ACCOUNT_DELETE_CODE_REFUSED_COPY,
+  ACCOUNT_DELETE_CODE_SEND_FAILED_COPY,
+  ACCOUNT_DELETE_CODE_SEND_PAUSED_COPY,
+  ACCOUNT_DELETE_CREDENTIAL_CHECK_FAILED_COPY,
+  ACCOUNT_DELETE_CREDENTIAL_PAUSED_COPY,
+  ACCOUNT_DELETE_CREDENTIAL_REQUIRED_COPY,
+  ACCOUNT_DELETE_PASSWORD_REFUSED_COPY,
+  confirmDeletionCredential,
+  type DeletionConfirmedBy,
+  type DeletionCredentialResult,
+  sendDeletionCode,
+} from '@/server/lib/account-deletion-credential';
+import { orgLogoBucketUrlPrefix, removePreviousOrgLogo } from '@/server/lib/org-logo-object';
 import { audit } from '@/server/services/audit';
 import { ServiceError, mfaGateError, withContext } from '@/server/services/context';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
+import { assertStepUpHeld, sessionChangedError } from '@/server/services/step-up-held';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, UNSAFE_DISPLAY_NAME_CHARS, type ActionResult } from '@stockpilot/core';
 
@@ -83,73 +106,15 @@ async function gateMfa(): Promise<void> {
 }
 
 /**
- * The MFA posture of the COOKIE SESSION alone — no org involved.
- *
- * `gateMfa()` above answers "what does this user's ORG demand?", which is the
- * right question for every org-scoped mutation here. It is the wrong question,
- * and an unanswerable one, for a user who has no org: `withContext()` resolves
- * through `requireOrgContext()`, which answers a membership-less session with
- * `redirect('/onboarding')` — a throw, not a value (see SP-129 below).
- *
- * So this reads the same two facts `resolveMfaState` reads, straight off the
- * session: is a factor VERIFIED, and is the session at aal2. Enrollment still
- * escalates (HI-6) — losing your org must not lose the rule that a factor you
- * enrolled has to be satisfied. Shaped like `ServiceContext`'s MFA triple so
- * `mfaGateError` picks the same error shape in both paths.
+ * Account deletion's answer when the person's memberships could not be read:
+ * nothing was changed, try again. Reported with a fixed message (no ids).
  */
-async function resolveSessionMfaPosture(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<{ mfaRequired: boolean; mfaSatisfied: boolean; mfaEnrolled: boolean }> {
-  try {
-    const { data: factors, error } = await supabase.auth.mfa.listFactors();
-    if (error) throw new Error(error.message);
-    const enrolled = (factors?.totp ?? []).some((f) => f.status === 'verified');
-    if (!enrolled) return { mfaRequired: false, mfaSatisfied: true, mfaEnrolled: false };
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    return {
-      mfaRequired: true,
-      mfaSatisfied: aal?.currentLevel === 'aal2',
-      mfaEnrolled: true,
-    };
-  } catch (e) {
-    // Fail CLOSED, byte-for-byte the posture `resolveMfaState` takes in
-    // services/context.ts: an unreadable factor list must never read as "no
-    // MFA required" on a destructive action. The unenrolled shape is chosen
-    // deliberately — we do not KNOW there is a factor, and telling someone
-    // with no factor to "re-authenticate with MFA" fires a step-up modal they
-    // can never satisfy.
-    console.error('[profile] session MFA posture read failed:', e);
-    return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false };
-  }
-}
-
-/**
- * SP-129 — the MFA gate for SELF-SERVICE account actions, which must work for
- * a user who has NO accepted membership.
- *
- * That cohort is real and not small: every signup that abandons /onboarding,
- * and everyone removed from their last org by `TeamService.removeMember`
- * (which deletes the membership row and leaves the auth user + profile alive).
- * For them `gateMfa()` -> `withContext()` -> `requireOrgContext()` throws
- * NEXT_REDIRECT, which the catch-all below used to translate into
- * `internal_error: 'NEXT_REDIRECT'` (recurring pattern #23) — so the one
- * action App Store 5.1.1(v) and GDPR require to always work was the one action
- * they could never complete.
- *
- * A member keeps the org gate EXACTLY as before: this is not a way around an
- * org's mfa_policy, only an answer for the case where there is no org to ask.
- */
-async function gateMfaForSelfService(): Promise<void> {
-  // Shares loadSessionAndContext's single membership query with requireSession
-  // (React.cache), so this costs no extra round trip.
-  const memberships = await getSessionMemberships();
-  if (memberships.length > 0) {
-    await gateMfa();
-    return;
-  }
-  const supabase = await createClient();
-  const posture = await resolveSessionMfaPosture(supabase);
-  if (posture.mfaRequired && !posture.mfaSatisfied) throw mfaGateError(posture);
+function membershipReadFailed(): ActionResult<never> {
+  void reportError(new Error('account deletion: membership read failed'), {
+    tag: 'account.delete.membership_read',
+    extra: { source: 'web' },
+  });
+  return err('internal_error', ACCOUNT_DELETE_RETRY_COPY);
 }
 
 /**
@@ -169,8 +134,7 @@ async function gateMfaForSelfService(): Promise<void> {
  */
 function actionErrorFrom(e: unknown): ActionResult<never> {
   rethrowControlFlow(e);
-  if (e instanceof ServiceError) return err(e.code, e.message, e.details);
-  return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+  return actionErrorResult(e, 'actions.profile');
 }
 
 export async function updateProfileNameAction(input: {
@@ -215,6 +179,13 @@ export async function updateProfileNameAction(input: {
     return actionErrorFrom(e);
   }
 }
+
+/**
+ * Part 6: saving an avatar or a logo reads the whole picture once. A modest
+ * per-person limit (per minute) sits before that read, closed when the
+ * limiter cannot answer, the same as the neighbouring limits.
+ */
+const PICTURE_SAVE_LIMIT = 20;
 
 const urlSchema = z.object({
   url: z.string().url().nullable(),
@@ -296,6 +267,33 @@ export async function setAvatarUrlAction(input: {
       if (!candidate.startsWith(prefix)) {
         return err('validation_error', 'Avatar URL must point at your own avatar in the StockPilot storage bucket.');
       }
+      // Part 6: the avatar's finalize check. The key is shape-checked first (the prefix check above is only a
+      // prefix: the HI-8 rule), then the one upload check reads the object;
+      // a refusal removes it, records a security event in this organization
+      // and answers a plain sentence, and the URL is never saved.
+      const objectPath = avatarStorageKey(candidate);
+      if (!objectPath || !isValidStoragePath(objectPath, userAvatarPathShape(ctx.userId))) {
+        return err('validation_error', 'Avatar URL must point at your own avatar in the StockPilot storage bucket.');
+      }
+      // Part 6: the check reads the whole picture (up to the bucket's cap).
+      // A per-person limit before that read, closed like its neighbours.
+      const rl = await checkRateLimit(`avatar:set:${ctx.userId}`, PICTURE_SAVE_LIMIT, 60_000, 'closed');
+      if (!rl.allowed) {
+        return err('conflict', 'Too many picture changes in the last minute. Please wait a moment and try again.');
+      }
+      const checked = await checkStoredUpload(createAdminClient().storage.from('user-avatars'), objectPath, {
+        surface: 'avatar',
+        accept: uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS['user-avatars']),
+        organizationId: ctx.organizationId,
+        maxBytes: AVATAR_MAX_BYTES,
+        removeOnRefusal: [objectPath],
+        // The saved picture (a re-save of the same URL) is never removed.
+        stillNamed: () => uploadObjectsStillNamed('user_profiles', ['avatar_url'], [candidate]),
+        removedBy: { organizationId: ctx.organizationId, userId: ctx.userId },
+        unreadableMessage: 'That picture could not be read. Try uploading it again.',
+        wrongTypeMessage: 'That file is not a PNG, JPG, WEBP or AVIF image. Pick a real image file.',
+      });
+      if (!checked.ok) return err('validation_error', checked.message);
     }
 
     // S2.6: drop the ?t= cache-buster before persisting. revalidatePath
@@ -356,19 +354,11 @@ function expectedLogoPrefix(orgId: string): string {
   return `${orgLogoBucketUrlPrefix()}${orgId}/`;
 }
 
-/** Everything in a logo's public URL up to (and including) the bucket name —
- *  i.e. the point where the BUCKET-RELATIVE object path begins. Slicing here
- *  rather than at `expectedLogoPrefix` keeps the org id inside the derived
- *  path, so the storage-path shape check validates that segment too instead of
- *  taking the string prefix check's word for it. */
-function orgLogoBucketUrlPrefix(): string {
-  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-  return `${base}/storage/v1/object/public/org-logos/`;
-}
-
 /**
  * Persists a new logo_url on the organization. Owner/admin only. Same
- * upload-then-record split as setAvatarUrlAction.
+ * upload-then-record split as setAvatarUrlAction. Once the save succeeded,
+ * the object the column held before (Replace or Remove) is removed when it is
+ * this organization's logo object (removePreviousOrgLogo, S76).
  */
 export async function setOrgLogoUrlAction(input: {
   url: string | null;
@@ -434,18 +424,57 @@ export async function setOrgLogoUrlAction(input: {
           'Logo URL must point at your organization’s logo in the StockPilot storage bucket.',
         );
       }
-      const logos = createAdminClient().storage.from('org-logos');
-      const head = await fetchObjectPrefix(logos, objectPath);
-      if (!head) {
-        return err('validation_error', 'That logo upload could not be read. Try uploading again.');
+      //
+      // Part 6: the sniff is the one upload check's, which also reads the
+      // whole logo (only when the first look was not already all of it) for
+      // a file hidden after the picture, removes a refused object, and
+      // records the refusal as a security event in this organization.
+      const rl = await checkRateLimit(`org-logo:set:${ctx.userId}`, PICTURE_SAVE_LIMIT, 60_000, 'closed');
+      if (!rl.allowed) {
+        return err('conflict', 'Too many logo changes in the last minute. Please wait a moment and try again.');
       }
-      const sniffed = sniffImage(head.prefix);
-      if (!sniffed || !isSniffedKindAllowedInBucket(sniffed.kind, 'org-logos')) {
-        await logos.remove([objectPath]);
-        return err(
-          'validation_error',
-          'That file is not a PNG, JPG, WEBP or AVIF image. Pick a real image file.',
-        );
+      const logos = createAdminClient().storage.from('org-logos');
+      // The saved logo (a re-save of the same URL) is never removed.
+      const logoStillNamed = (_paths?: readonly string[]) =>
+        uploadObjectsStillNamed('organizations', ['logo_url'], [candidate]);
+      const checked = await checkStoredUpload(logos, objectPath, {
+        surface: 'org_logo',
+        accept: uploadKindsForMimes(SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS['org-logos']),
+        organizationId: ctx.organizationId,
+        maxBytes: ORG_LOGO_MAX_BYTES,
+        removeOnRefusal: [objectPath],
+        stillNamed: logoStillNamed,
+        removedBy: { organizationId: ctx.organizationId, userId: ctx.userId },
+        unreadableMessage: 'That logo upload could not be read. Try uploading again.',
+        wrongTypeMessage: 'That file is not a PNG, JPG, WEBP or AVIF image. Pick a real image file.',
+      });
+      if (!checked.ok) return err('validation_error', checked.message);
+      // S45: the branded PDFs draw a logo through the capped image decoder
+      // (lib/image-decode.ts), which refuses a PNG, JPEG or WebP of more
+      // pixels than DECODE_MAX_INPUT_PIXELS (50 million), so such a logo
+      // would never print. Say so now, with its size, and keep the current
+      // logo. PNG and JPEG sizes come from the sniff, WebP's from its header.
+      // An AVIF states its size in a box tree that is not read here; the PDF
+      // side holds it to its own cap. This is advice to the uploader, not the
+      // defence: the PDF side refuses the same files whenever they are read.
+      if (checked.kind === 'png' || checked.kind === 'jpeg' || checked.kind === 'webp') {
+        const size = checked.kind === 'webp' ? readImageHeader(checked.bytes) : checked;
+        if (
+          size &&
+          size.width !== null &&
+          size.height !== null &&
+          size.width * size.height > DECODE_MAX_INPUT_PIXELS[checked.kind]
+        ) {
+          // The same look and audit line as every refused upload (part 6).
+          await removeUnlessNamed(logos, [objectPath], logoStillNamed, 'org_logo', 'too_large', {
+            organizationId: ctx.organizationId,
+            userId: ctx.userId,
+          });
+          return err(
+            'validation_error',
+            `That logo is too large to print (${size.width} by ${size.height} pixels). Save a copy of at most 50 million pixels, such as 7000 by 7000, and upload it again.`,
+          );
+        }
       }
     }
     const supabase = await createClient();
@@ -464,6 +493,16 @@ export async function setOrgLogoUrlAction(input: {
     // Fail closed: a 0-row update means the org row didn't match — never report
     // a silent success.
     if (!updated) throw new ServiceError('not_found', 'Organization not found.');
+    // S76: the save stands; now remove the object the column held before, if
+    // it is this organization's logo object and not the one just saved. Never
+    // rejects: a failed removal is reported and the save stays. Not awaited:
+    // the helper keeps the removal alive past the response (keepAlive), so the
+    // answer and the audit row do not wait for storage.
+    void removePreviousOrgLogo({
+      organizationId: ctx.organizationId,
+      previousUrl: prev?.logo_url ?? null,
+      savedUrl: persistUrl,
+    });
     await audit({
       // S3.2: org logo updates are an *organization* event, not a
       // warehouse one. The pre-staged event type makes this audit
@@ -478,6 +517,10 @@ export async function setOrgLogoUrlAction(input: {
     // the new logo appears in the dashboard shell on next nav instead
     // of being stale for up to 60s. Static cross-org tag.
     revalidateTag('dashboard-org', 'max');
+    // The public request link page reads the organization (with the logo
+    // link) on every request and keeps nothing between requests
+    // (resolvePublicRequestToken), so its next load shows the new logo, or
+    // none, without an expiry here.
     revalidatePath('/dashboard', 'layout');
     return ok(undefined);
   } catch (e) {
@@ -487,7 +530,71 @@ export async function setOrgLogoUrlAction(input: {
 
 const deleteAccountSchema = z.object({
   confirm: z.literal('DELETE'),
+  /** The account's current password, for an account with no authenticator. */
+  password: z.string().max(1024).optional(),
+  /** Or the emailed code and the challenge requestAccountDeletionCodeAction answered. */
+  code: z.string().max(16).optional(),
+  challenge: z.string().max(256).optional(),
 });
+
+/** The answer for a deletion this request did not confirm (account-deletion-credential). */
+function credentialRefusal(
+  kind: Extract<DeletionCredentialResult, { ok: false }>['kind'],
+): ActionResult<never> {
+  switch (kind) {
+    case 'aal2_required':
+      // mfaGateError's enrolled shape, so the answer is the one the step-up
+      // prompt knows.
+      throw mfaGateError({ mfaEnrolled: true });
+    case 'credential_required':
+      return err('forbidden', ACCOUNT_DELETE_CREDENTIAL_REQUIRED_COPY, { reason: 'credential_required' });
+    case 'password_refused':
+      return err('forbidden', ACCOUNT_DELETE_PASSWORD_REFUSED_COPY, { reason: 'password_refused' });
+    case 'code_refused':
+      return err('forbidden', ACCOUNT_DELETE_CODE_REFUSED_COPY, { reason: 'code_refused' });
+    case 'rate_limited':
+      return err('rate_limited', ACCOUNT_DELETE_CREDENTIAL_PAUSED_COPY);
+    default:
+      return err('internal_error', ACCOUNT_DELETE_CREDENTIAL_CHECK_FAILED_COPY);
+  }
+}
+
+/**
+ * Emails a six-digit code that confirms deleting the account, for an account
+ * with no authenticator (one with an authenticator confirms with its code and
+ * is answered so). The code goes to the account's current sign-in address
+ * only; the answer is the challenge the code is checked with, which holds no
+ * code. Its own limit per account (server/lib/account-deletion-credential).
+ * Asks for the session only, as deleting does: an account with no
+ * organization, or one that must still set up an authenticator, can delete
+ * itself too.
+ */
+export async function requestAccountDeletionCodeAction(): Promise<
+  ActionResult<{ challenge: string; expiresAt: number }>
+> {
+  try {
+    const session = await requireSession();
+    const supabase = await createClient();
+    // The session must still be this account's before anything is sent.
+    if (!(await readVerifiedSessionClaimsOf(supabase, session.userId))) {
+      throw sessionChangedError();
+    }
+    const sent = await sendDeletionCode({ admin: createAdminClient(), userId: session.userId });
+    if (sent.ok) return ok({ challenge: sent.challenge, expiresAt: sent.expiresAt });
+    switch (sent.kind) {
+      case 'not_offered':
+        return err('conflict', ACCOUNT_DELETE_CODE_NOT_OFFERED_COPY, { reason: 'not_offered' });
+      case 'rate_limited':
+        return err('rate_limited', ACCOUNT_DELETE_CODE_SEND_PAUSED_COPY);
+      case 'gone':
+        throw sessionChangedError();
+      default:
+        return err('internal_error', ACCOUNT_DELETE_CODE_SEND_FAILED_COPY);
+    }
+  } catch (e) {
+    return actionErrorFrom(e);
+  }
+}
 
 /**
  * Self-service account deletion, for every member (migration 0393). Asks the
@@ -503,6 +610,13 @@ const deleteAccountSchema = z.object({
  * when the account cannot go; a refusal that arrives only at the delete itself
  * (a member joined after the check, F-5) keeps the sessions.
  *
+ * Confirmed first, the same rule as the phone's route
+ * (server/lib/account-deletion-credential): an account with a verified
+ * authenticator needs a session at aal2; an account with none needs its
+ * current password or the code emailed to it (requestAccountDeletionCodeAction),
+ * whatever its organization's authenticator policy says. A wrong, expired or
+ * missing confirmation changes nothing.
+ *
  * Refused, in order, before anything changes:
  *  - a StockPilot platform admin while their VERIFIED auth email is on the
  *    allowlist (O-A3-7; never the editable profile email);
@@ -515,26 +629,58 @@ const deleteAccountSchema = z.object({
  */
 export async function deleteOwnAccountAction(input: {
   confirm: string;
+  password?: string;
+  code?: string;
+  challenge?: string;
 }): Promise<ActionResult<void>> {
   const parsed = deleteAccountSchema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', 'Type DELETE to confirm.');
   }
   try {
+    // The session only, never the organization context: an account with no
+    // organization, and one that must still set up an authenticator, must be
+    // able to delete itself. The confirmation below is the gate.
     const session = await requireSession();
-    // SP-129 — NOT gateMfa(): a user with no membership must still be able to
-    // delete their account. See gateMfaForSelfService.
-    await gateMfaForSelfService();
     const supabase = await createClient();
+    const admin = createAdminClient();
 
     // O-A3-7: a platform admin's account is not deleted while its email is on
     // the allowlist (a re-registration would inherit god-mode, and the
     // operator account would be lost by accident). The VERIFIED auth email,
-    // never the profile column the person can edit. An email that cannot be
-    // read fails closed: nothing changes, try again.
-    const verifiedEmail = await getVerifiedEmail();
-    if (!verifiedEmail) return err('internal_error', ACCOUNT_DELETE_RETRY_COPY);
-    if (isPlatformAdmin(verifiedEmail)) {
+    // never the profile column the person can edit: the email of the account
+    // requireSession() validated, read by its id with the service role, as the
+    // phone route reads it (docket S50a). An email that cannot be read fails
+    // closed: nothing changes, try again. No such user: the person's other
+    // request deleted the account a moment ago, the same answer as the
+    // check's "gone" below (review R7).
+    const authEmail = await readAuthEmail(admin, session.userId);
+    if (authEmail.kind === 'gone') return await endThisBrowserSession(supabase, session.userId);
+    if (authEmail.kind === 'failed') {
+      void reportError(new Error(authEmail.message), {
+        tag: 'account.delete.platform_admin_check',
+        extra: { source: 'web' },
+      });
+      return err('internal_error', ACCOUNT_DELETE_RETRY_COPY);
+    }
+    // The confirmation: the account's own factors read by its id, and the
+    // level of a session that still verifies as this account (anything else:
+    // sign in again). Checked before anything else is read about the account.
+    const claims = await readVerifiedSessionClaimsOf(supabase, session.userId);
+    if (!claims) throw sessionChangedError();
+    const confirmation = await confirmDeletionCredential({
+      admin,
+      userId: session.userId,
+      email: authEmail.email,
+      readLevel: async () => claims.aal,
+      input: parsed.data,
+    });
+    if (!confirmation.ok) {
+      if (confirmation.kind === 'gone') return await endThisBrowserSession(supabase, session.userId);
+      return credentialRefusal(confirmation.kind);
+    }
+
+    if (isPlatformAdmin(authEmail.email)) {
       return err('forbidden', ACCOUNT_DELETE_PLATFORM_ADMIN_COPY, { reason: 'platform_admin' });
     }
 
@@ -573,19 +719,22 @@ export async function deleteOwnAccountAction(input: {
     if (!rl.allowed) return err('rate_limited', ACCOUNT_DELETE_RETRY_COPY);
 
     // The organization the audit row is filed under, read BEFORE the delete
-    // removes the membership (null for a person with no membership, SP-129).
-    const memberships = await getSessionMemberships();
+    // removes the membership (null for a person with no membership, SP-129;
+    // a list that cannot be read stops the action: try again).
+    const read = await readSessionMemberships();
+    if (!read.ok) return membershipReadFailed();
     const auditOrganizationId =
-      memberships.length > 0 ? (await withContext()).organizationId : null;
+      read.memberships.length > 0 ? (await withContext()).organizationId : null;
 
     // Ask first (0388). Every answer but "deletable" changes nothing. There is
     // no profile tombstone any more: nothing reads user_profiles.deleted_at
     // (see SP-008 below), so on a failure it only marked a live account as
     // deleted, and on success the profile cascades away with it.
-    const admin = createAdminClient();
     const check = await checkAccountDeletable(admin, session.userId, 'web');
-    // Whether THIS request deleted the account (and so writes the audit row).
-    let deletedHere = false;
+    // How the account was confirmed when THIS request deleted it (and so
+    // writes the audit row): what the last check before the delete held,
+    // never what the request carried. Null when this request deleted nothing.
+    let deletedHereConfirmedBy: DeletionConfirmedBy | null = null;
     let createdStillActive: CreatedStillActive | null = null;
     if (!check.ok) {
       // A member joined between the read above and the check (the trigger is
@@ -599,17 +748,54 @@ export async function deleteOwnAccountAction(input: {
       // retry (a row lock or a deadlock) or check_failed: nothing was changed.
       if (check.kind !== 'gone') return err('internal_error', ACCOUNT_DELETE_RETRY_COPY);
       // gone: the account no longer exists. Reached only in a race: this
-      // request passed the MFA gate while GoTrue still had the user, and the
-      // person's other request (the phone, another tab) deleted the account
-      // before this check; once it is gone, the gate itself refuses first. Say
-      // so and end this browser's session below; the request that deleted it
-      // wrote the audit row (review R7).
+      // request passed the MFA gate and the platform-admin read while GoTrue
+      // still had the user, and the person's other request (the phone, another
+      // tab) deleted the account before this check; once it is gone, the gate
+      // itself refuses first. Say so and end this browser's session below; the
+      // request that deleted it wrote the audit row (review R7). Deleted after
+      // this check, the last check below or the delete itself answers the same.
     } else {
       // What the deletion leaves for others to review, read now: the delete
       // nulls created_by and cascades the memberships (O-A3-5 counts for the
       // audit row, O-A3-2 subscriptions for the platform admin). Reads only;
       // a failure is reported and never holds the deletion up.
       const review = await readDeletionReviewFacts(admin, session.userId, auditOrganizationId, 'web');
+      // The last check before the delete (docket S50a): the verified session
+      // is still the account requireSession() validated, and that account owes
+      // no authenticator step-up, decided from its own factors read by its id.
+      // The gate at the top enforces the rule; this holds it for everything
+      // read since (the owner pre-check, the rate limit, the audit
+      // organization, the check). It throws, and nothing is deleted or written,
+      // unless the account is already gone (lastCheckMetGoneAccount): then
+      // this browser is signed out as for the check's "gone" above.
+      let lastHeld: DeletionConfirmedBy;
+      try {
+        const heldBy = await assertStepUpHeld({
+          supabase,
+          admin,
+          userId: session.userId,
+          // Confirmed with the authenticator: an account whose factors are
+          // all gone by now has not given its password or a code here.
+          ...(confirmation.by === 'authenticator'
+            ? {
+                noFactorRefusal: new ServiceError(
+                  'forbidden',
+                  ACCOUNT_DELETE_CREDENTIAL_REQUIRED_COPY,
+                  { reason: 'credential_required' },
+                ),
+              }
+            : {}),
+        });
+        // A verified authenticator at aal2 is 'authenticator' whatever the
+        // body held. No authenticator: the password or the code checked
+        // above (an authenticator confirmation was refused just now).
+        lastHeld = heldBy === 'authenticator' ? 'authenticator' : confirmation.by;
+      } catch (refusal) {
+        if (await lastCheckMetGoneAccount(refusal, admin, session.userId)) {
+          return await endThisBrowserSession(supabase, session.userId);
+        }
+        throw refusal;
+      }
       // Now delete the auth user. Profile + membership rows cascade via the
       // user_profiles.id -> auth.users(id) on delete cascade FK; the person's
       // orders are kept (0388).
@@ -676,8 +862,8 @@ export async function deleteOwnAccountAction(input: {
           extra: { userId: session.userId, source: 'web', settled },
         });
       }
-      deletedHere = settled === 'deleted';
-      if (deletedHere) {
+      if (settled === 'deleted') {
+        deletedHereConfirmedBy = lastHeld;
         // O-A3-2: a subscription nothing cancels is the platform admin's to
         // review; O-A3-5: the counts go in the audit row below.
         reportDeletionReviewFacts(review, 'web');
@@ -689,36 +875,79 @@ export async function deleteOwnAccountAction(input: {
     // audit row (user_id null, the profile no longer exists; the entity id
     // keeps who it was; stamped "Deleted user"; O-A3-5 counts), written by the
     // request that deleted it.
-    if (deletedHere) {
+    if (deletedHereConfirmedBy !== null) {
       await removeAvatarObjects(admin, session.userId);
       await auditAccountDeleted({
         userId: session.userId,
         organizationId: auditOrganizationId,
         reason: 'self_deletion',
+        confirmedBy: deletedHereConfirmedBy,
         createdStillActive,
       });
     }
 
-    // End THIS browser's session too. deleteUser removes the refresh tokens,
-    // but the access token in the cookie stays valid until it expires and the
-    // proxy verifies it locally (getClaims), so the browser stayed "signed
-    // in" as a person with no membership: /signin bounced to /dashboard and
-    // then to Create your workspace (local walk, 0388). The phone already
-    // signs itself out after a 200. signOut removes the local session (the
-    // auth cookies) even though GoTrue no longer knows the user: auth-js
-    // ignores its 401/403/404 there. Best-effort: the account is already gone.
-    try {
-      await supabase.auth.signOut({ scope: 'local' });
-    } catch (signOutErr) {
-      void reportError(signOutErr, {
-        tag: 'account.delete.local_signout_failed',
-        extra: { userId: session.userId },
-      });
-    }
-
-    revalidatePath('/', 'layout');
-    return ok(undefined);
+    return await endThisBrowserSession(supabase, session.userId);
   } catch (e) {
     return actionErrorFrom(e);
   }
+}
+
+/**
+ * Whether the last check before the delete refused only because the account
+ * is already gone: the person's other request (the phone, another tab) passed
+ * its own check and deleted the account while this one ran its check, so
+ * this request meets the deletion at the last check, not at the delete (each
+ * check is rolled back before its own delete, so both pass). The caller then
+ * answers as for the check's "gone" (review R7): nothing deleted or written
+ * here, this browser signed out, ok.
+ *
+ *  - account_gone: GoTrue answered the factor list with 404 user_not_found.
+ *  - session_changed: no verified session of the account. When getClaims()
+ *    cannot check the token locally, GoTrue checks it, and it refuses the
+ *    token of a deleted account (403 user_not_found). So GoTrue is asked
+ *    whether the account still exists (readAuthEmail, by its id): only its
+ *    "gone" answer counts. A session that holds another account, or an
+ *    answer that is not "gone", keeps the refusal.
+ * Every other refusal (a step-up owed, factors that cannot be read) stands.
+ */
+async function lastCheckMetGoneAccount(
+  refusal: unknown,
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string,
+): Promise<boolean> {
+  if (!(refusal instanceof ServiceError)) return false;
+  const reason = refusal.details?.reason;
+  if (reason === 'account_gone') return true;
+  if (reason !== 'session_changed') return false;
+  return (await readAuthEmail(admin, userId)).kind === 'gone';
+}
+
+/**
+ * The account is gone (deleted by this request, or by the person's other
+ * request a moment ago): end THIS browser's session too, and answer ok.
+ *
+ * deleteUser removes the refresh tokens, but the access token in the cookie
+ * stays valid until it expires and the proxy verifies it locally (getClaims),
+ * so the browser stayed "signed in" as a person with no membership: /signin
+ * bounced to /dashboard and then to Create your workspace (local walk, 0388).
+ * The phone already signs itself out after a 200. signOut removes the local
+ * session (the auth cookies) even though GoTrue no longer knows the user:
+ * auth-js ignores its 401/403/404 there. Best-effort: the account is already
+ * gone.
+ */
+async function endThisBrowserSession(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<ActionResult<void>> {
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch (signOutErr) {
+    void reportError(signOutErr, {
+      tag: 'account.delete.local_signout_failed',
+      extra: { userId },
+    });
+  }
+
+  revalidatePath('/', 'layout');
+  return ok(undefined);
 }

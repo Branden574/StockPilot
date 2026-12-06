@@ -26,15 +26,10 @@ import {
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 
 import { ServiceError, type ServiceContext } from './context';
-import { ItemImagesService } from './item-images';
 import { fetchAllRowsByIds, reportDegradedRead } from './lib/fetch-by-ids';
+import { primaryImagesWithThumbsWithoutDataCache } from './lib/item-image-signing';
 import {
-  loadMemberReturnContext,
-  loadPortalReturnContext,
   loadRequesterReturnContext,
-  resolveMemberOrder,
-  resolvePortalOrder,
-  resolveRequesterOrder,
   type RequesterOrderRef,
   type RequesterReturnOrderContext,
 } from './returns';
@@ -65,10 +60,28 @@ import {
  * ROUND TRIPS are constant whatever the line count (brief 44): the resolve,
  * then one predicate call (return_exchange_options) or one return_overview
  * read, then one item read and one photo read beside each other, and one
- * signing batch (chunked at 1,000 paths inside ItemImagesService). None of
- * it runs inside a cached function (pattern 13): the signer's own per-path
- * cache is the only cache.
+ * signing batch (chunked at 1,000 paths). None of it runs inside a cached
+ * function (pattern 13).
+ *
+ * WHO SIGNS. The photo signer is passed in (RequesterPhotoSigner), so this
+ * module imports no cached signer at all. The token page's sheet
+ * (loadRequesterReturnSheet, below) signs without the shared data cache
+ * (signPhotosWithoutDataCache: the memo, then one batched call), because link
+ * pages do not use it (app/token-route-cache.guard.test.ts, which follows
+ * this module's imports). The exchange-sizes POST, the portal and the
+ * member's own order keep ItemImagesService's cached signer, from
+ * returns-requester-cached-photos.ts.
  */
+
+/** Signs the primary photo (master and stored thumbnail) of each item. */
+export type RequesterPhotoSigner = (
+  ctx: ServiceContext,
+  itemIds: string[],
+) => Promise<Map<string, { url: string; thumbUrl: string | null }>>;
+
+/** The token page's signer: no shared data cache (lib/item-image-signing.ts). */
+export const signPhotosWithoutDataCache: RequesterPhotoSigner = (ctx, itemIds) =>
+  primaryImagesWithThumbsWithoutDataCache(ctx, itemIds);
 
 /** A service-role image context scoped to ONE organization (the order's). */
 function requesterImagesContext(admin: SupabaseClient, organizationId: string): ServiceContext {
@@ -87,18 +100,20 @@ function requesterImagesContext(admin: SupabaseClient, organizationId: string): 
  * Signed photos for exactly these items of this organization (the order's
  * returnable items, or the sizes it may get): the primary photo's master and
  * its stored thumbnail. A failed read or sign gives no photo for that item,
- * reported, and never blocks the sheet (brief 27).
+ * reported, and never blocks the sheet (brief 27). `sign` is the caller's
+ * signer (see WHO SIGNS above).
  */
 export async function requesterPhotos(
   admin: SupabaseClient,
   organizationId: string,
   itemIds: readonly string[],
+  sign: RequesterPhotoSigner,
 ): Promise<Map<string, RequesterPhoto>> {
   const ids = [...new Set(itemIds.filter((id) => typeof id === 'string' && id.length > 0))];
   const out = new Map<string, RequesterPhoto>();
   if (ids.length === 0) return out;
   try {
-    const signed = await new ItemImagesService(requesterImagesContext(admin, organizationId)).primaryImagesWithThumbsForItems(ids);
+    const signed = await sign(requesterImagesContext(admin, organizationId), ids);
     for (const [itemId, photo] of signed) {
       if (photo.url) out.set(itemId, { url: photo.url, thumbUrl: photo.thumbUrl ?? null });
     }
@@ -167,11 +182,12 @@ type RawOptionRow = {
  * create re-runs inside its transaction, so what is offered is what is
  * accepted). A line with no other size is left out: its only exchange is
  * "warehouse will review" with a note. With the kill switch off nothing is
- * read and Exchange is hidden.
+ * read and Exchange is hidden. `sign` signs the sizes' photos.
  */
 export async function exchangeOptionsForOrder(
   admin: SupabaseClient,
   order: Pick<RequesterOrderRef, 'orderRequestId' | 'organizationId'>,
+  sign: RequesterPhotoSigner,
 ): Promise<RequesterExchangeOptionsAnswer> {
   if (!exchangeCreateEnabled()) return { exchangesEnabled: false, lines: [] };
   const { data, error } = await admin.rpc('return_exchange_options', { p_order_id: order.orderRequestId });
@@ -192,7 +208,7 @@ export async function exchangeOptionsForOrder(
 
   const [labels, photos] = await Promise.all([
     requesterItemLabels(admin, order.organizationId, itemIds),
-    requesterPhotos(admin, order.organizationId, itemIds),
+    requesterPhotos(admin, order.organizationId, itemIds, sign),
   ]);
   const lines: RequesterExchangeLine[] = [];
   for (const row of rows) {
@@ -217,34 +233,6 @@ export async function exchangeOptionsForOrder(
     }
   }
   return { exchangesEnabled: true, lines };
-}
-
-/** The token page's options (POST /api/v1/public/returns/options). Null on
- *  every closed door (unknown token, not returnable, module off). */
-export async function exchangeOptionsForToken(
-  admin: SupabaseClient,
-  token: string,
-): Promise<RequesterExchangeOptionsAnswer | null> {
-  const order = await resolveRequesterOrder(admin, token);
-  return order ? exchangeOptionsForOrder(admin, order) : null;
-}
-
-/** A portal customer's own order's options (the portal's options action). */
-export async function exchangeOptionsForPortal(
-  admin: SupabaseClient,
-  scope: { organizationId: string; customerId: string; orderRequestId: string },
-): Promise<RequesterExchangeOptionsAnswer | null> {
-  const order = await resolvePortalOrder(admin, scope);
-  return order ? exchangeOptionsForOrder(admin, order) : null;
-}
-
-/** A member's own order's options (POST /api/v1/orders/[id]/return-request/options). */
-export async function exchangeOptionsForMember(
-  admin: SupabaseClient,
-  scope: { organizationId: string; userId: string; orderRequestId: string },
-): Promise<RequesterExchangeOptionsAnswer | null> {
-  const order = await resolveMemberOrder(admin, scope);
-  return order ? exchangeOptionsForOrder(admin, order) : null;
 }
 
 // ── The requester's own requests (tracking) ─────────────────────────────────
@@ -428,11 +416,13 @@ export async function trackingForOrder(
 /**
  * The requester sheet for a resolved order: its returnable lines with names,
  * sizes and photos, the kill switch, and the requester's own requests. The
- * labels, the photos and the tracking run beside each other.
+ * labels, the photos and the tracking run beside each other. `sign` signs
+ * the photos.
  */
 export async function requesterReturnSheet(
   admin: SupabaseClient,
   ctx: RequesterReturnOrderContext,
+  sign: RequesterPhotoSigner,
 ): Promise<RequesterReturnSheet> {
   const itemIds = ctx.lines.map((l) => l.itemId);
   const [labels, photos, tracking] = await Promise.all([
@@ -440,7 +430,7 @@ export async function requesterReturnSheet(
       reportDegradedRead('returns.requester.sheet_labels', err, { items: itemIds.length });
       return new Map<string, RequesterItemLabel>();
     }),
-    requesterPhotos(admin, ctx.organizationId, itemIds),
+    requesterPhotos(admin, ctx.organizationId, itemIds, sign),
     trackingForOrder(admin, ctx.organizationId, ctx.orderRequestId),
   ]);
   const lines: RequesterReturnableLine[] = ctx.lines.map((l) => {
@@ -463,26 +453,9 @@ export async function requesterReturnSheet(
   };
 }
 
-/** The token page's sheet. Null on every closed door. */
+/** The token page's sheet. Null on every closed door. Its photos are signed
+ *  without the shared data cache: the page sits under the link's address. */
 export async function loadRequesterReturnSheet(admin: SupabaseClient, token: string): Promise<RequesterReturnSheet | null> {
   const ctx = await loadRequesterReturnContext(admin, token);
-  return ctx ? requesterReturnSheet(admin, ctx) : null;
-}
-
-/** A portal customer's own order's sheet (the portal's sheet action). */
-export async function loadPortalReturnSheet(
-  admin: SupabaseClient,
-  scope: { organizationId: string; customerId: string; orderRequestId: string },
-): Promise<RequesterReturnSheet | null> {
-  const ctx = await loadPortalReturnContext(admin, scope);
-  return ctx ? requesterReturnSheet(admin, ctx) : null;
-}
-
-/** A member's own order's sheet (GET /api/v1/orders/[id]/return-request). */
-export async function loadMemberReturnSheet(
-  admin: SupabaseClient,
-  scope: { organizationId: string; userId: string; orderRequestId: string },
-): Promise<RequesterReturnSheet | null> {
-  const ctx = await loadMemberReturnContext(admin, scope);
-  return ctx ? requesterReturnSheet(admin, ctx) : null;
+  return ctx ? requesterReturnSheet(admin, ctx, signPhotosWithoutDataCache) : null;
 }

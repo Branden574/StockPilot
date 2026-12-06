@@ -1,4 +1,7 @@
 -- supabase/tests/0397_returns_followups.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of close_partial 44852737->f0097da4 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0397 (returns and exchanges, slice RX-4, part 1:
 -- the follow-ups). Written at the RX-4 desk stage (2026-10-11) and RUN AT THE
 -- TEST STAGE (no local stack was available to the author); the offline parse
@@ -737,7 +740,13 @@ select is(
 select is(
   (select coalesce(string_agg(x.sig, ','), '')
      from (values
-       ('public.close_partial(uuid)',                             'a519c3e58fb577c3ff1b30fb3a6cc0ad'),
+       -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an
+       -- approver who may not write to the order's warehouse before the body changes
+       -- anything (0416 R3: removing that block gives this body exactly); for everyone else
+       -- the body is unchanged. The RMA cancel and the rest-close call it only after the
+       -- RMA's own write check on the original order's warehouse, where the replacement is
+       -- placed and the header guard keeps it.
+       ('public.close_partial(uuid)',                             'f0097da454213eaad6e384b3b0e59e4a'),
        ('public.tg_order_requests_replacement_header()',          'b7220c36c4f78792f698adfbd8da79ea'),
        ('public.cancel_return_replacement(uuid,integer,text,text)', '9e42b480d4a77b1ccde60f10fc858d44'),
        -- Re-pinned by 0413 (were c9a8b3ff98fa7e53e1befaeb39b52c55 and
@@ -758,7 +767,10 @@ select is(
        -- and the order_requests trigger bodies it relies on.
        ('public.is_org_member(uuid)',                             '76492a6556e9f6a7c33d942aa9726f9f'),
        ('public.module_enabled(uuid,text)',                       'df3260cbcd15f986798e5377d1e95dce'),
-       ('public._notify_replacement_order_changes()',             '543131721dbd9c04bb954b447e389972'),
+       -- Re-pinned by the notice audience migration (S36a; was
+       -- 543131721dbd9c04bb954b447e389972): the requester is pinged only while
+       -- still a member of the organization; every requester here is one.
+       ('public._notify_replacement_order_changes()',             '6bdc770d07726e3ee527562d395427e3'),
        ('public.tg_order_requests_replacement_status()',          '38b9236c6e628e63f39eac5d8d1c83ff'),
        ('public._validate_order_request_status_transition()',     'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.tg_order_requests_workflow_guard()',              '55bceafc13d599f8d77d6a4180c28140')

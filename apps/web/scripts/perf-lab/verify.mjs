@@ -746,7 +746,9 @@ async function main() {
     }
 
     // And what the DATABASE answers, not what the rows imply:
-    // user_can_access_warehouse() is the SQL gate (latest body: migration 0310).
+    // user_can_access_warehouse() is the SQL gate (latest body: migration 0508). Since
+    // 0508 it answers about another member only for an admin of the warehouse's
+    // organization or the service role; this admin client is the service role.
     // If the gate cannot be called, that is a MISS, never a silent fallback.
     const expected = account.warehouseCodes.length === 0 ? allCodes : account.warehouseCodes;
     const readable = [];

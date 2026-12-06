@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { WAREHOUSE_FILTER_COOKIE } from '@/lib/warehouse-filter';
+import { uncheckedAccessResult } from '@/server/lib/action-error-result';
 import {
   SavedViewsService,
   type SavedViewScope,
@@ -25,6 +26,9 @@ export async function createSavedViewAction(input: {
     return { ok: true as const, data: view };
   } catch (e) {
     rethrowControlFlow(e);
+    // A check of the caller's access that could not be read: its own sentence.
+    const unchecked = uncheckedAccessResult(e, 'actions.saved_views');
+    if (unchecked) return unchecked;
     if (e instanceof ServiceError) {
       return { ok: false as const, error: { code: e.code, message: e.message } };
     }
@@ -43,6 +47,9 @@ export async function deleteSavedViewAction(id: string, scope: SavedViewScope) {
     return { ok: true as const, data: { id } };
   } catch (e) {
     rethrowControlFlow(e);
+    // A check of the caller's access that could not be read: its own sentence.
+    const unchecked = uncheckedAccessResult(e, 'actions.saved_views');
+    if (unchecked) return unchecked;
     if (e instanceof ServiceError) {
       return { ok: false as const, error: { code: e.code, message: e.message } };
     }
@@ -56,8 +63,9 @@ export async function deleteSavedViewAction(id: string, scope: SavedViewScope) {
 /**
  * Owner-only: flip a saved view's is_shared flag. Non-owners can't see
  * the toggle UI; the action also delegates to a service method that
- * scopes the update by user_id, so an attempted call from a non-owner
- * silently no-ops at the DB level.
+ * scopes the update by user_id and proves a row changed, so a call from a
+ * non-owner (or on a view that is gone) changes nothing and returns
+ * not_found instead of reading as success (B23).
  */
 export async function toggleSavedViewShareAction(
   id: string,
@@ -71,6 +79,9 @@ export async function toggleSavedViewShareAction(
     return { ok: true as const, data: { id, isShared } };
   } catch (e) {
     rethrowControlFlow(e);
+    // A check of the caller's access that could not be read: its own sentence.
+    const unchecked = uncheckedAccessResult(e, 'actions.saved_views');
+    if (unchecked) return unchecked;
     if (e instanceof ServiceError) {
       return { ok: false as const, error: { code: e.code, message: e.message } };
     }

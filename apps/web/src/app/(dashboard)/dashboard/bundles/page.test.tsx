@@ -113,6 +113,20 @@ describe('bundle list: header, search and views', () => {
     expect(screen.queryByRole('link', { name: '+ New bundle' })).toBeNull();
   });
 
+  // B158 (t): bundles_insert and bundles_update admit manager or above only,
+  // so staff granted bundles:manage by an override are not offered New.
+  it('staff granted bundles:manage are not offered + New bundle or Restore', async () => {
+    as('staff');
+    state.permissions = effectivePermissions('staff', [{ permission: 'bundles:manage', granted: true }]);
+    state.rows = [row()];
+    await renderPage();
+    expect(screen.queryByRole('link', { name: '+ New bundle' })).toBeNull();
+    cleanup();
+    state.rows = [row({ archivedAt: '2026-10-01T00:00:00Z' })];
+    await renderPage({ view: 'archived' });
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  });
+
   it('the search is a GET form to the list with q, its placeholder, and the archived view carried', async () => {
     await renderPage({ view: 'archived', q: 'sci' });
     const input = screen.getByPlaceholderText('Search by name or SKU') as HTMLInputElement;

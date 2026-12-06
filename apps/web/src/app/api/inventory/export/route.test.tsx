@@ -5,8 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModuleId } from '@stockpilot/core';
 
+import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { withApiContext } from '@/lib/auth/api-context';
+import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { reportError } from '@/lib/error-reporter';
+import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { buildInventoryExportSourceRows } from '@/lib/inventory-export';
 import {
   attachExportImages,
@@ -14,6 +17,7 @@ import {
   fetchExportImageBytes,
 } from '@/lib/exports/export-images';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
+import { ServiceError } from '@/server/services/context';
 import { makeSupabaseStub } from '@/test/supabase-mock';
 
 /**
@@ -207,6 +211,14 @@ describe('POST /api/inventory/export — authorization', () => {
     vi.mocked(withApiContext).mockResolvedValue(buildCtx('viewer'));
     const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
     expect(res.status).toBe(403);
+  });
+
+  // B68: the bare code reached the dialog's alert line as "forbidden".
+  it('says in the 403 which permission to ask an admin for', async () => {
+    vi.mocked(withApiContext).mockResolvedValue(buildCtx('viewer'));
+    const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_FORBIDDEN_COPY });
   });
 
   it('400s a selected export with no ids', async () => {
@@ -667,6 +679,90 @@ describe('POST /api/inventory/export — an unexpected failure', () => {
       message: 'Something went wrong. Please try again.',
     });
     expect(text).not.toContain('fontkit');
+    expect(reportError).toHaveBeenCalledWith(err, { tag: 'inventory.export' });
+  });
+  // Since S16 these answered "Something went wrong" (S31, LS1): the context
+  // read's fallback could not check the caller's permissions or account
+  // status, and that check has its own sentence.
+  it('a permission check that could not run answers its own sentence, reported as a warning', async () => {
+    vi.mocked(reportError).mockClear();
+    const err = new PermissionsUnavailableError();
+    vi.mocked(withApiContext).mockRejectedValueOnce(err);
+    const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your permissions could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(err, { tag: 'inventory.export', level: 'warning' });
+  });
+
+  it('an account status that could not be read answers its own sentence, reported as a warning', async () => {
+    vi.mocked(reportError).mockClear();
+    const err = new AccountStatusUnavailableError();
+    vi.mocked(withApiContext).mockRejectedValueOnce(err);
+    const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Account status could not be verified. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(err, { tag: 'inventory.export', level: 'warning' });
+  });
+});
+
+// A ServiceError keeps its code's status (serviceErrorStatus). A refusal or a
+// bad request is the caller's answer and is not reported; an internal_error
+// answers the fixed sentence and is reported once, with the route's tag only.
+describe('POST /api/inventory/export — a ServiceError answers by its code', () => {
+  it.each([
+    ['forbidden', 403],
+    ['module_disabled', 403],
+    ['validation_error', 400],
+    ['not_found', 404],
+    ['conflict', 409],
+    ['plan_limit_exceeded', 409],
+    ['unauthenticated', 401],
+  ] as const)('%s answers %i with its own words and is not reported', async (code, status) => {
+    vi.mocked(reportError).mockClear();
+    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(
+      new ServiceError(code, 'Made-up refusal sentence.'),
+    );
+    const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: code, message: 'Made-up refusal sentence.' });
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('a refusal carries the reason the service wrote', async () => {
+    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(
+      new ServiceError('forbidden', 'Step up first.', { reason: 'aal2_required' }),
+    );
+    const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'forbidden',
+      message: 'Step up first.',
+      details: { reason: 'aal2_required' },
+    });
+  });
+
+  it('internal_error answers the fixed sentence and is reported once with the route tag only', async () => {
+    vi.mocked(reportError).mockClear();
+    const err = new ServiceError('internal_error', 'function inventory_list_value(uuid) does not exist', {
+      table: 'items',
+    });
+    vi.mocked(buildInventoryExportSourceRows).mockRejectedValueOnce(err);
+    const res = await POST(buildRequest({ format: 'xlsx', scope: 'all' }));
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({
+      error: 'internal_error',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(text).not.toContain('inventory_list_value');
+    expect(JSON.parse(text)).not.toHaveProperty('details');
+    expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError).toHaveBeenCalledWith(err, { tag: 'inventory.export' });
   });
 });

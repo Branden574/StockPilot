@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { rethrowControlFlow } from '@/lib/control-flow';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 import { audit } from '@/server/services/audit';
 import { ServiceError, mfaGateError, withContext } from '@/server/services/context';
 
@@ -74,6 +74,11 @@ function normalize(input: EmailRoutingRecipientsInput): OrgEmailRoutingRecipient
 export async function setOrgEmailRoutingAction(
   input: SetOrgEmailRoutingInput,
 ): Promise<ActionResult<{ feature: OrgEmailRoutingFeature; recipients: OrgEmailRoutingRecipientsDto | null }>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Unknown email-routing feature.');
+  }
   if (!ORG_EMAIL_ROUTING_FEATURES.includes(input.feature)) {
     return err('validation_error', 'Unknown email-routing feature.');
   }
@@ -171,18 +176,12 @@ export async function setOrgEmailRoutingAction(
     revalidatePath('/dashboard/settings/email-routing');
     return ok({ feature: input.feature, recipients });
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) {
-      // Surface details.reason (aal2_required / mfa_required) so the panel's
-      // step-up modal can distinguish "challenge in place" from a hard
-      // refusal — the restore-points action's exact idiom.
-      const reason =
-        e.details && typeof e.details === 'object'
-          ? (e.details as { reason?: string }).reason
-          : undefined;
-      return err(e.code, e.message, reason ? { reason } : undefined);
-    }
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    // A refusal surfaces details.reason (aal2_required / mfa_required) and
+    // nothing else, so the panel's step-up modal can distinguish "challenge in
+    // place" from a hard refusal (the restore-points action's idiom). Anything
+    // unexpected is the fixed sentence, reported (S31).
+    return actionErrorResult(e, 'actions.email_routing_settings.set_org_email_routing', {
+      details: 'reason',
+    });
   }
 }

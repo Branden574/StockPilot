@@ -1,5 +1,7 @@
 import {
   can,
+  checkPoNumber,
+  isUuid,
   lineNeedsMappingConfirmation,
   poImportUploaderLabel,
   type Role,
@@ -11,7 +13,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -24,10 +25,29 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Modal } from '@/components/ui/modal';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { Chip } from '@/components/ui/chip';
+import { GlassHeading, GlassSheetBackdrop, GlassSubline } from '@/components/ui/glass/parts';
+import {
+  GLASS_SHEET_CARD,
+  glassFieldBox,
+  glassFieldInput,
+  glassScrim,
+} from '@/components/ui/glass/primitive-styles';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_ITEM } from '@/components/ui/glass/screens/item';
+import { GLASS_LIST, glassListTitle } from '@/components/ui/glass/screens/list';
+import {
+  GLASS_ACTION_BAR,
+  GLASS_ACTION_BAR_LIFT,
+  GLASS_ACTION_BAR_NOTE,
+  GLASS_OPS,
+  GlassFootBackdrop,
+} from '@/components/ui/glass/screens/ops';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { listWarehouses, type CachedWarehouse } from '@/lib/db-reads';
 import { footerReservation } from '@/lib/dynamic-type-layout';
 import {
@@ -90,6 +110,10 @@ interface ImportHeader {
   superseded_at: string | null;
   /** Defensive extract of parsed_json's header block (may be entirely null). */
   po_number: string | null;
+  /** PO number typed before the scan; wins over po_number (read off the document). */
+  entered_po_number: string | null;
+  /** The document's PO number failed the check, so it counts as unread. */
+  po_number_rejected: boolean;
   po_date: string | null;
   total_amount: number | null;
 }
@@ -145,15 +169,23 @@ interface LineageRef {
 /** parsed_json is untrusted (AI/parser output) — read the header fields defensively. */
 function readParsedHeader(raw: unknown): {
   poNumber: string | null;
+  /** The document had a PO number the app cannot use (hidden characters, too long). */
+  poNumberRejected: boolean;
+  enteredPoNumber: string | null;
   poDate: string | null;
   totalAmount: number | null;
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { poNumber: null, poDate: null, totalAmount: null };
+    return { poNumber: null, poNumberRejected: false, enteredPoNumber: null, poDate: null, totalAmount: null };
   }
   const r = raw as Record<string, unknown>;
+  // The same check the server applies, so the sheet shows the number it will use.
+  const scanned = checkPoNumber(r.poNumber);
+  const entered = checkPoNumber(r.enteredPoNumber);
   return {
-    poNumber: typeof r.poNumber === 'string' && r.poNumber.trim() ? r.poNumber.trim() : null,
+    poNumber: scanned.ok ? scanned.value : null,
+    poNumberRejected: !scanned.ok,
+    enteredPoNumber: entered.ok ? entered.value : null,
     poDate: typeof r.poDate === 'string' && r.poDate.trim() ? r.poDate.trim() : null,
     totalAmount:
       typeof r.totalAmount === 'number' && Number.isFinite(r.totalAmount) ? r.totalAmount : null,
@@ -182,6 +214,11 @@ export default function PoImportDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { orgId } = useOrg();
   const { c } = useTheme();
+  // Liquid Glass (an inferred extension of the iOS-PO board): the scene,
+  // Back in the glass nav, the title block, the parsed lines under an iOS
+  // heading, the actions on the floating glass bar and Approve on the glass
+  // sheet. Every action, gate and word stays.
+  const lg = useGlass();
   const insets = useSafeAreaInsets();
   const { role } = useRole();
   const permissions = useEffectivePermissions();
@@ -294,6 +331,18 @@ export default function PoImportDetailScreen() {
   // reset on mount; refresh() clears it itself before re-invoking load().
   const load = React.useCallback(async () => {
     if (!id || !orgId) return;
+    // A link id that is not a uuid (mistyped or cut off; B65) names no
+    // import: the not-found sentence at once, with nothing read and no Try
+    // again (Postgres refuses it, so a read could only fail).
+    if (!isUuid(id)) {
+      setHeader(null);
+      setLines([]);
+      setPredecessor(null);
+      setReplacement(null);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
     const [{ data: head, error: hErr }, { data: lineRows, error: lErr }] = await Promise.all([
       supabase
         .from('po_imports')
@@ -358,6 +407,8 @@ export default function PoImportDetailScreen() {
       reimported_from_id: (r.reimported_from_id as string | null) ?? null,
       superseded_at: (r.superseded_at as string | null) ?? null,
       po_number: parsed.poNumber,
+      entered_po_number: parsed.enteredPoNumber,
+      po_number_rejected: parsed.poNumberRejected,
       po_date: parsed.poDate,
       total_amount: parsed.totalAmount,
     });
@@ -427,7 +478,7 @@ export default function PoImportDetailScreen() {
   }, [id, orgId, loadLineage]);
 
   React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: a link id that is not a uuid sets the not-found state at once (no read); every other set is post-await; the effect synchronizes with the server
     void load();
   }, [load]);
 
@@ -528,27 +579,46 @@ export default function PoImportDetailScreen() {
     : null;
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
+    <View style={{ flex: 1, backgroundColor: lg ? 'transparent' : c.paper }}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
         {/* The back chip's 44pt frame (IconChip minTap) is 3pt wider than the
             38pt chip on every side, so the bar takes 3pt off each padding
             (12, 8, 4): the chip and the title sit where they did. */}
         <View
-          style={{
-            paddingHorizontal: 9,
-            paddingTop: 5,
-            paddingBottom: 1,
-            flexDirection: 'row',
-            alignItems: 'center',
-          }}
+          style={
+            lg
+              ? GLASS_LIST.nav
+              : {
+                  paddingHorizontal: 9,
+                  paddingTop: 5,
+                  paddingBottom: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                }
+          }
         >
           <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
         </View>
-        <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 }}>
-          <Eyebrow>PROCUREMENT · PO IMPORT</Eyebrow>
-          <Display size={28} style={{ marginTop: 10 }}>
-            Review <Em>import.</Em>
+        <View
+          style={
+            lg
+              ? [{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 }, GLASS_OPS.recordHead]
+              : { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 }
+          }
+        >
+          {/* Liquid Glass: the record head (iOS-Item): the title at 26/31 with
+              no emphasis and no full stop, the eyebrow's words under it. */}
+          {lg ? null : <Eyebrow>PROCUREMENT · PO IMPORT</Eyebrow>}
+          <Display
+            size={lg ? 26 : 28}
+            style={lg ? GLASS_ITEM.name : { marginTop: 10 }}
+            accessibilityRole={lg ? 'header' : undefined}
+          >
+            {lg ? glassListTitle('Review', 'import.') : 'Review '}
+            {lg ? null : <Em>import.</Em>}
           </Display>
+          {lg ? <GlassSubline style={GLASS_LIST.sub}>Procurement · PO import</GlassSubline> : null}
         </View>
       </SafeAreaView>
 
@@ -581,12 +651,16 @@ export default function PoImportDetailScreen() {
         <>
           <ScrollView
             contentContainerStyle={{
-              paddingHorizontal: 20,
+              paddingHorizontal: lg ? 16 : 20,
               paddingTop: 12,
               // The footer's own height, measured, with 160 as the floor: an
               // error and the approve note above the buttons made it taller
               // than the fixed 160, and the last parsed line sat under it.
-              paddingBottom: footerReservation(actions.length > 0 ? footerHeight : null, 160),
+              // Liquid Glass: plus the floating bar's lift.
+              paddingBottom: lg
+                ? footerReservation(actions.length > 0 ? footerHeight : null, 160) +
+                  GLASS_ACTION_BAR_LIFT
+                : footerReservation(actions.length > 0 ? footerHeight : null, 160),
               gap: 10,
             }}
             refreshControl={
@@ -614,7 +688,7 @@ export default function PoImportDetailScreen() {
                     — {header.source_type}
                   </Mono>
                   <Body size={15} color={c.ink} style={{ marginTop: 6, fontFamily: FONT.display }}>
-                    {header.po_number ?? header.file_name}
+                    {header.entered_po_number ?? header.po_number ?? header.file_name}
                   </Body>
                   <Mono size={11} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
                     {header.vendor_name ? `${header.vendor_name} · ` : ''}
@@ -747,7 +821,7 @@ export default function PoImportDetailScreen() {
             ) : null}
 
             <View style={{ marginTop: 8 }}>
-              <Eyebrow>PARSED LINES</Eyebrow>
+              {lg ? <GlassHeading>Parsed lines</GlassHeading> : <Eyebrow>PARSED LINES</Eyebrow>}
             </View>
             {itemNamesError !== null ? (
               <Body size={12} color={c.warnText}>
@@ -775,28 +849,41 @@ export default function PoImportDetailScreen() {
           {actions.length > 0 ? (
             <View
               onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
-                paddingHorizontal: 20,
-                paddingTop: 12,
-                // Clear of the home indicator on a phone that has one.
-                paddingBottom: Math.max(28, insets.bottom),
-                backgroundColor: c.paper,
-                borderTopWidth: 1,
-                borderTopColor: c.hair,
-                gap: 8,
-              }}
+              style={[
+                {
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  paddingHorizontal: 20,
+                  paddingTop: 12,
+                  // Clear of the home indicator on a phone that has one.
+                  paddingBottom: Math.max(28, insets.bottom),
+                  backgroundColor: c.paper,
+                  borderTopWidth: 1,
+                  borderTopColor: c.hair,
+                  gap: 8,
+                },
+                // Liquid Glass: the floating glass action bar.
+                lg && GLASS_ACTION_BAR,
+              ]}
             >
+              {lg ? <GlassFootBackdrop /> : null}
               {actionError ? (
-                <Mono size={11.5} color={c.critText} style={{ lineHeight: 16 }}>
+                <Mono
+                  size={11.5}
+                  color={c.critText}
+                  style={lg ? [{ lineHeight: 16 }, GLASS_ACTION_BAR_NOTE] : { lineHeight: 16 }}
+                >
                   {actionError}
                 </Mono>
               ) : null}
               {actions.includes('approve') && itemNamesError !== null ? (
-                <Mono size={11.5} color={c.warnText} style={{ lineHeight: 16 }}>
+                <Mono
+                  size={11.5}
+                  color={c.warnText}
+                  style={lg ? [{ lineHeight: 16 }, GLASS_ACTION_BAR_NOTE] : { lineHeight: 16 }}
+                >
                   Approve is unavailable until item names load, so every line can be checked against
                   its item. Pull down to try again.
                 </Mono>
@@ -849,6 +936,10 @@ export default function PoImportDetailScreen() {
               orgId={orgId}
               defaultWarehouseId={header.warehouse_id}
               defaultVendorId={header.vendor_id}
+              defaultPoNumber={header.entered_po_number ?? header.po_number}
+              scannedPoNumber={header.po_number}
+              enteredPoNumber={header.entered_po_number}
+              scannedPoNumberRejected={header.po_number_rejected}
               unmatchedLines={unmatchedLines}
               itemsById={itemsById}
               namesFailed={itemNamesError !== null}
@@ -1019,6 +1110,10 @@ function ApproveSheet({
   orgId,
   defaultWarehouseId,
   defaultVendorId,
+  defaultPoNumber,
+  scannedPoNumber,
+  enteredPoNumber,
+  scannedPoNumberRejected,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1030,6 +1125,11 @@ function ApproveSheet({
   orgId: string;
   defaultWarehouseId: string | null;
   defaultVendorId: string | null;
+  /** The PO number the purchase order will get: typed before the scan, else read off the document. */
+  defaultPoNumber: string | null;
+  scannedPoNumber: string | null;
+  enteredPoNumber: string | null;
+  scannedPoNumberRejected: boolean;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1056,6 +1156,10 @@ function ApproveSheet({
         orgId={orgId}
         defaultWarehouseId={defaultWarehouseId}
         defaultVendorId={defaultVendorId}
+        defaultPoNumber={defaultPoNumber}
+        scannedPoNumber={scannedPoNumber}
+        enteredPoNumber={enteredPoNumber}
+        scannedPoNumberRejected={scannedPoNumberRejected}
         unmatchedLines={unmatchedLines}
         itemsById={itemsById}
         namesFailed={namesFailed}
@@ -1072,6 +1176,10 @@ function ApproveSheetContent({
   orgId,
   defaultWarehouseId,
   defaultVendorId,
+  defaultPoNumber,
+  scannedPoNumber,
+  enteredPoNumber,
+  scannedPoNumberRejected,
   unmatchedLines,
   itemsById,
   namesFailed,
@@ -1083,6 +1191,11 @@ function ApproveSheetContent({
   orgId: string;
   defaultWarehouseId: string | null;
   defaultVendorId: string | null;
+  /** The PO number the purchase order will get: typed before the scan, else read off the document. */
+  defaultPoNumber: string | null;
+  scannedPoNumber: string | null;
+  enteredPoNumber: string | null;
+  scannedPoNumberRejected: boolean;
   unmatchedLines: ImportLine[];
   itemsById: Record<string, ItemRef>;
   /** The item-name lookup failed: approving is refused (see the screen). */
@@ -1091,6 +1204,9 @@ function ApproveSheetContent({
   onApproved: (poId: string) => void;
 }) {
   const { c, mode } = useTheme();
+  // Liquid Glass: the glass sheet over the --scrim tint, the grabber in
+  // --ios-sep and the date as a glass field.
+  const lg = useGlass();
   const [loading, setLoading] = React.useState(true);
   const [warehouses, setWarehouses] = React.useState<CachedWarehouse[]>([]);
   const [vendors, setVendors] = React.useState<PickerOption[]>([]);
@@ -1122,8 +1238,11 @@ function ApproveSheetContent({
   const [itemCharterId, setItemCharterId] = React.useState<string | null | undefined>(undefined);
   const [billToCharterId, setBillToCharterId] = React.useState<string | null>(null);
   const [expectedAtText, setExpectedAtText] = React.useState('');
+  // The PO number the purchase order gets. Empty means a generated number.
+  const [poNumberText, setPoNumberText] = React.useState(defaultPoNumber ?? '');
   // The date box has focus: its border deepens to ink, as the shared Field's.
   const [dateFocused, setDateFocused] = React.useState(false);
+  const [poNumberFocused, setPoNumberFocused] = React.useState(false);
   const [decisions, setDecisions] = React.useState<Record<string, LineDecision>>({});
 
   const [submitting, setSubmitting] = React.useState(false);
@@ -1281,6 +1400,9 @@ function ApproveSheetContent({
         // values, and itemCharterId is omitted entirely on "Keep as-is".
         ...buildApproveCharterFields(charterDraft),
         expectedAt: expected.value,
+        // Always a string: empty means "generate a number"; an older build that
+        // leaves the field out keeps the stored number.
+        poNumber: poNumberText.trim(),
         lineOverrides: buildLineOverrides(decisions),
       });
       onApproved(poId);
@@ -1327,6 +1449,7 @@ function ApproveSheetContent({
             {
               backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)',
             },
+            lg && glassScrim(lg),
           ]}
         />
         <View
@@ -1341,15 +1464,21 @@ function ApproveSheetContent({
               maxHeight: '90%',
             },
             SHADOW.sheet,
+            lg && GLASS_SHEET_CARD,
           ]}
         >
+          {lg ? <GlassSheetBackdrop /> : null}
           <View style={{ alignItems: 'center', marginBottom: 18 }}>
             <View
               style={{
                 width: 36,
                 height: 5,
                 borderRadius: 100,
-                backgroundColor: mode === 'dark' ? 'rgba(250,250,247,0.22)' : 'rgba(14,15,13,0.18)',
+                backgroundColor: lg
+                  ? lg.ios.sep
+                  : mode === 'dark'
+                    ? 'rgba(250,250,247,0.22)'
+                    : 'rgba(14,15,13,0.18)',
               }}
             />
           </View>
@@ -1510,6 +1639,49 @@ function ApproveSheetContent({
               </View>
 
               <View style={{ gap: 6, marginBottom: 16 }}>
+                <FieldLabel>PO NUMBER (EMPTY = GENERATED)</FieldLabel>
+                <TextInput
+                  value={poNumberText}
+                  onChangeText={setPoNumberText}
+                  placeholder="Example: ABC-000123"
+                  placeholderTextColor={c.ink3}
+                  maxLength={64}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  accessibilityLabel="PO number"
+                  onFocus={() => setPoNumberFocused(true)}
+                  onBlur={() => setPoNumberFocused(false)}
+                  style={[
+                    {
+                      fontFamily: FONT.displayRegular,
+                      fontSize: 15,
+                      minHeight: 46,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderWidth: 1,
+                      borderColor: poNumberFocused ? c.ink : c.hair2,
+                      borderRadius: 8,
+                      color: c.ink,
+                      backgroundColor: c.card,
+                    },
+                    // Liquid Glass: the glass field, as the date box below.
+                    lg && [glassFieldBox(lg, poNumberFocused), glassFieldInput(lg)],
+                  ]}
+                />
+                {scannedPoNumberRejected ? (
+                  <Body muted size={12.5}>
+                    The number printed on the document could not be used (hidden characters or
+                    longer than 64). Type the PO number, or leave this empty to generate one.
+                  </Body>
+                ) : null}
+                {enteredPoNumber && scannedPoNumber && enteredPoNumber !== scannedPoNumber ? (
+                  <Body muted size={12.5}>
+                    You typed {enteredPoNumber}; the document says {scannedPoNumber}.
+                  </Body>
+                ) : null}
+              </View>
+
+              <View style={{ gap: 6, marginBottom: 16 }}>
                 <FieldLabel>{EXPECTED_DATE_LABEL}</FieldLabel>
                 {/* The shared Field's box: the card fill and the stronger
                     border, ink on focus, the refusal tone when the date is
@@ -1528,18 +1700,26 @@ function ApproveSheetContent({
                   accessibilityLabel={EXPECTED_DATE_LABEL}
                   onFocus={() => setDateFocused(true)}
                   onBlur={() => setDateFocused(false)}
-                  style={{
-                    fontFamily: FONT.displayRegular,
-                    fontSize: 15,
-                    minHeight: 46,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    borderWidth: 1,
-                    borderColor: !expected.ok ? c.critText : dateFocused ? c.ink : c.hair2,
-                    borderRadius: 8,
-                    color: c.ink,
-                    backgroundColor: c.card,
-                  }}
+                  style={[
+                    {
+                      fontFamily: FONT.displayRegular,
+                      fontSize: 15,
+                      minHeight: 46,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderWidth: 1,
+                      borderColor: !expected.ok ? c.critText : dateFocused ? c.ink : c.hair2,
+                      borderRadius: 8,
+                      color: c.ink,
+                      backgroundColor: c.card,
+                    },
+                    // Liquid Glass: the glass field, the refusal edge kept.
+                    lg && [
+                      glassFieldBox(lg, dateFocused),
+                      glassFieldInput(lg),
+                      !expected.ok && { borderColor: c.critText },
+                    ],
+                  ]}
                 />
                 {!expected.ok ? (
                   <Mono size={11} color={c.critText}>

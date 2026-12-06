@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
+import { authServerTime, confirmLinkUrl } from '@/lib/auth/confirm-link';
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
 import {
   renderEmailChangeCurrentEmail,
@@ -13,9 +14,10 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { ServiceError } from '@/server/services/context';
+import { mfaGateError, ServiceError } from '@/server/services/context';
 
 import { insertAuditRowReported, type AuditEvent } from '@/server/services/audit';
+import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
 
 /**
  * VERIFIED SELF-SERVICE EMAIL CHANGE — the one module that changes a user's
@@ -106,23 +108,55 @@ export interface EmailChangeStatus {
   email: string;
   /** Address awaiting confirmation, or null when nothing is pending. */
   pendingEmail: string | null;
+  /**
+   * When GoTrue recorded the pending change's latest request, and when its
+   * links age out. Both null when nothing is pending, AND when a change is
+   * pending without a readable request time: GoTrue clears the time and both
+   * link tokens when the password is changed and keeps the pending address.
+   */
   sentAt: string | null;
   expiresAt: string | null;
-  /** True when a pending change's links have aged out (resend to continue). */
+  /**
+   * True when a pending change has no link that still works: its links have
+   * aged out, or it has no request time (above). Resend, or a new request,
+   * continues it; Cancel drops it.
+   */
   expired: boolean;
 }
 
 /**
  * What the caller already knows about the session's MFA posture. Resolved by
  * the caller because the two callers learn it differently: the web action
- * from the cookie session (listFactors + getAuthenticatorAssuranceLevel), the
- * Bearer route from the verified token's `aal` claim via withApiContext.
+ * from the getUser() answer and that account's verified session claims, the
+ * Bearer route from the context withApiContext resolved.
  */
 export interface MfaPosture {
-  /** The user has at least one VERIFIED TOTP factor. */
+  /** The user has at least one VERIFIED factor, of any type. */
   enrolled: boolean;
   /** The calling session is currently at AAL2. */
   aal2: boolean;
+  /**
+   * The member's current organization requires an authenticator of their
+   * role, and the account has none verified: the member must set one up
+   * first. Each caller asks its own surface's gate, on core's rule: the web
+   * action the rule requireOrgContext() applies (authenticatorSetUpIsOwedByUser
+   * in lib/auth/step-up-gate.ts), the Bearer routes the context withApiContext
+   * resolved with the organization's policy (mfaPostureFromContext in
+   * server/lib/email-change-api.ts). False for an account with no
+   * organization.
+   */
+  setUpOwed: boolean;
+}
+
+/**
+ * A member who must set up an authenticator first gets the answer the
+ * profile's name and avatar give them (mfaGateError, the 'mfa_required'
+ * shape: set one up first), before anything is read, limited, checked or
+ * sent. Request and resend ask it first; cancel does not, since it only
+ * removes a pending change.
+ */
+function refuseUntilAuthenticatorSetUp(mfa: MfaPosture): void {
+  if (mfa.setUpOwed) throw mfaGateError({ mfaEnrolled: false });
 }
 
 /**
@@ -139,12 +173,6 @@ function sha224Hex(input: string): string {
 
 function isoPlus(iso: string, ms: number): string {
   return new Date(new Date(iso).getTime() + ms).toISOString();
-}
-
-/** The /auth/confirm URL for an email-change token. `next` is deliberately
- *  absent: the route hard-codes its destination for this type. */
-export function emailChangeConfirmUrl(tokenHash: string): string {
-  return `${env.NEXT_PUBLIC_APP_URL}/auth/confirm?token_hash=${encodeURIComponent(tokenHash)}&type=email_change`;
 }
 
 async function loadAuthUser(userId: string) {
@@ -166,7 +194,6 @@ export async function resolveUserEmail(userId: string): Promise<string | null> {
 }
 
 interface ProfileGuard {
-  organizationId: string | null;
   firstName: string | null;
 }
 
@@ -180,7 +207,7 @@ async function loadProfileGuard(userId: string): Promise<ProfileGuard> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from('user_profiles')
-    .select('default_organization_id, full_name, disabled_at, deleted_at')
+    .select('full_name, disabled_at, deleted_at')
     .eq('id', userId)
     .maybeSingle();
   if (error) {
@@ -191,18 +218,26 @@ async function loadProfileGuard(userId: string): Promise<ProfileGuard> {
   if (data.disabled_at) throw new ServiceError('forbidden', 'This account has been disabled.');
   const fullName = (data.full_name as string | null)?.trim() ?? '';
   return {
-    organizationId: (data.default_organization_id as string | null) ?? null,
     firstName: fullName ? fullName.split(/\s+/)[0]! : null,
   };
 }
 
+/**
+ * The one audit writer of this module. The row is filed under an organization
+ * only when the person is a current, accepted member of it, by the rule the
+ * sign-in row uses (resolveDefaultOrgAndRole): the profile's default
+ * organization when it is such a membership, else the person's oldest
+ * accepted membership, else none. A row with no organization is still
+ * written. It takes no organization from its callers
+ * (audit-organization.guard.test.ts).
+ */
 async function writeAudit(
   event: AuditEvent,
   userId: string,
-  organizationId: string | null,
   extra: Record<string, unknown>,
 ): Promise<void> {
   try {
+    const { organizationId } = await resolveDefaultOrgAndRole(userId);
     // Reads the INSERT's own result: supabase-js returns a refused write as
     // { error } rather than throwing, so the catch below never saw one.
     await insertAuditRowReported({
@@ -224,6 +259,48 @@ async function writeAudit(
   }
 }
 
+/**
+ * Right after both links are minted GoTrue must hold the request's time
+ * (email_change_sent_at). /auth/confirm tells one request's links from the
+ * next by it and answers a pending change without one as expired
+ * (lib/auth/confirm-link.ts pendingEmailChangeFor), so links minted without it
+ * would be dead on arrival. This is where a GoTrue that stopped recording the
+ * time shows up: nothing but the mint has touched the change yet (a password
+ * change clears the time, and only one landing in the instant between the
+ * mint and this read could do it here; the links are dead then too), so it
+ * is REPORTED, and the request fails before anything is sent.
+ *
+ * The account is read the way the page reads it (admin getUserById, the same
+ * reader of the time). A read that fails checks nothing: it is reported as a
+ * warning and the request goes on, since the page still decides for itself.
+ * Neither report carries the account id, an address or a token.
+ */
+async function assertRequestTimeRecorded(userId: string): Promise<void> {
+  let user: { new_email?: unknown; email_change_sent_at?: unknown } | null = null;
+  try {
+    const { data, error } = await createAdminClient().auth.admin.getUserById(userId);
+    if (!error) user = data?.user ?? null;
+  } catch {
+    user = null;
+  }
+  if (!user) {
+    void reportError(new Error('the email change request time could not be checked after minting'), {
+      tag: 'email_change.request_time_unchecked',
+      level: 'warning',
+    });
+    return;
+  }
+  if (authServerTime(user.email_change_sent_at) === null) {
+    void reportError(new Error('email change links were minted without a readable request time'), {
+      tag: 'email_change.request_time_missing',
+    });
+    throw new ServiceError(
+      'internal_error',
+      'Could not start the email change. Please try again in a moment.',
+    );
+  }
+}
+
 export interface MintedEmailChangeLinks {
   currentUrl: string;
   newUrl: string;
@@ -233,10 +310,18 @@ export interface MintedEmailChangeLinks {
 /**
  * Mints both one-time links. Exported for tests: the new-side hash MUST be
  * sha224(newEmail + otp), never the value generateLink returns (see header).
+ *
+ * Both are /auth/confirm links with no `next` (the route fixes where an email
+ * change lands), and both name `userId`, the account whose change it is (`r`,
+ * docket S25), so the page shows its address and the one waiting to replace
+ * it. A link that cannot be signed (no key, or an id that is not a UUID)
+ * fails the request before anything is sent, and so does a mint GoTrue
+ * recorded without its request time (assertRequestTimeRecorded).
  */
 export async function mintEmailChangeLinks(
   currentEmail: string,
   newEmail: string,
+  userId: string,
 ): Promise<MintedEmailChangeLinks> {
   const admin = createAdminClient();
 
@@ -263,11 +348,17 @@ export async function mintEmailChangeLinks(
   // hash computed with the CURRENT email. Compute the stored value ourselves.
   const newHash = sha224Hex(`${newEmail}${otp}`);
 
-  return {
-    currentUrl: emailChangeConfirmUrl(currentHash),
-    newUrl: emailChangeConfirmUrl(newHash),
-    sentAt: new Date().toISOString(),
-  };
+  await assertRequestTimeRecorded(userId);
+
+  const currentUrl = confirmLinkUrl({ tokenHash: currentHash, type: 'email_change', userId });
+  const newUrl = confirmLinkUrl({ tokenHash: newHash, type: 'email_change', userId });
+  if (!currentUrl || !newUrl) {
+    throw new ServiceError(
+      'internal_error',
+      'The email change links could not be signed for the account.',
+    );
+  }
+  return { currentUrl, newUrl, sentAt: new Date().toISOString() };
 }
 
 async function deliverEmailChangeLinks(args: {
@@ -322,14 +413,21 @@ async function deliverEmailChangeLinks(args: {
 export async function getEmailChangeStatus(userId: string): Promise<EmailChangeStatus> {
   const user = await loadAuthUser(userId);
   const pendingEmail = user.new_email?.trim() ? user.new_email : null;
-  const sentAt = pendingEmail ? (user.email_change_sent_at ?? null) : null;
+  // Read as the confirmation page reads it (authServerTime): a time that is
+  // missing or is not written as a date is no time. The pending address is
+  // reported either way, so the person can see and cancel what the account
+  // holds; without a time no link of that change is live, so it is expired.
+  const sentAt =
+    pendingEmail && authServerTime(user.email_change_sent_at) !== null
+      ? (user.email_change_sent_at as string)
+      : null;
   const expiresAt = sentAt ? isoPlus(sentAt, EMAIL_CHANGE_LINK_TTL_MS) : null;
   return {
     email: user.email ?? '',
     pendingEmail,
     sentAt,
     expiresAt,
-    expired: expiresAt ? Date.now() > new Date(expiresAt).getTime() : false,
+    expired: pendingEmail ? !expiresAt || Date.now() > new Date(expiresAt).getTime() : false,
   };
 }
 
@@ -349,14 +447,15 @@ export interface RequestEmailChangeResult {
 
 /**
  * Starts a change. Order of refusals matters and is tested:
- *   account status → same-address no-op → rate limits (user AND target, closed)
- *   → MFA step-up when enrolled → current password (side-channel) → duplicate
- *   → mint → deliver → audit.
+ *   authenticator set-up owed → account status → same-address no-op → rate
+ *   limits (user AND target, closed) → MFA step-up when enrolled → current
+ *   password (side-channel) → duplicate → mint → deliver → audit.
  * Rate limits come BEFORE the password check so this endpoint cannot be used
  * as a password oracle; the AAL check comes before it so an enrolled user is
  * asked to step up without spending a GoTrue sign-in.
  */
 export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<RequestEmailChangeResult> {
+  refuseUntilAuthenticatorSetUp(args.mfa);
   const guard = await loadProfileGuard(args.userId);
   const user = await loadAuthUser(args.userId);
   const currentEmail = user.email;
@@ -381,7 +480,12 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
     });
   }
 
-  const pw = await verifyPasswordSideChannel(currentEmail, args.currentPassword);
+  const pw = await verifyPasswordSideChannel(
+    currentEmail,
+    args.currentPassword,
+    args.userId,
+    args.source === 'mobile' ? 'phone' : 'web',
+  );
   if (!pw.ok) {
     throw new ServiceError(
       'forbidden',
@@ -406,7 +510,7 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
     // event as a real request so an operator can see one user producing a run
     // of `target_exists` rows. Before this, the throw came before writeAudit
     // and a probe left no trace at all.
-    await writeAudit('user.email.change_requested', args.userId, guard.organizationId, {
+    await writeAudit('user.email.change_requested', args.userId, {
       from: currentEmail,
       to: newEmail,
       source: args.source,
@@ -415,10 +519,10 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
     throw new ServiceError('conflict', 'This email address cannot be used.');
   }
 
-  const links = await mintEmailChangeLinks(currentEmail, newEmail);
+  const links = await mintEmailChangeLinks(currentEmail, newEmail, args.userId);
   await deliverEmailChangeLinks({ currentEmail, newEmail, links, firstName: guard.firstName });
 
-  await writeAudit('user.email.change_requested', args.userId, guard.organizationId, {
+  await writeAudit('user.email.change_requested', args.userId, {
     from: currentEmail,
     to: newEmail,
     source: args.source,
@@ -434,12 +538,15 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
  * Re-mints and re-sends both links for the address already pending in
  * GoTrue. The target comes from GoTrue's own state, never from the caller,
  * so a resend can never redirect the change. Previous links stop working.
+ * A member who must set up an authenticator first is refused before anything
+ * else, as for a request.
  */
 export async function resendEmailChange(args: {
   userId: string;
   mfa: MfaPosture;
   source: 'web' | 'mobile';
 }): Promise<{ pendingEmail: string; sentAt: string; expiresAt: string }> {
+  refuseUntilAuthenticatorSetUp(args.mfa);
   const guard = await loadProfileGuard(args.userId);
   const user = await loadAuthUser(args.userId);
   const pending = user.new_email?.trim() ? user.new_email : null;
@@ -457,9 +564,9 @@ export async function resendEmailChange(args: {
     });
   }
 
-  const links = await mintEmailChangeLinks(user.email, pending);
+  const links = await mintEmailChangeLinks(user.email, pending, args.userId);
   await deliverEmailChangeLinks({ currentEmail: user.email, newEmail: pending, links, firstName: guard.firstName });
-  await writeAudit('user.email.change_resent', args.userId, guard.organizationId, {
+  await writeAudit('user.email.change_resent', args.userId, {
     from: user.email,
     to: pending,
     source: args.source,
@@ -476,7 +583,7 @@ export async function cancelEmailChange(args: {
   userId: string;
   source: 'web' | 'mobile';
 }): Promise<{ cancelled: boolean }> {
-  const guard = await loadProfileGuard(args.userId);
+  await loadProfileGuard(args.userId);
   const user = await loadAuthUser(args.userId);
   const pending = user.new_email?.trim() ? user.new_email : null;
   if (!pending) throw new ServiceError('not_found', 'No email change is pending.');
@@ -486,7 +593,7 @@ export async function cancelEmailChange(args: {
   if (error) {
     throw new ServiceError('internal_error', error.message);
   }
-  await writeAudit('user.email.change_cancelled', args.userId, guard.organizationId, {
+  await writeAudit('user.email.change_cancelled', args.userId, {
     from: user.email ?? null,
     to: pending,
     source: args.source,
@@ -510,7 +617,7 @@ export async function reconcileProfileEmail(
   const admin = createAdminClient();
   const { data: profile, error } = await admin
     .from('user_profiles')
-    .select('email, default_organization_id')
+    .select('email')
     .eq('id', userId)
     .maybeSingle();
   if (error || !profile) return { changed: false, email: authEmail, previous: null };
@@ -528,7 +635,7 @@ export async function reconcileProfileEmail(
     void reportError(updateError, { tag: 'email_change.reconcile_failed', level: 'warning' });
     return { changed: false, email: authEmail, previous: current };
   }
-  await writeAudit('user.email.changed', userId, (profile.default_organization_id as string | null) ?? null, {
+  await writeAudit('user.email.changed', userId, {
     before: current,
     after: authEmail,
     source: 'reconcile',

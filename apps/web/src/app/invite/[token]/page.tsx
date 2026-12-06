@@ -9,9 +9,17 @@ import { IconMark } from '@/components/ui/icon-mark';
 import { getServerSession } from '@/lib/auth/session';
 import { env } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
+// Liquid Glass's card on this page (styles/liquid-glass/pages/access.css): inert in Classic.
+import '@/styles/liquid-glass/pages/access.css';
 
 import { AcceptInviteButton } from './accept-button';
-import { inviteExpiredDescription } from './invite-copy';
+import {
+  INVITE_ALREADY_MEMBER_TITLE,
+  INVITE_SIGN_IN_LINK,
+  INVITE_SIGN_IN_PROMPT,
+  inviteAlreadyMemberDescription,
+  inviteExpiredDescription,
+} from './invite-copy';
 import { InviteSignupForm } from './signup-form';
 
 /**
@@ -86,6 +94,27 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   // The signed-in matching user simply presses Accept (one click, POSTs
   // through the action like every other mutation).
 
+  // The invitee, signed in, who is already a member of this organization: the
+  // invite would not change their access, so the page says so instead of
+  // offering Accept. A failed read shows Accept as before; the acceptance
+  // reads the membership itself and refuses when it cannot.
+  let alreadyMember = false;
+  if (
+    invite &&
+    !accepted &&
+    !expired &&
+    session &&
+    session.email.toLowerCase() === (invite.email as string).toLowerCase()
+  ) {
+    const { data: membership, error: membershipErr } = await admin
+      .from('organization_members')
+      .select('accepted_at')
+      .eq('organization_id', invite.organization_id as string)
+      .eq('user_id', session.userId)
+      .maybeSingle();
+    alreadyMember = !membershipErr && Boolean(membership?.accepted_at);
+  }
+
   const signupOpen = Boolean(invite && !accepted && !expired && !session);
   const body =
     invite && !accepted && !expired ? (
@@ -106,12 +135,20 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         <Link href="/signin">Go to sign in</Link>
       </Button>
     ) : null;
+  const shownBody = alreadyMember ? (
+    <Button asChild variant="outline" className="h-11 w-full text-[14px]">
+      <Link href="/dashboard">Go to dashboard</Link>
+    </Button>
+  ) : (
+    body
+  );
 
   // The redesign draws the invite on the shared external frame and the auth
   // card (P5.1), so the invitee sees the same product as /signin: a flat
   // ground (no mesh), the brand link and the theme menu above one column.
   return (
     <ExternalShell
+      glassPage="access"
       width="md"
       topBar={
         <>
@@ -133,11 +170,15 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               ? 'Already accepted'
               : expired
                 ? 'Invite expired'
-                : `You're invited to ${orgName}`
+                : alreadyMember
+                  ? INVITE_ALREADY_MEMBER_TITLE
+                  : `You're invited to ${orgName}`
         }
         description={
           !invite ? (
             'This link is invalid or no longer active.'
+          ) : alreadyMember ? (
+            inviteAlreadyMemberDescription(orgName)
           ) : accepted ? (
             `This invite was used. Sign in to access ${orgName}.`
           ) : expired ? (
@@ -152,18 +193,18 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         footer={
           signupOpen ? (
             <>
-              Already have an account?{' '}
+              {INVITE_SIGN_IN_PROMPT}{' '}
               <Link
                 href={`/signin?redirect=/invite/${token}`}
                 className="text-foreground font-medium hover:underline"
               >
-                Sign in
+                {INVITE_SIGN_IN_LINK}
               </Link>
             </>
           ) : undefined
         }
       >
-        {body}
+        {shownBody}
       </AuthCard>
     </ExternalShell>
   );

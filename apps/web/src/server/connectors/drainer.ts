@@ -8,8 +8,13 @@ import type {
 } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
+import { nonErrorText } from '@/lib/error-text';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
+import { ListReadError, listRows } from '@/server/services/lib/list-rows';
+import { fetchAllRows } from '@/server/services/lib/paginate';
+import { postgrestErrorText, postgrestMessageText } from '@/server/services/lib/postgrest-error';
 
+import { MappingReadError } from './mapping-read-error';
 import { getConnectionSecret, putConnectionSecret } from './secret-store';
 
 /**
@@ -50,11 +55,57 @@ export function nextBackoff(attempt: number): number {
  */
 const CANDIDATE_LIMIT = 200;
 
+/**
+ * How long after the drain-outbox cron starts its work must be done (docket
+ * B81). The route has maxDuration 60: nothing is started that could not finish
+ * by this long after the route starts, and the last 10 s stay spare for the
+ * response and a cold start. The route hands this deadline to the export
+ * drain and the monthly valuation; the webhook drain runs first, inside its
+ * own share of the run (integration-events.ts WEBHOOK_DRAIN_SHARE_MS), and
+ * again to this deadline when its share left due deliveries.
+ */
+export const DRAIN_OUTBOX_DEADLINE_MS = 50_000;
+
+/**
+ * No connection's candidate read and no outbox event is started with less than
+ * this left before the deadline. An event not started gets no pending row, so
+ * it stays a candidate for the next tick.
+ */
+export const CONNECTOR_START_RESERVE_MS = 25_000;
+
+/**
+ * How often the drain-outbox cron runs (vercel.json: every 10 minutes). Each
+ * run starts its connection loop one connection further on (connectionsInTurn).
+ */
+export const DRAIN_OUTBOX_INTERVAL_MS = 10 * 60_000;
+
 export interface DrainResult {
   processed: number;
   succeeded: number;
   failed: number;
   deadlettered: number;
+  /**
+   * Set when the run's deadline left work for the next tick: a connection or
+   * an event not started, or an export a connector held back (docket B81).
+   */
+  skipped?: 'deadline';
+}
+
+/**
+ * The active connections in the order this run drains them: by id, starting
+ * one further on at each run (the run's number counted in
+ * DRAIN_OUTBOX_INTERVAL_MS). A run that reaches its deadline leaves the rest
+ * for the next tick, and the connection read has no order: the same
+ * connections came first on every tick, so with a backlog they could take
+ * every tick's time while the others were never reached (docket B81). Turns
+ * rather than "least recently synced first": last_synced_at moves only on a
+ * success, so a connection whose exports keep failing would stay first.
+ */
+export function connectionsInTurn<T extends { id: string }>(conns: T[], now: Date): T[] {
+  const byId = [...conns].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (byId.length < 2) return byId;
+  const first = Math.floor(now.getTime() / DRAIN_OUTBOX_INTERVAL_MS) % byId.length;
+  return [...byId.slice(first), ...byId.slice(0, first)];
 }
 
 /**
@@ -135,20 +186,48 @@ export async function enabledIntegrationOrgIds(
  *
  * `now` is injected so the orchestrator stays testable; app runtime passes
  * `new Date()`.
+ *
+ * `opts.deadlineAt` (epoch ms, from the cron route): no connection or event is
+ * started with less than CONNECTOR_START_RESERVE_MS left, and every connector
+ * gets it in its deps. Absent (tests, other callers): no deadline. Work the
+ * deadline left for the next tick sets `skipped: 'deadline'`; the connections
+ * take turns going first (connectionsInTurn), and an export a connector held
+ * back for time is not counted as an attempt.
+ * `opts.clock` is a test seam for the time the deadline is measured against.
  */
 export async function runDrain(
   admin: { from: (t: string) => any; rpc: (...args: any[]) => any },
   connectors: Partial<Record<ConnectorProviderId, Connector>>,
   now: Date,
+  opts: { deadlineAt?: number; clock?: () => number } = {},
 ): Promise<DrainResult> {
   const res: DrainResult = { processed: 0, succeeded: 0, failed: 0, deadlettered: 0 };
+  const clock = opts.clock ?? Date.now;
+  const { deadlineAt } = opts;
+  /** Whether too little time is left to start another connection or event. */
+  const outOfTime = () =>
+    deadlineAt !== undefined && deadlineAt - clock() < CONNECTOR_START_RESERVE_MS;
   // 1. active connections. Fail-closed (throw) on a query error so a DB outage
   //    surfaces as a 500 instead of a silent {processed:0}.
-  const { data: conns, error: connsErr } = await admin
-    .from('org_connections')
-    .select('*')
-    .eq('status', 'active');
-  if (connsErr) throw new Error(`org_connections select: ${connsErr.message}`);
+  //    Every active connection, page by page in id order: one read with no
+  //    range answered at most 1000 (PostgREST max_rows) in no set order, so
+  //    past that some connections were never drained. Reading them all keeps
+  //    the turns (connectionsInTurn) over the whole set; the run's deadline
+  //    already bounds how many are drained in one tick. Under 1000 active
+  //    connections this is the same single read. Any failed page throws.
+  let conns: any[];
+  try {
+    conns = await fetchAllRows<any>((from, to) =>
+      admin
+        .from('org_connections')
+        .select('*')
+        .eq('status', 'active')
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+  } catch (err) {
+    throw new Error(`org_connections select: ${rawErrorText(err)}`);
+  }
 
   // 1b. Module-enabled gate. An admin who connected a provider and later
   //     disabled the 'integrations' module in Settings -> Modules must stop
@@ -171,7 +250,7 @@ export async function runDrain(
     enabledOrgIds = new Set();
   }
 
-  for (const c of (conns ?? []) as any[]) {
+  connections: for (const c of connectionsInTurn((conns ?? []) as any[], now)) {
     const connector = connectors[c.provider_id as ConnectorProviderId];
     if (!connector) continue;
     // SKIP any connection whose org's integrations module is not enabled. A
@@ -205,6 +284,10 @@ export async function runDrain(
     //    CANDIDATE_LIMIT. Bounding by work-REMAINING (not a NOT-IN list of all
     //    work-done) means the window advances and can never truncate at the
     //    PostgREST max-rows cap (head-of-line starvation fix). Fail-closed.
+    if (outOfTime()) {
+      res.skipped = 'deadline';
+      break;
+    }
     const { data: events, error: eventsErr } = await admin.rpc('connector_drain_candidates', {
       p_connection_id: conn.id,
       p_organization_id: c.organization_id,
@@ -212,9 +295,14 @@ export async function runDrain(
       p_now: now.toISOString(),
       p_limit: CANDIDATE_LIMIT,
     });
-    if (eventsErr) throw new Error(`connector_drain_candidates: ${eventsErr.message}`);
+    if (eventsErr) throw new Error(`connector_drain_candidates: ${nonErrorText(eventsErr)}`);
 
     for (const e of (events ?? []) as any[]) {
+      // Not started: no pending row, so the event stays a candidate (docket B81).
+      if (outOfTime()) {
+        res.skipped = 'deadline';
+        break connections;
+      }
       // The candidate set already excludes terminal rows; we still point-read
       // the ledger to recover the attempt count + the backoff gate for 'error'.
       const { data: existing, error: existingErr } = await admin
@@ -223,7 +311,7 @@ export async function runDrain(
         .eq('connection_id', conn.id)
         .eq('outbox_event_id', e.id)
         .maybeSingle();
-      if (existingErr) throw new Error(`connection_sync_log select: ${existingErr.message}`);
+      if (existingErr) throw new Error(`connection_sync_log select: ${nonErrorText(existingErr)}`);
       if (existing && (existing.status === 'success' || existing.status === 'dead')) continue;
       if (
         existing &&
@@ -250,7 +338,7 @@ export async function runDrain(
         { onConflict: 'connection_id,outbox_event_id' },
       );
       if (pendingErr) {
-        void reportError(new Error(`connection_sync_log upsert: ${pendingErr.message}`), {
+        void reportError(new Error(`connection_sync_log upsert: ${nonErrorText(pendingErr)}`), {
           tag: 'cron.drain-outbox.pending',
           extra: { connectionId: conn.id, eventId: e.id },
         });
@@ -290,7 +378,7 @@ export async function runDrain(
               .eq('id', conn.id);
             if (secretIdErr) {
               void reportError(
-                new Error(`org_connections secret_id update: ${secretIdErr.message}`),
+                new Error(`org_connections secret_id update: ${nonErrorText(secretIdErr)}`),
                 {
                   tag: 'cron.drain-outbox.secret-rotate',
                   extra: { connectionId: conn.id },
@@ -301,7 +389,48 @@ export async function runDrain(
             }
           }
         }
-        const out = await connector.handleOutboxEvent(event, conn, secrets, makeDeps(admin));
+        const out = await connector.handleOutboxEvent(
+          event,
+          conn,
+          secrets,
+          makeDeps(admin, deadlineAt),
+        );
+        if (!out.ok && out.notStarted) {
+          // Held back for time by the connector: nothing was sent, so it is
+          // not an attempt (docket B81). Its ledger row goes back to what it
+          // was before this run's pending write: removed when there was none,
+          // else its status and attempts, the only columns that write changed
+          // (updated_at aside: the table's trigger sets it on every write).
+          // So it neither moves toward MAX_ATTEMPTS nor waits a backoff. A
+          // failed rollback leaves the pending row, a candidate again at the
+          // next tick with one attempt more: reported.
+          res.processed--;
+          res.skipped = 'deadline';
+          const rollback = existing
+            ? admin
+                .from('connection_sync_log')
+                .update({ status: existing.status, attempts: existing.attempts })
+                .eq('connection_id', conn.id)
+                .eq('outbox_event_id', e.id)
+            : admin
+                .from('connection_sync_log')
+                .delete()
+                .eq('connection_id', conn.id)
+                .eq('outbox_event_id', e.id);
+          const rollbackRes = await rollback;
+          if (rollbackRes.error) {
+            void reportError(
+              new Error(
+                `connection_sync_log rollback: ${postgrestErrorText(rollbackRes.error, rollbackRes)}`,
+              ),
+              {
+                tag: 'cron.drain-outbox.not-started',
+                extra: { connectionId: conn.id, eventId: e.id },
+              },
+            );
+          }
+          continue;
+        }
         if (out.ok) {
           const { error: successErr } = await admin
             .from('connection_sync_log')
@@ -317,15 +446,30 @@ export async function runDrain(
             // The external side effect already fired but we couldn't record it.
             // Report loudly — next tick will re-dispatch (only safe if the
             // connector is idempotent via connection_mappings).
-            void reportError(new Error(`connection_sync_log success update: ${successErr.message}`), {
-              tag: 'cron.drain-outbox.success',
-              extra: { connectionId: conn.id, eventId: e.id },
-            });
+            void reportError(
+              new Error(`connection_sync_log success update: ${nonErrorText(successErr)}`),
+              {
+                tag: 'cron.drain-outbox.success',
+                extra: { connectionId: conn.id, eventId: e.id },
+              },
+            );
           }
-          await admin
+          const { error: lastSyncedErr } = await admin
             .from('org_connections')
             .update({ last_synced_at: now.toISOString(), last_error: null })
             .eq('id', conn.id);
+          if (lastSyncedErr) {
+            // The export is recorded above; only the connection's "last
+            // synced" and its cleared last error are behind until the next
+            // success. Reported so the failed write is not silent.
+            void reportError(
+              new Error(`org_connections last_synced_at update: ${nonErrorText(lastSyncedErr)}`),
+              {
+                tag: 'cron.drain-outbox.last-synced',
+                extra: { connectionId: conn.id },
+              },
+            );
+          }
           res.succeeded++;
         } else {
           // A connector that explicitly returns retryable:false is signalling a
@@ -335,6 +479,10 @@ export async function runDrain(
           // so no further attempt is ever scheduled. Retryable/unknown failures
           // keep the backoff path and only dead-letter at MAX_ATTEMPTS. (The catch
           // block below stays fail-closed: a THROWN error is always retryable.)
+          // One network outcome is permanent on purpose: a Sage Intacct create
+          // that may have reached Intacct (sage-intacct/client.ts
+          // INTACCT_MAY_HAVE_POSTED). Intacct cannot dedupe a repeat, so it
+          // stops here for an admin to check Intacct before Replay (docket B81).
           const permanent = out.retryable === false;
           const dead = permanent || attempts >= MAX_ATTEMPTS;
           const { error: errUpdateErr } = await admin
@@ -352,10 +500,13 @@ export async function runDrain(
           if (errUpdateErr) {
             // A failed 'error' write leaves no backoff row → re-dispatch every
             // tick with no delay. Report so it's visible.
-            void reportError(new Error(`connection_sync_log error update: ${errUpdateErr.message}`), {
-              tag: 'cron.drain-outbox.error',
-              extra: { connectionId: conn.id, eventId: e.id },
-            });
+            void reportError(
+              new Error(`connection_sync_log error update: ${nonErrorText(errUpdateErr)}`),
+              {
+                tag: 'cron.drain-outbox.error',
+                extra: { connectionId: conn.id, eventId: e.id },
+              },
+            );
           }
           if (dead) res.deadlettered++;
           else res.failed++;
@@ -379,10 +530,13 @@ export async function runDrain(
           .eq('connection_id', conn.id)
           .eq('outbox_event_id', e.id);
         if (catchUpdateErr) {
-          void reportError(new Error(`connection_sync_log error update: ${catchUpdateErr.message}`), {
-            tag: 'cron.drain-outbox.error',
-            extra: { connectionId: conn.id, eventId: e.id },
-          });
+          void reportError(
+            new Error(`connection_sync_log error update: ${nonErrorText(catchUpdateErr)}`),
+            {
+              tag: 'cron.drain-outbox.error',
+              extra: { connectionId: conn.id, eventId: e.id },
+            },
+          );
         }
         if (dead) res.deadlettered++;
         else res.failed++;
@@ -395,11 +549,13 @@ export async function runDrain(
 /**
  * Builds the injected service-layer seam handed to each connector. Keeps the
  * connector implementations free of the supabase dependency and unit-testable.
+ * `deadlineAt` is the cron run's (ConnectorDeps.deadlineAt), or undefined.
  */
-function makeDeps(admin: any) {
+function makeDeps(admin: any, deadlineAt: number | undefined) {
   return {
     admin,
     fetch,
+    deadlineAt,
     async getMapping(connectionId: string, entityType: string, localId: string | null) {
       let q = admin
         .from('connection_mappings')
@@ -407,14 +563,43 @@ function makeDeps(admin: any) {
         .eq('connection_id', connectionId)
         .eq('entity_type', entityType);
       q = localId === null ? q.is('local_id', null) : q.eq('local_id', localId);
-      const { data, error } = await q.maybeSingle();
+      // A list of at most two, not maybeSingle(): maybeSingle() resolves an
+      // empty body as data null with no error, which read as "no mapping"
+      // (docket S27).
+      const res = await q.limit(2);
       // FAIL CLOSED: this read is the idempotency guard for connectors without
       // a provider-side dedupe key (Intacct has no QBO-style requestid). A
       // transient query error must NOT read as "no mapping" — that would
-      // re-POST and duplicate the document in the customer's ERP. Throwing
-      // surfaces as a failed attempt (retry/dead-letter), which is always
-      // recoverable; a duplicate export is not.
-      if (error) throw new Error(`connection_mappings select: ${error.message}`);
+      // re-POST and duplicate the document in the customer's ERP. Every
+      // failure throws a MappingReadError, which fails the attempt into
+      // 'error' with backoff wherever the connector reads it, even inside the
+      // try around its provider calls (mapping-read-error.ts); a duplicate
+      // export is not recoverable.
+      if (res.error) {
+        throw new MappingReadError(
+          new Error(`connection_mappings select: ${postgrestMessageText(res.error)}`),
+        );
+      }
+      let rows: Array<{ external_id: string; external_meta: Record<string, unknown> | null }>;
+      try {
+        rows = listRows('connection_mappings', res);
+      } catch (err) {
+        // Reported here: the attempt's catch stores a thrown error as the
+        // row's last_error and reports only a failed write.
+        if (err instanceof ListReadError) {
+          void reportError(err, {
+            tag: 'cron.drain-outbox.mapping',
+            extra: { connectionId, entityType },
+          });
+          throw new MappingReadError(err);
+        }
+        throw err;
+      }
+      // Two rows for one local id is no answer either (maybeSingle refused it too).
+      if (rows.length > 1) {
+        throw new MappingReadError(new Error('connection_mappings answered more than one mapping'));
+      }
+      const data = rows[0];
       return data
         ? { externalId: data.external_id, externalMeta: data.external_meta ?? {} }
         : null;
@@ -427,7 +612,7 @@ function makeDeps(admin: any) {
       externalId: string,
       externalMeta: Record<string, unknown> = {},
     ) {
-      await admin.from('connection_mappings').upsert(
+      const res = await admin.from('connection_mappings').upsert(
         {
           connection_id: connectionId,
           organization_id: organizationId,
@@ -439,6 +624,17 @@ function makeDeps(admin: any) {
         },
         { onConflict: 'connection_id,entity_type,local_id' },
       );
+      // Reported, never thrown (docket B81). For a connector with no
+      // provider-side dedupe key (Intacct) this row is the idempotency guard,
+      // so a failed write must be seen. But the create it records already
+      // happened: a throw inside the connector's try would turn a posted
+      // document into a dead export, and its Replay would post it again.
+      if (res.error) {
+        void reportError(
+          new Error(`connection_mappings upsert: ${postgrestErrorText(res.error, res)}`),
+          { tag: 'cron.drain-outbox.mapping-write', extra: { connectionId, entityType } },
+        );
+      }
     },
   };
 }

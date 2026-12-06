@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
+import { apiContextGate } from '@/server/lib/api-context-gate';
+import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { ServiceError } from '@/server/services/context';
 import { RentalsService } from '@/server/services/rentals';
 
 import { createRentalSchema } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,10 +51,19 @@ const INTERNAL_ERROR_BODY = {
  * FAIL (insufficient availability, non-rental item, wrong warehouse) where the
  * direct insert always succeeded — those come back as 400 with the service's
  * own operator-readable sentence, which the app shows verbatim.
+ *
+ * A checkout carries no idempotency key, so the phone reads any 5xx as "may or
+ * may not have been checked out", except the 503 the API context gate marks as
+ * refused before any write (docket S26): the caller's access could not be
+ * checked, so nothing below ran, and the phone says to try again. The same
+ * marker answers a Rentals module state that could not be read (docket S81),
+ * from the gate, before any of the work below.
  */
 export async function POST(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const gate = await apiContextGate(req, { modules: ['rentals'] });
+  if ('response' in gate) return gate.response;
+  const ctx = gate.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {
     // `.catch(() => null)` because a truncated/garbage body from a flaky mobile
@@ -109,9 +120,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: e.code, message: e.message }, { status });
     }
     // assertWarehouseAccess throws this, not a ServiceError — without the arm
-    // a warehouse-scoped refusal would surface as an opaque 500.
+    // a warehouse-scoped refusal would surface as an opaque 500. Answered by
+    // the shared arm: a 403 with its words, or the retryable 503 for a failed
+    // read of the caller's own access. RentalsService.create makes no
+    // warehouse check today, so this arm is a safety net, not a path.
     if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
+      return forbiddenOrInternalResponse(e, 'api.v1.rentals.create', {
+        organizationId: ctx.organizationId,
+      });
     }
     // Never the error's own text: a raw PostgREST/RLS string names tables,
     // columns and policies (S13). The detail goes to the reporter, not the

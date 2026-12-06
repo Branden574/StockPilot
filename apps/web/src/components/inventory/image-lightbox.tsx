@@ -12,6 +12,8 @@ interface LightboxImage {
   id: string;
   url: string;
   isPrimary?: boolean;
+  /** The large image's alt text; omitted = decorative (empty alt). */
+  alt?: string;
 }
 
 interface ImageLightboxProps {
@@ -443,7 +445,7 @@ export function ImageLightbox({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={current.url}
-                alt=""
+                alt={current.alt ?? ''}
                 draggable={false}
                 loading="eager"
                 fetchPriority="high"

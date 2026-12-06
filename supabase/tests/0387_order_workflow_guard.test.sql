@@ -1,4 +1,7 @@
 -- supabase/tests/0387_order_workflow_guard.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0387 (S0): an order is approved, and moved along
 -- every stock-bearing status edge, only by the order RPCs. A signed-in caller
 -- keeps the six edges the app writes through the user client (four since
@@ -752,11 +755,17 @@ select is(
   -- approval column (AL9a) and both are DEFINER (AL9b).
   'public.approve_order_request:postgres,public.approve_partial:postgres,public.assign_order_delivery:postgres,'
   'public.assign_picking:postgres,public.cancel_order_request:postgres,public.claim_picking:postgres,public.close_partial:postgres,'
-  'public.complete_picking:postgres,public.confirm_order_signature:postgres,public.confirm_physical_signature:postgres,'
+  'public.complete_picking:postgres,public.complete_picking_with_racks:postgres,public.confirm_order_signature:postgres,public.confirm_physical_signature:postgres,'
   'public.confirm_public_order_request:postgres,public.generate_order_packing_slips:postgres,'
   'public.mark_order_in_transit:postgres,public.partial_pick_line:postgres,public.release_picking:postgres,'
   'public.reopen_picking:postgres,public.resume_fulfillment:postgres,public.revise_order_needed_by:postgres,'
   'public.tg_auth_users_before_delete:postgres',
+  -- Re-pinned by 0495 (was 0393's 19, without complete_picking_with_racks):
+  -- complete_picking's body verbatim plus lines tagged -- pick-rack (0495 P2),
+  -- so the same gates (signed in, warehouse write, assigned picker, status
+  -- under the row lock; 0495 E1-E2) and the same status write
+  -- (picking_complete). It assigns no approval column (AL9a) and is DEFINER
+  -- (AL9b).
   -- Re-pinned by 0393 (was 0390's 18, without tg_auth_users_before_delete):
   -- the account trigger releases a deleted person's open picks and
   -- deliveries (assigned_picker_id and picking_claimed_*,
@@ -771,7 +780,7 @@ select is(
   -- warehouse write) and writes only picking_complete/packing_slip_generated
   -- -> packing_slip_generated, an edge the guard allows API roles anyway;
   -- 0389_order_secrets_expand.test.sql G1-G8 prove its gates.
-  'AL9c: the SECURITY DEFINER writers of order_requests, in every schema and whoever may EXECUTE them, are exactly these 19 (0389 added the packing-slip mint; 0390 added the delivery assignment and the in-transit mark; 0393 the account trigger''s release), owned by postgres (each bypasses the guard by design, and a trigger function needs no EXECUTE to fire: a new one fails here and is reviewed for its own gate)');
+  'AL9c: the SECURITY DEFINER writers of order_requests, in every schema and whoever may EXECUTE them, are exactly these 20 (0389 added the packing-slip mint; 0390 added the delivery assignment and the in-transit mark; 0393 the account trigger''s release; 0495 the pick with chosen racks), owned by postgres (each bypasses the guard by design, and a trigger function needs no EXECUTE to fire: a new one fails here and is reviewed for its own gate)');
 select is(
   (select coalesce(string_agg(f.fn || ':' || f.owner, ',' order by f.fn collate "C"), '')
      from fn_scope f
@@ -874,8 +883,14 @@ select is(
   -- Re-pinned by 0390 (was 96e5f7c8b4cdd6b7e4ffcc994c9ed642 and
   -- 64bb847ffc8681adeed4b881c1b6a4ab): the manager-by-role term removed from
   -- each gate and nothing else (0390 R1, R2); both still SECURITY DEFINER.
-  E'approve_order_request(uuid)|7883f466ae2642cbb4664ebc473e571b|true\n'
-  'approve_partial(uuid)|40ca0878733b08a649773fe9b7efd4e0|true\n'
+  -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
+  -- who may not write to the order's warehouse before the body changes anything (0416 R1:
+  -- removing that block gives this body exactly); for everyone else the body is unchanged.
+  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true\n'
+  -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
+  -- who may not write to the order's warehouse before the body changes anything (0416 R2:
+  -- removing that block gives this body exactly); for everyone else the body is unchanged.
+  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
   -- insert guard also refuses an admin-client (service_role) insert carrying
   -- a return token, a track token or a signature image (0392 suite G23);

@@ -34,7 +34,7 @@ vi.mock('@/lib/auth/platform-admin', () => ({
   currentUserIsPlatformAdminFromRequestHeader: async () => false,
 }));
 vi.mock('@/lib/auth/session', () => ({
-  requireOrgContext: async () => ({
+  requireOrgContextForLayout: async () => ({
     organizationId: 'org-1',
     organizationName: 'Org One',
     userId: 'u1',
@@ -56,14 +56,14 @@ vi.mock('@/lib/dashboard/request-cache', () => ({
     nav_overrides: null,
     order_status_config: null,
   }),
-  getMfaFactorsForRequest: async () => [],
+  getMfaFactorsForRequest: async () => ({ userId: 'u1', factors: [] }),
   getWarehousesForRequest: async () => [{ id: 'wh-1', name: 'Main' }],
   getModulesForRequest: async () => new Set<string>(),
 }));
 vi.mock('@/lib/auth/warehouse', () => ({
-  getWarehouseAccess: async () => ({ hasAllAccess: true, readableIds: ['wh-1'] }),
+  getWarehouseAccessFor: async () => ({ hasAllAccess: true, readableIds: ['wh-1'] }),
 }));
-vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilter: async () => null }));
+vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilterFor: async () => null }));
 
 // Every table read the layout issues hangs forever: if one of them is in the
 // blocking wave, the layout never resolves.

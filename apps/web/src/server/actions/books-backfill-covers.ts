@@ -2,12 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { rethrowControlFlow } from '@/lib/control-flow';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import { BooksImportService } from '@/server/services/books-import';
-import { ServiceError, withContext } from '@/server/services/context';
+import { withContext } from '@/server/services/context';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
-import { err, ok, type ActionResult } from '@stockpilot/core';
+import { ok, type ActionResult } from '@stockpilot/core';
 
 interface BackfillResult {
   rehosted: number;
@@ -24,6 +24,9 @@ interface BackfillResult {
  * archive.org redirects in their custom_fields.thumbnail_url. Future
  * imports already rehost as part of execute() so this is idempotent
  * and safe to re-run any time.
+ *
+ * BooksImportService.backfillCovers asks for items:create first (with the
+ * authenticator answer before it).
  */
 export async function backfillBookCoversAction(): Promise<ActionResult<BackfillResult>> {
   try {
@@ -35,8 +38,6 @@ export async function backfillBookCoversAction(): Promise<ActionResult<BackfillR
     await revalidateInventoryListForCurrentOrg();
     return ok(result);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.books_backfill_covers.backfill_book_covers');
   }
 }

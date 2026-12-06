@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { DecodeBusy, withCappedImage, type ImageKind } from '@/lib/image-decode';
+
 /**
  * Re-encode an uploaded photo WITHOUT its metadata, and derive its thumbnail
  * from the same pixels (F1-4 photo evidence).
@@ -32,7 +34,7 @@ import 'server-only';
  *
  *   - `master`: the same format as the input (JPEG stays JPEG, so the path's
  *     extension stays true), full size, EXIF orientation applied to the pixels
- *     first (`rotate()` with no angle) because dropping the tag would
+ *     first (withCappedImage opens with autoOrient) because dropping the tag would
  *     otherwise turn a portrait photo on its side. sharp writes NO metadata
  *     unless asked (no withMetadata/keepExif here): no EXIF, no GPS, no XMP,
  *     no IPTC, no maker notes.
@@ -40,9 +42,14 @@ import 'server-only';
  *     always the same picture as the photo it stands for (a client-supplied
  *     thumbnail could show anything).
  *
- * `sharp` is already a dependency of apps/web and is loaded lazily, as in
- * lib/exports/webp-to-png.ts. Any failure resolves to null; the caller
- * rejects the upload and deletes the object.
+ * Every decode here, of the upload and of this function's own output, goes
+ * through the capped decoder (lib/image-decode.ts withCappedImage), which
+ * checks the bytes against fixed limits before sharp opens them. Any failure,
+ * a refusal by those limits included, resolves to null; the caller rejects
+ * the upload and deletes the object. One does not: DecodeBusy (the decoder's
+ * one-at-a-time slot was full or waited on too long) is thrown as it is,
+ * since it says nothing about the photo; the caller answers "try again" and
+ * keeps the upload.
  */
 
 export type ReencodeKind = 'jpeg' | 'png' | 'webp';
@@ -81,6 +88,9 @@ export interface ReencodeOptions {
   /** JPEG/WEBP quality of the master, 1-100. PNG is lossless and ignores
    *  it. Default DEFAULT_QUALITY. */
   quality?: number;
+  /** The request's signal: a decode still waiting for the one-at-a-time
+   *  slot when the request ends is dropped (lib/image-decode.ts). */
+  signal?: AbortSignal;
 }
 
 const CONTENT_TYPE: Record<ReencodeKind, ReencodedPhoto['contentType']> = {
@@ -89,41 +99,124 @@ const CONTENT_TYPE: Record<ReencodeKind, ReencodedPhoto['contentType']> = {
   webp: 'image/webp',
 };
 
+/** The formats an upload is read as: a photo stored as one of these. */
+const READ_KINDS: readonly ImageKind[] = ['jpeg', 'png', 'webp'];
+
 export async function reencodeWithoutMetadata(
   bytes: Uint8Array,
   kind: ReencodeKind,
   options: ReencodeOptions = {},
 ): Promise<ReencodedPhoto | null> {
   try {
-    const { default: sharp } = await import('sharp');
-    const input = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const maxInputPixels = options.maxInputPixels ?? MAX_INPUT_PIXELS;
     const quality = options.quality ?? DEFAULT_QUALITY;
-    // rotate() with no angle applies the EXIF orientation to the pixels.
-    const oriented = sharp(input, {
-      limitInputPixels: options.maxInputPixels ?? MAX_INPUT_PIXELS,
-    }).rotate();
-    const encoded =
-      kind === 'jpeg'
-        ? oriented.jpeg({ quality, mozjpeg: true })
-        : kind === 'png'
-          ? oriented.png({ compressionLevel: 9 })
-          : oriented.webp({ quality });
-    const { data: master, info } = await encoded.toBuffer({ resolveWithObject: true });
-    const thumb = await sharp(master)
-      .resize({
-        width: EVIDENCE_THUMB_MAX_EDGE,
-        height: EVIDENCE_THUMB_MAX_EDGE,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .webp({ quality: 80 })
-      .toBuffer();
+    // The EXIF orientation is applied to the pixels (withCappedImage opens
+    // every picture with autoOrient), and sharp writes no metadata unless
+    // asked.
+    const { data: master, info } = await withCappedImage(
+      bytes,
+      [kind],
+      (image) =>
+        (kind === 'jpeg'
+          ? image.jpeg({ quality, mozjpeg: true })
+          : kind === 'png'
+            ? image.png({ compressionLevel: 9 })
+            : image.webp({ quality })
+        ).toBuffer({ resolveWithObject: true }),
+      { maxInputPixels, fullSize: true, signal: options.signal },
+    );
+    // The master is this function's own output; its decode is capped the
+    // same way.
+    const thumb = await withCappedImage(
+      master,
+      [kind],
+      (image) =>
+        image
+          .resize({
+            width: EVIDENCE_THUMB_MAX_EDGE,
+            height: EVIDENCE_THUMB_MAX_EDGE,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .webp({ quality: 80 })
+          .toBuffer(),
+      { maxInputPixels },
+    );
     return {
       master: new Uint8Array(master.buffer, master.byteOffset, master.byteLength),
       thumb: new Uint8Array(thumb.buffer, thumb.byteOffset, thumb.byteLength),
       contentType: CONTENT_TYPE[kind],
       width: info.width ?? null,
       height: info.height ?? null,
+    };
+  } catch (e) {
+    if (e instanceof DecodeBusy) throw e;
+    return null;
+  }
+}
+
+/** What the public share route may send: one photo, re-encoded with no
+ *  metadata, in the format its stored type names. */
+export interface ServablePhoto {
+  bytes: Uint8Array;
+  contentType: ReencodedPhoto['contentType'];
+}
+
+/**
+ * The photo as the PUBLIC share route (/m/<token>/photo/<n>) sends it: the
+ * stored bytes re-encoded on the way out with no EXIF, GPS, XMP or IPTC
+ * (orientation applied to the pixels first), whatever the photo's age.
+ *
+ * Why on the way out as well as at upload: finalize began re-encoding
+ * maintenance photos in #279 (aa77f45, merged 2026-09-28), and nothing stored
+ * tells a photo cleaned then from one uploaded before, so an older photo may
+ * still carry where it was taken. The signed-in app does not use this; only
+ * the link anyone can open does.
+ *
+ * Fails closed: any decode or encode failure, or an output that still reads
+ * as carrying metadata or is not the asked format, resolves to null, and the
+ * route sends nothing.
+ */
+export async function stripMetadataForServing(
+  bytes: Uint8Array,
+  kind: ReencodeKind,
+  options: ReencodeOptions = {},
+): Promise<ServablePhoto | null> {
+  try {
+    const maxInputPixels = options.maxInputPixels ?? MAX_INPUT_PIXELS;
+    const quality = options.quality ?? DEFAULT_QUALITY;
+    // failOn 'none' (serving only; finalize keeps sharp's default): an old
+    // JPEG cut a little short, which a browser still shows, is served rather
+    // than lost. 'error' and 'truncated' were tried and still refuse it
+    // ("premature end of JPEG image", sharp 0.35). Bytes with no readable
+    // header still fail, and every limit and the re-read below still apply,
+    // so nothing with metadata is ever sent. The stored photo is read as any
+    // of the three formats a photo is stored as; `kind` names the output.
+    // The JPEG save flattens onto white first (B62): the kind is the stored
+    // type, sniffed at upload, so the bytes should be JPEG and have no
+    // transparency; if a row ever named JPEG for bytes that do, they are
+    // served on white, not on black.
+    const out = await withCappedImage(
+      bytes,
+      READ_KINDS,
+      (image) =>
+        (kind === 'jpeg'
+          ? image.flatten({ background: '#ffffff' }).jpeg({ quality, mozjpeg: true })
+          : kind === 'png'
+            ? image.png({ compressionLevel: 9 })
+            : image.webp({ quality })
+        ).toBuffer(),
+      { maxInputPixels, failOn: 'none', fullSize: true, signal: options.signal },
+    );
+    // Checked again before it leaves: the output's own header must show no
+    // metadata and the asked format.
+    const meta = await withCappedImage(out, [kind], (image) => image.metadata(), {
+      maxInputPixels,
+    });
+    if (meta.exif || meta.xmp || meta.iptc || meta.format !== kind) return null;
+    return {
+      bytes: new Uint8Array(out.buffer, out.byteOffset, out.byteLength),
+      contentType: CONTENT_TYPE[kind],
     };
   } catch {
     return null;

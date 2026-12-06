@@ -5,7 +5,10 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { audit } from '@/server/services/audit';
-import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { assertPermission } from '@/server/services/context';
+import { readInActiveOrg } from '@/server/services/lib/in-active-org';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,7 +49,7 @@ const bodySchema = z.object({
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the permission gate, matching
   // the transfer/restore routes (60/min is far above a human editing notes).
@@ -89,6 +92,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // → 403; the RPC re-asserts the same additive gate internally (defense in
     // depth), same relationship as transfer/stock:transfer.
     assertPermission(ctx, 'movements:edit_notes');
+    // S39: the movement is read in the organization this request names
+    // first; a miss answers 404 'Movement not found.' before the RPC.
+    // edit_movement_note decides on the movement's own organization, so a
+    // phone screen left open after a workspace switch edited the other
+    // organization's note while the audit row below went to this one.
+    await readInActiveOrg(ctx, 'stock_movements', id, 'Movement not found.');
 
     const { data, error } = await ctx.supabase.rpc('edit_movement_note', {
       p_movement_id: id,
@@ -170,13 +179,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     return NextResponse.json({ ok: true, note: normalized });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.movements.note' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.movements.note');
   }
 }

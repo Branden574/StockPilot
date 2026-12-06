@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { apiReadContext } from '@/server/lib/api-read-context';
+import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ShippingService } from '@/server/services/shipping';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,22 +17,20 @@ export const dynamic = 'force-dynamic';
  * `serviceErrorStatus` mapper.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
 
   try {
     const shipment = await ShippingService.forApiContext(ctx).getShipment(id);
     return NextResponse.json({ shipment });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.orders.shipping.get' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.orders.shipping.get');
   }
 }

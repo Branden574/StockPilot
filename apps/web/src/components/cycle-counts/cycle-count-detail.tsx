@@ -10,11 +10,18 @@ import {
   CYCLE_COUNT_MANAGER_POSTS_COPY,
   countFromText,
   cycleCountCloseGate,
+  formatOrgDateTime,
   offlineCaptureLabel,
   variantLabel,
   type Role,
 } from '@stockpilot/core';
 
+import {
+  CountDifferFigure,
+  CountLinesNote,
+  CountWideProgress,
+} from '@/components/cycle-counts/count-glass-summary';
+import { CountNotes } from '@/components/cycle-counts/count-notes';
 import { CountProgressBar } from '@/components/cycle-counts/count-progress-bar';
 import { CycleCountStatusBadge } from '@/components/cycle-counts/cycle-count-status-badge';
 import { HelpTip } from '@/components/onboarding/help-tip';
@@ -427,12 +434,17 @@ export function CycleCountDetail({
           valueTone={uncounted > 0 ? 'warning' : 'default'}
           data-testid="count-stat-uncounted"
         />
+        {/* Liquid Glass only: the board's fifth figure and its wide bar
+            (count-glass-summary.tsx), placed between two Classic figures. */}
+        <CountDifferFigure varianceCount={summary.varianceCount} />
+        <CountWideProgress counted={summary.counted} total={summary.total} />
         <StatStripItem
           size="detail"
           label="Net variance"
           value={signedDelta}
           valueTone={totalDelta !== 0 ? 'warning' : 'default'}
           data-testid="count-stat-net-variance"
+          data-glass-tone={totalDelta < 0 ? 'down' : totalDelta > 0 ? 'up' : 'none'}
         />
       </StatStrip>
 
@@ -464,6 +476,11 @@ export function CycleCountDetail({
                 posting. Cancel and restart the count if you&apos;d like to include them.
               </p>
             </div>
+          )}
+
+          {/* A finished count's notes in full, and Add a note (append-only). */}
+          {(completed || canceled) && (
+            <CountNotes countId={header.id} notes={header.notes} canAdd={canAdjust} />
           )}
 
           {/* @container: the count lines fold by this card's width (FOLDED). */}
@@ -530,6 +547,9 @@ export function CycleCountDetail({
                   className="pl-8"
                 />
               </div>
+              {/* Liquid Glass only: the board's note on Expected
+                  (count-glass-summary.tsx), between two Classic parts. */}
+              <CountLinesNote />
               <SegmentedTabs
                 semantics="nav"
                 size="sm"
@@ -602,6 +622,7 @@ export function CycleCountDetail({
                     onSave={(value) => saveCount(l, value)}
                     onClear={() => clearLine(l)}
                     timeZone={timeZone}
+                    showNotes={!open}
                   />
                 ))}
               </TableBody>
@@ -764,6 +785,7 @@ function CountRow({
   onSave,
   onClear,
   timeZone,
+  showNotes = false,
 }: {
   line: CycleCountLineWithItem;
   disabled: boolean;
@@ -781,6 +803,8 @@ function CountRow({
   onClear: () => Promise<boolean>;
   /** Organization timezone for the offline capture label. */
   timeZone?: string;
+  /** A finished count: the reason and the note the counter wrote on this line. */
+  showNotes?: boolean;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [draft, setDraft] = React.useState<string>(
@@ -864,6 +888,27 @@ function CountRow({
         )}
         {capturedText && (
           <div className="text-muted-foreground truncate text-[12px]">{capturedText}</div>
+        )}
+        {/* What the counter wrote on this line, and when it was counted. Only a
+            line that has a reason or a note shows anything extra. */}
+        {showNotes && (line.reason || line.notes) && (
+          <div
+            data-testid="count-line-notes"
+            className="text-muted-foreground mt-1 whitespace-pre-wrap text-[12px] [overflow-wrap:anywhere]"
+          >
+            {line.reason && <div>Reason: {line.reason}</div>}
+            {line.notes && <div>Note: {line.notes}</div>}
+            {line.counted_at && (
+              <div>
+                Counted{' '}
+                {formatOrgDateTime(
+                  line.counted_at,
+                  { dateStyle: 'medium', timeStyle: 'short' },
+                  timeZone,
+                )}
+              </div>
+            )}
+          </div>
         )}
         {/* The Expected and Variance columns' values, here while folded. The
             variance follows the box as it is typed, as its column does. */}

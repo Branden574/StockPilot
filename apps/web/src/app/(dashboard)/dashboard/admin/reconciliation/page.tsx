@@ -4,6 +4,7 @@ import { FilterChipLink } from '@/components/patterns/chip';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
 import { StatStrip, StatStripItem } from '@/components/patterns/stat-strip';
+import { PoAccessDenied } from '@/components/po/po-access-denied';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import {
   Table,
@@ -13,9 +14,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { requireOrgContext } from '@/lib/auth/session';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { ReconciliationService } from '@/server/services/reconciliation';
 import { formatCurrency, formatRelative } from '@/lib/utils';
+
+import { can } from '@stockpilot/core';
+
+// The Liquid Glass settings and administration composition (stage 4:
+// pages/admin.css): every rule is scoped to this area's [data-glass-page] root
+// and to glass, so Classic never matches it (glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/admin.css';
 
 /**
  * The status label's tone (DESIGN-SPEC 6.10), the same tones the PO pages use
@@ -39,6 +48,16 @@ export default async function ReconciliationPage({
   const params = await searchParams;
   const status = (params.status as 'open' | 'closed' | 'all' | undefined) ?? 'open';
 
+  // Every number here is a purchase order total, read through the caller's
+  // own purchase order access (the views are security_invoker). Without View
+  // purchase orders the database shows them no purchase order, so say what
+  // is needed instead of showing zeros. Checked before the service call, as
+  // the PO pages do, so a refusal never reaches the error boundary.
+  const ctx = await requireOrgContext();
+  if (!can(ctx, 'purchase_orders:read')) {
+    return <PoAccessDenied />;
+  }
+
   const svc = await ReconciliationService.forCurrentUser();
   const [data, title] = await Promise.all([
     svc.summary({
@@ -51,7 +70,11 @@ export default async function ReconciliationPage({
   ]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7">
+    <div
+      data-glass-page="admin"
+      data-glass-view="reconciliation"
+      className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7"
+    >
       <PageHeader
         title={title}
         subline="What was ordered vs received vs open, by PO, vendor, and warehouse."

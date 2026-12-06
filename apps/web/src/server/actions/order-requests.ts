@@ -1,33 +1,34 @@
 'use server';
 
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { ForbiddenError } from '@/lib/auth/warehouse';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
+import { actionErrorResult, uncheckedAccessResult } from '@/server/lib/action-error-result';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
 import { ServiceError, withContext } from '@/server/services/context';
+import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
 import {
   err,
   formatWallClock,
   HOLD_FAILED_COPY,
-  mintOrderSubmissionKey,
   NEEDED_BY_FAILED_COPY,
   NEEDED_BY_SUGGESTION_REASON,
   ok,
   ORDER_BODY_UNREADABLE_COPY,
   ORDER_FAULT_COPY,
   parseWallClock,
+  pickRacksChoiceSchema,
+  pickRacksSchemaRefusal,
   wallClockToInstant,
   type ActionResult,
   type HoldOrderStockResult,
   type HoldOutcome,
   type NeededByRevisionOutcome,
   type OrderCreateRequestInput,
-  type OrderPlaceAnswer,
   type OrderSubmissionStatus,
   type OrderSummary,
 } from '@stockpilot/core';
@@ -45,14 +46,19 @@ function toResult<T>(error: unknown): ActionResult<T> {
       ? err(error.code, error.message, error.details)
       : err(error.code, error.message);
   }
-  // The order service refuses a change outside the caller's warehouses with
-  // assertWarehouseAccess's ForbiddenError (every route answers it 403), not a
-  // ServiceError. It is a refusal with a sentence for people, never a fault:
-  // as 'internal_error' the Approve partial and Resume dialog said "Try again"
-  // (small fixes slice 2 review). The cycle-count and attachment actions
-  // already answer it this way.
-  if (error instanceof ForbiddenError) return err('forbidden', error.message);
-  return err('internal_error', error instanceof Error ? error.message : 'Unknown error');
+  // The rest is the shared answer (S31), which keeps every order action in
+  // step with the others:
+  //   - the order service refuses a change outside the caller's warehouses
+  //     with assertWarehouseAccess's ForbiddenError (every route answers it
+  //     403), not a ServiceError. It is a refusal with a sentence for people,
+  //     never a fault: as 'internal_error' the Approve partial and Resume
+  //     dialog said "Try again" (small fixes slice 2 review), so it is
+  //     'forbidden' with its words;
+  //   - a permission or account-status read that failed in withContext says
+  //     its own "could not be checked" sentence, reported as a warning, never
+  //     the generic sentence at error level (S31 review);
+  //   - anything else: the generic sentence, reported under this tag.
+  return actionErrorResult(error, 'actions.order_requests');
 }
 
 /**
@@ -61,62 +67,20 @@ function toResult<T>(error: unknown): ActionResult<T> {
  * resume RESERVE stock; cancel/deny/close-partial RELEASE it; the signature
  * hand-over DECREMENTS on-hand. Without this the "Place an Order" page shows
  * stale avail pills for up to a minute after an order changes state — the
- * owner expects near-instant. Same global-tag pattern as user-categories
- * (these mutations are orders-of-magnitude rarer than catalog reads, so
- * nuking the tag org-wide is cheap). Placing an order reserves nothing, so
- * createOrderRequestAction does NOT call this (phone ordering PO-2: it used
- * to empty every warm catalog on every order).
- */
-function revalidateOrdersCatalog() {
-  revalidateTag('orders-new-v2-catalog', 'max');
-}
-
-/**
- * The body a New order tab opened BEFORE the PO-2 deploy still sends (no
- * submission key; needed-by as an instant). Read for ONE release by the
- * legacy branch below, then removed (phone ordering plan, follow-up 9). Such
- * a tab has no retry protection, the same as before the deploy.
+ * owner expects near-instant.
  *
- * When it can arrive (review round 1, checked in next 16.3.5): a server
- * action's id is a hash salted with the build's encryption key, which `next
- * build` keeps in `.next/cache/.rscinfo` for 14 days and reuses while the
- * build cache is restored (NEXT_SERVER_ACTIONS_ENCRYPTION_KEY is not set).
- * Under Vercel Skew Protection (on, 12 hours) a tab from the previous
- * deployment is pinned to THAT deployment, so for up to 12 hours an old tab
- * runs the OLD action, which calls create_order_request directly and writes
- * no order_submissions row. After that, an old tab reaches this branch only
- * while the build key is unchanged; otherwise it gets "Failed to find Server
- * Action" (it was never protected, and nothing is placed).
+ * Only the order's own catalog: its organization's entry for the order's
+ * warehouse, taken from the row the service answered, expired now (`{ expire:
+ * 0 }`, so the next read recomputes; see orders-catalog-expiry.ts). The
+ * line edits and Hold available stock answer no order row, so they expire the
+ * organization's catalog. Each action here already calls revalidatePath, which
+ * re-renders the page into its response, so the expiry adds no render. Placing
+ * an order reserves nothing, so createOrderRequestAction does NOT call this
+ * (phone ordering PO-2: it used to empty every warm catalog on every order).
  */
-const legacyCreateSchema = z.object({
-  warehouseId: z.string().uuid(),
-  notes: z.string().max(2000).nullable().optional(),
-  neededBy: z.string().datetime({ offset: true }).nullish(),
-  fulfillmentType: z.enum(['pickup', 'delivery']).default('pickup'),
-  requesterPhone: z.string().trim().max(40).nullish(),
-  deliveryCharterId: z.string().uuid().nullish(),
-  pickupLocationNotes: z.string().trim().max(2000).nullish(),
-  onBehalfOf: z
-    .object({
-      name: z.string().trim().min(1).max(120),
-      email: z.string().trim().email().max(254),
-    })
-    .nullish(),
-  lines: z
-    .array(
-      z.object({
-        itemId: z.string().uuid(),
-        quantity: z.coerce.number(),
-        notes: z.string().max(500).nullable().optional(),
-      }),
-    )
-    .min(1)
-    .max(100),
-  kits: z
-    .array(z.object({ bundleId: z.string().uuid(), count: z.number().int().positive().max(10_000) }))
-    .max(100)
-    .optional(),
-});
+function revalidateOrdersCatalog(svc: OrderRequestsService, order?: unknown) {
+  expireOrdersCatalogAfterOrderWrite(svc.organizationId, order);
+}
 
 /** An action error from the order submission service: the service's code,
  *  core's sentence and its details (reason, settled, replay, items...), so
@@ -132,6 +96,14 @@ function orderSubmissionActionError(
   // session was read), so a tab left in another workspace drops it (core
   // orderCallResultForOrganization; review round 1).
   const answeredBy = organizationId ? { organizationId } : {};
+  // A check of the caller's access that could not be read: its own sentence,
+  // with what this page reads on its other failures (the reason, and the
+  // organization that answered).
+  const unchecked = uncheckedAccessResult(e, tag, {
+    organizationId,
+    details: { reason: 'failed', ...answeredBy },
+  });
+  if (unchecked) return unchecked;
   if (e instanceof ServiceError && e.code !== 'internal_error') {
     return err(e.code, e.message, { ...(e.details ?? {}), ...answeredBy });
   }
@@ -163,56 +135,37 @@ const pageOrganizationSchema = z.object({ organizationId: z.string().trim().min(
  * recorded, never settled), and every refusal names the organization that
  * answered (review round 1).
  *
- * LEGACY BRANCH (one release): a body without a key comes from a tab opened
- * before the deploy (see legacyCreateSchema for when one can arrive). It gets
- * a server-minted key and the session as placer, and its needed-by instant
- * passes through unconverted. No pending record exists for it, so it has no
- * retry protection, as before; it names no organization.
+ * A body without a submission key is refused as unreadable before anything is
+ * read (B20a). A one-release legacy branch used to place such a body, from a
+ * New order tab opened before the PO-2 deploy of 2026-10-04, under a key it
+ * minted on every call (so a resend placed a second order). Such a tab runs
+ * its own deployment's action under Skew Protection, and after that reaches
+ * this one only while the build's action key is unchanged, at most 14 days
+ * (`.next/cache/.rscinfo`); both have long passed.
  */
 export async function createOrderRequestAction(
-  input: OrderCreateRequestInput | z.input<typeof legacyCreateSchema>,
+  input: OrderCreateRequestInput,
   page?: z.input<typeof pageOrganizationSchema>,
 ): Promise<ActionResult<{ organizationId: string; result: { replay: boolean; order: OrderSummary } }>> {
   let organizationId: string | null = null;
   try {
-    const keyed = !!input && typeof input === 'object' && 'idempotencyKey' in input;
-    const scope = keyed ? pageOrganizationSchema.safeParse(page) : null;
-    if (scope && !scope.success) {
+    if (!input || typeof input !== 'object' || !('idempotencyKey' in input)) {
+      return err('validation_error', ORDER_BODY_UNREADABLE_COPY, {
+        reason: 'invalid',
+        field: 'idempotencyKey',
+      });
+    }
+    const scope = pageOrganizationSchema.safeParse(page);
+    if (!scope.success) {
       return err('validation_error', ORDER_BODY_UNREADABLE_COPY, { reason: 'invalid', field: 'organizationId' });
     }
     const svc = await OrderRequestsService.forCurrentUser();
     organizationId = svc.organizationId;
-    let answer: OrderPlaceAnswer;
-    if (keyed && scope?.success) {
-      answer = await svc.create({
-        body: input,
-        surface: 'web',
-        expectedOrganizationId: scope.data.organizationId,
-      });
-    } else {
-      const legacy = legacyCreateSchema.safeParse(input);
-      if (!legacy.success) {
-        return err('validation_error', ORDER_BODY_UNREADABLE_COPY, { reason: 'invalid', field: 'body' });
-      }
-      const ctx = await withContext();
-      const l = legacy.data;
-      answer = await svc.create({
-        body: {
-          idempotencyKey: mintOrderSubmissionKey(),
-          placerUserId: ctx.userId,
-          warehouseId: l.warehouseId,
-          fulfillmentType: l.fulfillmentType,
-          deliveryCharterId: l.fulfillmentType === 'delivery' ? (l.deliveryCharterId ?? null) : null,
-          onBehalfOf: l.onBehalfOf ?? null,
-          notes: l.notes ?? null,
-          neededByLocal: null,
-          lines: l.lines.map((line) => ({ itemId: line.itemId, quantity: line.quantity })),
-          ...(l.kits && l.kits.length > 0 ? { kits: l.kits } : {}),
-        },
-        surface: 'web',
-        legacyNeededBy: l.neededBy ?? null,
-      });
-    }
+    const answer = await svc.create({
+      body: input,
+      surface: 'web',
+      expectedOrganizationId: scope.data.organizationId,
+    });
     revalidatePath('/dashboard/orders');
     return ok({ organizationId: answer.organizationId, result: { replay: answer.replay, order: answer.order } });
   } catch (e) {
@@ -294,6 +247,11 @@ const expectedNeededBySchema = z.string().datetime({ offset: true }).nullable();
  */
 function neededByActionError(e: unknown): ActionResult<never> {
   rethrowControlFlow(e);
+  // A check of the caller's access that could not be read: its own sentence.
+  const unchecked = uncheckedAccessResult(e, 'actions.orders.needed_by', {
+    details: { reason: 'failed' },
+  });
+  if (unchecked) return unchecked;
   if (e instanceof ServiceError && e.code !== 'internal_error') {
     return err(e.code, e.message, e.details);
   }
@@ -520,9 +478,9 @@ export async function cancelOrderRequestAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.cancel(parsed.data.id, parsed.data.reason ?? null);
+    const row = await svc.cancel(parsed.data.id, parsed.data.reason ?? null);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     // Cancel restocks already-picked stock — the cached list view must drop.
     await revalidateInventoryListForCurrentOrg();
@@ -565,7 +523,7 @@ export async function addOrderRequestLinesAction(
     const svc = await OrderRequestsService.forCurrentUser();
     const result = await svc.addLines(parsed.data.id, parsed.data.lines);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(result);
   } catch (e) {
@@ -600,7 +558,7 @@ export async function updateOrderRequestLineQuantityAction(
       parsed.data.quantity,
     );
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(result);
   } catch (e) {
@@ -629,7 +587,7 @@ export async function removeOrderRequestLineAction(
     const svc = await OrderRequestsService.forCurrentUser();
     const result = await svc.removeLine(parsed.data.id, parsed.data.lineId);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(result);
   } catch (e) {
@@ -649,9 +607,9 @@ export async function approveOrderRequestAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.approve(parsed.data.id, parsed.data.internalNotes ?? null);
+    const row = await svc.approve(parsed.data.id, parsed.data.internalNotes ?? null);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -678,7 +636,7 @@ export async function holdOrderStockAction(
     const svc = await OrderRequestsService.forCurrentUser();
     const result = await svc.holdStock(parsed.data.id, 'manual');
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(result);
   } catch (e) {
@@ -704,9 +662,9 @@ export async function denyOrderRequestAction(
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Reason required');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.deny(parsed.data.id, parsed.data.reason);
+    const row = await svc.deny(parsed.data.id, parsed.data.reason);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -723,9 +681,9 @@ export async function generatePickSlipAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.generatePickSlip(parsed.data.id);
+    const row = await svc.generatePickSlip(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -756,18 +714,37 @@ export async function recordPickedLineAction(
   }
 }
 
-const completePickingSchema = z.object({ id: z.string().uuid() });
+// `racks` (0495): the racks the picker took each changed line from (core
+// pickRacksChoiceSchema, the /api/v1 transition's too). Left out, or empty,
+// completion draws every line in the automatic order, as before.
+const completePickingSchema = z.object({
+  id: z.string().uuid(),
+  racks: pickRacksChoiceSchema.optional(),
+});
 
 export async function completePickingAction(
   input: z.input<typeof completePickingSchema>,
 ): Promise<ActionResult<void>> {
   const parsed = completePickingSchema.safeParse(input);
-  if (!parsed.success) return err('validation_error', 'Invalid input');
+  if (!parsed.success) {
+    // A bad rack choice says which rule it broke, in the database's words,
+    // with its line and rack, so the screen names the item (core
+    // pickRacksSchemaRefusal).
+    const refusal = pickRacksSchemaRefusal(parsed.error.issues, input);
+    if (refusal) {
+      return err('validation_error', refusal.message, {
+        reason: refusal.code,
+        lineId: refusal.lineId,
+        locationId: refusal.locationId,
+      });
+    }
+    return err('validation_error', 'Invalid input');
+  }
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.completePicking(parsed.data.id);
+    const row = await svc.completePicking(parsed.data.id, parsed.data.racks);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     revalidatePath(`/dashboard/orders/${parsed.data.id}/pick`);
     await revalidateInventoryListForCurrentOrg();
@@ -799,7 +776,7 @@ export async function confirmPhysicalSignatureAction(
     const svc = await OrderRequestsService.forCurrentUser();
     const row = await svc.confirmPhysicalSignature(parsed.data.id, parsed.data.signerName);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok({ status: row?.status ?? null });
   } catch (e) {
@@ -814,9 +791,9 @@ export async function approveOrderPartialAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.approvePartial(parsed.data.id);
+    const row = await svc.approvePartial(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     await revalidateInventoryListForCurrentOrg();
     return ok(undefined);
@@ -832,9 +809,9 @@ export async function resumeFulfillmentAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.resumeFulfillment(parsed.data.id);
+    const row = await svc.resumeFulfillment(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -863,9 +840,9 @@ export async function reopenPickingAction(
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.reopenPicking(parsed.data.id, parsed.data.reason);
+    const row = await svc.reopenPicking(parsed.data.id, parsed.data.reason);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     revalidatePath(`/dashboard/orders/${parsed.data.id}/pick`);
     return ok(undefined);
@@ -881,9 +858,9 @@ export async function closePartialAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.closePartial(parsed.data.id);
+    const row = await svc.closePartial(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -970,9 +947,9 @@ export async function generatePackingSlipsAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.generatePackingSlips(parsed.data.id);
+    const row = await svc.generatePackingSlips(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -992,9 +969,9 @@ export async function stageOrderAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.stageOrder(parsed.data.id, parsed.data.target);
+    const row = await svc.stageOrder(parsed.data.id, parsed.data.target);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {
@@ -1032,9 +1009,9 @@ export async function claimPickingAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.claimPicking(parsed.data.id);
+    const row = await svc.claimPicking(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     revalidatePath(`/dashboard/orders/${parsed.data.id}/pick`);
     return ok(undefined);
@@ -1052,9 +1029,9 @@ export async function assignPickingAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.assignPicking(parsed.data.id, parsed.data.pickerUserId);
+    const row = await svc.assignPicking(parsed.data.id, parsed.data.pickerUserId);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     revalidatePath(`/dashboard/orders/${parsed.data.id}/pick`);
     return ok(undefined);
@@ -1072,9 +1049,9 @@ export async function releasePickingAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.releasePicking(parsed.data.id);
+    const row = await svc.releasePicking(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     revalidatePath(`/dashboard/orders/${parsed.data.id}/pick`);
     return ok(undefined);
@@ -1092,9 +1069,9 @@ export async function markInTransitAction(
   if (!parsed.success) return err('validation_error', 'Invalid input');
   try {
     const svc = await OrderRequestsService.forCurrentUser();
-    await svc.markInTransit(parsed.data.id);
+    const row = await svc.markInTransit(parsed.data.id);
     revalidatePath('/dashboard/orders');
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(svc, row);
     revalidatePath(`/dashboard/orders/${parsed.data.id}`);
     return ok(undefined);
   } catch (e) {

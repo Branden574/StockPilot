@@ -1430,3 +1430,65 @@ describe('F1-5: the Related Location line', () => {
     expect(bad).toBeTruthy();
   });
 });
+
+describe('the photos link in the draft (owner decision 2026-11-30: every draft carries it)', () => {
+  const PHOTO_URL = `https://stockpilotusa.com/m/${'d'.repeat(64)}`;
+  const WITH_LINK: MaintenanceEmailInput = { ...MINIMAL_INPUT, photoCount: 2, shareUrl: PHOTO_URL };
+
+  it('full body: the count, the link line, and an optional (never required) attach sentence', () => {
+    const prepared = prepareMaintenanceEmail(WITH_LINK);
+    expect(prepared.draft.condensed).toBe(false);
+    expect(prepared.draft.body).toContain(`PHOTOS\n2 photos were uploaded with this request.\n\nView request photos:\n${PHOTO_URL}`);
+    expect(prepared.draft.body).toContain('The requester may also attach the photos directly to this email before sending.');
+    expect(prepared.clipboardText).toContain(PHOTO_URL);
+    expect(prepared.outlookUrl).toContain(encodeURIComponent(encodeURIComponent(PHOTO_URL)));
+  });
+
+  it('condensed body: the link line survives (the count and attach sentence drop first)', () => {
+    const long = { ...WITH_LINK, description: 'The ceiling tile above the sink is soaked through. '.repeat(120) };
+    const prepared = prepareMaintenanceEmail(long);
+    expect(prepared.draft.condensed).toBe(true);
+    expect(prepared.linkFits).toBe(true);
+    expect(prepared.draft.body).toContain(`PHOTOS\nView request photos:\n${PHOTO_URL}`);
+    expect(prepared.draft.body).not.toContain('photos were uploaded');
+    expect(prepared.clipboardText).toContain(PHOTO_URL);
+  });
+
+  it("share links off (no link handed out): today's text, the count and the optional attach sentence, no link", () => {
+    const prepared = prepareMaintenanceEmail({ ...WITH_LINK, shareUrl: null });
+    expect(prepared.draft.body).toContain('2 photos were uploaded with this request.');
+    expect(prepared.draft.body).not.toContain('View request photos');
+    expect(prepared.draft.body).not.toContain('/m/');
+  });
+
+  it('no photos: no PHOTOS section, even if a link were handed in', () => {
+    const prepared = prepareMaintenanceEmail({ ...WITH_LINK, photoCount: 0 });
+    expect(prepared.draft.body).not.toContain('PHOTOS');
+    expect(prepared.draft.body).not.toContain(PHOTO_URL);
+  });
+
+  it('budget edge: the link is counted in the 1800-character budget; one character past the largest body that fits, no link opens and the copied text still carries the link', () => {
+    // The requester name survives condensing, so it pushes the condensed
+    // body (with its link) over the limit one character at a time.
+    const withName = (n: number) => ({ ...WITH_LINK, requesterName: 'A'.repeat(n) });
+    let lo = 1;
+    let hi = 3000;
+    expect(prepareMaintenanceEmail(withName(lo)).linkFits).toBe(true);
+    expect(prepareMaintenanceEmail(withName(hi)).linkFits).toBe(false);
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (prepareMaintenanceEmail(withName(mid)).linkFits) lo = mid;
+      else hi = mid;
+    }
+    const fits = prepareMaintenanceEmail(withName(lo));
+    const over = prepareMaintenanceEmail(withName(lo + 1));
+    expect(fits.linkFits).toBe(true);
+    expect(fits.draft.body).toContain(PHOTO_URL);
+    expect(fits.outlookUrl.length).toBeLessThanOrEqual(DRAFT_URL_LIMIT);
+    expect(over.linkFits).toBe(false);
+    expect(over.clipboardText).toContain(PHOTO_URL);
+    // Without the link the same request still fits: the link's length is
+    // what the budget measured.
+    expect(prepareMaintenanceEmail({ ...withName(lo + 1), shareUrl: null }).linkFits).toBe(true);
+  });
+});

@@ -52,7 +52,7 @@ import 'server-only';
 //   • rows+placement   (org, warehouseKey, view)  'inventory-list-v7'
 //     (page 1 + its placement; on Items under the instant cap page 1 is
 //      PLANNED with the instant derivation, see loadInventoryRowsUncached)
-//   • lookup tables    (org)                      'inventory-lookups-v1'
+//   • lookup tables    (org)                      'inventory-lookups-v2'
 //   • valueOnHand      (org, warehouseKey, view)  'inventory-value-v1'
 //   • trend buckets    (org)                      'inventory-trend-buckets-v2'
 //   • INSTANT dataset  (org, warehouseKey, view)  'inventory-dataset-v3'
@@ -78,7 +78,7 @@ import 'server-only';
 //     cached figure serves only the default view, whose filters it
 //     mirrors exactly.
 
-import { unstable_cache } from 'next/cache';
+import { refresh, unstable_cache } from 'next/cache';
 
 import {
   inventoryDefaultLifecycle,
@@ -117,7 +117,8 @@ import {
   revalidateInventoryList,
 } from '@/server/services/lib/inventory-list-cache';
 import { displayGroupFields, readDisplayGroupsForOrg } from '@/server/services/lib/display-groups';
-import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
+import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
+import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 
 export type InventoryListView = 'items' | 'books';
@@ -155,11 +156,11 @@ export { inventoryListTag, revalidateInventoryList };
  * succeeded, and a failed invalidation only means up to 60s of
  * staleness, which must not turn a successful action into an error.
  *
- * Resolves true only when the tag really was invalidated. Write actions can
- * ignore it; the realtime watcher cannot (revalidateInventoryViewAction):
- * inside a Server Action, an invalidation is also what makes Next re-render
- * the current page into the action's response, so false means "nothing will
- * refresh unless you do it yourself".
+ * Resolves true only when the tag really was invalidated. Inside a Server
+ * Action, an invalidation is also what makes Next re-render the current page
+ * into the action's response. (The realtime watcher uses
+ * refreshInventoryViewForCurrentOrg below, which expires only where it can
+ * matter.)
  */
 export async function revalidateInventoryListForCurrentOrg(): Promise<boolean> {
   try {
@@ -168,6 +169,55 @@ export async function revalidateInventoryListForCurrentOrg(): Promise<boolean> {
     return true;
   } catch (err) {
     console.warn('[inventory-list] revalidate skipped:', err);
+    return false;
+  }
+}
+
+/** The two pages that read the org-shared list caches. */
+export function isInventoryListView(view: unknown): view is InventoryListView {
+  return view === 'items' || view === 'books';
+}
+
+/**
+ * The realtime watcher's refresh (revalidateInventoryViewAction), called once
+ * per change transaction by each visible tab. Re-renders the caller's page
+ * into the action's response, and expires the organization's shared list
+ * caches ONLY where that can matter: the tab is on Items or Books (`view`, the
+ * one thing the client says) AND the caller may read those caches
+ * (canUseSharedInventoryCaches: manager and above with items:read; nobody
+ * else's page reads them). The organization is the session's (withContext),
+ * never the client's.
+ *
+ * Why not always expire, as before: every write path that goes through this
+ * server already expires the tag itself (invalidateInventoryListAfterWrite,
+ * enforced by inventory-list-invalidation.guard.test.ts), the phone writes
+ * stock through /api/v1, so the watcher's expiry only covers writes that
+ * bypass the server (SQL, platform tooling). A staff tab, or any tab on
+ * another page, expired a cache its page never reads, once per tab per event,
+ * and the next manager on Items paid for the rebuild. A manager's Items or
+ * Books tab keeps the expiry, so it is never left on data from before a write.
+ *
+ * Both branches re-render the page in the action's response, one round trip:
+ * the list expiry (a tag expired with { expire: 0 }) and refresh() each set
+ * workStore.pathWasRevalidated (next 16.4.3 revalidate.js, pinned by
+ * revalidate-inventory-view.contract.test.ts). refresh() leaves every cache
+ * alone.
+ *
+ * Resolves true when a re-render is coming, false when the context could not
+ * be read (signed out, an authenticator code owed, a failed read): nothing
+ * was marked, and the caller refreshes by itself. Never throws.
+ */
+export async function refreshInventoryViewForCurrentOrg(view: unknown): Promise<boolean> {
+  try {
+    const ctx = await withContext();
+    if (isInventoryListView(view) && canUseSharedInventoryCaches(ctx)) {
+      revalidateInventoryList(ctx.organizationId);
+    } else {
+      refresh();
+    }
+    return true;
+  } catch (err) {
+    console.warn('[inventory-list] realtime refresh skipped:', err);
     return false;
   }
 }
@@ -404,6 +454,15 @@ export interface InventoryListLookups {
   suppliers: Array<{ id: string; name: string }>;
   tags: Array<{ id: string; name: string; color: string | null }>;
   charters: Array<{ id: string; name: string; code: string | null }>;
+  /** The archived and inactive charters, by name, for the Charter cell only
+   *  (B97): a record tagged to one was called "Generic". Never offered in the
+   *  Charter filter, which lists `charters`. */
+  unlistedCharters: Array<{
+    id: string;
+    name: string;
+    code: string | null;
+    status: 'inactive' | 'archived';
+  }>;
 }
 
 export interface InventoryListPayload extends InventoryListLookups {
@@ -1311,18 +1370,27 @@ const DATASET_ID_BATCH_CONCURRENCY = 20;
  * (organizationId): for manager-and-above these are org-uniform (the
  * only role class allowed near this cache — see
  * canUseSharedInventoryCaches). Queries mirror the pages' live-branch
- * services exactly:
- *   categories → CategoriesService.list()            (not deleted, name ASC)
- *   locations  → LocationsService.list({sitesOnly})   (not deleted, every
- *                page by name then id, isSiteLocation filter — same shared
- *                predicate)
+ * services exactly, and like them each reads EVERY page (fetchAllRows),
+ * ordered by name and then id: one read stopped at PostgREST's 1000-row
+ * max_rows with no error, so past 1000 of a list both paths lost every row
+ * whose name sorts after them (small fixes slice 8 for locations, B47 for
+ * the rest). A failed page throws with its lookup's label and the PostgREST
+ * text, so a partial list is never cached. Categories, tags, charters and
+ * suppliers stop at LOOKUP_ROW_CEILING rows, as their services do, and
+ * reaching it is reported once per fill (B47 decisions round):
+ *   categories → CategoriesService.list()            (not deleted)
+ *   locations  → LocationsService.list({sitesOnly})   (not deleted,
+ *                isSiteLocation filter — same shared predicate)
  *   suppliers  → SuppliersService.list() behind the module gate
  *                (module off → [] fail-closed, see loadSuppliersIfEnabled)
- *   tags       → TagsService.list()                   (name ASC)
- *   charters   → ChartersService.list()               (status=active, name ASC)
+ *   tags       → TagsService.list()
+ *   charters   → ChartersService.list()               (status=active)
+ *   unlisted   → ChartersService.listLabels({ exceptActive: true })
+ *                (archived and inactive: names for the Charter cell, B97)
  */
 export async function loadInventoryLookups(organizationId: string): Promise<InventoryListLookups> {
-  const cached = unstable_cache(loadInventoryLookupsUncached, ['inventory-lookups-v1'], {
+  // v2: the payload gained unlistedCharters (B97).
+  const cached = unstable_cache(loadInventoryLookupsUncached, ['inventory-lookups-v2'], {
     revalidate: LIST_TTL_SEC,
     tags: [inventoryListTag(organizationId)],
   });
@@ -1332,19 +1400,52 @@ export async function loadInventoryLookups(organizationId: string): Promise<Inve
 /** A location as the lookups read it: enough to pick out the sites. */
 type LocationLookupRow = { id: string; name: string; type: string | null; kind: string | null };
 
+/**
+ * Rethrows a failed lookup read with the lookup's label. fetchAllRows throws a
+ * ServiceError whose public message is generic; rawErrorText keeps the
+ * PostgREST cause (its internalDetail), so the log says which lookup failed
+ * and why. This message stays server side.
+ */
+function lookupReadFailed(lookup: string): (err: unknown) => never {
+  return (err) => {
+    throw new Error(`inventory-list ${lookup} query failed: ${rawErrorText(err)}`);
+  };
+}
+
+/**
+ * Reports a lookup that reached LOOKUP_ROW_CEILING (its first rows by name,
+ * then id, are the list) and passes the rows on.
+ */
+function noteLookupCeiling<Row>(lookup: string, organizationId: string, rows: Row[]): Row[] {
+  if (rows.length >= LOOKUP_ROW_CEILING) {
+    reportLookupCeiling(`inventory_lookups.${lookup}`, { organizationId });
+  }
+  return rows;
+}
+
 async function loadInventoryLookupsUncached(organizationId: string): Promise<InventoryListLookups> {
   const admin = createAdminClient();
-  const [categoriesRes, locationRows, suppliers, tagsRes, chartersRes] = await Promise.all([
-    admin
-      .from('categories')
-      .select('id, name, color')
-      .eq('organization_id', organizationId)
-      .is('deleted_at', null)
-      .order('name', { ascending: true }),
-    // Every page, as LocationsService.list reads it (small fixes slice 8):
-    // the sites are picked out of every location kind below, so one read
-    // capped at 1000 rows lost each site whose name sorts past them. A failed
-    // page throws, so a partial list is never cached.
+  // Every list page by page, by name and then id, as its live service reads
+  // it (B47; the locations since small fixes slice 8). Any failed page throws,
+  // so a partial list is never cached.
+  const [categoryRows, locationRows, suppliers, tagRows, charterRows, others] = await Promise.all([
+    fetchAllRows(
+      (from, to) =>
+        admin
+          .from('categories')
+          .select('id, name, color')
+          .eq('organization_id', organizationId)
+          .is('deleted_at', null)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      { cap: LOOKUP_ROW_CEILING },
+    ).then(
+      (rows) => noteLookupCeiling('categories', organizationId, rows),
+      lookupReadFailed('categories'),
+    ),
+    // The sites are picked out of every location kind below, so one read
+    // capped at 1000 rows lost each site whose name sorts past them.
     fetchAllRows<LocationLookupRow>(
       (from, to) =>
         admin
@@ -1358,32 +1459,53 @@ async function loadInventoryLookupsUncached(organizationId: string): Promise<Inv
           data: LocationLookupRow[] | null;
           error: { message: string } | null;
         }>,
-    ),
+    ).catch(lookupReadFailed('locations')),
     loadSuppliersIfEnabled(admin, organizationId),
-    admin
-      .from('tags')
-      .select('id, name, color')
-      .eq('organization_id', organizationId)
-      .order('name', { ascending: true }),
-    admin
-      .from('charters')
-      .select('id, name, code')
-      .eq('organization_id', organizationId)
-      .eq('status', 'active')
-      .order('name', { ascending: true }),
+    fetchAllRows(
+      (from, to) =>
+        admin
+          .from('tags')
+          .select('id, name, color')
+          .eq('organization_id', organizationId)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      { cap: LOOKUP_ROW_CEILING },
+    ).then((rows) => noteLookupCeiling('tags', organizationId, rows), lookupReadFailed('tags')),
+    fetchAllRows(
+      (from, to) =>
+        admin
+          .from('charters')
+          .select('id, name, code')
+          .eq('organization_id', organizationId)
+          .eq('status', 'active')
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      { cap: LOOKUP_ROW_CEILING },
+    ).then(
+      (rows) => noteLookupCeiling('charters', organizationId, rows),
+      lookupReadFailed('charters'),
+    ),
+    fetchAllRows(
+      (from, to) =>
+        admin
+          .from('charters')
+          .select('id, name, code, status')
+          .eq('organization_id', organizationId)
+          .neq('status', 'active')
+          .order('name', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to),
+      { cap: LOOKUP_ROW_CEILING },
+    ).then(
+      (rows) => noteLookupCeiling('unlisted_charters', organizationId, rows),
+      lookupReadFailed('unlisted charters'),
+    ),
   ]);
 
-  // Throw on ANY read error so a failed pass is never cached.
-  if (categoriesRes.error) {
-    throw new Error(`inventory-list categories query failed: ${categoriesRes.error.message}`);
-  }
-  if (tagsRes.error) throw new Error(`inventory-list tags query failed: ${tagsRes.error.message}`);
-  if (chartersRes.error) {
-    throw new Error(`inventory-list charters query failed: ${chartersRes.error.message}`);
-  }
-
   return {
-    categories: (categoriesRes.data ?? []).map((c) => ({
+    categories: categoryRows.map((c) => ({
       id: c.id as string,
       name: c.name as string,
       color: (c.color as string | null) ?? null,
@@ -1392,15 +1514,21 @@ async function loadInventoryLookupsUncached(organizationId: string): Promise<Inv
       .filter((l) => isSiteLocation(l))
       .map((l) => ({ id: l.id, name: l.name })),
     suppliers,
-    tags: (tagsRes.data ?? []).map((t) => ({
+    tags: tagRows.map((t) => ({
       id: t.id as string,
       name: t.name as string,
       color: (t.color as string | null) ?? null,
     })),
-    charters: (chartersRes.data ?? []).map((c) => ({
+    charters: charterRows.map((c) => ({
       id: c.id as string,
       name: c.name as string,
       code: (c.code as string | null) ?? null,
+    })),
+    unlistedCharters: others.map((c) => ({
+      id: c.id as string,
+      name: c.name as string,
+      code: (c.code as string | null) ?? null,
+      status: c.status as 'inactive' | 'archived',
     })),
   };
 }
@@ -1574,15 +1702,22 @@ export function deriveInventoryTrends(
  * and this function's sign fan-out. The client fetches the master on
  * demand from the org-scoped /api/items/[id]/image-master route (same
  * 25-day per-path cache → same stable URL). Rows WITHOUT a thumb keep
- * their master/cfThumb inline — it's their only image. The default view's
+ * their master/cfThumb inline — it's their only image. A row whose thumb
+ * does not sign falls back to its master (signed in one more batched call
+ * for exactly those rows), as the full path shows it. The default view's
  * cached page-1 payload and every server-mode path stay full-fidelity.
+ *
+ * `opts.keepLqip` (Books instant dataset): the diet rows keep their LQIP, so
+ * a cover still paints its blur placeholder while the thumb loads; only the
+ * master URL is left to the on-demand route.
  */
 export async function resolveInventoryListImages(
   organizationId: string,
   rows: InventoryListCachedRow[],
-  opts: { payloadDiet?: boolean } = {},
+  opts: { payloadDiet?: boolean; keepLqip?: boolean } = {},
 ): Promise<InventoryListItemRow[]> {
   const diet = opts.payloadDiet === true;
+  const keepLqip = opts.keepLqip === true;
   const paths = new Set<string>();
   for (const r of rows) {
     // Diet: don't even request a master sign for thumb-carrying rows —
@@ -1590,10 +1725,29 @@ export async function resolveInventoryListImages(
     if (r.image_storage_path && !(diet && r.image_thumb_path)) paths.add(r.image_storage_path);
     if (r.image_thumb_path) paths.add(r.image_thumb_path);
   }
+  const images = new ItemImagesService(adminReadContext(organizationId));
   const urlByPath =
-    paths.size > 0
-      ? await new ItemImagesService(adminReadContext(organizationId)).signedUrls([...paths])
-      : new Map<string, string>();
+    paths.size > 0 ? await images.signedUrls([...paths]) : new Map<string, string>();
+
+  // Diet rows whose thumb did not sign (a missing or unreadable thumb
+  // object) fall back to their master, as the full path shows it: one more
+  // batched sign for exactly those masters, normally none at all.
+  if (diet) {
+    const masters = new Set<string>();
+    for (const r of rows) {
+      if (
+        r.image_thumb_path &&
+        r.image_storage_path &&
+        !urlByPath.has(r.image_thumb_path) &&
+        !urlByPath.has(r.image_storage_path)
+      ) {
+        masters.add(r.image_storage_path);
+      }
+    }
+    if (masters.size > 0) {
+      for (const [path, url] of await images.signedUrls([...masters])) urlByPath.set(path, url);
+    }
+  }
 
   return rows.map((r) => {
     const { image_storage_path, image_thumb_path, image_lqip, ...rest } = r;
@@ -1606,14 +1760,28 @@ export async function resolveInventoryListImages(
         : null;
     if (diet && image_thumb_path) {
       const thumbUrl = urlByPath.get(image_thumb_path) ?? null;
+      const fallbackMaster =
+        !thumbUrl && image_storage_path ? (urlByPath.get(image_storage_path) ?? null) : null;
+      if (fallbackMaster) {
+        // The thumb did not sign but the master did: show the master, as
+        // the full path would (with the LQIP when asked for).
+        return {
+          ...rest,
+          image_url: fallbackMaster,
+          image_thumb_url: null,
+          image_lqip: keepLqip ? image_lqip : null,
+        };
+      }
       return {
         ...rest,
-        // Master intentionally absent (fetched on demand); if the thumb
-        // failed to sign, degrade to the cfThumb fallback like the full
-        // path would for a failed master.
+        // Master intentionally absent (fetched on demand); if neither the
+        // thumb nor the master signed, degrade to the cfThumb fallback like
+        // the full path would for a failed master.
         image_url: thumbUrl ? null : cfThumb,
         image_thumb_url: thumbUrl,
-        image_lqip: null,
+        // The placeholder belongs to the photo shown: kept only beside a
+        // signed thumb, and only when asked for.
+        image_lqip: keepLqip && thumbUrl ? image_lqip : null,
       };
     }
     const masterUrl = image_storage_path ? (urlByPath.get(image_storage_path) ?? null) : null;
@@ -1674,14 +1842,24 @@ async function loadSuppliersIfEnabled(
   // Comp wins even over an explicit enabled=false row — identical to
   // getModulesForRequest, which adds all non-core ids after the query.
   if (!modRes.data?.enabled && !comped) return [];
-  const { data, error: listErr } = await admin
-    .from('suppliers')
-    .select('id, name')
-    .eq('organization_id', organizationId)
-    .is('deleted_at', null)
-    .order('name', { ascending: true });
-  if (listErr) throw new Error(`inventory-list suppliers query failed: ${listErr.message}`);
-  return (data ?? []).map((s) => ({ id: s.id as string, name: s.name as string }));
+  // Every page, by name and then id, as SuppliersService.list reads it (B47),
+  // up to LOOKUP_ROW_CEILING rows.
+  const rows = await fetchAllRows(
+    (from, to) =>
+      admin
+        .from('suppliers')
+        .select('id, name')
+        .eq('organization_id', organizationId)
+        .is('deleted_at', null)
+        .order('name', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    { cap: LOOKUP_ROW_CEILING },
+  ).then(
+    (found) => noteLookupCeiling('suppliers', organizationId, found),
+    lookupReadFailed('suppliers'),
+  );
+  return rows.map((s) => ({ id: s.id as string, name: s.name as string }));
 }
 
 /* ---- prewarm (cron) ---------------------------------------------------- */

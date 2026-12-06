@@ -303,3 +303,27 @@ describe('POST /api/v1/public/order-requests — the track token lives in order_
     );
   });
 });
+
+// The public_request.created export event (the support ticket) is recorded
+// when the request is confirmed (app/r/confirm/submit/route.ts), not here
+// (S70).
+describe('POST /api/v1/public/order-requests: the public_request.created export event', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    checkRateLimitMock.mockImplementation(async (_key, _limit, windowMs) => ({
+      allowed: true,
+      count: 1,
+      resetAt: Date.now() + windowMs,
+    }));
+  });
+
+  it('a submitted request records no export event; the confirm email is still sent', async () => {
+    const stub = wireHappyAdmin();
+    const res = await POST(buildRequest(validBody({ requesterEmail: 'Jane@School.edu' })));
+    expect(res.status).toBe(200);
+    const names = stub.rpcCalls.map((c) => c.name);
+    expect(names).toContain('insert_order_request_with_lines');
+    expect(names).not.toContain('publish_outbox');
+    expect(sendOrderRequestEmailMock).toHaveBeenCalledTimes(1);
+  });
+});

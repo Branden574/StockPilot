@@ -3,10 +3,10 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { requireSession } from '@/lib/auth/session';
-import { rethrowControlFlow } from '@/lib/control-flow';
+import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { ServiceError } from '@/server/services/context';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
@@ -27,17 +27,29 @@ export async function switchOrganizationAction(input: {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return err('validation_error', 'Invalid organization id');
   try {
-    const session = await requireSession();
+    // The member's current context, not only a session: the switcher lives in
+    // the dashboard, and a session that still owes its authenticator code is
+    // sent to enter it before the active organization changes.
+    const session = await requireOrgContext();
     const supabase = await createClient();
 
-    // Membership check before we touch the profile row.
-    const { data: member } = await supabase
+    // Membership check before we touch the profile row. A read that fails is
+    // not "no membership": it answers internal_error (try again), never the
+    // forbidden sentence below, and switches nothing. The code only: the
+    // message can quote request details.
+    const { data: member, error: memberError } = await supabase
       .from('organization_members')
       .select('organization_id')
       .eq('user_id', session.userId)
       .eq('organization_id', parsed.data.organizationId)
       .not('accepted_at', 'is', null)
       .maybeSingle();
+    if (memberError) {
+      throw new ServiceError(
+        'internal_error',
+        `membership read failed: ${memberError.code || 'unknown'}`,
+      );
+    }
     if (!member) {
       return err('forbidden', "You don't have an accepted membership in that organization.");
     }
@@ -51,8 +63,6 @@ export async function switchOrganizationAction(input: {
     revalidatePath('/dashboard', 'layout');
     return ok(undefined);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.org_switcher.switch_organization');
   }
 }

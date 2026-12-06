@@ -19,6 +19,7 @@ import {
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
 import { DEFAULT_TAB_SLOTS, MAX_TAB_SLOTS, MIN_TAB_SLOTS, TAB_SLOT_IDS } from './tab-config';
+import { printClassic } from './__fixtures__/classic-projection';
 import { palette, type Palette } from './theme';
 
 // drawer-nav maps icon names to lucide components; the icons are irrelevant
@@ -289,21 +290,27 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
   const gate = functionText(ROOT_LAYOUT, 'RootGate');
   const layout = functionText(ROOT_LAYOUT, 'RootLayout');
 
-  it('the gates return in this order: disabled (no session needed), then MFA, then the biometric lock, then the app', () => {
+  it('the gates return in this order: disabled (no session needed), then the code screen, then the biometric lock, then authenticator set-up, then the app', () => {
     const disabled = gate.indexOf(
       "if (!loading && accountGate.state === 'disabled') { return <AccountDisabledScreen />;",
     );
-    const mfa = gate.indexOf(
-      'if (!loading && session && mfaRequired) { return <MfaChallengeScreen />;',
-    );
+    // The code screen does not wait for `loading` (docket S43b,
+    // code-gate-wiring.test.ts): it replaces the navigator from the render a
+    // session that owes its code arrives in.
+    const mfa = gate.indexOf('if (session && mfaRequired) { return <MfaChallengeScreen />;');
+    expect(gate).not.toContain('!loading && session && mfaRequired');
     const lock = gate.indexOf(
       'if (!loading && session && locked) { return <BiometricLockScreen />;',
     );
+    // The set-up screen does not wait for `loading` either (code-gate-wiring.test.ts section 7).
+    const setUp = gate.indexOf('if (session && setUpHold) {');
+    expect(gate).not.toContain('!loading && session && setUpHold');
     const stack = gate.indexOf('<Stack screenOptions=');
     expect(disabled).toBeGreaterThan(-1);
     expect(mfa).toBeGreaterThan(disabled);
     expect(lock).toBeGreaterThan(mfa);
-    expect(stack).toBeGreaterThan(lock);
+    expect(setUp).toBeGreaterThan(lock);
+    expect(stack).toBeGreaterThan(setUp);
   });
 
   it("What's New renders only in the signed-in shell, beside the Stack", () => {
@@ -315,11 +322,18 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
   });
 
   it('every shell hook is still mounted in RootGate, before the gates', () => {
+    // The four hooks that read, send or register for the account's data take
+    // dataUser: nobody until the session has entered its authenticator code
+    // (docket S43b). The account gate and the revocation listener keep the
+    // session. Nobody either while the authenticator set-up screen holds the app.
+    expect(gate).toContain(
+      'const dataUser = session && !mfaRequired && !setUpHold ? session.user : null;',
+    );
     for (const hook of [
-      'usePushNotifications(session?.user ?? null);',
-      'useSync(session?.user ?? null);',
-      'useHeldOrderSubmissions(session?.user?.id ?? null, seeOrders);',
-      "useActivityBeacon(session?.user?.id ?? null, segments.join('/'));",
+      'usePushNotifications(dataUser);',
+      'useSync(dataUser);',
+      'useHeldOrderSubmissions(dataUser?.id ?? null, seeOrders);',
+      "useActivityBeacon(dataUser?.id ?? null, segments.join('/'));",
       'useAccountGate({ onEvicted: onForcedSignOut });',
       'useSessionRevocation(session?.user?.id ?? null, onForcedSignOut, revocationOptions);',
     ]) {
@@ -332,6 +346,11 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
 
   it('the signed-out redirect and the way back from the auth group are unchanged', () => {
     expect(gate).toContain("if (loading || accountGate.state === 'disabled') return;");
+    // While the code screen has replaced the navigator there is nothing to
+    // navigate (docket S43b): the effect returns right under its first line.
+    expect(gate).toContain(
+      "if (loading || accountGate.state === 'disabled') return; if (session && mfaRequired) return;",
+    );
     expect(gate).toContain("const inAuthGroup = segments[0] === '(auth)';");
     expect(gate).toContain(
       'if (!session && !inAuthGroup) { router.replace(signedOutRoute() as Href); }',
@@ -341,8 +360,8 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     );
   });
 
-  it('RootLayout keeps its order: OTA reload, the database and count sync, the font gate, then the providers and the splash', () => {
-    const ota = layout.indexOf('useOtaAutoReload();');
+  it('RootLayout keeps its order: phone updates, the database and count sync, the font gate, then the providers and the splash', () => {
+    const ota = layout.indexOf('useOtaUpdates();');
     const db = layout.indexOf('await initDb();');
     const prune = layout.indexOf('await pruneRejected();');
     const sync = layout.indexOf('cycleCountSync.start();');
@@ -359,12 +378,39 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     expect(layout).toContain('cycleCountSync.stop();');
   });
 
+  // B44: every native alert holds the phone update pop-up, from the first
+  // alert this JavaScript runtime shows.
+  it('installs the alert holds once, at module scope, right after crash reporting', () => {
+    const sf = treeOf(ROOT_LAYOUT);
+    const topLevel = sf.statements.map((st) => st.getText(sf));
+    expect(topLevel.filter((t) => t === 'installAlertHolds();')).toHaveLength(1);
+    expect(src.split('installAlertHolds();')).toHaveLength(2);
+    const sentry = src.indexOf('initSentry();');
+    const alerts = src.indexOf('installAlertHolds();');
+    const cold = src.indexOf('let coldLaunchHandled = false;');
+    expect(sentry).toBeGreaterThan(-1);
+    expect(alerts).toBeGreaterThan(sentry);
+    expect(cold).toBeGreaterThan(alerts);
+  });
+
+  // B44: the update pop-up watches the screen only in the signed-in shell,
+  // beside What's New, never over sign-in, MFA, the lock or a disabled account.
+  it('mounts one UpdatePromptHost after the stack, in the signed-in shell only', () => {
+    expect(src.split('<UpdatePromptHost')).toHaveLength(2);
+    expect(gate.indexOf('<UpdatePromptHost')).toBeGreaterThan(gate.indexOf('</Stack>'));
+    expect(gate).toContain(
+      '{session && !loading && !mfaRequired && !locked ? ( <UpdatePromptHost segments={segments} /> ) : null}',
+    );
+  });
+
   it('the splash is fire-once per cold launch and hands off to the lock (the Face ID prompt waits for it)', () => {
     expect(src).toMatch(/let coldLaunchHandled = false;/);
     expect(layout).toContain(
       'if (coldLaunchHandled) return false; coldLaunchHandled = true; return true;',
     );
-    expect(layout).toContain('<ColdLaunchGateProvider splashActive={splashActive}>');
+    expect(layout).toContain(
+      '<ColdLaunchGateProvider splashActive={splashActive} splashOnScreen={splashVisible}>',
+    );
     expect(layout).toContain(
       '{splashVisible ? ( <ColdLaunchSplash onHandoff={() => setSplashActive(false)} onDone={() => setSplashVisible(false)} /> ) : null}',
     );
@@ -538,6 +584,8 @@ describe('drawer layout: every screen registered, the panel on the palette', () 
   it.each([
     ['settings/integrations', 'Integrations'],
     ['settings/customize-tabs', 'Customize tab bar'],
+    // Settings > Appearance (Liquid Glass stage 2).
+    ['settings/appearance', 'Appearance'],
     ['settings/rejected-work', 'Unsent work'],
     ['settings/change-email', 'Change email'],
     ['admin/index', 'Admin overview'],
@@ -558,8 +606,27 @@ describe('drawer layout: every screen registered, the panel on the palette', () 
 
   it('registers no other screen', () => {
     expect(elements(DRAWER_LAYOUT, (el, s) => tagOf(el, s) === 'Drawer.Screen').els).toHaveLength(
-      37,
+      38,
     );
+  });
+
+  // docket B127: when the workspace shown is replaced, every screen under the
+  // side menu is mounted again from the new workspace (use-workspace.ts
+  // workspaceSwitchCount), and nothing above it is: the root Stack (the
+  // detail screens, the senders mounted at the root) is never keyed by it.
+  it('the navigator is keyed by the workspace switches, and only it', () => {
+    const code = flat(codeOnly(src));
+    expect(code).toContain("import { useWorkspaceSwitchCount } from '@/lib/use-workspace';");
+    expect(code).toContain('const workspaceSwitches = useWorkspaceSwitchCount();');
+    const { sf, els } = elements(DRAWER_LAYOUT, (el, s) => tagOf(el, s) === 'Drawer');
+    expect(els).toHaveLength(1);
+    expect(attrText(els[0]!, 'key', sf)).toBe('`workspace-${workspaceSwitches}`');
+    const root = codeOnly(sourceOf(ROOT_LAYOUT));
+    expect(root).not.toContain('useWorkspaceSwitchCount');
+    expect(root).not.toContain('workspaceSwitchCount');
+    const stacks = elements(ROOT_LAYOUT, (el, s) => tagOf(el, s) === 'Stack');
+    expect(stacks.els.length).toBeGreaterThan(0);
+    for (const el of stacks.els) expect(attrText(el, 'key', stacks.sf)).toBeUndefined();
   });
 
   it('a front drawer, 320pt wide, swiped open from a 32pt edge, over the same scrims', () => {
@@ -708,7 +775,8 @@ describe('drawer content: the registry, as the reference sidebar', () => {
   });
 
   it('keeps the brand, the workspace chip and its sheet, the profile and the force-logout note', () => {
-    expect(code).toContain('<BrandLockup size={26} />');
+    // Keyed on the text size (list-screens-live-text-size-structure.test.ts).
+    expect(code).toContain('<BrandLockup key={`brand-${scaleKey}`} size={26} />');
     expect(code).toContain('<WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />');
     expect(code).toContain(
       '<WorkspaceSwitcherSheet visible={switcherOpen} onDismiss={() => setSwitcherOpen(false)} />',
@@ -827,7 +895,10 @@ describe('workspace switcher: the chip and the sheet', () => {
   });
 
   it("the sheet is the app's sheet shape: a Close scrim behind the card, VoiceOver kept inside, the escape scrub closes", () => {
-    const sf = treeOf(SWITCHER);
+    // Classic's shape, read off the Classic projection: Liquid Glass lays its
+    // scrim, card and material over these in branches of its own
+    // (glass-sheet-frames.test.ts).
+    const sf = parseTsx(printClassic(src, SWITCHER), SWITCHER);
     let container: JsxNode | undefined;
     walkJsx(sf, (el) => {
       if (attrText(el, 'accessibilityViewIsModal', sf) === 'true') container = el;
@@ -852,10 +923,15 @@ describe('workspace switcher: the chip and the sheet', () => {
       "mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'",
     );
     expect(tagOf(card, sf)).toBe('View');
-    expect(attrText(card, 'style', sf)).toBe(
-      '[styles.sheet, { backgroundColor: c.card, borderColor: c.hair }]',
+    expect(flat(attrText(card, 'style', sf) ?? '')).toMatch(
+      /^\[\s*styles\.sheet,\s*\{ backgroundColor: c\.card, borderColor: c\.hair \},?\s*\]$/,
     );
-    expect(code).toContain('<View style={[styles.grabber, { backgroundColor: c.ink5 }]} />');
+    expect(flat(printClassic(src, SWITCHER))).toMatch(
+      /<View style=\{\[styles\.grabber, \{ backgroundColor: c\.ink5 \}\]\}\s*\/>/,
+    );
+    expect(code).toContain(
+      '<View style={[styles.grabber, { backgroundColor: lg ? lg.ios.sep : c.ink5 }]} />',
+    );
     expect(src).not.toContain('#ccc');
   });
 
@@ -1032,10 +1108,14 @@ describe('tours: the same targets, the same start rules, the reference buttons',
   const src = sourceOf(TOUR);
   const code = flat(codeOnly(src));
 
-  it('starts from ?tour=<id>, only on the focused screen, never while What’s New is up', () => {
+  it('starts from ?tour=<id>, only on the focused screen, never while What’s New or the update pop-up is up', () => {
     expect(code).toContain('if (params.tour === tour.id && !autoStarted.current) {');
-    expect(code).toContain("visible={isFocused && phase !== 'idle' && !whatsNewOpen}");
-    expect(code).toContain("setTourVisible(tour.id, isFocused && phase !== 'idle');");
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
+    expect(code).toContain(
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
+    );
+    expect(code).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
+    expect(code).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
     expect(code).toContain('setActiveTour(tour.id);');
   });
 
@@ -1078,7 +1158,10 @@ describe('tours: the same targets, the same start rules, the reference buttons',
       });
       expect(hosts.length, id).toBeGreaterThan(0);
     }
-    for (const tour of ['MOBILE_HOME_TOUR', 'MOBILE_INVENTORY_TOUR', 'MOBILE_ORDERS_TOUR']) {
+    // B124: Inventory mounts its tour as inventoryTour, the same tour less the
+    // + step for a member with no +, once that is settled (onboarding.ts
+    // inventoryTourToShow).
+    for (const tour of ['MOBILE_HOME_TOUR', 'inventoryTour', 'MOBILE_ORDERS_TOUR']) {
       expect(
         files.some((f) => readSource(f).includes(`<MobileTour tour={${tour}} />`)),
         tour,

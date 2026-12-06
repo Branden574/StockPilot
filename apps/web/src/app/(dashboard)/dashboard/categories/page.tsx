@@ -7,10 +7,17 @@ import { CategoriesManager } from '@/components/categories/categories-manager';
 import { requireOrgContext } from '@/lib/auth/session';
 import { isNextControlFlowError } from '@/lib/error-reporter';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { moduleAnswer } from '@/lib/modules/module-state';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { CategoriesService } from '@/server/services/categories';
 
 import { can, type SubcategoryTrackingProfile, type TrackingMode } from '@stockpilot/core';
+
+// The Liquid Glass operations composition (stage 4: pages/ops.css, the
+// shared frame, and the board's own file where there is one): every rule is
+// scoped to this page's [data-glass-page] root and to glass, so Classic never
+// matches it (styles/liquid-glass/glass-scope.guard.test.ts).
+import '@/styles/liquid-glass/pages/ops.css';
 
 // The tab names the page ("Categories · StockPilot"); before, it read the
 // group's "Dashboard" (CONFLICTS D16).
@@ -41,7 +48,7 @@ export default async function CategoriesPage({ searchParams }: CategoriesPagePro
   const view = isArchivedView ? 'archived' : 'active';
 
   return (
-    <div className={PAGE}>
+    <div className={PAGE} data-glass-page="ops" data-glass-view="categories">
       {/* The header paints at once: the fallback draws it with the toggle,
           and the manager draws the same header with its buttons (they open
           its dialogs) when the list arrives. Only the cards stream. */}
@@ -82,8 +89,10 @@ async function CategoriesSection({
   // Sports Task 12: subcategory + tracking-profile administration is gated on
   // the sports module AND sports:manage. The server re-asserts both on every
   // write (CategoriesService.assertSportsWriteAllowed / setupSportsDefaults).
-  const [{ enabled: sportsEnabled }, rows] = await Promise.all([
-    checkModuleAccess('sports'),
+  // moduleAnswer: a state that could not be read is this page's error state
+  // with Try again, never the editor drawn as if the module were off.
+  const [sportsEnabled, rows] = await Promise.all([
+    checkModuleAccess('sports').then(moduleAnswer),
     svc.list({ includeArchived: isArchivedView }),
   ]);
   const canManageSports = can(ctx, 'sports:manage');

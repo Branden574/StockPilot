@@ -1,13 +1,13 @@
-import { revalidateTag } from 'next/cache';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { invalidPathIdResponse } from '@/server/lib/path-id';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { expireOrdersCatalogAfterOrderWrite } from '@/server/services/lib/orders-catalog-expiry';
 import { OrderRequestsService } from '@/server/services/order-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,10 +17,12 @@ export const dynamic = 'force-dynamic';
  * a raise by an approver is held (F2-2), a lowering or a removal releases.
  * Bust the storefront catalog as the web actions do after the same writes
  * (actions/order-requests.ts revalidateOrdersCatalog), so the phone's edits
- * show on the Place an Order page without waiting out its cache.
+ * show on the Place an Order page without waiting out its cache. The line
+ * methods answer no order row, so this is the caller's organization's catalog,
+ * expired now (orders-catalog-expiry.ts); never another organization's.
  */
-function revalidateOrdersCatalog() {
-  revalidateTag('orders-new-v2-catalog', 'max');
+function revalidateOrdersCatalog(organizationId: string) {
+  expireOrdersCatalogAfterOrderWrite(organizationId);
 }
 
 const bodySchema = z.object({
@@ -58,7 +60,7 @@ const bodySchema = z.object({
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`order-add-lines:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -74,6 +76,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
@@ -84,28 +89,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   try {
     const result = await new OrderRequestsService(ctx).addLines(id, parsed.data.lines);
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      // The refusal's reason as the web action gives it (returns RX-3 fix
-      // round 2): `details.reason` 'busy' wrote nothing and is safe to send
-      // again; 'partial' saved the top-ups and must never be resent, only
-      // reloaded. Never on an internal error (its details are the server's).
-      const details = e.code !== 'internal_error' && e.details ? { details: e.details } : {};
-      return NextResponse.json(
-        { error: e.code, message: e.message, ...details },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.add_lines' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // The refusal's reason as the web action gives it (returns RX-3 fix
+    // round 2): `details.reason` 'busy' wrote nothing and is safe to send
+    // again; 'partial' saved the top-ups and must never be resent, only
+    // reloaded. serviceErrorResponse never sends an internal error's details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.add_lines', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
 
@@ -127,7 +124,7 @@ const patchSchema = z.object({
  */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`order-edit-lines:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -143,6 +140,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
@@ -157,23 +157,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       parsed.data.lineId,
       parsed.data.quantity,
     );
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.update_line' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.update_line', {
+      organizationId: ctx.organizationId,
+    });
   }
 }
 
@@ -186,7 +181,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
  */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`order-edit-lines:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -202,6 +197,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   }
 
   const { id } = await params;
+  // A malformed id is a 400 before anything is read with it (B63).
+  const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
+  if (invalidId) return invalidId;
   const lineId = z.string().uuid().safeParse(req.nextUrl.searchParams.get('lineId'));
   if (!lineId.success) {
     return NextResponse.json(
@@ -212,22 +210,17 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   try {
     const result = await new OrderRequestsService(ctx).removeLine(id, lineId.data);
-    revalidateOrdersCatalog();
+    revalidateOrdersCatalog(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // assertWarehouseAccess throws ForbiddenError, a separate class from
-    // ServiceError — without this it fell through to a generic 500 and the
-    // mobile sheet showed a retryable error for a permanent refusal.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.orders.remove_line' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status, words and details.
+    // The order service answers a failed read of the caller's own warehouse
+    // access as a retryable 409 conflict (details.reason 'failed',
+    // retryable true), so the warehouse refusal that reaches here is a real
+    // one: a 403 with the service's sentence.
+    // A fault is reported and answered with the fixed sentence.
+    return serviceErrorResponse(e, 'api.v1.orders.remove_line', {
+      organizationId: ctx.organizationId,
+    });
   }
 }

@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { rethrowControlFlow } from '@/lib/control-flow';
 import { audit } from '@/server/services/audit';
 import { ServiceError, withContext } from '@/server/services/context';
 import {
@@ -10,13 +9,15 @@ import {
   recurringTemplateSchema,
   type RecurringTemplateInput,
 } from '@/server/services/recurring-pos';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { can, err, ok, planAllowsRecurringPos, type ActionResult, type OrgBillingState } from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
 // Recurring PO template CRUD actions.
-// Gate sequence (mirrors auto-reorder-settings.ts verbatim):
+// Gate sequence (mirrors auto-reorder-settings.ts, plus the read check):
 //   validate → withContext → MFA fail-closed → purchase_orders:manage →
+//   purchase_orders:read →
 //   module-enabled → Pro+ effective-plan via planAllowsRecurringPos →
 //   service call → audit → revalidatePath('/dashboard/purchase-orders/recurring')
 // The plan gate is enforced here because the service itself does not gate plan.
@@ -41,6 +42,16 @@ async function runGate(opts?: { skipPlanGate?: boolean }) {
     return {
       ctx: null as never,
       error: err('forbidden', 'You do not have permission to manage purchase orders.'),
+    } as const;
+  }
+
+  // A template is a standing purchase order: writing either needs View
+  // purchase orders too. Asked before the plan, so the answer names what is
+  // really missing.
+  if (!can(ctx, 'purchase_orders:read')) {
+    return {
+      ctx: null as never,
+      error: err('forbidden', 'Missing permission: purchase_orders:read'),
     } as const;
   }
 
@@ -102,10 +113,7 @@ export async function createRecurringTemplateAction(
     revalidatePath(REVALIDATE_PATH);
     return ok(result);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.recurring_pos.create_recurring_template');
   }
 }
 
@@ -137,10 +145,7 @@ export async function updateRecurringTemplateAction(
     revalidatePath(REVALIDATE_PATH);
     return ok(result);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.recurring_pos.update_recurring_template');
   }
 }
 
@@ -169,10 +174,7 @@ export async function setRecurringTemplateEnabledAction(
     revalidatePath(REVALIDATE_PATH);
     return ok(result);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.recurring_pos.set_recurring_template_enabled');
   }
 }
 
@@ -200,10 +202,7 @@ export async function deleteRecurringTemplateAction(
     revalidatePath(REVALIDATE_PATH);
     return ok(undefined);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.recurring_pos.delete_recurring_template');
   }
 }
 
@@ -229,9 +228,6 @@ export async function seedRecurringTemplateFromPoAction(poId: string): Promise<
     // No audit (read-only), no revalidate.
     return ok(seed);
   } catch (e) {
-    rethrowControlFlow(e);
-    if (e instanceof ServiceError) return err(e.code, e.message);
-    console.error(e);
-    return err('internal_error', e instanceof Error ? e.message : 'Unknown error');
+    return actionErrorResult(e, 'actions.recurring_pos.seed_recurring_template_from_po');
   }
 }

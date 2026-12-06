@@ -25,6 +25,9 @@ import {
   sizePlaceholder,
 } from '@stockpilot/core';
 
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_LIST } from '@/components/ui/glass/screens/list';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { Button } from '@/components/ui/button';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, FieldLabel, Mono } from '@/components/ui/text';
@@ -54,7 +57,13 @@ import {
   submitSizedVariants,
   type ItemFormState,
 } from '@/lib/item-create';
-import { uploadItemPhoto } from '@/lib/item-photo-upload';
+import {
+  countPhoto,
+  emptyPhotoTally,
+  newItemPhotoFailureAlert,
+  uploadItemPhoto,
+  type PhotoTally,
+} from '@/lib/item-photo-upload';
 import { checkCreateRack, rackDestinationHint, type CreateRackCheck } from '@/lib/create-rack-check';
 import { sectionLabelText } from '@/lib/section-label';
 import { footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
@@ -62,6 +71,8 @@ import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useRole } from '@/lib/use-role';
+import { ITEMS_CREATE_NOT_ALLOWED } from '@/lib/screen-access';
+import { usePermissionAccess } from '@/lib/use-screen-access';
 import { useTheme } from '@/lib/use-theme';
 import { useWorkspace } from '@/lib/use-workspace';
 import { loadWarehouseRackNames } from '@/lib/warehouse-racks';
@@ -330,7 +341,17 @@ export default function NewItem() {
   // says so, the server's own rule (newRackBlockerFor).
   const { role } = useRole();
   const permissions = useEffectivePermissions();
+  // Creating needs items:create, which the server asserts. A member without
+  // it (a viewer reaching this form by a link, or from an older screen) is
+  // told so beside Create and refused before anything is sent; while it is
+  // not known yet, the server decides, as before (screen-access.ts).
+  const createAccess = usePermissionAccess('items:create');
   const { c } = useTheme();
+  // Liquid Glass (inferred: the DS fields as a native grouped form with the
+  // iOS Item board's size chips): the scene behind the form, Back in the glass
+  // nav, the cards, fields and chips in their glass looks, and the Create bar
+  // on the glass-strong fill; every field, picker, size run and check stays.
+  const lg = useGlass();
   const params = useLocalSearchParams<{ barcode?: string; type?: string }>();
   const itemType: 'product' | 'book' = params.type === 'book' ? 'book' : 'product';
   const isBook = itemType === 'book';
@@ -730,34 +751,24 @@ export default function NewItem() {
     setSku(`SP-${rand}`);
   }
 
-  async function uploadPhotosFor(itemId: string) {
-    // Uploads staged local URIs to the `item-images` bucket and inserts
-    // one item_images row per upload. The first upload is flagged as
-    // primary so the detail screen and list thumbs pick it up.
-    if (!orgId || photos.length === 0) return;
+  async function uploadPhotosFor(itemId: string, tally: PhotoTally) {
+    // Sends each staged photo through the server (lib/item-photo-upload.ts:
+    // resized on the device, then mint, upload and finalize, where the server
+    // checks the photo, makes its thumbnail and writes its row). The first
+    // photo SAVED is the main one, so the detail screen and list thumbs pick
+    // it up. Every outcome is counted: save() tells the person about any
+    // photo that was not saved (stage 6c-1a; it used to be a console line).
+    if (photos.length === 0) return;
     let isFirst = true;
     for (const p of photos) {
-      try {
-        // The photo, resized on the device so the bucket only stores
-        // list-friendly sizes, and its thumbnail beside it, so lists never
-        // need the full photo (lib/item-photo-upload.ts builds both paths).
-        const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri: p.uri });
-        if (!upload.ok) {
-          console.warn('[new-item] photo upload failed:', upload.error);
-          continue;
-        }
-        const { error: rowErr } = await supabase.from('item_images').insert({
-          organization_id: orgId,
-          item_id: itemId,
-          storage_path: upload.path,
-          thumb_path: upload.thumbPath,
-          is_primary: isFirst,
-        });
-        if (rowErr) console.warn('[new-item] photo row insert failed:', rowErr.message);
-        isFirst = false;
-      } catch (e) {
-        console.warn('[new-item] photo upload exception:', e);
-      }
+      const upload = await uploadItemPhoto({
+        itemId,
+        uri: p.uri,
+        placement: { kind: 'add', primary: isFirst },
+      });
+      countPhoto(tally, upload);
+      if (upload.ok) isFirst = false;
+      else console.warn('[new-item] photo not saved:', upload.error);
     }
   }
 
@@ -863,6 +874,10 @@ export default function NewItem() {
 
   async function save() {
     if (busy) return;
+    if (createAccess === 'denied') {
+      Alert.alert('Not allowed', ITEMS_CREATE_NOT_ALLOWED);
+      return;
+    }
     if (!user || !orgId) {
       Alert.alert('Not signed in', 'Sign in again to add inventory.');
       return;
@@ -925,7 +940,8 @@ export default function NewItem() {
         }
         const { created, ids, placementFailed } = await submitSizedVariants(built.input);
         // Photos apply to every variant the same way (shared design).
-        for (const id of ids) await uploadPhotosFor(id);
+        const tally = emptyPhotoTally();
+        for (const id of ids) await uploadPhotosFor(id, tally);
         // The phone is the surface where this matters most: the operator is
         // standing in the warehouse and is about to walk away believing the
         // stock is on the rack they just typed.
@@ -933,6 +949,25 @@ export default function NewItem() {
           `${created} size${created === 1 ? '' : 's'} added`,
           placementFailed,
         );
+        const photoAlert = newItemPhotoFailureAlert(tally, { sizeRun: true });
+        if (photoAlert) {
+          // The sizes' own message first, then the photos': navigation waits
+          // for the last OK, so neither alert is torn down with the screen.
+          const first = placeAlert ?? {
+            title: 'Variants created',
+            body: `${created} size${created === 1 ? '' : 's'} added.`,
+          };
+          Alert.alert(first.title, first.body, [
+            {
+              text: 'OK',
+              onPress: () =>
+                Alert.alert(photoAlert.title, photoAlert.body, [
+                  { text: 'OK', onPress: () => router.replace('/') },
+                ]),
+            },
+          ]);
+          return;
+        }
         if (placeAlert) {
           Alert.alert(placeAlert.title, placeAlert.body);
         } else {
@@ -974,8 +1009,25 @@ export default function NewItem() {
         return;
       }
       const { id, placementFailed } = await submitCreateItem(built.input);
-      await uploadPhotosFor(id);
+      const tally = emptyPhotoTally();
+      await uploadPhotosFor(id, tally);
       const singleAlert = placementAlertFor('Item created', placementFailed);
+      const photoAlert = newItemPhotoFailureAlert(tally, { sizeRun: false });
+      const openItem = () => router.replace({ pathname: '/item/[id]', params: { id } });
+      // Photos not saved (stage 6c-1a): the item IS saved; Add photo opens it
+      // with its add-photo sheet (the item screen's addPhoto parameter), which
+      // adds without replacing a photo that was saved.
+      const tellPhotos = photoAlert
+        ? () =>
+            Alert.alert(photoAlert.title, photoAlert.body, [
+              { text: 'Later', style: 'cancel', onPress: openItem },
+              {
+                text: 'Add photo',
+                onPress: () =>
+                  router.replace({ pathname: '/item/[id]', params: { id, addPhoto: '1' } }),
+              },
+            ])
+        : null;
       if (singleAlert) {
         // Navigation is deferred into the button handler on purpose. This path
         // otherwise shows NO confirmation at all — it goes straight to the new
@@ -984,11 +1036,16 @@ export default function NewItem() {
         // never see it. The one case where the warning exists is the one case
         // where the screen has to wait.
         Alert.alert(singleAlert.title, singleAlert.body, [
-          { text: 'OK', onPress: () => router.replace({ pathname: '/item/[id]', params: { id } }) },
+          { text: 'OK', onPress: tellPhotos ?? openItem },
         ]);
         return;
       }
-      router.replace({ pathname: '/item/[id]', params: { id } });
+      if (tellPhotos) {
+        // Deferred navigation, for the same reason.
+        tellPhotos();
+        return;
+      }
+      openItem();
     } catch (e) {
       // A required-attribute refusal names its field in the title.
       const failed = saveErrorAlert(e);
@@ -999,9 +1056,10 @@ export default function NewItem() {
   }
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
           {/* The outline button's recipe (the card with the control border), a
               real 44pt frame rather than a 30pt pill with hitSlop. */}
@@ -1477,13 +1535,22 @@ export default function NewItem() {
       </KeyboardAvoidingView>
 
       <View
-        style={[styles.footer, { backgroundColor: c.paper, borderTopColor: c.hair }]}
+        style={[
+          styles.footer,
+          { backgroundColor: c.paper, borderTopColor: c.hair },
+          lg && { backgroundColor: lg.g.glassStrong, borderTopColor: lg.g.paneLine },
+        ]}
         onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
       >
         {/* Create is this screen's one ink button: it commits the form (the
             accent fill belongs to New item on the list, which opened it). The
             shared Button is announced as a button (the bare Pressable had no
             role) and keeps its words beside the spinner while it saves. */}
+        {createAccess === 'denied' ? (
+          <Body size={12.5} muted style={{ marginBottom: 8 }}>
+            {ITEMS_CREATE_NOT_ALLOWED}
+          </Body>
+        ) : null}
         <Button
           block
           onPress={save}

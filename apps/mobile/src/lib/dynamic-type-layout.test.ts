@@ -6,12 +6,16 @@ import {
   LONGEST_STOCK_PILL_CHARS,
   ROW_STACK_FONT_SCALE,
   TRAILING_COLUMN_MAX_WIDTH,
+  countFooterNoteScrolls,
   fontScaleKey,
   footerReservation,
   itemTabLabelRoom,
   itemTabLabelSize,
   itemTabStackedLabelRoom,
+  liveFontScaleKey,
   pillWidth,
+  shouldCountHeaderScroll,
+  shouldGlassCountHeaderScroll,
   shouldStackItemTabs,
   shouldStackRow,
 } from './dynamic-type-layout';
@@ -288,5 +292,91 @@ describe('fontScaleKey', () => {
     for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, null, undefined]) {
       expect(fontScaleKey(bad)).toBe('1.000');
     }
+  });
+});
+
+describe('liveFontScaleKey', () => {
+  it('is nothing while the text size is the one the app started at', () => {
+    expect(liveFontScaleKey(1, 1)).toBeUndefined();
+    expect(liveFontScaleKey(1, 1.0004)).toBeUndefined();
+    expect(liveFontScaleKey(1.353, 1.353)).toBeUndefined();
+  });
+
+  it('is the new size once it changes, and nothing again back at the starting size', () => {
+    expect(liveFontScaleKey(1, 1.353)).toBe('1.353');
+    expect(liveFontScaleKey(1.353, 1)).toBe('1.000');
+    expect(liveFontScaleKey(1, 1.353)).not.toBe(liveFontScaleKey(1, 1.786));
+    expect(liveFontScaleKey(1.353, 1.353)).toBeUndefined();
+  });
+
+  it('treats a bad reading as the default size, as fontScaleKey does', () => {
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, null, undefined]) {
+      expect(liveFontScaleKey(bad, 1)).toBeUndefined();
+      expect(liveFontScaleKey(1, bad)).toBeUndefined();
+      expect(liveFontScaleKey(bad, 1.353)).toBe('1.353');
+    }
+  });
+});
+
+describe('shouldCountHeaderScroll', () => {
+  it('keeps the header pinned up to a font scale of about 1.75 on a tall phone', () => {
+    for (const fs of [0.82, 1, 1.15, 1.35, 1.64])
+      expect(shouldCountHeaderScroll(fs, 874)).toBe(false);
+  });
+  it('scrolls it past that on a tall phone', () => {
+    for (const fs of [1.79, 1.95, 2.35, 2.76, 3.1])
+      expect(shouldCountHeaderScroll(fs, 874)).toBe(true);
+  });
+  it('scrolls it sooner on a short phone', () => {
+    expect(shouldCountHeaderScroll(1, 667)).toBe(false);
+    expect(shouldCountHeaderScroll(1.64, 667)).toBe(true);
+  });
+  it('treats a bad measurement as the default pinned header', () => {
+    expect(shouldCountHeaderScroll(NaN, 874)).toBe(false);
+    expect(shouldCountHeaderScroll(3, 0)).toBe(false);
+    expect(shouldCountHeaderScroll(null, 874)).toBe(false);
+    expect(shouldCountHeaderScroll(3, undefined)).toBe(false);
+  });
+});
+
+describe('shouldGlassCountHeaderScroll', () => {
+  it('stays pinned at every ordinary size, on a tall and a small phone', () => {
+    for (const h of [667, 874])
+      for (const fs of [0.8, 1, 1.15, 1.35, 1.4])
+        expect(shouldGlassCountHeaderScroll(fs, h)).toBe(false);
+  });
+  it('tall phone: pinned through AX3 (about 2.35), scrolls from about 2.4 up to AX5', () => {
+    for (const fs of [1.64, 1.79, 2.1, 2.3])
+      expect(shouldGlassCountHeaderScroll(fs, 874)).toBe(false);
+    for (const fs of [2.5, 2.8, 3.1]) expect(shouldGlassCountHeaderScroll(fs, 874)).toBe(true);
+  });
+  it('small phone: scrolls from the first accessibility size', () => {
+    expect(shouldGlassCountHeaderScroll(1.64, 667)).toBe(true);
+    expect(shouldGlassCountHeaderScroll(3.1, 667)).toBe(true);
+  });
+  it('a missing or invalid measurement keeps it pinned', () => {
+    expect(shouldGlassCountHeaderScroll(NaN, 874)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(3, 0)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(null, 874)).toBe(false);
+    expect(shouldGlassCountHeaderScroll(3, undefined)).toBe(false);
+  });
+});
+
+describe('countFooterNoteScrolls', () => {
+  const NOTES = ['manager_posts', 'checking', 'unknown'];
+  it('keeps every footer pinned at the ordinary sizes, including the largest (1.35)', () => {
+    for (const kind of [...NOTES, 'post'])
+      for (const fs of [0.82, 1, 1.12, 1.24, 1.35, ROW_STACK_FONT_SCALE])
+        expect(countFooterNoteScrolls(kind, fs)).toBe(false);
+  });
+  it('moves the words, never Post, from the first accessibility size up', () => {
+    for (const fs of [1.64, 1.79, 2.14, 2.64, 3.12, 3.57]) {
+      for (const kind of NOTES) expect(countFooterNoteScrolls(kind, fs)).toBe(true);
+      expect(countFooterNoteScrolls('post', fs)).toBe(false);
+    }
+  });
+  it('a missing or invalid scale keeps the footer pinned', () => {
+    for (const fs of [NaN, 0, -1, Infinity, null, undefined])
+      expect(countFooterNoteScrolls('manager_posts', fs)).toBe(false);
   });
 });

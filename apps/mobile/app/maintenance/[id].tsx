@@ -43,11 +43,24 @@ import {
   type Role,
 } from '@stockpilot/core';
 
+import { MaintenancePhotoGrid } from '@/components/maintenance-photo-grid';
 import { Button } from '@/components/ui/button';
 import { Card, Hair } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/row';
 import { Pill } from '@/components/ui/pill';
 import { Body, Display, Eyebrow, Mono } from '@/components/ui/text';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import { GLASS_ITEM } from '@/components/ui/glass/screens/item';
+import { GLASS_LIST } from '@/components/ui/glass/screens/list';
+import {
+  GLASS_OPS,
+  GLASS_RECORD_BODY,
+  GLASS_RECORD_META,
+  glassCopyBox,
+  glassGrayCapsule,
+  glassTextArea,
+} from '@/components/ui/glass/screens/ops';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
@@ -96,6 +109,8 @@ import {
   assignMaintenanceOwner,
   getMaintenanceRequest,
   issueMaintenanceShareLink,
+  requestMaintenanceDraftLink,
+  revokeMaintenanceShareLink,
   listMaintenanceMembers,
   listMaintenanceNotes,
   recordDraftOpened,
@@ -105,6 +120,7 @@ import {
   type MobileMaintenancePhoto,
   type MobileMaintenanceRequestDetail,
 } from '@/lib/maintenance-api';
+import { API_BASE } from '@/lib/api';
 import {
   BLOCKED_RETRY_MESSAGE,
   CONDENSED_NOTICE,
@@ -112,18 +128,23 @@ import {
   DUPLICATE_WARNING,
   OVERSIZED_MESSAGE,
   SHARE_LINK_EXISTS_NOTICE,
-  SHARE_LINK_SHOW_ONCE_NOTICE,
+  SHARE_LINK_NOTICE,
+  SHARE_LINK_REVOKED_NOTICE,
+  SHARE_LINKS_OFF_NOTICE,
+  SHARE_LINK_REVOKE_CONFIRM,
+  showRevokeShareLink,
+  acceptedPhotosLink,
   blockedHeadlineFor,
   maintenanceEmailInputForRouting,
   maintenanceRoutingFromResponse,
   openMaintenanceDraft,
   prepareMobileMaintenanceEmail,
+  draftWithPhotosLink,
   routingAdminNotice,
   shouldConfirmBeforeOpening,
   shouldShowCondensedNotice,
   shouldShowRoutingAdminNotice,
   successMessageFor,
-  withShareUrl,
   type EmailTransport,
   type MaintenanceOpenResult,
   type OutlookPlatform,
@@ -158,6 +179,7 @@ import {
   uploadMaintenancePhoto,
 } from '@/lib/maintenance-upload';
 import { FONT } from '@/lib/theme';
+import { useHoldUpdatePrompt, whileUpdatePromptHeld } from '@/lib/update-prompt-holds';
 import { useTheme } from '@/lib/use-theme';
 
 /**
@@ -289,6 +311,8 @@ function PhotoSourceButton({
   onPress: () => void;
 }) {
   const { c } = useTheme();
+  // Liquid Glass: the iOS gray capsule.
+  const lg = useGlass();
   return (
     <Pressable
       onPress={onPress}
@@ -298,6 +322,7 @@ function PhotoSourceButton({
         styles.addPhotoBtn,
         // A control: the stronger border and the card fill (the outline button's recipe).
         { borderColor: c.hair2, backgroundColor: c.card, opacity: pressed ? 0.7 : 1 },
+        lg && glassGrayCapsule(lg),
       ]}
     >
       <Icon size={16} color={c.ink} strokeWidth={1.5} />
@@ -384,6 +409,12 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
 
 export default function MaintenanceRequestDetailScreen() {
   const { c } = useTheme();
+  // Liquid Glass (an inferred extension of iOS-Item.dc.html's cards with
+  // Order-Detail.dc.html's timeline): the scene, Back in the glass nav, the
+  // subject under it, the cards on the grouped glass surface, the text boxes
+  // as glass fields. The Outlook draft stays "prepared, not sent"; every
+  // action, gate and word stays.
+  const lg = useGlass();
   const router = useRouter();
   const { user } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -422,11 +453,20 @@ export default function MaintenanceRequestDetailScreen() {
     state: 'unset',
   });
   const [canManage, setCanManage] = React.useState(false);
-  // Mig 0330: token-free status ("a link exists, expires then") from the
-  // GET; the URL itself only ever exists in `generatedShareUrl`, set by an
-  // explicit Generate action (show-once — gone on unmount, by design).
-  const [shareLink, setShareLink] = React.useState<{ expiresAt: string } | null>(null);
+  // The live link's STATUS from the GET (when it ends, whether its address
+  // can be shown; never the address) and whether a manager revoked it.
+  // Addresses reach this screen only from explicit actions: the Photo share
+  // link button (`generatedShareUrl`) and opening or copying the draft
+  // (`draftLinkUrl`, asked for by draftWithPhotosLink).
+  const [shareLink, setShareLink] = React.useState<{ expiresAt: string; canShow?: boolean } | null>(null);
+  const [shareLinkRevoked, setShareLinkRevoked] = React.useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = React.useState<string | null>(null);
+  // The server's answer to the last draft-link call. Once it answered, the
+  // draft carries ONLY that answer (null = no link), never a link the card
+  // made earlier.
+  const [draftLink, setDraftLink] = React.useState<{ url: string | null } | null>(null);
+  const draftLinkUrl = draftLink?.url ?? null;
+  const [shareLinksEnabled, setShareLinksEnabled] = React.useState(true);
   const [sharePending, setSharePending] = React.useState(false);
   const [openCount, setOpenCount] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
@@ -469,6 +509,13 @@ export default function MaintenanceRequestDetailScreen() {
   const [noteBody, setNoteBody] = React.useState('');
   const [notePending, setNotePending] = React.useState(false);
 
+  // A typed note or a close-out not yet sent: the phone update pop-up waits
+  // (B44), so Restart now is never one tap away from losing it.
+  useHoldUpdatePrompt(
+    noteBody.trim() !== '' || resolveNote.trim() !== '' || resolvePhotos.length > 0,
+    'maintenance-draft',
+  );
+
   React.useEffect(() => {
     if (!enabled || !id) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- keyed refetch (refreshKey): the sync sets are the guard/loading/error flags for a server fetch this effect re-runs after mutations; every data set is post-await
@@ -490,6 +537,8 @@ export default function MaintenanceRequestDetailScreen() {
         // else re-validates through the branded factory and fails CLOSED.
         setEmailRouting(maintenanceRoutingFromResponse(res.emailRouting));
         setShareLink(res.shareLink);
+        setShareLinkRevoked(res.shareLinkRevoked === true);
+        setShareLinksEnabled(res.shareLinksEnabled !== false);
         setOpenCount(res.request.outlookDraftOpenCount);
         setCanManage(res.canManage);
       } catch (e) {
@@ -544,23 +593,92 @@ export default function MaintenanceRequestDetailScreen() {
     if (!emailContent) return null;
     const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
     if (!emailInput) return null;
-    return prepareMobileMaintenanceEmail(withShareUrl(emailInput, generatedShareUrl), nativeOutlook);
-  }, [emailContent, emailRouting, generatedShareUrl, nativeOutlook]);
+    return prepareMobileMaintenanceEmail(
+      { ...emailInput, shareUrl: draftLink ? draftLink.url : generatedShareUrl },
+      nativeOutlook,
+    );
+  }, [emailContent, emailRouting, draftLink, generatedShareUrl, nativeOutlook]);
 
-  // Explicit Generate/Regenerate (mig 0330): the ONLY way to obtain a URL.
-  // Rotates server-side, so any previously shared URL stops working.
+  // The photo link the card shows and opens: the card's own link (its Get
+  // link press), else one a draft-link answer handed out. Kept apart from
+  // the draft: a failed or empty draft answer never hides the card's link
+  // (the draft itself carries only the answer, see `prepared`).
+  const shareUrl = generatedShareUrl ?? draftLinkUrl;
+
+  /** The draft as it will open: the photos link asked for now (when the
+   *  request has photos), folded into a freshly prepared draft. Null when
+   *  there is no draft (routing). */
+  async function prepareWithPhotosLink() {
+    if (!emailContent || !id) return null;
+    const emailInput = maintenanceEmailInputForRouting(emailContent, emailRouting);
+    if (!emailInput) return null;
+    const { input, url, answered } = await draftWithPhotosLink(
+      emailInput,
+      () => requestMaintenanceDraftLink(id),
+      API_BASE,
+    );
+    // The server's answer (or, on failure, no link) is the only link the
+    // draft carries: a manager may have revoked the card's earlier link.
+    setDraftLink({ url: answered ? url : null });
+    return prepareMobileMaintenanceEmail(input, nativeOutlook);
+  }
+
+  async function openCopyBox() {
+    if (copyOpen) {
+      setCopyOpen(false);
+      return;
+    }
+    // The copied text carries the photos link too: ask for it first.
+    await prepareWithPhotosLink();
+    setCopyOpen(true);
+  }
+
+  // Explicit Get/Create/Replace: the live link's address (made when there
+  // is none), or a replacement for one whose address cannot be shown. Never
+  // ends a link a draft carries (the server reuses a live link it can show).
+  // After a manager's revoke only a manager's press makes a new one.
   async function generateShareLink() {
     if (!id) return;
     setSharePending(true);
     try {
       const res = await issueMaintenanceShareLink(id);
-      setGeneratedShareUrl(res.url);
-      setShareLink({ expiresAt: res.expiresAt });
+      // Only an address on this app's own host with the expected shape.
+      const url = acceptedPhotosLink(res.url, API_BASE);
+      if (!url) throw new Error('Try again in a moment.');
+      setGeneratedShareUrl(url);
+      setDraftLink(null);
+      setShareLink({ expiresAt: res.expiresAt, canShow: true });
+      setShareLinkRevoked(false);
     } catch (e) {
       Alert.alert(
-        'Could not generate the link',
+        'Could not get the link',
         e instanceof Error ? e.message : 'Try again in a moment.',
       );
+    } finally {
+      setSharePending(false);
+    }
+  }
+
+  // Revoke (manager): ends the live link, also while links are switched off.
+  function confirmRevokeShareLink() {
+    Alert.alert('Revoke this share link?', SHARE_LINK_REVOKE_CONFIRM, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Revoke link', style: 'destructive', onPress: () => void revokeShareLink() },
+    ]);
+  }
+
+  async function revokeShareLink() {
+    if (!id) return;
+    setSharePending(true);
+    try {
+      await revokeMaintenanceShareLink(id);
+      // The revoked address is dead: stop showing it and stop drafting it.
+      setGeneratedShareUrl(null);
+      setDraftLink(null);
+      setShareLink(null);
+      setShareLinkRevoked(true);
+    } catch (e) {
+      Alert.alert('Could not revoke the link', e instanceof Error ? e.message : 'Try again in a moment.');
     } finally {
       setSharePending(false);
     }
@@ -569,11 +687,19 @@ export default function MaintenanceRequestDetailScreen() {
   async function runOpen(transport: EmailTransport) {
     if (!prepared || !id) return;
     setBusy(true);
+    const ready = await prepareWithPhotosLink();
+    // With the link the draft may no longer fit a compose link: nothing
+    // opens, and the screen (re-prepared with the same link) shows the
+    // oversized notice and the copy path, which carries the link.
+    if (!ready || !ready.linkFits) {
+      setBusy(false);
+      return;
+    }
     // Platform.OS is read HERE and nowhere in src/lib — the transport
     // decision stays a pure, node-testable function that takes the platform
     // as data (react-native cannot be imported under this repo's vitest).
     const platform: OutlookPlatform = Platform.OS === 'android' ? 'android' : 'ios';
-    const result = await openMaintenanceDraft(transport, prepared, platform, () => {
+    const result = await openMaintenanceDraft(transport, ready, platform, () => {
       // Optimistic local bump so a rapid second tap is gated even before the
       // network round trip below settles; recordDraftOpened's own count
       // (server truth) then reconciles it. Best-effort only — mirrors web's
@@ -604,9 +730,7 @@ export default function MaintenanceRequestDetailScreen() {
   }
 
   function openPhotosPage() {
-    // Only a URL generated THIS session is openable (mig 0330 — the server
-    // never sends one back).
-    const url = generatedShareUrl;
+    const url = shareUrl;
     if (!url) return;
     Linking.openURL(url).catch(() => {
       // Nothing further to do — this opens a plain public page, not an
@@ -1001,9 +1125,10 @@ export default function MaintenanceRequestDetailScreen() {
 
   if (loading) {
     return (
-      <View style={[styles.root, { backgroundColor: c.paper }]}>
-        <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-          <View style={styles.topbar}>
+      <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+        {lg ? <SceneBackground /> : null}
+        <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+          <View style={lg ? GLASS_LIST.nav : styles.topbar}>
             <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
           </View>
         </SafeAreaView>
@@ -1080,19 +1205,33 @@ export default function MaintenanceRequestDetailScreen() {
   const formCommitShowing = resolveFormShowing || notesFormShowing;
 
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
         </View>
-        <View style={styles.head}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Wrench size={16} color={c.ink3} strokeWidth={1.5} />
-            <Eyebrow>{handle}</Eyebrow>
-          </View>
-          <Display size={26} style={{ marginTop: 8 }}>
+        <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
+          {/* Liquid Glass: the record head (iOS-Item): the subject at 26/31,
+              the request's handle on the mono line under it. */}
+          {lg ? null : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Wrench size={16} color={c.ink3} strokeWidth={1.5} />
+              <Eyebrow>{handle}</Eyebrow>
+            </View>
+          )}
+          <Display
+            size={26}
+            style={lg ? GLASS_ITEM.name : { marginTop: 8 }}
+            accessibilityRole={lg ? 'header' : undefined}
+          >
             {detail.subject}
           </Display>
+          {lg ? (
+            <Mono size={12.5} tracking={0.04} color={c.ink3} style={GLASS_RECORD_META}>
+              {handle}
+            </Mono>
+          ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
             <Pill status={pillStatus} dot={false}>
               {MAINTENANCE_STATUS_LABELS[detail.status]}
@@ -1104,7 +1243,10 @@ export default function MaintenanceRequestDetailScreen() {
         </View>
       </SafeAreaView>
 
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={lg ? [styles.body, GLASS_RECORD_BODY] : styles.body}
+        keyboardShouldPersistTaps="handled"
+      >
         <Card padding={16}>
           <Eyebrow>DESCRIPTION</Eyebrow>
           <Body size={14} color={c.ink} style={{ marginTop: 8 }}>
@@ -1155,22 +1297,12 @@ export default function MaintenanceRequestDetailScreen() {
           <Eyebrow>{requestPhotosHeading(requesterPhotos.length)}</Eyebrow>
 
           {requesterPhotos.length > 0 ? (
-            <View style={styles.photoGrid}>
-              {requesterPhotos.map((p) => (
-                // Plain expo-image, no cacheKey/signing helper: these URLs
-                // arrive already-signed from the server every load (Task 8's
-                // MaintenanceAttachmentsService.signedViewUrls), and
-                // image-cache.ts's signItemImage/CachedImage are hardcoded to
-                // the UNRELATED item-images bucket — routing through them
-                // would sign against the wrong bucket entirely.
-                <Image
-                  key={p.id}
-                  source={{ uri: p.thumbUrl ?? p.url }}
-                  style={[styles.photoThumb, { borderColor: c.hair }]}
-                  contentFit="cover"
-                />
-              ))}
-            </View>
+            <MaintenancePhotoGrid
+              photos={requesterPhotos}
+              kind="request"
+              style={styles.photoGrid}
+              thumbStyle={[styles.photoThumb, { borderColor: c.hair }]}
+            />
           ) : null}
 
           {photosEmptyCopy ? (
@@ -1189,13 +1321,17 @@ export default function MaintenanceRequestDetailScreen() {
                   icon={Camera}
                   label="CAMERA"
                   accessibilityLabel="Camera, take a photo for this request"
-                  onPress={() => void pickFromCamera().then(addRequestPhotos)}
+                  onPress={() =>
+                    void whileUpdatePromptHeld(() => pickFromCamera().then(addRequestPhotos))
+                  }
                 />
                 <PhotoSourceButton
                   icon={ImageIcon}
                   label="LIBRARY"
                   accessibilityLabel="Library, choose a photo from your library for this request"
-                  onPress={() => void pickFromLibrary().then(addRequestPhotos)}
+                  onPress={() =>
+                    void whileUpdatePromptHeld(() => pickFromLibrary().then(addRequestPhotos))
+                  }
                 />
               </View>
             </>
@@ -1236,16 +1372,12 @@ export default function MaintenanceRequestDetailScreen() {
                 stays confined to the RESOLUTION card above, which IS gated
                 on resolvedAt. */}
             <Eyebrow>{`RESOLUTION PROOF · ${resolutionPhotos.length}`}</Eyebrow>
-            <View style={styles.photoGrid}>
-              {resolutionPhotos.map((p) => (
-                <Image
-                  key={p.id}
-                  source={{ uri: p.thumbUrl ?? p.url }}
-                  style={[styles.photoThumb, { borderColor: c.hair }]}
-                  contentFit="cover"
-                />
-              ))}
-            </View>
+            <MaintenancePhotoGrid
+              photos={resolutionPhotos}
+              kind="resolution"
+              style={styles.photoGrid}
+              thumbStyle={[styles.photoThumb, { borderColor: c.hair }]}
+            />
             <Body size={12.5} muted style={{ marginTop: 8 }}>
               {resolutionProofCaption(detail.resolvedAt)}
             </Body>
@@ -1261,7 +1393,7 @@ export default function MaintenanceRequestDetailScreen() {
             is untouched by routing, only the email action changes. When
             NONE of that applies (member, unrouted org, no photos) the card
             itself disappears rather than rendering an empty EMAIL heading. */}
-        {prepared || routingNotice || photos.length > 0 || generatedShareUrl || shareLink ? (
+        {prepared || routingNotice || photos.length > 0 || shareUrl || shareLink ? (
         <Card padding={16} style={{ marginTop: 14 }}>
           <Eyebrow>EMAIL</Eyebrow>
           {prepared ? (
@@ -1339,13 +1471,14 @@ export default function MaintenanceRequestDetailScreen() {
               <Button
                 block
                 variant="outline"
-                onPress={() => setCopyOpen((v) => !v)}
+                disabled={busy}
+                onPress={() => void openCopyBox()}
                 leading={<Copy size={16} color={c.ink} strokeWidth={1.5} />}
               >
                 Copy Email Details
               </Button>
             ) : null}
-            {photos.length > 0 ? (
+            {photos.length > 0 && shareLinksEnabled && !shareUrl && !(shareLinkRevoked && !shareLink && !canManage) ? (
               <Button
                 block
                 variant="outline"
@@ -1353,12 +1486,31 @@ export default function MaintenanceRequestDetailScreen() {
                 onPress={() => void generateShareLink()}
                 leading={<Images size={16} color={c.ink} strokeWidth={1.5} />}
               >
-                {shareLink || generatedShareUrl
-                  ? 'Generate new photo share link'
-                  : 'Generate photo share link'}
+                {shareLink
+                  ? shareLink.canShow === false
+                    ? 'Replace photo share link'
+                    : 'Get photo share link'
+                  : shareLinkRevoked
+                    ? 'Create new photo share link'
+                    : 'Create photo share link'}
               </Button>
             ) : null}
-            {generatedShareUrl ? (
+            {showRevokeShareLink({
+              canManage,
+              hasPhotos: photos.length > 0,
+              liveLink: shareLink !== null || shareUrl !== null,
+            }) ? (
+              <Button
+                block
+                variant="outline"
+                disabled={sharePending}
+                onPress={confirmRevokeShareLink}
+                leading={<Trash2 size={16} color={c.ink} strokeWidth={1.5} />}
+              >
+                Revoke photo share link
+              </Button>
+            ) : null}
+            {shareUrl ? (
               <Button
                 block
                 variant="outline"
@@ -1370,29 +1522,41 @@ export default function MaintenanceRequestDetailScreen() {
             ) : null}
           </View>
 
-          {generatedShareUrl ? (
+          {shareUrl ? (
             <View style={{ marginTop: 12 }}>
               <Body size={12.5} color={c.ink}>
-                {SHARE_LINK_SHOW_ONCE_NOTICE}
+                {SHARE_LINK_NOTICE}
               </Body>
               {/* Same no-clipboard-module posture as the copy box above
                   (audit Q9): the selectable, read-only input IS the copy
-                  affordance. Generated URLs also fold into the email drafts
-                  automatically (withShareUrl above). */}
+                  affordance. The same link is already in the email drafts
+                  (emailInput.shareUrl, set in `prepared` above). */}
               <TextInput
                 editable={false}
                 selectTextOnFocus
-                value={generatedShareUrl}
-                style={[styles.copyBox, { color: c.ink, borderColor: c.hair2, minHeight: 44, marginTop: 6 }]}
+                value={shareUrl}
+                style={[
+                  styles.copyBox,
+                  { color: c.ink, borderColor: c.hair2, minHeight: 44, marginTop: 6 },
+                  lg && glassCopyBox(lg),
+                ]}
                 accessibilityLabel="Photo share link to copy manually"
               />
               <Body size={11.5} muted style={{ marginTop: 6 }}>
                 {COPY_HELPER_TEXT}
               </Body>
             </View>
-          ) : shareLink ? (
+          ) : photos.length > 0 && !shareLinksEnabled ? (
+            <Body size={11.5} muted style={{ marginTop: 10 }}>
+              {SHARE_LINKS_OFF_NOTICE}
+            </Body>
+          ) : shareLink && shareLink.canShow === false ? (
             <Body size={11.5} muted style={{ marginTop: 10 }}>
               {SHARE_LINK_EXISTS_NOTICE}
+            </Body>
+          ) : shareLinkRevoked && !shareLink ? (
+            <Body size={11.5} muted style={{ marginTop: 10 }}>
+              {SHARE_LINK_REVOKED_NOTICE}
             </Body>
           ) : null}
 
@@ -1427,7 +1591,7 @@ export default function MaintenanceRequestDetailScreen() {
                 editable={false}
                 selectTextOnFocus
                 value={prepared.clipboardText}
-                style={[styles.copyBox, { color: c.ink, borderColor: c.hair2 }]}
+                style={[styles.copyBox, { color: c.ink, borderColor: c.hair2 }, lg && glassCopyBox(lg)]}
                 accessibilityLabel="Maintenance request text to copy manually"
               />
               <Body size={11.5} muted style={{ marginTop: 6 }}>
@@ -1466,7 +1630,11 @@ export default function MaintenanceRequestDetailScreen() {
                       placeholder={RESOLVE_NOTE_PLACEHOLDER}
                       placeholderTextColor={c.ink3}
                       editable={!resolvePending}
-                      style={[styles.textarea, { color: c.ink, borderColor: c.hair2 }]}
+                      style={[
+                        styles.textarea,
+                        { color: c.ink, borderColor: c.hair2 },
+                        lg && glassTextArea(lg),
+                      ]}
                     />
                     <Body size={11} muted>
                       {resolveNoteHelperText()}
@@ -1480,13 +1648,17 @@ export default function MaintenanceRequestDetailScreen() {
                         icon={Camera}
                         label="CAMERA"
                         accessibilityLabel="Camera, take a proof photo"
-                        onPress={() => void pickFromCamera().then(addResolvePhotos)}
+                        onPress={() =>
+                          void whileUpdatePromptHeld(() => pickFromCamera().then(addResolvePhotos))
+                        }
                       />
                       <PhotoSourceButton
                         icon={ImageIcon}
                         label="LIBRARY"
                         accessibilityLabel="Library, choose a proof photo from your library"
-                        onPress={() => void pickFromLibrary().then(addResolvePhotos)}
+                        onPress={() =>
+                          void whileUpdatePromptHeld(() => pickFromLibrary().then(addResolvePhotos))
+                        }
                       />
                     </View>
 
@@ -1647,7 +1819,11 @@ export default function MaintenanceRequestDetailScreen() {
                       placeholder={NOTES_PLACEHOLDER}
                       placeholderTextColor={c.ink3}
                       editable={!notePending}
-                      style={[styles.textarea, { color: c.ink, borderColor: c.hair2 }]}
+                      style={[
+                        styles.textarea,
+                        { color: c.ink, borderColor: c.hair2 },
+                        lg && glassTextArea(lg),
+                      ]}
                     />
                     <Button
                       block
@@ -1681,14 +1857,16 @@ function GateScreen({
   onBack: () => void;
   children: React.ReactNode;
 }) {
+  const lg = useGlass();
   return (
-    <View style={[styles.root, { backgroundColor: c.paper }]}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: c.paper }}>
-        <View style={styles.topbar}>
+    <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
+      {lg ? <SceneBackground /> : null}
+      <SafeAreaView edges={['top']} style={{ backgroundColor: lg ? 'transparent' : c.paper }}>
+        <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={onBack} accessibilityLabel="Back" minTap />
         </View>
       </SafeAreaView>
-      <View style={{ paddingHorizontal: 20, marginTop: 21 }}>
+      <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 21 }}>
         <Card padding={16}>
           <Body size={14.5}>{children}</Body>
         </Card>

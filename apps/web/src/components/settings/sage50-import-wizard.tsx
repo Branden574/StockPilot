@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/select';
 import { isControlFlow } from '@/lib/control-flow';
 import { parseCsv } from '@/lib/csv';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   beginRun,
   finishRun,
@@ -226,7 +227,8 @@ export function Sage50ImportWizard({
         finishRun(run);
         // Transport-level failure (offline, body too large, timeout) — keep the
         // parsed state and show a toast instead of crashing to the error page.
-        toast.error(e instanceof Error ? e.message : 'Import failed — please try again.');
+        // Never the browser's or Next's own words (B107).
+        toast.error(SERVER_UNREACHABLE_COPY);
         if (agg.items.total > 0) setSummary(agg);
         setProgress(null);
         return;

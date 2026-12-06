@@ -1,9 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { isUuid } from '@stockpilot/core';
+
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
-import { ServiceError } from '@/server/services/context';
+import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,8 +33,12 @@ export async function GET(
     const type = url.searchParams.get('type') ?? 'code128';
     const valueOverride = url.searchParams.get('value');
 
-    const ctx = await withApiContext(req);
-    if (!ctx) return new NextResponse('unauthenticated', { status: 401 });
+    const read = await apiReadContext(req);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return signedOutAnswer(req, 'unauthenticated');
+    // A malformed id is a 400 before anything is read with it (B63).
+    if (!isUuid(id)) return new NextResponse('That item id is not valid.', { status: 400 });
     const svc = new InventoryService(ctx);
     const item = await svc.get(id);
 
@@ -122,8 +129,14 @@ export async function GET(
   } catch (e) {
     if (e instanceof ServiceError) {
       // ServiceError messages are user-facing strings ("Item not found",
-      // "Permission denied") that we control — safe to return.
-      return new NextResponse(e.message, { status: e.code === 'not_found' ? 404 : 403 });
+      // "Permission denied") that we control — safe to return. Each keeps its
+      // real status (serviceErrorStatus): a failed read used to answer 403,
+      // which read as Forbidden, with no report (B63). An internal_error's
+      // public message is already generic; its cause is reported.
+      if (e.code === 'internal_error') {
+        void reportError(e, { tag: 'items.barcode', extra: { detail: e.internalDetail ?? null } });
+      }
+      return new NextResponse(e.message, { status: serviceErrorStatus(e.code) });
     }
     // Don't echo raw error messages — they can include stack-frame
     // file paths and Postgres internals. Send the real error to the

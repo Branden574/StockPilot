@@ -39,9 +39,20 @@ import {
 
 import { AddBookCard, type IsbnLookupResult } from '@/components/AddBookCard';
 import { AddItemCard, type UpcLookupResult } from '@/components/AddItemCard';
+import { ManualAdjustSheet } from '@/components/manual-adjust-sheet';
 import { SignaturePadModal } from '@/components/signature-pad-modal';
 import { Button } from '@/components/ui/button';
 import { CachedImage } from '@/components/ui/cached-image';
+import { CameraGround } from '@/components/ui/glass/camera-ground';
+import { withGlass } from '@/components/ui/glass/merge-styles';
+import { GlassSheetBackdrop } from '@/components/ui/glass/parts';
+import { SceneBackground } from '@/components/ui/glass/scene-background';
+import {
+  GLASS_RETICLE,
+  glassReticleCorner,
+  glassScanStyles,
+} from '@/components/ui/glass/screens/scan';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -52,13 +63,18 @@ import { readItemElsewhere } from '@/lib/holdings-elsewhere';
 import { signItemImage } from '@/lib/image-cache';
 import { departureConfirmButtons } from '@/lib/order-departure';
 import { resizeForUpload } from '@/lib/image-resize';
-import { SCAN_ADJUST_REASON, submitItemAdjust } from '@/lib/item-adjust';
+import {
+  submitItemAdjust,
+  type ItemAdjustOutcome,
+  type StockReasonChoice,
+} from '@/lib/item-adjust';
 import { uploadItemPhoto } from '@/lib/item-photo-upload';
 import {
   elsewhereRow,
   elsewhereUnavailableNote,
   holdingsKnownInFull,
 } from '@/lib/placement-rows';
+import { parseItemId } from '@/lib/scan-item-label';
 import {
   resolveScanMatches,
   sanitizeScanCode,
@@ -77,7 +93,16 @@ import {
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
+import {
+  photoCodes,
+  SCAN_CODE_NOT_FOUND,
+  SCAN_LOOKUP_FAILED,
+  SCAN_PHOTO_LOOKUP_FAILED,
+  SCAN_PHOTO_NOT_FOUND,
+} from '@/lib/scan-add-gate';
+import { useCreateControlOffer } from '@/lib/use-screen-access';
 import { FONT, TYPE_CEILING, capTo, palette, space, type Palette } from '@/lib/theme';
+import { useHoldAppearanceAdoptionWhileFocused } from '@/lib/appearance/use-adoption-hold';
 import { useTheme } from '@/lib/use-theme';
 
 interface FoundItem {
@@ -139,22 +164,6 @@ interface ScanCandidate {
 }
 
 /**
- * Pulls the deep-link URL pattern out of a scanned QR/barcode value.
- * The /api/v1/items/[id]/barcode QR endpoint encodes
- *   <origin>/p/items/<uuid>          (current — public read-only page)
- *   <origin>/dashboard/inventory/<uuid>  (legacy — pre-2026-05-06 stickers)
- *   <origin>/dashboard/books/<uuid>      (legacy)
- * so we accept any of the three for back-compat with already-printed
- * labels.
- */
-function parseItemId(scanned: string): string | null {
-  const match = scanned.match(
-    /\/(?:p\/items|dashboard\/(?:inventory|books))\/([0-9a-f-]{36})/i,
-  );
-  return match?.[1] ?? null;
-}
-
-/**
  * Pulls the signature token out of a scanned WAREHOUSE PACKING-SLIP QR.
  * That QR encodes `<origin>/orders/sign/<token>` — a public, token-scoped
  * proof-of-delivery signature page. Returns the token, or null for any other
@@ -179,6 +188,9 @@ function formatCurrency(n: number): string {
 
 export default function Scan() {
   const router = useRouter();
+  // A Design adopted from the account waits while this tab is focused, so the
+  // look never switches in the middle of a scan (Liquid Glass item 32).
+  useHoldAppearanceAdoptionWhileFocused('scan');
   const { user } = useAuth();
   // Decides whether the stock-in-other-warehouses read is needed at all:
   // managers and above see every holding and skip it (0371).
@@ -197,7 +209,14 @@ export default function Scan() {
   // The cards and sheets follow the device's mode; the camera chrome is dark
   // in both (CAMERA, below). `colors` is the mode's palette, for icons.
   const { mode: themeMode, c: colors } = useTheme();
-  const styles = SCAN_STYLES[themeMode];
+  // Liquid Glass (iOS-Scan.dc.html): the camera chrome as the board's dark
+  // glass over the camera, the result and add sheets as glass sheets, every
+  // element in its place with Classic's style keys (the glass values laid
+  // over them); every control, figure and message Classic shows stays.
+  const lg = useGlass();
+  const styles = lg
+    ? withGlass(SCAN_STYLES[themeMode], glassScanStyles(lg))
+    : SCAN_STYLES[themeMode];
   // The light status bar goes with the dark camera bar, and only while this
   // tab is the one on screen (tabs stay mounted behind each other) with
   // nothing over the bar. The drawer and the packing-slip signature pad cover
@@ -212,7 +231,15 @@ export default function Scan() {
   const [item, setItem] = React.useState<FoundItem | null>(null);
   const [addBook, setAddBook] = React.useState<IsbnLookupResult | null>(null);
   const [addItem, setAddItem] = React.useState<UpcLookupResult | null>(null);
+  // The add cards create items: offered by the one rule for create controls
+  // (screen-access.ts createControlOffer), as the server requires
+  // items:create. Finding this workspace's own items is for everyone.
+  const createOffer = useCreateControlOffer('items:create');
+  const canCreateItems = createOffer === 'offered';
   const [busy, setBusy] = React.useState(false);
+  // The change a quick-adjust button stands for while its reason sheet is
+  // open (ManualAdjustSheet); null when the sheet is closed.
+  const [adjustDelta, setAdjustDelta] = React.useState<number | null>(null);
   const [lastCode, setLastCode] = React.useState<string | null>(null);
   const [signatureToken, setSignatureToken] = React.useState<string | null>(null);
   const [signatureModalVisible, setSignatureModalVisible] = React.useState(false);
@@ -240,8 +267,10 @@ export default function Scan() {
 
 
   /** Loads an item's rich detail (with image + location name) by id. */
-  async function loadItemById(id: string): Promise<FoundItem | null> {
-    if (!orgId) return null;
+  async function loadItemById(id: string): Promise<FoundItem | null | 'failed'> {
+    // No workspace known yet: nothing can be looked up in it, which is a
+    // failed lookup (said as one), never "not in this workspace".
+    if (!orgId) return 'failed';
     // STOCK IN WAREHOUSES THIS MEMBER CANNOT SEE (0371). It needs only the id,
     // so it starts NOW, alongside the item read, never chained after the
     // holdings read below. It never rejects; a failure resolves 'unavailable'.
@@ -249,7 +278,7 @@ export default function Scan() {
     // Marks when this read was SENT, which is what unconfirmed-stock.ts
     // judges it on.
     const reportRead = unconfirmedStock.beginRead(id);
-    const { data: row } = await supabase
+    const { data: row, error: rowError } = await supabase
       .from('inventory_items')
       .select(
         `id, name, sku, barcode, quantity_on_hand, status, reorder_point,
@@ -260,6 +289,8 @@ export default function Scan() {
       .eq('id', id)
       .is('deleted_at', null)
       .maybeSingle();
+    // A read that failed is said as failed, never as "not in inventory".
+    if (rowError) return 'failed';
     if (!row) return null;
     // Every read of the total reports to the unconfirmed-stock store, whichever
     // path asked for it (a scan, a placement pick, the re-read after an
@@ -347,14 +378,19 @@ export default function Scan() {
    *   - >1 matches → sets `placementChoices` so the picker sheet renders,
    *     and returns 'ambiguous' so the caller does NOT treat this as a
    *     miss (it very much exists — the user just needs to say which row).
+   *   - the read failed → 'failed': said as a failed lookup, never as "not
+   *     in inventory" (which would offer to add what may well exist).
    */
-  async function loadItemByValue(value: string): Promise<FoundItem | null | 'ambiguous'> {
-    if (!orgId) return null;
+  async function loadItemByValue(
+    value: string,
+  ): Promise<FoundItem | null | 'ambiguous' | 'failed'> {
+    // No workspace known yet: a failed lookup, as in loadItemById.
+    if (!orgId) return 'failed';
     // Strip characters that would break the `.or(...)` filter string (a
     // stray `,`/`()`/`%` in a scanned barcode would otherwise be parsed as
     // extra filter clauses) — mirrors the web lookup route's sanitization.
     const safe = sanitizeScanCode(value);
-    const { data: rows } = await supabase
+    const { data: rows, error } = await supabase
       .from('inventory_items')
       .select(
         `id, sku, barcode, charter_id, bin_location, quantity_on_hand, item_type, custom_fields,
@@ -363,6 +399,7 @@ export default function Scan() {
       .eq('organization_id', orgId)
       .or(`barcode.eq.${safe},sku.eq.${safe}`)
       .is('deleted_at', null);
+    if (error) return 'failed';
 
     const candidates: ScanCandidate[] = ((rows ?? []) as Record<string, unknown>[]).map((r) => {
       const charterRaw = r.charter as { name?: string | null } | { name?: string | null }[] | null;
@@ -434,7 +471,11 @@ export default function Scan() {
     setBusy(true);
     const found = await loadItemById(candidate.id);
     setBusy(false);
-    if (found) showScannedItem(found);
+    if (found === 'failed') {
+      Alert.alert(SCAN_LOOKUP_FAILED.title, SCAN_LOOKUP_FAILED.message, [
+        { text: 'OK', onPress: reset },
+      ]);
+    } else if (found) showScannedItem(found);
     else reset();
   }
 
@@ -498,10 +539,29 @@ export default function Scan() {
       return;
     }
 
+    if (found === 'failed') {
+      // The workspace could not be asked (offline, a timeout): said as such,
+      // for everyone, and nothing else is looked up or offered.
+      Alert.alert(SCAN_LOOKUP_FAILED.title, SCAN_LOOKUP_FAILED.message, [
+        { text: 'OK', onPress: reset },
+      ]);
+      setBusy(false);
+      return;
+    }
+
     if (!found) {
-      // Not in inventory yet. If the code looks like an ISBN, try the
-      // book-lookup pipeline and offer one-tap add. Otherwise just
-      // show the standard not-found alert.
+      // Not in inventory yet. Where no create control is offered, that is
+      // said, and neither lookup below is sent: they exist to prefill a new
+      // item (and the product one requires items:create on the server).
+      // Otherwise, if the code looks like an ISBN, try the book-lookup
+      // pipeline and offer one-tap add.
+      if (!canCreateItems) {
+        Alert.alert(SCAN_CODE_NOT_FOUND.title, SCAN_CODE_NOT_FOUND.message, [
+          { text: 'OK', onPress: reset },
+        ]);
+        setBusy(false);
+        return;
+      }
       if (looksLikeIsbn(data)) {
         try {
           const res = await api<IsbnLookupResult>(
@@ -592,7 +652,7 @@ export default function Scan() {
     const found = await loadItemById(itemId);
     // A failed read (null) keeps the card; loadItemById has already reported
     // any total it did read to the unconfirmed-stock store.
-    if (seq !== rereadSeq.current || !found) return;
+    if (seq !== rereadSeq.current || !found || found === 'failed') return;
     setItem((prev) => (prev && prev.id === itemId ? found : prev));
   }
 
@@ -638,47 +698,62 @@ export default function Scan() {
    * the item screen's sender: a 4xx is a refusal (nothing was written), and a
    * network failure, timeout or 5xx is UNCONFIRMED — said so, never retried,
    * and the on-hand is labelled until a read shows the write or the write can
-   * no longer land (src/lib/unconfirmed-stock.ts).
+   * no longer land (src/lib/unconfirmed-stock.ts). The one 5xx that is a
+   * refusal is the 503 the server marks as refused before any write, when it
+   * could not check the caller's access (docket S26): "Adjustment not saved",
+   * shown like any refusal, with no label.
    *
    * Reload cost per SAVED tap is still zero reads: the answer carries the
    * total. Only an unconfirmed outcome (or a saved one without a total) re-reads
    * the card: once right away, and once more when the bound passes if the
    * label is still up.
    */
-  async function adjust(delta: number) {
-    if (!item) return;
+  async function adjust(
+    delta: number,
+    reason: StockReasonChoice,
+    acknowledgedPurchaseOrderIds: readonly string[] = [],
+  ): Promise<ItemAdjustOutcome | null> {
+    if (!item) return null;
     const itemId = item.id;
     // Any re-read already in flight started before this write: its total must
     // not repaint over this write's answer.
     rereadSeq.current++;
     setBusy(true);
     const outcome = await submitItemAdjust(itemId, delta, {
-      defaultReason: SCAN_ADJUST_REASON,
+      reason,
+      acknowledgedPurchaseOrderIds,
       shownTotal: item.quantity_on_hand,
     });
     setBusy(false);
+    // The open purchase order warning: nothing was written, and the sheet
+    // shows the orders.
+    if (outcome.kind === 'open_po') return outcome;
     // 'queued' cannot happen here: this tab passes no `offline`, so a tap with
     // no connection is attempted and reported like any other failure. It is
     // handled with the refusal only so the type stays exhaustive.
     if (outcome.kind === 'refused' || outcome.kind === 'queued') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
-      return;
+      return outcome;
     }
+    // Saved or unconfirmed: the sheet closes (a sheet still holding the same
+    // change after an unconfirmed write is one tap from applying it twice).
+    setAdjustDelta(null);
     if (outcome.kind === 'unconfirmed') {
       Alert.alert(outcome.alert.title, outcome.alert.message);
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     const q = outcome.quantityOnHand;
     if (q === null) {
       // Written, but no total came back: the store labels the number as old
       // until this read replaces it.
       void rereadShownItem(itemId);
-      return;
+      return outcome;
     }
     // State updated only AFTER the write lands — an optimistic update next to
     // a failed write hides the failure completely (recurring pattern #22).
     setItem((prev) => (prev && prev.id === itemId ? { ...prev, quantity_on_hand: q } : prev));
+    return outcome;
   }
 
   // The shown item's doubt, and one re-read when its bound passes (that read
@@ -692,6 +767,34 @@ export default function Scan() {
     if (!shownItemId) return;
     return unconfirmedStock.onBoundPassed(shownItemId, () => onBoundPassed(shownItemId));
   }, [shownItemId]);
+
+  /**
+   * A photo, where no create control is offered: the codes it carried
+   * (scan-add-gate.ts photoCodes), looked up in this workspace's own items.
+   * A match is shown (several placements open the picker), a failed lookup is
+   * said, and "Nothing in this workspace matches this photo." only when
+   * nothing matched.
+   */
+  async function showPhotoMatchInWorkspace(codes: string[]) {
+    for (const value of codes) {
+      const found = await loadItemByValue(value);
+      if (found === 'failed') {
+        Alert.alert(SCAN_PHOTO_LOOKUP_FAILED.title, SCAN_PHOTO_LOOKUP_FAILED.message, [
+          { text: 'OK', onPress: reset },
+        ]);
+        return;
+      }
+      if (found === 'ambiguous') return;
+      if (found) {
+        showScannedItem(found);
+        return;
+      }
+    }
+    // OK goes back to scanning, as a code's "Not found" does.
+    Alert.alert(SCAN_PHOTO_NOT_FOUND.title, SCAN_PHOTO_NOT_FOUND.message, [
+      { text: 'OK', onPress: reset },
+    ]);
+  }
 
   /**
    * Cover-ID flow. Opens the camera, captures a cover photo, uploads it
@@ -756,6 +859,14 @@ export default function Scan() {
           mimeType: ext === 'jpg' ? 'image/jpeg' : `image/${ext}`,
         },
       });
+
+      // Where no create control is offered, the code the photo carried is
+      // looked up in this workspace's own items only (the cards below, and
+      // the lookups that prefill them, are for creating an item).
+      if (!canCreateItems) {
+        await showPhotoMatchInWorkspace(photoCodes(vision));
+        return;
+      }
 
       // GENERAL PRODUCT (not a book): flow into the UPC/new-item pipeline
       // instead of the book one. If Vision read a UPC off the packaging,
@@ -856,9 +967,10 @@ export default function Scan() {
   }
 
   /**
-   * Open the camera, capture a photo, upload to the item-images bucket,
-   * and register a new item_images row. Replaces the displayed thumb so
-   * the user sees their capture immediately.
+   * Open the camera, capture a photo, and send it through the server
+   * (lib/item-photo-upload.ts: the server checks it, makes its thumbnail and
+   * writes its item_images row). Replaces the displayed thumb so the user
+   * sees their capture immediately.
    */
   async function capturePhoto() {
     if (!item || !orgId) return;
@@ -877,13 +989,7 @@ export default function Scan() {
     setBusy(true);
     try {
       const asset = result.assets[0];
-      // The photo, resized on the device (~400 KB JPEGs instead of
-      // multi-megapixel phone photos), and its thumbnail beside it, so lists
-      // never need the full photo (lib/item-photo-upload.ts builds both paths).
-      const upload = await uploadItemPhoto({ supabase, orgId, itemId, uri: asset.uri });
-      if (!upload.ok) throw new Error(upload.error);
-      const path = upload.path;
-
+      // The item's main photo only when it has none yet, as before.
       const { data: existing } = await supabase
         .from('item_images')
         .select('id')
@@ -892,14 +998,17 @@ export default function Scan() {
         .limit(1);
       const isFirst = !existing || existing.length === 0;
 
-      const { error: insErr } = await supabase.from('item_images').insert({
-        organization_id: orgId,
-        item_id: itemId,
-        storage_path: path,
-        thumb_path: upload.thumbPath,
-        is_primary: isFirst,
+      // Resized on the device (~400 KB JPEGs instead of multi-megapixel phone
+      // photos), then mint, upload and finalize: the server checks the photo,
+      // makes its thumbnail and writes its row. A refusal reads as the
+      // server's own sentence.
+      const upload = await uploadItemPhoto({
+        itemId,
+        uri: asset.uri,
+        placement: { kind: 'add', primary: isFirst },
       });
-      if (insErr) throw new Error(insErr.message);
+      if (!upload.ok) throw new Error(upload.error);
+      const path = upload.path;
 
       const signedUrl = await signItemImage(path);
       if (signedUrl) {
@@ -920,6 +1029,7 @@ export default function Scan() {
   if (!permission.granted) {
     return (
       <SafeAreaView style={styles.page} edges={['top']}>
+        {lg ? <SceneBackground /> : null}
         <View style={styles.permission}>
           <Text style={styles.permTitle}>Camera access needed</Text>
           <Text style={styles.permBody}>
@@ -1043,6 +1153,9 @@ export default function Scan() {
 
   return (
     <View style={styles.container}>
+      {/* Liquid Glass: this page is dark in every scheme, and the tab bar
+          over it draws its Night look while this page is mounted (LG-1). */}
+      {lg ? <CameraGround /> : null}
       {/* The camera bar is dark in both modes, so the clock and battery over
           it are light while this tab is the one on screen and neither the
           drawer nor the signature pad covers the bar. */}
@@ -1123,7 +1236,7 @@ export default function Scan() {
               <ScanReticle />
               <View style={styles.caption}>
                 <Text style={styles.reticleLabel} maxFontSizeMultiplier={EYEBROW_CAP}>
-                  — ALIGN BARCODE
+                  {lg ? 'ALIGN BARCODE' : '— ALIGN BARCODE'}
                 </Text>
                 {scanning && !item ? (
                   <Text style={styles.hint}>Point at a barcode or QR code</Text>
@@ -1132,6 +1245,7 @@ export default function Scan() {
             </View>
           ) : !cardUp ? (
             <View style={styles.coverCta} pointerEvents="auto">
+              {lg ? <GlassSheetBackdrop /> : null}
               <Text style={styles.coverHint}>
                 Snap a clear photo of the front cover. Vision will read the
                 title and author.
@@ -1150,6 +1264,8 @@ export default function Scan() {
 
         {item && (
           <View style={styles.sheet}>
+            {lg ? <GlassSheetBackdrop /> : null}
+            {lg ? <View style={glassScanStyles(lg).grabber} /> : null}
             <ScrollView contentContainerStyle={styles.sheetContent}>
               <View style={styles.headerRow}>
                 {item.image_url ? (
@@ -1259,14 +1375,16 @@ export default function Scan() {
                 </View>
               )}
 
-              {/* Quick adjust, the reference's stepper buttons. Each tap is a
-                  write the server answers before the number moves. */}
+              {/* Quick adjust, the reference's stepper buttons. Each opens the
+                  adjust sheet with its change filled in: every by-hand change
+                  needs a reason. The save is a write the server answers before
+                  the number moves. */}
               {canQuickAdjust && (
                 <View style={styles.actions}>
-                  <ActionBtn label="−1" onPress={() => void adjust(-1)} disabled={busy} />
-                  <ActionBtn label="+1" onPress={() => void adjust(1)} disabled={busy} />
-                  <ActionBtn label="+5" onPress={() => void adjust(5)} disabled={busy} />
-                  <ActionBtn label="+25" onPress={() => void adjust(25)} disabled={busy} />
+                  <ActionBtn label="−1" onPress={() => setAdjustDelta(-1)} disabled={busy} />
+                  <ActionBtn label="+1" onPress={() => setAdjustDelta(1)} disabled={busy} />
+                  <ActionBtn label="+5" onPress={() => setAdjustDelta(5)} disabled={busy} />
+                  <ActionBtn label="+25" onPress={() => setAdjustDelta(25)} disabled={busy} />
                 </View>
               )}
 
@@ -1327,7 +1445,7 @@ export default function Scan() {
             are, and the number pad of Initial qty has no key that puts it
             away; insetting the scroll by the keyboard (iOS) lets the form
             scroll clear of it and brings the focused box into view. */}
-        {addBook && (
+        {addBook && (canCreateItems || addBook.existingItem) && (
           <View style={styles.addWrap}>
             <ScrollView contentContainerStyle={styles.addContent} automaticallyAdjustKeyboardInsets>
               <AddBookCard
@@ -1338,7 +1456,7 @@ export default function Scan() {
                   setAddBook(null);
                   void (async () => {
                     const found = await loadItemById(id);
-                    if (found) showScannedItem(found);
+                    if (found && found !== 'failed') showScannedItem(found);
                     else reset();
                   })();
                 }}
@@ -1347,7 +1465,7 @@ export default function Scan() {
           </View>
         )}
 
-        {addItem && (
+        {addItem && (canCreateItems || addItem.existingItem) && (
           <View style={styles.addWrap}>
             <ScrollView contentContainerStyle={styles.addContent} automaticallyAdjustKeyboardInsets>
               <AddItemCard
@@ -1358,7 +1476,7 @@ export default function Scan() {
                   setAddItem(null);
                   void (async () => {
                     const found = await loadItemById(id);
-                    if (found) showScannedItem(found);
+                    if (found && found !== 'failed') showScannedItem(found);
                     else reset();
                   })();
                 }}
@@ -1369,6 +1487,8 @@ export default function Scan() {
 
         {placementChoices && (
           <View style={styles.sheet}>
+            {lg ? <GlassSheetBackdrop /> : null}
+            {lg ? <View style={glassScanStyles(lg).grabber} /> : null}
             <ScrollView contentContainerStyle={styles.sheetContent}>
               <Text style={styles.pickerTitle}>Multiple placements found</Text>
               <Text style={styles.pickerSubtitle}>{scanPickerSubtitle(placementChoices)}</Text>
@@ -1404,6 +1524,23 @@ export default function Scan() {
           </View>
         )}
       </View>
+
+      {item ? (
+        <ManualAdjustSheet
+          visible={adjustDelta !== null}
+          itemName={item.name}
+          unitOfMeasure={null}
+          quantityOnHand={item.quantity_on_hand}
+          delta={adjustDelta ?? 1}
+          busy={busy}
+          onClose={() => setAdjustDelta(null)}
+          onSubmit={adjust}
+          onOpenOrder={(purchaseOrderId) => {
+            setAdjustDelta(null);
+            router.push({ pathname: '/po/[id]', params: { id: purchaseOrderId } } as never);
+          }}
+        />
+      ) : null}
 
       {signatureToken ? (
         <SignaturePadModal
@@ -1456,6 +1593,7 @@ function useReduceMotion(): boolean | null {
  */
 function ScanReticle() {
   const styles = useScanStyles();
+  const lg = useGlass();
   const reduceMotion = useReduceMotion();
   // 0 = top, 1 = bottom — interpolated to translateY across the reticle's
   // interior so the line never crosses the corner brackets.
@@ -1487,15 +1625,25 @@ function ScanReticle() {
   }, [t, reduceMotion]);
   const translateY = t.interpolate({
     inputRange: [0, 1],
-    outputRange: [SCAN_LINE_TOP, SCAN_LINE_BOTTOM],
+    // Liquid Glass: the board's 150pt-tall finder, the same 10 / 12 insets.
+    outputRange: lg
+      ? [SCAN_LINE_TOP, GLASS_RETICLE.height - 12]
+      : [SCAN_LINE_TOP, SCAN_LINE_BOTTOM],
   });
+  // Liquid Glass: the board's finder (white corners, the mint beam).
   return (
-    <View style={styles.reticle}>
-      <View style={[styles.corner, styles.cornerTL]} />
-      <View style={[styles.corner, styles.cornerTR]} />
-      <View style={[styles.corner, styles.cornerBL]} />
-      <View style={[styles.corner, styles.cornerBR]} />
-      <Animated.View style={[styles.scanLine, { transform: [{ translateY }] }]} />
+    <View style={[styles.reticle, lg && glassScanStyles(lg).reticle]}>
+      <View style={[styles.corner, styles.cornerTL, lg && glassReticleCorner(lg, 'TL')]} />
+      <View style={[styles.corner, styles.cornerTR, lg && glassReticleCorner(lg, 'TR')]} />
+      <View style={[styles.corner, styles.cornerBL, lg && glassReticleCorner(lg, 'BL')]} />
+      <View style={[styles.corner, styles.cornerBR, lg && glassReticleCorner(lg, 'BR')]} />
+      <Animated.View
+        style={[
+          styles.scanLine,
+          lg && glassScanStyles(lg).scanLine,
+          { transform: [{ translateY }] },
+        ]}
+      />
     </View>
   );
 }
@@ -1508,16 +1656,18 @@ function ScanReticle() {
  */
 function LocRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   const styles = useScanStyles();
+  const lg = useGlass();
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
   return (
     <View style={[styles.locRow, stacked && styles.locRowStacked]}>
-      <Text style={styles.locLabel}>{label}</Text>
+      <Text style={[styles.locLabel, lg && glassScanStyles(lg).locLabel]}>{label}</Text>
       {/* locValueFit: a value longer than the row ("+12 in other warehouses",
           a long rack name, or any value at a large text size) wraps inside
           the row instead of running past the sheet's edge. */}
       <Text
         style={[
           styles.locValue,
+          lg && glassScanStyles(lg).locValue,
           styles.locValueFit,
           stacked && styles.locValueStacked,
           mono && styles.locValueMono,
@@ -1540,6 +1690,7 @@ function ActionBtn({
   disabled?: boolean;
 }) {
   const styles = useScanStyles();
+  const lg = useGlass();
   return (
     <Pressable
       onPress={onPress}
@@ -1548,11 +1699,15 @@ function ActionBtn({
       accessibilityState={{ disabled: Boolean(disabled) }}
       style={({ pressed }) => [
         styles.actionBtn,
+        lg && glassScanStyles(lg).actionBtn,
         pressed && styles.pressed,
         disabled && styles.disabled,
       ]}
     >
-      <Text style={styles.actionLabel} maxFontSizeMultiplier={STEP_CAP}>
+      <Text
+        style={[styles.actionLabel, lg && glassScanStyles(lg).actionLabel]}
+        maxFontSizeMultiplier={STEP_CAP}
+      >
         {label}
       </Text>
     </Pressable>
@@ -1561,9 +1716,11 @@ function ActionBtn({
 
 function CenterMessage({ children }: { children: React.ReactNode }) {
   const styles = useScanStyles();
+  const lg = useGlass();
   return (
-    <View style={[styles.page, styles.center]}>
-      <Text style={styles.centerText}>{children}</Text>
+    <View style={[styles.page, styles.center, lg && glassScanStyles(lg).page]}>
+      {lg ? <SceneBackground /> : null}
+      <Text style={[styles.centerText, lg && glassScanStyles(lg).centerText]}>{children}</Text>
     </View>
   );
 }

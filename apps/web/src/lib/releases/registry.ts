@@ -27,6 +27,6849 @@ import type { Release } from '@stockpilot/core';
  * change. docs/releases/PUBLISHING.md is the workflow.
  */
 export const RELEASES: Release[] = [
+  // DRAFT: the Liquid Glass release (RELEASE.md section 2 item 4), from
+  // docket-2026-10-24/whatsnew-lg/registry-release.ts, written 2026-11-09
+  // against feat/liquid-glass b64bd37cc and added here at cb4f4949d. A draft
+  // never leaves the server (logic.ts visibleReleases and registryFingerprint;
+  // registry.liquid-glass-draft.test.ts). Publish at G5 only, after the G3
+  // phone update shows iOS launches: status 'published', publishedAt the whole
+  // minute at or after both the web default deployment going live and the
+  // first iOS launch, the re-pins of RELEASE.md R-6, and every line marked
+  // RECHECK below read again at the release head and the marker removed
+  // (RECHECK is deliberately not a word the publish guard looks for, so grep
+  // this block for it before publishing).
+  {
+    id: 'liquid-glass-2026-11',
+    revision: 1,
+    // Liquid Glass: web G2b (NEXT_PUBLIC_LIQUID_GLASS=default) and phone G3 (OTA for runtime 1.4.0 with
+    // EXPO_PUBLIC_LIQUID_GLASS=default). Claims checked against b64bd37cc:
+    // - Design and Theme words: apps/web/src/components/theme/appearance-select.tsx:51-77 (Liquid Glass, Classic;
+    //   Light, Dark, System); phone apps/mobile/src/lib/appearance/labels.ts:31-44.
+    // - Day/Night by Theme: appearance-select.tsx:55 ("Day or Night follows your Theme"); plan D3 (revised R1, R2).
+    // - Account menu: components/dashboard/user-menu.tsx:182-204 (Design above Theme, only when the build has glass);
+    //   trigger named "Account menu for ..." (:104). Header menu: components/theme/theme-toggle.tsx:79-94; in the
+    //   dashboard top bar only from 680 px of bar width (components/dashboard/topbar.tsx:329-331); on the sign-in pages
+    //   ((auth)/layout.tsx:72,80), invite, onboarding, marketing headers, external pages (external-shell.tsx:132:
+    //   RECHECK until stage 4 lane L2a is merged and walked; README RECHECK 3).
+    // - Settings > Profile > Appearance: settings/profile/page.tsx:101-110, components/settings/appearance-panel.tsx
+    //   (status lines appearance-select.tsx:135-150).
+    // - Intro notice: appearance-provider.tsx:207-211 (web), phone labels.ts:108-114 (Home card).
+    // - Crash fallback and recovery: appearance-provider.tsx:207 ("Liquid Glass hit a problem, so StockPilot opened in
+    //   the classic look."), the error boundaries' Use classic design (app/error.tsx:57, (dashboard)/error.tsx:101,
+    //   global-error.tsx:253).
+    // - Account sync: server/actions/appearance.ts (self row only); the web reads the row when the dashboard names the
+    //   person (appearance-provider.tsx:166-171); the phone reads it at the first start of the new JS within the 4 s
+    //   cap and later at a calm moment (REVISION-DEFAULT R9). RECHECK on the lab walk: a Theme chosen on the phone is
+    //   adopted by the web, and the reverse.
+    // - Print and documents never glass: EXEMPT_PATHS (appearance-flag.ts:47) for the order print page; the signature
+    //   pad and label sheet carry data-appearance-exempt; emails and server PDFs are not rendered by the web app's CSS
+    //   (plan Q15, 4.8). RECHECK stage 4 kept every print, PDF, export and signature output unchanged.
+    // - Accessibility (web): styles/liquid-glass/materials.css:73-91 (prefers-reduced-transparency or
+    //   prefers-contrast: more: no blur, opaque materials), :92-107 (the same under data-lg-material="reduced"),
+    //   :109 on (forced-colors: system colours); the reduced attribute is set only on browsers that report
+    //   deviceMemory, at 2 GB or less or 2 cores or less (appearance-script.ts:80-84), i.e. Chromium browsers.
+    //   Safari and Firefox do not report Reduce transparency (REVISION-DEFAULT R11, verified there).
+    // - Phone material: apps/mobile/src/lib/appearance/material.ts selectMaterial (glass on iOS 26+ with the module;
+    //   blur below; opaque with Reduce Transparency, a low-end device: year class before 2019 or under 3 GB, Android).
+    //   RECHECK until the REAL iOS 26 iPhone walk after G3 (RELEASE.md section 6 step 6; DECISIONS "RELEASE PREP
+    //   REVIEW" item 3): "On iOS 26 and later the bars use Apple's Liquid Glass" rests on build 54 linking
+    //   expo-glass-effect, which is inferred (expo-router's native stack needs it), not yet seen on a real device. If
+    //   the walk shows frosted bars on iOS 26, drop the sentence here and in appstore-whats-new.txt (README RECHECK 10).
+    // - "Chrome and Edge ... little memory or few processor cores": isLowPowerBrowser (appearance-script.ts:80-84):
+    //   deviceMemory reported AND (2 GB or less OR 2 cores or less).
+    //   Tab bar capsule and round Scan button: plan 5.2 / IosTabBar board, built in stage 4 lane native-core: RECHECK.
+    // - Phone Theme now forces Light or Dark: labels.ts:41-43 and os-scheme.ts (REVISION-DEFAULT R9, "Dark or Light
+    //   fixes the OS scheme in both designs"): RECHECK on the simulator.
+    // - Phone footnote: labels.ts:88-89.
+    // - Phones before 1.4.0: runtimeVersion appVersion (app.config.ts:51-53), the OTA targets 1.4.0 only (R9).
+    // - "Every page ... still there": BRIEF (every feature stays) and the stage 5 parity and coverage checks: RECHECK
+    //   when stage 4 and 5 are done.
+    // - The stockroom picture: the scene illustrations (stage3/scene-assets.md), shipped once lg/scene-assets is
+    //   merged: RECHECK.
+    // Who is told: every entry has no audience (every member sees the look); the one link is
+    // /dashboard/settings/profile, which registry.test.ts:561-570 lists as open to every member.
+    status: 'draft',
+    title:
+      'StockPilot opens in a new look, Liquid Glass, and the previous design is one choice away',
+    summary:
+      'StockPilot now opens in Liquid Glass, a new look on the web and, after the latest update, in the mobile app. Day glass goes with your Light theme and Night glass with Dark, and System follows your device. Every page and button is still there under the same name. To use the previous look, choose Design, Classic in your account menu on the web, or in Settings, Appearance in the mobile app. Your choice is saved to your account.',
+    // RECHECK at publish: the instant (see the header). This placeholder keeps the registry newest-first.
+    // Moved when main was merged in after #493 and #494 (2026-11-10; was: '2026-11-09T12:00:00Z'): the Add all
+    // release below is dated 2026-11-10T21:50:00Z, and dates must not increase going down, so the placeholder is
+    // that same minute. Move it again whenever a release is published below this draft.
+    // Moved again by docs/whatsnew-returns-1112 (2026-11-12; was: '2026-11-10T21:50:00Z'): the returns release
+    // below is dated 2026-11-12T08:42:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whatsnew-phone-1112 (2026-11-12; was: '2026-11-12T08:42:00Z'): the phone appearance and
+    // returns release below is dated 2026-11-12T19:30:00Z, so the placeholder is that same minute. If the
+    // integrator moves that release's minute, move this one with it.
+    // Moved again by docs/whats-new-2026-11-13 (2026-11-13; was: '2026-11-12T19:30:00Z'): the Release count
+    // release below is dated 2026-11-13T08:18:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whatsnew-emailed-links-1113 (2026-11-13; was: '2026-11-13T08:18:00Z'): the emailed
+    // links release below is dated 2026-11-13T17:39:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: '2026-11-13T17:39:00Z'): the
+    // phone authenticator code and access check releases below share one minute, so the placeholder is that
+    // same minute. Set at merge (2026-11-14): the same value as those two releases' publishedAt.
+    // Moved again by docs/whats-new-order-request-alerts (2026-11-14; was: '2026-11-14T01:24:00Z'): the order
+    // request alerts release below is dated 2026-11-14T17:58:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-screens-by-access (2026-11-14; was: '2026-11-14T17:58:00Z'): the
+    // phone screens by access release below is dated 2026-11-14T18:44:00Z, so the placeholder is that same
+    // minute. Set at merge (2026-11-14): the same value as that release's publishedAt.
+    // Moved again by docs/whats-new-count-read-rule (2026-11-15; was: '2026-11-14T18:44:00Z'): the count read
+    // rule and email change releases below share one minute, 2026-11-15T00:03:00Z, so the placeholder is
+    // that same minute.
+    // Moved again by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: '2026-11-15T00:03:00Z'):
+    // the settings release below is dated 2026-11-15T04:13:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-navigation-keeps-choices (2026-11-15; was: '2026-11-15T04:13:00Z'): the
+    // navigation release below is dated 2026-11-15T04:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-invitation-audit (2026-11-15; was: '2026-11-15T04:45:00Z'): the
+    // invitation audit release below is dated 2026-11-15T17:39:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-api-key-audit (2026-11-15; was: '2026-11-15T17:39:00Z'): the API key
+    // audit release below is dated 2026-11-15T21:37:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-authenticator-set-up-first (2026-11-15; was: '2026-11-15T21:37:00Z'):
+    // the authenticator set-up release below is dated 2026-11-15T23:48:00Z, so the placeholder is that
+    // same minute.
+    // Moved again by docs/whats-new-delete-account-confirm (2026-11-16; was: '2026-11-15T23:48:00Z'):
+    // the delete account release below is dated 2026-11-16T04:03:00Z, so the placeholder is that same
+    // minute.
+    // Moved again by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was:
+    // '2026-11-16T04:03:00Z'): the Integrations and schedule event release below is dated
+    // 2026-11-16T09:39:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was:
+    // '2026-11-16T09:39:00Z'): the emptied fields and schedule completion release below is dated
+    // 2026-11-16T12:33:00Z, so the placeholder is that same minute.
+    // Moved again by docs/releases-low-critical-pages (2026-11-18; was: '2026-11-16T12:33:00Z'): the Low +
+    // critical pages and list value release below is dated 2026-11-18T10:00:00Z, so the placeholder is that
+    // same minute.
+    // Moved again by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: '2026-11-18T10:00:00Z'): the
+    // receiving release below is dated 2026-11-19T05:20:00Z (the whole minute after its change went live),
+    // so the placeholder is that same minute.
+    // Moved again by docs/whats-new-small-fixes-1119 (2026-11-19; was: '2026-11-19T05:20:00Z'): the export,
+    // receipt and access release below is dated 2026-11-19T16:00:00Z (a stand-in until the integrator sets
+    // the real minute at merge), so the placeholder is that same minute.
+    // Moved again by docs/whats-new-2026-11-19-errors (2026-11-19; was: '2026-11-19T16:00:00Z'): the count
+    // start access check release below is dated 2026-11-19T20:41:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-2026-11-21-phone (2026-11-21; was: '2026-11-19T20:41:00Z'): the phone
+    // authenticator set-up release below is dated 2026-11-21T02:31:00Z (a whole minute after its phone
+    // update was launched on a phone), so the placeholder is that same minute.
+    // Moved again by docs/whats-new-blocked-activity (2026-11-21; was: '2026-11-21T02:31:00Z'): the Blocked
+    // activity release below is dated 2026-11-21T18:19:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: '2026-11-21T18:19:00Z'): the
+    // Blocked activity current password and set-up code release below is dated 2026-11-22T05:42:00Z, so the
+    // placeholder is that same minute.
+    // Moved again by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: '2026-11-22T05:42:00Z'): the
+    // sign-in alerts release below is dated 2026-11-22T06:08:00Z (the minute #635 went live), so the
+    // placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-large-text (2026-11-23; was: '2026-11-22T06:08:00Z'): the phone
+    // large text release below is dated 2026-11-23T06:00:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-recovery-code (2026-11-23; was: '2026-11-23T06:00:00Z'): the recovery
+    // code release below is dated 2026-11-23T06:30:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-upload-checks (2026-11-28; was: '2026-11-23T06:30:00Z'): the upload
+    // checks release below is dated 2026-11-28T06:57:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-vendor-risk (2026-11-28; was: '2026-11-28T06:57:00Z'): the vendor
+    // risk reviews release below is dated 2026-11-28T11:30:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-policy-signoff (2026-11-28; was: '2026-11-28T11:30:00Z'): the policy
+    // sign-off release below is dated 2026-11-28T16:20:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-policy-signoff-phone (2026-11-28; was: '2026-11-28T16:20:00Z'): the phone
+    // policy sign-off release below is dated 2026-11-28T17:25:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-upload-messages (2026-11-29; was: '2026-11-28T17:25:00Z'): the clearer
+    // upload messages release below is dated 2026-11-29T07:09:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-photos (2026-11-30; was: '2026-11-29T07:09:00Z'): the phone item
+    // photos release below is dated 2026-11-30T11:23:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-bundle-search (2026-11-30; was: '2026-11-30T11:23:00Z'): the bundle
+    // component search release below is dated 2026-11-30T23:22:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-po-import-number (2026-12-01; was: '2026-11-30T23:22:00Z'): the PO import
+    // number release below is dated 2026-12-01T00:17:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-maintenance-photos-link (2026-12-01; was: '2026-12-01T00:17:00Z'): the
+    // maintenance photos link release below is dated 2026-12-01T11:08:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-stock-guards (2026-12-01; was: '2026-12-01T11:08:00Z'): the stock entry guards
+    // release below is dated 2026-12-01T16:30:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: '2026-12-01T16:30:00Z'): the rack
+    // and crate release below is dated 2026-12-01T20:50:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes
+    // and maintenance release below is dated 2026-12-02T02:39:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: '2026-12-02T02:39:00Z'): the sign-in
+    // alert network mark release below is dated 2026-12-02T10:40:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-count-screen-large-text (2026-12-02; was: '2026-12-02T10:40:00Z'): the open cycle
+    // count at the largest text sizes release below is dated 2026-12-02T12:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-clearer-messages (2026-12-02; was: '2026-12-02T12:45:00Z'): the clearer messages
+    // release below is dated 2026-12-02T20:15:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-lists-text-size (2026-12-02; was: '2026-12-02T20:15:00Z'): the phone lists and text
+    // size release below is dated 2026-12-02T21:35:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-paused-key-list (2026-12-02; was: '2026-12-02T21:35:00Z'): the paused key list
+    // release below is dated 2026-12-02T22:15:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-picture-limits (2026-12-03; was: '2026-12-02T22:15:00Z'): the photo uploads
+    // when the server is busy release below is dated 2026-12-03T02:40:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-admin-permissions (2026-12-03; was: '2026-12-03T02:40:00Z'): the Admin screens
+    // following permissions release below is dated 2026-12-03T06:53:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-audit-and-refusals (2026-12-03; was: '2026-12-03T06:53:00Z'): the clearer refusals
+    // and audit details release below is dated 2026-12-03T09:25:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-sync-label (2026-12-03; was: '2026-12-03T09:25:00Z'): the phone sync label
+    // release below is dated 2026-12-03T10:35:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-po-access (2026-12-04; was: '2026-12-03T10:35:00Z'): the purchase orders following
+    // warehouse access release below is dated 2026-12-04T02:00:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-workspaces (2026-12-04; was: '2026-12-04T02:00:00Z'): the phone workspaces and
+    // unsent work release below is dated 2026-12-04T02:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-picking-rack-choice (2026-12-04; was: '2026-12-04T02:45:00Z'): the choosing the rack
+    // when picking release below is dated 2026-12-04T02:58:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-racks-visible (2026-12-04; was: '2026-12-04T02:58:00Z'): the racks shown first on the
+    // pick page release below is dated 2026-12-04T04:47:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-rack-choice (2026-12-04; was: '2026-12-04T04:47:00Z'): the phone rack choice
+    // release below is dated 2026-12-04T09:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-phone-followup (2026-12-04; was: '2026-12-04T09:45:00Z'): the phone workspace and
+    // sign-in release below is dated 2026-12-04T17:45:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-tour-fix (2026-12-04; was: '2026-12-04T17:45:00Z'): the phone tour and sign-out
+    // release below is dated 2026-12-04T22:54:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-2026-12-05 (2026-12-05; was: '2026-12-04T22:54:00Z'): the picking, permissions and
+    // clearer messages release below is dated 2026-12-05T22:00:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-05T22:00:00Z',
+    entries: [
+      {
+        id: 'liquid-glass-web',
+        category: 'new',
+        area: 'Web app',
+        title: 'The web app and the website open in Liquid Glass',
+        // RECHECK until stage 4 is merged and walked (lane L2a): "the pages people open from a link" have the glass look
+        // and show the appearance menu in their corner (external-shell.tsx:132 at b64bd37cc; README RECHECK 3).
+        whatChanged:
+          "The web app, the sign-in pages, the pages people open from a link and the public website now open in Liquid Glass: frosted panels over a soft picture of a stockroom, with a green accent. Day glass goes with the Light theme and Night glass with Dark. With System, StockPilot follows your device's light or dark setting, as before.",
+        whyItMatters:
+          'Liquid Glass is the new standard StockPilot design. The previous design stays available, unchanged, for anyone who prefers it.',
+        howItAffectsYou:
+          'Some pages are laid out differently, but every page, tab, filter, button, export and setting is still there under the same name, and what each member can do has not changed. Printed pages, PDFs, labels and emails keep their current look. Your Light, Dark or System choice is kept and now picks Day or Night glass.',
+        whatToDo:
+          'No action needed. To use the previous look, open your account menu at the top right and choose Design, Classic.',
+      },
+      {
+        id: 'liquid-glass-design-choice',
+        category: 'new',
+        area: 'Appearance',
+        title: 'Choose Liquid Glass or Classic in your account menu or in Settings',
+        whatChanged:
+          'A Design choice, Liquid Glass or Classic, now sits above Theme in your account menu at the top right, in the appearance menu at the top of the sign-in and public pages (and of the app on wider screens), and in Settings, Profile, under Appearance. Classic is the previous design. The first time you see Liquid Glass after signing in, a message offers Use classic design and Keep Liquid Glass.',
+        whyItMatters:
+          'Some people prefer the previous design, and switching back should take one choice, not a search through Settings.',
+        howItAffectsYou:
+          'A choice applies at once, without reloading the page. When you are signed in it is saved to your account, so StockPilot uses it when you sign in on another computer, and Settings, Profile says whether it was saved. If Liquid Glass ever fails to show a page, StockPilot opens it in Classic once and says so, and error pages offer Use classic design.',
+        whatToDo:
+          'No action needed. To switch, open your account menu and choose Design, then Classic or Liquid Glass.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+      {
+        id: 'liquid-glass-accessibility',
+        category: 'new',
+        area: 'Accessibility',
+        title: 'Liquid Glass follows your accessibility settings',
+        whatChanged:
+          'With Increase contrast turned on, or Reduce transparency in Chrome or Edge, Liquid Glass shows solid panels with nothing blurred behind them, and with a Windows contrast theme it uses your system colours. Chrome and Edge also show the solid panels on their own on computers with little memory or few processor cores.',
+        whyItMatters:
+          'Frosted panels can be harder to read for some people, and they take more work for older computers to draw.',
+        howItAffectsYou:
+          "Safari and Firefox do not tell websites when Reduce transparency is on. If you use one of them and want solid panels, turn on Increase contrast in your computer's accessibility settings, or choose Classic.",
+        whatToDo: 'No action needed.',
+      },
+      // The two phone entries are true only once phones have the G3 update: publish this release after the iOS
+      // launches show (G5). For a web-first publish use registry-release-web-only.ts instead.
+      // RECHECK at G5: partly announced in 'phone-appearance-returns-2026-11' on 2026-11-12 (the opt-in phone
+      // update: Liquid Glass is in the app as a choice, Classic unless chosen, and a Design chosen on the website
+      // is used by the app). Reword this entry at G5 so it tells only what the default rollout changes (the app
+      // opens in Liquid Glass for people who chose nothing, the Home card), and does not announce again what
+      // that release already told.
+      {
+        id: 'liquid-glass-mobile-app',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'The mobile app opens in Liquid Glass after the latest update',
+        // RECHECK until the real iOS 26 walk after G3: the sentence "On iOS 26 and later the bars use Apple's Liquid
+        // Glass" (see the Phone material note in the header; README RECHECK 10).
+        whatChanged:
+          "After the latest update, the mobile app on iPhone and iPad opens in Liquid Glass too, with the tab bar floating above the screen and Scan as a round button beside it when Scan is one of your tabs. On iOS 26 and later the bars use Apple's Liquid Glass, and on earlier versions they are frosted. With Reduce Transparency on, and on older iPhones and iPads with less memory, they are solid.",
+        whyItMatters:
+          'The mobile app and the web now share one look, and the previous design stays available in the app too.',
+        howItAffectsYou:
+          'The look changes when the app restarts for the update, never in the middle of a scan or a count. Your tabs, screens and steps are the same. If you chose Classic on the web, the app uses it once it has read your account, usually as it opens. Home shows a one-time card with Use classic design and Keep Liquid Glass. Phones on app versions before 1.4.0 keep the previous look until they update from the App Store.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again. To use the previous look, open Settings, Appearance and choose Classic.',
+      },
+      // RECHECK at G5: partly announced in 'phone-appearance-returns-2026-11' on 2026-11-12 (its entry
+      // app-appearance-design-theme told every member that Settings, Appearance replaces the Theme row, with
+      // Design and Theme, saved to the account and shared with the website). Reword this entry at G5 (or fold it
+      // into liquid-glass-mobile-app) so it does not announce that page as new a second time.
+      {
+        id: 'mobile-appearance-settings',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'Settings in the mobile app has an Appearance page with Design and Theme',
+        whatChanged:
+          'In the mobile app, Settings, Appearance replaces the Theme row. It has Design (Liquid Glass or Classic) and Theme (Light, Dark or System). Light and Dark now keep the app light or dark whatever your phone is set to, and System follows your phone, as the app always did.',
+        whyItMatters:
+          "Before, the app always followed your phone's light or dark setting, with no way to choose.",
+        howItAffectsYou:
+          'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-permissions-and-messages-2026-12',
+    revision: 1,
+    // Web: picking no longer counts the same stock twice, clearer messages for picking, category access, logos, codes,
+    // maintenance, workspaces and the AI Assistant, the logo upload rule, act-as access ending on time, who can change a
+    // maintenance request, staff with no warehouse, and the purchase order Bill to line.
+    // publishedAt is the placeholder minute until the real one is set.
+    // No link and no audience: everyone who uses the web app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'Picking, permissions and clearer messages',
+    summary:
+      'Picking no longer counts the same stock twice, and several screens now say plainly what went wrong or what you need. The logo is uploaded in Settings, act-as access ends on time, and only the right people can change a maintenance request.',
+    publishedAt: '2026-12-05T22:00:00Z',
+    entries: [
+      {
+        id: 'picking-same-item-two-lines',
+        category: 'fixed',
+        area: 'Picking',
+        title: 'Picking an order with the same item on two lines',
+        whatChanged:
+          'When one order has two lines for the same item, completing the pick no longer counts the same stock twice or takes stock held for other orders. Completing a pick on an order that no longer exists now says "Order not found." instead of an error.',
+        whyItMatters:
+          'Your stock counts stay right, and stock held for other orders stays available to them.',
+        howItAffectsYou:
+          'People who pick orders see correct stock after the pick, and a clear message when the order is gone.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'category-access-messages-and-audit',
+        category: 'improved',
+        area: 'Category access',
+        title: 'Clearer category access changes and a record of each one',
+        whatChanged:
+          'Changing someone\'s category access with a category that is not in the organization now says "One of these categories is not part of this organization. Reload the page and try again." Every category access change now appears in the Audit log as "Category access changed".',
+        whyItMatters:
+          'You know why a change did not save, and you can see who changed access and when.',
+        howItAffectsYou:
+          'People who manage category access see the new message when it applies. Audit log readers see a new line for each change.',
+        whatToDo: 'If you see the message, reload the page and try again.',
+      },
+      {
+        id: 'organization-logo-upload',
+        category: 'improved',
+        area: 'Settings',
+        title: 'The organization logo is uploaded in Settings',
+        whatChanged:
+          'The logo must be uploaded through Settings, Organization, Logo. A link to a file somewhere else is refused with "The logo must be a file in this organization\'s own logo folder." The Logo card now says the logo shows in the sidebar, on printed orders and on shared order links.',
+        whyItMatters:
+          'The logo always comes from your own files, and you can see everywhere it appears.',
+        howItAffectsYou:
+          'People who change the logo upload a file instead of pasting a link.',
+        whatToDo: 'To change the logo, upload a file in Settings, Organization, Logo.',
+      },
+      {
+        id: 'act-as-ends-on-time',
+        category: 'fixed',
+        area: 'Act-as access',
+        title: 'Act-as access ends when its time runs out',
+        whatChanged:
+          'Act-as access now ends the moment its time runs out.',
+        whyItMatters:
+          'Access you gave for a set time does not last past it.',
+        howItAffectsYou:
+          'People who use act-as access are signed back to their own view when the time is up.',
+        whatToDo: 'Ask for new access if you still need it.',
+      },
+      {
+        id: 'maintenance-request-who-can-change',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Who can change a maintenance request',
+        whatChanged:
+          'Only the person who made a request, or a maintenance manager, can change it or add or remove its photos. Others see "Only the requester or a maintenance manager can change a request." or "Only the requester or a maintenance manager can add or remove a request\'s photos."',
+        whyItMatters:
+          'A request stays as the person who made it described it, unless a manager updates it.',
+        howItAffectsYou:
+          'People who are not the requester or a maintenance manager can still read the request, but not change it.',
+        whatToDo: 'Ask the requester or a maintenance manager to make the change.',
+      },
+      {
+        id: 'code-already-used-message',
+        category: 'improved',
+        area: 'Settings',
+        title: 'A code that is already used says so',
+        whatChanged:
+          'When a charter or warehouse code is already used, the page now says "That code is already used. Choose a different one."',
+        whyItMatters:
+          'You know what to fix instead of seeing a general error.',
+        howItAffectsYou:
+          'People who add or edit charters and warehouses see the new message.',
+        whatToDo: 'Choose a different code.',
+      },
+      {
+        id: 'no-warehouse-and-workspace-messages',
+        category: 'improved',
+        area: 'Items',
+        title: 'Plain messages for staff with no warehouse and when your workspace does not load',
+        whatChanged:
+          'Staff with no warehouse now see a plain sentence instead of an error on the item, Books, import, edit and rental pages, and are no longer offered New item or Import on Items. If your workspace cannot be loaded, the page says "We couldn\'t load your workspace. Check your connection and try again." with a Try again button.',
+        whyItMatters:
+          'You see what is wrong and what to do, and you are not offered buttons that cannot work for you.',
+        howItAffectsYou:
+          'Staff with no warehouse see a sentence on those pages and no New item or Import buttons. Everyone sees the new message when the workspace does not load.',
+        whatToDo: 'If you have no warehouse, ask a manager to add you to one.',
+      },
+      {
+        id: 'purchase-order-bill-to',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Bill to on the purchase order Summary',
+        whatChanged:
+          'The Summary now shows the charter the order is billed to as "Bill to", like the PDF. On an order with no receiving warehouse, people who cannot manage purchase orders read "A manager needs to set where this order is received."',
+        whyItMatters:
+          'The screen and the PDF agree, and you know who to ask when the receiving warehouse is missing.',
+        howItAffectsYou:
+          'People who open a purchase order see the Bill to line.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'assistant-long-isbn-list',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant points long ISBN lists to Bulk ISBN import',
+        whatChanged:
+          'When you upload a list of more than 50 ISBNs, the AI Assistant now answers by pointing you to Bulk ISBN import.',
+        whyItMatters:
+          'Long lists are handled by the tool made for them.',
+        howItAffectsYou:
+          'People who upload a long list of ISBNs to the assistant get a pointer instead of a partial answer.',
+        whatToDo: 'Use Bulk ISBN import for lists of more than 50 ISBNs.',
+      },
+      {
+        id: 'no-answer-says-server-unreachable',
+        category: 'improved',
+        area: 'Messages',
+        title: 'A request with no answer says the server could not be reached',
+        whatChanged:
+          'When a request gets no answer, the message now says the server could not be reached.',
+        whyItMatters:
+          'You can tell a connection problem from a problem with what you entered.',
+        howItAffectsYou:
+          'Everyone sees the clearer message when a request gets no answer.',
+        whatToDo: 'Check your connection and try again.',
+      },
+    ],
+  },
+  {
+    id: 'phone-tour-and-sign-out-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: tapping Start tour no longer shows nothing and freezes the app when
+    // a What's New is waiting (the tour starts and What's New opens after it), and a deleted account is signed out the next
+    // time the phone checks in, without affecting someone who signs in right after on the same phone.
+    // publishedAt is the placeholder minute until the real one is set.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'The phone tour starts again, and a deleted account is signed out',
+    summary:
+      'On the phone, tapping Start tour now starts the tour even when a What\'s New is waiting, and a deleted account is signed out the next time the phone checks in. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T22:54:00Z',
+    entries: [
+      {
+        id: 'phone-start-tour-with-whats-new',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'Start tour works when a What\'s New is waiting',
+        whatChanged:
+          'Tapping "Start tour" could show nothing and leave the app not responding to taps until it was closed and reopened. This happened when a What\'s New was waiting at the same time. The tour now starts, and What\'s New opens after it.',
+        whyItMatters:
+          'The tour starts when you ask for it, and the app keeps responding.',
+        howItAffectsYou:
+          'People who tap Start tour while a What\'s New is waiting see the tour, then What\'s New.',
+        whatToDo:
+          'Update the phone app when it asks.',
+      },
+      {
+        id: 'phone-deleted-account-signs-out',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A deleted account is signed out on the phone',
+        whatChanged:
+          'If your account is deleted, the phone now signs you out the next time it checks in, for example when you pull down on Home or come back to the app, instead of staying on empty screens. Signing out on one phone no longer affects someone who signs in right after on the same phone.',
+        whyItMatters:
+          'You are not left on empty screens, and the next person on the phone is not signed out by mistake.',
+        howItAffectsYou:
+          'Anyone whose account is deleted is signed out of the phone. Everyone else sees no change.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-workspace-and-sign-in-2026-12',
+    revision: 1,
+    // Phone only, arrives with the phone app's update: a plain message when you are in no workspace and a pull down on Home
+    // that checks your workspaces again, a disabled account is signed out with the reason shown, the app tour waits for the
+    // connection, clearer rack messages on the pick screen, and a plain message when the connection drops while picking.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: everyone who uses the phone app is told. Left out on purpose: how the checks are made and
+    // anything about misuse.
+    status: 'published',
+    title: 'Clearer messages on the phone when you have no workspace, and when picking loses its connection',
+    summary:
+      'On the phone, Home, Inventory and the books tab now say plainly when you are not in a workspace, and pulling down on Home checks your workspaces again. A disabled account is signed out with the reason shown, the app tour waits for a connection, and the pick screen has clearer messages. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T17:45:00Z',
+    entries: [
+      {
+        id: 'phone-no-workspace-message',
+        category: 'improved',
+        area: 'Workspaces',
+        title: 'The phone says when you are not in a workspace',
+        whatChanged:
+          'If you are not in any workspace, for example after being removed from your last one, Home, Inventory and the books tab now say "You\'re not in a workspace right now. Ask an admin to add you, then pull down to refresh." Pulling down on Home now also checks your workspaces again, so a workspace you were added back to returns without signing out.',
+        whyItMatters:
+          'You can see why the screens are empty and what to do next.',
+        howItAffectsYou:
+          'Anyone who is in no workspace sees this message instead of an empty screen.',
+        whatToDo:
+          'Update the phone app when it asks. If you see the message, ask an admin to add you, then pull down on Home.',
+      },
+      {
+        id: 'phone-disabled-account-sign-in',
+        category: 'improved',
+        area: 'Sign-in',
+        title: 'A disabled account is signed out with the reason shown',
+        whatChanged:
+          'If your account is disabled, the phone signs you out and the sign-in screen tells you why.',
+        whyItMatters:
+          'You are told what happened instead of being left guessing.',
+        howItAffectsYou:
+          'Anyone whose account is disabled sees the reason on the sign-in screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-app-tour-waits-for-connection',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'The app tour waits until you are back online',
+        whatChanged:
+          'The app tour is no longer offered while you are offline. It is offered when the connection is back, if you have not seen it.',
+        whyItMatters:
+          'The tour is shown when it can work, and you do not miss it.',
+        howItAffectsYou:
+          'People who have not seen the tour and open the app offline see it once they are back online.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-rack-messages',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Clearer rack messages on the pick screen',
+        whatChanged:
+          'If a rack you chose cannot be used, the message now tells you the racks on screen are up to date and to choose again, instead of "Reload the page". If the racks cannot be refreshed, your rack choices are kept and checked when you complete picking. A line whose item is on another line of the order now explains why its rack cannot be chosen.',
+        whyItMatters:
+          'You know what to do next, and a short loss of connection does not undo your rack choices.',
+        howItAffectsYou:
+          'Pickers on the phone see these messages on the pick screen.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'phone-pick-connection-message',
+        category: 'improved',
+        area: 'Picking',
+        title: 'A plain message when the connection drops while picking',
+        whatChanged:
+          'When the connection drops while completing, saving a line or loading the lines, the pick screen now says "Could not reach the server. Check your connection and try again." instead of technical text.',
+        whyItMatters:
+          'You can tell the problem is the connection and try again.',
+        howItAffectsYou:
+          'Pickers on the phone see this message when the connection drops.',
+        whatToDo:
+          'Check your connection and try again.',
+      },
+    ],
+  },
+  {
+    id: 'phone-rack-choice-2026-12',
+    revision: 1,
+    // The phone pick screen lists the racks holding each item and lets the picker choose the rack or split across racks;
+    // Complete picking says where the stock will come from first (phone, arrives with the phone app's update). Also on web
+    // and phone: an item on more than one line of the order is taken in the usual order, and an item on one rack has no split.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking on the phone',
+    summary:
+      'On the phone, the pick screen now lists the racks holding each item, so you can take stock from a different rack or split it across racks. Complete picking now shows where the stock will come from before it completes. This arrives with the phone app\'s update.',
+    publishedAt: '2026-12-04T09:45:00Z',
+    entries: [
+      {
+        id: 'phone-pick-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'The phone pick screen lists the racks and lets you choose',
+        whatChanged:
+          'The pick screen on the phone now lists the racks holding each item, with the suggested rack first. After you enter a quantity, tap a different rack, or use "Split across racks" to take whole units from more than one rack. If you choose nothing, stock is taken in the usual order, as before. If the racks cannot be loaded, picking still works and stock is taken in the usual order.',
+        whyItMatters:
+          'The stock comes from the rack it was really taken from, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers on the phone see the racks for every item they pick.',
+        whatToDo:
+          'Update the phone app when it asks. Then choose the rack you took the stock from, or leave it as suggested.',
+      },
+      {
+        id: 'phone-complete-picking-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Complete picking says where the stock will come from',
+        whatChanged:
+          '"Complete picking" on the phone now always asks first and shows "Where the stock will come from:". "Change racks" takes you back.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken.',
+        howItAffectsYou:
+          'Pickers on the phone now see this confirmation each time they complete picking.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing.',
+      },
+      {
+        id: 'phone-pick-quantities-and-large-text',
+        category: 'fixed',
+        area: 'Picking',
+        title: 'Decimal quantities show as saved, and rack rows fit large text',
+        whatChanged:
+          'A picked quantity saved with a decimal, for example 2.5, now shows exactly as saved. At the largest text sizes the rack rows stack so nothing is cut off.',
+        whyItMatters:
+          'What you see on the pick screen matches what was saved, and nothing is hidden.',
+        howItAffectsYou:
+          'Pickers on the phone see the saved quantity and the whole rack row.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'pick-same-item-on-more-lines-and-one-rack',
+        category: 'improved',
+        area: 'Picking',
+        title: 'An item on more than one line, and an item on one rack',
+        whatChanged:
+          'When one order has the same item on more than one line, those lines list their racks but the rack is not chosen. They are taken in the usual order, and the confirmation says so. A line whose item is on only one rack no longer offers "Split across racks". This applies on the web and on the phone.',
+        whyItMatters:
+          'The pick page only offers a choice where there is one to make.',
+        howItAffectsYou:
+          'You see the racks for these lines, but choose none, and the confirmation says the usual order is used.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'picking-racks-shown-first-2026-12',
+    revision: 1,
+    // The pick page lists the racks holding each item as soon as it opens, and Mark picking complete says where the stock
+    // will come from before it completes (web).
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks is told. Left out on purpose: how the checks are made and anything
+    // about misuse.
+    status: 'published',
+    title: 'The pick page shows the racks first',
+    summary:
+      'On the web, the pick page now lists the racks holding each item as soon as it opens, before you enter a quantity. Marking picking complete now shows which racks the stock will be taken from, and lets you change the racks first.',
+    publishedAt: '2026-12-04T04:47:00Z',
+    entries: [
+      {
+        id: 'pick-page-racks-first',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick page shows the racks before you enter a quantity',
+        whatChanged:
+          'The pick page now lists the racks holding each item as soon as it opens, with how many each holds and the suggested rack marked. A line says "Enter a quantity, then choose the rack to take it from." An item on many racks shows the first four, then "and N more". The full list appears once you enter a quantity.',
+        whyItMatters:
+          'The rack choice is easy to find, because you see the racks before you start.',
+        howItAffectsYou:
+          'You see where each item is held without entering anything first.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'mark-picking-complete-shows-racks',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Mark picking complete says where the stock will come from',
+        whatChanged:
+          'Before it completes, a confirmation lists each item and the racks it will be taken from, for example "Notebook: 30 from RC-A, 15 from RC-B". "Change racks" opens the digital pick if the picker pulled from somewhere else. Completing works as before.',
+        whyItMatters:
+          'You can check where the stock will come from before it is taken, so each rack\'s count stays right.',
+        howItAffectsYou:
+          'Pickers now see this confirmation each time they mark picking complete.',
+        whatToDo:
+          'If the stock was pulled from a different rack, choose "Change racks" before completing, so each rack\'s count stays right.',
+      },
+    ],
+  },
+  {
+    id: 'picking-rack-choice-2026-12',
+    revision: 1,
+    // Choosing the rack when picking, picks that stay in the order's warehouse, the shortage warning before approving, and
+    // the pick slip order (web). The phone's pick screen follows in a later app update; picking on the phone works as
+    // before for now, with the same warehouse rule.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who picks or approves orders is told. Left out on purpose: how the checks are
+    // made and anything about misuse.
+    status: 'published',
+    title: 'Choose the rack when picking',
+    summary:
+      'On the web, the pick screen now lists the racks holding each item and lets you take from the suggested rack, another rack, or several racks. A pick takes stock only from the order\'s own warehouse, and approving an order warns you when the warehouse cannot pick an item in full. The pick slip lists racks in the suggested order. Picking on the phone works as before for now, with the same warehouse rule.',
+    publishedAt: '2026-12-04T02:58:00Z',
+    entries: [
+      {
+        id: 'picking-choose-rack',
+        category: 'new',
+        area: 'Picking',
+        title: 'Choose the rack when picking',
+        whatChanged:
+          'The pick screen lists the racks holding each item with how many each holds. The suggested rack is first and already selected. Tap another rack to take from it instead, or choose "Split across racks" and enter how many come from each. Stock is taken from exactly the racks you chose. If you change nothing, picking works as before.',
+        whyItMatters:
+          'Pickers can take stock from the rack they are standing at, and the count of each rack stays right.',
+        howItAffectsYou:
+          'On the web you can now choose the rack for each item. Picking on the phone works as before for now; the phone\'s pick screen follows in a later app update.',
+        whatToDo:
+          'No action needed. Managers may want to tell pickers they can now choose the rack.',
+      },
+      {
+        id: 'picking-stays-in-warehouse',
+        category: 'improved',
+        area: 'Picking',
+        title: 'Picks stay in the order\'s warehouse',
+        whatChanged:
+          'When no rack is chosen, a pick takes stock only from places in the order\'s own warehouse that are not archived. If you enter more than the warehouse holds, the app says how many are available and suggests transferring stock in or picking fewer. If the rest is waiting in Staging, it says to put it away first. "Mark picking complete" picks what the warehouse holds and backorders the rest.',
+        whyItMatters:
+          'Stock for an order is never taken from another warehouse by mistake.',
+        howItAffectsYou:
+          'If the order\'s warehouse holds less than the order needs, the web tells you how many are available and what to do. The same warehouse rule applies to picks made on the phone.',
+        whatToDo:
+          'No action needed. If stock is short, transfer it into the order\'s warehouse or put away what is waiting in Staging.',
+      },
+      {
+        id: 'picking-shortage-warning',
+        category: 'new',
+        area: 'Orders',
+        title: 'A warning before approving an order the warehouse cannot pick in full',
+        whatChanged:
+          'When you approve, partially approve or resume an order, a line appears for each item the order\'s warehouse cannot pick in full. You can still approve.',
+        whyItMatters:
+          'You find out about a shortage before picking starts, not in the middle of it.',
+        howItAffectsYou:
+          'Approving works as before. The warning only tells you what to fix first.',
+        whatToDo:
+          'Transfer stock into the order\'s warehouse, or put away what is waiting in Staging, before picking.',
+      },
+      {
+        id: 'picking-pick-slip-order',
+        category: 'improved',
+        area: 'Picking',
+        title: 'The pick slip lists racks in the suggested order',
+        whatChanged:
+          'On the pick slip, racks are listed in the suggested order, matching the pick screen.',
+        whyItMatters:
+          'The printed slip and the screen now tell the picker the same thing.',
+        howItAffectsYou:
+          'Printed pick slips show the suggested rack first.',
+        whatToDo:
+          'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-workspaces-and-unsent-work-2026-12',
+    revision: 1,
+    // Workspace switching, leaving a workspace you are no longer a member of, links to items from another workspace,
+    // Unsent work reasons and heading, sign-out for a disabled account, and a faster start (PRs #746 and #748). Phone only
+    // (iPhone); it arrives as an app update on the next open.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who uses the iPhone app is told. Left out on purpose: how the checks are made
+    // and anything about misuse.
+    status: 'published',
+    title: 'Phone: workspaces, unsent work and a faster start',
+    summary:
+      'In the iPhone app, a change you made offline is sent to the workspace you made it in, even if you have switched since. If you are no longer a member of a workspace, the app leaves it, and changes waiting for it show under Unsent work with the reason. Unsent work gives clearer reasons and its heading now reads NOT SENT. The app signs you out for a disabled account only when the server confirms it, and it starts faster.',
+    publishedAt: '2026-12-04T02:45:00Z',
+    entries: [
+      {
+        id: 'phone-switching-workspaces',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'Changes made offline go to the workspace you made them in',
+        whatChanged:
+          'A change you made in one workspace while offline is now sent to that workspace, even if you have switched to another one since. Screens refresh when you switch workspaces.',
+        whyItMatters:
+          'Your waiting changes always end up in the workspace you made them in, and the screens always show the workspace you are in.',
+        howItAffectsYou:
+          'If you work in more than one workspace on your iPhone, you can switch whenever you like without worrying about where a waiting change will go.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-no-longer-a-member',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'The app leaves a workspace you are no longer a member of',
+        whatChanged:
+          'If you are no longer a member of a workspace, the app leaves it and stops showing its data. Changes you had waiting for it are held, and if they cannot be sent they appear under Unsent work with the reason. If you are added back, the workspace returns to your list and the waiting changes are sent.',
+        whyItMatters:
+          'The app now matches your membership, and none of your waiting changes disappear without a trace.',
+        howItAffectsYou:
+          'A workspace you no longer belong to is no longer shown. Anything you had waiting for it stays in Unsent work until it is sent or you are added back.',
+        whatToDo:
+          'No action needed. If you expected to still be in a workspace, ask someone who manages members in that workspace.',
+      },
+      {
+        id: 'phone-item-link-other-workspace',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'A link to an item from another workspace says so',
+        whatChanged:
+          'If you open a link to an item that belongs to another workspace, the app now says "This item is not in this workspace."',
+        whyItMatters:
+          'You are told plainly why the item is not shown, instead of being left guessing.',
+        howItAffectsYou:
+          'If you work in more than one workspace, switch to the workspace the item belongs to and open the link again.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-unsent-work-reasons',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'Unsent work gives clearer reasons and reads NOT SENT',
+        whatChanged:
+          'Unsent work now gives clearer reasons for why a change was not sent, and its heading now reads "NOT SENT".',
+        whyItMatters:
+          'You can see at a glance which changes were not sent, and why.',
+        howItAffectsYou:
+          'When a change cannot be sent, the reason beside it is easier to understand.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-sign-out-only-when-confirmed',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'A brief connection problem no longer signs you out',
+        whatChanged:
+          'The app now signs you out for a disabled account only when the server confirms it. A brief connection problem no longer risks a sign-out.',
+        whyItMatters:
+          'A short drop in your connection no longer ends your session.',
+        howItAffectsYou:
+          'You stay signed in through brief connection problems. If your account is disabled, the app still signs you out once the server confirms it.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-faster-start',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'The app starts faster and recovers from a stalled connection',
+        whatChanged:
+          'The app loads your workspace with far fewer requests. Your first sign-in on a phone loads in about a second. A stalled connection recovers when you pull to refresh, without restarting the app.',
+        whyItMatters:
+          'You reach your work sooner, and a slow connection no longer needs an app restart.',
+        howItAffectsYou:
+          'Signing in and opening your workspace on the iPhone feels quicker, and pulling down to refresh gets a stalled screen moving again.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+    ],
+  },
+  {
+    id: 'purchase-order-access-2026-12',
+    revision: 1,
+    // Purchase orders, their files, their notices and PO import approval follow warehouse access and View purchase orders
+    // (PR #747). Web and phone, through the server, so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member is told, since what each person sees depends on their own permissions and
+    // warehouses. Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Purchase orders follow warehouse access',
+    summary:
+      'People who can manage purchase orders and are assigned to certain warehouses now see and change the purchase orders of those warehouses, and orders with no warehouse. Changing a purchase order needs both Manage purchase orders and View purchase orders. Files, notices and PO import approval follow the same access. With the default permissions, owners, admins and managers will notice no change.',
+    publishedAt: '2026-12-04T02:00:00Z',
+    entries: [
+      {
+        id: 'purchase-order-access',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Purchase orders follow warehouse access',
+        whatChanged:
+          'People who can manage purchase orders and are assigned to certain warehouses now see and change the purchase orders of those warehouses, and orders with no warehouse. Managers, admins and owners see every warehouse, as before. Changing a purchase order needs both "Manage purchase orders" and "View purchase orders". A viewer can still see their warehouses\' orders; when they try to change one, the app says their access is view only.',
+        whyItMatters:
+          'The purchase orders you see and change now match the warehouses you are assigned to and the permissions you hold.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If you are assigned to certain warehouses, you see and change the purchase orders of those warehouses and orders with no warehouse.',
+        whatToDo:
+          'If you need to see or change a purchase order that is not shown to you, ask someone who manages roles and warehouse assignments in your workspace.',
+      },
+      {
+        id: 'purchase-order-files-and-notices',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Purchase order files and notices follow the same access',
+        whatChanged:
+          'Files attached to a purchase order are shown only to people who can see that order. Purchase order notices, such as "PO status changed" and "Items received", go to the order\'s creator and to owners, admins and managers who can manage and view purchase orders, and only to people who can see that order.',
+        whyItMatters:
+          'The files and notices you get for a purchase order now match the orders you can see.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If someone changed your permissions or warehouses, you may see fewer files and notices than before.',
+        whatToDo:
+          'No action needed. If a file or notice you expect is missing, ask someone who manages roles and warehouse assignments in your workspace.',
+      },
+      {
+        id: 'purchase-order-import-approval',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Approving a PO import follows the same rule as drafting a purchase order',
+        whatChanged:
+          'Approving a PO import now follows the same rule as drafting a purchase order. Approving into a warehouse you are not assigned to is refused with a plain sentence.',
+        whyItMatters:
+          'Approving an import and drafting an order now work the same way, so you are told clearly when a warehouse is not one of yours.',
+        howItAffectsYou:
+          'With the default permissions, owners, admins and managers will notice no change. If you are assigned to certain warehouses, you can approve a PO import into those warehouses.',
+        whatToDo:
+          'If an approval is refused, choose one of your warehouses or ask someone who manages warehouse assignments in your workspace.',
+      },
+    ],
+  },
+  {
+    id: 'phone-sync-label-2026-12',
+    revision: 1,
+    // The sync label at the top of Home after sign-in or an account switch, and the delete account sheet at the largest
+    // text sizes (PR #743). Phone only; it arrives by an over-the-air update.
+    // publishedAt is the whole minute as given.
+    // Audience: none. Home and the sheet are for every member who uses the iPhone app. Left out on purpose: how the count
+    // is read, and the Home tour (nothing changes on screen). No links.
+    status: 'published',
+    title: 'The sync label on Home is accurate after you sign in',
+    summary:
+      'In the iPhone app, if you sign in with changes still waiting to be sent, the label at the top of Home now shows how many are pending straight away, then Syncing, then All synced once they are sent. The Cancel and Delete account buttons on the delete account sheet also stack at the largest text sizes so their words are no longer split.',
+    publishedAt: '2026-12-03T10:35:00Z',
+    entries: [
+      {
+        id: 'phone-sync-label-after-sign-in',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'The sync label on Home counts waiting changes after you sign in',
+        whatChanged:
+          'If you sign in with changes still waiting to be sent, the label at the top of Home now shows how many are pending straight away, then "Syncing…", then "All synced" once they are sent. After you switch accounts, it shows "Syncing…" until that account\'s own count has been read.',
+        whyItMatters:
+          'Before, the label could say "All synced" while changes were still waiting to be sent.',
+        howItAffectsYou:
+          'When you sign in on the iPhone app, the label at the top of Home tells you the truth about what is waiting.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+      {
+        id: 'phone-delete-account-sheet-large-text',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'The delete account sheet buttons stack at the largest text sizes',
+        whatChanged:
+          'On the delete account sheet shown from the "Set up an authenticator" screen, the Cancel and Delete account buttons now stack at the largest accessibility text sizes, so their words are no longer split.',
+        whyItMatters:
+          'At the largest text sizes the words on these two buttons could be broken apart.',
+        howItAffectsYou:
+          'If you use the largest accessibility text sizes on your iPhone, you can read both buttons in full.',
+        whatToDo:
+          'No action needed. The update arrives on its own the next time you open the app. If the app says Update ready, tap Restart now, or close the app completely and open it again.',
+      },
+    ],
+  },
+  {
+    id: 'clearer-refusals-and-audit-details-2026-12',
+    revision: 1,
+    // Clearer refusals in Settings, more audit log detail, and the Schedule kit note. Web only; the server does the work,
+    // so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: refusals are seen by whoever is refused, and the audit log and Schedule notes are told to
+    // every member the same way.
+    // Left out on purpose: how the checks are made and what could go wrong without them.
+    status: 'published',
+    title: 'Clearer refusals, fuller audit log, and a note on kits in the Schedule',
+    summary:
+      'When Settings refuses a change because of your role, it now says who can make it. The audit log now records edits to a customer account, the request page message and the warehouse request switch, and shows which tool the AI Assistant used and whether it was Done, Not done or Failed. In the Schedule, completing an event that carries a kit while Bundles is turned off saves the completion and does not hand the kit out, and the event page says so beforehand.',
+    publishedAt: '2026-12-03T09:25:00Z',
+    entries: [
+      {
+        id: 'settings-refusals-say-who-can',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Settings says who can make a change you are refused',
+        whatChanged:
+          'When a change is refused because of your role, the message now says who can make it, instead of "internal error" or "not found". This covers adding or archiving bins, deleting unit conversions and vendor item mappings, changing a member\'s charters, the request page message, and which warehouses take requests.',
+        whyItMatters:
+          'You know straight away that the change was refused because of your role, and who to ask.',
+        howItAffectsYou:
+          'Nothing changes for people who can already make these changes. If you cannot, you now see who can instead of a message that sounds like something broke.',
+        whatToDo: 'If you need one of these changes, ask the person the message names.',
+      },
+      {
+        id: 'audit-log-more-edits-recorded',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'The audit log records more edits',
+        whatChanged:
+          'Editing a customer account, the request page message and the warehouse request switch are now recorded in the audit log. Notes and message text are never stored in the log, only that they changed.',
+        whyItMatters:
+          'You can see who changed these and when, without the text of a note or message being copied into the log.',
+        howItAffectsYou: 'These edits now appear as rows in the audit log.',
+        whatToDo: 'Nothing. Open the audit log to see the new rows.',
+      },
+      {
+        id: 'audit-log-ai-assistant-tool-and-result',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'The audit log shows what the AI Assistant did',
+        whatChanged:
+          'Changes made through the AI Assistant now show which tool was used and whether it was Done, Not done or Failed.',
+        whyItMatters:
+          'When the AI Assistant makes a change for someone, you can tell which tool it used and how it turned out.',
+        howItAffectsYou: 'AI Assistant changes in the audit log now show the tool and the result.',
+        whatToDo: 'Nothing. Open the audit log to see the tool and result.',
+      },
+      {
+        id: 'schedule-kit-while-bundles-off',
+        category: 'improved',
+        area: 'Schedule',
+        title: 'Completing an event with a kit while Bundles is off',
+        whatChanged:
+          'Completing a Schedule event that carries a kit while Bundles is turned off now saves the completion and does not hand the kit out. The event page says so beforehand.',
+        whyItMatters:
+          'The event is completed as you expect, and you are told before you complete it that the kit will not be handed out.',
+        howItAffectsYou:
+          'You only see this on an event that carries a kit when Bundles is turned off.',
+        whatToDo: 'Nothing. Read the note on the event page before you complete it.',
+      },
+    ],
+  },
+  {
+    id: 'admin-screens-follow-permissions-2026-12',
+    revision: 1,
+    // Admin links and screens follow permissions (PR #738). The web sidebar needs no app update; the phone part went
+    // out in a phone update, so this is published after it.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member is told, since what each person sees depends on their own permissions.
+    // Left out on purpose: how the permission checks are made.
+    status: 'published',
+    title: 'Admin screens follow your permissions',
+    summary:
+      'The Admin links in the web sidebar and the phone menu, and the Admin screens on the phone, now follow the Edit organization details permission instead of the admin and owner roles. With the standard roles nothing changes. If someone changed your permissions, you may see more or fewer Admin links and screens than before.',
+    publishedAt: '2026-12-03T06:53:00Z',
+    entries: [
+      {
+        id: 'admin-screens-follow-permissions',
+        category: 'improved',
+        area: 'Admin',
+        title: 'Admin screens follow your permissions',
+        whatChanged:
+          "The Admin links in the web sidebar and the phone menu, and the Admin screens on the phone, now follow the Edit organization details permission instead of the admin and owner roles. The phone's Audit log follows audit log access, and the phone's Integrations follows the Manage integrations permission. This went to phones in an update.",
+        whyItMatters:
+          "What you see now matches what your workspace's roles and permissions allow, on the web and on the phone.",
+        howItAffectsYou:
+          'With the standard roles nothing changes. If someone changed your permissions, you may see more or fewer Admin links and screens than before. A screen you cannot open says No access and who to ask. A phone that has not finished syncing a workspace says Not synced yet instead of guessing.',
+        whatToDo:
+          'If you need a screen you cannot open, ask someone who manages roles in your workspace.',
+      },
+    ],
+  },
+  {
+    id: 'picture-upload-limits-2026-12',
+    revision: 1,
+    // Photo uploads when the server is busy (PR #734). Web and phone, through the server, so no app update.
+    // publishedAt is the whole minute as given.
+    // No link and no audience: every member who uploads a photo is told, and a link would need an audience
+    // that hides the entry from some of them (as in 'upload-messages-2026-11').
+    // Left out on purpose: sizes, counts and any limit, and how pictures are checked.
+    status: 'published',
+    title: 'Photo uploads stay reliable when the server is busy',
+    summary:
+      'When many large photos arrive at once, StockPilot now handles them in turn. If it is too busy, the app says so and you can send the photo again; nothing is saved for that attempt. PDF and spreadsheet exports with many photos now take their turn too, so they are much less likely to hold up photo uploads for everyone else. Animated WebP and progressive AVIF pictures are no longer accepted: save the picture as JPEG, PNG or a still WebP and upload it again.',
+    publishedAt: '2026-12-03T02:40:00Z',
+    entries: [
+      {
+        id: 'picture-upload-limits',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Photo uploads stay reliable when the server is busy',
+        whatChanged:
+          'When many large photos arrive at once, StockPilot now handles them in turn. If it is too busy, the app says so and you can send the photo again; nothing is saved for that attempt. PDF and spreadsheet exports with many photos now take their turn too, so they are much less likely to hold up photo uploads for everyone else. Animated WebP and progressive AVIF pictures are no longer accepted.',
+        whyItMatters:
+          'Photo uploads keep working when many people send photos at the same time, and an export is much less likely to hold them up.',
+        howItAffectsYou:
+          'You only notice this when the server is busy: the app says so, and the photo you sent is not saved for that attempt. Animated WebP and progressive AVIF pictures are refused.',
+        whatToDo:
+          'If the app says it is too busy, send the photo again. For an animated WebP or a progressive AVIF picture, save the picture as JPEG, PNG or a still WebP and upload it again.',
+      },
+    ],
+  },
+  {
+    id: 'api-key-paused-by-stockpilot-2026-12',
+    revision: 1,
+    // The organization's API key list showing a key StockPilot has paused (PR #730): Settings, Integrations, API keys.
+    // Web only. publishedAt is the whole minute as given.
+    // Audience: the key list is shown with the API access module on and an owner or admin role
+    // (app/(dashboard)/dashboard/settings/integrations/page.tsx: showApiKeys), so that is who is told.
+    // Left out on purpose: how a pause is started or lifted on StockPilot's side, and the lift timing.
+    status: 'published',
+    title: 'Your API key list shows when StockPilot has paused a key',
+    summary:
+      'In Settings, Integrations, an API key that StockPilot has paused now reads Paused by StockPilot, with when the pause started and when it ends, or that it lasts until StockPilot releases it. Until now such a key still read Active.',
+    publishedAt: '2026-12-02T22:15:00Z',
+    entries: [
+      {
+        id: 'api-key-paused-by-stockpilot',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Your API key list shows when StockPilot has paused a key',
+        whatChanged:
+          'In Settings, Integrations, an API key that StockPilot has paused now reads Paused by StockPilot, with when the pause started and when it ends, or that it lasts until StockPilot releases it. Until now such a key still read Active. Requests that use a paused key are refused while it is paused. Only StockPilot can lift the pause; you can still revoke the key. A pause with an end time is lifted automatically shortly after that time.',
+        whyItMatters: 'You could not tell from your own key list why a key had stopped working.',
+        howItAffectsYou:
+          'Nothing changes unless StockPilot pauses one of your keys, for example when a key looks to be at risk. If it does, your key list tells you.',
+        whatToDo:
+          'No action needed. If a key shows as paused and you were not expecting it, contact support.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { roles: ['owner', 'admin'], modules: ['api_access'] },
+      },
+    ],
+  },
+  {
+    id: 'phone-lists-text-size-2026-12',
+    revision: 1,
+    // The phone lists, the side menu, the Tour button and the select bar at changing text sizes (PR #729): they lay their
+    // words out again when the text size changes while a screen is open. The phone gets it by an over-the-air update.
+    // publishedAt is the whole minute as given.
+    // Audience: none. Phone only, and Home and the side menu are for every member. Left out on purpose: how the lists are
+    // built. No links.
+    status: 'published',
+    title: 'Lists in the mobile app stay readable when you change the text size',
+    summary:
+      'In the mobile app, if you change the text size while a screen is open, the lists now lay their words out again at the new size, so names and buttons are no longer cut off. This covers the side menu and the bar that appears when you select items too.',
+    publishedAt: '2026-12-02T21:35:00Z',
+    entries: [
+      {
+        id: 'phone-lists-text-size-change',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'Lists in the mobile app stay readable when you change the text size',
+        whatChanged:
+          'In the mobile app, if you change the text size while a screen is open, the lists now lay their words out again at the new size, so names and buttons are no longer cut off. This covers Home, Items, Receive, Cycle counts, Exceptions, Maintenance, Returns, Staging, managing an order\'s items and the order totals report, plus the side menu, the Tour button and the bar that appears when you select items. Your search, filters, selections and place in the list are kept.',
+        whyItMatters:
+          'After a text size change, the words in a list could stay laid out for the old size, so names and buttons ran off the edge until you left the screen and came back.',
+        howItAffectsYou:
+          'If you change the text size on your iPhone or iPad while a list is open, you can read every name and reach every button right away, without losing your place.',
+        whatToDo:
+          'No action needed. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+      },
+    ],
+  },
+  {
+    id: 'clearer-error-messages-2026-12',
+    revision: 1,
+    // Two wording fixes: a warehouse access check that cannot be made for a moment, and a password
+    // change refused because of the current password. publishedAt is the whole minute as given.
+    // Audience: the access entry goes to whoever works with items (items:read, as the item entries below); the password
+    // entry has none, as every member can change their own password. Left out on purpose: how the checks are made.
+    // No links.
+    status: 'published',
+    title: "Clearer messages when something can't be checked or saved",
+    summary:
+      "When StockPilot can't check your warehouse access for a moment, creating an item or a size run, or opening an item's history, now says so and asks you to try again, instead of saying you have no access. When a password change is refused because of the current password, the page now always says which it is.",
+    publishedAt: '2026-12-02T20:15:00Z',
+    entries: [
+      {
+        id: 'warehouse-access-check-try-again',
+        category: 'fixed',
+        area: 'Items',
+        title: "Items say when your warehouse access couldn't be checked, instead of saying you have no access",
+        whatChanged:
+          "In the web and mobile apps, when StockPilot can't check your warehouse access for a moment, creating an item or a size run, or opening an item's history, now says your access couldn't be checked just now and to try again. It used to say you have no access. On the web, the item forms and imports no longer say \"no warehouse assignment\" in that case. If something goes wrong on the server, the mobile app now shows \"Something went wrong. Please try again.\" where it could show a short technical code.",
+        whyItMatters:
+          'Being told you have no access, when the check only failed for a moment, sent people to ask for access they already had.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. When you create an item or a size run and see it, nothing was saved.',
+        whatToDo:
+          'If you see the message, wait a moment and try again. If it stops an import partway, check which rows were added before you run it again.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'password-change-current-password-message',
+        category: 'fixed',
+        area: 'Account',
+        title: 'Changing your password always says when the current password is the problem',
+        whatChanged:
+          'On the web, if a password change is refused because of the current password, the page now says "Enter your current password" or "Current password is incorrect" in every case. Rarely, it said only that something went wrong.',
+        whyItMatters: 'A message that does not say what to fix leaves you guessing.',
+        howItAffectsYou:
+          'When the current password is the reason, you now read it on the page and can fix it right away.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'count-screen-large-text-2026-12',
+    revision: 1,
+    // The open cycle count screen on the phone at the largest text sizes (PR #723): the lines are laid out again when the
+    // text size changes, the quantity box is lifted fully above the keyboard on iPhone, and the note at the bottom moves
+    // to the end of the list at the largest sizes. The phone gets it by an over-the-air update. publishedAt is the whole
+    // minute as given.
+    // Audience: phone only, and whoever enters a count (stock:adjust, as the text size entry in the count notes release
+    // below), with the cycle counts module on. Left out on purpose: how the screen is built. No links.
+    status: 'published',
+    title: 'An open cycle count stays readable at the largest text sizes',
+    summary:
+      'In the mobile app, an open cycle count lays its lines out again when you change the text size, so item names and quantities are no longer cut off. On iPhone, the quantity box you tap sits fully above the keyboard. At the largest text sizes the note at the bottom moves to the end of the list.',
+    publishedAt: '2026-12-02T12:45:00Z',
+    entries: [
+      {
+        id: 'phone-open-count-large-text',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'An open cycle count stays readable at the largest text sizes in the mobile app',
+        whatChanged:
+          'In the mobile app, if you change the text size while a count is open, the lines are laid out again at the new size, so item names and quantities are no longer cut off. What you typed is kept. On iPhone, the quantity box you tap is now moved fully above the keyboard. At the largest text sizes, the note at the bottom of the screen moves to the end of the list, so the lines have the room. The Post button stays where it was.',
+        whyItMatters:
+          'At large text sizes, lines ran off the edge, the box you were typing in could be hidden behind the keyboard, and the note at the bottom took room the lines needed.',
+        howItAffectsYou:
+          'If you use a large text size on your iPhone or iPad, you can read every line and see the box you are typing in while you count.',
+        whatToDo:
+          'No action needed. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  {
+    id: 'sign-in-alert-network-mark-2026-12',
+    revision: 1,
+    // The mark that reads "Anonymizing network" on a sign-in alert (PRs #700 to #721; the mark starts on new alerts
+    // after the next daily update of the list). publishedAt is the whole minute as given.
+    // Audience: none, as the sign-in alerts entry below (sign-in-alert-not-me): every member sees their own alerts. The
+    // same entry names the organization's Sign-in alerts page (owners and admins) and the alert email.
+    // Left out on purpose: how the list is made and kept, and how an alert is decided.
+    // No links.
+    status: 'published',
+    title: 'Sign-in alerts mark a sign-in that came through an anonymizing network',
+    summary:
+      'A sign-in alert now says when the sign-in came through an anonymizing network, with a mark that reads Anonymizing network. It shows on your own sign-in alerts, on the organization\'s Sign-in alerts page and in the alert email.',
+    publishedAt: '2026-12-02T10:40:00Z',
+    entries: [
+      {
+        id: 'sign-in-alert-anonymizing-network',
+        category: 'improved',
+        area: 'Security',
+        title: 'Sign-in alerts say when a sign-in came through an anonymizing network',
+        whatChanged:
+          'A sign-in alert (the one you get for a sign-in from a new device or a new country) now says when that sign-in came through an anonymizing network, with a mark that reads "Anonymizing network". The mark shows on your own sign-in alerts, on the organization\'s Sign-in alerts page for owners and admins, and in the alert email. It appears on new alerts.',
+        whyItMatters:
+          'The place shown for such a sign-in may not be where the sign-in was really made. The mark tells you so, and you can weigh the alert with that in mind.',
+        howItAffectsYou:
+          'Nothing is blocked and nobody is signed out because of the mark. Alerts work as before, and some new ones now carry it.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'count-notes-and-maintenance-2026-12',
+    revision: 1,
+    // Notes on a finished cycle count (PR #710 on the web, #716 on the phone), the maintenance request form that asks
+    // where and who and takes photos (#711, #717), maintenance request photos that open larger (#715, #718) and the
+    // phone's move sheet and cycle count at large text sizes (#712, #714, #719). The phone gets its changes by an
+    // over-the-air update on 1.4.0 (published 2026-12-02T02:26Z). publishedAt is the whole minute as given.
+    // Audience: the notes entry follows the count page's own gate (cycle_counts:read or stock:adjust, module cycle
+    // counts; adding a note needs stock:adjust, CycleCountsService.addNote). The request form entry needs
+    // maintenance_requests:submit (MaintenanceRequestsService create) and the maintenance module. The photo entry
+    // reaches whoever can open a request (submit, read_all or manage, as the Maintenance list page checks). The text
+    // size entry is phone only and reaches whoever moves stock or enters a count (stock:adjust or stock:transfer).
+    // No links.
+    status: 'published',
+    title: 'Add notes to a finished cycle count',
+    summary:
+      'A finished cycle count now shows its notes, and a member who can adjust stock can add a note to it. A new maintenance request asks for where and who and takes photos on the form, and request photos open larger when you click or tap them. In the mobile app, the move sheet and a cycle count in progress hold up at large text sizes. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-02T02:39:00Z',
+    entries: [
+      {
+        id: 'finished-cycle-count-notes',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Add notes to a finished cycle count',
+        whatChanged:
+          'A completed or canceled cycle count now shows its notes and each line\'s reason and note, on the web and in the mobile app. A member who can adjust stock can add a note to it afterwards. Each note is stamped with the date, time and name of the person who wrote it. Earlier notes cannot be edited. Nothing else on the count changes.',
+        whyItMatters:
+          'You can record what you learned after a count was finished, such as why a line was off, without reopening it or changing any numbers.',
+        howItAffectsYou:
+          'Open a finished count to read its notes and each line\'s reason and note. Members who can adjust stock also see where to add a note.',
+        whatToDo:
+          'No action needed. To add a note, open the finished count, write it and save.',
+        audience: {
+          anyPermission: ['cycle_counts:read', 'stock:adjust'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'new-maintenance-request-where-and-who',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'A new maintenance request asks for where and who, and takes photos on the form',
+        whatChanged:
+          'The new maintenance request form, on the web and in the mobile app, now needs the Site (where your organization has sites), Category, Building, Room or area, Department and Contact phone. You can choose photos while you fill in the request; they upload after you save. If a photo does not upload, the request names it and you can try it again.',
+        whyItMatters:
+          'The maintenance team knows where to go and whom to call, and the photos arrive with the request instead of being added afterwards.',
+        howItAffectsYou:
+          'You fill in a few more fields before you save a request. Requests already saved are not changed.',
+        whatToDo:
+          'No action needed. Fill in the new fields and choose photos on the form when you create a request.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit'],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'maintenance-photos-open-larger',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Maintenance request photos open larger',
+        whatChanged:
+          'On the web, click a photo or a resolution proof photo on a maintenance request, and in the mobile app, tap it, to open it large. This works on closed requests too. When a request has several photos, use previous and next to move between them.',
+        whyItMatters:
+          'Small photos were hard to read, and you had to leave the request to see the detail.',
+        howItAffectsYou:
+          'Photos on a request open larger. Nothing about adding or removing photos changes.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: [
+            'maintenance_requests:submit',
+            'maintenance_requests:read_all',
+            'maintenance_requests:manage',
+          ],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'phone-move-sheet-and-count-large-text',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The move sheet and a cycle count in progress hold up at large text sizes in the mobile app',
+        whatChanged:
+          'In the mobile app, the quantity row and the Move stock button on the move sheet no longer overlap or get cut off at large text sizes. A cycle count in progress stays usable at the largest text sizes.',
+        whyItMatters:
+          'At the largest text sizes, parts of these screens ran into each other or off the screen, so some buttons were hard or impossible to reach.',
+        howItAffectsYou:
+          'If you use a large text size on your iPhone or iPad, you can reach every control on the move sheet and while you count.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:adjust', 'stock:transfer'] },
+      },
+    ],
+  },
+  {
+    id: 'crate-on-rack-and-assistant-2026-12',
+    revision: 1,
+    // Stock goes into the crate that already holds the item on a rack (PRs #705 and #708 on the web, #709 on the
+    // phone, which gets it by an over-the-air update on 1.4.0), the assistant's open purchase order check (#706) and
+    // the invite sign-up password rule (#707). publishedAt is the whole minute as given.
+    // Audience: the rack and crate entry reaches whoever adds stock by hand or moves stock (stock:adjust or
+    // stock:transfer, any of which counts). The assistant entry needs stock:adjust and the AI module. The
+    // sign-up entry is for people accepting an invite and has no audience. No links.
+    status: 'published',
+    title: 'Stock stays together in the crate on a rack',
+    summary:
+      'When you add, move or put away stock onto a rack where a crate already holds the item, the stock now goes into that crate. The AI Assistant now shows an open purchase order before it adds stock to an item that is still expected on one. The password rule is now shown when you accept an invite and create your account. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T20:50:00Z',
+    entries: [
+      {
+        id: 'stock-goes-into-the-crate-on-the-rack',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'Stock stays together in the crate on a rack',
+        whatChanged:
+          'When you add stock by hand without choosing a location, or move or put away stock onto a rack, and a crate on that rack already holds the item, the stock now goes into that crate. On the web\'s Transfer and put-away dialogs and on the phone\'s move sheet, picking such a rack selects the crate and says so. Pick (tap) the rack again to place the stock on the rack itself.',
+        whyItMatters:
+          'The same pile was sometimes recorded partly on the rack and partly in the crate sitting on it, which made counts and picking confusing.',
+        howItAffectsYou:
+          'Stock for an item that already sits in a crate on the rack now joins that crate. Racks with no crate holding the item work as before.',
+        whatToDo:
+          'No action needed. To put stock on the rack itself, choose the rack again.',
+        audience: { anyPermission: ['stock:adjust', 'stock:transfer'] },
+      },
+      {
+        id: 'assistant-shows-open-purchase-order-before-adding',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant shows an open purchase order before it adds stock',
+        whatChanged:
+          'When you ask the AI Assistant to add stock to an item that is still expected on an open purchase order you can see, it now shows the order first: its number, the supplier and how many are still expected. It adds the stock only after you reply that you want it added by hand.',
+        whyItMatters:
+          'Stock that arrives on a purchase order and is also added by hand is counted twice. Showing the order first lets you receive the delivery on the order instead.',
+        howItAffectsYou:
+          'Adds for items with no open order work as before. When there is an open order, you reply once more to confirm.',
+        whatToDo:
+          'If the stock came in on that order, receive it on the purchase order. If it did not, reply that you want it added by hand.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['ai'] },
+      },
+      {
+        id: 'invite-sign-up-password-rule',
+        category: 'improved',
+        area: 'Account',
+        title: 'The invite sign-up page shows the password rule',
+        whatChanged:
+          'When you accept an invite and create your account, the password needs at least 8 characters with a lowercase letter, an uppercase letter and a number, and the page now shows this rule. If a password is turned down, you now see a plain explanation of why.',
+        whyItMatters:
+          'You can choose a password that works the first time, and you know what to change when one is turned down.',
+        howItAffectsYou:
+          'Only the sign-up page for invited people is affected. Existing accounts and passwords are not changed.',
+        whatToDo:
+          'No action needed. Choose a password that follows the rule shown on the page.',
+      },
+    ],
+  },
+  {
+    id: 'stock-entry-guards-2026-12',
+    revision: 1,
+    // Stock entry guards (PR #701), web and phone (the phone gets it by an over-the-air update on 1.4.0), plus the
+    // auto-archive fix of PR #700. publishedAt is the whole minute as given. Wording from
+    // stockpilot-work/stock-entry-guards-2026-12/WHATS-NEW.md.
+    // Audience: stock:adjust (the by-hand change forms); the open purchase order check also needs the purchase_orders
+    // module. No link. The auto-archive fix is automatic and has no audience.
+    status: 'published',
+    title: 'By-hand stock changes ask for a reason and check open purchase orders',
+    summary:
+      'When you add or remove stock by hand, you now pick a reason for the change, and it shows in the item history. When you add stock by hand to an item that is still expected on an open purchase order you can see, StockPilot shows the order first. The automatic archive of out-of-stock items also no longer picks up items that were already deleted. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T16:30:00Z',
+    entries: [
+      {
+        id: 'stock-changes-need-a-reason',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'Every stock change made by hand now asks for a reason',
+        whatChanged:
+          'When you add or remove stock by hand (Adjust stock on the web item page, the Adjust sheet and the quick -5 / -1 / +1 / +5 buttons on the phone\'s item screen, and the quick buttons on the phone\'s Scan tab), you now pick a reason: Delivery received without a purchase order, Found during a count, Damaged or lost, Correction of an earlier entry, or Other. Other needs a few words saying what happened. The quick buttons on the phone open the Adjust sheet with the amount already filled in.',
+        whyItMatters:
+          'A stock change with no reason is hard to explain later. The reason is saved on the change and shows in the item\'s history, so anyone checking a count can see why it moved.',
+        howItAffectsYou:
+          'One extra tap on each by-hand change. Receiving a purchase order, transfers, picking and counts are not affected.',
+        whatToDo: 'No action needed. Choose the reason that fits when you adjust stock.',
+        audience: { anyPermission: ['stock:adjust'] },
+      },
+      {
+        id: 'open-purchase-order-check-on-add',
+        category: 'new',
+        area: 'Inventory',
+        title: 'Adding stock by hand first checks for an open purchase order',
+        whatChanged:
+          'If you add stock by hand to an item that is still expected on an open purchase order you can see, StockPilot stops before saving and shows the order: its number, the supplier and how many are still expected, with a button to open it. You can receive the delivery on the purchase order instead, or choose Add by hand anyway.',
+        whyItMatters:
+          'Stock that arrives on a purchase order and is also added by hand is counted twice. The check catches that before it happens.',
+        howItAffectsYou:
+          'Only adds are checked, and only for items on an order that has not been fully received. Nothing is saved until you choose. If another order for the item is opened before you choose, StockPilot shows the check again with that order. Only a manager can receive a purchase order; others see a button to open it.',
+        whatToDo:
+          'If the stock came in on that order, receive it on the purchase order. If it did not, choose Add by hand anyway.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'auto-archive-skips-deleted-items',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The automatic archive of out-of-stock items skips deleted items',
+        whatChanged:
+          'The automatic archive of out-of-stock items no longer picks up items that were already deleted, and no longer sends a notice about them.',
+        whyItMatters:
+          'A deleted item could be counted and named in an archive notice even though it was no longer in your inventory.',
+        howItAffectsYou:
+          'Archive notices and the count of items waiting to be archived list only items that are still in your inventory.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'maintenance-photos-link-2026-12',
+    revision: 1,
+    // Maintenance emails link to the request photos (PR #698), web and phone (the phone gets it by an over-the-air
+    // update on 1.4.0). publishedAt is the whole minute after both the web deployment and the phone update were
+    // live, as given.
+    // Claims checked against main at 6def4645d: Open in Outlook, Open in Default Email App and Copy Email Details
+    // ask for the link when pressed (apps/web/src/components/maintenance/maintenance-email-action.tsx askForPhotosLink,
+    // apps/mobile/app/maintenance/[id].tsx prepareWithPhotosLink); the photos page opens without an account and reads
+    // the photos live (apps/web/src/app/m/[token]/page.tsx, apps/web/src/server/services/maintenance-share-links.ts);
+    // the same link is reused, never rotated or extended, for 180 days (ensureDraftLink in the same service,
+    // MAINTENANCE_SHARE_LINK_TTL_DAYS in packages/core/src/maintenance/constants.ts); a revoke ends the link in emails
+    // already sent and drafts carry none until a manager makes a new one.
+    // Audience: maintenance_requests:submit or :manage, module maintenance_requests. No link.
+    status: 'published',
+    title: 'Maintenance emails link to the request photos',
+    summary:
+      'When you open the email for a maintenance request that has photos, in Outlook, in your email app or with Copy Email Details, the email now includes a link to the request photos. Whoever reads the email or the ticket can open the photos without signing in. You no longer need to attach the photos yourself, but you still can. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-12-01T11:08:00Z',
+    entries: [
+      {
+        id: 'maintenance-photos-link',
+        category: 'improved',
+        area: 'Maintenance',
+        title: 'Maintenance emails link to the request photos',
+        whatChanged:
+          'When a maintenance request has photos, the email that opens from Open in Outlook, Open in Default Email App or Copy Email Details now includes a line with a link to the request photos. The link opens a page with the request and its photos, including photos added later, without signing in. Opening the email again uses the same link. A link works for about 180 days from when it was made.',
+        whyItMatters:
+          'The team that fixes the problem sees the photos from the email or the ticket. Before, photos reached them only when the requester downloaded and attached them by hand.',
+        howItAffectsYou:
+          'Nothing extra to do: add photos to the request as before and open the email. You may still attach photos yourself. If your organization has turned off photo share links, the email is unchanged.',
+        whatToDo:
+          'No action needed. A maintenance manager can revoke a request\'s link on the request page under Photo share link; the link then stops working, including in emails already sent, and new emails for that request carry no link until a manager creates a new one.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit', 'maintenance_requests:manage'],
+          modules: ['maintenance_requests'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'po-import-keeps-number-2026-11',
+    revision: 1,
+    // PO import: the purchase order keeps the number on the document or the number typed (PR #691), web and
+    // phone (the phone gets it by an over-the-air update). publishedAt is the whole minute before the website
+    // change was live (2026-12-01T00:17:01Z), as given.
+    // Claims checked against main at 903482d9c: the scan page and the review page each have a PO number box
+    // (apps/web/src/components/po-imports/po-scan-form.tsx, po-import-detail.tsx; apps/mobile/app/scan-po/index.tsx,
+    // apps/mobile/app/po-import/[id].tsx), a typed number wins over the one read from the document, clearing the
+    // box on review gives a generated number, and a number already on another purchase order stops the approval
+    // with a message (apps/web/src/server/services/po-imports.ts).
+    // Left out on purpose: how the number is read or checked.
+    // Audience: purchase_orders:manage, the permission the PO import and scan pages check
+    // (apps/web/src/app/(dashboard)/dashboard/purchase-orders/imports/layout.tsx). Platform: web and phone. No link.
+    status: 'published',
+    title: 'Imported purchase orders keep the PO number on the document',
+    summary:
+      'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document. You can also type the PO number yourself on the scan screen and the review screen, on the web and in the phone app.',
+    publishedAt: '2026-12-01T00:17:00Z',
+    entries: [
+      {
+        id: 'po-import-keeps-number-on-document',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Imported purchase orders keep the PO number on the document',
+        whatChanged:
+          'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document, through Purchase Orders and receiving, until someone changes it.',
+        whyItMatters:
+          'The number you see in Purchase Orders and when receiving is the number on the paper, so it is easy to match to the vendor\'s document.',
+        howItAffectsYou:
+          'Nothing else about scanning or importing changed. You only see the difference in the PO number of a purchase order made from a document.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'] },
+      },
+      {
+        id: 'po-import-type-the-number',
+        category: 'new',
+        area: 'Purchase orders',
+        title: 'Type the PO number yourself',
+        whatChanged:
+          'The scan screen and the review screen have a PO number box, on the web and in the phone app. A number you type wins over the one read from the document, and clearing the box on review gives a generated number. If the number is already on another purchase order, approval stops and tells you.',
+        whyItMatters: 'You can set the PO number yourself when the document has none or the one read is wrong.',
+        howItAffectsYou:
+          'The box is optional. Leave it empty to use the number read from the document. In the phone app, the box shows after the latest update.',
+        whatToDo:
+          'To use your own number, type it in the PO number box before the scan or on the review screen. In the phone app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['purchase_orders:manage'] },
+      },
+    ],
+  },
+  {
+    id: 'bundle-component-search-2026-11',
+    revision: 1,
+    // Bundle edit: the search results for adding a component (PR #689), web only. publishedAt is the whole
+    // minute after the website change was live (merged 2026-11-30T23:18:44Z).
+    // Claims checked against main at 5b2bc3872: the component search list on the bundle form
+    // (apps/web/src/components/bundles/bundle-component-picker.tsx), which is a solid list now.
+    // Left out on purpose: the borrower list on rentals and how the list is drawn.
+    // Audience: bundles:manage, the permission the bundle edit page checks. Platform: the website. No link.
+    status: 'published',
+    title: 'Bundle component search is easier to read',
+    summary:
+      'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+    publishedAt: '2026-11-30T23:22:00Z',
+    entries: [
+      {
+        id: 'bundle-component-search-solid-list',
+        category: 'improved',
+        area: 'Bundles',
+        title: 'Bundle component search is easier to read',
+        whatChanged:
+          'Bundle edit: the search results for adding a component are now a solid list, so the components underneath no longer show through the text.',
+        whyItMatters: 'The names in the results are easier to read when you pick a component.',
+        howItAffectsYou:
+          'Nothing else about editing a bundle changed. You only see the difference when you search for a component to add.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['bundles:manage'] },
+      },
+    ],
+  },
+  {
+    id: 'phone-item-photos-2026-11',
+    revision: 1,
+    // Item photos in the phone app (PR #685), an over-the-air update. publishedAt is the whole minute
+    // after the update was out on phones (2026-11-30T11:22:28Z).
+    // Claims checked against main at 145b10149: the message after a new item is saved and what it names
+    // (apps/mobile/src/lib/item-photo-upload.ts newItemPhotoFailureAlert, which carries the first reason and
+    // "Tap Add photo to add it again on the item's page."; app/item/new.tsx tellPhotos, the Add photo
+    // button), the checks (the same ones as the website's, item-photo-upload.ts header and the refusal
+    // sentence shown as written), the slow-photo sentence (ITEM_PHOTO_UNCONFIRMED_COPY, quoted as written),
+    // and the replace sentence (apps/web/src/server/services/item-images.ts PHOTO_REPLACE_FAILED_MESSAGE,
+    // quoted as written; the earlier photo is removed only after the new one is saved).
+    // Left out on purpose: how a photo is sent or checked and what was wrong before.
+    // Audience: items:create or items:update, the permissions that add or change an item. Platform: the mobile app.
+    status: 'published',
+    title: 'New item tells you when a photo was not saved',
+    summary:
+      'In the mobile app, after the latest update, when you create an item and add photos, a photo that could not be saved is named in a message right after the item is saved, with the reason. Open the item and tap Add photo to add it again. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-30T11:23:00Z',
+    entries: [
+      {
+        id: 'phone-item-photos',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'New item tells you when a photo was not saved',
+        whatChanged:
+          'In the mobile app, when you create an item and add photos, a photo that could not be saved is now named in a message right after the item is saved, with the reason. Before, such a photo was left out without a message. From the item\'s page you can add it again with Add photo.',
+        whyItMatters:
+          'You find out right away which photo is missing and why, instead of finding the item without it later.',
+        howItAffectsYou:
+          'Nothing changes in how the screens look. You only see the message when a photo could not be saved.',
+        whatToDo:
+          'If a photo was not saved, open the item and tap Add photo. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
+      },
+      {
+        id: 'phone-item-photos-checks',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'Photos from the mobile app are checked like the website, with clearer messages',
+        whatChanged:
+          'Photos taken in the mobile app are now checked the same way as photos added on the website, and a photo the checks refuse shows the same message as on the website. A photo that is slow to save is asked for again by the app by itself. If the app still cannot confirm it, it says "The photo could not be confirmed as saved. Check the item before adding it again." If a photo cannot be replaced, the app says "The photo could not be replaced. Try again." and the earlier photo stays.',
+        whyItMatters:
+          'You know whether a photo was saved, and a photo you already had is not lost when a replacement fails.',
+        howItAffectsYou:
+          'Nothing changes in how the screens look. You only see these messages when a photo is refused, slow to save or cannot be replaced.',
+        whatToDo:
+          'If the app says it could not confirm a photo, check the item before adding it again. If a photo could not be replaced, try again.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
+      },
+    ],
+  },
+  {
+    id: 'upload-messages-2026-11',
+    revision: 1,
+    // Two clearer messages when an upload is over a limit (PR #675). publishedAt is the whole minute the
+    // change was live, a stand-in until the integrator sets the real minute.
+    // Claims checked against feat/upload-checks-6d (server/security/upload-checks.ts,
+    // UPLOAD_TOO_LARGE_TO_CHECK_MESSAGE and UPLOAD_PICTURE_TOO_LARGE_MESSAGE): the two sentences are quoted
+    // as written there. The page is Bulk ISBN import ((dashboard)/dashboard/books/import/page.tsx, title
+    // 'Bulk ISBN import'). Server side, so the website and the phone show the message with no app update.
+    // Left out on purpose: what the checks look at and any size or limit.
+    // Second entry, Active sessions naming the browser (Settings, Security; labels checked against
+    // lib/auth/user-agent.ts: "Chrome on macOS", "Safari on iOS", "Unknown device"). No link: the page checks
+    // only the session, but a link needs an audience, which would hide the release from some members.
+    // No link and no audience: the picture message reaches every member who uploads a photo, and a link
+    // would need an audience that hides the entry from them. Platform: web and phone, through the server.
+    status: 'published',
+    title: 'Clearer upload messages, and Active sessions names your browser',
+    summary:
+      'Two upload messages are clearer: a Word or Excel file that is too large to check, for example on Bulk ISBN import, says so and tells you to save a smaller copy or use Print to PDF, and a picture whose dimensions are too large tells you to export a smaller copy. Separately, in Settings, Security, Active sessions, a new sign-in is now named by its browser and system, for example "Chrome on macOS". Nothing else changed.',
+    publishedAt: '2026-11-29T07:09:00Z',
+    entries: [
+      {
+        id: 'upload-too-large-messages',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Clearer messages when a file or a picture is too large to add',
+        whatChanged:
+          'On the website and in the mobile app, a Word or Excel file that is too large to check, for example when you use Extract from file on Bulk ISBN import, now says "This file is too large for us to check, so it was not added. Save a smaller copy of the file (or use Print to PDF) and upload that." A picture whose dimensions are too large, on any photo upload, now says "This picture\'s dimensions are too large, so it was not added. Export a smaller copy of the picture and upload that." The mobile app shows the same message.',
+        whyItMatters:
+          'The file or picture was not added, and the message now says why and what to try.',
+        howItAffectsYou:
+          'You only see these messages when a file or a picture is over the limit. Nothing else about uploads changed.',
+        whatToDo:
+          'For a document, save a smaller copy or use Print to PDF, then upload that. For a picture, export a smaller copy and upload that.',
+      },
+      {
+        id: 'active-sessions-browser-name',
+        category: 'improved',
+        area: 'Account',
+        title: 'Active sessions now names the browser and system you signed in on',
+        whatChanged:
+          'Active sessions, under Settings and Security, names each new sign-in by its browser and system, for example "Chrome on macOS" or "Safari on iOS". Sessions that were started before this update may read "Unknown device", because the browser was not recorded for them.',
+        whyItMatters: 'You can tell your own devices apart and spot one you do not recognize.',
+        howItAffectsYou:
+          'Nothing changes in how you sign in. A browser that presents itself as Chrome, such as Brave, is shown as Chrome.',
+        whatToDo: 'No action needed. Sign out any session you do not recognize.',
+      },
+    ],
+  },
+  {
+    id: 'policy-sign-off-phone-2026-11',
+    revision: 1,
+    // Policy sign-off in the phone app (part 8 of the security tools; PR #667), an over-the-air update.
+    // The website half is 'policy-sign-off-2026-11': nothing here repeats it. publishedAt is the whole
+    // minute the update was out on phones, a stand-in until the integrator sets the real minute.
+    // Claims checked against feat/policy-signoff-phone: the Policies screen and its title
+    // (app/policies/index.tsx, POLICY_MEMBER_COPY.pageTitle), the menu row (lib/drawer-nav.ts, shown once a
+    // policy applies to the member in this workspace), the policy screen and "I have read and agree"
+    // (app/policies/[id].tsx), the card and its two buttons (components/policy-prompt.tsx, policyOwedBanner),
+    // and the record's "In the phone app" (POLICY_ACK_METHOD_LABELS).
+    // Left out on purpose: how a text is checked or stored, the sign-in steps and the audit log.
+    // No links, no audience: every member can read their own policies. Platform: the mobile app.
+    status: 'published',
+    title: "Read and agree to your organization's policies in the mobile app",
+    summary:
+      'In the mobile app, after the latest update, the menu has a Policies row and a Policies screen that lists your organization\'s policies. Open one, read it and press "I have read and agree". While a policy is waiting for you, a card on the main screens offers Read the policy or Hide for now. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-28T17:25:00Z',
+    entries: [
+      {
+        id: 'app-policies',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'Policies in the mobile app: read, agree, and a card when one is waiting',
+        whatChanged:
+          'In the mobile app, after the latest update, the menu has a Policies row once your organization has published a policy for you. The Policies screen lists your organization\'s policies, with the ones that need you first. Open one to read it and press "I have read and agree". While a policy is waiting for you, a card on the main screens says "A policy needs your acknowledgement" and has Read the policy and Hide for now.',
+        whyItMatters:
+          'You can agree on your phone, and the record on the website shows that it was done in the phone app.',
+        howItAffectsYou:
+          'You can keep working before you agree. Hide for now puts the card away until the app is started again.',
+        whatToDo:
+          'When the card appears, tap Read the policy, read it and press "I have read and agree". To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+      },
+    ],
+  },
+  {
+    id: 'policy-sign-off-2026-11',
+    revision: 1,
+    // Policy sign-off, web only (part 8 of the security tools). Owners and Super Admins write, publish and
+    // follow policies; every member is asked to read and agree. publishedAt is the whole minute the release
+    // went live. The phone screens ship later and get their own release then: nothing here mentions them.
+    // Left out on purpose: how a text is checked or stored, the authenticator step and the audit log.
+    // Who is told: the member entry reaches every role (its page checks only the session); the admin entry
+    // owners and admins, the pages' own rule. No claim that anything was emailed: the notices are in-app.
+    status: 'published',
+    title: 'Policies to publish, read and agree to',
+    summary:
+      'Owners and Super Admins can now write a policy, such as acceptable use or data handling, and publish it. Every member is asked on the website to read it and press "I have read and agree", with a banner until they do. StockPilot keeps a record of who agreed to which version, and when.',
+    publishedAt: '2026-11-28T16:20:00Z',
+    entries: [
+      {
+        id: 'policies-members',
+        category: 'new',
+        area: 'Policies',
+        title: "Read and agree to your organization's policies",
+        whatChanged:
+          'When your organization publishes a policy, a banner at the top of the website says "A policy needs your acknowledgement" and has a Read the policy button. Open the policy, read it, press "I have read and agree" and confirm. The page then shows which version you agreed to and when. Settings, Security, View your policies lists every policy, and the ones you agreed to stay there to read.',
+        whyItMatters:
+          'Your organization can show which version of a policy each person agreed to, and when, without paper forms or email threads.',
+        howItAffectsYou:
+          'You can keep working before you agree, and "Hide for now" hides the banner for the rest of your browser session. A new version asks everyone again. A correction, such as a typo fix, does not: if you had agreed, you get a notice that it was corrected, and you can read both the corrected text and the text you agreed to. Members who have not agreed are reminded on the third and seventh day, then once a week, up to six reminders in all.',
+        whatToDo:
+          'When a policy is waiting for you, open it, read it, press "I have read and agree" and confirm. This records that you agreed while signed in as yourself. It is a record that a person agreed, not a signature and not legal advice.',
+        link: { href: '/dashboard/policies', label: 'Open your policies' },
+        audience: { roles: ['owner', 'admin', 'manager', 'staff', 'viewer'] },
+      },
+      {
+        id: 'policies-admins',
+        category: 'new',
+        area: 'Settings',
+        title: 'Write, publish and follow policies',
+        whatChanged:
+          'Owners and Super Admins can open Settings, Security, Manage policies, press New policy, and write a policy in plain text or Start from an example. Save draft keeps your work, and Publish asks whether it is a new version, which asks everyone again, or a correction, which asks nobody again. A policy page shows who has agreed to which version and when, who has not, and invited people apart. Download the record (CSV) saves the record, and Remind now reminds everyone who has not agreed, once a day for each policy.',
+        whyItMatters:
+          'The record shows who agreed to which version of a policy, and when, so you do not have to chase paper forms or email replies.',
+        howItAffectsYou:
+          'Nothing reaches members until you publish, and the step says who will be asked. Reminders also go out by themselves, on the third and seventh day and then weekly, up to six. Retire this policy stops them and keeps every version and every agreement on record. The examples are marked "A starting point, not legal advice": edit them to fit your organization. The record shows that a person pressed "I have read and agree", not that they read or understood the policy.',
+        whatToDo:
+          'No action needed. To publish a policy, open Settings, Security, Manage policies, then New policy.',
+        link: { href: '/dashboard/settings/policies', label: 'Open Policies' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  {
+    id: 'vendor-risk-reviews-2026-11',
+    revision: 1,
+    // Vendor risk reviews (part 7 of the security tools; PR #662 with migration 0481). Owners and
+    // admins only, on the Suppliers page and its Vendor risk register. publishedAt is the whole
+    // minute the release went live.
+    // Left out on purpose: how the result is worked out beyond "from the answers", the exact
+    // questions and limits, and anything the review does not check.
+    // Who is told: both entries owners and admins with the suppliers module, the pages' own rule.
+    // No claim that anything was emailed: the reminder is an in-app notice.
+    status: 'published',
+    title: 'Vendor risk reviews for owners and admins',
+    summary:
+      'Owners and admins can now review each supplier as a vendor: what they hold of your data, what they have shown you, a result with its reasons, follow-up items with an owner and a due date, and a reminder when the next review is due. The Suppliers page has a Risk column, and a Vendor risk register lists every supplier in one place.',
+    publishedAt: '2026-11-28T11:30:00Z',
+    entries: [
+      {
+        id: 'vendor-risk-reviews',
+        category: 'new',
+        area: 'Suppliers',
+        title: 'Review a supplier as a vendor',
+        whatChanged:
+          'The Suppliers page has a Risk column and a Review link for each supplier, and a Vendor risk register lists every supplier with its result, the risk left, its open items and when its next review is due, overdue first. A review asks what the supplier holds of your data, then questions in four groups, each answered Yes, No or Not shown to us. The result is worked out from the answers, with every reason shown. Each gap becomes an item with an owner, a due date and a status.',
+        whyItMatters:
+          'You can see in one place which suppliers hold staff or student data, what they have shown you and what is still to follow up. Earlier reviews are kept, and a History section on each review shows who finished it, set its result, changed an item or accepted a risk, and when.',
+        howItAffectsYou:
+          'Answer Yes only for something you have seen: a supplier saying so is not enough, and Not shown to us counts as a gap. A security report or proof of insurance needs the date on it, and one more than 12 months old counts as Not shown to us. An admin can set a different result than the rules give, with a written reason, and it then shows as set by an admin wherever the result appears. An item can be marked as an accepted risk, with a reason. The register can be downloaded as a CSV. StockPilot does not check a supplier, read their documents or give legal advice.',
+        whatToDo:
+          'Open the Vendor risk register and start with the suppliers that hold your data. Where a review shows gaps, ask the supplier for what is missing.',
+        link: { href: '/dashboard/suppliers/risk', label: 'Open the Vendor risk register' },
+        audience: { roles: ['owner', 'admin'], modules: ['suppliers'] },
+      },
+      {
+        id: 'vendor-risk-review-reminders',
+        category: 'new',
+        area: 'Suppliers',
+        title: 'A reminder when a vendor review is due',
+        whatChanged:
+          'Owners and admins get a notification 30 days before a vendor review is due, and again on the day it is due or once it is overdue. It opens the Vendor risk register.',
+        whyItMatters: 'A review that is not repeated on time no longer goes unnoticed.',
+        howItAffectsYou:
+          'The next review date is 12 months after a review, or 6 months when the supplier holds student data, unless you choose another date. The reminder is a notice in StockPilot, not an email.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/suppliers/risk', label: 'Open the Vendor risk register' },
+        audience: { roles: ['owner', 'admin'], modules: ['suppliers'] },
+      },
+    ],
+  },
+  {
+    id: 'upload-checks-2026-11',
+    revision: 1,
+    // Upload checks (part 6 of the security tools; PR #655, live 2026-11-28T06:57:01Z, so
+    // publishedAt is the whole minute 06:57). No phone app update: the phone uses the same
+    // server paths.
+    // Left out on purpose: what a check looks for, the kinds of file and the limits, and
+    // anything the checks do not catch.
+    // Who is told: entry 1 every member (no link, no audience), because members on the
+    // website and on the phone upload files through the same server paths; entry 2
+    // owners and admins, the page's own rule. The phone has no Blocked activity page of
+    // its own (Settings, Security opens the website's page).
+    status: 'published',
+    title: 'Uploaded files are checked in more places, and Blocked activity lists a refused file',
+    summary:
+      'StockPilot now checks files in more places before it stores them: item photos, profile pictures and logos, attachments, support screenshots, maintenance and evidence photos, procedure videos, purchase order imports and scans, and the order signature. A file that fails is refused with a plain sentence and is not stored. Owners and admins can see each refused file in Settings, Security, Blocked activity. These are our own checks, not an antivirus, and no file is sent to an outside service.',
+    publishedAt: '2026-11-28T06:57:00Z',
+    entries: [
+      {
+        id: 'upload-checks-more-places',
+        category: 'improved',
+        area: 'Uploads',
+        title: 'Uploaded files are checked in more places',
+        whatChanged:
+          'StockPilot now checks files in more places before it stores them: item photos, profile pictures and logos, attachments, support screenshots, maintenance and evidence photos, procedure videos, purchase order imports and scans, and the order signature. A file that fails the check is refused with a plain sentence and is not stored.',
+        whyItMatters:
+          'A file is checked as it arrives, so a file that fails the check is never stored for someone to open later.',
+        howItAffectsYou:
+          "A file that passes is stored as before. These are StockPilot's own structure checks, not an antivirus. No file is sent to an outside service. This applies to uploads from the website and from the mobile app.",
+        whatToDo:
+          'No action needed. If a file you trust is refused, save a fresh copy of it and upload that.',
+      },
+      {
+        id: 'blocked-activity-refused-file',
+        category: 'new',
+        area: 'Security',
+        title: 'Blocked activity lists a refused file',
+        whatChanged:
+          'When StockPilot refuses a file uploaded in your organization, Settings, Security, Blocked activity now shows a new kind of row, Refused file, with a plain reason.',
+        whyItMatters:
+          'One refused file is often an honest mistake. Several in a short time can mean someone is sending files on purpose.',
+        howItAffectsYou:
+          'The row shows when it happened, where it came from and how many times. It never shows a file name.',
+        whatToDo:
+          'No action needed. If you see several in a short time, ask your team whether they know where the files came from.',
+        link: { href: '/dashboard/settings/security/activity', label: 'Open Blocked activity' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  // The recovery code for everyone (stage 5 of the security tools, part 2; PR
+  // #642, live in production 2026-11-23 06:20Z). Published with status
+  // 'published' and publishedAt 2026-11-23T06:30:00Z. It names no passkey. A
+  // release is announced once it is in the registry of the deployment
+  // production is serving.
+  {
+    id: 'recovery-code-signs-out-other-devices-2026-11',
+    revision: 1,
+    // Claims checked against c0a8dc3d0 (paths under apps/web/src):
+    // - Other devices signed out, this one kept: server/actions/mfa-recovery.ts
+    //   endOtherSessions (Auth's sign-out of scope others as the held token;
+    //   on failure revoke_my_other_sessions keeping this session's id; the
+    //   broadcast names only the ended sessions). Every other session of the
+    //   account ends: other browsers and the phone app alike. Not at the same
+    //   moment: their refresh tokens end at once, and an access token a device
+    //   already holds keeps working until it expires, within the hour at most;
+    //   an open, honest device hears the broadcast. Not yet checked in the lab: the
+    //   phone app lands on sign-in after the code is used elsewhere.
+    // - Only after the code is accepted: a refused code, a wrong password, a
+    //   limit or a session Auth no longer holds ends nothing and sends nothing
+    //   (mfa-recovery.other-sessions.test.ts "a refused or stopped press ends
+    //   nothing and sends nothing"; mfa-recovery.session-live.test.ts). A
+    //   press whose spend is not known is answered "try again" and sends no
+    //   email (REVIEW-RELEASE-5 finding 3, accepted), which is why the words
+    //   below say "accepted".
+    // - The email: lib/email/es/families/security.ts renderRecoveryCodeUsedEmail,
+    //   sent for every code the action knows it spent, to the account's own
+    //   address as Auth answers it (b50e05a33; mfa-recovery.other-sessions.test.ts
+    //   "a code known spent sends one email" and "the address is the one Auth
+    //   answers"): subject "Your StockPilot sign-in methods were removed", or,
+    //   when a method could not be removed or the code removed nothing, "A
+    //   recovery code was used on your StockPilot account"; from
+    //   security@stockpilotusa.com; the time; which methods were removed only
+    //   when some were, that one could not be only when so; whether the other
+    //   devices were signed out; "If this was not you, reset your password
+    //   now", the reset page as its one link. Rendered and sent by
+    //   server/security/recovery-code-email.ts after the response.
+    // - The words on the code page: lib/auth/recovery-code-words.ts (dialog
+    //   before the press; after it, with the count of authenticator apps that
+    //   were set up, never one never set up, so they agree with the email
+    //   (b50e05a33), e.g. "Recovery code accepted. 1 authenticator app was
+    //   removed, and your other devices were signed out. Set up a new one
+    //   now."), then Settings, Security, as before
+    //   (components/auth/mfa-challenge-form.tsx). When the other devices could
+    //   not be signed out the words say so and to change the password
+    //   (otherSessionsLeft); when a method could not be removed, or the list of
+    //   them could not be read, they say so (which kind, never which one) and
+    //   whom to ask (methodsLeft; reported at error level,
+    //   actions.mfa_recovery.methods_left), and the other devices are still
+    //   signed out. When a method is left, the sign-in gate can bring the
+    //   member back to the code page; the words already say what to do.
+    // - Unchanged: the password is still required, the same limits, every
+    //   authenticator app is removed as before, the same Audit log row
+    //   (mfa.recovery.consumed with the count).
+    // Left out on purpose: when no email is sent, and how the session is
+    // checked. Who is told: every member (no audience): any member with an
+    // authenticator app can hold recovery codes. No link: the code page is
+    // reached by signing in. Platform: the website (the phone app has no
+    // recovery code; it is signed out like any other device).
+    status: 'published',
+    title: 'Using a recovery code now signs you out on your other devices',
+    summary:
+      'On the website, when you use a recovery code because you cannot get a code from your authenticator app, and the code is accepted, StockPilot now signs you out on your other devices, including the phone app, and emails you. You stay signed in where you used the code, and you set up a new authenticator app there.',
+    publishedAt: '2026-11-23T06:30:00Z',
+    entries: [
+      {
+        id: 'recovery-code-other-devices-signed-out',
+        category: 'improved',
+        area: 'Account',
+        title: 'A recovery code signs you out on your other devices',
+        whatChanged:
+          'When a recovery code is accepted on the sign-in page, StockPilot removes your authenticator apps, as before, and now also signs you out on every other device: other browsers and the StockPilot phone app. The browser where you used the code stays signed in.',
+        whyItMatters:
+          'If someone else used your account on another device, they are signed out. A device that is open right now can keep working until its current sign-in expires, within the hour at most. A recovery code is for when you lost your authenticator app, which may mean a lost or stolen phone.',
+        howItAffectsYou:
+          'After you use a code, sign in again on your other devices. The page says what was removed, if anything, and that your other devices were signed out, then opens Settings, Security. If something could not be removed, or your other devices could not be signed out, the page says so and what to do. Nothing changes until you use a code.',
+        whatToDo:
+          'Set up a new authenticator app in Settings, Security right after you use a code, and save your new recovery codes.',
+      },
+      {
+        id: 'recovery-code-email',
+        category: 'new',
+        area: 'Account',
+        title: 'An email when a recovery code is used',
+        whatChanged:
+          'When a recovery code is accepted on your account, we email you. The email says when the code was used and whether your other devices were signed out. If the code removed a sign-in method, it says what was removed. If a sign-in method could not be removed, it says so.',
+        whyItMatters: 'You hear about it even if it was not you who used the code.',
+        howItAffectsYou: 'Nothing changes in how you use a recovery code.',
+        whatToDo:
+          'If you get this email and did not use a recovery code, reset your password now and tell your administrator. If a sign-in method was removed, set it up again in Settings, Security.',
+      },
+    ],
+  },
+  {
+    id: 'phone-large-text-2026-11',
+    revision: 1,
+    // The phone update of 2026-11-23: the sign-in, authenticator code, Face ID or
+    // Touch ID lock and account-disabled screens scroll when the text is too large to
+    // fit. publishedAt is 06:00 UTC on the day the update goes out, set in advance.
+    // No links, no audience: every entry is about the app and every member sees these
+    // screens. Platform: the mobile app.
+    status: 'published',
+    title: 'Sign-in screens scroll at large text sizes in the mobile app',
+    summary:
+      'In the mobile app, the sign-in, authenticator code, Face ID or Touch ID lock and account-disabled screens now scroll at the largest text sizes, so every button can be reached.',
+    publishedAt: '2026-11-23T06:00:00Z',
+    entries: [
+      {
+        id: 'app-sign-in-screens-scroll-large-text',
+        category: 'fixed',
+        area: 'Account',
+        title: 'Sign-in screens scroll at large text sizes in the mobile app',
+        whatChanged:
+          'The sign-in, authenticator code, Face ID or Touch ID lock and account-disabled screens in the mobile app scroll when the text is too large to fit.',
+        whyItMatters:
+          'At the largest text sizes, some buttons on these screens were below the bottom of the screen and could not be reached.',
+        howItAffectsYou:
+          'If you use a large text size on your iPhone or iPad, you can scroll to every button on these screens.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'sign-in-alerts-2026-11',
+    revision: 1,
+    // Sign-in alerts (part 3 of the security tools; PR #635, live
+    // 2026-11-22T06:08:57Z; migration 0474 live since 02:52:33Z). Published by
+    // docs/whats-new-sign-in-alerts-and-reader at the minute it went live.
+    // Left out on purpose: how an alert is decided (which sign-ins are new,
+    // what is counted, the limits on emails and on the link). Words that say
+    // when no alert is sent would tell someone with a stolen password how to
+    // avoid one.
+    // The phone: no app update. A phone sign-in is alerted by email; the
+    // phone has no Active sessions screen, and the owners' notice opens the
+    // inbox (apps/mobile/src/lib/web-path-rewrite.ts).
+    status: 'published',
+    title: 'Sign-in alerts: where a sign-in came from, and "This was not me"',
+    summary:
+      'The email StockPilot sends when your account signs in from a new device now also comes for a sign-in from a new country, says roughly where it came from, and has a This was not me button that ends every session of your account. Owners and admins can see their organization\'s sign-in alerts on a separate Sign-in alerts page, linked from the Security page.',
+    // PLACEHOLDER (stand-in, not a real release time): a whole minute after the
+    // release below, to be replaced with the minute #635's web release is live.
+    publishedAt: '2026-11-22T06:08:00Z',
+    entries: [
+      {
+        id: 'sign-in-alert-not-me',
+        category: 'new',
+        area: 'Security',
+        title: 'Sign-in alerts say where, and let you say "This was not me"',
+        whatChanged:
+          'The sign-in alert email now also comes when your account signs in from a country it has not signed in from before. It shows the approximate place and has a This was not me button. On the website, the Security page in Settings shows each alert on the session it made, with This was me and This was not me.',
+        whyItMatters:
+          'If someone else knows your password, you can end every session of your account with one press, from the email or from Settings. Other owners and admins of your organization, when there are any, are told.',
+        howItAffectsYou:
+          'This was not me ends every session of your account, this one too. A device that is already open can keep working for a short while (until its current pass expires). Then reset your password: that is what closes the door. This was me marks the alert as yours. The place is approximate: a VPN or travel can show a country you are not in.',
+        whatToDo:
+          'If you get an alert for a sign-in you did not make, press This was not me, then reset your password.',
+        link: { href: '/dashboard/settings/security', label: 'Open Security' },
+      },
+      {
+        id: 'sign-in-alerts-for-admins',
+        category: 'new',
+        area: 'Security',
+        title: 'Owners and admins can see sign-in alerts',
+        whatChanged:
+          'The Security page in Settings links to a new Sign-in alerts page. It lists the sign-in alerts of the last 90 days for the members of your organization: when, who, the kind of device, the approximate place, what was new, and how the member answered.',
+        whyItMatters:
+          'You can see when a member reports a sign-in they did not make. You also get a notification and an email when that happens.',
+        howItAffectsYou:
+          'When a member says a sign-in was not them, StockPilot has already ended every session of their account. A device that was already open can keep working for a short while (until its current pass expires). The page shows the kind of device (for example Chrome on macOS), never the name a member gave their device.',
+        whatToDo:
+          'When a member reports a sign-in, check that they reset their password right away.',
+        link: { href: '/dashboard/settings/security/sign-ins', label: 'Open Sign-in alerts' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  {
+    id: 'blocked-activity-current-password-and-set-up-code-2026-11',
+    revision: 1,
+    // Published by docs/whats-new-sign-in-alerts-and-reader (2026-11-22): the change that
+    // records these two events went live with the refused sign-ins reader (#634) at
+    // 2026-11-22T05:42:55Z, so publishedAt is the whole minute 05:42 and the Liquid Glass
+    // draft's placeholder above is moved to the same minute. (The Blocked activity page
+    // itself is announced below, blocked-activity-2026-11.)
+    // Claims, each checked on the branch:
+    // - The two rows and their words: packages/core/src/security/
+    //   security-events.ts (wrong_current_password "Wrong current password
+    //   entered by a signed-in member", wrong_setup_code "Wrong code while
+    //   setting up an authenticator").
+    // - Where the current password is asked: lib/auth/verify-password.ts is
+    //   called by changing the password (server/actions/auth.ts), changing
+    //   the sign-in email (server/services/email-change.ts), setting up an
+    //   authenticator app (server/actions/mfa.ts), using a recovery code
+    //   (server/actions/mfa-recovery.ts), transferring ownership
+    //   (server/actions/team.ts) and deleting the account
+    //   (server/lib/account-deletion-credential.ts).
+    // - The set-up code: server/actions/mfa.ts verifyEnrollmentAction, only a
+    //   code the sign-in service judged wrong.
+    // - The organization: the signed-in account's (server/security/
+    //   account-events.ts recordAccountCodeBlocked), so the row shows on the
+    //   page of the organization the account's other sign-in rows show on.
+    // - The columns: When, What, Where, Source, Count
+    //   (settings/security/activity/page.tsx); both rows count under
+    //   Password guessing in the totals. No column names the member. The
+    //   source of a wrong current password is the website, or the mobile app
+    //   when the phone asked (deleting the account, changing the email).
+    // Left out as not visible to an organization (rechecked 2026-11-22 on main
+    // at 024636c63): a sign-in refused for another reason
+    // (sign_in_refused_other) is always recorded with no organization
+    // (server/security/account-events.ts recordSignInBlocked), and the rows the
+    // sign-in service's own log reader stores (phone app, direct callers) have
+    // no organization either; both appear only on the platform console, which
+    // members never see, so nothing here promises them to a member.
+    // Who is told: owners and admins, the page's own rule
+    // (server/services/security-events.ts assertMaySeeSecurityActivity).
+    status: 'published',
+    title: 'Blocked activity lists a wrong current password and a wrong authenticator set-up code',
+    summary:
+      'Settings, Security, Blocked activity now also lists two things for the accounts in your organization: a wrong current password entered by a member who is already signed in, and a wrong code entered while setting up an authenticator app. Each entry shows when, from where and how many times, as the other entries do.',
+    publishedAt: '2026-11-22T05:42:00Z',
+    entries: [
+      {
+        id: 'blocked-activity-wrong-current-password',
+        category: 'new',
+        area: 'Security',
+        title: 'A wrong current password is listed in Blocked activity',
+        whatChanged:
+          'StockPilot asks a signed-in member for their current password again before a sensitive change: changing the password or the sign-in email, setting up an authenticator app, using a recovery code, transferring ownership, or deleting the account. When that password is wrong, Blocked activity now lists it as "Wrong current password entered by a signed-in member".',
+        whyItMatters:
+          'A wrong current password is usually a typing mistake. It is also what someone would meet who is using a session that is not theirs, so it is worth being able to see.',
+        howItAffectsYou:
+          'The entry shows when it happened, the place it came from, and how many times. It is counted under Password guessing in the totals. The member still reads the same message as before, and nothing else about these changes is different.',
+        whatToDo:
+          'No action needed. An entry does not say which member it was. If you see several from a place you do not expect, ask your team.',
+        link: { href: '/dashboard/settings/security/activity', label: 'Open Blocked activity' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+      {
+        id: 'blocked-activity-wrong-set-up-code',
+        category: 'new',
+        area: 'Security',
+        title: 'A wrong code while setting up an authenticator is listed in Blocked activity',
+        whatChanged:
+          'When a member enters a wrong six-digit code while setting up an authenticator app, Blocked activity now lists it as "Wrong code while setting up an authenticator".',
+        whyItMatters:
+          'It is kept apart from "Wrong authenticator code", which is a wrong code from an authenticator that is already set up. A wrong code during set-up is nearly always a mistyped or expired first code.',
+        howItAffectsYou:
+          'Expect a few of these on the day your organization starts requiring an authenticator app. The member still reads the same message as before.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/security/activity', label: 'Open Blocked activity' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  // Blocked activity (security tools part 1): published once the security_events
+  // migration (0472, #628) was live and the page (#629) was merged. publishedAt is
+  // the whole minute after #629 merged (2026-11-21T10:18:46-08:00). The Liquid
+  // Glass draft placeholder above takes the same minute.
+  {
+    id: 'blocked-activity-2026-11',
+    revision: 1,
+    // Claims checked against feat/security-events-web (apps/web/src, core
+    // under packages/core/src):
+    // - The page and who may open it: app/(dashboard)/dashboard/settings/
+    //   security/activity/page.tsx (title "Blocked activity"; a member who is
+    //   not an owner or admin is sent to Settings) and server/services/
+    //   security-events.ts (core isAdminRole: owner and admin, "Super Admin"
+    //   in the app, core constants/terminology.ts). The link from Settings,
+    //   Security shows for the same two roles (settings/security/page.tsx).
+    // - What it counts: the events recorded with the organization, which are
+    //   the refusals of a member's sign-in (wrong password, sign-in paused),
+    //   authenticator code and recovery code (server/security/account-events
+    //   .ts; actions/auth.ts, lib/auth/mfa-code-attempts.ts, actions/mfa-
+    //   recovery.ts). Requests with no organization (scanner paths, public
+    //   forms, unknown API keys) are not shown to an organization.
+    // - "last 7 days, by kind": security_event_totals_for_organization with
+    //   no dates (its 7-day default), summed per category, a kind with none
+    //   left out. "newest entries": the newest 100 rows.
+    // - Where: core securityEventPlaceLabel ("City, CC", the country, or
+    //   Unknown place), from the request's network location headers
+    //   (lib/client-ip.ts clientPlaceFromHeaders).
+    // - 90 days: purge_security_events deletes rows older than 90 days, run
+    //   four times a day (app/api/cron/security-events-retention, vercel.json
+    //   35 */6 * * *).
+    // No thresholds, caps or matched paths are told (nothing a guesser could
+    // tune to). Who is told: owners and admins, the roles the page checks; no
+    // module gates it.
+    status: 'published',
+    title: 'See the sign-in attempts StockPilot blocked for your organization',
+    summary:
+      'Owners and Super Admins can open Settings, Security, Blocked activity to see the wrong passwords and authenticator codes StockPilot refused for the accounts in your organization, and where they came from.',
+    publishedAt: '2026-11-21T18:19:00Z',
+    entries: [
+      {
+        id: 'settings-blocked-activity',
+        category: 'new',
+        area: 'Settings',
+        title: 'Blocked activity in Settings, Security',
+        whatChanged:
+          'Settings, Security has a new Blocked activity page for owners and Super Admins. It counts what StockPilot refused for the accounts in your organization in the last 7 days, by kind, and lists the newest entries with when, what, where (a city and country when known) and how many.',
+        whyItMatters:
+          'Wrong passwords and authenticator codes were already refused, but nobody in your organization could see them. Now you can tell when someone keeps trying to get into your accounts.',
+        howItAffectsYou:
+          'Nothing changes in how you or your team sign in. Entries are kept for 90 days. A place comes from the network a sign-in attempt came from, so it can be approximate or missing.',
+        whatToDo:
+          'No action needed. If you see repeated attempts, ask your team to use strong passwords and to set up an authenticator app in Settings, Security.',
+        link: { href: '/dashboard/settings/security/activity', label: 'Open Blocked activity' },
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  {
+    id: 'phone-authenticator-set-up-2026-11',
+    revision: 1,
+    // publishedAt is the whole minute this release was dated, after the phone
+    // update that carries it (an over-the-air update for runtime 1.4.0, built
+    // from f5bdf4f52) was launched on a phone: the integrator's record, not
+    // readable from the code. It goes live as soon as it merges. The Liquid
+    // Glass draft placeholder above takes the same minute.
+    // The phone update of 2026-11-21 and the web change released with it:
+    // - Phone: #604 (squash f5bdf4f52, the set-up screen; it also carries
+    //   #599, the delete-account sheet, and #598, Accounts through the status
+    //   route), #601 (squash 46058e99d, queued changes kept for set-up), #617's
+    //   phone half (squash 50d69df4c), which the release
+    //   'receiving-shown-to-managers-2026-11' said the mobile app does after
+    //   its next update: announced here, that release's revision is not
+    //   bumped. Phones last updated from 60f1bfe48 (#527).
+    // - Web: #626 (squash db3eca293), API reads hold a member who must set up
+    //   an authenticator, with the reason. It changes no web page (the website
+    //   already sends that member to Settings, Security, #582); with #604 it is
+    //   what a member on the phone sees, so it is told in the set-up entry.
+    // Claims checked against main db3eca293 (#626's squash; apps/mobile and
+    // packages are as at #604's squash f5bdf4f52, the phone update's build,
+    // and server/lib/api-read-context.ts as at #626's head 3fd847f9e; phone
+    // paths under apps/mobile, web under apps/web/src, core under
+    // packages/core/src):
+    // - Who is held: core auth/step-up.ts policyRequiresAuthenticator
+    //   (:107-110: everyone under all_required, owner and admin under
+    //   admins_required) and a verified factor (src/lib/set-up-hold.ts
+    //   decideSetUpHold :130-147). The policy labels are the web's
+    //   (components/settings/mfa-policy-editor.tsx :21-31), and the admin
+    //   role is "Super Admin" (core constants/terminology.ts :51), as the
+    //   release 'authenticator-set-up-first-2026-11' says them.
+    // - The screen in place of the app: app/_layout.tsx :359-362 (after the
+    //   code screen and the Face ID lock; the data hooks get nobody, :250).
+    //   Its heading, body and buttons are core's (auth/set-up-copy.ts :24,
+    //   :42-49, :56-59, :70-79; src/components/authenticator-set-up-screen
+    //   .tsx :249-300: Set up on the website for 'owed' only, Switch
+    //   workspace only when another organization is kept, :268). Set up on
+    //   the website opens /dashboard/settings/security?enroll=1 (set-up-copy
+    //   .ts :21; screen :205-207), the website's Settings, Security.
+    // - "shows none of that organization's records": the screen runs no
+    //   workspace load and no snapshot pull while held (set-up-hold.ts
+    //   :45-52), and every API read answers that member 403 mfa_required
+    //   with core's AUTHENTICATOR_SET_UP_OWED_COPY before reading anything
+    //   (#626: server/lib/api-read-context.ts :62-70, :79-106).
+    // - Could not check: the organization's row could not be read, no
+    //   verified factor ('unknown', set-up-hold.ts :139-144); read again every
+    //   30 s while up (SET_UP_RECHECK_INTERVAL_MS :224, setUpRecheckDue
+    //   :232-237; src/lib/auth-context.tsx :259-266), and on each return to
+    //   the app and when the connection comes back (auth-context.tsx
+    //   :237-246).
+    // - "asks you to sign in again": seen on the lab walk of this update, not
+    //   readable from the code. The sign-in service ends the account's other
+    //   sessions when its first authenticator is verified, so the phone lands
+    //   on sign-in, not on the code screen; after signing in, the code screen
+    //   asks for the code (core step-up.ts stepUpOwed), and the changes kept
+    //   on the phone are then sent in order.
+    // - Kept changes (#601): a row whose workspace owes set-up is held, never
+    //   sent (src/lib/outbox-scope.ts :121, heldForSetUp :149-153), and the
+    //   authenticator answer itself is never final (src/lib/drain-failure.ts
+    //   :117-123). Before, a 403 was final and the row went to Unsent work
+    //   (drain-failure.ts at 60f1bfe48: DEFINITIVE_REFUSALS with 403, :60).
+    //   The screen's line is set-up-hold.ts setUpHoldQueuedLine :312-324
+    //   (screen :209, :242-246). A row parked that way before reads
+    //   PARKED_FOR_AUTHENTICATOR_COPY in Unsent work
+    //   (src/lib/parked-set-up-words.ts :26-27, :45-62; src/lib/queue.ts :576).
+    // - Delete my account on the set-up screen (#599, wired by #604): screen
+    //   :89, :298; the sheet's title, field and core words
+    //   (src/components/delete-account-confirm-sheet.tsx :220, :226, :241-323;
+    //   core account/delete-account-copy.ts :48, :61-70); an account with no
+    //   authenticator starts with the password (src/lib/account-delete.ts
+    //   :222). Settings, Delete my account is unchanged
+    //   (app/(drawer)/settings.tsx). The delete route refuses a request with
+    //   neither under a requiring policy (app/api/v1/account/delete/route.ts
+    //   :133-153), which is what Settings sends.
+    // - Receiving (#617's phone half): app/po/[id].tsx :487-489 and :830
+    //   (showReceiveCta, receiveNoticeFor: src/lib/cta-gating.ts :95-118,
+    //   core RECEIVE_MANAGER_ONLY_COPY). The installed phone offered Scan, the
+    //   quantities and Post receipt for stock:adjust alone
+    //   (app/po/[id].tsx at 60f1bfe48 :488). Read-only, a line still shows
+    //   Ordered and Already.
+    // - Accounts (#598): archive and restore go through PATCH
+    //   /api/v1/customers/[id]/status (src/lib/customer-status.ts :69-95),
+    //   whose service writes an audit row with the caller as the actor
+    //   (server/services/customers.ts :275-288). The installed phone updated
+    //   the row itself, with no audit row (no audit trigger on customers),
+    //   and showed the error's own text in "Could not update"
+    //   (app/(drawer)/customers.tsx at 60f1bfe48 :124-125); now the screen's
+    //   sentences (customer-status.ts :45-57, :167-173).
+    // Left out as not visible: #620 (the phone has no Reverse); #603 (the
+    //   phone's Distribute already asked the manager role, isManagerOrAbove,
+    //   the same answer as roleCanHandOutKits for every role, and the phone
+    //   has no Mark complete); #586 (a 1.4.0 phone keeps its launch look,
+    //   src/lib/launch-look.ts :21, :41-51); #573 (each limit is at least ten
+    //   times what a screen sends); #626 on the website (no page changes).
+    // Who is told: the set-up, kept changes and delete entries every member
+    // (no audience): the hold turns on the organization's policy, which an
+    // audience cannot name, as in 'authenticator-set-up-first-2026-11'. The
+    // receiving entry as the receiving release's own (purchase_orders:read,
+    // Receiving on). The Accounts entry whoever the Accounts screen is for
+    // (customers:manage, B2B customer accounts on). No links: every entry is
+    // about the app. Platform: the mobile app.
+    status: 'published',
+    title:
+      'The mobile app asks you to set up a required authenticator app first, and keeps your unsent changes',
+    summary:
+      'In the mobile app, after the latest update, if your organization requires an authenticator app and you have not set one up, the app shows Set up an authenticator to continue in its place, with a way to set one up on the website. Changes waiting on the phone stay there and are sent after set-up. Receiving on a purchase order shows only for people who can receive. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-21T02:31:00Z',
+    entries: [
+      {
+        id: 'app-authenticator-set-up-screen',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'The mobile app asks you to set up a required authenticator app first',
+        whatChanged:
+          'In the mobile app, after the latest update, if your organization requires an authenticator app for you and you have not set one up, the app shows "Set up an authenticator to continue" in place of your workspace. It names your organization and asks you to "Set one up on the website, then come back to this app." The screen has Set up on the website, Check again, Switch workspace when you belong to another organization, Sign out and Delete my account.',
+        whyItMatters:
+          'Before, the app opened as usual and the changes you made there could be refused until you had set one up. Now the app tells you first, and what to do.',
+        howItAffectsYou:
+          "In organizations set to Required for admins this applies to owners and Super Admins, and in organizations set to Required for everyone to every member. Until you set one up, the app shows none of that organization's records. If you have none and the app can't read your organization's sign-in settings for a moment, it says \"Your access could not be checked\" and checks again every 30 seconds.",
+        whatToDo:
+          'If the app shows this screen, tap Set up on the website and follow the steps in Settings, Security. Back in the app, sign in again: setting up your first authenticator app signs you out everywhere else. Then enter the code from your authenticator app. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+      },
+      {
+        id: 'app-changes-kept-until-set-up',
+        category: 'fixed',
+        area: 'Mobile app',
+        title:
+          'Changes waiting on the phone are kept until you set up a required authenticator app',
+        whatChanged:
+          'In the mobile app, after the latest update, changes saved on the phone that have not been sent yet, such as counts, stock adjustments and receipts, stay on the phone while your organization asks you to set up an authenticator app, and are sent after you have set one up and signed in again. The set-up screen says how many are waiting, for example "2 changes have not synced. They stay on this phone and are sent after you set up your authenticator."',
+        whyItMatters:
+          'Before, StockPilot refused those changes, and the app moved them to Unsent work in Settings, to be entered again by hand.',
+        howItAffectsYou:
+          'A change moved to Unsent work for this reason before the update now says "Not sent: your organization required an authenticator before this could be saved. If it is still needed, enter it again."',
+        whatToDo:
+          'No action needed. If Unsent work in Settings lists a change with that sentence, enter it again if it is still needed.',
+      },
+      {
+        id: 'app-set-up-screen-delete-account',
+        category: 'new',
+        area: 'Account',
+        title: 'Delete my account on the set-up screen asks for your password or an emailed code',
+        whatChanged:
+          'In the mobile app, after the latest update, Delete my account on the screen that asks you to set up an authenticator app opens "Delete your account?". Type DELETE and enter your password, or choose "Email me a code instead" and enter the six-digit code we send to your sign-in email, as on the website.',
+        whyItMatters:
+          'Settings cannot be opened from that screen, and every member can delete their own account.',
+        howItAffectsYou:
+          'The code works for 10 minutes, and if you ask again, only the newest code works. Delete my account in Settings is unchanged.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'app-receive-for-people-who-can-receive',
+        category: 'fixed',
+        area: 'Receiving',
+        title:
+          'In the mobile app, receiving on a purchase order shows only for people who can receive',
+        whatChanged:
+          'In the mobile app, after the latest update, on a purchase order ready to receive, Scan, the quantities and Post receipt show only for managers, admins and owners with the Adjust on-hand permission, as on the website. Staff with Adjust on-hand see "Only a manager can receive purchase orders." in their place, and still see what was ordered and what has been received.',
+        whyItMatters:
+          'Only managers, admins and owners can post a receipt. Before, the app offered staff Scan and Post receipt, and then refused the receipt.',
+        howItAffectsYou:
+          'Nothing changes in who can receive. If you are on staff, ask a manager to post the receipt. Without Adjust on-hand, a purchase order says what it said before.',
+        whatToDo:
+          'No action needed. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['receiving'] },
+      },
+      {
+        id: 'app-customer-account-change-recorded',
+        category: 'fixed',
+        area: 'Accounts',
+        title:
+          'Archiving or restoring a customer account in the mobile app is recorded in the Audit log',
+        whatChanged:
+          'In the mobile app, after the latest update, archiving or restoring an account on the Accounts screen is recorded in your organization\'s Audit log, with who made the change. When a change cannot be made, "Could not update" now says why in plain words, such as "You do not have access to do that in this workspace."',
+        whyItMatters:
+          'Before, a change made in the app was not in the Audit log, and a refusal could show a technical error message.',
+        howItAffectsYou: 'Nothing changes in how you archive or restore an account.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      },
+    ],
+  },
+  {
+    id: 'count-start-access-check-2026-11',
+    revision: 1,
+    // One fix already live on the web server: "API routes answer a service
+    // refusal by its code through serviceErrorResponse" (#624, 6e17cdfed).
+    // publishedAt is the whole minute this release's pull request was opened;
+    // it goes live as soon as it merges. The Liquid Glass draft placeholder
+    // above takes the same minute.
+    // Left out as not visible, each checked at 6e17cdfed:
+    // - Connecting Zendesk now answers a refusal with its own status (400,
+    //   409, 401) where it answered 500, but the words were already the
+    //   service's own: the old catch sent { error, message: e.message } for
+    //   every ServiceError, and an internal_error's message was already the
+    //   generic one (server/services/context.ts ServiceError). Only the web
+    //   card's Server Action (server/actions/zendesk.ts) and the phone's
+    //   Zendesk screen ((drawer)/zendesk.tsx, which shows e.message whatever
+    //   the status) connect, and the route is the phone's only. A fault that
+    //   is not a ServiceError reads "Something went wrong. Please try again."
+    //   where it read "Unexpected error": the words of a failure, not a fix.
+    // - Starting a count: the same for every ServiceError (conflict, signed
+    //   out): the old catch already sent its words, and the phone's alert
+    //   shows them whatever the status (count-select-offers.ts
+    //   countStartFailureMessage). Only the warehouse check below changed.
+    // - The phone's Cycle counts list (GET /api/v1/cycle-counts): its service
+    //   (listPage) throws no warehouse refusal. A failed read of the member's
+    //   warehouses is an internal_error (services/lib/count-read-scope.ts
+    //   readCountScope), answered 500 before and after, and the list already
+    //   kept the counts saved on the phone for any answer but a 403
+    //   forbidden or module_disabled ((tabs)/cycle-counts.tsx, the catch of
+    //   the list load). Nothing a member sees changed there.
+    // - Error reports no longer carry the database's row details, and the
+    //   route guard test: internal.
+    // Who is told: whoever can start a count (count-start-preflight.ts
+    // assertCountStartFloors: a manager or above with cycle_counts:assign
+    // and stock:adjust, Cycle Counts on). An audience names one permission
+    // list, any of which counts, so it names cycle_counts:assign, the
+    // permission the start is named for. No link: the phone's New count
+    // opens from the Cycle counts list and the select bar, not a web page.
+    status: 'published',
+    title: "Starting a count in the mobile app says when your access couldn't be checked",
+    summary:
+      'In the mobile app, when StockPilot can\'t check your warehouse access for a moment as you start a count, the app now says "Your warehouse access couldn\'t be checked just now, so nothing was changed. Try again." It used to say you do not have access to the warehouse, and named it by a long code. No app update is needed.',
+    publishedAt: '2026-11-19T20:41:00Z',
+    entries: [
+      {
+        // platform: phone, through the server (no app update; the web starts
+        // a count through its own Server Action, which #624 did not change).
+        // From: #624. Checked at 6e17cdfed: the phone's New count posts to
+        // POST /api/v1/cycle-counts (apps/mobile/app/cycle-count/new.tsx:100)
+        // and shows the answer's message in the alert "Could not start count"
+        // (:120, src/lib/count-select-offers.ts:66: every message but the old
+        // "Missing permission:" one as sent; src/lib/api.ts:221 reads the
+        // body's message whatever the status). A selection count runs
+        // gateCountItems (server/services/cycle-counts.ts:1361), which asks
+        // assertWarehouseAccess(wh, 'write') for each warehouse
+        // (server/services/lib/count-start-preflight.ts:171). When the
+        // member's own access could not be read, that refusal carries
+        // accessUnreadable (lib/auth/warehouse.ts:302-304 and :313-315). The
+        // route now answers through serviceErrorResponse
+        // (app/api/v1/cycle-counts/route.ts:138), which sends a warehouse
+        // refusal to forbiddenOrInternalResponse: 503 check_failed, Retry-After
+        // 5, with core ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY
+        // (server/lib/api-error-response.ts:161-166;
+        // packages/core/src/guards/db-guard-copy.ts:46-47). Before, the route
+        // answered every ForbiddenError 403 with its own message (route.ts:159
+        // at 6e17cdfed^): "User does not have write access to warehouse
+        // <warehouse id>.". The start writes nothing before the check.
+        // Rare: for a manager both the warehouse list and the one-warehouse
+        // read must fail (warehouse.ts accessWhenUnreadable keeps every
+        // warehouse by role), so the entry says "for a moment", not how often.
+        // Audience: as the release comment above.
+        id: 'count-start-access-could-not-be-checked',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: "Starting a count says when your access couldn't be checked",
+        whatChanged:
+          'In the mobile app, when StockPilot can\'t check your warehouse access for a moment as you start a count, the "Could not start count" message now says "Your warehouse access couldn\'t be checked just now, so nothing was changed. Try again."',
+        whyItMatters:
+          'Before, the message said you do not have access to the warehouse and named it by a long code, even when you do have access and only the check had failed.',
+        howItAffectsYou:
+          'This is usually temporary. Press Start count again a moment later. Nothing changes when the check works.',
+        whatToDo:
+          'No action needed. No app update is needed. If the message stays, try again later or tell your admin.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['cycle_counts:assign'],
+          modules: ['cycle_counts'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'export-receipt-access-fixes-2026-11',
+    revision: 1,
+    // Three fixes already live on the web, each its own pull request:
+    // "Inventory export, its preview and the bundle list answer a service
+    // refusal by its code" (#619), "A receipt writes its audit row and sends
+    // its webhook, Slack and Teams messages once" (#621) and "A page or Server
+    // Action whose authenticator policy was not read tells the member their
+    // access could not be checked" (#622). SET AT MERGE: publishedAt is a
+    // stand-in, 2026-11-19T16:00:00Z; the integrator sets the whole minute at
+    // or after the last of the three production deployments going live, and
+    // the Liquid Glass draft placeholder above takes the same minute.
+    // Left out as not visible: "Reversing a receipt follows the rule the
+    // database applies" (#620). The web already showed Reverse only to a
+    // manager or above with Adjust on-hand (purchase-orders/[id]/page.tsx
+    // canReverse), and the phone has no Reverse, so only a call made outside
+    // the app meets the new sentence "Only a manager can reverse a receipt.".
+    // The database refusing what the app already refused is not visible to
+    // anyone using the app as intended, so it has no entry (the rule this
+    // registry has followed since the order approvals release). Also left
+    // out: #619's phone kit list (GET /api/v1/bundles), which changes only
+    // the words of a failed read.
+    // Who is told: every member, through access-could-not-be-checked (no
+    // audience); the export entry to whoever can export items
+    // (items:export), and the receipt entry to whoever can receive (core
+    // canPostReceipt: a manager or above with stock:adjust, Receiving on). No
+    // links: the export dialog sits on Items and Books, which items:read
+    // opens, and anyPermission cannot ask for both.
+    status: 'published',
+    title:
+      'Export refusals say why, a receipt sent again is recorded once, and pages say when your access could not be checked',
+    summary:
+      "On the web, the Customize export dialog now says so when you do not have permission to export, instead of offering Try again. A receipt sent again, for example after a slow connection, now shows once in the Audit log and reaches webhooks, Slack and Teams once. When StockPilot can't read your organization's sign-in settings for a moment, the web now says your access could not be checked and offers Try again, instead of asking you to set up an authenticator app.",
+    publishedAt: '2026-11-19T16:00:00Z',
+    entries: [
+      {
+        // platform: web (the phone has no Items export). From: #619. Checked
+        // at f9848e806: both export routes answer through
+        // server/lib/service-error-response.ts (a ServiceError other than
+        // internal_error keeps its code, its words and its status, 403 for
+        // forbidden; anything else goes to internalErrorResponse, reported,
+        // with "Something went wrong. Please try again."). Before, every
+        // ServiceError answered 500 with its own words.
+        // lib/download-export.ts errorFromResponse turns a 403 forbidden into
+        // ExportRefusedError; the dialog's sample (export-builder-dialog.tsx
+        // :235, export-builder-preview.tsx :79-81) then shows that sentence
+        // with no Try again, where a 500 showed "Could not load a sample of
+        // this export. You can still export the file." with Try again
+        // (:82-95). The export itself already showed the server's words
+        // inside the dialog (export-builder-dialog.tsx :413). The route asks
+        // items:export before the service, so a refusal is rare: the entry
+        // says "when", not how often.
+        id: 'export-refusals-say-why',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'Export says why when it is refused',
+        whatChanged:
+          'In the Customize export dialog on Items and Books, when the server refuses to show a sample of the export because you do not have permission, the sample area now says so, with no Try again. When an export fails on the server, the dialog says "Something went wrong. Please try again." and the failure is recorded so it can be found and fixed.',
+        whyItMatters:
+          'A refusal looked like a failure: the sample said it could not load and offered Try again, which could not help.',
+        howItAffectsYou:
+          'Nothing changes for an export that works. If an export is refused, the dialog tells you why.',
+        whatToDo: 'No action needed. If the dialog says you do not have permission, ask an admin.',
+        audience: { anyPermission: ['items:export'] },
+      },
+      {
+        // platform: web and phone, through the server (no app update). From:
+        // #621. Checked at f9848e806: server/services/receiving.ts records the
+        // export event first (publishOutboxEvent, key receipt.posted:<receipt
+        // id>, unique per organization: publish_outbox returns the new id to
+        // one call and null to every other one); when the answer is false (the
+        // event was already recorded) it returns the receipt with no audit row
+        // (stock.receipt.posted, the Audit log), no po.received message
+        // (dispatchEvent: webhooks, Slack, Teams) and no auto-unarchive. The
+        // QuickBooks Bill is made from that event, which was already recorded
+        // once. A retry with the same key never moved stock again
+        // (post_receipt_v2 answers the stored receipt).
+        // Audience: whoever can post a receipt (core canPostReceipt: manager or
+        // above with stock:adjust), where Receiving is on.
+        id: 'receipt-sent-again-recorded-once',
+        category: 'fixed',
+        area: 'Receiving',
+        title: 'A receipt sent again is recorded once',
+        whatChanged:
+          'When a receipt on a purchase order is sent again, for example after a slow connection, the Audit log now shows it once, and webhooks, Slack and Teams hear about it once.',
+        whyItMatters:
+          'A receipt sent again only added stock once, but the Audit log could show it twice, and webhooks, Slack and Teams could be told about it twice.',
+        howItAffectsYou:
+          'Nothing changes in how you receive. If you use QuickBooks, its bill for the receipt was already made once.',
+        whatToDo: 'No action needed.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['stock:adjust'],
+          modules: ['receiving'],
+        },
+      },
+      {
+        // platform: web (no API answer changed, so the phone sees nothing
+        // new). From: #622. Checked at f9848e806: app/(dashboard)/layout.tsx
+        // draws AccessUncheckedBanner (components/dashboard/
+        // access-unchecked-banner.tsx: "We couldn't check your access just
+        // now. Some pages may be unavailable. This is usually temporary."
+        // with Try again) when the organization's policy was not read and the
+        // member has no verified authenticator, and no longer the set-up
+        // banner; every page not open before set-up shows the card "This page
+        // couldn't be loaded" / "We couldn't check your access just now. This
+        // is usually temporary." (lib/known-error-states.ts:50-51,
+        // lib/auth/step-up-gate.ts), never the redirect to set-up; an action
+        // answers "Your access could not be checked. Please try again." and
+        // writes nothing. Before, the member was held to the strictest policy
+        // and sent to set up an authenticator, whatever the organization asks.
+        // Audience: none (every member).
+        id: 'access-could-not-be-checked',
+        category: 'fixed',
+        area: 'Account',
+        title: "Pages say when your access couldn't be checked",
+        whatChanged:
+          'If StockPilot can\'t read your organization\'s sign-in settings for a moment and you have not set up an authenticator app, the web now says "We couldn\'t check your access just now." at the top of the page, with Try again, and most pages show "This page couldn\'t be loaded" with the same words. A change made then is not saved and says "Your access could not be checked. Please try again."',
+        whyItMatters:
+          'Before, the web asked you to set up an authenticator app in that moment, even if your organization does not ask for one.',
+        howItAffectsYou:
+          'This is usually temporary. Press Try again a moment later. If your organization does ask for an authenticator app, you are asked to set one up once the settings can be read.',
+        whatToDo: 'No action needed. If the message stays, try again later or tell your admin.',
+      },
+    ],
+  },
+  {
+    id: 'receiving-shown-to-managers-2026-11',
+    revision: 1,
+    // Web change with a phone half (the pull request "Receiving follows the
+    // rule the database applies", #617). SET AT MERGE: publishedAt is the
+    // whole minute after #617's production deployment went live; this
+    // release merges right after it, and the Liquid Glass draft placeholder
+    // above takes the same minute.
+    // Claims checked against #617's code (paths under apps/web/src unless
+    // they start with apps/mobile or packages/):
+    // - Who may post a receipt: packages/core canPostReceipt (manager or
+    //   above with stock:adjust), the rule post_receipt_v2 applies
+    //   (supabase/tests/receipt_post_rule.test.sql). ReceivingService
+    //   refuses anyone else before anything is read, with core
+    //   RECEIVE_MANAGER_ONLY_COPY, "Only a manager can receive purchase
+    //   orders." (server/services/lib/receipt-post-rule.ts).
+    // - The web page (app/(dashboard)/dashboard/purchase-orders/[id]/
+    //   page.tsx): Receive items when canPostReceipt holds; that sentence for
+    //   a member with stock:adjust below manager; without stock:adjust the
+    //   earlier sentence (dbPermissionRefusedCopy('receipt_post')), as the
+    //   receiving-follows-permission entry told.
+    // - The phone after its next update: showReceiveCta and receiveNoticeFor
+    //   (apps/mobile/src/lib/cta-gating.ts) on app/po/[id].tsx. Before that
+    //   update, Post receipt posts to POST /api/v1/po/[id]/receipts, which
+    //   answers 403 with the sentence and no details, and the screen's
+    //   failure arm shows it (receipt-post-error.ts default arm) in place of
+    //   "PO or line not found.", the answer to the database's refusal before.
+    // - The Roles page: Manage purchase orders reads "Create, approve, and
+    //   cancel POs. Receiving a PO needs a manager or above." (core
+    //   PERMISSION_META).
+    // Who is told: whoever can open a purchase order where Receiving is on
+    // (purchase_orders:read, module receiving), as the
+    // receiving-follows-permission entry. No link.
+    status: 'published',
+    title: 'Receive items on a purchase order shows only for people who can receive',
+    summary:
+      'On the web, Receive items on a purchase order now shows only for managers, admins and owners with the Adjust on-hand permission, and staff see "Only a manager can receive purchase orders." in its place. The mobile app does the same after its next update. Until then, Post receipt in the app answers a staff member with that sentence instead of "PO or line not found."',
+    publishedAt: '2026-11-19T05:20:00Z',
+    entries: [
+      {
+        id: 'receive-items-for-people-who-can-receive',
+        category: 'fixed',
+        area: 'Receiving',
+        title: 'Receive items shows only for people who can receive',
+        whatChanged:
+          'On the web, on a purchase order ready to receive, Receive items now shows only for managers, admins and owners with the Adjust on-hand permission. Staff with Adjust on-hand see "Only a manager can receive purchase orders." in its place, and still see what was ordered and received. In the mobile app, Scan, the quantities and Post receipt follow the same rule after the next update. Until then, when a staff member taps Post receipt in the app, it says "Only a manager can receive purchase orders." On the Roles page, Manage purchase orders says that receiving a PO needs a manager or above.',
+        whyItMatters:
+          'Only managers, admins and owners have ever been able to post a receipt. Staff were offered Receive items and Post receipt, and every receipt they posted was refused with "PO or line not found." Nothing was recorded.',
+        howItAffectsYou:
+          'Nothing changes in who can receive. If you are on staff, ask a manager to post the receipt. Without Adjust on-hand, a purchase order says what it said before.',
+        whatToDo:
+          'No action needed. In the mobile app, the next update comes when the app says Update ready: tap Restart now, or close the app completely and open it again.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['receiving'] },
+      },
+    ],
+  },
+  {
+    id: 'low-critical-pages-and-list-value-2026-11',
+    revision: 1,
+    // One web change, no phone update:
+    // - #609 (squash 86625dbbf), live in production since 2026-11-18
+    //   09:59:07Z (deployment dpl_4Bu6aVJihnSbh9sd2GdF7vLCTBGn). It uses the
+    //   two database functions of migration 0470 (#614, squash 01782aa99),
+    //   applied before #609 merged.
+    // publishedAt is the whole minute after that deployment went live. It is
+    // the newest published release, so it sits directly below the Liquid
+    // Glass draft, whose placeholder moved to the same minute.
+    // Claims checked against the code at 86625dbbf (paths under apps/web/src
+    // unless they start with supabase/):
+    // - Low + critical is stock=low (components/inventory/inventory-table.tsx
+    //   VIEWS and the chip that sets stock=low), filters.lowStock in
+    //   InventoryService (inventory/page.tsx and books/page.tsx both pass
+    //   lowStock: params.stock === 'low'; both pages are 30 records a page,
+    //   PAGE_SIZE).
+    // - The low rule is the computed field is_low_stock
+    //   (supabase/migrations/0470: no stock, or a reorder point above 0 with
+    //   the quantity at or under it), applied in the request by
+    //   applyContentFilters (server/services/inventory.ts, query.eq
+    //   ('is_low_stock', true)), which list()'s page and its exact count, and
+    //   listPlanRows' scan (filteredScanPage), all go through. So a fixed page
+    //   is the requested 30-record slice of the low or critical records
+    //   (.range on the filtered query), the count is theirs, and listPlanRows'
+    //   2,000 cap (INSTANT_MODE_MAX_ROWS, lib/inventory/instant-mode.ts;
+    //   first.count > INSTANT_MODE_MAX_ROWS returns null) counts them. Before
+    //   (86625dbbf^), the request carried only the pre-filter
+    //   or(reorder_point.gt.0, quantity_on_hand.lte.0) and list() kept the
+    //   low ones among the 30 it read, while the count came from the whole
+    //   low set; the plan's cap counted the pre-filtered records. A list of
+    //   2,000 or fewer is planned (planLivePage in
+    //   server/services/lib/planned-page.ts, for every role, on Items and
+    //   Books: pages that keep a header's records together, which can end
+    //   before 30 records), so the 30-per-page words are said of longer lists
+    //   only.
+    // - The value: list() asks inventory_list_value once, with
+    //   buildItemListValueFilters (the same filters and the caller's
+    //   warehouse and category scope), in parallel with the page, unless the
+    //   page is planned (planned pages bring plannedTotals from listPlanRows,
+    //   unchanged). The function (0470) adds up quantity_on_hand * unit_cost
+    //   in one SELECT, as the caller (SECURITY INVOKER, row level security).
+    //   Before, fetchAllRows read the filtered view 1,000 records at a time
+    //   ordered by id, in parallel with the page, and list() returned once
+    //   both were done; a record added or removed between two reads moves the
+    //   later windows, so one could be read twice or not at all. The figure
+    //   is the "on hand" amount in the count line above the list, beside the
+    //   top pager (inventory-table.tsx). Managers, admins and owners on the
+    //   default view (page 1 of the whole list, no filter, default order) are
+    //   served the stored figure 'inventory-value-v1'
+    //   (server/loaders/inventory-list.ts, loadInventoryValueOnHand: the
+    //   inventory_value_on_hand aggregate of 0227), unchanged, and the words
+    //   say so.
+    // - Measured on a local copy only; no speed is claimed.
+    // Who is told: whoever can read items (items:read), on both entries, as
+    // the release that planned Low + critical pages; no links.
+    status: 'published',
+    title:
+      'Every page of a long Low + critical list is full, and the on hand value is added up in one read',
+    summary:
+      'On the web, a Low + critical list on Items or Books of more than 2,000 low or critical records now shows 30 of them on every page but the last, and its count and pages are those of the low or critical records. The on hand value above a long list is now added up in one read, so a record added or removed while it is being added up can no longer be counted twice or left out.',
+    publishedAt: '2026-11-18T10:00:00Z',
+    entries: [
+      {
+        id: 'low-critical-pages-full',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'Every page of a long Low + critical list is full',
+        whatChanged:
+          "On the web, with Low + critical chosen on Items or Books, a list of more than 2,000 low or critical records, cut every 30 records, now shows 30 of them on every page but the last. A list of 2,000 or fewer keeps each header's records together on a page, as other lists of that size do, however many records have a reorder point.",
+        whyItMatters:
+          'A page cut every 30 records used to read 30 records that have a reorder point or no stock and then show only the low or critical ones among them, so it could show a few or none while later pages held more. A list with more than 2,000 such records was cut that way even when far fewer of them were low or critical.',
+        howItAffectsYou:
+          'The count above the list and the number of pages are those of the low or critical records, and no page before the last is short or empty.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'list-value-added-up-in-one-read',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'The on hand value above a long list is added up in one read',
+        whatChanged:
+          'On the web, the on hand value above Items or Books (quantity on hand times unit cost, over every record the list matches) is now added up in one read when the list has more than 2,000 records. Managers, admins and owners looking at the first page of the whole list in its usual order, with no filter, keep the figure StockPilot already stores for it.',
+        whyItMatters:
+          'It used to be added up by reading every record of the list, 1,000 at a time, before the page was shown. A record added or removed between two of those reads could be counted twice or left out.',
+        howItAffectsYou:
+          'The value covers the same records as before: the filters and rack you chose, Low + critical, and only what you are allowed to see. Lists of 2,000 records or fewer add it up as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  {
+    id: 'emptied-fields-and-schedule-completion-2026-11',
+    // Revision 2 (bundles/hand-out-follows-the-manager-rule, 2026-11-16; was:
+    // 1): #603 checks the caller's role, against the floor of a kit hand-out
+    // (packages/core roleCanHandOutKits: manager or above), before the stored
+    // kit warehouse when an event with a kit not handed out yet is completed.
+    // Only staff and viewers can lack write access to a warehouse of their
+    // organization (managers and above work in every warehouse), so everyone
+    // revision 1's schedule entry describes reads the role sentence from Mark
+    // complete, and the warehouse sentence it quotes is read by nobody there:
+    // a material change (docs/releases/PUBLISHING.md: bump the revision to
+    // re-announce). The schedule entry and the summary's schedule sentence are
+    // rewritten to the code at #603's head and the release is told again to
+    // whoever read revision 1. Its place and its date stay: the registry is
+    // newest first by first publication. The four field entries are as they were.
+    revision: 2,
+    // Two web changes, no phone update and no migration:
+    // - #595 (squash c05cf8ffa), live in production since 2026-11-16
+    //   12:10:47Z (its GitHub deployment status, Production, success, is
+    //   stamped 12:10:31Z).
+    // - #597 (squash 0a6215d57), live in production since 2026-11-16
+    //   12:32:17Z (its deployment status is stamped 12:32:00Z).
+    // publishedAt is the whole minute after both. #597 went live after #591,
+    // so this release sits above the Integrations and schedule event release
+    // and is the newest published release.
+    // Claims checked against the code at 0a6215d57 (paths under apps/web/src):
+    // - The four field entries: lib/edited-optional-text.ts
+    //   editedOptionalText sends an emptied field whose record had text as
+    //   '', and leaves out an empty field whose record had none; update() in
+    //   server/services/{suppliers,charters,warehouses,locations,categories}.ts
+    //   stores '' as null and keeps a column whose key is left out. The
+    //   fields named are the ones each edit dialog sends through the helper:
+    //   components/suppliers/suppliers-manager.tsx (Contact name, Phone,
+    //   Email, Website, Notes), components/admin/charters-manager.tsx (Code,
+    //   Description, the Contact name, email and phone boxes, Internal
+    //   notes), components/admin/warehouses-manager.tsx (the Contact name,
+    //   email and phone boxes, Notes), components/locations/
+    //   locations-manager.tsx (Notes), components/categories/
+    //   categories-manager.tsx (Description). The charter address and a
+    //   category's colour are not sent through it and are not named. Each
+    //   dialog's edit button reads Save changes.
+    // - Who is told about the fields, one entry per gate, so nobody is told
+    //   of a dialog they cannot open: suppliers/page.tsx checks the suppliers
+    //   module and passes canManage (suppliers:manage) for Edit, and
+    //   SuppliersService.update asserts both; admin/layout.tsx sends anyone
+    //   without organization:update away from admin/charters and
+    //   admin/warehouses, and both services' update() assert it; Edit on
+    //   locations/page.tsx needs locations:manage and on categories/page.tsx
+    //   categories:manage, which LocationsService.update and
+    //   CategoriesService.update assert (neither page nor service checks a
+    //   module).
+    // - The schedule entry (revision 2, checked against the code at #603's
+    //   head): server/services/schedule.ts update(). A save that moves an
+    //   event from in progress to completed, with no hand-out yet, whose kit
+    //   (bundle, quantity and kit warehouse, the patch over the stored row;
+    //   the schema takes the three together) is set, refuses a caller whose
+    //   role is below manager (roleCanHandOutKits) before anything is written,
+    //   with the ServiceError 'forbidden' and SCHEDULE_COMPLETE_KIT_HAND_OUT_
+    //   REFUSED. Only after that does it check write access to a kit warehouse
+    //   the patch does not name (SCHEDULE_COMPLETE_KIT_WAREHOUSE_REFUSED), which
+    //   a manager or above passes for every warehouse of the organization, so
+    //   Mark complete answers that sentence to nobody and the entry does not
+    //   quote it. Mark complete (components/schedule/schedule-status-actions.tsx,
+    //   shown for an in progress event) sends only { status: 'completed' },
+    //   so those are the checks it meets; it shows the result's message as an
+    //   error toast, and the event keeps its status. A change the row policy
+    //   refuses (SCHEDULE_EVENT_UPDATE_REFUSED) is met by any other save; a
+    //   completion of someone else's event with a kit not handed out yet meets
+    //   the role check first, so the entry says "any other change". The event page shows the
+    //   buttons with canManage (schedule:manage) and checks the schedule
+    //   module (schedule/[id]/page.tsx), and its Linked bundle line says how
+    //   many kits will be distributed from which warehouse when the event is
+    //   marked complete. The Edit and New event form
+    //   (components/schedule/schedule-event-form.tsx) sends the event's
+    //   warehouse and, with a bundle, its Distribute from warehouse, so its
+    //   refusals are SCHEDULE_EVENT_WAREHOUSE_REFUSED and
+    //   SCHEDULE_KIT_WAREHOUSE_REFUSED (create() and update() through
+    //   assertWarehouseWrite). An update that comes back with no row is
+    //   SCHEDULE_EVENT_UPDATE_REFUSED. server/actions/schedule.ts answers
+    //   each through actionErrorResult, which keeps a ServiceError's words.
+    //   The entry says only who completes such an event and that anyone else
+    //   is refused before anything is saved: it does not say that completing
+    //   always hands a kit out, nor that a completed event always has its
+    //   hand-out. The phone
+    //   has no Mark complete (apps/mobile/app/(drawer)/schedule.tsx lists
+    //   events; apps/mobile/app/schedule/new.tsx inserts through its own
+    //   path).
+    // - Not told: #595's charter and warehouse edit payloads leave the status
+    //   out (an edit keeps it), and a blank charter code is stored as null on
+    //   create too; #597's four API routes that answer 403 when their module
+    //   is off. None changes what a page shows.
+    status: 'published',
+    title:
+      'Emptying a field and saving clears it, and clearer messages when a schedule event is not saved',
+    summary:
+      "On the website, emptying an optional field when you edit a supplier, charter, warehouse, location or category, and saving, now clears it. Mark complete on a schedule event whose kits have not been handed out yet says, before anything is saved, when the event has to be completed by a manager, and the event stays In progress. The mobile app is unchanged.",
+    // #595 is live in production since 2026-11-16 12:10:47Z, #597 since 12:32:17Z.
+    publishedAt: '2026-11-16T12:33:00Z',
+    entries: [
+      {
+        id: 'schedule-complete-kit-warehouse-refused',
+        category: 'improved',
+        area: 'Schedule',
+        title: 'Mark complete says right away when a schedule event has to be completed by a manager',
+        whatChanged:
+          "On the website, a schedule event whose kits have not been handed out yet is marked complete by a manager, an admin or an owner. When anyone else chooses Mark complete on it, the event is not completed and StockPilot says: You can't complete this event because its kit has to be handed out by a manager. Ask a manager to complete it.",
+        whyItMatters: 'You find out before anything is saved, and the event stays In progress.',
+        howItAffectsYou:
+          "Saving an event on New event or Edit with a warehouse you don't have write access to now says: You don't have write access to the warehouse set for this event, so nothing was saved. Choose a warehouse you work in, or ask a manager. For the Distribute from warehouse, the message says the warehouse this event's kit comes from. Any other change to an event you may not change says: You can't change this event. Ask a manager. Nothing is saved in each case. The mobile app is unchanged.",
+        whatToDo:
+          'If you see one of these messages, choose a warehouse you work in, or ask a manager to complete the event, to make the change or to give you access to that warehouse.',
+        audience: { anyPermission: ['schedule:manage'], modules: ['schedule'] },
+      },
+      {
+        id: 'supplier-emptied-field-cleared',
+        category: 'fixed',
+        area: 'Suppliers',
+        title: 'Emptying a field on a supplier and saving clears it',
+        whatChanged:
+          'On the website, when you edit a supplier, empty its Contact name, Phone, Email, Website or Notes and choose Save changes, that field is now cleared.',
+        whyItMatters:
+          'You can remove a contact detail or a note that is out of date without typing something in its place.',
+        howItAffectsYou:
+          'The fields you leave as they are keep what they hold. The mobile app is unchanged.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/suppliers', label: 'Open Suppliers' },
+        audience: { anyPermission: ['suppliers:manage'], modules: ['suppliers'] },
+      },
+      {
+        id: 'charter-warehouse-emptied-field-cleared',
+        category: 'fixed',
+        area: 'Charters and warehouses',
+        title: 'Emptying a field on a charter or a warehouse and saving clears it',
+        whatChanged:
+          'On the website, when you edit a charter and empty its Code, Description, contact name, email or phone, or Internal notes, or edit a warehouse and empty its contact name, email or phone, or Notes, then choose Save changes, that field is now cleared.',
+        whyItMatters:
+          'You can remove a contact detail or a note that is out of date without typing something in its place.',
+        howItAffectsYou:
+          'The fields you leave as they are keep what they hold. The mobile app is unchanged.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['organization:update'] },
+      },
+      {
+        id: 'location-emptied-notes-cleared',
+        category: 'fixed',
+        area: 'Locations',
+        title: "Emptying a location's notes and saving clears them",
+        whatChanged:
+          'On the website, when you edit a location, empty its Notes and choose Save changes, the notes are now cleared.',
+        whyItMatters:
+          'You can remove a note that is out of date without typing something in its place.',
+        howItAffectsYou: 'The other fields keep what they hold. The mobile app is unchanged.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/locations', label: 'Open Locations' },
+        audience: { anyPermission: ['locations:manage'] },
+      },
+      {
+        id: 'category-emptied-description-cleared',
+        category: 'fixed',
+        area: 'Categories',
+        title: "Emptying a category's description and saving clears it",
+        whatChanged:
+          'On the website, when you edit a category, empty its Description and choose Save changes, the description is now cleared.',
+        whyItMatters:
+          'You can remove a description that is out of date without typing something in its place.',
+        howItAffectsYou: 'The other fields keep what they hold. The mobile app is unchanged.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/categories', label: 'Open Categories' },
+        audience: { anyPermission: ['categories:manage'] },
+      },
+    ],
+  },
+  {
+    id: 'connection-and-schedule-messages-2026-11',
+    revision: 1,
+    // Two web changes, no phone update and no migration:
+    // - #591 (squash 7bbbbd33f), live in production since 2026-11-16
+    //   09:38:20Z (its GitHub deployment status, Production, success).
+    // - #590 (squash 30e1b4c06), live in production since 2026-11-16
+    //   09:11:17Z (the same record).
+    // publishedAt is the whole minute after both. #591 went live after #587,
+    // so this release sits above the delete account release and is the newest
+    // published release.
+    // Claims checked against the code at 7bbbbd33f (paths under apps/web/src):
+    // - Entry 1: app/(dashboard)/dashboard/settings/integrations/page.tsx
+    //   reads ?error=forbidden, which the QuickBooks and Sage Intacct
+    //   callbacks (app/api/integrations/{quickbooks,sage_intacct}/callback)
+    //   return to when the connection is not finished, and shows the status
+    //   line "The connection was not finished because your access could not
+    //   be confirmed. If your organization requires an authenticator, set one
+    //   up in Settings > Security, then connect again." with Settings >
+    //   Security linking to AUTHENTICATOR_SET_UP_PAGE
+    //   (lib/auth/authenticator-set-up.ts, /dashboard/settings/security). It
+    //   shows only with the accounting cards (showQbo: the integrations module
+    //   on and integrations:manage held), so it is told to that audience, the
+    //   one integration-retries-2026-11 uses. Any other ?error= value shows
+    //   nothing, and components/settings/integrations-panel.tsx reads none. The reader text writes
+    //   Settings, Security: the schema refuses > in release text. Connecting
+    //   is web only: apps/mobile/app/(drawer)/settings/integrations.tsx has no
+    //   connect button.
+    // - Entry 2: server/services/schedule.ts create() assertWarehouseWrite
+    //   throws assertWarehouseAccess's ForbiddenError as it is when
+    //   accessUnreadable is set (the caller's own access could not be read),
+    //   and answers a real refusal with the ServiceError 'forbidden' and a
+    //   sentence of its own. server/actions/schedule.ts createScheduleEventAction
+    //   answers through server/lib/action-error-result.ts actionErrorResult,
+    //   which gives ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY (packages/core
+    //   guards/db-guard-copy.ts: "Your warehouse access couldn't be checked
+    //   just now, so nothing was changed. Try again.") as a retryable
+    //   conflict; components/schedule/schedule-event-form.tsx shows the
+    //   result's message as an error toast and keeps the form as it was. A
+    //   real refusal reads SCHEDULE_EVENT_WAREHOUSE_REFUSED or
+    //   SCHEDULE_KIT_WAREHOUSE_REFUSED ("You don't have write access to the
+    //   warehouse set for this event, so nothing was saved. ..." and the kit
+    //   version), which name no warehouse id. (Re-read by
+    //   docs/whats-new-emptied-fields-and-schedule-completion, 2026-11-16,
+    //   against 0a6215d57 (#597), which gave a real refusal these sentences;
+    //   at 7bbbbd33f it kept the words of lib/auth/warehouse.ts. The reader
+    //   text, about the access that could not be checked, holds at both.)
+    //   Told to whoever can
+    //   open New event (schedule/new/page.tsx checks schedule:manage) with the
+    //   schedule module on. The phone's New event (apps/mobile/app/schedule/
+    //   new.tsx) writes through its own path and is unchanged. No link: a
+    //   rare state, not a place to go (as module-check-try-again-2026-11).
+    // - Not told: #591's purchase order and PO imports layouts send a member
+    //   who must set up an authenticator to set-up, which is what
+    //   authenticator-set-up-first-2026-11 already says of every page other
+    //   than Security and Profile. #591's email change API answers and #590's
+    //   API routes are outside this release.
+    status: 'published',
+    title:
+      'Clearer messages when an accounting connection or a new schedule event does not go through',
+    summary:
+      'On the website, Settings, Integrations now says when connecting QuickBooks or Sage Intacct was not finished because your access could not be confirmed, and that you can set up an authenticator in Settings, Security if your organization requires one. A new schedule event that could not be saved because your warehouse access could not be checked now says so, and you can try again. The mobile app is unchanged.',
+    // #591 is live in production since 2026-11-16 09:38:20Z, #590 since 09:11:17Z.
+    publishedAt: '2026-11-16T09:39:00Z',
+    entries: [
+      {
+        id: 'accounting-connection-not-finished',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Integrations says when an accounting connection was not finished',
+        whatChanged:
+          'On the website, when connecting QuickBooks or Sage Intacct does not finish because your access could not be confirmed, Settings, Integrations now says: The connection was not finished because your access could not be confirmed. If your organization requires an authenticator, set one up in Settings, Security, then connect again. Settings, Security in that message is a link to the page.',
+        whyItMatters: 'Before, the page did not say why the connection was not finished.',
+        howItAffectsYou:
+          'The message shows with the QuickBooks and Sage Intacct cards. You connect again from the same page. The mobile app is unchanged.',
+        whatToDo:
+          'If you see this message and your organization requires an authenticator, set one up in Settings, Security, then connect again. Otherwise, no action needed.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+      },
+      {
+        id: 'schedule-event-access-not-checked',
+        category: 'fixed',
+        area: 'Schedule',
+        title: 'A new schedule event says when your warehouse access could not be checked',
+        whatChanged:
+          "On the website, if StockPilot cannot check your access to the event's warehouse for a moment when you choose Create event, the form now says Your warehouse access couldn't be checked just now, so nothing was changed. Try again.",
+        whyItMatters: 'Before, the message read as if you had no access to that warehouse.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. The event was not saved, and the form keeps what you entered. The mobile app is unchanged.',
+        whatToDo: 'If you see this, wait a moment and choose Create event again.',
+        audience: { anyPermission: ['schedule:manage'], modules: ['schedule'] },
+      },
+    ],
+  },
+  {
+    id: 'delete-account-confirm-2026-11',
+    revision: 1,
+    // #587 (squash d9917b512), web only: no phone update and no migration.
+    // Live in production since 2026-11-16 04:00Z; publishedAt is a whole
+    // minute after it went live. It went live after #582, so it sits above
+    // the authenticator set-up release and is the newest published release.
+    // Claims checked against the code at d9917b512 (paths under apps/web/src):
+    // - Where: app/(dashboard)/dashboard/settings/profile/page.tsx, the
+    //   Delete account panel with DeleteAccountButton, and app/onboarding
+    //   page.tsx (an account with no workspace), both given
+    //   lib/auth/deletion-confirm-method.ts ('authenticator' with a verified
+    //   authenticator, 'password' with none).
+    // - The words: components/settings/delete-account-copy.ts
+    //   DELETE_ACCOUNT_CONFIRM_COPY (emailCode "Email me a code instead";
+    //   codeSent: a six-digit code to the sign-in email, it works for 10
+    //   minutes, only the newest code works).
+    // - The rule: server/lib/account-deletion-credential.ts and
+    //   lib/auth/account-delete-code.ts (six digits, 10 minutes, newest only).
+    // - Before set-up: lib/auth/authenticator-set-up.ts keeps Profile open
+    //   before an authenticator is set up, and deleting the account is
+    //   confirmed by its own rule there.
+    // - The phone: apps/mobile is unchanged by #587.
+    // Who is told: every member (no audience): every member can delete their
+    // own account. The one link is /dashboard/settings/profile, which
+    // registry.test.ts lists as open to every member.
+    status: 'published',
+    title: 'Deleting your account asks for your password or an emailed code',
+    summary:
+      'On the website, Delete account in Settings, Profile now asks an account with no authenticator for its password, or for a six-digit code sent to its sign-in email. An account with an authenticator confirms with its authenticator code, as before. Nothing changes in the phone app yet.',
+    // #587 is live in production since 2026-11-16 04:00Z.
+    publishedAt: '2026-11-16T04:03:00Z',
+    entries: [
+      {
+        id: 'delete-account-password-or-emailed-code',
+        category: 'improved',
+        area: 'Account',
+        title: 'Deleting your account asks for your password or an emailed code',
+        whatChanged:
+          'On the website, Delete account in Settings, Profile now asks an account with no authenticator for its password. You can choose "Email me a code instead" and enter the six-digit code we send to your sign-in email. An account with an authenticator confirms with its authenticator code, as before.',
+        whyItMatters:
+          'Every member can confirm deleting their own account, with an authenticator or without one.',
+        howItAffectsYou:
+          'If you delete your account, have your password ready or use the emailed code. The code works for 10 minutes, and only the newest one works. If your organization requires an authenticator and you have not set one up yet, you can still delete your account from Profile. Nothing changes in the phone app yet.',
+        whatToDo:
+          'No action needed. To delete your account, open Settings, Profile, choose Delete my account and follow the steps.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+    ],
+  },
+  {
+    id: 'authenticator-set-up-first-2026-11',
+    revision: 1,
+    // #582 (squash ab57012e1), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 23:29:54Z; publishedAt is the
+    // minute this release was committed. It went live after #580, so it
+    // sits above the API key audit release and is the newest published
+    // release.
+    // Claims checked against the code at ab57012e1 (paths under apps/web/src
+    // unless named):
+    // - Who owes set-up: packages/core/src/auth/step-up.ts
+    //   policyRequiresAuthenticator (everyone under all_required; owner and
+    //   admin under admins_required; no one under optional) and
+    //   authenticatorSetUpOwed (that, and no verified authenticator).
+    // - The labels: components/settings/mfa-policy-editor.tsx ("Optional",
+    //   "Required for admins" described as "Owners and Super Admins must have
+    //   MFA enrolled.", "Required for everyone"); packages/core
+    //   constants/terminology.ts labels the admin role "Super Admin".
+    // - Every other page sends them to set-up: lib/auth/session.ts
+    //   requireOrgContext (sendToSetUpWhenOwed) redirects to
+    //   AUTHENTICATOR_SET_UP_URL, /dashboard/settings/security?enroll=1; the
+    //   open pages are lib/auth/authenticator-set-up.ts
+    //   OPEN_BEFORE_AUTHENTICATOR_SET_UP (Security and Profile). No dashboard
+    //   layout redirects, so the landing after sign-in, after switching
+    //   organization and after accepting an invitation is the Security page.
+    // - The callout: app/(dashboard)/dashboard/settings/security/page.tsx
+    //   with ?enroll=1 and no verified authenticator, "Enroll to continue";
+    //   the button "Set up authenticator app" is components/settings
+    //   mfa-enrollment.tsx, which opens /dashboard once one is verified.
+    // - The search: app/api/search/route.ts answers 403 mfa_required for
+    //   them; the command palette then lists no results.
+    // - The policy panel, "Organization MFA policy", is on the Security page
+    //   for owners and admins (page.tsx isAdmin).
+    // Who is told: every member (no audience). The rule turns on the
+    // organization's policy, which an audience cannot name, and the policy
+    // is chosen by owners and Super Admins. The one link is
+    // /dashboard/settings/security, which checks only requireOrgContext()
+    // (every member) and is one of the two pages open before set-up, so
+    // registry.test.ts lists it as open to every member.
+    status: 'published',
+    title: 'The website opens Security first until a required authenticator is set up',
+    summary:
+      'On the website, a member whose organization requires an authenticator and who has not set one up is taken to Settings, Security right after signing in, and only Security and Profile open until they set one up. In organizations set to Required for admins this applies to owners and Super Admins, and in organizations set to Required for everyone to every member. No app update is needed.',
+    // #582 is live in production since 2026-11-15 23:29:54Z.
+    publishedAt: '2026-11-15T23:48:00Z',
+    entries: [
+      {
+        id: 'authenticator-set-up-before-other-pages',
+        category: 'improved',
+        area: 'Account',
+        title: 'Setting up a required authenticator comes first on the website',
+        whatChanged:
+          'On the website, a member whose organization requires an authenticator and who has not set one up is taken to Settings, Security right after signing in, after switching organization and after accepting an invitation, where the page shows Enroll to continue. Until they set one up, only Settings, Security and Settings, Profile open: every other page takes them to Settings, Security, and the search in the top bar finds no items, purchase orders, suppliers or warehouses.',
+        whyItMatters:
+          'Settings, Security is where an authenticator is set up, so a member who has to set one up starts there, with the reason on the page.',
+        howItAffectsYou:
+          'In organizations set to Required for admins, this applies to owners and Super Admins. In organizations set to Required for everyone, it applies to every member. In organizations set to Optional, and for members who already have an authenticator, nothing changes. Until you have set one up, Profile opens but your name, avatar and sign-in email cannot be changed there. Once you have set one up, StockPilot opens the dashboard and your pages open as usual. Owners and Super Admins choose the setting under Organization MFA policy in Settings, Security.',
+        whatToDo:
+          'If you are an owner or Super Admin in an organization set to Required for admins, or any member in one set to Required for everyone, and you have not set up an authenticator, open Settings, Security, choose Set up authenticator app and follow the steps. Everyone else: no action needed.',
+        link: { href: '/dashboard/settings/security', label: 'Open Security settings' },
+      },
+    ],
+  },
+  {
+    id: 'api-key-audit-2026-11',
+    // Revision 2 (docs/whats-new-integrations-message-and-api-key-rows,
+    // 2026-11-16; was: 1): #591 (squash 7bbbbd33f, live in production since
+    // 2026-11-16 09:38:20Z) gave the rows their API key labels, the Team chip
+    // and their details. Revision 1's words about the labels, the chip and
+    // the key name describe the rows #580 wrote, not these, a material
+    // change (docs/releases/PUBLISHING.md: bump the revision to re-announce).
+    // The words are rewritten to the code at 7bbbbd33f and the release is
+    // told again to whoever read revision 1. Its place and its date stay:
+    // the registry is newest first by first publication.
+    revision: 2,
+    // #580 (squash 4712b6918), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 21:18:47Z; publishedAt is the
+    // minute this release was committed. It went live after #579, so it
+    // sits above the invitation audit release and is the newest published
+    // release.
+    // Claims checked against the code at 7bbbbd33f (paths under apps/web/src):
+    // - The rows: server/services/api-keys.ts. Creating a key writes
+    //   api_key.created once the key is stored, entity api_key (the key's
+    //   id), extra { name, scopes }; revoking writes api_key.revoked once
+    //   the key is marked revoked, entity api_key, extra { name }. Neither
+    //   row is given the key, its prefix or its hash.
+    // - Where keys are made: app/(dashboard)/dashboard/settings/integrations
+    //   page.tsx, the API keys panel (components/settings/api-keys-panel.tsx),
+    //   shown with the api_access module on and an owner or admin role.
+    // - The labels: lib/audit/format.ts formatAuditEvent gives
+    //   "API key · Created" and "API key · Revoked" (the api_key subject
+    //   override), and formatEntityType gives "API key" for the Entity
+    //   column, above the first 8 characters of the key's id (shortId).
+    // - The chip: components/admin/audit-categories.ts, slug user, label
+    //   Team, prefixes user. and api_key., so the rows are under Team and
+    //   All events (server/services/audit-log.ts matches the prefixes in one
+    //   filter).
+    // - The details: app/(dashboard)/dashboard/audit/page.tsx renders a
+    //   details row when recordedDetailFields (lib/audit/format.ts) names a
+    //   field the row holds; components/audit/metadata-diff.tsx shows them
+    //   behind "Show details": Name and Scopes on api_key.created, Name on
+    //   api_key.revoked, and no other stored field.
+    // - The Event filter: an exact match on the event (audit-log.ts eq).
+    // - The phone: apps/mobile/app/(drawer)/admin/audit.tsx shows row.event
+    //   as written, with no details.
+    // Who is told: whoever can open the page. /dashboard/audit redirects
+    // anyone without activity_logs:read ("View audit log"; owner, admin and
+    // manager by default, grantable to others) and checks no module: its
+    // sidebar link belongs to admin_tools, a core module that is always on.
+    status: 'published',
+    title: 'Creating and revoking an API key now show in the Audit log',
+    summary:
+      'The Audit log now has a row when an API key is created and when one is revoked, with who did it and when. On the web, the rows are under the Team chip, and Show details on a row shows the key name, and for a new key its scopes. People who can view the audit log see them. No app update is needed.',
+    // #580 is live in production since 2026-11-15 21:18:47Z.
+    publishedAt: '2026-11-15T21:37:00Z',
+    entries: [
+      {
+        id: 'api-keys-in-audit-log',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'Creating and revoking an API key now show in the Audit log',
+        whatChanged:
+          'The Audit log now has an API key · Created row each time an API key is created and an API key · Revoked row each time one is revoked, under API keys in Settings, Integrations.',
+        whyItMatters:
+          'The Audit log shows who created or revoked an API key, which key it was, and when.',
+        howItAffectsYou:
+          'On the web, both rows are under the Team chip and All events, with API key and a short record id in the Entity column. That id is not part of the key. Show details on a row shows the key name, and on an API key · Created row its scopes too. People who can view the audit log see them: owners, admins and managers by default, and anyone given View audit log. The Audit log in the mobile app lists them among its recent events as api_key.created and api_key.revoked, without the details.',
+        whatToDo:
+          'No action needed. To see them on the web, open the Audit log and choose the Team chip. To see only one kind, type api_key.created or api_key.revoked in the Event filter and choose Apply.',
+        link: { href: '/dashboard/audit', label: 'Open the Audit log' },
+        audience: { anyPermission: ['activity_logs:read'] },
+      },
+    ],
+  },
+  {
+    id: 'invitation-audit-2026-11',
+    revision: 1,
+    // #579 (squash 01ead76fa), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 17:17:30Z; publishedAt is the
+    // minute this release was committed. It went live after
+    // #564, so it sits above the navigation release and is the newest
+    // published release.
+    // Claims checked against the code at 01ead76fa (paths under apps/web/src):
+    // - The rows: server/services/team.ts. Sending an invitation writes
+    //   user.invited once the invite is stored, with after { email, role,
+    //   all_warehouses, warehouse_id, charter_ids, email_sent }; revoking
+    //   writes user.invite.revoked once the invite is deleted, with before
+    //   { email, role }. The resend already wrote user.invited.
+    // - The labels: lib/audit/format.ts formatAuditEvent gives
+    //   "User · Invited" and "User Invite · Revoked".
+    // - The chip: components/admin/audit-categories.ts, slug user, label
+    //   Team, prefix user. (both events start with user.).
+    // - The details: app/(dashboard)/dashboard/audit/page.tsx renders
+    //   MetadataDiff under a row that has before or after fields, behind
+    //   the row's "Show N field changes" link. Warehouses and charters
+    //   appear as ids.
+    // - The phone: apps/mobile/app/(drawer)/admin/audit.tsx shows row.event
+    //   as written, with no details.
+    // Who is told: whoever can open the page. /dashboard/audit redirects
+    // anyone without activity_logs:read ("View audit log"; owner, admin and
+    // manager by default, grantable to others) and checks no module: its
+    // sidebar link belongs to admin_tools, a core module that is always on.
+    status: 'published',
+    title: 'Sending and revoking an invitation now show in the Audit log',
+    summary:
+      'The Audit log now records when an invitation to join your organization is sent and when one is revoked, with the invited address and role. On the web, both rows are under the Team chip. People who can view the audit log see them. No app update is needed.',
+    // #579 is live in production since 2026-11-15 17:17:30Z.
+    publishedAt: '2026-11-15T17:39:00Z',
+    entries: [
+      {
+        id: 'invitations-in-audit-log',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'Sending and revoking an invitation now show in the Audit log',
+        whatChanged:
+          'The Audit log now has a User · Invited row for each invitation sent and a User Invite · Revoked row for each invitation revoked. The User · Invited row holds the invited address, the role, whether the invitation offers all warehouses, the ids of the warehouse and charters it names, and whether the invitation email went out. The User Invite · Revoked row holds the address and role the invitation had. Resending an invitation was already recorded as User · Invited.',
+        whyItMatters: 'The Audit log shows who sent or revoked an invitation, and when.',
+        howItAffectsYou:
+          'On the web, both rows are under the Team chip, and the link below a row opens its details. People who can view the audit log see them: owners, admins and managers by default, and anyone given View audit log. The Audit log in the mobile app lists them among its recent events as user.invited and user.invite.revoked, without the details.',
+        whatToDo: 'No action needed. To see them on the web, open the Audit log and choose the Team chip.',
+        link: { href: '/dashboard/audit?category=user', label: 'Open the Audit log' },
+        audience: { anyPermission: ['activity_logs:read'] },
+      },
+    ],
+  },
+  {
+    id: 'navigation-keeps-choices-2026-11',
+    revision: 1,
+    // #564 (squash 87b39194c), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 04:44:13Z; publishedAt is the whole
+    // minute after. It went live after #563, so it sits above the settings
+    // release (settings-not-loaded-2026-11) and is the newest published
+    // release.
+    // Claims checked against the code at 87b39194c (paths under apps/web/src):
+    // - The page: app/(dashboard)/dashboard/settings/navigation/page.tsx
+    //   checks organization:update and lists the links of the modules that
+    //   are on (resolveSurface with the org's modules).
+    // - The save: server/actions/nav-settings.ts, owners and admins only,
+    //   merges into the stored setting (lib/nav-overrides-merge.ts): the
+    //   links the editor listed take the editor's answer; every other link
+    //   keeps its stored hide, rename and place in its section's order. The
+    //   sidebar ignores entries for links it does not draw, so they apply
+    //   again when the module is on.
+    // - components/settings/nav-customizer.tsx: Save changes sends { v: 1 }
+    //   instead of null when nothing is set; Reset to default still sends
+    //   null, which clears everything.
+    // Who is told: whoever can open the page (organization:update) and save
+    // it (owner or admin). The link is the page itself.
+    status: 'published',
+    title: 'Navigation keeps your choices for modules that are off',
+    summary:
+      'When you save Settings, Navigation, the hides, renames and places you set for the links of a module that is turned off are now kept, so they come back as you left them when you turn the module on again. Reset to default still clears everything. No app update is needed.',
+    // #564 is live in production since 2026-11-15 04:44:13Z.
+    publishedAt: '2026-11-15T04:45:00Z',
+    entries: [
+      {
+        id: 'navigation-keeps-choices-of-modules-off',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Navigation keeps your choices for modules that are off',
+        whatChanged:
+          'When you press Save changes in Settings, Navigation, the hides, renames and places you set for the links of a module that is turned off are now kept. When you turn that module on again, its links come back hidden, renamed or in the place you left them.',
+        whyItMatters:
+          "Navigation lists only the links of modules that are on, and before, saving it while a module was off dropped the choices you had made for that module's links.",
+        howItAffectsYou:
+          'Saving with nothing changed keeps your menu as it is. Reset to default still clears every choice, including those for modules that are off.',
+        whatToDo:
+          "No action needed. If an earlier save lost a module's hides, renames or places, set them again in Settings, Navigation once the module is on.",
+        link: { href: '/dashboard/settings/navigation', label: 'Open Navigation settings' },
+        audience: { roles: ['owner', 'admin'], anyPermission: ['organization:update'] },
+      },
+    ],
+  },
+  {
+    id: 'settings-not-loaded-2026-11',
+    revision: 1,
+    // #563 (squash 51ed64904), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 04:12:00Z; publishedAt is the whole
+    // minute after. It went live after #557, so it sits above the module check
+    // release (module-check-try-again-2026-11) and is the newest published
+    // release.
+    // Claims checked against the code at 51ed64904 (paths under apps/web/src):
+    // - The state: components/settings/settings-read-failed.tsx, "We couldn't
+    //   load this settings page" (the settings error boundary's words) with
+    //   Try again; a panel on another page names itself. No form and no Save.
+    //   No stored row is still "never configured" and shows the defaults.
+    // - Organization: app/(dashboard)/dashboard/settings/organization/page.tsx,
+    //   owners and admins (ctx.role); the Name, Timezone, Labels and Purchase
+    //   order terms sections are replaced by the state.
+    // - Inventory cleanup: settings/inventory-cleanup/page.tsx, items:update or
+    //   items:delete; the panels save on or off plus days and default to off.
+    // - Maintenance requests: settings/maintenance/page.tsx,
+    //   maintenance_requests:configure (owner by default; an admin does not
+    //   hold it); the settings read or the member list read.
+    // - Reorder Planning: dashboard/planning/page.tsx, the two panels shown to
+    //   moduleAccess.canManage (owner or admin, lib/modules/module-gate.ts),
+    //   each replaced on its own; the suggestions table stays.
+    // - Purchase orders: dashboard/purchase-orders/page.tsx, the approval
+    //   threshold panel shown to owners and admins (isAdmin); a blank amount
+    //   turns approval off (po-approval-panel.tsx); the list stays.
+    // Who is told: per entry, whoever can open that page or panel. No links:
+    // each entry is a rare state, not a place to go.
+    status: 'published',
+    title: 'Settings that could not be loaded now say so, with Try again',
+    summary:
+      'If StockPilot cannot load your saved settings for a moment, the Organization, Inventory cleanup and Maintenance requests settings pages, the planning and automatic reordering settings on Reorder Planning, and the approval threshold on Purchase orders now say they could not be loaded and offer Try again, instead of showing a form filled with default values. Nothing changes while settings load normally, and no app update is needed.',
+    // #563 is live in production since 2026-11-15 04:12:00Z.
+    publishedAt: '2026-11-15T04:13:00Z',
+    entries: [
+      {
+        id: 'organization-settings-not-loaded',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Organization settings say so when they could not be loaded',
+        whatChanged:
+          "If Settings, Organization cannot load your saved settings, it now says We couldn't load this settings page, with Try again, instead of showing the name, time zone, labels and purchase order terms filled with default values.",
+        whyItMatters:
+          'Default values are not your saved settings, and saving them would have replaced what your organization had set.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. Your saved settings are unchanged, and the other settings pages still work.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { roles: ['owner', 'admin'] },
+      },
+      {
+        id: 'inventory-cleanup-settings-not-loaded',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Inventory cleanup says so when its settings could not be loaded',
+        whatChanged:
+          "If Settings, Inventory cleanup cannot load your saved settings, it now says We couldn't load this settings page, with Try again, instead of showing automatic archiving and removal as off.",
+        whyItMatters:
+          'Off may not be what you saved, and saving a panel would have turned that automation off.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. Your saved settings are unchanged, and the other settings pages still work.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { anyPermission: ['items:update', 'items:delete'] },
+      },
+      {
+        id: 'maintenance-settings-not-loaded',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Maintenance request settings say so when they could not be loaded',
+        whatChanged:
+          "If Settings, Maintenance requests cannot load your saved settings or your organization's members, it now says We couldn't load this settings page, with Try again, instead of showing the categories, notification audiences and photo link settings filled with default values.",
+        whyItMatters:
+          'Default values are not your saved settings, and saving them would have replaced what your organization had set.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. Your saved settings are unchanged, and the other settings pages still work.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { anyPermission: ['maintenance_requests:configure'] },
+      },
+      {
+        id: 'planning-settings-not-loaded',
+        category: 'fixed',
+        area: 'Reorder Planning',
+        title:
+          'Reorder Planning says so when its planning or automatic reordering settings could not be loaded',
+        whatChanged:
+          "On Reorder Planning, if the planning settings or the automatic reordering settings cannot be loaded, that panel now says We couldn't load the planning settings or We couldn't load the automatic reordering settings, with Try again, instead of showing default values.",
+        whyItMatters:
+          'Default values are not your saved settings, and saving that panel would have replaced them.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. Your saved settings are unchanged. The reorder suggestions still show, and so does the other panel when its own settings load.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { roles: ['owner', 'admin'], modules: ['planning'] },
+      },
+      {
+        id: 'approval-threshold-not-loaded',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'The approval threshold says so when it could not be loaded',
+        whatChanged:
+          "On Purchase orders, if the approval threshold cannot be loaded, its panel now says We couldn't load the approval threshold, with Try again, instead of showing an empty amount.",
+        whyItMatters:
+          'An empty amount means approval is off, so saving the panel would have turned approval off.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. Your saved threshold is unchanged, and the purchase order list still shows.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { roles: ['owner', 'admin'], modules: ['purchase_orders'] },
+      },
+    ],
+  },
+  {
+    id: 'module-check-try-again-2026-11',
+    revision: 1,
+    // #557 (squash 4cd92b204), web only: no phone update and no migration.
+    // Live in production since 2026-11-15 03:45:33Z; publishedAt is the whole
+    // minute after. The settings release directly above went live later.
+    // Claims checked against the code at 4cd92b204 (paths under apps/web/src):
+    // - Entry 1: the strip, components/dashboard/modules-unread-banner.tsx,
+    //   drawn by app/(dashboard)/layout.tsx when the module state is unknown,
+    //   Try again a full page load; the page state "This page couldn't be
+    //   loaded" / "We couldn't check your access just now. This is usually
+    //   temporary." (lib/known-error-states.ts, app/(dashboard)/error.tsx);
+    //   a Server Action answers "Your access could not be checked. Please try
+    //   again." (lib/modules/module-state.ts ModulesUnavailableError, mapped
+    //   by server/lib/action-error-result.ts) before it writes anything.
+    //   Before, a page that asked about a module it could not read left that
+    //   feature out. Every member sees the dashboard layout: no audience.
+    // - Entry 2: settings/modules/page.tsx ("We couldn't load your modules")
+    //   and settings/navigation/page.tsx ("We couldn't check which modules
+    //   are on"), each with Try again and no switches or editor; both pages
+    //   check organization:update.
+    // - Entry 3: the /r/<token> page (app/r/[token]/page.tsx) reaches "We
+    //   couldn't check this link just now. This is usually temporary." with
+    //   Try again; the tracking page (app/r/track, components/orders/
+    //   track-form.tsx) keeps the order and says it could not check whether
+    //   a return can be requested, with Check again. Told to whoever manages
+    //   public request links, the audience public-link-sent-request-2026-10
+    //   uses.
+    // - Entry 4: components/portal/portal-shop.tsx, the unconfirmed state
+    //   (the words, Reload, Place order and the cart disabled until a reload);
+    //   a refusal the server answered gives Place order back with the cart
+    //   and note. The portal's own people do not read What's New, so it is
+    //   told to whoever manages portal customers (customers:manage, the
+    //   b2b_portal module).
+    // No links: each entry is a rare state, not a place to go.
+    status: 'published',
+    title: 'Clearer messages when StockPilot cannot check which modules are on',
+    summary:
+      'If StockPilot cannot check which modules are on, or your access, for a moment, pages, buttons and links on the web now say so, instead of leaving a feature out without saying why. This is usually temporary: try again in a moment. No app update is needed.',
+    // #557 is live in production since 2026-11-15 03:45:33Z.
+    publishedAt: '2026-11-15T03:46:00Z',
+    entries: [
+      {
+        id: 'pages-say-when-modules-not-checked',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'Pages say so when StockPilot cannot check which modules are on',
+        whatChanged:
+          "If StockPilot cannot check which modules are on for your organization, a strip above the page now says We couldn't check which modules are on, with Try again. A page that needs that check says This page couldn't be loaded (a settings page says We couldn't load this settings page), with Try again, and a button that saves or changes something says Your access could not be checked. Please try again.",
+        whyItMatters: 'Before, a page could leave out a menu item or a feature without saying why.',
+        howItAffectsYou:
+          'This is rare and usually passes in a moment. When a button says your access could not be checked, nothing was changed.',
+        whatToDo: 'If you see one of these messages, wait a moment and press Try again.',
+      },
+      {
+        id: 'module-settings-say-when-not-checked',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Settings, Modules and Navigation say so when modules cannot be checked',
+        whatChanged:
+          "If StockPilot cannot check which modules are on, Settings, Modules says We couldn't load your modules and Settings, Navigation says We couldn't check which modules are on, each with Try again, instead of showing the switches or the menu editor.",
+        whyItMatters:
+          'Switches or a menu shown without that check might not match what your organization has turned on.',
+        howItAffectsYou: 'Nothing was changed. Both pages work as before once the check succeeds.',
+        whatToDo: 'If you see this, press Try again after a moment.',
+        audience: { anyPermission: ['organization:update'] },
+      },
+      {
+        id: 'public-links-say-when-not-checked',
+        category: 'fixed',
+        area: 'Public requests',
+        title: 'Public request links say so when they cannot be checked',
+        whatChanged:
+          "If StockPilot cannot check a public request link for a moment, the page it opens now says This page couldn't be loaded and We couldn't check this link just now, with Try again. On the order tracking page, if it cannot check whether a return can be requested, the order still shows, with a note saying so and Check again.",
+        whyItMatters:
+          'People who open your links can tell a passing problem from a link that no longer works.',
+        howItAffectsYou: 'Nothing changes while StockPilot works normally.',
+        whatToDo:
+          'No action needed. If someone tells you they saw this, ask them to try again in a moment.',
+        audience: {
+          anyPermission: ['public_links:manage', 'organization:update'],
+          modules: ['public_requests'],
+        },
+      },
+      {
+        id: 'portal-place-order-not-confirmed',
+        category: 'fixed',
+        area: 'Customer portal',
+        title: 'The customer portal asks to check orders before an order is placed again',
+        whatChanged:
+          "In the customer portal, if Place order sends an order and no answer comes back, the shop now says We couldn't confirm your order went through. Reload the page and check your orders before placing it again. It offers Reload and keeps Place order off until then, with the cart and note still on screen.",
+        whyItMatters: 'Pressing Place order again right away could send the same order twice.',
+        howItAffectsYou:
+          "When StockPilot turns an order down, the shop shows why and gives Place order back with the cart and note kept. If the portal cannot check a customer's access for a moment, its page says This page couldn't be loaded, with Try again.",
+        whatToDo:
+          'No action needed. If a customer asks, tell them to reload the page and check their orders before placing the order again.',
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      },
+    ],
+  },
+  {
+    id: 'count-read-rule-2026-11',
+    revision: 1,
+    // The cycle counts half of #558 (squash 29cb97190), web only: no phone
+    // update and no migration. Live in production since 2026-11-15 00:02Z;
+    // publishedAt is the whole minute after. The phone has it through the
+    // server: its online count list is GET /api/v1/cycle-counts and its
+    // downloaded list is what the sync is sent.
+    // The other half of #558, the Email card, is its own release directly
+    // below (email-change-expired-2026-11, the same minute), because it
+    // changed for every organization and this release is addressed to
+    // organizations with Cycle counts on. This one is the newer of the two,
+    // so a reader both reach is offered it first: it is the one with
+    // something to do.
+    // Claims checked against the code at 29cb97190 (paths under apps/web/src):
+    // - The rule: lib/auth/count-read-scope.ts. Managers and above, and a
+    //   member with every warehouse, read every count; anyone else a count in
+    //   a warehouse they can READ, and a count with no warehouse only when it
+    //   is assigned to them; a member with no readable warehouse none. Asked
+    //   by the list (server/services/cycle-counts.ts listPage), the count
+    //   itself (get and getDetailPage: the count page, the count sheet and
+    //   the variance report) and the phone's sync
+    //   (app/api/v1/mobile/snapshot/route.ts).
+    // - Entry 1: the list read the warehouses a member can change, and a
+    //   viewer can change none (lib/auth/warehouse.ts: writableIds is empty
+    //   for a viewer), so a viewer's list was empty while the count page,
+    //   which asked for read access, opened. A viewer opens Cycle counts only
+    //   when given cycle_counts:read (core ROLE_PERMISSIONS). For staff the
+    //   readable and the changeable warehouses are the same, so their web
+    //   list (and the phone's online list, the same read) is unchanged. The
+    //   phone's downloaded list is not the same for them: entry 2.
+    // - Entry 2: a count's header has no warehouse when it is started for
+    //   "All warehouses" (components/cycle-counts/start-cycle-count-form.tsx)
+    //   or is a selection whose items sit in more than one warehouse. The
+    //   list already showed such a count only to its assignee; the count page
+    //   and the phone's sync now do too. A count the rule does not show
+    //   answers not found, which the count page shows as "Page not found"
+    //   (app/not-found.tsx). The assignee is set under "Assigned to:" on the
+    //   count page (components/cycle-counts/cycle-count-detail.tsx) by whoever
+    //   holds cycle_counts:assign, while the count is open. The entry says
+    //   what such a count shows to now, in the present tense.
+    // Who is told: organizations with Cycle counts on. Entry 1 goes to whoever
+    // can open Cycle counts (the pages' gate: cycle_counts:read or
+    // stock:adjust). Entry 2 goes to them too, since the counter is the one a
+    // count stops showing to and needs to know whom to ask, and to whoever
+    // assigns counts (cycle_counts:assign).
+    status: 'published',
+    title: 'Who sees a cycle count is now the same everywhere',
+    summary:
+      "The cycle count list, a count's page and count sheet, and the mobile app's list now follow one rule. A viewer who can open Cycle counts sees the counts of their warehouses, a count with no warehouse of its own shows to the person it is assigned to, and owners, admins, managers and members with access to every warehouse see every count, as before. No app update is needed.",
+    // #558 is live in production since 2026-11-15 00:02Z.
+    publishedAt: '2026-11-15T00:03:00Z',
+    audience: { modules: ['cycle_counts'] },
+    entries: [
+      {
+        id: 'count-list-shows-readable-warehouses',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: "Viewers see their warehouses' counts in the count list",
+        whatChanged:
+          'A viewer who can open Cycle counts now sees the counts of the warehouses they are assigned to in the count list, on the web and in the mobile app.',
+        whyItMatters:
+          "The list showed only counts in warehouses a member can change, so a viewer's list was empty, although each of those counts opened from a link.",
+        howItAffectsYou:
+          'Staff, managers and admins see the same counts in the web list as before. Who can enter numbers in a count is unchanged.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: {
+          anyPermission: ['cycle_counts:read', 'stock:adjust'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'count-without-warehouse-follows-assignee',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'A count with no warehouse of its own shows to the person it is assigned to',
+        whatChanged:
+          "A count started for All warehouses, or for a selection of items in more than one warehouse, has no warehouse of its own. It now shows only to the person it is assigned to, and to owners, admins, managers and members with access to every warehouse. The count list, the count's page, its count sheet and variance report, and the mobile app's list after its next sync all follow this.",
+        whyItMatters:
+          "The count list, the count's page and the mobile app each decided this in their own way, so the same count could show in one place and not in another.",
+        howItAffectsYou:
+          'A count of this kind that is not assigned shows only to owners, admins, managers and members with access to every warehouse. For anyone else it is not in the list and its link opens Page not found. A member with no warehouse sees no counts, including one assigned to them. A count in one warehouse shows to members who can see that warehouse, assigned or not.',
+        whatToDo:
+          'If you assign counts, assign such a count to the person who will count it: open the count and choose them under Assigned to. If a count you were asked to do is missing from your list or opens Page not found, ask a manager to assign it to you.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: {
+          anyPermission: ['cycle_counts:read', 'stock:adjust', 'cycle_counts:assign'],
+          modules: ['cycle_counts'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'email-change-expired-2026-11',
+    revision: 1,
+    // The Email card half of #558 (squash 29cb97190), web only: no phone
+    // update and no migration. Live in production since 2026-11-15 00:02Z;
+    // publishedAt is the whole minute after, the minute of the count read
+    // rule release directly above, which is the newer of the two.
+    // Claims checked against the code at 29cb97190 (paths under apps/web/src):
+    // - components/settings/email-settings-card.tsx (Settings, Profile, the
+    //   Email panel) shows every change the account holds; one held without a
+    //   request time (the auth server clears the time and both link tokens
+    //   when the password is changed, and keeps the pending address) shows the
+    //   Expired badge with Resend verification, Use a different address and
+    //   Cancel change. Before, the card showed a pending change only when it
+    //   had a request time.
+    // - Resend mints and sends both links again for the waiting address;
+    //   Cancel change clears the pending change
+    //   (server/services/email-change.ts).
+    // - The mobile app: #558 changed no phone file. Its Email screen
+    //   (apps/mobile/app/(drawer)/settings/change-email.tsx) decides Expired
+    //   from the link time alone, as before, so the words claim nothing for
+    //   it and say it is unchanged.
+    // Who is told: every member of every organization (no audience). The
+    // link is /dashboard/settings/profile, a page open to every member.
+    status: 'published',
+    title: 'A waiting email change now shows as Expired after a password change',
+    summary:
+      "If you change your password while an email change is still waiting to be confirmed, Settings, Profile on the web now shows that change as Expired, with Resend verification, Use a different address and Cancel change. The mobile app's Email screen is unchanged, and no app update is needed.",
+    // #558 is live in production since 2026-11-15 00:02Z.
+    publishedAt: '2026-11-15T00:03:00Z',
+    entries: [
+      {
+        id: 'email-change-expired-after-password-change',
+        category: 'fixed',
+        area: 'Account',
+        title: 'An email change still waiting when you change your password now shows as Expired',
+        whatChanged:
+          'If you change your password while an email change is still waiting to be confirmed, Settings, Profile on the web now shows that change under Email as Expired, with Resend verification, Use a different address and Cancel change.',
+        whyItMatters:
+          'A password change ends the verification links that were sent, and the Email card then showed no pending change, so there was nothing to resend or cancel.',
+        howItAffectsYou:
+          'Your account keeps using your current address until both addresses are confirmed. Resend verification sends new links to both addresses, and Cancel change drops the change.',
+        whatToDo:
+          'If you changed your password while an email change was waiting, open Settings, Profile and resend or cancel it. Otherwise no action is needed.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+    ],
+  },
+  {
+    id: 'phone-screens-by-access-2026-11',
+    revision: 1,
+    // S75 and B124: #527 (squash 60f1bfe48), phone only. The phone has it
+    // from the update published 2026-11-14 05:39:05Z (group 8c30f488,
+    // runtime 1.4.0). SET AT MERGE: publishedAt is the whole minute
+    // at or after the first iOS launch of that update (the integrator's
+    // record, not readable from the code); the Liquid Glass placeholder above
+    // takes the same minute.
+    // One release, as #527 is one phone change. From #527's four suggested
+    // lines, checked against the phone code at 60f1bfe48 (paths under
+    // apps/mobile):
+    // - Line 1 (access): the + on Items and Books and the Scan tab's add
+    //   cards follow items:create (app/(drawer)/(tabs)/inventory.tsx:280,
+    //   books.tsx:255, scan.tsx:232); Cycle counts and Bundles ask the side
+    //   menu's own rule (src/lib/screen-access.ts:88-97, drawer-nav.ts
+    //   drawerOffers), as the Home Bundles card does. Reassign is left out: it
+    //   differs only before the phone's first sync of a workspace
+    //   (src/lib/count-reassign-offer.test.ts:14-20).
+    // - Line 2 (workspace switch): Users, Team, Accounts, Bundles, Cycle
+    //   counts and six admin lists draw only the workspace's own rows; the
+    //   switch re-reads the saved access before the new workspace is shown
+    //   (src/lib/use-workspace.ts:577-596, rereadSavedAccess). "Every list,
+    //   menu and role ... straight away, even offline" is not said: the menu keeps the module
+    //   set it shows until the pull saves the new one (use-workspace.ts:584-
+    //   586). The not-synced sentence is screen-access.ts:143-144.
+    // - Line 3 (count not saved): the alert existed for other refusals; the
+    //   new case is a line no longer on the phone (count-save-refusal.ts:54-
+    //   58); the count screen and the scanner say it and load the count again or close
+    //   (app/cycle-count/[id].tsx:450-456, :778-802; scan/[id].tsx:268-317).
+    //   Before #527 the line was marked saved whatever updateLocalLine
+    //   answered.
+    // - Line 4 (bundles come back after access returns) is left out: no
+    //   member notices it today; src/lib/bundle-refill.ts is groundwork only.
+    // Who is told: the first two entries every member (no audience); the
+    // count entry whoever counts (stock:adjust, module cycle_counts).
+    // Platform: the mobile app. No links.
+    status: 'published',
+    title: "The phone follows your access and keeps each workspace's own lists",
+    summary:
+      "The mobile app's add buttons, Cycle counts and Bundles now follow your access, and after a workspace switch its lists show only the new workspace. A screen still waiting for a workspace now says so, and a cycle count now also says Count not saved when a line is no longer in the count.",
+    // Set at merge: the first iOS launch of the update showed on 2026-11-14, between the reads of 18:34:04Z and 18:44:07Z.
+    publishedAt: '2026-11-14T18:44:00Z',
+    entries: [
+      {
+        id: 'phone-add-item-and-screens-by-access',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: "The phone's add buttons, Cycle counts and Bundles follow your access",
+        whatChanged:
+          'The buttons that add an item, on Items, Books and Scan, now show only if you can add items in the workspace on screen. Cycle counts and Bundles, with the Bundles card on Home, now follow the side menu.',
+        whyItMatters:
+          'What the phone offers now matches the side menu and what you can save, so a button you see is one you can use.',
+        howItAffectsYou:
+          'If you can add items and use cycle counts and bundles, nothing changes for you once the phone has synced.',
+        whatToDo: 'No action needed. If you need one of these, ask an admin in your organization.',
+      },
+      {
+        id: 'phone-workspace-switch-own-lists',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'After a workspace switch, the phone shows only the new workspace',
+        whatChanged:
+          "After you switch workspaces, Users, Team, Accounts, Bundles, Cycle counts and the admin lists on the phone show only the new workspace's records, and the phone uses your role in the new workspace as soon as it shows it, and your permissions there once it has synced. If a workspace has not finished loading or syncing, a screen with nothing to show says so and lets you try again.",
+        whyItMatters:
+          'Each workspace keeps its own records and your access in it, and a screen that is still waiting tells you so.',
+        howItAffectsYou:
+          'Right after a switch or a sign-in, before the phone has synced, a screen may say the phone has not finished syncing this workspace yet. Check your connection: the screen loads once the phone has synced, or when you try again.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-count-not-saved-line-gone',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title:
+          'A cycle count now also says Count not saved when a line is no longer in the count on the phone',
+        whatChanged:
+          'If a number you type or scan on a cycle count cannot be saved because its line is no longer in the count on the phone, the phone now says Count not saved. When you tap OK, the phone loads the count again, or closes it if it is no longer open to you.',
+        whyItMatters: 'Before, the number stayed on the line as if it had been saved.',
+        howItAffectsYou:
+          'This is rare: it happens when the count changes while you are counting, for example when someone posts or cancels it.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  {
+    id: 'order-request-alerts-follow-approve-2026-11',
+    revision: 1,
+    // Docket S36, part a (#440, squash a1cd8247a, deployed 2026-11-14
+    // 17:24:39Z) with migration 0422 (live 2026-11-14 17:57:33Z). Both halves
+    // are on the server, so there is no phone update: publishedAt is the
+    // whole minute after the later of the two.
+    // The words are the plan's draft (the What's New section of #440's
+    // description). Two of its three entries are published:
+    // - order-request-alert-removed-approvers and briefing-follows-permissions
+    //   as drafted, word for word;
+    // - the plan's first entry (order-request-alert-approvers, a staff member
+    //   given the permission) is left out by the integrator's decision
+    //   (items/S36.json), so the summary drops its clause about a staff
+    //   member given the permission and promises nothing that entry alone
+    //   covered;
+    // - the summary gains a last sentence about Today's briefing, so a reader
+    //   who sees only the briefing entry (staff who can open Today's
+    //   briefing) is covered by the summary too. The rest of the summary is
+    //   the draft's.
+    // Claims checked against the code at a1cd8247a:
+    // - The alert: supabase/migrations/0422_notice_audience_follows_permission.sql
+    //   section 3: the New order request notice is written for whoever holds
+    //   orders:approve (overrides applied) and can write in the request's
+    //   warehouse. Admins and managers hold it by default (core
+    //   ROLE_PERMISSIONS) and work in every warehouse (lib/auth/warehouse.ts
+    //   roleSeesEveryWarehouse), so one who keeps it is told as before. The
+    //   notice is written on the server and shows on the web and in the
+    //   mobile app as it did, so no app update is needed.
+    // - The briefing: server/services/insights-access.ts, one rule per line
+    //   (approvals: Orders on, orders:approve, never a viewer; purchase
+    //   orders: the module and purchase_orders:read; low stock: items:read;
+    //   counts: the module and the count pages' gate); the approvals count is
+    //   approvablePendingCount() (server/services/order-requests.ts), which
+    //   counts a staff approver's own warehouses; the morning notification
+    //   (app/api/cron/daily-briefing/route.ts) is built from the same lines.
+    //   The line reads "orders awaiting approval" (server/services/
+    //   insights.ts) and the page is titled Today's briefing
+    //   (dashboard/insights/page.tsx).
+    // Who is told: organizations with Orders on. The alert entry goes to
+    // admins and managers, the people whose own alert can stop, and to
+    // owners, who can always change who holds the permission (the plan's
+    // audience was admins and managers; owners were added at review). Its
+    // words are in the third person and hold for an owner. The briefing entry
+    // links to /dashboard/insights, which checks the AI module and
+    // items:update, so it goes to whoever can open that page.
+    status: 'published',
+    title: 'New order request alerts go to the people who can approve the order',
+    summary:
+      'The New order request alert now goes to everyone with the "Approve / fulfill orders" permission who can approve orders in the request\'s warehouse, and stops for anyone whose permission was removed. It arrives on the web and in the mobile app, with no app update needed. Today\'s briefing also shows only the lines you can open.',
+    // Migration 0422 went live at 17:57:33Z, after the web deploy.
+    publishedAt: '2026-11-14T17:58:00Z',
+    audience: { modules: ['orders'] },
+    entries: [
+      {
+        id: 'order-request-alert-removed-approvers',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'Removing "Approve / fulfill orders" now also stops the New order request alert',
+        whatChanged:
+          'An admin or manager whose "Approve / fulfill orders" permission was removed no longer gets the New order request alert.',
+        whyItMatters:
+          'They still got the alert for every new request, although they could no longer approve one.',
+        howItAffectsYou:
+          'Nothing changes for an admin or manager who keeps the permission, which they have by default: they are alerted about requests in every warehouse, as before.',
+        whatToDo: 'No action needed.',
+        audience: { roles: ['owner', 'admin', 'manager'], modules: ['orders'] },
+      },
+      {
+        id: 'briefing-follows-permissions',
+        category: 'fixed',
+        area: 'Briefing',
+        title: "Today's briefing shows only what you can open",
+        whatChanged:
+          'Today\'s briefing and the morning briefing notification now leave out any line about something you cannot open. "Orders awaiting approval" shows only to people with the "Approve / fulfill orders" permission, and for a staff member it counts only the requests in the warehouses they are assigned to. Lines about purchase orders, cycle counts and items show only to people who can open those pages, and a purchase order or cycle count line only while that module is on.',
+        whyItMatters:
+          "Everyone who could open Today's briefing saw the organization's count of orders awaiting approval, and its link took anyone who cannot approve orders to their own requests instead.",
+        howItAffectsYou:
+          'Owners, and admins whose permissions were not changed, still see every line for the modules that are on.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/insights', label: 'Open Briefing' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+    ],
+  },
+  {
+    id: 'phone-authenticator-code-2026-11',
+    revision: 1,
+    // S43b, release 2 of the authenticator entry (release 1 is
+    // authenticator-code-requests-2026-11). Phone code only: the web half of
+    // #510 (squash d5bcaa5c3, live 2026-11-13 18:05:33Z) changes nothing on
+    // the web; the phone has it from the update published 2026-11-13
+    // 20:08:51Z (group c6f9ebd1, runtime 1.4.0). SET AT MERGE: publishedAt is
+    // the whole minute at or after the first iOS launch of that update (the
+    // integrator's record, not readable from the code); the access check
+    // release below and the Liquid Glass placeholder above take the same
+    // minute.
+    // From the plan's release 2 draft (S43 section 8), reworded where the lab
+    // and simulator walk of 2026-11-13 (head 0fd0250b3) decided it:
+    // - the plan's second entry (the phone after an authenticator is turned
+    //   on on the web) is left out: the walk showed the phone is asked to sign
+    //   in again, which is not a change of this update (release 1's note
+    //   below records that outcome from 2026-11-02);
+    // - the words never say that nothing at all is read before the code: one
+    //   read of the member's own tour state remains (filed as S69). They say
+    //   the organization's data.
+    // Claims checked against the code at 8e1330dcd (paths under
+    // apps/mobile/src): the code is owed when the account has a verified
+    // factor and the session is not at the code's level, read from the
+    // session the phone holds, with or without a connection
+    // (lib/mfa-level.ts header); the data reads, both outbox drains and push
+    // registration wait for it (lib/auth-context.tsx, lib/session-scope.ts,
+    // lib/sync.ts, lib/use-push-notifications.ts:112, :172); the places are
+    // listed by code-gate-wiring.test.ts.
+    // Who is told: every member (no audience), as release 1: whoever uses an
+    // authenticator app. Platform: the mobile app. No link.
+    status: 'published',
+    title: 'The mobile app waits for your authenticator code',
+    summary:
+      "If you use an authenticator app, the mobile app now shows the code screen before your organization's data and waits for your 6-digit code before it loads your items and orders or sends changes waiting on the phone.",
+    // Set at merge: EAS showed the first iOS launch of the update on 2026-11-14 (read 01:22Z).
+    publishedAt: '2026-11-14T01:24:00Z',
+    entries: [
+      {
+        id: 'phone-waits-for-authenticator-code',
+        category: 'fixed',
+        area: 'Mobile app',
+        title:
+          "The mobile app waits for your authenticator code before it loads your organization's data",
+        whatChanged:
+          "If you use an authenticator app, the mobile app now shows the code screen first. It waits for your 6-digit code before it loads your organization's items, orders and other data, before it sends changes waiting on the phone, and before it turns on notifications for the phone. Without a connection, it shows the code screen and waits.",
+        whyItMatters:
+          "The mobile app now asks for your code before it shows or loads your organization's data, as the web app does.",
+        howItAffectsYou:
+          'After you enter your code, the app works as before, and changes that were waiting are sent. Entering the code needs a connection.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-access-check-retry-2026-11',
+    revision: 1,
+    // S26: the web half is #510 (squash d5bcaa5c3, live 2026-11-13
+    // 18:05:33Z): the three phone routes answer a marked 503 before any work
+    // when access cannot be checked. The phone reads the mark from the update
+    // published 2026-11-13 20:08:51Z (group c6f9ebd1, runtime 1.4.0); phones
+    // without it read it as any other server error, so this is told once
+    // phones have it. SET AT MERGE: publishedAt is the same minute as the
+    // authenticator code release above.
+    // The words are the plan's draft (S26 section 7), word for word, except
+    // "Settings > Unsent work", written "Unsent work in Settings" because the
+    // schema allows no markup characters; the plan gave no entry ids or entry
+    // titles, so those are chosen here. The integrator decided to publish it
+    // (items/S26.json integrator_decision_whats_new).
+    // Claims checked against the code at 8e1330dcd (phone paths under
+    // apps/mobile/src):
+    // - Entry 1: "Adjustment not saved" with core's CONTEXT_UNAVAILABLE_COPY,
+    //   "... so nothing was changed. Try again in a moment."
+    //   (lib/item-adjust.ts:137-140, :173; packages/core/src/auth/
+    //   context-unavailable.ts:49-50); an adjustment saved offline stays
+    //   queued and its scope waits for the next pass instead of going to
+    //   Settings > Unsent work (lib/adjust-outbox.ts:179, lib/sync.ts:907-914).
+    //   The route checks stock:adjust (app/api/v1/items/[id]/adjust/route.ts
+    //   in apps/web/src).
+    // - Entry 2: "Could not check out" with "... so nothing was checked out.
+    //   Try again in a moment." (lib/rental-view.ts:110-111, :152-153); the
+    //   route needs the rentals module and rentals:create (server/services/
+    //   rentals.ts:212-213 in apps/web/src).
+    // - Entry 3: "Could not escalate" (app/maintenance/new.tsx:498, under
+    //   apps/mobile) with "... so nothing was saved. Try again in a moment.",
+    //   retryable, so the form stays (lib/exception-escalation.ts:531-532,
+    //   :630-631); the route needs the maintenance_requests module and
+    //   maintenance_requests:submit (app/api/v1/exceptions/[id]/escalate/
+    //   route.ts:24 in apps/web/src).
+    // Who is told: per entry, the permission and module each route checks.
+    // Platform: the mobile app. No links.
+    status: 'published',
+    title: 'Clearer words on the phone when your access cannot be checked',
+    summary:
+      'If StockPilot cannot check your access for a moment, the phone app now says that a stock adjustment, a rental checkout or an escalation was not saved, and asks you to try again. An adjustment saved offline now waits and is sent later, instead of being moved to Unsent work.',
+    // Set at merge: EAS showed the first iOS launch of the update on 2026-11-14 (read 01:22Z).
+    publishedAt: '2026-11-14T01:24:00Z',
+    entries: [
+      {
+        id: 'phone-adjustment-access-not-checked',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'A stock adjustment says it was not saved when your access cannot be checked',
+        whatChanged:
+          'When StockPilot cannot check your access for a moment, a stock adjustment on the phone now says Adjustment not saved and that nothing was changed. An adjustment saved offline stays queued and is sent once the check works again.',
+        whyItMatters:
+          'Before, the app said the adjustment may or may not have been saved, and an adjustment saved offline was moved to Unsent work in Settings, to be entered again by hand.',
+        howItAffectsYou:
+          'This is rare. If you see Adjustment not saved, nothing was changed: try again after a moment.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:adjust'] },
+      },
+      {
+        id: 'phone-rental-checkout-access-not-checked',
+        category: 'fixed',
+        area: 'Rentals',
+        title: 'A rental checkout says nothing was checked out when your access cannot be checked',
+        whatChanged:
+          'A rental checkout refused for the same reason now says nothing was checked out and asks you to try again.',
+        whyItMatters:
+          'Before, it said the checkout may or may not have happened and asked you to check the Rentals list first.',
+        howItAffectsYou:
+          'Rarely, you may see Could not check out. Nothing was checked out: try again after a moment.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['rentals:create'], modules: ['rentals'] },
+      },
+      {
+        id: 'phone-escalation-access-not-checked',
+        category: 'fixed',
+        area: 'Maintenance',
+        title: 'Escalating an exception says nothing was saved when your access cannot be checked',
+        whatChanged:
+          'Escalating an exception refused for the same reason now says nothing was saved and keeps your form so you can try again.',
+        whyItMatters:
+          'Before, it said it was not known whether the request was saved and asked you to check your maintenance requests first.',
+        howItAffectsYou:
+          'Rarely, you may see Could not escalate. Nothing was saved: try again after a moment.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit'],
+          modules: ['maintenance_requests'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'emailed-links-name-their-account-2026-11',
+    revision: 1,
+    // S25, first of two releases: #429 (squash ae9768972), web only, live on
+    // production 2026-11-13 17:38:06Z (build 40fed138abc4), so dated 17:39Z,
+    // the whole minute after (the integrator's record, not readable from the
+    // code). Its own release, not an entry added to an earlier release of the
+    // same day: each change published on 2026-11-13 has its own release.
+    // The words are the plan's draft to publish (S25 section 7, amended
+    // 2026-11-12, fix round 2), word for word.
+    // Claims checked against the code at ae9768972 (paths under apps/web/src):
+    // - "shows the email address of the account the link is for, before you
+    //   press the button": the line above the form names the full address for
+    //   a password reset and an invite (app/auth/confirm/route.ts:328-338,
+    //   :421, :517); the links come from the one link writer
+    //   (lib/auth/confirm-link.ts:53), used by the password reset email
+    //   (lib/auth/password-reset-email.ts:62), the email change
+    //   (server/services/email-change.ts:268-269) and the invites that open
+    //   this page (server/services/customers.ts:524, server/actions/
+    //   platform-admin.ts:257).
+    // - "An email change link shows the current address and the new one":
+    //   route.ts:345-347, :501.
+    // - "If this browser is signed in to a different account, the page names
+    //   both": route.ts:355-360 and :371-379, chosen at :506-511, by user id;
+    //   a browser signed in as the link's own account gets no notice (:507),
+    //   which is the howItAffectsYou sentence on it.
+    // - "The button becomes active a moment after the page opens": the
+    //   button is disabled in the markup (route.ts:431) and enabled by the
+    //   page's script after one quiet second (app/auth/confirm/press-gate.ts:
+    //   75, PRESS_GATE_QUIET_MS 1000).
+    // - "The page now needs JavaScript": the noscript line (route.ts:382-383,
+    //   :425); the button stays disabled without the script.
+    // Not said: a link emailed before this release shows the earlier page
+    // until it expires, within the hour.
+    // It supersedes the howItAffectsYou sentence of the published entry
+    // reset-and-email-change-pages-name-your-account ("the notice names your
+    // own address"): a link emailed from this release on names its account,
+    // and a browser signed in as that account is shown no notice. That
+    // entry's published text is left as it is.
+    // Who is told: every member (no audience): every member can reset a
+    // password or change their email. No link: the page opens from an email.
+    status: 'published',
+    title: 'Emailed links show which account they are for',
+    summary:
+      'When you open a password reset, email change or invite link from StockPilot, the page now shows the email address of the account the link is for, before you press the button. The button becomes active a moment after the page opens. The page now needs JavaScript: if it is turned off in your browser, the page says so and the button stays inactive.',
+    publishedAt: '2026-11-13T17:39:00Z',
+    entries: [
+      {
+        id: 'emailed-links-name-their-account',
+        category: 'improved',
+        area: 'Account',
+        title: 'Emailed links show which account they are for',
+        whatChanged:
+          'When you open a password reset, email change or invite link from StockPilot, the page now shows the email address of the account the link is for, before you press the button. An email change link shows the current address and the new one. If this browser is signed in to a different account, the page names both. The button becomes active a moment after the page opens. The page now needs JavaScript: if it is turned off in your browser, the page says so and the button stays inactive.',
+        whyItMatters: 'You can check that a link is for your own account before you use it.',
+        howItAffectsYou:
+          'When you open your own link, the page shows your own address: press the button as before, once it is active. If this browser is already signed in as you, the page no longer warns you about your own link.',
+        whatToDo:
+          'If the page shows an address that is not yours, close it without pressing the button. If the page says it needs JavaScript, turn JavaScript on for StockPilot or open the link from your email in another browser.',
+      },
+    ],
+  },
+  {
+    id: 'cycle-count-already-released-2026-11',
+    revision: 1,
+    // #444 (squash 88c8382f2, web live 2026-11-13 07:54Z) and its migration
+    // 0419 (pushed to production 08:17:32Z). The words need both: the server
+    // answer below follows the database function's refusal, so the release is
+    // dated 08:18Z, the whole minute after the push. Both minutes are the
+    // integrator's record, not readable from the code.
+    // Claims checked against the code at 88c8382f2 (web paths under
+    // apps/web/src, phone paths under apps/mobile/src):
+    // - "This count was already released.": CycleCountsService.release answers
+    //   a conflict with that sentence after the function refused and
+    //   countIsAlreadyReleased finds the count in progress with no assignee
+    //   (server/services/cycle-counts.ts:750-755); the phone's route sends it
+    //   as 409 with the sentence as `message` (app/api/v1/cycle-counts/[id]/
+    //   release/route.ts:68-80).
+    // - "by you a moment earlier or by a manager": the 0419 header (supabase/
+    //   migrations/0419_release_cycle_count_assignee_check.sql:58-69): an
+    //   assignee who is not a manager, after a manager released the count, or
+    //   after their own release went through and its answer was lost; before,
+    //   a silent success and a second "released" audit row. No audit row now:
+    //   the conflict is thrown before audit() (cycle-counts.ts:754, :763).
+    // - "the release sheet shows ... and stays open": the sheet shows the
+    //   server's sentence as sent and only a success calls onReleased
+    //   (components/cycle-count-release-sheet.tsx:117-129, :232-235), pinned by
+    //   components/cycle-count-release-sheet.refusal.test.ts. The phone needs
+    //   no update for it. The web has no Release.
+    // - "Managers release counts as before": a manager's call goes through as
+    //   before (0419 header :56-57).
+    // Not said: the case where a manager reassigned the count to someone else
+    // (the answer is the earlier refusal, as before).
+    // Who is told: staff and viewers who can adjust stock where Cycle counts
+    // is on (managers and above are not refused, so nothing changes for them).
+    // The link is the page every sibling cycle count entry opens; it checks
+    // cycle_counts:read or stock:adjust where the module is on
+    // (app/(dashboard)/dashboard/cycle-counts/page.tsx:81, :90).
+    status: 'published',
+    title: 'Release count says when a count was already released',
+    summary:
+      'In the mobile app, if a count you are releasing was already released, by you a moment earlier or by a manager, Release now says so instead of appearing to work again. The release sheet shows "This count was already released." and stays open.',
+    publishedAt: '2026-11-13T08:18:00Z',
+    entries: [
+      {
+        id: 'release-count-already-released',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'Release count says when a count was already released',
+        whatChanged:
+          'In the mobile app, if a count you are releasing was already released, by you a moment earlier or by a manager, Release now says so instead of appearing to work again.',
+        whyItMatters: 'You can see that the count is already free and that nothing was done twice.',
+        howItAffectsYou:
+          'In the mobile app, the release sheet shows "This count was already released." and stays open. Managers release counts as before.',
+        whatToDo: 'No action needed. If you see it, close the sheet.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: {
+          roles: ['staff', 'viewer'],
+          anyPermission: ['stock:adjust'],
+          modules: ['cycle_counts'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'ai-assistant-plain-words-2026-11',
+    revision: 1,
+    // #509 (squash ac6bd3719), live on production 2026-11-13 07:07:42Z, so
+    // dated 07:08Z (the integrator's record, not readable from the code).
+    // From the reviewed draft of that change, release 1, entries 1 and 2. Its
+    // second release (the Slack and Teams alert text) is not published here:
+    // it waits on a hand check.
+    // Entry 3 of that draft (filling in search data) is left out: almost
+    // nobody would see what it describes.
+    // Claims checked against the code at 88c8382f2 (paths under apps/web/src):
+    // - Entry 1: a search by meaning, the search data fill and the photo
+    //   reading each have three fixed sentences, not set up, not available
+    //   right now, could not finish (lib/ai/tool-errors.ts:30, :36-59), and
+    //   the model reads that sentence (lib/ai/chat.ts:119). Seven of the nine
+    //   say what to try (search by name, SKU or barcode, or try again); the two
+    //   "not set up" sentences of the search data and the photo do not, hence
+    //   "when there is something to try". Not said: that the assistant then
+    //   searches by name, SKU or barcode by itself (the production check did
+    //   not show it).
+    // - Entry 2: the classifier (lib/ai/chat.ts:118-169): a tool's own refusal
+    //   (ToolRefusal, :123) and a service's validation_error (:127-130) give
+    //   their own words; "not enough stock for that adjustment" is
+    //   InventoryService's validation_error (server/services/inventory.ts:6885);
+    //   the outside-text refusal names a public form submission, an outside
+    //   lookup or text read from an image and asks for the values from the
+    //   person (lib/ai/untrusted.ts:325-331; chat.ts:120-121); a permission
+    //   refusal (:124, :140), the multi-factor refusal (:136-139, sentences
+    //   :75-78), not found (:132, :56) and a clash with what is saved (:134,
+    //   :66-67) each give their own sentence.
+    // Who is told: who can open the AI Assistant, the gate of the linked page
+    // (app/(dashboard)/dashboard/ai/page.tsx:25, :33), as every sibling AI
+    // Assistant entry.
+    status: 'published',
+    title: 'The AI Assistant says plainly why it could not search or make a change',
+    summary:
+      'When the AI Assistant cannot search by what an item is, fill in its search data, read a photo or make a change you asked for, it says why in plain words and, when there is something to try, what to try next.',
+    publishedAt: '2026-11-13T07:08:00Z',
+    entries: [
+      {
+        id: 'ai-assistant-plain-failure-sentences',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'The AI Assistant says in one sentence why a search or a photo did not work',
+        whatChanged:
+          'When the AI Assistant cannot search by what an item is, fill in its search data or read a photo, it says why in one sentence (not set up, not available right now, or could not finish) and, when there is something to try, what to try next.',
+        whyItMatters:
+          'The sentence tells you whether to try again, wait a few minutes or ask an admin.',
+        howItAffectsYou:
+          'Answers that work are the same. When something cannot be done, the answer says what happened.',
+        whatToDo:
+          'No action needed. If it keeps saying a feature is not available, tell us through Support.',
+        link: { href: '/dashboard/ai', label: 'Open AI Assistant' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'ai-assistant-says-why-refused',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'The AI Assistant says why it did not make a change',
+        whatChanged:
+          'When the AI Assistant does not make a change you asked for, it tells you why. When one of its own checks stops the change, or what you asked for is not valid, it gives the reason: for example, an item does not have enough stock for that adjustment, or a value came from outside your team (a public request form, an outside lookup or text read from a photo), so you need to type it yourself. When your permissions, multi-factor sign-in, a record that is not there or a clash with what is already saved stops the change, it says which one.',
+        whyItMatters:
+          'The reason tells you whether to change what you asked for, ask an admin, set up multi-factor sign-in or look at the record again.',
+        howItAffectsYou:
+          'The changes it can make are the same. When it does not make one, it tells you why.',
+        whatToDo: 'When it asks, type the values yourself, then confirm.',
+        link: { href: '/dashboard/ai', label: 'Open AI Assistant' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+    ],
+  },
+  {
+    id: 'changes-that-did-not-happen-2026-11',
+    revision: 1,
+    // #507 (squash 968435cad), web only, live on production 2026-11-13
+    // 04:08:17Z, so dated 04:09Z (the integrator's record, not readable from
+    // the code). From the reviewed draft of that change.
+    // Claims checked against the code at 88c8382f2 (paths under apps/web/src;
+    // screen names from packages/core/src/modules/registry.ts):
+    // - Each action answers not found when its write changed no row, before
+    //   any audit row: bundle archive and restore (server/services/
+    //   bundles.ts:831, :855; the screen is Bundles, registry.ts:402, so the
+    //   draft's "kit" is "bundle"); warehouse save (warehouses.ts:337, :375;
+    //   Admin, Warehouses :203); charter save (charters.ts:247, :264; Admin,
+    //   Charters :319); tag delete (tags.ts:179; Tags :147); unit conversion
+    //   delete (uom-conversions.ts:185; Admin, UoM conversions :287); vendor
+    //   item mapping delete (vendor-item-mappings.ts:226; Admin, Vendor
+    //   mappings :286); schedule event delete (schedule.ts:774, :786;
+    //   Schedule :531); a warehouse's Open or Closed under Public-orderable
+    //   warehouses in Settings, Public requests (order-requests.ts:5329;
+    //   components/settings/public-requests-global-settings.tsx:71-79, :146);
+    //   invite revoke (team.ts:361; Team, Pending invites,
+    //   components/team/team-manager.tsx:233); API key revoke (api-keys.ts:126;
+    //   Settings, Integrations, API keys, components/settings/
+    //   api-keys-panel.tsx:86). Each screen shows the message
+    //   (archive-bundle-button.tsx:28, api-keys-panel.tsx:76, and the others'
+    //   error lines).
+    // - "the audit log": the screen's own name (registry.ts:294); the draft's
+    //   "activity log" is that screen.
+    // - Left out of the draft: switching a bundle on or off (BundlesService.
+    //   setActive has no screen that calls it), and the sentence on removing a
+    //   price, a catalog item or a portal user (the field was over its 600
+    //   characters; the screen is named Accounts, not Customers).
+    // Who is told: whoever can take one of these actions, by the permission
+    // each checks (bundles:manage, organization:update for warehouses,
+    // charters and the public request switch, categories:manage for tags,
+    // purchase_orders:manage for vendor mappings, schedule:manage,
+    // members:invite); unit conversions and API keys are on owner and admin
+    // screens, and owners and admins hold organization:update. No link: the
+    // entry spans many pages.
+    status: 'published',
+    title: 'A success message means the change was saved',
+    summary:
+      'When a bundle, warehouse, charter, tag, unit conversion, vendor item mapping, schedule event, invite or API key is no longer there to change, you are told it cannot be found.',
+    publishedAt: '2026-11-13T04:09:00Z',
+    entries: [
+      {
+        id: 'not-found-when-nothing-to-change',
+        category: 'fixed',
+        area: 'Web app',
+        title: '"Not found" when there is nothing to change',
+        whatChanged:
+          'These actions check that the change was saved before they say so: archiving or restoring a bundle, saving a warehouse or a charter, deleting a tag, a unit conversion, a vendor item mapping or a schedule event, opening or closing a warehouse for public requests, revoking an invite and revoking an API key. If the thing is no longer there, for example because someone else removed it a moment earlier or the page was left open from another organization, you are told it cannot be found.',
+        whyItMatters:
+          'A success message means the change was saved, and the audit log lists only changes that happened.',
+        howItAffectsYou:
+          'Everything you do in the organization you are working in works as before. When the thing you are changing is no longer there, you see "not found" and nothing is changed.',
+        whatToDo:
+          'If you see it, refresh the page. If you belong to more than one organization, switch back to the one the page belongs to and try again.',
+        audience: {
+          anyPermission: [
+            'bundles:manage',
+            'organization:update',
+            'categories:manage',
+            'purchase_orders:manage',
+            'schedule:manage',
+            'members:invite',
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'phone-appearance-returns-2026-11',
+    revision: 1,
+    // The phone update of 2026-11-12 and two web fixes live the same day.
+    // - Phone: one over-the-air update for runtime 1.4.0 (app.config.ts:38
+    //   version '1.4.0', runtimeVersion policy appVersion :51-53), EAS update
+    //   group 181611cd, published about 19:22Z from main dd2c349b8 with
+    //   EXPO_PUBLIC_LIQUID_GLASS=opt-in. The group, the minute and the flag
+    //   value are the integrator's facts, not readable from the code. It
+    //   carries #498's phone half (Send return request), which the release
+    //   'returns-request-email-names-2026-11' said the mobile app gets with
+    //   its next update: announced here, that release's revision is not
+    //   bumped. It also turns on the phone's Settings, Appearance (#486,
+    //   switched off until now: every earlier phone bundle was built without
+    //   the flag, so 'off').
+    // - Web, live since 19:18Z: #504 (Liquid Glass toasts bottom right) and
+    //   #502 (one draft per double click on Email return request).
+    // DATED 19:30Z: the update group (181611cd, opt-in, published about
+    // 19:22Z) had its first iOS launch, 0 failures, in EAS insights, and the
+    // owner's phone showed it running at 19:29Z; 19:30Z is the whole minute
+    // after both. The Liquid Glass draft's placeholder above moved with it.
+    // If the phone update is rolled back while the web stays, the phone
+    // entries are no longer true: withdraw this release or correct it.
+    // Claims checked against the code at dd2c349b8 (web paths under
+    // apps/web/src, phone paths under apps/mobile, core under
+    // packages/core/src):
+    // - Phone button words: the section's button is RETURN_REQUEST_COPY.primary
+    //   "Email return request" (core returns/return-request-email.ts:147;
+    //   src/components/return-request-section.tsx:134-144) under the heading
+    //   "RETURN REQUEST" (core :169). The website's "Send return request" is
+    //   RETURN_REQUEST_COPY.title (core :144), the button that opens its
+    //   dialog, whose own button is also "Email return request"
+    //   (components/returns/return-request-action.tsx:214-216). So the phone
+    //   is said to have Email return request, "as Send return request does on
+    //   the website".
+    // - Own order: app/order/[id].tsx:3841-3862, under each request of
+    //   "Your requests on this order" (RETURNS_COPY.requesterYourRequests,
+    //   :3843); the requester gate is the web order page's rule (own order,
+    //   Returns on, no returns:manage: requesterReturnGate :808-815, with
+    //   canManageReturns :757-758), so "If you manage returns, use the button
+    //   on the return screen". Mailboxes and facts from the server
+    //   (:846-865, getReturnRequestEmailForOrder).
+    // - "while the return is still open", "only when your organization has
+    //   set its delivery request mailboxes": returnRequestContentForTracking
+    //   and returnRequestContentForWorkbench return null unless
+    //   canSendReturnRequest (src/lib/return-request-actions.ts:156-172), and
+    //   the section renders only with recipients (order/[id].tsx:3852,
+    //   src/components/return-workbench-view.tsx:673).
+    // - Return screen: return-workbench-view.tsx:667-705, Email return
+    //   request (:673-687) and Report a problem (:688-705, RETURN_PROBLEM_LABEL
+    //   return-request-actions.ts:257) for maintenance_requests:submit where
+    //   Maintenance is on (:152-158); the order attached and "Return <number>: "
+    //   as the subject (returnProblemLaunchParams :260-267; app/maintenance/
+    //   new.tsx:245, :257). The phone's return screens open for returns:read
+    //   or returns:manage where Returns is on (app/(drawer)/returns.tsx:65-66,
+    //   :113). The phone shows no mailbox note for admins (no noRoutingAdmin
+    //   in apps/mobile), so the words say only where the mailboxes are set
+    //   (the website's Settings, Email routing,
+    //   /dashboard/settings/email-routing).
+    // - "Outlook or your email app": openReturnRequestDraft opens through
+    //   openMeasuredDraft('outlook', ...) (return-request-actions.ts:196-202),
+    //   native Outlook when installed, else the mail link
+    //   (src/lib/outlook-transport.ts:217-258); the success line names which
+    //   opened (return-request-actions.ts:229-231).
+    // - "StockPilot does not send it ... press Send yourself", no ticket:
+    //   RETURN_REQUEST_COPY.honesty (core :150-151), shown in the section
+    //   (return-request-section.tsx:150-152).
+    // - "Copy details shows the whole message to select and copy": the copy
+    //   button opens a read-only box of prepared.clipboardText with "Press and
+    //   hold inside the box to select and copy." (return-request-section.tsx:
+    //   185-206; core :148, :167). No clipboard module on the phone.
+    // - Settings, Appearance replaces the Theme row: app/(drawer)/settings.tsx
+    //   :478-503 (Appearance row when glassEnabled, else the old "Theme /
+    //   Auto" alert); glassEnabled is rollout !== 'off'
+    //   (src/lib/appearance/controller.ts:162, :209), and opt-in is not 'off'
+    //   (src/lib/appearance/flag.ts:11-12; core appearance/parse.ts:48-50).
+    // - Design and Theme words: src/lib/appearance/labels.ts:31-44 (Liquid
+    //   Glass, Classic; Light, Dark, System); the screen
+    //   app/(drawer)/settings/appearance.tsx:114-153.
+    // - "Classic unless you choose Liquid Glass": defaultStyle is Classic for
+    //   every rollout but 'default' (core appearance/types.ts:45-47), the
+    //   checked Design (appearance.tsx:73) and what is drawn (core
+    //   parse.ts:60-67).
+    // - No Home card under opt-in: introVisible needs rollout === 'default'
+    //   (controller.ts:210-215), so the card (src/components/
+    //   appearance-intro-notice.tsx; INTRO_NOTICE labels.ts:108) is not
+    //   mentioned.
+    // - "Light and Dark keep the app light or dark whatever your phone is set
+    //   to ... System follows your phone": labels.ts:41-43; src/lib/
+    //   use-theme.ts:17-24, :35; src/lib/appearance/os-scheme.ts:26-28.
+    // - Saved to the account and shared with the website: the phone reads and
+    //   upserts public.user_appearance, style and theme
+    //   (src/lib/appearance/account.ts:42-80); the website's Theme and Design
+    //   menus save through the provider's chooseTheme and chooseStyle
+    //   (web components/theme/theme-toggle.tsx:58, :89-97;
+    //   components/dashboard/user-menu.tsx:103), the same row
+    //   (server/actions/appearance.ts). A row value is adopted on a device that
+    //   never synced with this person (core appearance/reconcile.ts:61-62,
+    //   rule 4c), which every phone is at its first start of this update (the
+    //   layer was 'off' before and wrote nothing, controller.ts:41-43). The
+    //   first start waits for the row within the 4 s cap (controller.ts:50-58),
+    //   hence "usually as it opens"; a Design adopted later waits for a calm
+    //   moment (controller.ts:60-66).
+    // - "since 11 November": the website saves a Theme to the account only
+    //   while its rollout is not 'off' (web appearance-provider.tsx, inert
+    //   under 'off', :395-396), and the web opt-in went live 2026-11-11
+    //   21:01Z (integrator's record, not readable from the code). A Theme
+    //   chosen on the website before then stayed in that browser (rule 4d,
+    //   reconcile.ts:63-64), so the words name the date instead of "if you
+    //   chose Light or Dark on the website".
+    // - The line under the choices and Try again: syncLine (labels.ts:63-84;
+    //   appearance.tsx:155-169).
+    // - Reduce Transparency: the provider reads it (src/lib/appearance/
+    //   provider.tsx:51) and selectMaterial returns opaque with it
+    //   (src/lib/appearance/material.ts:47). Reduce Motion is NOT said: the
+    //   Appearance footnote names it (labels.ts:88-89), but no glass component
+    //   reads the shared useReduceMotion hook (src/lib/appearance/
+    //   use-reduce-motion.ts has no caller at dd2c349b8).
+    // - Update words: the B44 Update ready message with Restart now, the
+    //   words every phone release since 2026-11-02 uses.
+    // - Web toasts: styles/liquid-glass/globals.glass.css:33-50 at dd2c349b8
+    //   (#504): the rule that centred the toaster from 601 px wide is gone, so
+    //   sonner's bottom right placement holds in both looks; Classic unchanged
+    //   (glass CSS only).
+    // - Web one draft: components/returns/return-request-action.tsx:51-62
+    //   (RETURN_REQUEST_PRESS_BURST_MS = 1000), :128 (a second click in that
+    //   time opens nothing), :214 (the button disabled meanwhile) (#502). The
+    //   duplicate warning still shows after one draft (RETURN_REQUEST_COPY.
+    //   duplicate, core :154-155).
+    // Left out: #503's five Liquid Glass phone fixes (the Scan tab bar,
+    // VoiceOver buttons, the typeface on switch, "1 item", the Appearance
+    // re-measure): no phone had Liquid Glass before this update, so nobody
+    // saw what they fix. #502's mailbox HTML and lower-case order id changes
+    // (nothing a member sees). Not said: any look of Liquid Glass on the
+    // phone beyond its name (the draft release holds those words, with
+    // RECHECKs), any speed, any number of people.
+    // Who is told: the two phone returns entries as the model release's two
+    // (own order: orders:request where Returns is on; return screen:
+    // returns:read or returns:manage where Returns is on, the gate of the
+    // linked page, returns/page.tsx:75, :80); the Appearance entry and the
+    // toast fix have no audience (a personal setting every member has, and a
+    // look any member may choose); the one-draft fix reaches whoever sees
+    // either button (the union of the two returns audiences).
+    status: 'published',
+    title:
+      'In the mobile app, email a return request, and choose your Design and Theme in Settings, Appearance',
+    summary:
+      'In the mobile app, after the latest update, an open return has an Email return request button on your own order and on the return screen. It opens a prefilled email in Outlook or your email app; StockPilot does not send it, you press Send yourself. Settings, Appearance now has Design (Classic, or Liquid Glass if you choose it) and Theme, saved to your account and shared with the website. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-12T19:30:00Z',
+    entries: [
+      {
+        id: 'app-return-request-own-order',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'In the mobile app, email a return request from your own order',
+        whatChanged:
+          'In the mobile app, after the latest update, on an order you placed, each open request under Your requests on this order has an Email return request button, as Send return request does on the website. It opens an email to the mailboxes your organization set for delivery requests, already filled in with the return number, the order and the items.',
+        whyItMatters:
+          'The button was on the website only, so on a phone you had to write the email yourself and copy the details in.',
+        howItAffectsYou:
+          'Nothing is sent for you: the email opens in Outlook or your email app, you check it and press Send yourself, and StockPilot does not create a ticket. If the email does not open, Copy details shows the whole message to select and copy. The button shows while the return is still open, and only when your organization has set its delivery request mailboxes. If you manage returns, use the button on the return screen.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['orders:request'], modules: ['returns'] },
+      },
+      {
+        id: 'app-return-request-return-screen',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'In the mobile app, Email return request and Report a problem on a return',
+        whatChanged:
+          'In the mobile app, after the latest update, the return screen has Email return request while the return is still open. It opens the same prefilled email about that return. Report a problem is there too if you can send maintenance requests: it opens a new maintenance request with the order attached and the return number in its subject.',
+        whyItMatters:
+          'Writing to another team about a return from a phone meant starting an email or a request from nothing.',
+        howItAffectsYou:
+          'Nothing is sent for you: the email opens in Outlook or your email app, and you press Send yourself. If your organization has not set its delivery request mailboxes, the button is not shown; they are set on the website in Settings, Email routing.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
+      },
+      {
+        id: 'app-appearance-design-theme',
+        category: 'new',
+        area: 'Mobile app',
+        title: 'Settings in the mobile app has an Appearance page with Design and Theme',
+        whatChanged:
+          'In the mobile app, after the latest update, Settings, Appearance replaces the Theme row. It has Design, Liquid Glass or Classic, and Theme, Light, Dark or System. The app stays in Classic unless you choose Liquid Glass, as on the website. Light and Dark keep the app light or dark whatever your phone is set to, and System follows your phone, as the app did before.',
+        whyItMatters:
+          "Before, the app followed your phone's light or dark setting with no way to choose, and Liquid Glass was on the website only.",
+        howItAffectsYou:
+          'Your choices are saved to your account and shared with the website: a Design or Theme chosen on one is used on the other. If you chose Liquid Glass, Light or Dark on the website since 11 November, the app now uses that choice too, once it has read your account, usually as it opens. The line under the choices says whether they were saved to your account or on this phone only, with Try again when a save did not go through. With Reduce Transparency on in iOS Settings, Accessibility, Liquid Glass is solid.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again. To change your Design or Theme in the app, open Settings, Appearance.',
+      },
+      {
+        id: 'web-return-request-one-draft',
+        category: 'fixed',
+        area: 'Returns',
+        title: 'A double click on Email return request opens one email, not two',
+        whatChanged:
+          'On the website, a double click on Email return request now opens one email draft, not two. After a press, the button is unavailable for a second.',
+        whyItMatters:
+          'A double click opened two drafts, and sending both would give the warehouse the same request twice.',
+        howItAffectsYou:
+          'To open another draft on purpose, press the button again after a moment. The note that you have already opened a draft for this return still shows.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: ['orders:request', 'returns:read', 'returns:manage'],
+          modules: ['returns'],
+        },
+      },
+      {
+        id: 'web-glass-messages-bottom-right',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'In Liquid Glass on the website, pop-up messages are back in the bottom right corner',
+        whatChanged:
+          'On the website, in Liquid Glass, the short messages that pop up after an action now appear in the bottom right corner, where Classic shows them. In wider windows they had appeared near the bottom center of the page.',
+        whyItMatters: 'Messages should appear in the same place whichever design you use.',
+        howItAffectsYou: 'Nothing changes in Classic.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'returns-request-email-names-2026-11',
+    revision: 1,
+    // Two web changes, live on production since 2026-11-12:
+    // - #498 (squash 8d0b832fd, live 08:38Z): "Send return request". The
+    //   phone's half is in the same merge but reaches phones only with the
+    //   next phone update, so the words say "on the website" and that the
+    //   mobile app gets the button with its next update. When that update is
+    //   out, say so in a new release; do not bump this revision for it.
+    // - #499 (squash fcce4e66f, live 08:42Z): the Returns list and the return
+    //   page name the person the order was for; Returns search finds them by
+    //   name or email. Server only for the names and the search: the phone's
+    //   list and return screen already show the server's requesterName (see
+    //   below), so the phone is named for the names and the search, and not
+    //   for the new no-name words, which are phone code (returns-view.ts).
+    // Dated 08:42Z, the minute the later of the two went live.
+    // Claims checked against the code at a772f898e (paths under apps/web/src
+    // unless named):
+    // - "each open request under Your requests on this order": the order page
+    //   passes returnRequest to RequesterTracking only for
+    //   requesterTrackingEligible (app/(dashboard)/dashboard/orders/[id]/
+    //   page.tsx:1186-1187: own order, no returns:manage, returnable, Returns
+    //   on) with resolved mailboxes (:484, :837-838, :1894-1916); the heading is
+    //   RETURNS_COPY.requesterYourRequests (packages/core/src/returns/
+    //   returns-copy.ts:333); the button sits in each request
+    //   (components/returns/requester-tracking.tsx:142-150).
+    // - "while the return is still open": SendReturnRequestButton draws
+    //   nothing unless canSendReturnRequest (send-return-request-button.tsx:
+    //   49-50): status requested, approved or received, with a number
+    //   (packages/core/src/returns/return-request-email.ts:44, :48-54).
+    // - "the mailboxes your organization set for delivery requests", "not
+    //   shown when they are not set": the delivery_request routing, and only
+    //   a pair the organization saved (server/services/
+    //   return-request-email.ts returnRequestRecipientsDto); a null pair draws
+    //   no button (send-return-request-button.tsx:49).
+    // - "the return number, the order and the items": the draft's content
+    //   type (core return-request-email.ts:89-105).
+    // - "in Outlook or in your email app", "Copy details": the dialog's three
+    //   buttons (components/returns/return-request-action.tsx:184-197;
+    //   RETURN_REQUEST_COPY.primary/copy/defaultApp, core :147-149), Outlook
+    //   by window.open(outlookUrl) (:109), the email app by mailtoUrl
+    //   (:148, :157).
+    // - "StockPilot does not send it ... press Send yourself": core
+    //   RETURN_REQUEST_COPY.honesty (:150-151); nothing in #498 sends mail or
+    //   creates a ticket (PUBLISHING.md: it prepares an email the person
+    //   reviews and sends).
+    // - Return page: "Send return request" in the header for every viewer the
+    //   page opens for (returns/[id]/page.tsx:52, :102; return-workbench.tsx:
+    //   943-970, :976 PageHeader actions); "Report a problem" for who may submit maintenance requests
+    //   where Maintenance is on (page.tsx:63, return-workbench.tsx:948), with
+    //   the order attached and the return in the subject (:961-966).
+    // - "people who can change your organization's settings see a note with
+    //   a link to Settings, Email routing": showRoutingHint is
+    //   organization:update (returns/[id]/page.tsx:122), drawn only without
+    //   mailboxes on an open return (return-workbench.tsx:949, :1012-1025).
+    // - "If you manage returns ... on the return page": the order page leaves
+    //   returns:manage out (orders/[id]/page.tsx:484, :1187), and the return
+    //   page opens for returns:read or returns:manage (returns/[id]/page.tsx:52).
+    // - Names: requesterLabelOf (server/services/returns-workbench.ts:406-430):
+    //   the typed name, else the profile name of the member who placed the
+    //   order for themselves, else that profile's email (readNames :351); used
+    //   by the list (:1190) and the return page (:896), which shows it in the
+    //   "Against order" line (components/returns/return-workbench.tsx:991-1001)
+    //   and the list's Requester column (returns/page.tsx:214, :265).
+    // - "Opened by staff or Opened by the requester": returns/page.tsx:265-268
+    //   (website list only).
+    // - Search: searchRequesterMembers matches profile name or email
+    //   (returns-workbench.ts:990-1015) beside the RMA, typed name, email and
+    //   SO number terms (:1102-1117); placeholder "Search RMA, SO number or
+    //   requester" (core returns-copy.ts:270). Over RETURN_SEARCH_MAX_MEMBERS
+    //   (:974, 500) people, or a failed read, the list says so (returns/
+    //   page.tsx:163-169; core returns-copy.ts:273-276: "Type more of the name").
+    // - The mobile app: the Returns list shows requesterName ?? requesterEmail
+    //   (apps/mobile/src/lib/returns-view.ts:112-116) and the return screen
+    //   too (apps/mobile/src/components/return-workbench-view.tsx:405), both
+    //   since #322 (dab3a07d2, 2026-10-05) and so in the phone bundle that is
+    //   live; both read GET /api/v1/returns and /api/v1/returns/[id]
+    //   (apps/mobile/src/lib/returns-api.ts:247-262), whose answers come from
+    //   the same two loaders (server/services/returns.ts:682-712), and the
+    //   phone's search sends q to the list route ((drawer)/returns.tsx:150).
+    // Not said: the order timeline line (audit readers only), the one-per-hour
+    // limit, any number of people, any speed.
+    // Who is told: entry 1, who places orders where Returns is on (the
+    // pattern of returns-requester-exchange, which this section belongs to;
+    // no link: the button is on one order's page). Entries 2 and 3, returns
+    // readers where Returns is on, the gate of the linked page
+    // (returns/page.tsx:75, :80).
+    status: 'published',
+    title: 'Send a return request by email, and see who each return is for',
+    summary:
+      'On the website, an open return now has a Send return request button, on your own order and on the return page. It opens a prefilled email in Outlook or your email app; StockPilot does not send it, you press Send yourself. The mobile app gets the button with its next update. Returns now name the person each order was for, and Returns search finds returns by that person’s name or email.',
+    publishedAt: '2026-11-12T08:42:00Z',
+    entries: [
+      {
+        id: 'returns-send-request-own-order',
+        category: 'new',
+        area: 'Orders',
+        title: 'Send a return request by email from your own order',
+        whatChanged:
+          'On the website, on an order you placed, each open request under Your requests on this order now has a Send return request button. It opens an email to the mailboxes your organization set for delivery requests, already filled in with the return number, the order and the items.',
+        whyItMatters:
+          'To ask the warehouse about a return, you had to write the email yourself and copy the details in.',
+        howItAffectsYou:
+          'Nothing is sent for you: the email opens in Outlook or your email app, you check it and press Send yourself, and StockPilot does not create a ticket. Copy details copies the same text if the email does not open. The button shows while the return is still open, and only when your organization has set its delivery request mailboxes. If you manage returns, use the button on the return page. The mobile app gets the button with its next update.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:request'], modules: ['returns'] },
+      },
+      {
+        id: 'returns-send-request-return-page',
+        category: 'new',
+        area: 'Returns',
+        title: 'Send return request and Report a problem on a return',
+        whatChanged:
+          'On the website, the return page now has Send return request at the top while the return is still open. It opens the same prefilled email about that return. Report a problem is there too if you can send maintenance requests: it opens a new maintenance request with the order attached and the return number in its subject.',
+        whyItMatters:
+          'Writing to another team about a return meant starting an email or a request from nothing.',
+        howItAffectsYou:
+          'Nothing is sent for you: the email opens in Outlook or your email app, and you press Send yourself. If your organization has not set its delivery request mailboxes, the button is not shown, and people who can change your organization’s settings see a note with a link to Settings, Email routing. The mobile app gets the button with its next update.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
+      },
+      {
+        id: 'returns-requester-names',
+        category: 'improved',
+        area: 'Returns',
+        title: 'Returns name the person each order was for, and search finds them by name or email',
+        whatChanged:
+          'The Returns list and the return page now name the person the order was for, also when they placed the order themselves. A person with no name on their profile shows as their email. Typing part of a person’s name or email into the Returns search now finds their returns, as well as RMA and SO numbers.',
+        whyItMatters:
+          'Returns on orders people placed themselves said Staff or Requester instead of a name, and searching for the person did not find them.',
+        howItAffectsYou:
+          'The Returns list and return screen in the mobile app show the same names, and its search finds the same returns. On the website, a return with no name or email to show now says Opened by staff or Opened by the requester. If a search matches too many people, the list says so: type more of the name.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] },
+      },
+    ],
+  },
+  {
+    id: 'order-add-all-2026-11',
+    revision: 1,
+    // "Add all" on Place an order (owner request 2026-11-10). Published with
+    // the pull request that ships it: the release is announced by the
+    // deployment that holds it, so never before the button is live.
+    // Platform: the website. The phone's code is in the same pull request
+    // (the item details sheet and the quantity sheet) but reaches phones only
+    // with the next phone update, so the words say "on the website" and that
+    // the mobile app gets it with its next update. When that update is out,
+    // say so in a new release; do not bump this revision for it.
+    // Claims checked against the code:
+    // - "each item and book with 2 or more available": SfAddControl
+    //   (components/orders/storefront/storefront-cards.tsx) draws the button
+    //   unless core's addAllState is 'hidden', which is fewer than 2
+    //   (packages/core/src/orders/storefront/logic.ts); a book is the same
+    //   catalog row and card.
+    // - "on the cards, in Compact view and in Quick view": SfAddControl's
+    //   three call sites (ProductCard, CompactRow, QuickViewDrawer).
+    // - "the line becomes everything available; it does not add on top": a
+    //   press calls onSetQty(item.id, addAllTarget(available)), the cart's
+    //   set-qty.
+    // - "Available": on hand minus what open orders already hold
+    //   (availableOf), the number the card already shows.
+    // - "Add 10,000 ... the most one order can hold": addAllTarget stops at
+    //   ORDER_MAX_UNITS_PER_LINE (core orders/place-order.ts), and the words
+    //   are addAllButtonCopy's.
+    // - "dimmed once everything available is in your cart": the 'full' state,
+    //   aria-disabled.
+    // - "Each size is its own item": the catalog has one row per item and no
+    //   size picker.
+    // - "Stock is held when the order is approved, as before": nothing in
+    //   placing changed; the button asks for what the stepper already allows.
+    // Not said: any speed, and nothing about the public order link, the
+    // customer portal, kits or Frequently ordered, which do not have it.
+    // Who is told: who may place orders where Orders is on, the page's own
+    // gate (orders/new/page.tsx: can(ctx, 'orders:request') and
+    // checkModuleAccess('orders')).
+    status: 'published',
+    title: 'Place an order has an Add all button for each item and book',
+    summary:
+      'On the website, Place an order now has an Add all button beside Add to cart on each item and book with 2 or more available. One press puts everything available in your cart, so you no longer type the number. The mobile app gets the button with its next update.',
+    publishedAt: '2026-11-10T21:50:00Z',
+    entries: [
+      {
+        id: 'order-add-all',
+        category: 'new',
+        area: 'Orders',
+        title: 'Add all puts everything available of an item or book in your cart in one press',
+        whatChanged:
+          'On the website, in Place an order, each item and book with 2 or more available has an Add all button beside Add to cart: on the cards, in Compact view and in Quick view. One press sets that item in your cart to everything available, the number its card shows. If your cart already holds some of it, the line becomes everything available; it does not add on top. Each size is its own item, so each has its own button. An item with more than 10,000 available shows Add 10,000 in its place, the most one order can hold.',
+        whyItMatters:
+          'To order all of an item you had to add it and then type the number shown on its card.',
+        howItAffectsYou:
+          'Press Add all to take everything available of an item. The button is dimmed once everything available is in your cart. You can still type a number or use plus and minus to change it. Stock is held when the order is approved, as before. The mobile app does not have the button yet; it comes with the app’s next update.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/orders/new', label: 'Place an order' },
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+    ],
+  },
+  {
+    id: 'count-sheet-long-names-2026-11',
+    revision: 1,
+    // #492 (squash 80c3bf114; web only, no phone code, no migration), live on
+    // production since 2026-11-10 19:41Z; the owner confirmed the printed
+    // sheet. This release needs a web deploy only. From #492's draft, with
+    // the second fix added (below).
+    // Claims checked against the code at 80c3bf114 (lib/pdf/cycle-count.tsx):
+    // - "wraps ... with space before the Location column": every row cell
+    //   takes ccCell() (:202-208), a gutter of 0.25pt per CC_COLS share
+    //   (:201): Description 7.75pt, SKU 4.5pt, Location 3.5pt.
+    // - "broken onto lines that fit": breakOverwideWords on the Description
+    //   (:444), the Location (:451) and the group name (:389), and
+    //   breakIdentifierLines on the SKU (:436) (lib/pdf/identifier-lines.ts);
+    //   cycle-count.render.test.tsx reads the printed text back.
+    // - "kept on one page unless it is extremely long": wrap is false unless
+    //   the row's description, SKU and location hold more than 400 characters
+    //   (CC_KEEP_ROW_TOGETHER_MAX_CHARS :236, :421-424), so not "never".
+    // - "keep the same columns": cycle-count.render.test.tsx, "does not move
+    //   any column on a sheet of short titles".
+    // - The buttons: Print count sheet and Variance report PDF
+    //   (app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx:193).
+    // The second fix, found by #492's review and reproduced for this release
+    // (2026-11-10) with the component as it was at 7dacbd7aa and the
+    // installed @react-pdf/renderer: with one-line rows only, every sheet and
+    // every variance report of 27 to 70 rows, and of 85, 100, 150, 250 and
+    // 400 rows, printed row 1 on page 1, placed rows 2 to 26 far below the
+    // page (so they were on no page) and printed the rest from page 2 on. A
+    // sheet of 1 to 26 such rows printed every row. A 40-row sheet with one
+    // two-line row among its first 26 printed every row; with the two-line
+    // row at 27 or 35 it lost rows 2 to 26. At 80c3bf114 each of these
+    // prints every row, 26 on page 1. Rows kept whole (wrap false) is what
+    // fixed it; cycle-count.rows-across-pages.render.test.tsx pins it and
+    // fails on the old component. The review of this release rendered the
+    // same old component three more ways: a count with a one-line note lost
+    // rows 2 to 25 from 25 rows on, one with a three-line note rows 2 to 24
+    // from 24 rows on, and sheets of 27, 30 and 41 one-line rows in product
+    // groups of 6 (size runs) lost no row; an organisation logo changed
+    // nothing. So the words give no row count: "longer than one page",
+    // "every item on the first page took a single line", "about 25", "could",
+    // and "not grouped by product". Not said: how long this lasted (not
+    // measured).
+    // "those items now print", "they now print" and "the first page no
+    // longer leaves items out" speak of the first page only, so they stay
+    // true for a count over 10,000 lines, which is cut at PDF_MAX_LINES with
+    // a banner on its first page saying so (lib/pdf/count-sheet-cap.ts:18);
+    // nothing here says every item of a count prints.
+    // Changed from the draft: the sentence on the missing rows in the
+    // summary and whatChanged, its reprint in whatToDo, "the first page no
+    // longer leaves items out" in howItAffectsYou, and "look exactly as
+    // before" is now "keep the same columns", since a long sheet of short
+    // names now prints rows it used to leave out.
+    // Who is told: whoever can open the PDF, where Cycle Counts is on: the
+    // route asks cycle_counts:read, else stock:adjust
+    // (app/api/cycle-counts/[id]/pdf/route.tsx:48-51), and the linked page
+    // asks the module and the same two (cycle-counts/page.tsx:74, :83).
+    status: 'published',
+    title:
+      'Printed cycle count sheets keep long item names in their column and no longer leave items off the first page',
+    summary:
+      'On a printed cycle count sheet or variance report, a long item name now wraps inside its own column instead of running into the location or the next column. A sheet or report longer than one page, not grouped by product, where every item on the first page took a single line, could print only the first item on page 1 and leave out the rest of that page’s items (about 25); those items now print.',
+    publishedAt: '2026-11-10T20:02:00Z',
+    entries: [
+      {
+        id: 'count-sheet-long-names',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title:
+          'Long item names no longer run into the next column on printed count sheets, and page 1 no longer leaves items out',
+        whatChanged:
+          'On the printed cycle count sheet and the variance report (Print count sheet and Variance report PDF on a cycle count), a long item name now wraps onto more lines inside the Description column, with space before the Location column. A name or SKU with a long run of letters and numbers and no spaces is broken onto lines that fit. A row is kept on one page unless it is extremely long. A sheet longer than one page, not grouped by product, where every item on the first page took one line, could print only the first item on page 1 and leave out the rest of that page (about 25 items); they now print.',
+        whyItMatters:
+          'A long name used to print right up against the location, or straight over it, so the sheet was hard to read on the warehouse floor. On a long sheet of short names, about 25 items could be missing from the paper to be counted.',
+        howItAffectsYou:
+          'Every name, SKU and location prints in full and stays in its own column, and the first page no longer leaves items out. Sheets of short names keep the same columns as before.',
+        whatToDo:
+          'No action needed. Print the sheet again if you printed one with a long name, or one whose first page showed a single item.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: {
+          anyPermission: ['cycle_counts:read', 'stock:adjust'],
+          modules: ['cycle_counts'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'approver-controls-own-warehouses-2026-11',
+    revision: 1,
+    // S2, security slice E, both halves in one release:
+    // - #378 (squash bae51d8e6; web and migration 0416, on the web and in the
+    //   database since 2026-11-03 01:47Z);
+    // - #487 (squash ebabb2772; the phone order screen waits for the saved
+    //   permissions and shows only its newest load, so a fresh open offers
+    //   nothing on another warehouse's order).
+    // Web build 82033659d53a (main ebabb2772) is live. The phone halves reached
+    // phones in EAS update group b0ba5d7e-e17a-4a1b-ba7e-84476c1f2a1c (runtime
+    // 1.4.0, published 2026-11-05 07:35Z from ebabb2772); the integrator
+    // merges this only after iOS launches of that group show in EAS insights.
+    // This release needs a web deploy only. If the phone update is rolled back
+    // (to group 9cf9ecf7) while the web stays, the phone clauses are no longer
+    // true: withdraw this release or correct it.
+    // No What's New for S2 was published before: at ebabb2772 no release
+    // names #378, #487 or 0416, and #487 has none of its own (its description:
+    // #378's draft covers it). From #378's draft, corrected below.
+    // Walks (lab, synthetic users and orders, a staff approver and a staff
+    // picker who work in one warehouse, and a manager):
+    // - walk-s2-phone-1103 (2026-11-03), web half: on the other warehouse's
+    //   orders no Manager actions card before picking, Print pick slip only in
+    //   picking and at picking complete, Print customer slip (and View
+    //   signature on a signed order) from the packing slips on, no Print
+    //   warehouse slip, internal notes, Hold, needed-by Change, Add items or
+    //   line control; an own pending request offers Cancel request only; the
+    //   manager's set unchanged. Direct call PASS: the route answered 403 and
+    //   the function 42501, each with the sentence quoted below.
+    // - walk-s2b-phone-1105 (2026-11-05), phone at ebabb2772, iPhone and iPad,
+    //   Large and AX5: 145 fresh opens of the other warehouse's orders, 0 with
+    //   a control; picking statuses: no Claim picking, pick or Release for the
+    //   approver or the picker; own pending request: Cancel request only, and
+    //   cancelled; View signature shown; in their own warehouse Approve, Claim
+    //   picking and Release done; the manager's set unchanged. Independent
+    //   check PASS.
+    // Claims checked against the code at ebabb2772:
+    // - Who: staff work in their assigned warehouses (lib/auth/warehouse.ts
+    //   :221-229); owners, admins and managers in every one by role
+    //   (roleSeesEveryWarehouse :76-78; the phone's seesEveryHolding,
+    //   apps/mobile/src/lib/holdings-elsewhere.ts:80-84).
+    // - Web (app/(dashboard)/dashboard/orders/[id]/page.tsx): approverWritesHere
+    //   and approverReadsHere :310-312; the panel's steps follow
+    //   approverWritesHere (:1966; components/orders/manager-actions-panel.tsx
+    //   :341, Approve and Deny :780, internal notes :1210); Cancel through core
+    //   orderCancelOffer (:1408; packages/core/src/orders/order-cancel.ts
+    //   :48-49); Hold available stock :1001; Add items and the line controls
+    //   viewerMayChangeLines :344 and :351. The panel shows for such an
+    //   approver only where it carries a read (:397-402,
+    //   lib/orders/actions-panel-reads.ts:38): Print pick slip (panel :902,
+    //   :957), Print customer slip :976 and View signature :987; Print
+    //   warehouse slip only with canPrintWarehouseSlip (:978), which the page
+    //   passes as viewerMayHandOver (:1200, :1992), mayHandOverOrder's rule.
+    //   Not changed on the web by #378, so told for the phone only: the
+    //   needed-by Change already asked write access to the order's warehouse
+    //   (lib/orders/needed-by-change.ts:92-96, F2-4), and so did Claim picking
+    //   and Release (page.tsx:793-796).
+    // - Phone (apps/mobile/app/order/[id].tsx): orderWarehouseAccessAsShown
+    //   :946 (src/lib/order-warehouse-scope.ts:112-124 and :142-161);
+    //   Approve, Deny and every step through orderManagerActions
+    //   (src/lib/order-manager-actions.ts:124, writesOrderWarehouse :2462);
+    //   Cancel :2505-2508; Hold :2285-2289; the needed-by Change :2318-2323;
+    //   Add items and the line edits :970-976; Claim picking and Release
+    //   :960, :2411 and :2441; the wait for the saved permissions :697-705
+    //   (#487); the View signature card :3816. The phone has no internal notes.
+    // - The sentence: core ORDER_WAREHOUSE_WRITE_REFUSED_COPY
+    //   (packages/core/src/guards/db-guard-copy.ts:37-38), said by the order
+    //   service (server/services/order-requests.ts:5151) and by 0416's six
+    //   functions (supabase/migrations/0416_order_functions_warehouse_scope.sql
+    //   :164, :265, :353, :421, :539, :736), returned by the routes
+    //   (app/api/v1/orders/[id]/transition/route.ts:227-228). "for most of
+    //   them": the hand-over and Print warehouse slip refuse in their own
+    //   words (app/api/orders/[id]/packing-slip-warehouse.pdf/route.tsx:56).
+    // - An own pending request: the service asks no warehouse for that cancel
+    //   (order-requests.ts:3186-3188), nor does 0416's cancel_order_request;
+    //   the line edits ask read access of everyone (loadEditableOrderHeader,
+    //   order-requests.ts:2108).
+    // - A delivery's driver: the hand-over rule lets the assigned driver
+    //   through first (server/lib/order-secrets.ts:266), the web card keeps
+    //   their hand-over (page.tsx:402, panel :1095-1096) and Print warehouse
+    //   slip (viewerMayHandOver), and the phone theirs (driverHere,
+    //   order-manager-actions.ts:126), so the card is not "only the prints"
+    //   for them: said in howItAffectsYou.
+    // Changed from the draft: the internal notes are named for the web and
+    // the needed-by Change for the phone only (above); the card is said to
+    // show only when the order has a print or a signature to offer; "each of
+    // these was refused" is "for most of them"; the other steps that move an
+    // order on are named; a delivery's driver keeps the hand-over; the
+    // update words are the current ones; whyItMatters ends on "these
+    // controls", not "only what you can do on it"; and the audience leaves
+    // out viewers (below).
+    // Left out: #487's Orders list and Returns list changes (a read started
+    // before a permission change or a workspace switch no longer lands after
+    // it): only seen while a permission or the workspace changes during a
+    // read, so there is nothing a member will notice to tell. The database
+    // refusing what the app already refused is not visible to anyone using
+    // the app, so it has no entry. A phone whose warehouse read fails offers
+    // as before, and the server refuses.
+    // Not every control follows the warehouse, so whyItMatters says "these
+    // controls", not every one: Create return on a completed order asks no
+    // warehouse on the web (page.tsx:1105-1113; returnableLinesForOrder,
+    // server/services/returns.ts:729) or the phone (showCreateReturn
+    // :759-760), and create_return_request refuses it there
+    // (0394_returns_lifecycle_original_rack.sql:1293-1295).
+    // Who is told: owners, admins, managers and staff who approve orders or
+    // pick (orders:approve or items:update) where Orders is on, the people the
+    // entry speaks of; owners, admins and managers are told that nothing
+    // changes for them. Not a viewer, even one granted orders:approve or
+    // items:update: neither app offered a viewer Approve, Deny or the other
+    // steps, before #378 or after (panel :341, order-manager-actions.ts:124),
+    // and the warehouse write that Cancel, Hold and Claim picking now ask is
+    // never a viewer's on any order (page.tsx:310-311 approverWritesHere,
+    // lib/auth/warehouse.ts:222; order-warehouse-scope.ts:118), so the words
+    // would be wrong for them. The 2026-10-06 entry on the same subject
+    // (order-other-warehouse-words) limits its audience by role too.
+    status: 'published',
+    title:
+      'Approve, Cancel and the other order steps show only on orders of your warehouses, on the web and in the mobile app',
+    summary:
+      'If you approve orders but work in only some warehouses, an order of another warehouse no longer offers you Approve, Deny, Cancel, Hold available stock, changes to its items or the other steps that move it on, on the web or in the mobile app. In the mobile app, Claim picking and Release show only on orders of your warehouses, as on the web. Owners, admins and managers see no change. In the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-05T13:54:00Z',
+    entries: [
+      {
+        id: 'approver-controls-own-warehouses',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'Approve, Cancel and the other order steps show only on orders of your warehouses',
+        whatChanged:
+          'If you approve orders but work in only some warehouses, an order of another warehouse no longer offers you Approve, Deny, Cancel, Hold available stock, Add items, changes to its items or the other steps that move it on, on the web or in the mobile app. On the web, its internal notes are hidden too, and its Manager actions card, when it shows, offers only Print pick slip, Print customer slip and View signature. In the mobile app, Change beside its needed-by date is hidden too, and Claim picking and Release show only on orders of your warehouses, as on the web, for everyone who picks.',
+        whyItMatters:
+          "Before, these controls were offered on such an order and every tap was refused, for most of them with “This order is in a warehouse you don't work in, so you can't change it. Ask a manager.” Now these controls show only on orders of the warehouses you work in.",
+        howItAffectsYou:
+          'Owners, admins and managers work in every warehouse, so nothing changes for them. A request you placed yourself can still be cancelled while it waits for approval, wherever it is, but its items can be changed only in a warehouse you work in. As the driver of a delivery, you can still hand it over, wherever it is. When an order of another warehouse needs a change, ask a manager.',
+        whatToDo:
+          'No action needed on the web. To load the latest update in the mobile app, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: {
+          roles: ['owner', 'admin', 'manager', 'staff'],
+          anyPermission: ['orders:approve', 'items:update'],
+          modules: ['orders'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'export-items-permission-2026-11',
+    revision: 1,
+    // B68, #446 (squash 22e52f1ea, live 2026-11-02 23:45:39Z, web build
+    // ea10ffc12e7f; web only, no migration, no phone code), from the draft in
+    // #446's description. The newest release, at the top. Its production check
+    // (postdeploy-1102/b68) was running when this was written: as the Demo Co
+    // admin, Items and Books show Export in the toolbar and the selection bar,
+    // and Rentals items shows it in neither. The integrator merges this only
+    // after that check passes.
+    // Claims checked against the code at 22e52f1ea:
+    // - export-items-permission-name: packages/core/src/constants/
+    //   permissions.ts:595-596 (label Export items, description "Download
+    //   Items and Books as PDF, Excel or CSV files."); who holds it is
+    //   unchanged (ROLE_PERMISSIONS untouched by #446). Export shows only with
+    //   items:export: apps/web/src/app/(dashboard)/dashboard/inventory/
+    //   page.tsx:496 and books/page.tsx:369 compute canExport, passed at
+    //   inventory/page.tsx:671 and :1030 and books/page.tsx:484 and :758; the
+    //   toolbar draws Export only with it (components/inventory/
+    //   inventory-table.tsx:3096), and so does the selection bar
+    //   (bulk-actions.tsx:617, its dialog :868). Before, both were drawn for
+    //   everyone and the server refused the export (api/inventory/export/
+    //   route.tsx, can(ctx, 'items:export')). The phone shows no permission
+    //   names (no PERMISSION_META in apps/mobile) and has no Items export.
+    // - rentals-export-removed: rentals/items/page.tsx:260 passes no
+    //   canExport, so the toolbar and the bar draw no Export. Before, Export
+    //   filtered and Export all saved Items rows (the toolbar sent no rentals
+    //   flag; list() keeps is_rental = false, server/services/inventory.ts),
+    //   and Export selected read listByIdsForExport, which keeps
+    //   is_rental = false, so a selection of rental items gave no rows.
+    // Who is told: export-items-permission-name has no audience (every member
+    // can read the permission names in Settings, Roles & permissions, as the
+    // draft says); rentals-export-removed reaches who can export where Rentals
+    // is on. Left out (the draft's reasons): the refusal and ended-session
+    // words in the export dialog and the AI assistant's answer.
+    status: 'published',
+    title: 'The export permission is now called Export items',
+    summary:
+      'On the web, the permission that lets a member export Items and Books is now called Export items, and Export shows only to members who hold it. Rentals no longer shows Export.',
+    publishedAt: '2026-11-02T23:46:00Z',
+    entries: [
+      {
+        id: 'export-items-permission-name',
+        category: 'improved',
+        area: 'Settings',
+        title: 'The permission to export Items and Books is now called Export items',
+        whatChanged:
+          'In Settings, Roles & permissions, the permission that lets a member export Items and Books is now called Export items instead of Export CSV, and its description says it covers PDF, Excel and CSV files. On the web, Export on Items and Books, in the toolbar and in the bar for selected rows, now shows only to members who hold it.',
+        whyItMatters:
+          'The old name said CSV, but the same permission also covers PDF and Excel exports. Members without it were shown Export, and their export was then refused.',
+        howItAffectsYou:
+          'Who holds the permission has not changed: owners, admins and managers by default, and anyone an admin gave it to. If you need to export and do not see Export, ask an admin for the Export items permission.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'rentals-export-removed',
+        category: 'fixed',
+        area: 'Rentals',
+        title: 'Rentals no longer shows Export',
+        whatChanged:
+          'On the web, the Rentals items list no longer shows Export, in its toolbar or when rental items are selected.',
+        whyItMatters:
+          'Export on Rentals saved items from your Items list instead of your rental items, and exporting selected rental items saved a file with no rows.',
+        howItAffectsYou:
+          'There is no export of rental items for now. Export on Items and Books works as before.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:export'], modules: ['rentals'] },
+      },
+    ],
+  },
+  {
+    id: 'mobile-app-fixes-2026-11-02',
+    revision: 1,
+    // The phone halves of five changes, in one over-the-air update for
+    // runtime 1.4.0: EAS update group 9cf9ecf7-6715-4f35-82fb-99a83427c9c1,
+    // published 2026-11-02 about 23:05Z from main a34543b81
+    // (docket-2026-10-24/ota-1102b/release.log). iOS phones launched it at
+    // 23:09Z (update:insights: 1 install, 0 failed), so this is dated 23:10Z.
+    // No apps/mobile file changed between a34543b81 and 22e52f1ea, so each
+    // phone line below was read at 22e52f1ea. This release needs a web deploy
+    // only. If the phone update is rolled back (to group c5b4d663) while the
+    // web stays, these lines are no longer true: withdraw this release.
+    // Web halves already told, so not told again here:
+    // - B42 #423 and B23 #406 in lists-delivery-sites-and-fixes-2026-11
+    //   (count-start-managers-only, delivery-sites-by-name-and-deleted-driver);
+    // - B75 #435's route part (E) in phone-ai-long-chats-keep-answering: long
+    //   chats keep answering and each chat is one conversation on the web.
+    // B65 #476 (squash f0d44b53d) and S5a #450 (squash b5c94df42) are phone
+    // changes first told here.
+    // Walks:
+    // - simwalk-1102b w1, 2026-11-02 20:33Z to 21:10Z, EAS simulator build
+    //   7a500b4e of f0d44b53d, Demo Co, iPhone 17 Pro and Pro Max: B65 W1-W9
+    //   (each malformed link says not found, no Try again; real records and
+    //   upper-case ids open), B42 as an admin (the + button, Review, New count
+    //   with no sentence), B75 W1-W7 (23 messages answered in one chat, New
+    //   chat, a 2,001-character message refused with the plain sentence, the
+    //   web lists the chat once), and the S5a smoke (sign-in, no alert).
+    // - simwalk-1102b/ipad, 22:40Z to 22:52Z, iPad Pro 13-inch: B75 New chat
+    //   at default and AX5 text sizes, portrait and landscape.
+    // - walk-lpw-1102 (lab, synthetic users, 21:20Z to 22:31Z, main
+    //   3549b480d): B42 for staff, a viewer, Cycle Counts off, an empty list
+    //   and offline; B23 on iPhone and iPad for a manager, a staff approver
+    //   and staff without orders:approve.
+    // - walk-s5a (lab, 18:36Z to 19:53Z, PR head 6f2565fea): sign-out removes
+    //   the phone's token row, ends the other sessions (the web tab on
+    //   /signin, the other phone's alert), clears Notification Center, an
+    //   offline Sign out keeps the session; the sign-in and sign-out rows; the
+    //   new-device email line for a known account. The owner's iPhone check
+    //   (#450 release step 4) is not recorded in the docket; no line rests on
+    //   it.
+    // Left out: C20 (also in this update) was not asked for here; B65's
+    // Scan tab change (nothing a person sees); S5a's sessions channel words,
+    // its webhook filter, registration waiting for the authenticator code,
+    // and a phone signed out from another device (each in #450's "Not
+    // announced"); B75's book-list photo limits.
+    // Who is told: every member (the S5a and B65 entries have no audience);
+    // the summary starts "In the mobile app", as a phone shows only the title
+    // and the summary.
+    status: 'published',
+    title:
+      'In the mobile app, signing out stops notifications, broken links say not found, and AI chats have New chat',
+    summary:
+      'In the mobile app, after the latest update, signing out stops that phone getting your notifications and signs your other devices out, and phone sign-ins and sign-outs are in the Audit log. A mistyped link to a record says it was not found, AI Assistant chats have New chat and plain error messages, and Start a cycle count is offered only to managers who can start one. Tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    publishedAt: '2026-11-02T23:10:00Z',
+    entries: [
+      {
+        // platform: phone. From: S5a #450, its draft entry. Checked at
+        // 22e52f1ea: Sign out deletes this phone's push token row while the
+        // session still exists (apps/mobile/src/lib/push-unbind.ts:63, called
+        // from deviceSignOutSteps :133-160, before the session ends,
+        // sign-out-flow.ts:316), then the global logout (:318), and clears
+        // Notification Center once signed out (auth-context.tsx:532,
+        // push-unbind.ts:175-180). The note to the server ends every other
+        // session and names them on the account's channel
+        // (apps/web/src/app/api/v1/auth/signed-out/route.ts:66-84), as the
+        // web's Sign out signs them out. Use password instead and Use a
+        // different account delete the row too (auth-context.tsx:545-580,
+        // signOutToFallback). Offline: the session stays and the phone
+        // registers again (push-unbind.ts:158-160; walk-s5a W5). Walked:
+        // walk-s5a W4 (the web tab on /signin in under a second, the other
+        // phone's alert at once), step 5 (another person on the same phone),
+        // W5, W8.2. "an open web tab or a running app": a phone whose app is
+        // closed is signed out at its next token refresh, as before (#450).
+        id: 'app-sign-out-stops-notifications',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'In the mobile app, signing out stops that phone getting your notifications',
+        whatChanged:
+          'In the mobile app, after the latest update, Sign out stops that phone getting your notifications and clears the ones it still shows. Your other devices are signed out too, an open web tab or a running app within seconds, as when you sign out on the web. Use password instead and Use a different account also stop that phone getting your notifications.',
+        whyItMatters:
+          'Before, a phone kept getting your order, purchase order and stock notifications after you signed out of it, until someone else signed in on it, and your other devices stayed signed in for up to an hour. On a shared or handed-on phone, the next person no longer sees your notifications.',
+        howItAffectsYou:
+          'Notifications start again on a phone when you sign in on it. If the phone is offline when you press Sign out, you stay signed in, as before, and it keeps getting your notifications.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+      },
+      {
+        // platform: phone, through the server. From: S5a #450, its draft
+        // entry. Checked at 22e52f1ea: the phone sends its sign-in and
+        // sign-out notes (apps/mobile/src/lib/auth-notes.ts:27-60); the
+        // sign-in note writes user.signed_in in the organization
+        // (apps/web/src/app/api/v1/auth/signed-in/route.ts:169-176) and calls
+        // noteLoginDevice with the phone's name (:200-207); the sign-out note
+        // writes user.signed_out (signed-out/route.ts:99-102). The email goes
+        // only for a device the account has not used, and only when the
+        // account already has a known device (lib/auth/login-device.ts:94-118),
+        // as for a web sign-in (server/actions/auth.ts:223). The phone's name,
+        // "StockPilot app on iPhone 15 Pro (iOS 18.1)" (signed-in/route.ts
+        // :121-126). Change password signs out the other devices (#470,
+        // server/actions/auth.ts). Walked: walk-s5a W1, W2 and W3 (the rows
+        // and the email's dry-run line in the lab).
+        id: 'app-sign-ins-in-audit-log',
+        category: 'improved',
+        area: 'Account',
+        title:
+          'Signing in and out in the mobile app shows in the Audit log, and a new phone sends you an email',
+        whatChanged:
+          "In the mobile app, after the latest update, signing in and signing out are recorded in your organization's Audit log, as they are on the web. When your account signs in on a phone it has not used before, we email you, as the web does for a new browser, and the email names the phone, for example StockPilot app on iPhone 15 Pro (iOS 18.1).",
+        whyItMatters:
+          'Before, phone sign-ins and sign-outs were not in the Audit log, and signing in on a new phone never sent the email the web sends. If someone signs in to your account on a phone you do not recognize, you now hear about it.',
+        howItAffectsYou:
+          'The first time you sign in on each of your phones after the update, you may get one email about a new device. If it was you, there is nothing to do.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again. If an email names a phone you do not recognize, change your password in Settings, Security on the web: changing it also signs out your other devices.',
+      },
+      {
+        // platform: phone. From: B65 #476, its draft entry. Checked at
+        // 22e52f1ea: each screen checks the link id with core isUuid before
+        // any read: apps/mobile/app/order/[id].tsx:1412 (and :550 offline),
+        // app/item/[id].tsx:707 (the alert :710, ITEM_NOT_FOUND_COPY :507,
+        // leaveItemScreen :517-518, back or Home), app/po/[id].tsx:324 (the
+        // words :740), app/po-import/[id].tsx:301 (:578),
+        // app/exceptions/[id].tsx:270 (EXCEPTION_NOT_AVAILABLE_COPY :159-160,
+        // Try again only for a well-formed id :360). Walked: simwalk-1102b w1
+        // step 6 (W1-W9) and step 14 (upper-case ids). No audience: anyone can
+        // open a broken link. The count screen is not in #476.
+        id: 'app-mistyped-record-link-not-found',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'In the mobile app, a mistyped or cut-off link to a record says it was not found',
+        whatChanged:
+          'In the mobile app, after the latest update, opening a link to an order, an item or book, a purchase order, a PO import or an exception whose id was mistyped or cut short shows that screen’s not-found message, such as “Order not found.”, as a link to a record that does not exist does. Before, the order, purchase order and PO import screens showed the database’s own error text with Try again, the item screen said “Check your connection and try again.”, and the exception screen said “The server sent an unexpected answer.”',
+        whyItMatters:
+          'Those messages blamed the connection, the server or the database for a broken link, and Try again could never work.',
+        howItAffectsYou:
+          'Links in notifications and inside the app carry whole ids and open as before. When the app cannot show an item, the message now reads “This item is not available to you, or it no longer exists.” instead of “This item no longer exists.”, and OK goes back to the screen before, or to Home when there is none. Back on an item opened from a link with no screen before it now goes to Home.',
+        whatToDo:
+          'If a link says the record was not found, check that the whole link was copied, or open the record from its list. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+      },
+      {
+        // platform: phone. From: B75 #435, its phone part (A); its route part
+        // (E) is told in phone-ai-long-chats-keep-answering. Checked at
+        // 22e52f1ea: New chat, apps/mobile/app/ai/chat.tsx:297-298 (shown once
+        // the chat has turns, hidden while an answer or a photo is pending)
+        // and startNewChat :179-184 (empties the chat and the box, forgets the
+        // session; nothing deleted); Chat error shows the route's own sentence
+        // or the status sentence (src/lib/ai-chat.ts:172-174, chat.tsx:157),
+        // else CONNECTION_FAILURE_COPY (src/lib/connection-copy.ts:17-18); the
+        // route's sentences, apps/web/src/app/api/ai/chat/route.ts:79 and
+        // :191; the body sends no history while a chat is held
+        // (ai-chat.ts:96-107). Walked: simwalk-1102b w1 steps 11-13 (W1-W7)
+        // and ipad. Audience: the route checks the AI module and items:update.
+        id: 'app-ai-new-chat-and-plain-errors',
+        category: 'improved',
+        area: 'AI Assistant',
+        title:
+          'The AI Assistant in the mobile app has New chat and says plainly why a message failed',
+        whatChanged:
+          'In the mobile app, after the latest update, a + button (New chat) at the top right of an AI Assistant chat clears it and starts a new one. It shows once the chat has started and is hidden while an answer is on its way. When a message cannot be sent, Chat error now says why in a sentence, such as “Your message is too long. Keep it under 2,000 characters.” or “Could not reach the server. Check your connection and try again.”',
+        whyItMatters:
+          'The only way to start over was to leave the chat and open it again, and a refused message showed technical text, such as AI chat 400 and the server’s raw answer.',
+        howItAffectsYou:
+          'The chat you leave with New chat is not deleted: it stays in the AI Assistant on the web, in the same workspace. The app also no longer sends the whole conversation with every message.',
+        whatToDo:
+          'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        // platform: phone. From: B42 #423, its phone half (the web half is
+        // count-start-managers-only). Checked at 22e52f1ea: the + button
+        // (Start a cycle count) and the empty list's words,
+        // apps/mobile/app/(drawer)/(tabs)/cycle-counts.tsx:190-194, :566-568
+        // and :618-621, by core countStartAllowed (packages/core/src/
+        // warehouse/exception-recount.ts:450-458: the manager role or above,
+        // cycle_counts:assign and stock:adjust, the module on, never while the
+        // role is unknown); Review, src/components/count-select-bar.tsx:67 and
+        // :175 with src/lib/count-select-offers.ts:35-51; Select on Items and
+        // Books only when the bar offers Review or Group selected
+        // (items:update), (tabs)/inventory.tsx:251 and :945,
+        // (tabs)/books.tsx:244 and :905; New count's sentence above a disabled
+        // Start count, app/cycle-count/new.tsx:80, :196-204, with
+        // COUNT_START_MANAGER_ONLY_COPY (exception-recount.ts:84-85). Walked:
+        // walk-lpw-1102 (staff, viewer, module off, empty list on the iPad,
+        // offline cold start) and simwalk-1102b w1 step 7 (admin). Audience:
+        // as count-start-managers-only.
+        id: 'app-count-start-managers-only',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'In the mobile app, counts are started only by people who can start one',
+        whatChanged:
+          'In the mobile app, after the latest update, the + button on Cycle counts and Review in the Items and Books select bar show only for managers who can assign counts and adjust stock, where Cycle Counts is turned on. Select on Items and Books shows only when the bar has something for you, such as Group selected, so viewers no longer see it. Anyone who is not a manager able to assign counts and adjust stock and opens New count, for example from a link, reads “Only a manager with permission to assign counts and adjust stock can start a count.” above Start count, which stays off.',
+        whyItMatters:
+          'Staff and viewers could pick items and press Start count, and the start was always refused. Where Cycle Counts is turned off, Review could not start a count for anyone.',
+        howItAffectsYou:
+          'If you cannot start a count, an empty Cycle counts list says “Counts a manager starts appear here.” Counts you are given to enter work as before. When the app is opened without a connection, the + button and Review may not show until it is back online.',
+        whatToDo:
+          'No action needed. Ask a manager when a count needs starting. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['items:read', 'cycle_counts:read', 'stock:adjust'] },
+      },
+      {
+        // platform: phone. From: B23 #406, its phone half (the web half is in
+        // delivery-sites-by-name-and-deleted-driver). Checked at 22e52f1ea:
+        // apps/mobile/src/lib/order-manager-actions.ts:113-116 (approvers:
+        // orders:approve and not a viewer) and :164-167 (in transit, the
+        // driver deleted, Collect signature offered), the words from core
+        // deletedDriverHandOverLine (packages/core/src/orders/
+        // delivery-driver.ts:75-80), shown above the buttons
+        // (app/order/[id].tsx:3309-3315). Walked: walk-lpw-1102 B23 on iPhone
+        // and iPad, Large and AX5: a manager reads both buttons, a staff
+        // approver Collect signature only, staff without orders:approve no
+        // line. Audience: who approves orders where Orders is on.
+        id: 'app-deleted-driver-hand-over-line',
+        category: 'improved',
+        area: 'Orders',
+        title:
+          'In the mobile app, a delivery whose driver deleted their account says how to finish it',
+        whatChanged:
+          'In the mobile app, after the latest update, an order out for delivery whose driver deleted their StockPilot account now tells approvers, above the hand-over buttons: “The driver of this delivery deleted their account. Record the hand-over here with Collect signature or Physical signature.” Approvers who are not managers read Collect signature only.',
+        whyItMatters:
+          'When a driver deleted their account, the order lost its driver and nothing on it said why, so a delivery on its way looked unassigned.',
+        howItAffectsYou:
+          'Nothing is blocked: hand the order over with Collect signature as for any delivery, or Physical signature if you are a manager. The web already shows this line.',
+        whatToDo:
+          'No action needed. To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.',
+        audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
+      },
+    ],
+  },
+  {
+    id: 'clearer-web-messages-2026-11',
+    revision: 1,
+    // Two web changes, from their drafts, in one release:
+    // - S31, #481 (squash a34543b81, live 2026-11-02 22:55:57Z, web build
+    //   ccd6388e778d): web-unexpected-failure-sentence, from #481's draft;
+    // - S29, #470 (squash 5cc3e778e, live 21:37:13Z, web build 107f86fd7cc8):
+    //   authenticator-code-plain-words, from #470's draft ("published with
+    //   the next web small-fixes release"). #481's second drafted entry
+    //   (authenticator-code-words, set-up) is published "only if #470's entry
+    //   has not already said it": it is folded into #470's entry as its last
+    //   sentence instead, so the reader gets one entry about codes.
+    // S32 (#470) has no entry: nothing a person normally sees changes.
+    // No phone update ships with either: the phone never calls these actions.
+    // Checks: postdeploy-1102/s31 (PASS: one sign-in, Settings, Team, Orders
+    // and Items read-only, 0 5xx, every S31 log tag 0) and postdeploy-1102/s29
+    // (PASS: sign-in with no code asked for an account without an
+    // authenticator, Security and Profile read, 0 5xx; the audit-anomalies
+    // run's summary). The failure paths cannot be brought about on production:
+    // they rest on the code and the tests of each PR.
+    // Claims checked against the code at 22e52f1ea (apps/web/src):
+    // - web-unexpected-failure-sentence: server/lib/action-error-result.ts
+    //   :47-54 (unexpectedActionError reports the failure and answers
+    //   UNEXPECTED_ERROR_MESSAGE, server/lib/api-error-response.ts:19, or the
+    //   feature's own sentence, action-error-result.ts:15-21, such as
+    //   ROW_NOT_IMPORTED_MESSAGE); actionErrorResult :80-110 keeps a
+    //   ServiceError's code and words (a refusal StockPilot writes itself);
+    //   72 server action files use it. This is Server Actions (forms); S16's
+    //   web-unexpected-failure-plain-sentence told the export and PO scan
+    //   routes, so this entry names saving, sending and importing.
+    // - authenticator-code-plain-words: lib/auth/mfa-code-attempts.ts:71-79
+    //   (the words), :96-118 (10 code presses per 15 minutes for one account
+    //   at one address, then 20 per hour for the account); the sign-in code
+    //   and the step-up modal, server/actions/mfa.ts:332-364
+    //   (challengeFactorAction); the reset's code step, server/actions/
+    //   auth.ts:492-544; set-up, mfa.ts:152-205 (verifyEnrollmentAction,
+    //   answered by mfaCodeFailure :49-72: a wrong code MFA_CODE_REFUSED, the
+    //   Auth server's limit MFA_CODE_GOTRUE_LIMITED, "Wait a minute").
+    // Changed from the drafts: S31's howItAffectsYou ("Try again. If it keeps
+    // happening, tell your administrator.") moves to whatToDo, with "contact
+    // support" for "tell your administrator" (an administrator cannot fix a
+    // server failure); its howItAffectsYou says what stays the same. S29's
+    // whyItMatters says the pause protects the account instead of who it
+    // slows down.
+    // Who is told: every member (no audience: anyone can meet a failed form,
+    // and anyone can use an authenticator app).
+    status: 'published',
+    title: 'Plain words when a web form fails, and clear messages for authenticator codes',
+    summary:
+      'On the web, a form that fails for a reason we did not expect now shows one plain sentence and reports the problem to us. When an authenticator code is not accepted, or codes were entered too many times, the web now says so in plain words.',
+    publishedAt: '2026-11-02T22:56:00Z',
+    entries: [
+      {
+        id: 'web-unexpected-failure-sentence',
+        category: 'improved',
+        area: 'Web app',
+        title: 'One plain sentence when a web form fails unexpectedly',
+        whatChanged:
+          'On the web, when saving, sending or importing something fails for a reason we did not expect, StockPilot now says “Something went wrong. Please try again.”, or a sentence written for that task, such as “Could not import this row.”, instead of technical text from the database, an outside service or the server.',
+        whyItMatters:
+          'The old text was technical, did not say what to do, and the failure was not reported to us. Each of these failures now reaches us.',
+        howItAffectsYou:
+          'Messages StockPilot writes itself, such as a duplicate tag name or a missing permission, keep their exact words.',
+        whatToDo:
+          'If you see “Something went wrong. Please try again.”, try again. If it keeps happening, contact support.',
+      },
+      {
+        id: 'authenticator-code-plain-words',
+        category: 'improved',
+        area: 'Account',
+        title: 'Clearer messages when an authenticator code is not accepted',
+        whatChanged:
+          'On the web, when you sign in or confirm an action with a code from your authenticator app and the code is not accepted, the page now says: That code is not valid. Check your authenticator app and try again. If codes are entered many times, the web pauses code checks for a few minutes (up to an hour after many tries in one hour), also when you finish a password reset, and says: Too many code attempts. Wait a few minutes and try again. Setting up an authenticator app in Settings, Security says the same when a code is not valid.',
+        whyItMatters:
+          'The old message used the sign-in service’s technical words. The pause protects your account from repeated guesses.',
+        howItAffectsYou:
+          'If you see the pause message, wait a few minutes, then enter the code your app shows at that moment; after many tries in one hour the pause can last until that hour is over. Code checks in the mobile app are unchanged.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'invites-calendar-record-pages-2026-11',
+    revision: 1,
+    // QW1, #483 (squash c7d6cc625, live 2026-11-02 22:28:58Z, web build
+    // 6d49594da622; web only, no migration, no phone code), from the draft
+    // in #483's description (one release, five entries; T25 has none). The
+    // draft gave some entries only a title, whatChanged and whatToDo: the
+    // other answers are written here from #483's "What people will see" and
+    // checked against the code. The draft's title said "tidier" and
+    // "honest": the title now says what changed.
+    // Check: postdeploy-1102/qw1 (PASS): a bundle, an order, its print view,
+    // a PO and an event opened as before; the month grid at 390 and 1280 px
+    // ends at Saturday (scrollWidth equal to clientWidth on the page, the
+    // grid 640 px wide at 390 px, scrolling inside its card); Billing with
+    // ?status=cancelled and ?status=success shows only its own line.
+    // Claims checked against the code at 22e52f1ea (apps/web/src):
+    // - invite-sign-in-link: app/invite/[token]/invite-copy.ts:12-21, drawn
+    //   by app/invite/[token]/page.tsx:159-164, answered by
+    //   server/actions/team.ts:587 and :607. No audience: the reader is
+    //   someone who already has an account.
+    // - team-calendar-seven-days: components/schedule/schedule-calendar.tsx
+    //   :464 (the chip is relative, so its clip cuts the hidden status word
+    //   that widened the grid), :140 (time and space in one text node),
+    //   :418 (the last row's padding on phones and touch screens).
+    // - record-pages-could-not-load: app/(dashboard)/dashboard/bundles/[id]/
+    //   page.tsx:43-45 and :69, bundles/[id]/edit/page.tsx:23-25 and :40,
+    //   orders/[id]/pick/page.tsx:29-31 and :60, orders/[id]/print/page.tsx
+    //   :69-71 and :83 (notFound only for not_found; anything else goes to
+    //   app/(dashboard)/error.tsx, which reports it, :53, and says "Something
+    //   broke loading this page", :71, with Try again, :91); the module check
+    //   also on orders/[id]/page.tsx:209-211, purchase-orders/[id]/page.tsx
+    //   :60-62 and schedule/[id]/page.tsx:72-74 (and their edit pages).
+    //   The order page itself is not named for the failed read: it already
+    //   sent only not_found to Page not found before #483 (c7d6cc625^,
+    //   orders/[id]/page.tsx:253-262); #483 added only its module check.
+    // - distribute-own-events: bundles/[id]/page.tsx:76 and :309-319 (the
+    //   events read filters organization_id); Distribute is offered by
+    //   canDistributeBundles (:59): bundles:distribute and the manager role or
+    //   above.
+    // - billing-checkout-result: settings/billing/page.tsx:27-40 and :73
+    //   (the two lines, only for ?status=success or cancelled); checkout
+    //   needs billing:manage (server/services/billing.ts:43).
+    status: 'published',
+    title:
+      'Invites point to Sign in, the team calendar stops at Saturday, and record pages say when they could not be loaded',
+    summary:
+      'On the web, an invite for an address that already has an account now points to the page’s Sign in link, and the team calendar no longer scrolls into blank space past Saturday. Bundle pages and an order’s pick and print views that cannot be loaded say so with Try again, instead of saying the record does not exist. Distribute offers only your organization’s events, and Billing says whether a checkout went through.',
+    publishedAt: '2026-11-02T22:29:00Z',
+    entries: [
+      {
+        id: 'invite-sign-in-link',
+        category: 'fixed',
+        area: 'Team',
+        title: 'Invites point to the right Sign in link',
+        whatChanged:
+          'If you open an invite for an email that already has an account, the message now says to use “Already have an account? Sign in” on the invite page, then accept the invite.',
+        whyItMatters:
+          'It used to name an “I already have an account” option the page does not have.',
+        howItAffectsYou:
+          'The link is at the bottom of the invite page. Sign in there with your existing account to accept the invite.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'team-calendar-seven-days',
+        category: 'fixed',
+        area: 'Schedule',
+        title: 'The team calendar fits its seven days',
+        whatChanged:
+          'On the web, the team calendar’s month grid no longer scrolls sideways into blank space past Saturday on a phone, and no longer scrolls sideways at all on a wide screen. Screen readers now read each event’s time and title with a space between them, such as “9:00 AM Delivery run”.',
+        whyItMatters:
+          'Each event’s hidden status word made the grid wider than the week, and a screen reader ran the time into the title.',
+        howItAffectsYou:
+          'On a phone, the grid still scrolls sideways to show the whole week, and it stops at Saturday.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/schedule', label: 'Open the team calendar' },
+        audience: { anyPermission: ['schedule:read', 'schedule:manage'], modules: ['schedule'] },
+      },
+      {
+        id: 'record-pages-could-not-load',
+        category: 'fixed',
+        area: 'Bundles and Orders',
+        title: 'Bundle pages and order pick and print views that cannot be loaded say so',
+        whatChanged:
+          'On the web, when a bundle, or an order’s pick or print view, cannot be loaded, for example after a timeout, the page now says “Something broke loading this page” and offers Try again, instead of “Page not found”. A record that does not exist still shows Page not found. A link to a bundle, order, purchase order or Schedule event whose module is turned off now says the module is off.',
+        whyItMatters:
+          '“Page not found” made a passing problem look like a deleted record, and the failure was not reported to us.',
+        howItAffectsYou: 'Try again loads the page again. Pages that load work as before.',
+        whatToDo: 'If you see the error, press Try again.',
+        audience: { modules: ['bundles', 'orders', 'purchase_orders', 'schedule'] },
+      },
+      {
+        id: 'distribute-own-events',
+        category: 'fixed',
+        area: 'Bundles',
+        title: 'Distribute lists only your organization’s events',
+        whatChanged:
+          'If you belong to more than one organization, the event list in a bundle’s Distribute now shows only the events of the organization you are working in.',
+        whyItMatters:
+          'It also listed the other organization’s events, and handing kits out for one of them was refused.',
+        howItAffectsYou: 'The events of the organization you are in are listed as before.',
+        whatToDo: 'No action needed.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['bundles:distribute'],
+          modules: ['bundles'],
+        },
+      },
+      {
+        id: 'billing-checkout-result',
+        category: 'improved',
+        area: 'Billing',
+        title: 'Billing says how your checkout ended',
+        whatChanged:
+          'After a Stripe checkout, Billing now says “Checkout complete. Your plan shows here once Stripe confirms the payment; reload the page if it has not changed yet.” or “Checkout cancelled. Nothing was charged, and your plan has not changed.”',
+        whyItMatters:
+          'Billing said nothing when you came back from Stripe, so it was not clear whether the checkout had gone through.',
+        howItAffectsYou: 'Your plan changes once Stripe confirms the payment, as before.',
+        whatToDo:
+          'No action needed. If your plan has not changed after a completed checkout, reload the page.',
+        audience: { anyPermission: ['billing:manage'] },
+      },
+    ],
+  },
+  {
+    id: 'web-fixes-2026-11-02',
+    revision: 1,
+    // Two web fixes, published together at the top, the newest release:
+    // - B20a, #455 (squash 1ce98c290, live 2026-11-02 18:23:56Z; no phone
+    //   change, no migration), the entry from #455's What's New section;
+    // - S45, #468 (squash 3549b480d, live 20:20:50Z, web build b38578d2d81b;
+    //   no phone update, no migration), the entry from #468's draft.
+    // Claims checked against the code at 3549b480d (apps/web/src):
+    // - rental-cart-per-person: New rental's cart is saved under
+    //   rentalDraftPrefixFor(viewerUserId), 'rental-draft:v2:<user>:'
+    //   (components/orders/v2/cart-context.tsx:49-51; the form,
+    //   components/rentals/rental-create-form.tsx:544-549; the viewer,
+    //   app/(dashboard)/dashboard/rentals/new/page.tsx:363); before, the key
+    //   was 'rental-draft:<warehouse>' for whoever used the browser
+    //   (cart-context.tsx:33-35). The cart is restored from its own key when
+    //   New rental opens (cart-context.tsx:151-158). The old key is removed,
+    //   unread, each time New rental opens for a warehouse
+    //   (rental-create-form.tsx:532-538), so a cart started before #455 is
+    //   cleared. Only items and quantities were ever saved: the borrower,
+    //   return date and notes are the form's own state
+    //   (rental-create-form.tsx:159-166). Audience: New rental checks
+    //   rentals:create, then the Rentals module (rentals/new/page.tsx:69-71,
+    //   :81-84).
+    // - logo-too-large-to-print: setOrgLogoUrlAction refuses a PNG, JPEG or
+    //   WebP logo over DECODE_MAX_INPUT_PIXELS (50 million, lib/image-decode.ts
+    //   :54-60), removes the object and returns before the organization row
+    //   is changed, with the sentence the production check saw
+    //   (server/actions/profile.ts:488-508); owners and admins only
+    //   (profile.ts:424-426; settings/organization/page.tsx:17-19). The PDF
+    //   side refuses the same files (image-decode.ts:647-651), and
+    //   prefetchPdfLogo then gives no logo (lib/pdf/image-prefetch.ts:416-428),
+    //   so the header shows the organization name alone
+    //   (lib/pdf/branding.tsx:52-58). The six branded PDFs that print the logo
+    //   include purchase orders, cycle count sheets and reports
+    //   (app/api/purchase-orders/[id]/pdf, cycle-counts/[id]/pdf,
+    //   reports/[slug]/pdf).
+    // Checks: production check batch-1830 (New rental: the cart saved under
+    // the v2 per-person key and removed cleanly); production checks s45-logo
+    // and s45-pdf (a 10000 by 6000 PNG refused with the sentence; a 6000 by
+    // 1200 wordmark accepted and printed at 512 by 102 on a purchase order).
+    // Changed from the drafts: logo-too-large-to-print's howItAffectsYou said
+    // ordinary logos "upload and print as before": a logo over 1024 px now
+    // prints from a 512 px copy (image-prefetch.ts:226-247), so it says they
+    // are accepted as before and print. The summary is new.
+    // Changed in the review of this publish: howItAffectsYou said "Logos
+    // under that size ... are accepted as before and print", which covered
+    // every format. Only a PNG, JPEG or WebP is sized at upload
+    // (profile.ts:494); an AVIF is held to 4096 by 4096 on the PDF side
+    // (DECODE_MAX_INPUT_PIXELS.avif, image-decode.ts:59), so a 5000 by 5000
+    // AVIF is accepted and prints no logo, and an AVIF logo never printed
+    // before #468 (image-prefetch.ts:404-407). The sentence now names PNG, JPG
+    // and WebP. An SVG logo, possible only for one uploaded from 2026-05-05 to
+    // 2026-05-09, prints no logo; it stays out, as the export fixes release
+    // records for #414 (its "an SVG logo no longer prints" note).
+    // Not announced (each PR's own reasons): #455's tracking-key rule, photo
+    // route gate and retired route; #468's photo and export changes, and the
+    // WebP and AVIF logos that now print (B48's entry, the integrator's call).
+    // No phone update ships with this release.
+    status: 'published',
+    title: "New rental keeps each person's cart, and Settings refuses a logo too large to print",
+    summary:
+      'On the web, the items you add on New rental are now saved for your account only, so the next person to sign in on the same computer no longer sees them. Under Settings, Organization, a logo too large to print is now refused with its size, and your current logo stays.',
+    publishedAt: '2026-11-02T20:42:00Z',
+    entries: [
+      {
+        id: 'rental-cart-per-person',
+        category: 'fixed',
+        area: 'Rentals',
+        title: "New rental keeps each person's cart to themselves",
+        whatChanged:
+          'On the web, the items you add on New rental are now saved for your account only. Before, someone else who signed in on the same computer and opened New rental for the same warehouse saw the items and quantities you had added.',
+        whyItMatters:
+          "On a shared computer, the next person could check out a rental with someone else's items without noticing.",
+        howItAffectsYou:
+          'Items you added and did not check out are still there when you come back to New rental on the same computer. A cart started before this change is not kept: it is cleared the first time New rental opens for its warehouse, so add those items again.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/rentals/new', label: 'Open New rental' },
+        audience: { anyPermission: ['rentals:create'], modules: ['rentals'] },
+      },
+      {
+        id: 'logo-too-large-to-print',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Settings tells you when a logo is too large to print',
+        whatChanged:
+          'Under Settings, Organization, Logo, a PNG, JPG or WebP image of more than 50 million pixels, such as one 8000 by 8000 pixels, is no longer accepted. Settings says the image is too large to print and gives its size, removes the file, and keeps your current logo.',
+        whyItMatters:
+          'Your logo prints at the top of PDFs such as purchase orders, cycle count sheets and reports. A logo that large is now left out of those PDFs, because preparing it takes too much time and memory. Settings tells you when you upload it, instead of the PDFs quietly showing only your organization name.',
+        howItAffectsYou:
+          'PNG, JPG and WebP logos under that size, including wide wordmarks, are accepted as before and print at the top of those PDFs. If the logo you have now is larger than this, your PDFs show only your organization name until you upload a smaller copy.',
+        whatToDo:
+          'No action needed. If Settings says your logo is too large, save a copy of at most 50 million pixels, such as 7000 by 7000, and upload it again.',
+        audience: { roles: ['owner', 'admin'] },
+      },
+    ],
+  },
+  {
+    id: 'archived-charters-2026-11',
+    revision: 1,
+    // S44, #467 (squash c4323b76a, live 2026-11-02 18:29:46Z, web build
+    // 34b6ea9ad5d0; web only, no migration, no phone code), from the draft
+    // release in #467's description, published as its own release below the
+    // web fixes release, which is dated later.
+    // Claims checked against the code at 3549b480d (apps/web/src):
+    // - team-charters-archived-kept: the member Charters dialog lists every
+    //   charter the member holds that the active list lacks, named
+    //   '(archived)' or '(inactive)' (components/team/team-manager.tsx
+    //   :884-906, listed after the active rows at :947), and seeds its ticks
+    //   from every held id, never pruned (:908-914), so a Save with no change
+    //   sends the same set (:921-923). Before, the ticks were only the active
+    //   charters the warehouse links (team-manager.tsx at c4323b76a^,
+    //   :853-857), and Save sent those (:866). The dialog shows to owners and
+    //   admins (canManage, team-manager.tsx:310-311, :327); the Team page
+    //   checks members:invite (team/page.tsx:31-32).
+    // - item-form-archived-charter-named: new picks are the linked active
+    //   charters only (components/inventory/item-form.tsx:1130-1146); the
+    //   record's own charter is kept on its own warehouse and on any warehouse
+    //   that links it (:1149-1181), named '(archived)' or '(inactive)'
+    //   (:1186-1222), read by id on the edit pages
+    //   (inventory/[id]/edit/page.tsx:132-143, books/[id]/edit/page.tsx
+    //   :139-150). Before, every linked charter was offered, named
+    //   `charterById.get(id) ?? id` (item-form.tsx at c4323b76a^, :1123).
+    //   Restore: Admin, Charters, Archived view (components/admin/
+    //   charters-manager.tsx:301-316, :346-348). Duplicate keeps the
+    //   original's charter (server/services/inventory.ts:3826), and Add sizes
+    //   sends the source's (components/inventory/add-sized-variants-button.tsx
+    //   :121). The edit pages check items:update, the new pages items:create.
+    // Checks: the lab walk (walk-s44, synthetic data, PASS) for the archived
+    // and inactive cases; the production check batch-1830 (names only, never
+    // an id, in the Team dialog, New item and Edit; the demo workspace has no
+    // archived charter). The read-only production counts were not run, so no
+    // line says who was affected before this change.
+    // Changed from the draft: the summary said "instead of a long code" for
+    // both places: the Team dialog did not list such a charter at all, so the
+    // summary names each. item-form-archived-charter-named's whyItMatters
+    // said "picking it put new stock under the archived charter": it now
+    // says it could be picked for an item or book (the form offered it,
+    // item-form.tsx at c4323b76a^:1123). Its whatChanged last sentence says
+    // "as a new choice", as the record's own charter is still offered back.
+    // Its whatChanged also says "shows that charter by name, marked
+    // (archived)" for "shows that charter's name marked (archived)", "move the
+    // item or book" for "move it", and its whyItMatters "while a warehouse
+    // still served it" for "while its warehouse still served it"; none
+    // changes the meaning.
+    // Changed in the review of this publish: the summary and whatChanged said
+    // "saving keeps it" for the item and book forms as if that were new.
+    // Before #467 the form offered every charter the warehouse links,
+    // archived ones included, by id (item-form.tsx at c4323b76a^:1109-1126),
+    // so a save, or a move to a warehouse that links it, already kept it.
+    // They now say saving still keeps it there; keeping it on a save is new
+    // only in the Team dialog.
+    status: 'published',
+    title: 'On the web, archived charters show by name and are kept when you save',
+    summary:
+      "On the web, a charter that has been archived now shows by its name, marked (archived): on the item and book forms, where it showed as a long code and saving still keeps it, and for owners and admins in a member's Charters dialog on Team, where it was not listed and saving now keeps it. The web no longer offers an archived charter as a new choice.",
+    publishedAt: '2026-11-02T19:00:00Z',
+    entries: [
+      {
+        id: 'team-charters-archived-kept',
+        category: 'fixed',
+        area: 'Team',
+        title: "Saving a member's charter access keeps their archived charters",
+        whatChanged:
+          "On Team, the Charters dialog in a member's menu now also lists any of their charters that has been archived, ticked and marked (archived). Saving keeps it unless you untick it.",
+        whyItMatters:
+          'An archived charter was not listed in the dialog, so a save did not keep it.',
+        howItAffectsYou: 'Saving changes only the charters you tick or untick.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/team', label: 'Open Team' },
+        audience: { roles: ['owner', 'admin'], anyPermission: ['members:invite'] },
+      },
+      {
+        id: 'item-form-archived-charter-named',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'Item and book forms name an archived charter instead of showing a long code',
+        whatChanged:
+          'On the web, when you edit an item or book whose charter has been archived, the Charter list now shows that charter by name, marked (archived). Saving still keeps it, as before, also when you move the item or book to another warehouse that still serves that charter. The web no longer offers an archived charter as a new choice for an item or book.',
+        whyItMatters:
+          'A charter archived while a warehouse still served it showed in the Charter list as a long code, and it could be picked for an item or book.',
+        howItAffectsYou:
+          "To use an archived charter for new stock again, an admin restores it from the Archived view in Admin, Charters. A copy or a new size made from a record keeps that record's charter.",
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:create', 'items:update'] },
+      },
+    ],
+  },
+  {
+    id: 'authenticator-code-requests-2026-11',
+    revision: 1,
+    // S43a, #447 (squash dd7cc1458, merged 2026-11-02 06:49Z; web only, no
+    // migration), release 1 of S43, from the draft in #447's description. Live
+    // in production web build 2f1ae1d0e877. It is the newest published
+    // release, at the top. It was written directly below the B44 phone update
+    // draft; docs/whats-new-2026-11-02 folded that draft into
+    // update-ready-and-fixes-2026-11, published at 04:21Z and so placed below
+    // lists-delivery-sites-and-fixes-2026-11, as releaseRegistrySchema keeps
+    // dates from increasing down the list.
+    // Phone: NO phone update ships with this release, and no line says the
+    // app was or needs to be updated. Every phone sentence is how the app
+    // already installed answers the server's new 401 (read at 472fca631):
+    // - a 401 keeps a queued change to try again, where the 403 the server
+    //   sent before put it in Unsent work (apps/mobile/src/lib/
+    //   drain-failure.ts:57 and :66-67; a queued stock adjustment,
+    //   adjust-outbox.ts:155-162);
+    // - queued count lines are tried at a sync every 60 s
+    //   (cycle-count-sync.ts:111-113), but each line first waits out its own
+    //   backoff, which grows with every refused try up to 5 minutes
+    //   (cycle-count-cache.ts:665-675; a line not yet due is skipped,
+    //   cycle-count-sync.ts:304-306), so a waiting change goes at a later
+    //   sync after the code, not always the next one;
+    // - the app goes in without the code screen when its check for an
+    //   authenticator fails (apps/mobile/src/lib/auth-context.tsx:121-139),
+    //   at sign-in and when it opens with a saved session (:221-224);
+    // - a stock adjustment answered 401 says "Your session has ended. Sign in
+    //   again, then retry." (item-adjust.ts:174-184), and the order screens
+    //   say "Your session has expired." (edit-order-line.ts:459,
+    //   add-order-items.ts:260);
+    // - the signature hand-over answers every refusal with its one 404
+    //   (apps/web/src/app/api/orders/sign/route.ts:75-79), which the app words
+    //   as "That is not available on this version of the app. Update the app
+    //   and try again." (apps/mobile/src/lib/api-error-body.ts:58).
+    // The server side (apps/web/src/lib/auth/api-context.ts): withApiContext
+    // returns null for an account with a verified factor whose session is not
+    // aal2, before anything is read, on the bearer path (:583-587) and the
+    // cookie path (:731-734), by core's stepUpOwed
+    // (packages/core/src/auth/step-up.ts); each route answers it as its own
+    // 401. Before, such a session got a context, and assertPermission refused
+    // its writes with a 403 (server/services/context.ts:316-341, the gate at
+    // :338-340), and the signature hand-over refused it with its own 403
+    // (apps/web/src/app/api/orders/sign/route.ts:261-272, unchanged by #447):
+    // its changes, a signature included, were already refused, and for those
+    // only the wording changed. What is new is the refusal of the phone's
+    // sync, which answered 200 before.
+    // Walks and checks:
+    // - the pre-merge lab walk (PASS), with synthetic users: with a password
+    //   alone, an enrolled account's /api requests answered 401 on the bearer
+    //   and the cookie paths and read nothing; after the code they answered
+    //   200. On a phone running main's app: the code screen showed (4.1); a
+    //   count line queued before a sign-out stayed waiting at the code screen,
+    //   never moved to Unsent work, and was sent at the sync after the code
+    //   (4.3); the app stayed on the code screen for over two minutes with no
+    //   sign-out (4.4); a member with no authenticator signed in straight to
+    //   Home, opened Items and an order and saved a count (4.6); the
+    //   phone's signature request sent with a password-only session of an
+    //   enrolled account got the one 404 and wrote nothing (4.7);
+    // - the production check after the deploy (PASS, independently
+    //   reviewed): the demo organization's QA account, with no authenticator,
+    //   saw no change on the web (dashboard, Items, Orders, Cycle counts and
+    //   Settings, Security, with no code page) or through the phone's API
+    //   (200); signed-out requests answered 401 as before; the logs to 14:20Z
+    //   showed no warning or error line from the new checks, no rise in 401s
+    //   and no 5xx. No enrolled member called the API without the code in
+    //   that window. The hand check with an account that has an
+    //   authenticator is not done yet, and no line rests on it.
+    // Changed from the draft (each re-read against the code and the walk):
+    // - the summary said changes are "no longer refused" and a phone "is
+    //   asked to sign in again": the server still answers those requests
+    //   401, the phone keeps the changes; and no prompt asks, screens stop
+    //   loading or say to sign in again. It now says so, and adds that
+    //   nothing changes without an authenticator (walk 4.6, the production
+    //   check). The second title says "needs to", for the same reason;
+    // - phone-waiting-changes-kept-for-code said "a moment after you enter
+    //   your code": each waiting line goes at a sync once its own backoff
+    //   has passed (at most 5 minutes, cycle-count-cache.ts:665-675; 53 s
+    //   after the code in walk 4.3), so it says a later sync;
+    // - phone-without-code-signs-in-again said a phone could also end up
+    //   without the code "if you turned the authenticator on after signing
+    //   in on the phone": in walk 4.7, turning it on ended the phone's
+    //   session and the app went back to sign-in, so that case is gone. Its
+    //   whyItMatters now names opening the app too: a saved session runs the
+    //   same check (auth-context.tsx:221-224). Its whatChanged named "that
+    //   phone's requests": it now says the sync is refused as well, and that
+    //   the phone's changes, such as collecting a signature, already were
+    //   (a 403 before #447: context.ts:338-340, sign/route.ts:261-272), so
+    //   only their wording changed; "ended" is now "ended or expired" (the
+    //   order screens' words). Its whatToDo said "tells you to update the app
+    //   when you collect a signature": updating would not help (signing in
+    //   again with the code does), and no line may point to a phone update,
+    //   so it quotes the alert's first sentence as the app shows it. It now
+    //   starts "If you use an authenticator app", since every member is told
+    //   it.
+    // Left out on purpose: no line may claim more than the entries describe
+    // (see #447's What's New note); the web pages already went to the code
+    // page, and a tab left open gets a 401 only until its next page load; the
+    // QuickBooks and Sage Intacct connect from such a session (the existing
+    // forbidden error); the crash reports; the log line (operators).
+    // Who is told: every member (no entry has a link or an audience), so the
+    // summary starts "If you use an authenticator app" and its last sentence
+    // speaks to everyone else.
+    status: 'published',
+    title: 'Changes waiting on the phone are kept until you enter your authenticator code',
+    summary:
+      'If you use an authenticator app, changes waiting on your phone are kept while the code screen shows and are sent after you enter your 6-digit code. A phone signed in without your code needs to sign in again and enter it. Nothing changes if you do not use an authenticator app.',
+    publishedAt: '2026-11-02T15:43:00Z',
+    entries: [
+      {
+        // drain-failure.ts:66 (a 401 is tried again), adjust-outbox.ts:162,
+        // cycle-count-sync.ts:111-113 (the 60 s drain) and :304-306 with
+        // cycle-count-cache.ts:665-675 (each line's backoff); walk 4.3.
+        id: 'phone-waiting-changes-kept-for-code',
+        category: 'fixed',
+        area: 'Mobile app',
+        title: 'Changes waiting on the phone are sent after your authenticator code',
+        whatChanged:
+          'If you use an authenticator app and sign back in on your phone while changes are still waiting to be sent, such as count lines or stock adjustments, the phone now keeps them while the code screen shows. It sends them at a later sync after you enter your 6-digit code.',
+        whyItMatters:
+          'Before, those changes were refused while the code screen showed, and the phone stopped sending them. They stayed in Unsent work instead of being saved.',
+        howItAffectsYou:
+          'Changes waiting on the phone no longer end up in Unsent work because the code screen was showing.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        // api-context.ts:583-587 and :731-734; context.ts:338-340 and
+        // sign/route.ts:261-272 (the 403 before); auth-context.tsx:121-139
+        // and :221-224 (the failed check); item-adjust.ts:181,
+        // edit-order-line.ts:459 and api-error-body.ts:58 (the words); walk
+        // 4.7 and 4.1 to 4.4.
+        id: 'phone-without-code-signs-in-again',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'A phone signed in without your authenticator code needs to sign in again',
+        whatChanged:
+          "If you use an authenticator app and your phone is signed in without your 6-digit code, StockPilot now also refuses that phone's sync until you sign in again with the code, as it already refused its changes, such as collecting a signature. Some screens stop loading, and some messages now say your session has ended or expired.",
+        whyItMatters:
+          'A phone could end up signed in without the code if it could not check for your authenticator when you signed in or opened the app. The web already asked for the code in that case.',
+        howItAffectsYou:
+          'Phones that signed in with your code work as before, and nothing changes for anyone who does not use an authenticator app.',
+        whatToDo:
+          'If you use an authenticator app and the app says your session has ended or expired, says “That is not available on this version of the app” when you save a signature, or a screen will not load, sign out, then sign back in and enter your code.',
+      },
+    ],
+  },
+  {
+    id: 'integration-retries-2026-11',
+    revision: 1,
+    // B49, B81 and B82, #454 (squash 472fca631, merged 2026-11-02 15:33Z;
+    // web only, no migration, no phone code). Live in production web build
+    // 7a9a39fee322. From the draft in #454's description, published as its
+    // own release directly below S43a's, one minute earlier. No phone update:
+    // the phone's Integrations screen shows the server's last_error as it
+    // comes, and no line here says more about the phone.
+    // Claims checked against the code at 472fca631 (apps/web/src):
+    // - eight tries: server/connectors/drainer.ts:23 (MAX_ATTEMPTS = 8), dead
+    //   at that count or when not retryable (:455-456); later syncs: the
+    //   drain-outbox cron every 10 minutes (apps/web/vercel.json:24-27);
+    // - QuickBooks: anything that is not a QuickBooks answer tries again, and
+    //   429, 5xx and 401 do; any other refusal stops
+    //   (server/connectors/quickbooks/index.ts:35-51); every call stops after
+    //   15 s (quickbooks/client.ts:22, :111, :131);
+    // - Sage Intacct: 15 s (sage-intacct/client.ts:15, :204, the connector's
+    //   client at sage-intacct/index.ts:213 and :327); a call with no answer
+    //   tries again for a read or a create that never left, else stops with
+    //   the quoted sentence first (client.ts:24-25, :208-210); 429, 503 and
+    //   401 try again, a create answered with another 5xx stops
+    //   (index.ts:50-67); the item import builds its client with no timeout
+    //   (server/services/intacct-import.ts:135) and its error reaches the
+    //   card's message (server/actions/intacct-import.ts:44,
+    //   components/settings/sage-intacct-card.tsx:174);
+    // - the status words and Replay: components/settings/integrations-panel.tsx
+    //   :349-362 (Error, Dead), :375 (Failed exports), :439 (Replay);
+    // - webhooks: a failed host lookup is a failure tried again with backoff,
+    //   a refused address is final (server/services/integration-events.ts
+    //   :399-412, lib/ssrf-guard.ts:122); the endpoint read and the delivery
+    //   insert are tried up to three times, a refusal a retry cannot change
+    //   once (integration-events.ts:133, :505-537, :540-619); Slack and Teams
+    //   are endpoint types (:84). Before #454 a host's HTTP error or timeout
+    //   was already tried again with backoff; only a refused address, and a
+    //   failed lookup with it, was final (integration-events.ts at
+    //   472fca631^1, :380-385). A delivery is tried up to 6 times
+    //   (MAX_ATTEMPTS, :86), with backoff of 1, 2, 4, 8 and 16 minutes
+    //   (:134-137), at the drain every 10 minutes, so the last try can come
+    //   about an hour after the event.
+    // The production check (drain-outbox ticks, the new report tags, Demo Co
+    // Integrations read-only) was running when this was written; the
+    // integrator merges this only after it passes. A provider or DNS failure
+    // cannot be produced in production: those lines rest on #454's tests.
+    // Changed from the draft:
+    // - integration-export-retries-network-failure's whatChanged was 610
+    //   characters, over the 600 releaseEntrySchema allows: its three
+    //   sentences on the 15-second stop are now one, with the same facts;
+    // - "QuickBooks recognizes a repeat, so its exports always try again" now
+    //   says "in these cases": QuickBooks still stops an export it answered
+    //   with a refusal (quickbooks/index.ts:50), which the entry's last
+    //   sentence says;
+    // - the summary said an alert "that met a brief failure is retried
+    //   instead of dropped": an HTTP error or a timeout was already retried
+    //   (see webhooks above), so it says the brief failure "used to drop it";
+    // - integration-alerts-retry-brief-failure's howItAffectsYou said "some
+    //   minutes late": a failed lookup's last try can come about an hour
+    //   later (see webhooks above), so it says late, at a later sync.
+    // Who is told: whoever manages integrations where the Integrations module
+    // is on. The page shows QuickBooks, Sage Intacct, Failed exports and
+    // Webhooks & alerts only with both (app/(dashboard)/dashboard/settings/
+    // integrations/page.tsx:47 and :103).
+    status: 'published',
+    title: 'Exports and alerts try again after a network failure',
+    summary:
+      'A QuickBooks or Sage Intacct export that could not reach the service now tries again on its own instead of stopping, and a webhook, Slack or Teams alert is now retried after a brief failure that used to drop it.',
+    publishedAt: '2026-11-02T15:42:00Z',
+    audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+    entries: [
+      {
+        id: 'integration-export-retries-network-failure',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'QuickBooks and Sage Intacct exports try again after a network failure',
+        whatChanged:
+          'When StockPilot could not reach QuickBooks or Sage Intacct, for example because the connection failed, the export now shows Error and tries again on its own at later syncs, up to eight tries, as it already did when the service was busy. An export call to either service that gets no answer within 15 seconds is now stopped: a QuickBooks export then tries again, and a Sage Intacct export only when Intacct cannot have received it (see below). An item import from Sage Intacct that cannot reach Intacct now says which request to Intacct got no answer, instead of “fetch failed”.',
+        whyItMatters:
+          'Before, one network failure marked the export Dead on its first try, and it stayed in Failed exports until someone pressed Replay. A call that got no answer could also hold up the whole sync.',
+        howItAffectsYou:
+          'Sage Intacct cannot tell a repeated document from a new one. So when Intacct may already have received an export (the connection dropped after it was sent, no answer came within 15 seconds, or Intacct reported an error while handling it), the export stops at Dead and says: “This export may have reached Sage Intacct. Check Intacct for it before you press Replay, or it may be posted twice.” QuickBooks recognizes a repeat, so its exports try again in these cases. An export the service turned down, such as for a wrong account, still stops as before.',
+        whatToDo:
+          'If an export in Failed exports shows that sentence, look for the purchase order or journal entry in Sage Intacct, and press Replay only if it is not there. An export that stopped at Dead with “fetch failed” before this change stays there: press Replay on it, and for Sage Intacct look in Intacct first.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+      },
+      {
+        id: 'integration-alerts-retry-brief-failure',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Webhook, Slack and Teams alerts are retried after a brief failure',
+        whatChanged:
+          'A webhook alert is now retried when the address of its server could not be looked up for a moment. Any alert is also retried when StockPilot could not read which of your webhooks, Slack or Teams channels want the event, or could not queue it, because of a brief failure on our side.',
+        whyItMatters:
+          'Before, a webhook alert whose address failed to look up once was given up for good, and an event that met a brief failure while it was being queued was never sent to any of your channels.',
+        howItAffectsYou:
+          'A retried alert can arrive late, at a later sync. A webhook whose address is refused, such as one on a private network, is still not sent, as before.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: { anyPermission: ['integrations:manage'], modules: ['integrations'] },
+      },
+    ],
+  },
+  {
+    id: 'lists-delivery-sites-and-fixes-2026-11',
+    revision: 1,
+    // The web changes merged on 2026-11-02 from 04:12Z to 05:28Z, and S4
+    // (merged 02:00Z), in one release, the newest published one when it was
+    // written, directly below the B44 phone update draft. The S43a and
+    // integration retries releases are above it now, and the B44 draft is
+    // folded into update-ready-and-fixes-2026-11, published at 04:21Z and so
+    // directly below this one: releaseRegistrySchema keeps dates from
+    // increasing down the list. Every line is live in
+    // production web build a16bcfe6d994 (90f4f354b, #437's squash, answering
+    // /api/version from 05:29:49Z), the main this release was written and
+    // checked against:
+    // - S4 #379, 3d458cff4 (02:00:05Z; build 81b449e1342f; migration 0415
+    //   pushed 02:27:30Z, every post-push check passing);
+    // - B41, B42 and B45 #423, 1c852efa7 (04:12:20Z; build 0740b0cfdc51);
+    // - B23 #406, 7b86bb343 (04:15:37Z; build 38bc0a7cb340);
+    // - B50 #426, 058572cbc (04:18:01Z; build 41ebb7fb2661);
+    // - B62 #425, 94e0424de (04:20:16Z; build b68df476d8bc);
+    // - B63 #427, 5d614034c (04:21:47Z; build 77d5ef4e39d0);
+    // - B80 #436, b3abc74be (04:25:15Z; build 8d4c8c46d39e);
+    // - B75 #435, 6aaa8d109 (04:29:17Z; build 641394287519), its route part
+    //   (E) only;
+    // - B47 #443, bda7774cd (04:36:57Z; build 48a4e152d165), parts 1 and 3
+    //   of its draft;
+    // - B46 #445, 6af839a8d (04:39:46Z; build f1baaf0516a1);
+    // - B1 #437, 90f4f354b (05:28:31Z; build a16bcfe6d994).
+    // Phone: NO phone update ships with this release, and no line says the
+    // app was or needs to be updated. Installed phones run EAS update group
+    // c5b4d663-7c84-4ad2-bbfd-b3a0307b6eff (runtime 1.4.0, from f584141ba,
+    // published 2026-11-02 04:02Z). Each phone sentence below is a server
+    // answer that code already reads: Choose a site lists the sites in the
+    // server's order (apps/mobile/src/components/order-storefront/sheets.tsx
+    // :359, the same at f584141ba); New count and Scan a PO show the server's
+    // own message (at f584141ba: apps/mobile/app/cycle-count/new.tsx:92 and
+    // apps/mobile/app/scan-po/index.tsx:420-422); the AI chat adopts the
+    // session the route now names first (apps/mobile/app/ai/chat.tsx:130-131
+    // at f584141ba). The summary says "On the web" and "in the mobile app",
+    // because a phone shows only the title and the summary, with the first
+    // linked entry the reader can reach as its button.
+    // Walks and checks:
+    // - S4 on production, in Demo Co, to 2026-11-02 03:25Z (its release step
+    //   7): 1 kit assembled and 1 distributed on the web as before, a bundle
+    //   edit saved and put back, every component marked Optional refused with
+    //   the sentence (in the browser), and 1 kit distributed from the phone;
+    //   every write reversed. Its step 5 (Demo Co had no in-progress event
+    //   with a kit) in the lab, to 04:09Z, with 0402 and 0413 to 0415
+    //   applied: one save setting Completed and Linked bundle None handed out
+    //   nothing and drew nothing; completing with the kit kept handed it out
+    //   exactly once, for a manager who holds bundles:distribute and a kit
+    //   with required components; saving the completed event again handed
+    //   out nothing more. An independent checker confirmed both walks.
+    // - B1, lab walks on 2026-11-01, read-only: an ISBN that several books
+    //   share keeps its search; a search, a stock view and a filter that find
+    //   nothing keep the filter bar and the list's message; a shared view
+    //   keeps its search; Rentals items in server mode; at 390 px every part
+    //   of the message on screen. Not walkable there: the stock and Expected
+    //   messages for staff and viewers.
+    // - B46, lab walk to 2026-11-02 01:36Z: "+N more" opens the day's list,
+    //   a row opens its event, the keyboard and Close, at 1280 px and at
+    //   390 px with touch, light and dark; the screen reader names read on
+    //   Chrome's accessibility tree.
+    // - B50, lab walk on 2026-10-31 at its head: the code box, a wrong code,
+    //   the right code, the same password refused, no box without an
+    //   authenticator, an invite, 390 px with 123 456 pasted into the reset
+    //   box, and a signed-out press. Not walked: the breached-password words
+    //   and the paste in the sign-in, step-up and Settings boxes (tests). The
+    //   production reset proof was not run.
+    // - Every other line rests on the code and its tests, quoted in its
+    //   comment. The production read-only check of all fourteen merges, in
+    //   Demo Co, was running when this was written: the integrator applies it
+    //   before this merges, and a line whose check fails is removed then.
+    // Merged to fit twelve entries: S4's two drafted entries into
+    // bundle-required-component; B47 part 1 and B23's Orders lines into
+    // delivery-sites-by-name-and-deleted-driver; B23's saved view line into
+    // lists-keep-search-and-filters; B50's draft entry and its two proposed
+    // extras into one. workspace-time-zone-and-charter-removal holds B47 part
+    // 3 alone: it was written with B41's half too, and keeps that id (B41,
+    // below).
+    // Left out on purpose:
+    // - the phone halves, for the next phone update and its own release:
+    //   B42's (the phone's count start, Review and Select, New count's
+    //   notice), B23's deleted-driver line on the phone's order screen, B75's
+    //   part A (New chat, and a sentence in Chat error) and C20's;
+    // - B47 part 2 (lists past 1,000 categories, tags, charters and
+    //   suppliers): it waits for a read-only count; the 10,000-row ceiling's
+    //   refusals (no organization known near it) and its report (operators);
+    // - S4: assembling or distributing kits from a bundle with no required
+    //   component is refused unless enough kits are pre-assembled
+    //   (0415_bundle_component_checks.sql:450 and :717), but the census read
+    //   before the push found no such bundle (0 rows, read twice) and the app
+    //   can no longer save one (components/bundles/bundle-form.tsx:96,
+    //   server/services/bundles.ts:573 and :729), so no reader can meet it;
+    //   the checks 0415 adds for writes made outside the app are not
+    //   described;
+    // - B41 (Settings, Organization shows a saved time zone outside the list,
+    //   and a line under the box says when the saved value cannot be used):
+    //   it changes the screen only for a workspace whose saved zone is
+    //   outside the list or not one the app can use, and the fact-check
+    //   publishes it only if a read-only count finds at least one such
+    //   workspace. No count was recorded for this release (the production
+    //   check read Demo Co, whose zone is listed), so it is out until one is
+    //   (B41, below). Its zone check when a workspace is created stays out
+    //   either way (onboarding is for platform admins since S20; the console
+    //   is platform staff only);
+    // - B63's 400 for an API caller, the barcode route's statuses, the
+    //   platform organization page, and six pages that already showed Page
+    //   not found and now answer before any read (they look the same);
+    // - B23's queued support tickets and resolved emails, which nobody who
+    //   remains sees, and "Shared by a deleted user", which needs its
+    //   database half (not shipped);
+    // - B75's remaining refusals, which show raw text on the phone until its
+    //   phone update, and the transcript installed phones still send (now
+    //   unread);
+    // - #430 S33, #441 S23, #438 C20 and #442 B73: nothing a person sees.
+    // B41: if the integrator's read-only count before this merges finds one
+    // or more workspaces whose saved zone is outside the list or not one the
+    // app can use, its half goes back into
+    // workspace-time-zone-and-charter-removal as this release first had it:
+    // the title, the area, the four answers and the entry's comment (#461's
+    // description holds the text), and it leaves the list above. If the
+    // count is 0, or none is run, nothing here changes.
+    // Who is told: every member (pdf-photos-on-white, mistyped-link-not-found
+    // and password-reset-asks-for-authenticator-code have no audience), so it
+    // is the first notice for each of them until it is read; each other entry
+    // names the role or permission, and the module, that its page or action
+    // checks, quoted in its comment.
+    status: 'published',
+    title:
+      'Lists keep your search and filters when nothing matches, delivery sites are listed by name, and other fixes',
+    summary:
+      'On the web, Items, Books and Rentals items keep your search and filters on screen when nothing matches, photos with a see-through background print on white in slips and report PDFs, a mistyped link to a record shows Page not found, a busy day on the team calendar lists all its events, and a password reset asks for your authenticator code if you use one. On the web and in the mobile app, delivery sites are listed by name. In the mobile app, long AI Assistant chats keep answering.',
+    publishedAt: '2026-11-02T05:53:00Z',
+    entries: [
+      {
+        // platform: web (#437 and #406's saved views changed no phone file; the phone's lists
+        // keep their search and filters on screen and have no saved views). From: B1 #437 and
+        // B23 #406. Checked at 90f4f354b: one rule for a narrowed list,
+        // lib/inventory/list-filter-active.ts:30, used by inventory/page.tsx:1157,
+        // books/page.tsx:833 and rentals/items/page.tsx:198, so each renders the table's empty
+        // area with the filter bar; the messages, lib/inventory/list-empty-message.ts:66, word
+        // for word as the pages had them; a saved view's search, inventory-table.tsx:2957; the
+        // scan shortcut, components/books/books-scan-shortcut.tsx:36-49 (one match opens the
+        // book, none offers to create one, several push the searched list); one press of Clear
+        // all filters, inventory-table.tsx:1296; the Discontinued chip, :2893, and the type
+        // chips, :1187; Books' warehouse line, books/page.tsx:819-821, with
+        // list-filter-active.ts:85-93. Saved views: server/services/saved-views.ts:244 and :260,
+        // toasted at inventory-table.tsx:5883 and :5898; only a view's owner has those buttons
+        // (a view with no owner needs B23's database half, not shipped), so the case a reader
+        // meets is a view already deleted. Walked: B1's lab walks (release comment). Code only:
+        // the saved view line. Audience: who can read items, as on the Items page.
+        id: 'lists-keep-search-and-filters',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'Items, Books and Rentals items keep your search and filters when nothing matches',
+        whatChanged:
+          'When a search or filter finds nothing on Items, Books or Rentals items, the list now keeps the search box, your filters and Clear all filters on screen, also after a reload, from a link, and for staff and viewers. Its message, such as “No items match your search” or “No low-stock items”, shows inside the list. A saved view with a search now fills the search box and narrows the list, and on Books, scanning an ISBN that several books share now narrows the list to them. The Discontinued view and an Items type such as Asset show as a chip you can press to go back.',
+        whyItMatters:
+          'The list said “No items yet” (or “No books yet”, “No rental items yet”) and hid the filters, so a filter that left nothing could not be seen or cleared. A saved view lost its search, and the scan could open the whole list instead of the books that share the ISBN.',
+        howItAffectsYou:
+          '“No items yet” now shows only when a list has nothing in it. One press of Clear all filters clears both the search and the filters, and applying a saved view without a search clears what you typed. On Books, when the warehouse picked at the top is what leaves the list empty and other warehouses hold matching books, the list says so and offers Search all warehouses, as Items does. Sharing, unsharing or deleting a saved view you already deleted, for example in another tab, now says it could not be changed or deleted.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        // platform: web and phone (the sites), web only (the driver). From: B47 #443 part 1
+        // and B23 #406. Checked at 90f4f354b: the sites by name, then id,
+        // server/loaders/orders-new-catalog.ts:452, for the web's Deliver to (core
+        // orders/storefront/copy.ts:70) and, through server/services/order-storefront.ts:444,
+        // the phone's Choose a site (copy.ts:71), which lists them as given (sheets.tsx:359;
+        // the returns exchange chooser already sorted them). The driver:
+        // orders/page.tsx:379 with core orders/delivery-driver.ts:43-66 (a delivery that went
+        // in transit and names no driver; else the name, else the dash, orders/page.tsx:428-433);
+        // the order page's line, components/orders/manager-actions-panel.tsx:1070-1081 (in
+        // transit, the driver deleted, an approver who may hand this order over, Collect
+        // signature enabled), its words delivery-driver.ts:75-81, Physical signature named for
+        // managers only (manager-actions-panel.tsx:338). Not walked: no delivery's driver has
+        // deleted their account in Demo Co; the production check reads Deliver to. Audience:
+        // the Orders list checks the Orders module (orders/page.tsx:90); who places or
+        // approves orders.
+        id: 'delivery-sites-by-name-and-deleted-driver',
+        category: 'improved',
+        area: 'Orders',
+        title:
+          'Delivery sites are listed by name, and a delivery whose driver deleted their account says so',
+        whatChanged:
+          'When you place an order for delivery, the sites a warehouse serves are now listed by name: under Deliver to on the web, and under Choose a site in the mobile app. On the web, the Driver column on Orders now shows Deleted user for a delivery whose driver deleted their StockPilot account after it went out, instead of a dash. While such a delivery is in transit, its order page tells approvers who can hand it over that the driver deleted their account, and which buttons record the hand-over.',
+        whyItMatters:
+          'The sites came in no set order, so finding one meant reading the whole list. When a driver deleted their account, their deliveries lost their driver and nothing said why, so an order out for delivery looked unassigned.',
+        howItAffectsYou:
+          'The same sites are offered as before, in name order. Nothing is blocked: if you approve orders, hand such a delivery over with Collect signature as for any delivery, or Physical signature if you are a manager. A delivery that has not gone out and has no driver still shows a dash until a driver is assigned, as before.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/orders', label: 'Open Orders' },
+        audience: { anyPermission: ['orders:request', 'orders:approve'], modules: ['orders'] },
+      },
+      {
+        // platform: web, and the server's refusal words on the phone. From: B42 #423 (its web
+        // and server half; the phone half waits for its phone update). Checked at 90f4f354b:
+        // cycle-counts/page.tsx:91 (core countStartAllowed: a manager with
+        // cycle_counts:assign and stock:adjust, Cycle Counts on), with "+ Start a count" at
+        // :189, "Start your first count" at :248 and "Counts a manager starts appear here." at
+        // :243; the bar's Cycle count, components/inventory/bulk-actions.tsx:617, which Items
+        // and Books hand the same answer and Rentals items never does
+        // (rentals/items/page.tsx:260); Start a count, cycle-counts/new/page.tsx:35 and :53,
+        // after its stock:adjust redirect (:25). The refusal, core
+        // warehouse/exception-recount.ts:84-85, thrown by
+        // server/services/lib/count-start-preflight.ts:60 and forwarded by
+        // api/v1/cycle-counts/route.ts:157 to the phone's alert (new.tsx:92 at f584141ba).
+        // Not walked yet (the production check reads the page as an admin). Audience: who
+        // reads Items, Books or Rentals items (the bar) and the Cycle counts page's own gate,
+        // with no module, because a workspace with Cycle Counts off changes too.
+        id: 'count-start-managers-only',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'On the web, Start a count is offered only to people who can start one',
+        whatChanged:
+          'On the web, Start a count on Cycle counts, and Cycle count in the bar for selected items and books, now show only for managers who can assign counts and adjust stock, where Cycle Counts is turned on. Rentals items no longer offers Cycle count, as rental equipment is left out of counts. Someone who can adjust stock but cannot start counts and opens Start a count is now told who can start one, with Back to cycle counts.',
+        whyItMatters:
+          "Staff were offered a count start that was always refused, with a message that began “Missing permission”. Where Cycle Counts is turned off, the bar's Cycle count could not start a count for anyone, and on Rentals items it could not count rental equipment.",
+        howItAffectsYou:
+          'If you cannot start a count, those buttons are gone, and an empty Cycle counts list says “Counts a manager starts appear here.” Counts you are given to enter work as before. In the mobile app, a refused start now says “Only a manager with permission to assign counts and adjust stock can start a count.”',
+        whatToDo: 'No action needed. Ask a manager when a count needs starting.',
+        audience: { anyPermission: ['items:read', 'cycle_counts:read', 'stock:adjust'] },
+      },
+      {
+        // platform: web (the server makes every PDF; the phone's Book Order Totals download
+        // uses the same route). From: B62 #425. Checked at 90f4f354b:
+        // lib/pdf/image-prefetch.ts:34 (flattened onto white before JPEG), :64 (PNG passes
+        // through and keeps its transparency, as before), :69 (WebP, AVIF and GIF), and :239
+        // (the converted copies are keyed anew, so none stored before the fix is reused); the
+        // callers, api/orders/[id]/pick-slip.pdf, packing-slip-warehouse.pdf and
+        // packing-slip-customer.pdf (Print warehouse slip and Print customer slip,
+        // manager-actions-panel.tsx:968-972), api/reports/inventory-snapshot/pdf (the PDF
+        // button at the top of Reports, reports/page.tsx:143), api/reports/[slug]/pdf for the
+        // seven reports with photos (reports/page.tsx:40-88 names them) and
+        // api/v1/reports/book-order-totals/export (its logo). Not walked yet (Demo Co may have
+        // no see-through photo on a picking order). No audience: these PDFs reach several
+        // permissions, and there is no link.
+        id: 'pdf-photos-on-white',
+        category: 'fixed',
+        area: 'Orders and Reports',
+        title: 'Photos with a see-through background print on white in slips and report PDFs',
+        whatChanged:
+          'Item photos with a see-through background that printed on a black square now print on white in the pick slip, the warehouse and customer packing slips, the Inventory snapshot (the PDF button at the top of Reports) and the report PDFs that show photos: Inventory valuation, Stock movement summary, Reorder forecast, Shrinkage & adjustments, Velocity classes (ABC), Dead stock and Bundle shortages. A see-through logo at the top of a Book Order Totals PDF prints on white too.',
+        whyItMatters:
+          'Such a photo printed on a black square, so a dark item could not be seen on the slip a picker works from or on the slip that goes in the box.',
+        howItAffectsYou:
+          'Slips and reports you open from now on show these photos on white. An item that is itself white or very pale shows less of its outline on white than it did on black. A slip or report printed or saved before this fix keeps its black squares: open it again for a new copy. Other photos, and every photo on screen, look as they did.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        // platform: web (no phone file changed; the phone's own handling is B65). From: B63
+        // #427. Checked at 90f4f354b: server/lib/path-id.ts:27 (Page not found for an id that
+        // is not a uuid, before anything is read), called first on each record page, for
+        // example orders/[id]/page.tsx:203; app/not-found.tsx:21 "Page not found"; before,
+        // the (dashboard) error page, error.tsx:71 "Something broke loading this page". A
+        // well-formed id whose read fails still reaches the error page. Not walked yet (the
+        // production check opens a mistyped and a cut-off link for an order, an item and a
+        // purchase order); the other pages rest on their page tests and the path id guard
+        // test. No audience and no link: any member can open a broken link.
+        id: 'mistyped-link-not-found',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'A mistyped or cut-off link to a record shows Page not found',
+        whatChanged:
+          'On the web, opening a link to an order, an item or book, a purchase order, a PO import, a cycle count, a rental, a Schedule event, a warehouse or a procedure whose address had been mistyped or cut short showed Something broke loading this page, and Try again could not fix it. It now shows Page not found, as a link to a record that does not exist does.',
+        whyItMatters:
+          'The error page made a broken link look like a fault in StockPilot, and its Try again could never work.',
+        howItAffectsYou:
+          'If a link shows Page not found, check that the whole link was copied, or open the record from its list.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        // platform: web; the phone's Schedule cards open this page in the phone's browser
+        // (apps/mobile/app/(drawer)/schedule.tsx:150, unchanged; the app claims no web links,
+        // apps/mobile/app.config.ts). From: B46 #445. Checked at 90f4f354b:
+        // components/schedule/schedule-calendar.tsx:200 (DayMore: a button that opens every
+        // event starting that day, in the page's start order, each row linking to its event),
+        // its name at :218 ("2 more events on Tuesday, July 14"), Close at :247; before, a
+        // link to ?day=, which the page never read. Walked: B46's lab walk (release comment).
+        // Audience: the Schedule page checks its module and schedule:read or schedule:manage
+        // (schedule/page.tsx:29 and :39).
+        id: 'calendar-more-lists-the-day',
+        category: 'fixed',
+        area: 'Schedule',
+        title: 'The team calendar lists every event of a busy day',
+        whatChanged:
+          'A date on the team calendar shows its first three events and then, for example, “+2 more”. Choosing “+2 more” opened the same month again. It now opens a list of every event that starts that day, in the order they start, each with its time as on the calendar, and choosing an event opens it. With a keyboard, Tab to “+2 more” and press Enter; Escape or Close shuts the list.',
+        whyItMatters:
+          'The fourth and later events of a busy day were on the schedule but could not be opened from the calendar.',
+        howItAffectsYou:
+          "Every event that starts on a date the calendar shows can now be opened from the calendar, and a screen reader names the date and how many more events it has. A Schedule card in the mobile app opens this calendar in your phone's browser.",
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/schedule', label: 'Open the team calendar' },
+        audience: { anyPermission: ['schedule:read', 'schedule:manage'], modules: ['schedule'] },
+      },
+      {
+        // platform: web; a reset link opened on a phone opens this web page in the browser (the
+        // app claims no web links, apps/mobile/app.config.ts), and the phone's own code box
+        // waits for its phone update (B57). From: B50 #426, its draft entry and its two
+        // proposed extras. Checked at 90f4f354b: components/auth/reset-complete-form.tsx:87
+        // (the box appears when the server asks for the code), :143 "Authentication code",
+        // :167 Contact support, :175 the reason kept on the page; the plain words,
+        // server/actions/auth.ts:534 (the current password) and :550 (a spent link), and any
+        // other refusal keeps its words, so "for example"; the paste, keeping the first six
+        // digits, mfa-challenge-form.tsx:155, step-up-modal.tsx:206 and
+        // settings/mfa-enrollment.tsx:196. Walked: B50's lab walk (release comment). No
+        // audience and no link: anyone can reset a password from the sign-in page.
+        id: 'password-reset-asks-for-authenticator-code',
+        category: 'fixed',
+        area: 'Account',
+        title:
+          'A password reset asks for your authenticator code, and says in plain words why a new password was not set',
+        whatChanged:
+          'If you use an authenticator app, a password reset could not be finished: the page asked for the 6-digit code from your app but had no box for it. It now shows an Authentication code box when the code is needed; enter it and select Update password again. The reason a new password was not set now stays on the page, in plain words, for example when the password matches your current one or the link has expired or was already used. On the web, a code pasted with a space, such as 123 456, now keeps all six digits when you sign in, when an action asks for a fresh code, and in Settings, Security.',
+        whyItMatters:
+          'If you use an authenticator app and forgot your password, you could not set a new one yourself. A refused reset showed its reason only briefly, sometimes in technical words, and a pasted code lost its last digit, so its Verify button stayed off.',
+        howItAffectsYou:
+          "Your new password is set only after the code is accepted, and a wrong code changes nothing. Then sign in with your new password and a new code from your app, as usual. A reset link opened on your phone works the same way, in the phone's browser. Without an authenticator app, a reset finishes in one step, as before.",
+        whatToDo:
+          'No action needed. If a reset did not work for you before, choose Forgot? on the sign-in page to get a new link and try again. If you no longer have your authenticator app, contact support.',
+      },
+      {
+        // platform: phone, through the server (B75's route part E; its phone part A waits for
+        // its phone update). From: B75 #435. Checked at 90f4f354b: app/api/ai/chat/route.ts:101
+        // (the history sent beside a session id is dropped unread, so a long chat is no longer
+        // refused) and :320 (every answer names its session first), which installed phones
+        // adopt and send back (apps/mobile/app/ai/chat.tsx:130-131 at f584141ba); before, the
+        // route named it last and the phone never read it, so each message began a chat of
+        // its own (a new session, :279, named from its message). The web's list:
+        // lib/ai/sessions.ts:37-50 (the reader's own chats in this workspace). The line names
+        // no length of chat: installed phones still send the whole on-screen chat with every
+        // message (apps/mobile/app/ai/chat.tsx:78-80 and :93-97 at f584141ba), and the route
+        // reads that body in full (route.ts:222) before it drops the history, so a long enough
+        // chat can still meet the platform's request size limit (#435's known limits); the
+        // route's tests cover a held session of 42 turns and a 9,000-character turn. Not
+        // walked yet (the integrator's check sends one chat after the deploy). Audience: the
+        // route checks the AI module and items:update (route.ts:165 and :178).
+        id: 'phone-ai-long-chats-keep-answering',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'Long AI Assistant chats in the mobile app keep answering',
+        whatChanged:
+          'In the mobile app, a long AI Assistant chat now keeps answering. Before, from about the 22nd message of one chat, or after a very long answer, every message showed Chat error until you left the chat and opened it again. Each chat in the app is now also saved as one conversation.',
+        whyItMatters:
+          'A long chat in the app stopped answering, and the only way to go on was to leave it and start again from an empty screen. On the web, every message sent from the app was listed as a chat of its own, with a single question and its answer.',
+        howItAffectsYou:
+          'In the AI Assistant on the web, in the same workspace, a chat from the app is listed once, named after its first message, and you can open it there.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        // platform: web and phone, through the server. From: B80 #436. Checked at 90f4f354b:
+        // lib/po-scan/extract.ts:490-493 (a refusal in the person's words, now a ServiceError),
+        // which api/po-imports/scan/route.ts answers in both of its branches. The combined
+        // branch (one file, or several as One multi-page PO): :336-346 answer a ServiceError's
+        // words; since S16 (live 2026-11-01) the refusal, then a plain Error, was answered
+        // UNEXPECTED_ERROR_MESSAGE (:348, server/lib/api-error-response.ts:16), and before S16
+        // its own words. The separate branch (Separate POs): :292-296 put "Could not read this
+        // file as a purchase order." in place of anything but a ServiceError, before and since
+        // S16, and :307-316 answer a 400 with the first file's words only when no file was
+        // read; when some were, the web and the phone only count the files not read
+        // (components/po-imports/po-scan-form.tsx:165-171; apps/mobile/app/scan-po/index.tsx
+        // :436-446 at f584141ba). So the line names both old sentences and drops "again".
+        // Separate POs is the default for two or more files on both (po-scan-form.tsx:47 and
+        // :133; index.tsx:110 and :388 at f584141ba). Shown by the web form
+        // (po-scan-form.tsx:155-159) and by the phone's Scan a PO (index.tsx:420-423 at
+        // f584141ba). The phone sends photos, library images and scanned page images, never a
+        // PDF or another file (index.tsx:195-196 and :601-609, and
+        // src/lib/document-scanner.ts:34-37, at f584141ba), so only the web can upload a
+        // purchase order's file. No import row is created for such a page (the scan service's
+        // test pins it); its file is still kept in storage, so the line says no import, not
+        // nothing saved. Not walked: a scan writes a file; the route tests cover it. Audience:
+        // the scan checks the PO imports module and purchase_orders:manage
+        // (server/services/po-imports.ts:984-985).
+        id: 'po-scan-not-a-purchase-order',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Scanning a page that is not a purchase order says so',
+        whatChanged:
+          "When Scan with AI on the web, or Scan a PO in the mobile app, cannot read a page as a purchase order, it says “This doesn't look like a purchase order — try a clearer photo of the full document.” For a short time before this fix, scanning one page, or several as one multi-page PO, said “Something went wrong. Please try again.” instead. With Separate POs, when no page could be read, it said “Could not read this file as a purchase order.”",
+        whyItMatters:
+          '“Something went wrong” did not say that the page was not read as a purchase order, or what to try next.',
+        howItAffectsYou: 'No import is created for such a page, and other scans work as before.',
+        whatToDo:
+          'If you see the message, take a clearer photo of the whole purchase order, or on the web upload its file, and scan again.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        // platform: web (the bundle form and Edit event); no phone file changed. From: S4
+        // #379, its draft's two entries, with the fact-check's fixes: "hands it out once, as
+        // before" only for a bundle with a required component, and the audience. Checked at
+        // 90f4f354b: lib/bundles/component-set.ts:24-25 (the sentence),
+        // components/bundles/bundle-form.tsx:96 (create and edit; Optional is the column at
+        // :249, so a component is required while its Optional box is clear), and
+        // server/services/bundles.ts:573 and :729 (the same check on the server); the
+        // Schedule, server/services/schedule.ts:543 (the kit the event was just saved with;
+        // before, `patch.bundleId ?? before` handed out the old one), with Linked bundle and
+        // None at components/schedule/schedule-event-form.tsx:493 and :521. Walked: S4's
+        // production and lab walks (release comment). Audience: owners, admins and managers
+        // (assembling, distributing and the Schedule's hand-out need a manager,
+        // 0415_bundle_component_checks.sql:325 and :526; staff hold bundles:distribute by
+        // default but are not offered Distribute, core constants/permissions.ts:280) who can
+        // manage or distribute bundles or manage the Schedule, where Bundles is on.
+        id: 'bundle-required-component',
+        category: 'improved',
+        area: 'Bundles',
+        title:
+          'A bundle needs at least one required component, and a completed event hands out only the bundle it still names',
+        whatChanged:
+          'Saving a bundle whose components are all marked Optional is now refused, and the form asks you to mark at least one as required. On the Schedule, saving an in-progress event as Completed with Linked bundle set to None in the same save now hands out nothing. Before, the bundle the event used to name was handed out.',
+        whyItMatters:
+          'A bundle with only optional components could be assembled or handed out without drawing any stock, so kit counts and distributions could show kits that were never put together. A completed event could hand out a bundle it no longer named.',
+        howItAffectsYou:
+          'Bundles with at least one required component work as before. Completing an event whose bundle has a required component hands it out once, as before.',
+        whatToDo:
+          'If saving a bundle says a component must be required, clear Optional for the components every kit must contain, which marks them as required, and save again.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['bundles:manage', 'bundles:distribute', 'schedule:manage'],
+          modules: ['bundles'],
+        },
+      },
+      {
+        // platform: web. From: B47 #443 part 3. B41 #423's half is out until a read-only count
+        // finds a workspace it changes (release comment); the id, chosen with both halves in
+        // it, is kept. Checked at 90f4f354b: server/services/warehouse-charters.ts:246
+        // (deleted items counted, how to clear it, "Nothing was saved."), checked before the
+        // warehouse row is written (server/services/warehouses.ts:356), shown by
+        // components/admin/warehouses-manager.tsx:423; before, the other changes were saved
+        // first and a charter only deleted items held failed with the internal error. Restore
+        // from Settings, Recovery: settings/recovery/page.tsx:52 (items:delete). Not walked yet
+        // (the refusal needs a write). Audience: owners and admins (admin/layout.tsx:16 checks
+        // organization:update, which owners and admins hold).
+        id: 'workspace-time-zone-and-charter-removal',
+        category: 'fixed',
+        area: 'Admin',
+        title: 'A refused charter removal on Warehouses saves nothing',
+        whatChanged:
+          'On the Warehouses page in Admin, when a charter cannot be removed from a warehouse because items there are still tagged to it, deleted items are now counted too, the message says how to clear it, and nothing in that save is saved.',
+        whyItMatters:
+          'A refused charter removal still saved the other changes, such as a new name, and a charter that only deleted items used failed with “An internal error occurred”.',
+        howItAffectsYou:
+          'A refused warehouse save leaves the warehouse as it was: move the items to another charter or warehouse, or restore deleted ones from Settings, Recovery and retag them, then save again.',
+        whatToDo: 'No action needed.',
+        audience: { roles: ['owner', 'admin'] },
+      },
+      {
+        // platform: web (the phone has no such switch). From: B45 #423. Checked at 90f4f354b:
+        // components/settings/notification-preferences-form.tsx:127; the reminder,
+        // api/cron/maintenance-draft-reminders/route.ts:92 (a day after saving) and :143 (only
+        // while the request reads Saved; core maintenance/constants.ts:141-142 names Saved and
+        // Email draft opened). The reminder's rule was told in
+        // manage-order-items-and-app-fixes-2026-10; this line tells only the new words. Not
+        // walked yet (the production check reads the hint). Audience: who can save a
+        // maintenance request, where the module is on; the page is open to every member.
+        id: 'maintenance-draft-reminder-setting-words',
+        category: 'fixed',
+        area: 'Maintenance',
+        title: 'The Maintenance draft reminders setting now says when the reminder comes',
+        whatChanged:
+          'On the web, in Settings, Notifications, the words under Maintenance draft reminders now read: “One in-app reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later.”',
+        whyItMatters:
+          'The words said the reminder came when you had opened an email draft that StockPilot could not confirm was sent. It comes only while a request you saved still reads Saved, not once it reads Email draft opened.',
+        howItAffectsYou: 'The reminder and its switch work as before.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+        audience: {
+          anyPermission: ['maintenance_requests:submit'],
+          modules: ['maintenance_requests'],
+        },
+      },
+    ],
+  },
+  {
+    id: 'update-ready-and-fixes-2026-11',
+    revision: 1,
+    // Tonight's phone update and the web changes live since the last What's
+    // New, all on main at f584141ba, live in production web build
+    // 66b26fd665c1 (2026-11-02 02:52:02Z). This release needs a web deploy
+    // only.
+    // Phone: ONE over-the-air update for runtime 1.4.0, EAS update group
+    // c5b4d663-7c84-4ad2-bbfd-b3a0307b6eff, published 2026-11-02 04:02Z from
+    // f584141ba. Its served iOS bundle hashes the same as the local export,
+    // and its source map holds the B44, B60, B10 and S17 code. It carries:
+    // - B10 #403, c0700f80d (2026-10-31 08:55:49Z): six of the phone entries
+    //   below. Its web part (the two v1 Integrations routes send the MFA
+    //   gate's details, api/v1/integrations/connections/[provider]/route.ts:48
+    //   and account-mapping/route.ts:82) went live with that merge and shows
+    //   nothing on the web; app-integrations-access-denied tells what it gives
+    //   the phone;
+    // - B60 #420, 3cdf5a633 (2026-10-31 11:36:31Z): an open item's header and
+    //   tabs after a live text size change, and the Deny and Reopen picking
+    //   box after a refusal;
+    // - B44 #418, 9e667ca99 (2026-11-02 02:43:12Z; phone code as at its head
+    //   8bfd5dd2b): update-ready-message. Its draft release,
+    //   mobile-app-asks-before-restarting, is folded into this one and
+    //   removed: a draft never leaves the server, so no reader's state names
+    //   it, and its id is not reused;
+    // - S17 #416, 984eb320b: example words only (left out, below).
+    // Phones have it: the integrator merges this release only once EAS
+    // update:insights shows iOS launches of the group. Opened from closed, a
+    // phone still on the older bundle checks for the update, loads it and
+    // restarts by itself once (64054fb3d use-ota-updates.ts:18-28,
+    // useOtaAutoReload), so B44's message is first shown with the update
+    // after this one, and each phone entry says to close the app completely
+    // and open it again.
+    // Web:
+    // - B11 Part 1 #422, 8126072fe (2026-10-31 12:58:42Z, build 02ec7854bf68):
+    //   overview-approvals-follow-permission;
+    // - S16 #421, 7c28c3a9c (2026-11-01 03:16:46Z, build 8de1f2ee2828):
+    //   web-unexpected-failure-plain-sentence, bulk-isbn-unreadable-file and
+    //   ai-assistant-web-message-too-long, each on the web only;
+    // - S27a #431, f584141ba (2026-11-02 02:50:14Z, build 66b26fd665c1):
+    //   integrations-unsaved-changes-say-so, #431's fallback entry. #431's
+    //   body and its plan (section 7) publish it "if part b has not deployed
+    //   by the next What's New batch after this deploy or within 7 days".
+    //   This is that batch, and part b is not built, so it is here; part b's
+    //   release tells the rest. Its sentences were checked at f584141ba
+    //   before publishing (its comment).
+    // Every other entry is the 2026-11-01 fact-check's, with every finding
+    // and every skeptic's fix applied: the B44 summary note and the "crashed"
+    // clause gone; the tabs "when they do not fit" (a full-screen iPad never
+    // stacks them) and only the lists named, each back at its top; Release
+    // before return is received, the button's own words; a refused Create
+    // return's cap; the workspace refusal only when the previous account did
+    // not use Sign out, and the offline advice; the Integrations why and its
+    // audience (the screen's own check, owner or admin); Viewers on Overview;
+    // S16 split in two (Bulk ISBN import's readers differ), Separate POs, and
+    // the AI line's "on the web", "after typing" and its note's own words.
+    // Added: the count scanner keeps a typed number it could not save (the
+    // phone skeptic's miss), and "or pull down to refresh" for the open tab's
+    // rows (tonight's walk). "Settings > Integrations" is "Integrations in
+    // Settings": the schema refuses < and >.
+    // Review of 2026-11-02, before the merge: the release title and the
+    // Overview line's title say the web, as the phone has an Overview screen
+    // of its own with no approvals row (core modules/registry.ts:115,
+    // apps/mobile/app/(drawer)/(tabs)/index.tsx); the Separate POs clause is
+    // gone, as B80 (#436, b3abc74be, live 2026-11-02 04:27:19Z, before this
+    // release can deploy) changed what that mode says for a page that is not
+    // a purchase order; and #431's fallback entry was added (above).
+    // Walks:
+    // - c11-simwalk-1102, 2026-11-02 to 03:59Z, on EAS simulator build
+    //   9711b737 of f584141ba, in Demo Co, PASS. w1 (iPhone 17 Pro and Pro
+    //   Max): B44's launch smoke signed in and signed out; B60 walk 2, a Deny
+    //   refused on a stale screen closes its box and the order shows
+    //   Approved; S17 walks 1-3. B60 walk 3 (Reopen picking) was skipped by
+    //   rule, as it has no clean reversal; it runs walk 2's code path, and its
+    //   unit tests. w2 (iPhone SE and iPad): B44 cold launches; B60 walk 1, a
+    //   live text size change from Large to AX5 with an item open keeps its
+    //   header and tabs whole, the open tab and the scroll kept; B10 walks 7
+    //   and 9. No new finding (B61, known, below).
+    // - A plain simulator build has no update channel, so it shows no pop-up:
+    //   B44's message, Later and Restart now were proven on 2026-10-31 on a
+    //   test-channel simulator build of 1c98e7289 (iPhone and iPad), which
+    //   holds no B60. The holds on the merged item and order screens are code
+    //   only: update-prompt-wiring.test.ts.
+    // - simwalk-1031, on a simulator build of c0700f80d, in Demo Co: B10 walks
+    //   1 (Access denied on Integrations), 3 (the purchase order words), 5 (a
+    //   refused Deny read again), 7 (the tabs on fresh opens) and 9 (the list
+    //   rows after a live change), PASS.
+    // - walk-422, 2026-10-31 14:08Z, Demo Co as its admin, read-only: the
+    //   Needs attention row with #422's note, and its link to the same list.
+    // Code only, as each entry says: B10's save refusals and the workspace
+    // sentence (walks 13-18 need two accounts in different organizations),
+    // the cache clear tried again, the Integrations authenticator sentences
+    // (no QuickBooks connection there), the Release and Create return
+    // refusals, the three S16 lines, and the Integrations page's refusal and
+    // its opening for a member who can manage only shipping (Demo Co has both
+    // modules off, so #431's read-only check after its deploy saw only the
+    // module-off notice).
+    // Left out:
+    // - S4 #379 (3d458cff4, migration 0415; live): its entry
+    //   (bundle-required-component) is HELD until the lab walk proves its
+    //   Schedule completion claim. When it is published it also needs the
+    //   2026-11-01 skeptic's fixes: "Completing an event that names a bundle
+    //   hands it out once, as before" is false after 0415 for a bundle with
+    //   no required component and too few pre-assembled kits (the event is
+    //   saved Completed, then distribute_bundle refuses: schedule.ts,
+    //   autoDistFailed), and its audience adds roles owner, admin and manager
+    //   (every action in it needs the manager role in the database, while
+    //   staff hold bundles:distribute by default).
+    // - S16's phone side, live since 2026-11-01 03:17Z through the server's
+    //   answers with no phone code: a queued count line refused for its
+    //   warehouse moves to Unsent work, "Something went wrong. Please try
+    //   again." on screens that show the server's message and on Scan PO, and
+    //   Photo ID's new sentence. Both 2026-11-01 checks ask for a simulator
+    //   walk before a phone line, and tonight's walk did not cover it, so it is
+    //   told after one. The phone's AI chat shows the sentences inside the raw
+    //   answer until B75.
+    // - S20 #424 (af3445211), S22 #428 (8517b8518) and S34 #432 (8ac9f4862):
+    //   no member sees a change (S20 and S22 by owner decision; for S22 the
+    //   owner reported no PostHog surveys, tours or flags, and the code draws
+    //   nothing on screen; S34 changes only what leaves our server).
+    // - S27a's other parts change nothing while the database answers normally
+    //   (the S19 precedent): the readers that now refuse an answer that is not
+    //   a list, and the export retried after a failed supplier mapping read.
+    // - S19 #419 (5c6b4074b) and S17 #416: recorded exceptions (nothing
+    //   changes while the database answers; example text only). Their
+    //   packages/core changes, and #379's, show nothing on the phone.
+    // - #403's invisible parts: the order screen's shipping read where Shipping
+    //   is off, the refused requests just after a sign-in, the workspace named
+    //   by PO scan, AI shelf scan and chat, the team's error reports, the AI
+    //   shelf scan's recorded count, and the review rounds' fixes to B10's own
+    //   unshipped regressions; the edit order steppers were already fixed.
+    // - B61, not fixed: an item's open tab can keep its rows at the old text
+    //   size until another tab is opened or the screen is pulled to refresh;
+    //   app-text-size-tabs-lists-buttons says so as a limit.
+    // - Merged after f584141ba (from 2026-11-02 04:12Z), so not here: #423
+    //   (B41, B42, B45), #406 (B23), #426 (B50), #425 (B62), #427 (B63), #436
+    //   (B80) and the other section 4 PRs, whose entries go in the next web
+    //   batch, and #435 (B75), whose phone part is in no phone update yet.
+    // The summary says "In the app" and "On the web", as a phone shows only
+    // the title and the summary; it carries B44's first message with the next
+    // update, and the load step with a connection (B10's refusal at a first
+    // open offline). One entry links, integrations-unsaved-changes-say-so, so
+    // the old phone builds' list (logic.ts legacyAnnouncementsFor) carries
+    // Open Integrations only for a reader that entry reaches, and every phone
+    // build with What's New hides it: a /dashboard/settings path opens no
+    // screen of its own there (apps/mobile/src/components/onboarding/
+    // whats-new.tsx:158, and web-path-rewrite.ts:176 sends it home).
+    // Who is told: every member, as update-ready-message and
+    // app-text-size-tabs-lists-buttons have no audience: it is each member's
+    // notice once the newer releases that reach them are read, and stays
+    // unread until it is read. Where it sits: merged with main after #461 and
+    // #471, it is dated 04:21Z, so it is fourth, below
+    // authenticator-code-requests-2026-11 (15:43Z),
+    // integration-retries-2026-11 (15:42Z) and
+    // lists-delivery-sites-and-fixes-2026-11 (05:53Z), and directly above
+    // export-fixes-2026-10: releaseRegistrySchema keeps dates from increasing
+    // down the list. Each other entry names the
+    // permission, role or module its screen or action checks, quoted in its
+    // comment. If the phone update is rolled back while the web stays, the
+    // phone entries are no longer true: withdraw this release (status
+    // 'withdrawn' and a withdrawnNote).
+    status: 'published',
+    title:
+      'The mobile app asks before restarting for an update and stacks item tabs that do not fit; web Overview counts approvals',
+    summary:
+      'After the latest update, the mobile app opens once instead of restarting by itself, and from the next update on a message says when one is ready. In the app, item tabs stack when they do not fit at larger text sizes, an order shows its current status after a refused action, and the app says why a count was not saved. On the web, Overview counts the order requests you can approve. Close the app completely and open it again with a connection to load the update; it may restart by itself once.',
+    publishedAt: '2026-11-02T04:21:00Z',
+    entries: [
+      {
+        // platform: phone. From: B44 #418. Checked at f584141ba: the words,
+        // apps/mobile/src/lib/ota-update-prompt.ts:31-36 (UPDATE_PROMPT_TITLE
+        // Update ready, the message, Later, Restart now), shown by
+        // use-ota-updates.ts:146-148, with the only reload at :90; Later,
+        // ota-update-prompt.ts:707 and :715, until the next return to the app
+        // (:863); the holds, WORK_ROUTES (:93: the scan, count and new record
+        // screens), app/item/[id].tsx:573, :1633-1634 and :2904,
+        // app/order/[id].tsx:505, app/po/[id].tsx:150,
+        // app/maintenance/[id].tsx:475, src/components/ui/modal.tsx:19 and
+        // src/lib/alert-holds.ts:6. Before, on phones: 64054fb3d
+        // use-ota-updates.ts:18-28 reloaded by itself at every open from
+        // closed with an update waiting. "Could confuse people" is the owner's
+        // report; the draft's "look like the app had crashed" rested on
+        // nothing (2026-11-01 check). The quoted message is pinned to
+        // UPDATE_PROMPT_MESSAGE by registry.update-ready-and-fixes.test.ts.
+        // Walked: one launch screen at cold launches, signed in and out, on
+        // the merged code (c11-simwalk-1102); the message, Later and Restart
+        // now on the 1c98e7289 test channel. No audience: every member.
+        id: 'update-ready-message',
+        category: 'improved',
+        area: 'Mobile app',
+        title: 'The mobile app opens once and asks before it restarts for an update',
+        whatChanged:
+          'In the mobile app, after the latest update, opening the app shows the launch screen once. Before, the app could open, restart by itself a moment later and show the launch screen again. Now a new update downloads while you use the app. When it is ready, a message titled Update ready says “An update for StockPilot is ready. The app will restart to finish installing it.” with two buttons, Restart now and Later.',
+        whyItMatters:
+          'The app restarted with no reason given and showed its launch screen twice, which could confuse people. Now you know when an update is ready, and the app restarts for it only when you choose.',
+        howItAffectsYou:
+          'Tap Restart now and the app restarts once and opens the new version. Tap Later to carry on: the message comes back the next time you return to the app, and the update finishes by itself the next time you close the app completely and open it again. The message waits while you scan, count, add a photo or a file, or type, while you create an item, a request or an order, while a note, a pick or a receipt is not saved yet, and while another message or sheet is open. You first see it with the update after this one.',
+        whatToDo:
+          'Close the app completely and open it again to load the latest update. This one time the app may restart by itself once. From then on, when Update ready appears, tap Restart now, or Later if you are busy.',
+      },
+      {
+        // platform: phone. From: B10 #403 and B60 #420. Checked at f584141ba:
+        // apps/mobile/app/item/[id].tsx:509 (shouldStackItemTabs,
+        // src/lib/dynamic-type-layout.ts:201-206: at the largest sizes they
+        // stack on every phone and stay side by side on a full-screen iPad;
+        // the rule reads the window's width, and an iPad window in Split View
+        // or Slide Over can be narrow (app.config.ts:65 supportsTablet, with
+        // no requireFullScreen), hence "when Movements does not fit"); :518
+        // with :1737, :1860, :1905 and :1939 (the header, Tap to add photo,
+        // Replace and the tabs laid out again at a new text size);
+        // src/components/data-list-screen.tsx:108, :123
+        // and :142 (the head and the rows, so each list goes back to its top),
+        // used by the lists named; src/components/ui/button.tsx:136 (wrap),
+        // used by the four returns components, and core
+        // returns/return-actions.ts:371 (the RMA's Release replacement before
+        // return is received). Before, on phones: 64054fb3d shrank the tab
+        // labels to fit (adjustsFontSizeToFit, TAB_MIN_FONT_SCALE 0.55). The
+        // open tab's rows are not laid out again (B61), said as a limit.
+        // Walked: tonight's B60 walk 1 on the SE and the iPad, and B10 walks 7
+        // and 9. No audience: every member.
+        id: 'app-text-size-tabs-lists-buttons',
+        category: 'fixed',
+        area: 'Mobile app',
+        title:
+          'In the mobile app, item tabs stack when they do not fit, and returns buttons and many list rows are no longer cut short',
+        whatChanged:
+          "In the mobile app, at larger text sizes an item's Overview, Movements and Activity tabs now stack one per line when Movements does not fit beside the others. When you change the text size with an item open, its SKU, name, category, Replace or Tap to add photo and its tabs are laid out again at the new size. After a text size change, the rows of the lists named below are laid out again too. Long returns buttons, such as Release replacement before return is received, now wrap onto more lines.",
+        whyItMatters:
+          "Before, Movements was shrunk to fit beside the other tabs, below the text size you chose. After a text size change, an item's header and these lists' rows could stay cut off at the old size until you opened the screen again, and long returns buttons were cut short.",
+        howItAffectsYou:
+          'The lists are Notifications, Orders, Movements, Purchase orders, PO imports, Recurring POs, Rentals, Categories, Tags, Locations, Suppliers, Procedures, Accounts, Team, Schedule and the lists under Admin; each goes back to its top after a text size change. On an item, the open tab and your place stay, but the rows in that tab may keep the old size until you open another tab or pull down to refresh.',
+        whatToDo: 'Close the app completely and open it again to load the latest update.',
+      },
+      {
+        // platform: web. From: B11 Part 1 #422. Checked at f584141ba:
+        // (dashboard)/dashboard/page.tsx:212 and :220 (orders:approve, never a
+        // viewer), :296 (approvablePendingCount), :469-471 (the row, its note
+        // and its link); server/services/order-requests.ts:1360-1377 (0 for a
+        // viewer or without the permission; a role that does not see every
+        // warehouse counts the warehouses it works in). Before (98f6e8128):
+        // page.tsx:205 and :453 (isManagerOrAbove). The link opens Order
+        // requests (orders/page.tsx:156) on Needs approval (:92), which lists
+        // every warehouse. Walked: walk-422. Audience: page.tsx:212 and :220
+        // (the permission, every role but viewer) and the Orders module the
+        // row's link checks (orders/page.tsx:85-87). The title says the web:
+        // the phone's menu has an Overview screen too, with no approvals row
+        // (core modules/registry.ts:115; apps/mobile/app/(drawer)/(tabs)/
+        // index.tsx).
+        id: 'overview-approvals-follow-permission',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'On the web, Overview counts the order requests you can approve',
+        whatChanged:
+          "On the web, the Needs attention card on Overview has a row for the order requests awaiting your approval. It used to show to owners, admins and managers by role. It now follows the Approve / fulfill orders permission: a staff member who has it now gets the row, which counts the requests waiting in the warehouses they work in, and an admin or manager who had it removed no longer gets it. Viewers do not get it. The row's note now reads “Requests are blocked until someone who can approve orders moves them forward.”",
+        whyItMatters:
+          'A staff member who could approve requests was not told on Overview that any were waiting, and an admin or manager who could not approve them saw a count whose link opened only their own requests.',
+        howItAffectsYou:
+          'Owners, and admins and managers who keep the permission, see the same count as before. Selecting the row opens Order requests on the Needs approval tab. If you work in only some warehouses, that tab can list more requests than the row counts.',
+        whatToDo: 'No action needed.',
+        audience: {
+          roles: ['owner', 'admin', 'manager', 'staff'],
+          anyPermission: ['orders:approve'],
+          modules: ['orders'],
+        },
+      },
+      {
+        // platform: phone. From: B10 #403. Checked at f584141ba:
+        // apps/mobile/app/po/[id].tsx:736 with src/lib/po-status.ts:15-16 (the
+        // web badge's words, held to them by po-status.test.ts). Before, on
+        // phones, the header named four statuses and printed the rest as
+        // stored. Walked: simwalk-1031 walk 3. Audience: the phone's Purchase
+        // orders, core modules/registry.ts:466 (purchase_orders:read), in its
+        // module (:452).
+        id: 'app-po-received-cancelled-words',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title:
+          'In the mobile app, a received or cancelled purchase order says Received or Cancelled',
+        whatChanged:
+          "In the mobile app, the top of a purchase order's screen now reads Received beside its supplier when it has been received, and Cancelled when it was cancelled, the words the web uses.",
+        whyItMatters:
+          'Those two statuses showed as they are stored, in lower case: received and cancelled.',
+        howItAffectsYou: 'Draft, Expected, Ordered and Partial read as before.',
+        whatToDo:
+          'No action needed. Close the app completely and open it again to load the latest update.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        // platform: phone. From: B10 #403 and B60 #420. Checked at f584141ba:
+        // apps/mobile/app/order/[id].tsx:1884 (runAction reads the order again
+        // after a refusal), :1240 (Release before return is received) and
+        // :1346 (Create return), with src/lib/order-action-refusal.ts:21-22
+        // (only an answer: never a timeout or a dropped connection); the Deny
+        // and Reopen picking boxes, order/[id].tsx:1931 and :1956, settled at
+        // :2275-2289 by src/lib/order-reason-dialog.ts:24-25 (kept while the
+        // order still offers the action or could not be read), closed with
+        // the reason cleared (:1905-1908, :1936-1939). The order's button and
+        // the sheet's confirm read Release before return is received (core
+        // returns/returns-copy.ts:171), as the published returns release names
+        // it; the Create return caps follow the order read again. Walked:
+        // tonight's B60 walk 2 and simwalk-1031 walk 5 (a refused Deny). Code
+        // only: Reopen picking (B60 walk 3, skipped by rule) and the two
+        // return sheets (order-action-refusal.test.ts). Audience: the Orders
+        // module (core modules/registry.ts:407 and :418).
+        id: 'app-order-current-after-refusal',
+        category: 'fixed',
+        area: 'Orders',
+        title:
+          'In the mobile app, an order shows its current status after an action on it is refused',
+        whatChanged:
+          'In the mobile app, when an action on an order is refused because the order has changed, for example someone else approved it a moment ago, the order screen now reads the order again, so behind the message it shows the current status and buttons. When Release before return is received or Create return is refused, the sheet still says why, and the order behind it is read again. When Deny or Reopen picking is refused because the order has moved on, its box closes by itself and clears your reason.',
+        whyItMatters:
+          'Before, the screen kept the old status and buttons until you pulled to refresh, so the next tap was refused the same way, and the Deny box stayed open over an order that could no longer be denied.',
+        howItAffectsYou:
+          'Close the message to see the order as it is now. If the order still offers Deny or Reopen picking, or could not be read again, the box stays open with your reason so you can try again. After a refused Create return, its quantities stop at what can still be returned now. A timeout or a lost connection leaves the order as it was shown.',
+        whatToDo:
+          'No action needed. Close the app completely and open it again to load the latest update.',
+        audience: { modules: ['orders'] },
+      },
+      {
+        // platform: phone. From: B10 #403. Checked at f584141ba: the titles,
+        // apps/mobile/src/lib/count-save-refusal.ts:30 and :41, and
+        // bundle-distribute-attempt.ts:64, only after the server could not be
+        // reached (app/bundles/[id].tsx:254-279); Try again,
+        // app/cycle-count/[id].tsx:327 and :360; the scanner's one alert,
+        // app/cycle-count/scan/[id].tsx:150, and the typed number kept,
+        // :221-223; the workspace sentence, src/lib/outbox-scope.ts:151,
+        // refused while the previous account's workspace is saved
+        // (src/lib/session-scope.ts:107-109), which Sign out removes
+        // (src/lib/auth-context.tsx:491-492), so a change made after it waits
+        // instead; the same request again, app/bundles/[id].tsx:229. At a
+        // first offline open after the update the older app's saved workspace
+        // refuses until a load records its owner, and an offline load saves
+        // nothing (src/lib/use-workspace.ts:274-285), hence the advice to
+        // load the update with a connection. Code only: walks 13-18 were not
+        // run (they need two accounts in different organizations), so
+        // count-save-refusal.test.ts, bundle-distribute-attempt.test.ts and
+        // use-workspace.owner.test.ts. Audience: the count screen's
+        // showWriteCta(perms, 'stock:adjust') (app/cycle-count/[id].tsx:207)
+        // and Distribute's canDistributeBundles (core permissions.ts:276).
+        id: 'app-says-why-a-save-failed',
+        category: 'fixed',
+        area: 'Counts and offline changes',
+        title: 'In the mobile app, a count or distribution the phone could not save now says why',
+        whatChanged:
+          'In the mobile app, when the phone cannot save a count, clear an emptied count box, or save a distribution while the server cannot be reached, it now says why, in a message titled Count not saved, Count not cleared or Could not save offline. The count screen offers Try again, and the count scanner shows one message, in Burst too, and takes the next scan once you answer it. Right after a different account signs in, unless the previous account used Sign out, these and offline stock changes are refused with “Your workspace is still loading. Try again in a moment.” until its workspace loads.',
+        whyItMatters:
+          "Before, the count screen showed the number as if it were saved, the scanner stopped taking scans, and Distribute said nothing. A change made right after another account signed in was sent under the previous account's organization, where it was refused and lost, or landed in a workspace you had not chosen.",
+        howItAffectsYou:
+          'If you open the app without a connection right after this update, counts, offline stock changes and distributions are refused with that sentence until the app has been online once; enter them again then. Changes already waiting to be sent are kept. A change saved on a phone that had never loaded your workspace now waits and goes to your own workspace, not your default organization. After Could not save offline, distributing the same quantity again from the same screen sends the same request, so the kits are handed out once. A number typed in the count scanner stays until it is saved.',
+        whatToDo:
+          'Close the app completely and open it again, with a connection, to load the latest update before you count offline. If a message says your workspace is still loading, wait a moment and try again; without a connection, try again once you are back online.',
+        audience: { anyPermission: ['stock:adjust', 'bundles:distribute'] },
+      },
+      {
+        // platform: web. From: S16 #421. Checked at f584141ba: the sentence,
+        // server/lib/api-error-response.ts:16; the export,
+        // app/api/inventory/export/route.tsx:303 (a ServiceError keeps its own
+        // words, :300), shown inside the Customize export dialog
+        // (export-builder-dialog.tsx:406); the scan,
+        // app/api/po-imports/scan/route.ts:348, for one file or files
+        // combined. Separate POs, the form's default for two or more files
+        // (components/po-imports/po-scan-form.tsx:47 and :133), is not quoted:
+        // at f584141ba it kept "Could not read this file as a purchase order."
+        // (route.ts:293-296), but B80 (#436, b3abc74be, live 2026-11-02
+        // 04:27:19Z, before this release can deploy) makes a page that is not
+        // a purchase order say the extractor's own sentence in both modes
+        // (lib/po-scan/extract.ts), and B80's entry tells that. The last
+        // sentence says what this change leaves alone, so it holds with B80
+        // (2026-11-02 review). Before (98f6e8128) each showed the error's own
+        // text, and each was reported then too, hence "still recorded". Code
+        // only: an unexpected failure cannot be brought about safely on
+        // production (the route tests). Audience: the export's items:export
+        // (route.tsx:77) and the scan's purchase_orders:manage
+        // (services/po-imports.ts:985); Bulk ISBN import has its own entry, as
+        // its readers differ (2026-11-01 skeptic).
+        id: 'web-unexpected-failure-plain-sentence',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'Plain words on the web when an export or a PO scan fails unexpectedly',
+        whatChanged:
+          'On the web, when an export from the Customize export dialog fails in a way that used to show technical text, the message now reads “Something went wrong. Please try again.” So does Scan with AI on the New PO import page, for one file or for files combined as pages of a single PO.',
+        whyItMatters:
+          "These messages showed the error's own technical text, which was written for developers and did not say what to do.",
+        howItAffectsYou:
+          'You see a plain sentence, and the details are still recorded for us to look into. This does not change the messages about problems StockPilot expects, such as a missing permission or a file type it does not accept.',
+        whatToDo: 'If you see the message, try again.',
+        audience: { anyPermission: ['items:export', 'purchase_orders:manage'] },
+      },
+      {
+        // platform: web. From: S16 #421. Checked at f584141ba:
+        // app/api/books/extract-isbns/route.ts:90-94 (a file reader's failure
+        // is reported and answered with the sentence) and :86-87 (an
+        // unsupported type keeps its own sentence, lib/books/isbn-extract.ts:139,
+        // as before), shown by components/books/bulk-isbn-import.tsx:115,
+        // beside its box for pasted ISBNs. Before (98f6e8128): the file
+        // library's own text. Code only (no damaged file was walked).
+        // Audience: the import page's items:import
+        // ((dashboard)/dashboard/books/import/page.tsx:28) and the Books
+        // module of the Books page that links to it (books/page.tsx:154 and
+        // :225), as the published Books entries carry it.
+        id: 'bulk-isbn-unreadable-file',
+        category: 'fixed',
+        area: 'Books',
+        title: 'Bulk ISBN import says plainly when it cannot read a file',
+        whatChanged:
+          'On the web, in Bulk ISBN import, a file that Extract from file cannot read now says “Could not read this file. Try a different file.”',
+        whyItMatters:
+          "The message showed the file reader's own technical text, which was written for developers and did not say what to do.",
+        howItAffectsYou:
+          'A file type it does not accept still names the types it accepts, as before. The details of a file it cannot read are still recorded for us to look into.',
+        whatToDo: 'If you see the message, choose a different file, or paste the ISBNs instead.',
+        audience: { anyPermission: ['items:import'], modules: ['books'] },
+      },
+      {
+        // platform: web. From: S16 #421. Checked at f584141ba:
+        // app/api/ai/chat/route.ts:55 (the limit, unchanged), :72-76 and
+        // :197-201 (the sentence), shown by components/ai/chat-panel.tsx:474-479
+        // in a passing notice and in the reply; the attached file's note,
+        // lib/books/isbn-ai-extract.ts:86-87 with :343-355, sent at
+        // chat-panel.tsx:387-390 for a Word, Excel, CSV or text file with ISBNs
+        // found. Before (98f6e8128): zod's issue list as JSON. On the phone
+        // the same refusal shows inside the raw answer (apps/mobile/app/ai/
+        // chat.tsx), so the title, whatChanged and howItAffectsYou say on the
+        // web; B75 changes the phone's chat later. An attached file's ISBN
+        // list can pass the limit too, which the person did not type, hence
+        // "after typing" (B76 changes that, not merged). The 2,000 is left to
+        // the app's own sentence.
+        // Code only: route.refusals.test.ts:90-94; no walk was recorded, and
+        // the AI module is never switched on in Demo Co for one. Audience: the
+        // AI Assistant page's checks ((dashboard)/dashboard/ai/page.tsx:19 and
+        // :27), as the published AI entries carry them.
+        id: 'ai-assistant-web-message-too-long',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'The AI Assistant on the web says in plain words when a message is too long',
+        whatChanged:
+          "In the AI Assistant on the web, a message that is too long now gets a plain sentence saying so and how long a message can be, shown in the reply and in a passing notice. Before, both showed a block of technical text. When you attach a Word, Excel, CSV or text file there and the AI service fails, the message sent with the ISBNs found in the file now says only that AI extraction was unavailable and that the ISBNs were found without it, instead of the AI service's own error.",
+        whyItMatters:
+          "The reason was buried in technical text written for developers, and a failed file could put the AI service's own error into your chat.",
+        howItAffectsYou:
+          'Messages are refused at the same length as before. On the web, the reply now says to shorten them.',
+        whatToDo: 'If you see the message after typing, shorten your message and send it again.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        // platform: phone; its web part went live with #403's merge. From:
+        // B10 #403. Checked at f584141ba:
+        // apps/mobile/app/(drawer)/settings/integrations.tsx:69 (owners and
+        // admins, where Integrations is on), :103, :154 and :181 (a refusal of
+        // access is the Access denied state, :236), :159 and :186 (the
+        // authenticator sentences, src/lib/integrations-api.ts:90-93, told
+        // apart by the 403's details, :125-131); the buttons, :273 and :437;
+        // Admins only, :223. Before: the phone tested the message for "API
+        // 403" and never matched, so the server's sentence showed
+        // ("Re-authenticate with MFA before performing this action.", which
+        // does not say how in the app). Walked: simwalk-1031 walk 1 (Access
+        // denied after Integrations was turned off on the web). Code only:
+        // the authenticator sentences, which need a QuickBooks connection
+        // (integrations-api.test.ts). Audience: the screen's own check,
+        // integrations.tsx:69 (owner or admin, and the module), so an admin
+        // whose Manage integrations was removed, who is the one now shown
+        // Access denied, is told, and a manager given it, who still sees
+        // Admins only, is not (2026-11-01 skeptic).
+        id: 'app-integrations-access-denied',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'In the mobile app, Integrations says Access denied when the server refuses it',
+        whatChanged:
+          "In the mobile app, when the server refuses Integrations in Settings for an owner or admin, for example because Integrations was turned off on the web while the screen was open, the screen now shows Access denied instead of the server's own message. When Save mapping or Disconnect QuickBooks needs you to sign in again with your authenticator code, or to set one up first, a message now says so and the screen stays open.",
+        whyItMatters:
+          "Before, the screen showed the server's own wording instead, which did not say how to sign in again in the mobile app, and its Access denied state never appeared.",
+        howItAffectsYou:
+          'Nothing is changed when either message appears. Members who are not owners or admins still see Admins only, as before.',
+        whatToDo:
+          'If the message asks for your authenticator code, sign out and sign back in with it, then try again. If it asks you to set one up, do that on the web, then sign in again. Close the app completely and open it again to load the latest update.',
+        audience: { roles: ['owner', 'admin'], modules: ['integrations'] },
+      },
+      {
+        // platform: phone. From: B10 #403 (its round c10). Checked at
+        // f584141ba: apps/mobile/src/lib/use-workspace.ts:348 (the clear
+        // recorded as owed before the save), :403-410 (a failed clear stays
+        // owed for the next load: any screen that opens, the next launch) and
+        // :427 (recorded done only once a clear worked);
+        // src/lib/workspace-keys.ts:173. Before (64054fb3d) the save came
+        // first and a failed clear only warned. The list is Bundles
+        // (app/bundles/index.tsx), and Clear under Offline cache is in
+        // Settings ((drawer)/settings.tsx:489 and :499). Code only: a failed
+        // clear cannot be brought about on a phone
+        // (use-workspace.owner.test.ts, cache-owner.sqlite.test.ts).
+        // Audience: the phone's Bundles, core modules/registry.ts:403
+        // (bundles:read or bundles:distribute), in its module (:392).
+        id: 'app-clears-other-workspace-again',
+        category: 'fixed',
+        area: 'Mobile app',
+        title:
+          "In the mobile app, another workspace's offline lists are cleared even when the first try fails",
+        whatChanged:
+          'In the mobile app, when the app changes workspace, for example when you switch workspace or a different account signs in on the phone, it clears what it keeps offline for the previous workspace and loads the new one in full. If that clear failed, or the app was closed before it ran, the app now clears again the next time you open a screen or the app.',
+        whyItMatters:
+          "Before, the app forgot that it still had to clear, so the previous workspace's kits could stay in your Bundles list until you switched workspace again or chose Clear under Offline cache in Settings.",
+        howItAffectsYou: 'Nothing changes when the clear works the first time.',
+        whatToDo:
+          'No action needed. Close the app completely and open it again to load the latest update.',
+        audience: { anyPermission: ['bundles:read', 'bundles:distribute'], modules: ['bundles'] },
+      },
+      {
+        // platform: web. From: S27a #431, its fallback entry (#431's body and
+        // its plan, section 7: published with the next What's New batch after
+        // S27a's deploy if part b has not deployed; part b is not built).
+        // Checked at f584141ba: the sentence,
+        // server/services/integration-events.ts:649-650
+        // (INTEGRATION_WRITE_REFUSED), thrown for a disconnect the row rule
+        // refused (services/connections.ts:770: QuickBooks Online, Sage
+        // Intacct and EasyPost) and for the QuickBooks account mapping and the
+        // Sage Intacct settings (:835 and :895), passed on as written by
+        // server/actions/connections.ts:53-58 and shown by the page's cards
+        // (components/settings/integrations-panel.tsx:160, :178 and :486;
+        // sage-intacct-card.tsx:121 and :140). The row rule is admin-only
+        // (migration 0146_connector_framework.sql:115-119), while the services
+        // check Manage integrations or Manage shipping, so a member given one
+        // who is not an admin is refused. Before (8ac9f4862 connections.ts:
+        // 703-708 with :714-716, :764-769 and :820-825) those updates asked for
+        // no row: a refused one changed 0 rows with no error, the card said
+        // QuickBooks disconnected, Account mapping saved, EasyPost
+        // disconnected, Sage Intacct disconnected or Sage Intacct settings
+        // saved (integrations-panel.tsx:158, :176 and :484;
+        // sage-intacct-card.tsx:119 and :138; neither card changed in #431),
+        // and a disconnect deleted the stored secret anyway, hence "a
+        // connection that no longer worked". The plan's sentence ("if a change
+        // on the Integrations page is not saved, for example disconnecting
+        // QuickBooks Online or rotating a webhook secret") is narrowed to the
+        // changes checked: no page offers a webhook secret rotation (its
+        // server action in server/actions/integration-endpoints.ts has no
+        // caller: actions-are-reachable.test.ts:79-82 lists it, and the action
+        // is not named here, as that guard counts any mention in a source file
+        // as a caller), and a refused connect, webhook or replay, which now
+        // says the same sentence, showed an error before, not a change done.
+        // The title says the web, as the phone's Integrations screen
+        // (app-integrations-access-denied) is for owners and admins, whom the
+        // row rule does not refuse. The page opening: connections.ts:200-205
+        // takes the manage key of each module that is on; 8ac9f4862
+        // connections.ts:186-208 picked it by the
+        // static role, so with both modules on the page's failed-sync list
+        // (settings/integrations/page.tsx:98) failed for a manager given
+        // Manage shipping and for an admin whose Manage integrations was
+        // removed (page.test.tsx:141-166); with only Shipping on, such a
+        // member could already open it (#431's review, finding 5). Code only:
+        // connections.test.ts:782 on, and page.test.tsx; Demo Co has both
+        // modules off. Audience: the page's checks, settings/integrations/
+        // page.tsx:61-63 (Manage integrations or Manage shipping) and :71-73
+        // (the integrations or the shipping module, else the module-off
+        // notice), as #431's body gives it.
+        id: 'integrations-unsaved-changes-say-so',
+        category: 'fixed',
+        area: 'Integrations',
+        title: 'On the web, Integrations says when a change was not saved',
+        whatChanged:
+          'On the web, when disconnecting QuickBooks Online, Sage Intacct or EasyPost, or saving the QuickBooks account mapping or the Sage Intacct settings, is refused because your access does not allow it, the Integrations page now says “This change was not saved: your access does not allow it. Ask an owner or an admin.” Before, it showed as done. A member who can manage only shipping can now open the Integrations page when Integrations is also switched on.',
+        whyItMatters:
+          'A change that only looked saved could leave a connection that no longer worked.',
+        howItAffectsYou: 'If a change is not saved, ask an owner or an admin to make it.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/integrations', label: 'Open Integrations' },
+        audience: {
+          anyPermission: ['integrations:manage', 'shipping:manage'],
+          modules: ['integrations', 'shipping'],
+        },
+      },
+    ],
+  },
   {
     id: 'export-fixes-2026-10',
     revision: 1,
@@ -2966,9 +9809,15 @@ export const RELEASES: Release[] = [
     //   fit, and a unit larger than 30 records fills a page of its own;
     // - limits: past INSTANT_MODE_MAX_ROWS (2000) records in the filtered view
     //   listPlanRows answers null and the page keeps fixed 30-record slices
-    //   (so does a failed scan); with stock=low the size it checks is the low
-    //   pre-filter's (a reorder point set, or no stock), counted before the
-    //   low rule, so the words say what the 2,000 counts there; a search in
+    //   (so does a failed scan); with stock=low the size it checked was the
+    //   low pre-filter's (a reorder point set, or no stock), counted before
+    //   the low rule, so the words said what the 2,000 counted there.
+    //   Corrected (wording only, revision kept) when migration 0470 moved
+    //   the whole low rule into the request (the computed field
+    //   is_low_stock, applied by applyContentFilters to the page, its count
+    //   and the plan scan): the 2,000 now counts the low or critical records
+    //   themselves, and the words say so (was: "for Low + critical, the
+    //   2,000 counts every record with a reorder point or no stock"); a search in
     //   the box shows /api/items/search's first pageSize (30) matches with no
     //   pager (the table's planned is null while q is set);
     // - the footer: a planned page prints "N SKUs" (distinctSkus) and, when it
@@ -3019,7 +9868,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           "Pages used to be cut every 30 records in the list's order, so a record that sorted far from the others under its header could sit alone on another page. A shirt's other sizes could show on page 1 while its XS sat alone on page 2, where it was easy to miss when ordering. On a list of more than one page, the header of a SKU or a group with two or more records also showed a * after its on hand figure, as other pages might hold more of it. With Low + critical chosen, a page used to show only the low or critical ones among 30 records, so it could show few or none, and some could be on no page.",
         howItAffectsYou:
-          "A page can end before 30 records so that a header's records are not cut in two, and a header of more than 30 records gets a page of its own. With Low + critical chosen, every low or critical record is now on a page. The count above the list now starts with the number of SKUs, then gives the number of items (rows on Books) when some SKUs have more than one record. Lists of more than 2,000 records are still cut every 30 records, as before (for Low + critical, the 2,000 counts every record with a reorder point or no stock), and a search typed into the search box still shows its first 30 matches.",
+          "A page can end before 30 records so that a header's records are not cut in two, and a header of more than 30 records gets a page of its own. With Low + critical chosen, every low or critical record is now on a page. The count above the list now starts with the number of SKUs, then gives the number of items (rows on Books) when some SKUs have more than one record. Lists of more than 2,000 records are still cut every 30 records, as before (for Low + critical, the 2,000 counts the low or critical records), and a search typed into the search box still shows its first 30 matches.",
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
       },

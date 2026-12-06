@@ -193,13 +193,22 @@ const TRAILING_REF_RE =
  * Strips the internal reference parenthetical and normalises whitespace.
  * Returns null when nothing human is left.
  */
-function cleanProse(raw: string | null | undefined): string | null {
+function cleanProse(
+  raw: string | null | undefined,
+  poNumber?: string | null,
+): string | null {
   const trimmed = (raw ?? '').replace(TRAILING_REF_RE, '').trim().replace(/\s+/g, ' ');
   if (!trimmed) return null;
   if (UUID_RE.test(trimmed)) return null;
   if (INTERNAL_REASON_TOKENS.has(trimmed.toLowerCase())) return null;
   if (MACHINE_TOKEN_RE.test(trimmed)) return null;
   if (PO_REASON_RE.test(trimmed)) return null;
+  // The receipt writer composes `PO ` + the number as typed, so with the
+  // purchase order's own number in hand the machine note is matched exactly,
+  // whatever characters the number holds. A person's reason that merely starts
+  // with "PO" does not equal it and stays.
+  if (poNumber && trimmed.toLowerCase() === `po ${poNumber}`.replace(/\s+/g, ' ').trim().toLowerCase())
+    return null;
   return trimmed;
 }
 
@@ -221,6 +230,7 @@ export function historyNote(
   reason: string | null | undefined,
   notes: string | null | undefined,
   refLabelById?: ReadonlyMap<string, string> | null,
+  poNumber?: string | null,
 ): string | null {
   // Resolve a legacy `(order_request <uuid>)` / `(return <uuid>)` parenthetical
   // to `(SO-000060)` / `(RMA-0007)` BEFORE cleaning. This is what makes the
@@ -235,8 +245,8 @@ export function historyNote(
   // itself, landing on exactly the "Order pick" this function has always
   // returned — so callers that pass no map (or hit a degraded lookup) keep
   // today's behaviour byte for byte.
-  const r = cleanProse(resolveMovementRefReason(reason, refLabelById));
-  const n = cleanProse(notes);
+  const r = cleanProse(resolveMovementRefReason(reason, refLabelById), poNumber);
+  const n = cleanProse(notes, poNumber);
   if (r && n && r.toLowerCase() !== n.toLowerCase()) return `${r} (note: ${n})`;
   return r ?? n;
 }

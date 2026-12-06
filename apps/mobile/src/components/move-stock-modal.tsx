@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -13,7 +12,11 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/ui/button';
+import { Modal } from '@/components/ui/modal';
 import { Display, Eyebrow, Mono } from '@/components/ui/text';
+import { GlassSheetBackdrop } from '@/components/ui/glass/parts';
+import { GLASS_SHEET_CARD, glassScrim } from '@/components/ui/glass/primitive-styles';
+import { useGlass } from '@/components/ui/glass/use-glass';
 import { CRATE_COLOR_OPTIONS, selectedCrateColor } from '@/lib/crate-color-options';
 import {
   bookCrateRefusal,
@@ -45,6 +48,11 @@ import {
   type NewLocationKind,
   type NewRackInput,
 } from '@/lib/move-stock-form';
+import {
+  crateOnRackNotice,
+  decideDestinationPick,
+  type CrateOnRackSwitch,
+} from '@/lib/move-stock-destinations';
 import {
   destinationAllowedForSource,
   placementDestinationsForSource,
@@ -296,6 +304,7 @@ export function MoveStockModal({
   onMoved: () => void;
 }) {
   const { c, mode } = useTheme();
+  const lg = useGlass();
   // 0371: the role decides whether the stock-in-other-warehouses read is needed
   // (managers and above skip it) and how far the destinations are narrowed
   // (owner decision Q4). The user id keys the assignment read.
@@ -326,6 +335,10 @@ export function MoveStockModal({
   // move a put-away off the tapped row.
   const [chosenFromId, setChosenFromId] = React.useState('');
   const [toId, setToId] = React.useState('');
+  // A rack tap switched to the crate on that rack that holds the item, and the
+  // racks already kept (decisions in lib/move-stock-destinations.ts).
+  const [crateSwitch, setCrateSwitch] = React.useState<CrateOnRackSwitch | null>(null);
+  const [keptRackIds, setKeptRackIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const [qty, setQty] = React.useState('1');
   const [notes, setNotes] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -360,6 +373,8 @@ export function MoveStockModal({
     setQty('1');
     setNotes('');
     setToId('');
+    setCrateSwitch(null);
+    setKeptRackIds(new Set());
     setFields(EMPTY_DESTINATION_FIELDS);
     setUnknownCrateColor(null);
     setStorage(null);
@@ -907,6 +922,8 @@ export function MoveStockModal({
               {
                 backgroundColor: mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)',
               },
+              // Liquid Glass: the --scrim tint (it never blurs the page).
+              lg && glassScrim(lg),
             ]}
           />
           <View
@@ -921,11 +938,21 @@ export function MoveStockModal({
                 maxHeight: '88%',
               },
               SHADOW.sheet,
+              // Liquid Glass: the glass sheet (.ios-sheet.glass-strong), 8pt in.
+              lg && GLASS_SHEET_CARD,
             ]}
           >
+            {lg ? <GlassSheetBackdrop /> : null}
             <View style={{ alignItems: 'center', marginBottom: 18 }}>
               {/* The grabber is a decorative mark in the faint ink. */}
-              <View style={{ width: 36, height: 5, borderRadius: 100, backgroundColor: c.ink5 }} />
+              <View
+                style={{
+                  width: 36,
+                  height: 5,
+                  borderRadius: 100,
+                  backgroundColor: lg ? lg.ios.sep : c.ink5,
+                }}
+              />
             </View>
 
             <Eyebrow>{isPutAway ? 'PUT AWAY' : 'MOVE STOCK'}</Eyebrow>
@@ -1094,9 +1121,23 @@ export function MoveStockModal({
                             : d.id === toId
                         }
                         onPress={() => {
-                          setToId(d.id);
+                          const pick = decideDestinationPick({
+                            pickedId: d.id,
+                            all: destinations,
+                            choices: destChoices,
+                            holdings,
+                            fromId,
+                            keptRackIds,
+                            current: crateSwitch,
+                          });
+                          const target = pick.kind === 'switch' ? pick.crate : d;
+                          if (pick.kind !== 'plain') {
+                            setKeptRackIds((prev) => new Set(prev).add(d.id));
+                          }
+                          setCrateSwitch(pick.kind === 'switch' ? pick.notice : null);
+                          setToId(target.id);
                           if (isBook) {
-                            setFields(fieldsFromDestination(d));
+                            setFields(fieldsFromDestination(target));
                             setUnknownCrateColor(null);
                           }
                         }}
@@ -1110,6 +1151,11 @@ export function MoveStockModal({
                       />
                     ) : null}
                   </View>
+                  {crateSwitch && toId === crateSwitch.crateId ? (
+                    <Mono size={11} color={c.ink3} style={{ lineHeight: 16 }}>
+                      {crateOnRackNotice(crateSwitch.crateName)}
+                    </Mono>
+                  ) : null}
 
                   {isBook ? (
                     /* ═══ THE FOUR FIELDS, ALWAYS VISIBLE — the book put-away's
@@ -1229,6 +1275,11 @@ export function MoveStockModal({
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'baseline',
+                      // At the largest text size the count drops to its own line
+                      // instead of running into the label and being cut off.
+                      flexWrap: 'wrap',
+                      columnGap: 8,
+                      rowGap: 2,
                     }}
                   >
                     <Mono size={10} tracking={0.12} upper color={c.ink3}>
@@ -1319,7 +1370,7 @@ export function MoveStockModal({
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
-                <Button block onPress={submit} disabled={!canSubmit}>
+                <Button block wrap onPress={submit} disabled={!canSubmit}>
                   {submitting ? 'Moving…' : isPutAway ? 'Put away' : 'Move stock'}
                 </Button>
               </View>

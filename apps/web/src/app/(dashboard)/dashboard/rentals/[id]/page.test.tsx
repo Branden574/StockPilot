@@ -339,6 +339,15 @@ describe('rentals/[id] host: the borrower emails card (2026-09-25)', () => {
 // the items card with every column; Notes still hides below sm and its words
 // then ride under the item's name (the accessible alternative), and an
 // unreadable item still shows its raw id.
+describe('rentals/[id]: the side column is named (B7)', () => {
+  it('is one complementary landmark named "Rental details"', async () => {
+    await renderPage();
+    const asides = screen.getAllByRole('complementary');
+    expect(asides).toHaveLength(1);
+    expect(asides[0]).toHaveAccessibleName('Rental details');
+  });
+});
+
 describe('rentals/[id]: header and items card', () => {
   it('one h1, the plain back link, and the items with SKU, Qty and Notes', async () => {
     rentalGet.mockResolvedValue({
@@ -387,5 +396,26 @@ describe('rentals/[id]: header and items card', () => {
     await renderPage();
     expect(screen.getByRole('heading', { name: 'Items (0)' })).toBeTruthy();
     expect(screen.getByText('No items on this rental.')).toBeTruthy();
+  });
+});
+
+// B63: a mistyped or cut-off link is Page not found before anything else:
+// ahead of the rentals visibility redirect and the module-off panel, and
+// before the rental is read (its invalid-uuid error used to reach the error
+// boundary as "Something broke loading this page").
+describe('rentals/[id]: a rental id that is not a uuid', () => {
+  it('is the not-found page, with no gate asked and nothing read', async () => {
+    const { requireOrgContext } = await import('@/lib/auth/session');
+    // A viewer who would be redirected, with the module off: still not found.
+    ctxHolder.current = { role: 'viewer', permissions: new Set<string>() };
+    checkModuleAccessMock.mockResolvedValue({ enabled: false, canManage: false });
+    for (const id of ['not-a-uuid', RENTAL_ID.slice(0, -1)]) {
+      await expect(RentalDetailPage({ params: Promise.resolve({ id }) }), id).rejects.toThrow(
+        'notFound',
+      );
+    }
+    expect(requireOrgContext).not.toHaveBeenCalled();
+    expect(checkModuleAccessMock).not.toHaveBeenCalled();
+    expect(rentalGet).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeSupabaseStub } from '@/test/supabase-mock';
+import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 /**
  * Tests for the at-most-once maintenance-resolved email (Task 6). Load-
@@ -74,6 +74,18 @@ function makeStub(overrides: Record<string, unknown> = {}) {
     'organization_modules.select': MODULE_SETTINGS_DEFAULT,
     'maintenance_request_share_links.select': NO_ACTIVE_LINK,
     'maintenance_request_attachments.select': NO_RESOLUTION_PHOTOS,
+    // S36: the requester is still a current member of the request's
+    // organization, on an account that is not disabled
+    // (maintenance-resolved.member.test.ts covers the rest).
+    'user_profiles.select': { data: [{ disabled_at: null }], error: null },
+    'organization_members.select': servedLikePostgrest([
+      {
+        organization_id: ORG_ID,
+        user_id: 'requester-1',
+        accepted_at: '2026-01-05T00:00:00Z',
+        impersonation_expires_at: null,
+      },
+    ]),
     ...overrides,
   });
 }
@@ -204,13 +216,22 @@ describe('maybeSendMaintenanceResolvedEmail', () => {
       expect(stub.chainArgs.has('maintenance_requests.update')).toBe(false);
     });
 
-    it('a null requester_user_id does NOT trigger self_resolve (nothing to compare resolved_by against) — proceeds normally', async () => {
+    // B23 (re-pinned; this case used to send). Every request is created with
+    // requester_user_id = the member who filed it (the service's one insert,
+    // the 0314 insert policy, and 0362 refuses a change), and the auth.users
+    // foreign key nulls it only when that member deletes their account. So a
+    // null requester is a deleted account, and its kept email snapshot is
+    // never emailed again (A3), as the draft-reminder cron already treats it.
+    it('a null requester_user_id (the requester deleted their account) -> requester_deleted: nothing claimed, nothing sent to the kept address', async () => {
       const stub = makeStub({
         'maintenance_requests.select': { data: { ...RESOLVED_ROW, requester_user_id: null }, error: null },
       });
-      const res = await maybeSendMaintenanceResolvedEmail(stub.client, REQUEST_ID, { appUrl: APP_URL });
-      expect(res).toEqual({ sent: true });
-      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      const res = await maybeSendMaintenanceResolvedEmail(stub.client, REQUEST_ID, {
+        appUrl: APP_URL,
+      });
+      expect(res).toEqual({ sent: false, reason: 'requester_deleted' });
+      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(stub.chainArgs.has('maintenance_requests.update')).toBe(false);
     });
 
     it('resolution_email_sent_at already set (cheap pre-check) -> already_sent, no update even attempted', async () => {

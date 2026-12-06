@@ -4,6 +4,7 @@ import { VERIFICATION_SESSION_ENDED_COPY, VERIFICATION_UNAVAILABLE_COPY } from '
 
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus, type ServiceContext } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -39,9 +40,10 @@ export function verificationErrorResponse(
 
 /** No session: 401 in the same shape, with the words the phone shows for it
  *  (core VERIFICATION_SESSION_ENDED_COPY). */
-export function verificationUnauthenticatedResponse(): NextResponse {
-  return NextResponse.json(
+export function verificationUnauthenticatedResponse(req: Request): NextResponse {
+  return signedOutAnswer(
+    req,
     { error: 'unauthenticated', message: VERIFICATION_SESSION_ENDED_COPY },
-    { status: 401, headers: NO_STORE },
+    NO_STORE,
   );
 }

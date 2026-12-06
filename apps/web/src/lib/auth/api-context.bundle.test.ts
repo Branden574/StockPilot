@@ -32,6 +32,7 @@ import {
 
 import { reportError } from '@/lib/error-reporter';
 import { NON_CORE_MODULE_IDS } from '@/lib/modules/effective-modules';
+import { verifiedSessionAuth } from '@/test/verified-session-stub';
 
 import { withApiContext } from './api-context';
 import { heldMembership, orderCatalogLastHideAtOf } from './request-context-bundle';
@@ -116,11 +117,14 @@ function table(single: unknown, list: unknown[] = [], error: unknown = null) {
   const q: Record<string, unknown> = {};
   const self = () => q;
   for (const k of ['select', 'eq', 'is', 'not', 'in', 'limit', 'order']) q[k] = self;
-  q.maybeSingle = async () => ({ data: error ? null : single, error });
+  q.maybeSingle = async () => ({ data: error ? null : single, error, status: error ? 500 : 200 });
   q.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: error ? null : list, error }).then(resolve);
+    Promise.resolve({ data: error ? null : list, error, status: error ? 500 : 200 }).then(resolve);
   return q;
 }
+
+/** A single-row fake that also answers its row as a one-row list (the membership choice reads lists). */
+const row = (r: unknown) => table(r, r ? [r] : []);
 
 /** Stands for the PostgREST message, which can quote request details. */
 const SECRET = 'relation secret-detail is not readable';
@@ -164,7 +168,7 @@ function makeClient() {
       world.calls.push(`table:${name}`);
       const m = active();
       if (name === 'user_profiles')
-        return table(
+        return row(
           world.hideProfile
             ? null
             : {
@@ -175,7 +179,7 @@ function makeClient() {
               },
         );
       if (name === 'organization_members')
-        return table(m ? { organization_id: m.organization_id, role: m.role } : null);
+        return row(m ? { organization_id: m.organization_id, role: m.role } : null);
       if (name === 'organizations')
         return table(
           world.hideOrganization
@@ -206,12 +210,14 @@ function makeClient() {
         },
         error: null,
       }),
-      mfa: {
-        getAuthenticatorAssuranceLevel: async () => {
-          world.calls.push('auth:aal');
-          return { data: { currentLevel: world.aal } };
+      // The cookie path's level: the verified token of this user's own session,
+      // recorded as one 'auth:aal' per read.
+      ...verifiedSessionAuth(
+        () => ({ sub: USER, aal: world.aal }),
+        (call) => {
+          if (call === 'getSession') world.calls.push('auth:aal');
         },
-      },
+      ),
     },
   };
 }
@@ -389,35 +395,46 @@ describe('the platform-managed key and the hide mark', () => {
   it.each([
     ['cookie', cookie],
     ['bearer', bearer],
-  ])('an owner StockPilot denied the key lacks it, and only it, on both paths (%s)', async (_kind, make) => {
-    world.memberships = [
-      {
-        organization_id: ORG_A,
-        role: 'owner',
-        role_overrides: [{ permission: 'items:delete', granted: false }],
-        user_overrides: [
-          { permission: KEY, granted: false },
-          { permission: 'items:delete', granted: false },
-        ],
-      },
-    ];
-    const { fast, legacy, legacyCalls } = await both(make());
-    expect(shape(fast)).toEqual(shape(legacy));
-    expect(fast?.permissions?.has(KEY)).toBe(false);
-    expect(fast?.permissions?.has('items:delete')).toBe(true);
-    expect(fast?.permissions?.size).toBe(effectivePermissions('owner').size - 1);
-    expect(legacyCalls).toContain('table:user_permission_overrides');
-  });
+  ])(
+    'an owner StockPilot denied the key lacks it, and only it, on both paths (%s)',
+    async (_kind, make) => {
+      world.memberships = [
+        {
+          organization_id: ORG_A,
+          role: 'owner',
+          role_overrides: [{ permission: 'items:delete', granted: false }],
+          user_overrides: [
+            { permission: KEY, granted: false },
+            { permission: 'items:delete', granted: false },
+          ],
+        },
+      ];
+      const { fast, legacy, legacyCalls } = await both(make());
+      expect(shape(fast)).toEqual(shape(legacy));
+      expect(fast?.permissions?.has(KEY)).toBe(false);
+      expect(fast?.permissions?.has('items:delete')).toBe(true);
+      expect(fast?.permissions?.size).toBe(effectivePermissions('owner').size - 1);
+      expect(legacyCalls).toContain('table:user_permission_overrides');
+    },
+  );
 
   it('a manager: a role row for the key is ignored, a user deny is not (both paths)', async () => {
     world.memberships = [
-      { organization_id: ORG_A, role: 'manager', role_overrides: [{ permission: KEY, granted: false }] },
+      {
+        organization_id: ORG_A,
+        role: 'manager',
+        role_overrides: [{ permission: KEY, granted: false }],
+      },
     ];
     let r = await both(cookie());
     expect(shape(r.fast)).toEqual(shape(r.legacy));
     expect(r.fast?.permissions?.has(KEY)).toBe(true);
     world.memberships = [
-      { organization_id: ORG_A, role: 'manager', user_overrides: [{ permission: KEY, granted: false }] },
+      {
+        organization_id: ORG_A,
+        role: 'manager',
+        user_overrides: [{ permission: KEY, granted: false }],
+      },
     ];
     r = await both(cookie());
     expect(shape(r.fast)).toEqual(shape(r.legacy));
@@ -427,19 +444,28 @@ describe('the platform-managed key and the hide mark', () => {
   it.each([
     ['cookie', cookie],
     ['bearer', bearer],
-  ])('the one-round-trip context carries its membership, hide mark included (%s)', async (_kind, make) => {
-    world.memberships = [
-      { organization_id: ORG_A, role: 'manager', last_hide_at: '2026-10-26T18:04:05.123456+00:00' },
-    ];
-    const { fast, legacy } = await both(make());
-    expect(orderCatalogLastHideAtOf(heldMembership(fast!))).toBe('2026-10-26T18:04:05.123456+00:00');
-    // The legacy reads hold no membership: the mark is unknown, never "never".
-    expect(heldMembership(legacy!)).toBeNull();
-    expect(orderCatalogLastHideAtOf(heldMembership(legacy!))).toBeUndefined();
-    // Not enumerable: never serialized with the context.
-    expect(Object.keys(fast!)).not.toContain('order_catalog_last_hide_at');
-    expect(JSON.stringify({ ...fast, supabase: null })).not.toContain('2026-10-26T18:04:05');
-  });
+  ])(
+    'the one-round-trip context carries its membership, hide mark included (%s)',
+    async (_kind, make) => {
+      world.memberships = [
+        {
+          organization_id: ORG_A,
+          role: 'manager',
+          last_hide_at: '2026-10-26T18:04:05.123456+00:00',
+        },
+      ];
+      const { fast, legacy } = await both(make());
+      expect(orderCatalogLastHideAtOf(heldMembership(fast!))).toBe(
+        '2026-10-26T18:04:05.123456+00:00',
+      );
+      // The legacy reads hold no membership: the mark is unknown, never "never".
+      expect(heldMembership(legacy!)).toBeNull();
+      expect(orderCatalogLastHideAtOf(heldMembership(legacy!))).toBeUndefined();
+      // Not enumerable: never serialized with the context.
+      expect(Object.keys(fast!)).not.toContain('order_catalog_last_hide_at');
+      expect(JSON.stringify({ ...fast, supabase: null })).not.toContain('2026-10-26T18:04:05');
+    },
+  );
 
   it('an organization that never hid anything answers null', async () => {
     world.memberships = [{ organization_id: ORG_A, role: 'staff' }];
@@ -588,19 +614,33 @@ describe('an unreadable MFA policy denies, it does not default to optional', () 
   it('fails CLOSED when the policy read errors, on the cookie path', async () => {
     world.memberships = [{ organization_id: ORG_A, role: 'staff' }];
     world.orgReadError = { code: '57014', message: 'canceling statement due to statement timeout' };
+    world.aal = 'aal1';
     const ctx = await legacyOnly(cookie());
     expect(ctx).not.toBeNull();
     expect(ctx?.mfaRequired).toBe(true);
     expect(ctx?.mfaSatisfied).toBe(false);
   });
 
-  it('fails CLOSED on the bearer path too, even with an aal2 token', async () => {
+  it('fails CLOSED on the bearer path too', async () => {
     world.memberships = [{ organization_id: ORG_A, role: 'admin' }];
     world.orgReadError = { code: '500', message: 'bad gateway' };
-    world.aal = 'aal2';
+    world.aal = 'aal1';
     const ctx = await legacyOnly(bearer());
     expect(ctx?.mfaRequired).toBe(true);
     expect(ctx?.mfaSatisfied).toBe(false);
+  });
+
+  it('holds a policy read that errors to the strictest policy, like a hidden row: an AAL2 session with an authenticator passes', async () => {
+    world.memberships = [{ organization_id: ORG_A, role: 'admin' }];
+    world.orgReadError = { code: '57014', message: 'canceling statement due to statement timeout' };
+    world.verifiedFactor = true;
+    world.aal = 'aal2';
+    for (const req of [cookie(), bearer()]) {
+      const ctx = await legacyOnly(req);
+      expect(ctx?.mfaRequired).toBe(true);
+      expect(ctx?.mfaSatisfied).toBe(true);
+      expect(ctx?.mfaEnrolled).toBe(true);
+    }
   });
 
   it('holds a HIDDEN row to the strictest policy, never optional', async () => {
@@ -663,22 +703,58 @@ describe('MFA is decided from the policy that came back with the membership', ()
 
   it('an enrolled factor escalates even under an optional policy', async () => {
     world.verifiedFactor = true;
-    world.aal = 'aal1';
+    world.aal = 'aal2';
     const { fast, legacy } = await both(cookie());
     expect(shape(fast)).toEqual(shape(legacy));
     expect(fast?.mfaRequired).toBe(true);
     expect(fast?.mfaEnrolled).toBe(true);
-    expect(fast?.mfaSatisfied).toBe(false);
+    expect(fast?.mfaSatisfied).toBe(true);
   });
 
-  it('asks the client for its assurance level only when MFA is actually required', async () => {
+  it('an enrolled AAL1 session is refused on both paths before either one reads (docket S43a)', async () => {
+    world.verifiedFactor = true;
+    world.aal = 'aal1';
+    const { fast, legacy, fastCalls, legacyCalls } = await both(cookie());
+    expect(fast).toBeNull();
+    expect(legacy).toBeNull();
+    // Only the session's own level: no context RPC, no table.
+    expect(fastCalls).toEqual(['auth:aal']);
+    expect(legacyCalls).toEqual(['auth:aal']);
+  });
+
+  it('asks the client for its assurance level only when the level decides the answer', async () => {
     world.calls = [];
     await withApiContext(cookie());
     expect(world.calls).not.toContain('auth:aal');
+    // Required with no authenticator: the answer is "set one up", with no level read.
     world.memberships = [{ organization_id: ORG_A, role: 'staff', mfa_policy: 'all_required' }];
+    world.calls = [];
+    const unenrolled = await withApiContext(cookie());
+    expect(world.calls).not.toContain('auth:aal');
+    expect(unenrolled?.mfaRequired).toBe(true);
+    expect(unenrolled?.mfaSatisfied).toBe(false);
+    expect(unenrolled?.mfaEnrolled).toBe(false);
+    world.verifiedFactor = true;
     world.calls = [];
     await withApiContext(cookie());
     expect(world.calls).toContain('auth:aal');
+  });
+
+  it('a policy that requires an authenticator is met by one at aal2, on both paths', async () => {
+    world.memberships = [{ organization_id: ORG_A, role: 'staff', mfa_policy: 'all_required' }];
+    world.aal = 'aal2';
+    for (const req of [cookie, bearer]) {
+      world.verifiedFactor = false;
+      const without = await both(req());
+      expect(shape(without.fast)).toEqual(shape(without.legacy));
+      expect(without.fast?.mfaSatisfied).toBe(false);
+      expect(without.fast?.mfaEnrolled).toBe(false);
+      world.verifiedFactor = true;
+      const withOne = await both(req());
+      expect(shape(withOne.fast)).toEqual(shape(withOne.legacy));
+      expect(withOne.fast?.mfaSatisfied).toBe(true);
+      expect(withOne.fast?.mfaEnrolled).toBe(true);
+    }
   });
 });
 
@@ -693,12 +769,14 @@ describe('the bearer path gets the same treatment', () => {
 
   it('reads assurance from the TOKEN, never from the client (it has no session)', async () => {
     world.memberships = [{ organization_id: ORG_A, role: 'staff', mfa_policy: 'all_required' }];
+    world.verifiedFactor = true;
     world.aal = 'aal2';
     world.calls = [];
     const satisfied = await withApiContext(bearer());
     expect(satisfied?.mfaSatisfied).toBe(true);
     expect(world.calls).not.toContain('auth:aal');
 
+    world.verifiedFactor = false;
     world.aal = 'aal1';
     const notSatisfied = await withApiContext(bearer());
     expect(notSatisfied?.mfaRequired).toBe(true);
@@ -709,16 +787,18 @@ describe('the bearer path gets the same treatment', () => {
     // HI-6: a verified factor must be satisfied whatever the org policy says,
     // or a stolen password alone reaches /api/v1 at AAL1 untouched. The factor
     // is read off the GoTrue user the bearer token was validated against.
+    // Since docket S43a an AAL1 token is refused outright, before the context
+    // RPC or any table.
     world.verifiedFactor = true;
     world.aal = 'aal1';
-    const ctx = await withApiContext(bearer());
-    expect(ctx?.mfaRequired).toBe(true);
-    expect(ctx?.mfaEnrolled).toBe(true);
-    expect(ctx?.mfaSatisfied).toBe(false);
+    world.calls = [];
+    expect(await withApiContext(bearer())).toBeNull();
+    expect(world.calls).toEqual([]);
 
     world.aal = 'aal2';
     const stepped = await withApiContext(bearer());
     expect(stepped?.mfaRequired).toBe(true);
+    expect(stepped?.mfaEnrolled).toBe(true);
     expect(stepped?.mfaSatisfied).toBe(true);
   });
 

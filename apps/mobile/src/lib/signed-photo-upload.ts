@@ -32,6 +32,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 
 import { resizeForUpload } from './image-resize';
+import { trackWrite } from './update-prompt-holds';
 
 /**
  * Typed upload failure so a screen can render accurate, per-kind copy
@@ -47,10 +48,13 @@ import { resizeForUpload } from './image-resize';
  *     bytes" may not.
  *   - 'rate_limited': the mint step's own rate limiter tripped. The fix is
  *     "wait a bit", not "pick a different photo".
+ *   - 'unconfirmed': the bytes are on the server but the answer to finalize
+ *     was lost (no answer, a 5xx, "being saved"): the photo may or may not be
+ *     recorded, so a retry must finalize the SAME upload, never send a new one.
  */
 export class UploadError extends Error {
   constructor(
-    public kind: 'upload_failed' | 'rejected' | 'rate_limited',
+    public kind: 'upload_failed' | 'rejected' | 'rate_limited' | 'unconfirmed',
     message: string,
   ) {
     super(message);
@@ -187,7 +191,9 @@ export async function putSignedPhoto(
       }
     },
   );
-  const upload = task.uploadAsync();
+  // A write in flight for the phone update's Restart now, which waits for it:
+  // a restart drops the upload task (update-prompt-holds.ts).
+  const upload = trackWrite(task.uploadAsync());
   let result: Awaited<typeof upload>;
   if (options.timeoutMs !== undefined) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -248,11 +254,13 @@ export async function uploadSignedPhoto<T extends SignedUploadTicket, R>(
         compress: 0.8,
         format: ImageManipulator.SaveFormat.JPEG,
       });
-      await FileSystem.uploadAsync(thumbUrl, thumb.uri, {
-        httpMethod: 'PUT',
-        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-        headers: { 'Content-Type': 'image/jpeg' },
-      });
+      await trackWrite(
+        FileSystem.uploadAsync(thumbUrl, thumb.uri, {
+          httpMethod: 'PUT',
+          uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+          headers: { 'Content-Type': 'image/jpeg' },
+        }),
+      );
     } catch {
       // Deliberately swallowed: see above.
     }

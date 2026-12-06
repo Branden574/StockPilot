@@ -112,7 +112,7 @@ allowlist required to justify itself (INV-2). Anon/PUBLIC-reachable write polici
 must consult identity or deny outright (INV-22). Policy-predicate hygiene sweeps
 for literal-true predicates (INV-11) and self-comparison tautologies (INV-12).
 
-_Evidence_: `supabase/tests/security_invariants.test.sql` (23 assertions),
+_Evidence_: `supabase/tests/security_invariants.test.sql`,
 `0318_secdef_grants.test.sql`, `0215_permission_override_no_escalation.test.sql`,
 `0217_crownjewel_critical_rls_fixes.test.sql`,
 `0220_org_members_insert_owner_guard.test.sql`,
@@ -177,7 +177,10 @@ database or stack detail to the client. Errors route through `reportError()`
 rather than raw `console.error`, because function stdout **is** captured by the
 platform. `audit_logs` and `activity_logs` are append-only in practice and are
 never rewritten; the movement ledger's actor attribution is pinned server-side
-rather than taken from the client. Hourly and six-hourly anomaly detectors cover
+rather than taken from the client. The database records two events itself, in
+the transaction of the change: a member's role change and a change of an
+organization's sign-in (MFA) policy each get their audit row from a trigger,
+and the app's own row for the same change is not stored a second time. Hourly and six-hourly anomaly detectors cover
 failed-login bursts, password-reset bursts, privilege escalation, mass
 delete/archive and export abuse, with real-time `security.*` events for
 new-device login, MFA changes, API-key lifecycle and role changes. All alerts land
@@ -306,8 +309,16 @@ write to that rule or to a reviewed exemption.
 A `GET` that spends something of the person's is refused when another origin's
 page made the browser send it: `/auth/session-ended` then clears only a session
 that is already gone, and an export is answered 403 before the per-user export
-budget, its audit row and its alert. The emailed-link page names the account the
-browser is already signed in as, and each link type lands on a fixed page.
+budget, its audit row and its alert. Every emailed confirmation link names the
+account it is for under a server signature (`r`, docket S25): the page checks it
+on `GET` and `POST`, prints that account's full address before anyone presses
+(and both addresses when the browser is signed in as another account), counts a
+press only after a quiet second in front with every address it names on screen,
+keeps its button disabled until the page's script has run and refuses a post
+that script did not let through,
+shows neither address for an email-change link whose change is no longer
+pending, and each link type lands on a fixed page. A link without `r` is
+refused on `GET` and `POST` before anything is read or spent.
 
 _Evidence_ (INV-E5): `apps/web/src/lib/auth/cross-site-request.test.ts`,
 `apps/web/src/lib/auth/api-context.cross-site.test.ts`,
@@ -315,7 +326,13 @@ _Evidence_ (INV-E5): `apps/web/src/lib/auth/cross-site-request.test.ts`,
 `apps/web/src/app/auth/session-ended/route.test.ts`,
 `apps/web/src/lib/export-rate-limit.test.ts`,
 `apps/web/src/app/api/export-routes.limit-order.test.ts`,
-`apps/web/src/lib/auth/confirm-landing.test.ts`.
+`apps/web/src/lib/auth/confirm-landing.test.ts`,
+`apps/web/src/app/auth/confirm/route.test.ts`,
+`apps/web/src/app/auth/confirm/route.recipient-session.test.ts`,
+`apps/web/src/lib/auth/confirm-recipient.test.ts`,
+`apps/web/src/lib/auth/confirm-link.test.ts`,
+`apps/web/src/app/auth/confirm/press-gate.test.ts`,
+`apps/web/src/app/auth/confirm/route.email-change-replaced.test.ts`.
 
 _Gap_: no generic sweep asserting that **every** route is gated — coverage is
 per-route (the INV-E5 sweep checks only that a write route reaches
@@ -341,16 +358,29 @@ end-of-life 20.x), and the Supabase backup tier. `SECURITY.md` and
 [`framework-patch-verification.md`](framework-patch-verification.md) both flag
 these as owner-verify items, and they remain owner-verify.
 
-_Gap_: the CSP's `script-src` still allows `'unsafe-inline'` and `'unsafe-eval'`
-(`apps/web/next.config.ts`), because Next.js's inline bootstrap script carries no
-nonce, so the policy does not stop an injected inline script from running. Nor
-does it stop such a script from sending data away, for example by navigating the
-page or opening a window to an address carrying the data: no directive in the
-policy governs navigation, and `connect-src`, `img-src`, `media-src`, `frame-src`
-and `form-action` limit requests, images, media, frames and form posts only. It is
-not a `strict-dynamic` policy: adding that directive on its own makes browsers
-ignore `'unsafe-inline'`, which blocked the bootstrap script and broke the
-dashboard. A per-request nonce policy is planned.
+_Gap_: the enforced CSP's `script-src` still allows `'unsafe-inline'` and
+`'unsafe-eval'` (`apps/web/next.config.ts`, built in
+`apps/web/src/lib/security/csp.ts`). It is one static header for every page, so
+it cannot name the per-request nonce Next.js puts on its own inline scripts, and
+the policy does not stop an injected inline script from running. Nor does it
+stop such a script from sending data away, for example by navigating the page or
+opening a window to an address carrying the data: no directive in the policy
+governs navigation, and `connect-src`, `img-src`, `media-src`, `frame-src` and
+`form-action` limit requests, images, media, frames and form posts only. Adding
+`strict-dynamic` to that static header on its own makes browsers ignore
+`'unsafe-inline'`, which blocked the framework's inline scripts and broke the
+dashboard. The stricter policy exists only as a report-only candidate (docket
+B17, step 1), which enforces nothing: on page loads of the signed-in routes
+(`/dashboard`, `/platform`, `/onboarding`, whose pages are all rendered per
+request) the proxy sends it as `Content-Security-Policy-Report-Only`, with a
+per-request nonce and `'strict-dynamic'` in `script-src` and no
+`'unsafe-inline'` or `'unsafe-eval'`, and browsers report what it would have
+blocked to the first-party `/api/csp-report`. An address under those routes
+that matches no page is answered with the prebuilt not-found page: it still gets
+the header, its scripts carry no nonce, and so it reports them. Anyone can post
+to the endpoint, so its reports are a guide, not proof. Public, prerendered and
+cached pages get no new header. Enforcing it on the signed-in routes is the next
+step.
 
 ## 2. Summary
 

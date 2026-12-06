@@ -17,8 +17,10 @@ import {
   probeAndSettle,
   PROBE_MIN_INTERVAL_MS,
   runAccountEviction,
+  saysAccountDisabled,
   setUnauthorizedHandler,
   settleProbeResult,
+  signOutForDisabledAnswer,
   shouldRunEviction,
   shouldRunProbeNow,
   signedOutRoute,
@@ -311,6 +313,24 @@ describe('probeAndSettle', () => {
     expect(signOutLocal).toHaveBeenCalledTimes(1);
   });
 
+  it('a deleted account (user_not_found): one local sign-out, to the sign-in screen, no gate (B159)', async () => {
+    const signOutLocal = vi.fn(async () => {});
+
+    const res = await probeAndSettle(
+      'ok',
+      async () => ({
+        data: { user: null },
+        error: { name: 'AuthApiError', status: 403, code: 'user_not_found' },
+      }),
+      signOutLocal,
+    );
+
+    expect(res.result).toBe('signed-out');
+    expect(res.gate).toBeNull();
+    expect(signOutLocal).toHaveBeenCalledTimes(1);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+  });
+
   it('classifies a probe that threw as inconclusive rather than exploding', async () => {
     const res = await probeAndSettle(
       'ok',
@@ -332,16 +352,17 @@ describe('probeAndSettle', () => {
  *
  * `user:{id}:sessions` is a PUBLIC realtime channel (broadcast.ts posts with
  * `private: false`), so anyone holding the shipped anon key and a user's uuid
- * can forge a payload on it. Today the worst that buys them is a forced
- * sign-out. Letting a forged `reason` alone raise the disabled gate would also
- * hand them the ability to terminally reject a warehouse's queued offline work
- * — real data loss on an unauthenticated message.
+ * can forge a payload on it. Since S5 the listener asks the Auth server first
+ * and a message about a live session changes nothing at all
+ * (use-session-revocation.forged.test.ts). Letting a forged `reason` alone
+ * raise the disabled gate would hand them the ability to terminally reject a
+ * warehouse's queued offline work — real data loss on an unauthenticated
+ * message.
  *
  * So the two halves are split by what each can be trusted for: the BROADCAST
  * says what happened, and the PROBE corroborates that it happened. A forged
  * disable against a live session is refused because getUser() still resolves
- * the user, and the device falls through to the ordinary force-logout it would
- * have done anyway.
+ * the user.
  */
 describe('gateForRevocation', () => {
   it('accepts a disable that the probe corroborates', () => {
@@ -497,6 +518,132 @@ describe('the unauthorized bus', () => {
     notifyUnauthorized({ status: 401 }, 1_000);
 
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The second review of docket #598 A25: the web API names a disabled
+   * account in its 401 (`reason: 'account_disabled'`) only for a token the
+   * auth server verified. That signal reaches the handler with the account
+   * the request was sent for; every other 401 is the plain probe signal it
+   * always was.
+   */
+  it('a plain 401, or one from an older server with no reason, is the probe signal', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401, userId: 'u1' }, 1_000);
+    expect(handler).toHaveBeenCalledWith({ accountDisabled: false, userId: 'u1' });
+  });
+
+  it('a 401 naming a disabled account carries it, with the account the request was for', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401, reason: 'account_disabled', userId: 'u1' }, 1_000);
+    expect(handler).toHaveBeenCalledWith({ accountDisabled: true, userId: 'u1' });
+    expect(saysAccountDisabled({ status: 401, reason: 'account_disabled' })).toBe(true);
+  });
+
+  it('the reason counts only on a 401 sent with a bearer, and only as that exact word', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    // No bearer sent: the server cannot have verified one. The probe signal.
+    notifyUnauthorized({ status: 401, reason: 'account_disabled', userId: null }, 1_000);
+    expect(handler).toHaveBeenLastCalledWith({ accountDisabled: false, userId: null });
+    __resetUnauthorizedBusForTests();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401, reason: 'Account_Disabled', userId: 'u1' }, 1_000);
+    expect(handler).toHaveBeenLastCalledWith({ accountDisabled: false, userId: 'u1' });
+    __resetUnauthorizedBusForTests();
+    setUnauthorizedHandler(handler);
+    // A 403 or a 503 with the word is never a 401.
+    notifyUnauthorized({ status: 403, reason: 'account_disabled', userId: 'u1' }, 1_000);
+    notifyUnauthorized({ status: 503, reason: 'account_disabled', userId: 'u1' }, 2_000);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(saysAccountDisabled({ status: 403, reason: 'account_disabled' })).toBe(false);
+    expect(saysAccountDisabled(null)).toBe(false);
+  });
+
+  it('a 401 naming a disabled account is never held back by a plain 401 just before it', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401, userId: 'u1' }, 1_000);
+    notifyUnauthorized({ status: 401, reason: 'account_disabled', userId: 'u1' }, 1_200);
+    expect(handler.mock.calls).toEqual([
+      [{ accountDisabled: false, userId: 'u1' }],
+      [{ accountDisabled: true, userId: 'u1' }],
+    ]);
+    // Its own window: a burst of them is one.
+    notifyUnauthorized({ status: 401, reason: 'account_disabled', userId: 'u1' }, 1_300);
+    notifyUnauthorized({ status: 401, userId: 'u1' }, 1_400);
+    expect(handler).toHaveBeenCalledTimes(2);
+    notifyUnauthorized(
+      { status: 401, reason: 'account_disabled', userId: 'u1' },
+      1_200 + PROBE_MIN_INTERVAL_MS,
+    );
+    expect(handler).toHaveBeenCalledTimes(3);
+  });
+});
+
+/**
+ * THE SERVER SAID THE ACCOUNT IS DISABLED (signOutForDisabledAnswer): signed
+ * out at once as a session the server ended would be, only while the stored
+ * session is still that account's, and with nothing but the local sign-out:
+ * the queue is the involuntary path's business, kept.
+ */
+describe('signOutForDisabledAnswer', () => {
+  beforeEach(() => __resetSessionEndedForTests());
+
+  it('the same account still signed in: a local sign-out, onto sign-in; the gate as a session that ended leaves it', async () => {
+    const signOutLocal = vi.fn(async () => {});
+    for (const [current, gate] of [
+      ['ok', null],
+      ['unverified', 'ok'],
+      ['disabled', null],
+    ] as const) {
+      __resetSessionEndedForTests();
+      const out = await signOutForDisabledAnswer({
+        forUserId: 'u1',
+        storedUserId: async () => 'u1',
+        current: () => current,
+        signOutLocal,
+      });
+      expect(out).toEqual({ signedOut: true, gate });
+      expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
+    }
+    expect(signOutLocal).toHaveBeenCalledTimes(3);
+  });
+
+  it('another account signed in, nobody, or storage that cannot be read: nothing at all', async () => {
+    for (const storedUserId of [
+      async () => 'u2',
+      async () => null,
+      async () => {
+        throw new Error('keychain');
+      },
+    ]) {
+      const signOutLocal = vi.fn(async () => {});
+      const out = await signOutForDisabledAnswer({
+        forUserId: 'u1',
+        storedUserId,
+        current: () => 'ok',
+        signOutLocal,
+      });
+      expect(out).toEqual({ signedOut: false, gate: null });
+      expect(signOutLocal).not.toHaveBeenCalled();
+      expect(signedOutRoute()).toBe(AUTH_WELCOME_ROUTE);
+    }
+  });
+
+  it('a sign-out the Keychain rejects still lands on sign-in', async () => {
+    const out = await signOutForDisabledAnswer({
+      forUserId: 'u1',
+      storedUserId: async () => 'u1',
+      current: () => 'ok',
+      signOutLocal: async () => {
+        throw new Error('keychain');
+      },
+    });
+    expect(out.signedOut).toBe(true);
+    expect(signedOutRoute()).toBe(AUTH_SIGN_IN_ROUTE);
   });
 });
 

@@ -52,7 +52,7 @@ const ARCHIVE_BATCH_LIMIT = 500; // matches bulkUpdate's hard cap
 /**
  * The candidate predicate shared by `archiveExpiredZeroStockItems` (the
  * cron's archive pass) and `countEligibleForAutoArchive` (the settings-page
- * preview): active, never-auto-archived, at/below zero, at-zero longer than
+ * preview): not deleted, active, never-auto-archived, at/below zero, at-zero longer than
  * the dwell window, and NOT a rental. Extracted so the two can never drift
  * — the preview count must show exactly what the cron would act on.
  *
@@ -80,10 +80,15 @@ async function selectAutoArchiveCandidates(
 
   // zero_since NOT NULL naturally excludes never-stocked create-at-0 items
   // (the trigger only stamps it on a >0 → <=0 crossing).
+  //
+  // deleted_at IS NULL: deleting an item sets only deleted_at (status stays
+  // 'active', and a deleted item is always at zero), and the cron's
+  // service-role client sees deleted rows, so the filter must be explicit.
   const { data, error } = await ctx.supabase
     .from('inventory_items')
     .select(opts.columns)
     .eq('organization_id', ctx.organizationId)
+    .is('deleted_at', null)
     .eq('status', 'active')
     .eq('auto_archived', false)
     .eq('is_rental', false)
@@ -180,6 +185,7 @@ export async function archiveExpiredZeroStockItems(
         .eq('status', 'active') // race guard
         .eq('auto_archived', false)
         .lte('quantity_on_hand', 0) // race guard: don't archive one restocked mid-run
+        .is('deleted_at', null) // race guard: nor one deleted mid-run
         .select('id, name'),
   );
   if (write.error !== null && write.written.length === 0) {
@@ -268,12 +274,15 @@ export async function notifyAutoArchived(
   orgId: string,
   items: Array<{ id: string; name: string }>,
 ): Promise<void> {
+  // Never a support Act-as seat (a real owner membership for its 45 minutes):
+  // the platform admin's own account is not told (docket S36).
   const { data: members } = await admin
     .from('organization_members')
     .select('user_id')
     .eq('organization_id', orgId)
     .in('role', ['owner', 'admin', 'manager'])
-    .not('accepted_at', 'is', null);
+    .not('accepted_at', 'is', null)
+    .is('impersonation_expires_at', null);
   const userIds = ((members ?? []) as Array<{ user_id: string }>).map((m) => m.user_id);
   if (userIds.length === 0) return;
 

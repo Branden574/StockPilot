@@ -6,11 +6,14 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
+  COMPLETION_CHANGE_RACKS_LABEL,
   COMPLETION_CONFIRM_LABEL,
   COMPLETION_CONFIRM_TITLE,
+  COMPLETION_RACKS_HEADING,
   COMPLETION_REVIEW_LABEL,
   describeCompletionConfirm,
   describeCompletionProjection,
+  describeCompletionRackLine,
   describeShortPickLines,
   describeReadinessForRequester,
   digitalPickCompletionConfirm,
@@ -47,6 +50,7 @@ import {
   type ReadinessVisibleItemFacts,
 } from './readiness';
 import { approveShortNotice, orderStockGates } from './order-stock-gates';
+import type { PickRackOption } from './pick-racks';
 
 const TZ = 'America/Los_Angeles';
 const NOW = '2026-09-28T17:42:00.000Z'; // 10:42 AM in Los Angeles
@@ -686,13 +690,20 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     ]);
     expect(describeCompletionProjection(null, true)).toEqual(["Stock couldn't be checked. Picking may come up short."]);
     // On record 10, a rack of 7 and nothing in Staging: never "in Staging".
-    const disagree = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+    // One click (0496) picks the 7 and the rest is owed; entered 10 fails.
+    const disagreeOneClick = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+      item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(disagreeOneClick), false)).toEqual([
+      'Not everything will be picked. Review pens: 7 of 10. It will be owed at hand-over, or you can remove it from the order first.',
+    ]);
+    const disagree = assess('picking_in_progress', [{ item: 'pen', requested: 10, picked: 10 }], [
       item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 7, site: 0, unplaced: 0, staging: 0 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(disagree), false)).toEqual([
       "Picking can't finish: 3 of Review pens are on record, but no location holds them. A count will settle it.",
     ]);
-    const both = assess('pick_slip_generated', [{ item: 'pen', requested: 10 }], [
+    const both = assess('picking_in_progress', [{ item: 'pen', requested: 10, picked: 10 }], [
       item('pen', { name: 'Review pens', heldOwn: 10, onHand: 10, here: { rack: 6, site: 0, unplaced: 0, staging: 1 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(both), false)).toEqual([
@@ -701,6 +712,36 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     ]);
     const fine = assess('pick_slip_generated', [{ item: 'a', requested: 1 }], [item('a', { heldOwn: 1, here: { rack: 1, site: 0, unplaced: 0, staging: 0 } })]);
     expect(describeCompletionProjection(projectCompletePicking(fine), false)).toBeNull();
+    // 0496: a pick never takes another warehouse's stock. Staging here first,
+    // then what another warehouse holds, then what no location holds (an
+    // entered quantity: one click would pick what is here instead).
+    const away = assess('picking_in_progress', [{ item: 'pen', requested: 8, picked: 8 }], [
+      item('pen', {
+        name: 'Review pens',
+        heldOwn: 8,
+        onHand: 9,
+        here: { rack: 2, site: 0, unplaced: 0, staging: 1 },
+        elsewhere: { pickable: 3, staging: 1 },
+      }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(away), false)).toEqual([
+      "Picking can't finish until 1 of Review pens in Staging is put away.",
+      "Picking can't finish: 4 of Review pens are in another warehouse. Transfer them here first, or pick fewer.",
+      "Picking can't finish: 1 of Review pens is on record, but no location holds it. A count will settle it.",
+    ]);
+    const oneAway = assess('picking_in_progress', [{ item: 'pen', requested: 1, picked: 1 }], [
+      item('pen', { name: 'Review pens', heldOwn: 1, elsewhere: { pickable: 1, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(oneAway), false)).toEqual([
+      "Picking can't finish: 1 of Review pens is in another warehouse. Transfer it here first, or pick fewer.",
+    ]);
+    // One click with it only in another warehouse: picks none, and it is owed.
+    const oneAwayOneClick = assess('pick_slip_generated', [{ item: 'pen', requested: 1 }], [
+      item('pen', { name: 'Review pens', heldOwn: 1, elsewhere: { pickable: 1, staging: 0 } }),
+    ]);
+    expect(describeCompletionProjection(projectCompletePicking(oneAwayOneClick), false)).toEqual([
+      'Not everything will be picked. Review pens: 0 of 1. It will be owed at hand-over, or you can remove it from the order first.',
+    ]);
   });
 
   it('completion confirm (F2-2): the SO-000100 button', () => {
@@ -769,6 +810,128 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     ).toBe(
       'Not everything will be picked. Pens: 2 of 60; An item: 0 of 1. They will be owed at hand-over, or you can remove them from the order first.',
     );
+  });
+
+  it('Mark picking complete for a picker: where each line will be taken from, and Change racks', () => {
+    const order = assess('picking_in_progress', [
+      { item: 'nb', requested: 60 },
+      { item: 'pen', requested: 60 },
+      { item: 'mk', requested: 5 },
+    ], [
+      item('nb', { name: 'Notebook', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
+      item('pen', { name: 'Pens', heldOwn: 40, here: { rack: 40, site: 0, unplaced: 0, staging: 0 } }),
+      item('mk', { name: 'Markers', heldOwn: 5, here: { rack: 5, site: 0, unplaced: 0, staging: 0 } }),
+    ]);
+    const row = (lineId: string, itemId: string, locationId: string, locationName: string, quantity: number, listOrder: number, suggestedFor: number, suggestedTake: number, unlistedTake: number, over: Partial<PickRackOption> = {}): PickRackOption => ({
+      lineId, itemId, locationId, locationName, locationKind: 'rack', parentName: null, quantity, listOrder, suggestedFor, suggestedTake, unlistedTake, ...over,
+    });
+    const racks = [
+      row('l1', 'nb', 'a', 'RC-A', 60, 1, 60, 60, 0),
+      row('l2', 'pen', 'b', 'RC-B', 30, 1, 60, 30, 0),
+      row('l2', 'pen', 'c', 'Blue 1', 10, 2, 60, 10, 0, { locationKind: 'crate', parentName: 'RC-C' }),
+      row('l3', 'mk', 'd', 'RC-D', 2, 1, 5, 2, 3),
+    ];
+    const short = 'Not everything will be picked. Pens: 40 of 60. It will be owed at hand-over, or you can remove it from the order first.';
+    expect(describeCompletionConfirm(projectCompletePicking(order), false, racks)).toEqual({
+      title: 'Before you complete picking',
+      paragraphs: [short],
+      reviewLabel: 'Review short lines',
+      confirmLabel: 'Complete picking',
+      focusLineId: 'l2',
+      racks: {
+        heading: 'Where the stock will come from:',
+        lines: [
+          'Notebook: 60 from RC-A',
+          'Pens: 30 from RC-B, 10 from Blue 1 (on RC-C)',
+          "Markers: 2 from RC-D. 3 will come from places not listed here (organization-level places, or places you can't see), unless you choose racks.",
+        ],
+        unavailable: null,
+        changeLabel: 'Change racks',
+      },
+    });
+
+    // Nothing short and nothing failing: the confirm is still shown, for the racks alone.
+    const fine = assess('picking_in_progress', [{ item: 'nb', requested: 60 }], [
+      item('nb', { name: 'Notebook', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
+    ]);
+    expect(describeCompletionConfirm(projectCompletePicking(fine), false)).toBeNull();
+    expect(describeCompletionConfirm(projectCompletePicking(fine), false, [racks[0]!])).toMatchObject({
+      paragraphs: [],
+      focusLineId: null,
+      racks: { heading: 'Where the stock will come from:', lines: ['Notebook: 60 from RC-A'], changeLabel: 'Change racks' },
+    });
+    // A line with no listed place: no rack to choose, so no "unless you choose racks".
+    expect(describeCompletionConfirm(projectCompletePicking(fine), false, [])?.racks?.lines).toEqual([
+      "Notebook: 60 will come from places not listed here (organization-level places, or places you can't see).",
+    ]);
+
+    // The racks could not be read: the confirm as before, with the pick screen's sentence, and no Change racks.
+    expect(describeCompletionConfirm(projectCompletePicking(fine), false, 'failed')).toEqual({
+      title: 'Before you complete picking',
+      paragraphs: [],
+      reviewLabel: 'Review short lines',
+      confirmLabel: 'Complete picking',
+      focusLineId: null,
+      racks: {
+        heading: null,
+        lines: [],
+        unavailable: "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+        changeLabel: null,
+      },
+    });
+    // Stock could not be checked: nothing listed (the quantities are unknown), Change racks still offered.
+    expect(describeCompletionConfirm(null, true, racks)).toMatchObject({
+      paragraphs: ["Stock couldn't be checked. Picking may come up short."],
+      racks: { heading: null, lines: [], unavailable: null, changeLabel: 'Change racks' },
+    });
+  });
+
+  it('one click: an item on two lines is named once, combined (complete_picking orders lines by item only)', () => {
+    const twice = assess('picking_in_progress', [
+      { item: 'pen', requested: 20 },
+      { item: 'pen', requested: 40 },
+    ], [item('pen', { name: 'Pens', heldOwn: 30, here: { rack: 30, site: 0, unplaced: 0, staging: 0 } })]);
+    const racks: PickRackOption[] = ['l1', 'l2'].map((lineId, i) => ({
+      lineId, itemId: 'pen', locationId: 'a', locationName: 'RC-A', locationKind: 'rack', parentName: null,
+      quantity: 30, listOrder: 1, suggestedFor: i === 0 ? 20 : 40, suggestedTake: i === 0 ? 20 : 30, unlistedTake: 0,
+    }));
+    expect(describeCompletionConfirm(projectCompletePicking(twice), false, racks)).toMatchObject({
+      paragraphs: [
+        'Not everything will be picked. Pens: 30 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+      ],
+      racks: { lines: ['Pens: taken in the usual order, which can include places not listed here.'] },
+    });
+    // Saved quantities: the total is known, but an item on two lines is taken
+    // in the usual order, so no rack is named (core sameItemLineIds).
+    const saved = assess('picking_in_progress', [
+      { item: 'pen', requested: 20, picked: 20 },
+      { item: 'pen', requested: 40, picked: 10 },
+    ], [item('pen', { name: 'Pens', heldOwn: 30, here: { rack: 30, site: 0, unplaced: 0, staging: 0 } })]);
+    expect(describeCompletionConfirm(projectCompletePicking(saved), false, racks)).toMatchObject({
+      paragraphs: [
+        'Not everything will be picked. Pens: 10 of 40. It will be owed at hand-over, or you can remove it from the order first.',
+      ],
+      racks: { lines: ['Pens: 30, taken in the usual order, which can include places not listed here.'] },
+    });
+  });
+
+  it('a split that cannot be known is "taken in the usual order"', () => {
+    expect(
+      describeCompletionRackLine({ lineIds: ['l1'], itemName: 'Notebook', quantity: 30, split: null, noneListed: false }),
+    ).toBe('Notebook: 30, taken in the usual order, which can include places not listed here.');
+    // An item on two lines whose total is not certain: no number at all.
+    expect(
+      describeCompletionRackLine({ lineIds: ['l1', 'l2'], itemName: 'Pens', quantity: null, split: null, noneListed: false }),
+    ).toBe('Pens: taken in the usual order, which can include places not listed here.');
+    expect(
+      describeCompletionRackLine({
+        lineIds: ['l1'],
+        itemName: null,
+        quantity: 1500,
+        split: { takes: [{ locationId: 'a', place: 'RC-A', quantity: 1500 }], unlisted: 0 },
+        noneListed: false,
+      }),
+    ).toBe('An item: 1,500 from RC-A');
   });
 
   it('the digital pick confirm (F2-2): the projection of what the picker entered, never skipped', () => {
@@ -998,6 +1161,20 @@ function everything(): string[] {
   }
   out.push(...(describeCompletionProjection(null, true) ?? []));
   out.push(COMPLETION_CONFIRM_TITLE, COMPLETION_REVIEW_LABEL, COMPLETION_CONFIRM_LABEL);
+  // The racks Mark picking complete lists, every shape of line.
+  out.push(COMPLETION_RACKS_HEADING, COMPLETION_CHANGE_RACKS_LABEL);
+  for (const split of [
+    null,
+    { takes: [{ locationId: 'a', place: 'RC-A', quantity: 3 }], unlisted: 0 },
+    { takes: [{ locationId: 'a', place: 'RC-A', quantity: 1 }], unlisted: 2 },
+    { takes: [], unlisted: 2 },
+  ]) {
+    for (const noneListed of [false, true]) {
+      out.push(describeCompletionRackLine({ lineIds: ['l'], itemName: 'Pens', quantity: 3, split, noneListed }));
+    }
+  }
+  out.push(describeCompletionRackLine({ lineIds: ['l', 'm'], itemName: 'Pens', quantity: null, split: null, noneListed: false }));
+  out.push(describeCompletionConfirm(null, false, 'failed')!.racks!.unavailable!);
   out.push(
     describeShortPickLines([{ itemName: 'Pens', batch: 0, owed: 60 }])!,
     describeShortPickLines([{ itemName: 'Pens', batch: 2, owed: 60 }, { itemName: null, batch: null, owed: 1 }])!,

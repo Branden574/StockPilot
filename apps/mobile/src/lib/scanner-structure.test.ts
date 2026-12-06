@@ -16,6 +16,7 @@ import {
   walkJsx,
   type JsxNode,
 } from './__fixtures__/jsx-touch-audit';
+import { parseItemId } from './scan-item-label';
 import { palette, type Palette } from './theme';
 
 /**
@@ -904,13 +905,16 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
     expect(body).toMatch(/if \(is404\) \{\s*setAddItem\(\{\s*upc: data,\s*source: 'not_found',/);
   });
 
+  // B65: parseItemId lives in src/lib/scan-item-label.ts (strict: only a
+  // uuid is a label id; scan-item-label.test.ts has the near-misses). The
+  // other two are still the screen's own top-level functions.
   it('tells a packing-slip QR, an item label QR and an ISBN apart exactly as before', () => {
-    const fns = screenFunctions(SCAN_TAB, ['parseItemId', 'parseSignToken', 'looksLikeIsbn']);
+    const fns = screenFunctions(SCAN_TAB, ['parseSignToken', 'looksLikeIsbn']);
     const id = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
-    expect(fns.parseItemId!(`https://stockpilotusa.com/p/items/${id}`)).toBe(id);
-    expect(fns.parseItemId!(`https://stockpilotusa.com/dashboard/inventory/${id}`)).toBe(id);
-    expect(fns.parseItemId!(`https://stockpilotusa.com/dashboard/books/${id}`)).toBe(id);
-    expect(fns.parseItemId!('012345678905')).toBeNull();
+    expect(parseItemId(`https://stockpilotusa.com/p/items/${id}`)).toBe(id);
+    expect(parseItemId(`https://stockpilotusa.com/dashboard/inventory/${id}`)).toBe(id);
+    expect(parseItemId(`https://stockpilotusa.com/dashboard/books/${id}`)).toBe(id);
+    expect(parseItemId('012345678905')).toBeNull();
     expect(fns.parseSignToken!('https://stockpilotusa.com/orders/sign/abc.DEF_12-~')).toBe(
       'abc.DEF_12-~',
     );
@@ -932,10 +936,12 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
         attrText(el, 'disabled', sf),
       ]),
     ).toEqual([
-      ['−1', '() => void adjust(-1)', 'busy'],
-      ['+1', '() => void adjust(1)', 'busy'],
-      ['+5', '() => void adjust(5)', 'busy'],
-      ['+25', '() => void adjust(25)', 'busy'],
+      // 2026-12: each opens the reason sheet with its change filled in (every
+      // by-hand change needs a reason); the sheet saves through adjust().
+      ['−1', '() => setAdjustDelta(-1)', 'busy'],
+      ['+1', '() => setAdjustDelta(1)', 'busy'],
+      ['+5', '() => setAdjustDelta(5)', 'busy'],
+      ['+25', '() => setAdjustDelta(25)', 'busy'],
     ]);
     // All four sit together under the gate.
     expect(code).toMatch(
@@ -1087,7 +1093,8 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
       expect(attrText(el, 'result', sf)).toBe(card === 'AddBookCard' ? 'addBook' : 'addItem');
       expect(attrText(el, 'onCancel', sf)).toBe('reset');
       expect(codeOnly(attrText(el, 'onCreated', sf)!)).toMatch(
-        /const found = await loadItemById\(id\);\s*if \(found\) showScannedItem\(found\);\s*else reset\(\);/,
+        // A read that failed ('failed', B124) resets, as an empty one did.
+        /const found = await loadItemById\(id\);\s*if \(found && found !== 'failed'\) showScannedItem\(found\);\s*else reset\(\);/,
       );
     }
   });
@@ -1845,12 +1852,17 @@ describe('scanner tip: defects fixed in this package', () => {
       chains.push(
         ancestors.map((a) => {
           const content = attrText(a, 'contentContainerStyle', sf);
-          return content ? `${tagOf(a, sf)} ${content}` : tagOf(a, sf);
+          return content ? `${tagOf(a, sf)} ${content.replace(/\s+/g, ' ')}` : tagOf(a, sf);
         }),
       );
     });
+    // Liquid Glass sets the card at the foot as the iOS sheet (the same
+    // scroll, so it still reaches its button); Classic keeps both ends.
     expect(chains).toEqual([
-      ['Modal', 'ScrollView [styles.centerWrap, { paddingVertical: edge }]'],
+      [
+        'Modal',
+        'ScrollView [ styles.centerWrap, lg ? { paddingTop: edge, paddingBottom: 0 } : { paddingVertical: edge }, ]',
+      ],
     ]);
     const src = sourceOf(SCANNER_TIP);
     expect(styleBlock(src, 'centerWrap')).toMatch(/flexGrow: 1,[\s\S]*justifyContent: 'center',/);

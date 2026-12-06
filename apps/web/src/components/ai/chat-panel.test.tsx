@@ -162,6 +162,68 @@ describe('ChatPanel', () => {
 });
 
 /**
+ * B76: the assistant previews and imports at most 50 ISBNs per call, and the
+ * chat refuses a message over 2,000 characters, so an uploaded list over 50
+ * used to be echoed back as the person's message and then refused with raw
+ * text. A list over 50 now gets one plain sentence and is never sent.
+ */
+describe('ChatPanel: an uploaded ISBN list over 50 (B76)', () => {
+  const OVER =
+    'This list has more than 50 ISBNs. The assistant reads up to 50 at a time. Use Bulk ISBN import for larger lists.';
+
+  function isbns(n: number): string[] {
+    return Array.from({ length: n }, (_, i) => `978000000${String(i).padStart(4, '0')}`);
+  }
+
+  function mockUpload(found: string[]) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/ai/sessions') {
+        return new Response(JSON.stringify({ ok: true, sessions: [] }), { status: 200 });
+      }
+      if (url === '/api/books/extract-isbns-ai') {
+        return new Response(JSON.stringify({ ok: true, isbns: found }), { status: 200 });
+      }
+      if (url === '/api/ai/chat') {
+        return new Response(JSON.stringify({ ok: true, reply: 'Previewing.', sessionId: 'n1' }), {
+          status: 200,
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  async function attach(container: HTMLElement) {
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['isbn list'], 'list.csv', { type: 'text/csv' });
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+
+  it('51 ISBNs: the plain sentence, and nothing is sent to the assistant or echoed', async () => {
+    const { toast } = await import('sonner');
+    const fetchMock = mockUpload(isbns(51));
+    const { container } = render(<ChatPanel />);
+    await attach(container);
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(OVER));
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/ai/chat')).toBe(false);
+    expect(screen.queryByText(/extracted 51 ISBNs/)).toBeNull();
+  });
+
+  it('50 ISBNs are still sent to the assistant', async () => {
+    const { toast } = await import('sonner');
+    vi.mocked(toast.warning).mockClear();
+    const fetchMock = mockUpload(isbns(50));
+    const { container } = render(<ChatPanel />);
+    await attach(container);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url === '/api/ai/chat')).toBe(true),
+    );
+    expect(toast.warning).not.toHaveBeenCalledWith(OVER);
+  });
+});
+
+/**
  * B84: changing chats while an answer is still arriving. send() wrote the rest
  * of an answer into whatever turn was last on screen and bound the chat its
  * `done` named to the screen, so after New chat, or after opening another
