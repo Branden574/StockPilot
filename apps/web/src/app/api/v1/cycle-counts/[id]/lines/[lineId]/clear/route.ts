@@ -81,8 +81,10 @@ export async function POST(
       );
     }
     // A warehouse refusal (assertSessionAccess's ForbiddenError) is a 403,
-    // final on the phone, or a 503 when the access could not be read;
-    // anything else is the fixed sentence, and reported (S16).
+    // which the phone's outbox parks once it has made sure the refusal is
+    // not the authenticator answer (drain-failure.ts; until then it keeps the
+    // row), or a 503 when the access could not be read; anything else is the
+    // fixed sentence, and reported (S16).
     return forbiddenOrInternalResponse(e, 'api.v1.cycle_counts.clear', {
       organizationId: ctx.organizationId,
     });
