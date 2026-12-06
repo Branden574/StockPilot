@@ -139,16 +139,19 @@ describe('the answer line is brought into view (REVIEW-1 S1)', () => {
   it('a new line scrolls to it, and the scroll view keeps it in view while its layout settles', () => {
     const scroll = scrolls[0]!;
     expect(a(scroll, 'ref')).toBe('scrollRef');
-    expect(a(scroll, 'onContentSizeChange')).toBe('noticeScroller.layoutChanged');
-    expect(a(scroll, 'onLayout')).toBe('noticeScroller.layoutChanged');
-    expect(code).toContain('const scrollRef = React.useRef<ScrollView>(null);');
-    expect(code).toContain(
-      'createNoticeScroller(() => scrollRef.current?.scrollToEnd({ animated: true }))',
+    expect(a(scroll, 'onContentSizeChange')).toBe('keepNoticeInView');
+    expect(a(scroll, 'onLayout')).toBe('keepNoticeInView');
+    const flat = code.replace(/\s+/g, ' ');
+    const toEnd = '() => scrollRef.current?.scrollToEnd({ animated: true })';
+    expect(flat).toContain('const scrollRef = React.useRef<ScrollView>(null);');
+    expect(flat).toContain('const [noticeScroller] = React.useState(createNoticeScroller);');
+    expect(flat).toContain(
+      `React.useEffect(() => { if (s.notice) noticeScroller.noticeShown(${toEnd}); }, [s.notice, noticeScroller]);`,
     );
-    expect(code).toContain(
-      'if (s.notice) noticeScroller.noticeShown();\n  }, [s.notice, noticeScroller]);',
+    expect(flat).toContain(
+      `const keepNoticeInView = React.useCallback( () => noticeScroller.layoutChanged(${toEnd}), [noticeScroller], );`,
     );
-    expect(code).toContain(
+    expect(flat).toContain(
       'React.useEffect(() => () => noticeScroller.dispose(), [noticeScroller]);',
     );
   });
