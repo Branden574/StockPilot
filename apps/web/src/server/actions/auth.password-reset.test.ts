@@ -34,6 +34,8 @@ const broadcastToChannel = vi.fn();
 const revokeAllSessionsForUser = vi.fn();
 const cookieSet = vi.fn();
 const cookieGetAll = vi.fn((): Array<{ name: string; value: string }> => []);
+// S121 N2: the pending email change the reset's last step cancels.
+const cancelEmailChangeAfterPasswordSet = vi.fn(async (_args: unknown) => 'none');
 
 vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers()),
@@ -58,6 +60,9 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 vi.mock('@/lib/email/resend', () => ({
   sendEmail: (...args: unknown[]) => sendEmail(...args),
+}));
+vi.mock('@/server/services/email-change', () => ({
+  cancelEmailChangeAfterPasswordSet: (args: unknown) => cancelEmailChangeAfterPasswordSet(args),
 }));
 vi.mock('@/lib/realtime/broadcast', () => ({
   broadcastToChannel: (...args: unknown[]) => broadcastToChannel(...args),
@@ -341,6 +346,62 @@ describe('completePasswordResetAction', () => {
     if (!res.ok) expect(res.error.code).toBe('internal_error');
     expect(signOut).not.toHaveBeenCalled();
     expect(broadcastToChannel).not.toHaveBeenCalled();
+  });
+
+  // Docket S121 follow-up N2: the reset's last step cancels a pending email
+  // change, after the new password is set and for the account it was set for.
+  // The Auth server clears only its request time and tokens, so the Settings
+  // card offered Resend for an address chosen by whoever knew the OLD password.
+  it('after the new password is set, the pending email change of that account is cancelled', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('cancelled');
+    const res = await completePasswordResetAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u1',
+      reason: 'password_reset',
+    });
+    expect(updateUser.mock.invocationCallOrder[0]!).toBeLessThan(
+      cancelEmailChangeAfterPasswordSet.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a cancel that failed does not change the answer: the password is reset, and its row says so', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
+    const res = await completePasswordResetAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'user.password.reset_completed',
+        user_id: 'u1',
+        metadata: expect.objectContaining({ email_change: 'failed' }),
+      }),
+    );
+  });
+
+  it('a refused new password cancels nothing', async () => {
+    updateUser.mockResolvedValue({ error: { message: 'weak password' } });
+    expect((await completePasswordResetAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it("an update that answers for another account cancels that account's pending change", async () => {
+    updateUser.mockResolvedValue({
+      data: { user: { id: 'u9', email: 'other@example.test' } },
+      error: null,
+    });
+    expect((await completePasswordResetAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u9',
+      reason: 'password_reset',
+    });
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 'u9',
+        metadata: expect.objectContaining({ email_change: 'none' }),
+      }),
+    );
   });
 
   // S31: a refusal B50 does not name answered GoTrue's own text, which the

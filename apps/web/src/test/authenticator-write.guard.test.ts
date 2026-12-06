@@ -226,12 +226,15 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/auth.ts#completePasswordResetAction': {
     kind: 'sign-in',
     reason:
-      "Sets the new password on the recovery session the emailed link created; asks an enrolled account for its code, or its passkey (stage 5): the passkey's answer spends its challenge, stores the passkey's use (counter, time) and writes the required raise row and the use row. It never seals a bridge again.",
+      "Sets the new password on the recovery session the emailed link created; asks an enrolled account for its code, or its passkey (stage 5): the passkey's answer spends its challenge, stores the passkey's use (counter, time) and writes the required raise row and the use row. It never seals a bridge again. Once the password is set it cancels that account's pending email change (S121 N2).",
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
+      'email_change_requests.delete',
       'member_passkeys.update',
+      'rate_limit_buckets.delete',
       'rpc:admin_revoke_user_sessions',
+      'rpc:cancel_pending_email_change',
       'rpc:take_passkey_challenge',
     ],
   },
@@ -458,11 +461,14 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/auth.ts#changePasswordAction': {
     kind: 'own-account',
     reason:
-      'Checks the current password and asks an account that has an authenticator for aal2 itself.',
+      "Checks the current password and asks an account that has an authenticator for aal2 itself. Once the password is set it cancels the account's own pending email change (S121 N2).",
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
+      'email_change_requests.delete',
+      'rate_limit_buckets.delete',
       'rpc:admin_revoke_user_sessions',
+      'rpc:cancel_pending_email_change',
       'rpc:revoke_my_other_sessions',
     ],
   },
@@ -623,6 +629,18 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/email-change.ts#cancelEmailChange': {
     kind: 'own-account',
     reason: "Withdraws the caller's own pending email change, for the web and phone entries.",
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'email_change_requests.delete',
+      'rate_limit_buckets.delete',
+      'rpc:cancel_pending_email_change',
+    ],
+  },
+  'server/services/email-change.ts#cancelEmailChangeAfterPasswordSet': {
+    kind: 'internal',
+    reason:
+      'Cancels the pending email change of the account a password was just set for (docket S121 N2): called only after the new password is set, by Change password, the reset\'s last step and the platform\'s forced reset, each of which does its own checks first.',
     writes: [
       'audit_logs.insert',
       'audit_logs.upsert',
@@ -965,11 +983,18 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/platform/session-tools.ts#forceMemberPasswordResetAction': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
+    // The member's pending email change is cancelled once the password is
+    // replaced (S121 N2): its rows are the member's own audit rows.
     writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
       'auth.admin.generateLink',
       'auth.admin.updateUserById',
+      'email_change_requests.delete',
       'platform_admin_audit.insert',
+      'rate_limit_buckets.delete',
       'rpc:admin_revoke_user_sessions',
+      'rpc:cancel_pending_email_change',
     ],
   },
   // The organization tools on an organization's security details (S5-R2b
@@ -1237,11 +1262,18 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/platform/session-tools.ts#forceMemberPasswordReset': {
     kind: 'platform',
     reason: PLATFORM_CONSOLE,
+    // The member's pending email change is cancelled once the password is
+    // replaced (S121 N2): its rows are the member's own audit rows.
     writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
       'auth.admin.generateLink',
       'auth.admin.updateUserById',
+      'email_change_requests.delete',
       'platform_admin_audit.insert',
+      'rate_limit_buckets.delete',
       'rpc:admin_revoke_user_sessions',
+      'rpc:cancel_pending_email_change',
     ],
   },
   // The organization tools' services (S5-R2b part 2): each asks

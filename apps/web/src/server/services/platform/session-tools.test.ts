@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
   report: vi.fn(async (_e: unknown, _c: unknown) => undefined),
   broadcast: vi.fn(async (_channel: string, _event: string, _payload: unknown) => undefined),
   sendReset: vi.fn(async (_email: string) => true),
+  cancelEmailChange: vi.fn(async (_args: unknown) => 'none'),
   order: [] as string[],
 }));
 
@@ -52,6 +53,10 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: h.createAdmin }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: h.report }));
 vi.mock('@/lib/realtime/broadcast', () => ({ broadcastToChannel: h.broadcast }));
 vi.mock('@/lib/auth/password-reset-email', () => ({ sendPasswordResetEmail: h.sendReset }));
+// S121 N2: the pending email change a forced reset cancels.
+vi.mock('@/server/services/email-change', () => ({
+  cancelEmailChangeAfterPasswordSet: h.cancelEmailChange,
+}));
 
 import {
   endAllMemberSessions,
@@ -226,6 +231,10 @@ beforeEach(() => {
   });
   h.broadcast.mockImplementation(async () => {
     h.order.push('broadcast');
+  });
+  h.cancelEmailChange.mockImplementation(async () => {
+    h.order.push('email_change_cancel');
+    return 'none';
   });
   world = {
     org: true,
@@ -724,6 +733,8 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
       'updateUserById',
       'admin_revoke_user_sessions',
       'broadcast',
+      // S121 N2: a pending email change is cancelled once the password is replaced.
+      'email_change_cancel',
       'send',
       'audit',
     ]);
@@ -749,6 +760,7 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
           sessions_remaining: null,
           devices_told: true,
           reset_email_sent: true,
+          email_change: 'none',
         },
       },
     ]);
@@ -805,6 +817,34 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     const res = await forceMemberPasswordReset(accountInput());
     expect(res).toMatchObject({ ok: true, steps: { sessionsCount: 50, sessionsCapped: true } });
     expect(auditInserts()[0]?.detail).toMatchObject({ sessions_count: 50 });
+  });
+
+  // Docket S121 follow-up N2: the password the member's old one is replaced by
+  // also ends a pending email change, which whoever knew the old password may
+  // have chosen. It never undoes or holds up the reset.
+  it('the pending email change of the member is cancelled after the password is replaced', async () => {
+    await forceMemberPasswordReset(accountInput());
+    expect(h.cancelEmailChange).toHaveBeenCalledTimes(1);
+    expect(h.cancelEmailChange).toHaveBeenCalledWith({
+      userId: MEMBER,
+      reason: 'password_reset_forced',
+    });
+  });
+
+  it('a cancel that failed changes nothing in the answer, and the record says it failed', async () => {
+    h.cancelEmailChange.mockResolvedValue('failed');
+    const res = await forceMemberPasswordReset(accountInput());
+    expect(res).toMatchObject({ ok: true, steps: { passwordReplaced: true }, recorded: true });
+    expect(auditInserts()[0]!.detail).toMatchObject({ email_change: 'failed' });
+  });
+
+  it('a password that was not replaced cancels nothing', async () => {
+    world.updateUser = () => ({
+      data: null,
+      error: { status: 422, code: 'weak_password', message: 'refused' },
+    });
+    expect((await forceMemberPasswordReset(accountInput())).ok).toBe(false);
+    expect(h.cancelEmailChange).not.toHaveBeenCalled();
   });
 
   it('the new password: at least 32 random bytes, new every time, within Auth limits', async () => {
@@ -937,6 +977,7 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
       sessions_remaining: 2,
       devices_told: false,
       reset_email_sent: true,
+      email_change: 'none',
     });
   });
 
