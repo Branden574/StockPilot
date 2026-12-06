@@ -109,6 +109,29 @@ export function servedLikePostgrest(
   rows: ReadonlyArray<Record<string, unknown>> | (() => ReadonlyArray<Record<string, unknown>>),
 ): (call: MockCall) => QueryResult {
   return (call) => {
+    const aborted = abortedAnswer(call);
+    if (aborted) return aborted;
+    const { out, from, to } = evaluateLikePostgrest(rows, call);
+    return { data: out.slice(from, Math.min(to, from + 999) + 1), error: null };
+  };
+}
+
+/** As supabase-js answers a request whose `.abortSignal(signal)` has
+ *  fired: no rows and an AbortError (the fetch was aborted). Null when the
+ *  chain has no signal, or it has not fired. */
+function abortedAnswer(call: MockCall): QueryResult | null {
+  const signal = callArgs(call, 'abortSignal')?.[0] as AbortSignal | undefined;
+  if (!signal?.aborted) return null;
+  return { data: null, error: { message: 'AbortError: This operation was aborted', code: '' }, count: null };
+}
+
+/** servedLikePostgrest's filters and order, with the window it asked for
+ *  (not applied): every row the query's own filters keep, in its order. */
+function evaluateLikePostgrest(
+  rows: ReadonlyArray<Record<string, unknown>> | (() => ReadonlyArray<Record<string, unknown>>),
+  call: MockCall,
+): { out: Array<Record<string, unknown>>; from: number; to: number } {
+  {
     let out = [...(typeof rows === 'function' ? rows() : rows)];
     let from = 0;
     let to = 999;
@@ -120,6 +143,7 @@ export function servedLikePostgrest(
       switch (method) {
         case 'select':
         case 'rpc':
+        case 'abortSignal':
           break;
         case 'eq':
           out = out.filter((r) => r[col] === value);
@@ -194,8 +218,8 @@ export function servedLikePostgrest(
         return 0;
       });
     }
-    return { data: out.slice(from, Math.min(to, from + 999) + 1), error: null };
-  };
+    return { out, from, to };
+  }
 }
 
 /** Splits a PostgREST logic-tree list (`a.eq.1,and(b.gt.2,c.is.null)`) at
@@ -235,11 +259,25 @@ function evaluateLogicTree(term: string, row: Record<string, unknown>): boolean 
       ? parts.every((p) => evaluateLogicTree(p, row))
       : parts.some((p) => evaluateLogicTree(p, row));
   }
-  const m = /^([A-Za-z0-9_]+)\.(eq|neq|gt|gte|lt|lte|is)\.(.*)$/s.exec(term);
+  const m = /^([A-Za-z0-9_]+)\.(eq|neq|gt|gte|lt|lte|is|ilike)\.(.*)$/s.exec(term);
   if (!m) throw new Error(`servedLikePostgrest cannot evaluate the .or() term ${term}`);
   const [, col, op, raw] = m as unknown as [string, string, string, string];
   const value = raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw;
   const cell = row[col] ?? null;
+  if (op === 'ilike') {
+    // `%` is any run of characters, `_` any one; case ignored. Other pattern
+    // syntax (a backslash escape) is refused.
+    if (value.includes('\\')) throw new Error(`servedLikePostgrest cannot evaluate ${term}`);
+    if (typeof cell !== 'string') return false;
+    const re = new RegExp(
+      `^${value
+        .split('')
+        .map((ch) => (ch === '%' ? '.*' : ch === '_' ? '.' : ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+        .join('')}$`,
+      'is',
+    );
+    return re.test(cell);
+  }
   if (op === 'is') {
     const want = value === 'null' ? null : value === 'true' ? true : value === 'false' ? false : undefined;
     if (want === undefined) throw new Error(`servedLikePostgrest cannot evaluate ${term}`);
@@ -316,19 +354,39 @@ function compareLogicValue(cell: unknown, value: string, term: string, equalityO
  * how many rows the query's own filters keep (`eq`, `neq`, `is`, `in`), with
  * no range and no 1000-row cap, as its Content-Range header carries. Any
  * other method in a counted chain throws, so nothing is ignored silently.
+ *
+ * A COUNTED READ (`select(cols, { count: 'exact' })`, not head) is answered
+ * with its window of rows and `count` = every row its filters keep (before
+ * the window). As PostgREST 14 does (RangeQuery.hs): a window that starts
+ * PAST the total is refused with 416 / PGRST103 and no rows; one that starts
+ * exactly AT the total answers no rows and the count, with no error.
  */
 export function countedLikePostgrest(
   rows: ReadonlyArray<Record<string, unknown>> | (() => ReadonlyArray<Record<string, unknown>>),
 ): (call: MockCall) => QueryResult {
   const served = servedLikePostgrest(rows);
   return (call) => {
+    const aborted = abortedAnswer(call);
+    if (aborted) return aborted;
     const options = callArgs(call, 'select')?.[1] as { count?: string; head?: boolean } | undefined;
+    if (!options?.head && options?.count === 'exact') {
+      const { out, from, to } = evaluateLikePostgrest(rows, call);
+      if (from > out.length) {
+        return {
+          data: null,
+          error: { code: 'PGRST103', message: 'Requested range not satisfiable' },
+          count: null,
+        };
+      }
+      return { data: out.slice(from, Math.min(to, from + 999) + 1), error: null, count: out.length };
+    }
     if (!options?.head) return served(call);
     let out = [...(typeof rows === 'function' ? rows() : rows)];
     call.methods.forEach((method, i) => {
       const [col, value] = (call.args[i] ?? []) as [string, unknown];
       switch (method) {
         case 'select':
+        case 'abortSignal':
           break;
         case 'eq':
           out = out.filter((r) => r[col] === value);

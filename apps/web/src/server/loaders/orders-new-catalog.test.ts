@@ -349,12 +349,56 @@ function makeCallerClient(answers: {
     rls_cat_allowed_category_ids: { data: answers.allowed ?? [], error: null },
     ...answers.override,
   };
-  const rpc = vi.fn(async (name: string) => {
+  // Chainable, as supabase-js's rpc is: the two table-returning helpers are
+  // read page by page, filtered and ordered (B90), so `.eq`, `.order` and
+  // `.range` are applied to a list of rows the way PostgREST would. An error
+  // or a non-list answer passes through unchanged.
+  const rpc = vi.fn((name: string) => {
     const answer = byName[name];
-    if (!answer) throw new Error(`unexpected rpc ${name}`);
-    return answer;
+    if (!answer) return Promise.reject(new Error(`unexpected rpc ${name}`));
+    return rpcChain(answer);
   });
   return { rpc };
+}
+
+function rpcChain(answer: RpcAnswer) {
+  const filters: Array<[string, unknown]> = [];
+  const orders: string[] = [];
+  let window: [number, number] | null = null;
+  const resolved = (): RpcAnswer => {
+    if (answer.error || !Array.isArray(answer.data)) return answer;
+    let rows = answer.data as unknown[];
+    for (const [col, value] of filters) {
+      rows = rows.filter((r) => (r as Record<string, unknown> | null)?.[col] === value);
+    }
+    for (const col of [...orders].reverse()) {
+      rows = [...rows].sort((a, b) => {
+        const x = String((a as Record<string, unknown>)[col]);
+        const y = String((b as Record<string, unknown>)[col]);
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+    }
+    if (window) rows = rows.slice(window[0], Math.min(window[1], window[0] + 999) + 1);
+    return { ...answer, data: rows };
+  };
+  const chain = {
+    eq(col: string, value: unknown) {
+      filters.push([col, value]);
+      return chain;
+    },
+    order(col: string) {
+      orders.push(col);
+      return chain;
+    },
+    range(from: number, to: number) {
+      window = [from, to];
+      return chain;
+    },
+    then<T>(onOk: (v: RpcAnswer) => T, onErr?: (e: unknown) => T) {
+      return Promise.resolve(resolved()).then(onOk, onErr);
+    },
+  };
+  return chain;
 }
 
 async function catalogIds(
@@ -752,7 +796,7 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
 
 /* ---- long scope and name lists stay under the URL limits ---- */
 
-// A viewer may hold up to 500 category grants (user-categories.ts). In one
+// A viewer may hold up to 10,000 category grants (500 before B90). In one
 // `.in()` that is ~19.5 KB of URL: the local gateway answers 414 past ~8 KB
 // and production fails past ~15 KB after ~7 s of retries. RLS is bypassed in
 // this loader, so the grant list is the security filter and cannot simply be

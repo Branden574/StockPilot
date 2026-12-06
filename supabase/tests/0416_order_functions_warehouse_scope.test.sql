@@ -391,8 +391,11 @@ select is(
   'adm=true mgr=true mgrNo=false nobody=false outZ=false own=true req=false stf=false stfAB=true stfAp=true vwr=false vwrAp=true',
   'F1: orders:approve is held by the owner, the admin, the manager and the three granted members; not by the revoked manager, the requester, plain staff, the viewer, another organization''s manager or a member of no organization');
 select is(
-  (select string_agg(p.who || '=' || public.user_can_access_warehouse(p.id, :whA, 'write')::text
-                     || '/' || public.user_can_access_warehouse(p.id, :whB, 'write')::text, ' ' order by p.who collate "C")
+  -- Re-pinned by 0508 (S53; asked public.user_can_access_warehouse): the public gate
+  -- answers a session with no sign-in false about anyone since S53, so this fixture
+  -- check asks its definer-only twin, the same rule answered about any subject (0508 R2).
+  (select string_agg(p.who || '=' || public._subject_can_access_warehouse(p.id, :whA, 'write')::text
+                     || '/' || public._subject_can_access_warehouse(p.id, :whB, 'write')::text, ' ' order by p.who collate "C")
      from persona p),
   'adm=true/true mgr=true/true mgrNo=true/true nobody=false/false outZ=false/false own=true/true req=true/false '
   'stf=true/false stfAB=true/true stfAp=true/false vwr=false/false vwrAp=false/false',

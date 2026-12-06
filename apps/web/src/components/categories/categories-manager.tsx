@@ -603,8 +603,15 @@ function CategoryDialog({
       description: editing?.description ?? '',
       // A stored colour the app did not write (the Data API takes any text)
       // is never drawn; the editor opens on the default, so a rename saves a
-      // colour the server accepts (docket T14).
-      color: safeHexColor(editing?.color) ?? DEFAULT_EDIT_COLOR,
+      // colour the server accepts (docket T14). A category with no colour
+      // opens with none picked and keeps none unless one is picked (B158 g):
+      // an empty colour is left out of the save. A new category opens on the
+      // default.
+      color: editing
+        ? !editing.color
+          ? ''
+          : (safeHexColor(editing.color) ?? DEFAULT_EDIT_COLOR)
+        : DEFAULT_EDIT_COLOR,
       supportsSizes: editing?.supports_sizes ?? false,
       isSportsSubcategory: Boolean(editing?.sports_subcategory_key),
       subcategoryKey: builtInKey ?? (isCustom ? CUSTOM_SUBCATEGORY : NO_SUBCATEGORY),

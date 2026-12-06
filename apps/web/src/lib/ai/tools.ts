@@ -52,6 +52,7 @@ import { WarehousesService } from '@/server/services/warehouses';
 
 import {
   can,
+  canDistributeBundles,
   DELETED_REQUESTER_LABEL,
   OPEN_PURCHASE_ORDER_WARNING,
   OPEN_PURCHASE_ORDER_WARNING_MAX,
@@ -104,6 +105,13 @@ export interface ToolExecutor {
    * is done. A call that threw is read from its error (aiWriteToolResult).
    */
   auditResult?: (result: unknown) => AiWriteToolResult;
+  /**
+   * Whether the tool is offered to this member at all (toolDeclarations,
+   * offeredTool). Left out, it is offered to everyone who may chat. A tool
+   * that is not offered is left out of the list the model sees, and a call
+   * to it is answered as an unknown tool.
+   */
+  offeredTo?: (ctx: ServiceContext) => boolean;
   execute: (args: Record<string, unknown>, ctx: ServiceContext) => Promise<unknown>;
 }
 
@@ -2350,7 +2358,7 @@ const previewBundleDistributionTool: ToolExecutor = {
   declaration: {
     name: 'previewBundleDistribution',
     description:
-      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions — direct the user to /dashboard/bundles/<id> to confirm and ship.",
+      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions. The result's handOut field says what to tell the user about handing the kits out: follow it, because not every member may hand kits out.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -2367,6 +2375,10 @@ const previewBundleDistributionTool: ToolExecutor = {
       required: ['bundleId', 'quantity', 'warehouseId'],
     },
   },
+  // A dry run, gated like BundlesService.preview (items:read), so every
+  // member who may read items is offered it. Only the next step follows who
+  // may hand kits out (B158 s): see handOut below.
+  offeredTo: (ctx) => can(ctx, 'items:read'),
   async execute(args, ctx) {
     const svc = new BundlesService(ctx);
     const bundleId = String(args.bundleId ?? '');
@@ -2375,7 +2387,16 @@ const previewBundleDistributionTool: ToolExecutor = {
     if (!bundleId || !warehouseId) throw new ToolRefusal('bundleId and warehouseId are required');
     if (!Number.isFinite(quantity) || quantity <= 0)
       throw new ToolRefusal('quantity must be positive');
-    return svc.preview(bundleId, quantity, warehouseId);
+    const preview = await svc.preview(bundleId, quantity, warehouseId);
+    // Model-facing guidance, never shown as is. The kit page's Distribute is
+    // offered only to canDistributeBundles' members (manager or above with
+    // bundles:distribute, as the database's distribute_bundle asks), so only
+    // they are sent there; anyone else would find no way to hand kits out
+    // (B158 s).
+    const handOut = canDistributeBundles(ctx)
+      ? `To hand the kits out, direct the user to /dashboard/bundles/${bundleId} to confirm and ship.`
+      : 'This member cannot hand kits out. Do not send them to the kit page to do it; tell them to ask a manager to hand the kits out.';
+    return { ...preview, handOut };
   },
 };
 
@@ -3467,6 +3488,20 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   createScheduleEvent: createScheduleEventTool,
 };
 
-export function toolDeclarations(): FunctionDeclaration[] {
-  return Object.values(TOOL_CATALOG).map((t) => t.declaration);
+/** The tools offered to this member (ToolExecutor.offeredTo), as the model is given them. */
+export function toolDeclarations(ctx: ServiceContext): FunctionDeclaration[] {
+  return Object.values(TOOL_CATALOG)
+    .filter((t) => !t.offeredTo || t.offeredTo(ctx))
+    .map((t) => t.declaration);
+}
+
+/**
+ * The tool a call names, when it is one offered to this member; undefined
+ * otherwise, which both chat loops answer as an unknown tool.
+ */
+export function offeredTool(name: string, ctx: ServiceContext): ToolExecutor | undefined {
+  if (!Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return undefined;
+  const tool = TOOL_CATALOG[name];
+  if (!tool || (tool.offeredTo && !tool.offeredTo(ctx))) return undefined;
+  return tool;
 }

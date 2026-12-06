@@ -396,7 +396,10 @@ select is(
             $e$        select user_id from public._notify_recipients(new.organization_id)$e$))
           || '|' || p.prosecdef::text || '|' || p.proconfig::text
      from pg_proc p where p.oid = 'public._notify_order_request_changes()'::regprocedure),
-  'ca103ffa6669cdb7b885099c9a794fb5|438e676429dda6fb9d2b8faee8d6dd59|true|{search_path=public}',
+  -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5|438e676429dda6fb9d2b8faee8d6dd59|...):
+  -- the two loop sources ask the definer-only twin (two lines tagged -- S53); pointed back
+  -- at the public gate the body is ca103ffa exactly (0508 R3).
+  '28ebc201defa5d57d8ea10ee34c4521e|5463d34abd3a233035d90b847b130c33|true|{search_path=public}',
   'T7a: _notify_order_request_changes is 0395''s body (438e6764) with exactly the two loop sources and the requester''s membership term changed');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, $a$

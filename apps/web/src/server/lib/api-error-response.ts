@@ -172,8 +172,9 @@ export function answerModuleState(
  *
  *   - outside the caller's warehouses: 403 with its own words (app text), as
  *     v1/cycle-counts/route.ts and v1/items/route.ts answer it. The phone's
- *     outbox treats a 403 as final (drain-failure.ts), where the 500 this
- *     used to be was sent again for ever;
+ *     outbox parks a 403 once it has made sure the refusal is not the
+ *     authenticator answer, keeping the row until then (drain-failure.ts),
+ *     where the 500 this used to be was sent again for ever;
  *   - the caller's own access could not be read (accessUnreadable): 503 with
  *     Retry-After and core's sentence, which claims no scope. Another try may
  *     work, and the outbox sends it again. Reported as a warning: the failed

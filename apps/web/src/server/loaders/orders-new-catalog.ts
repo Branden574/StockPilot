@@ -35,7 +35,7 @@ import {
   startEarlyHiddenRead,
   withoutRecentlyHidden,
 } from '@/server/services/lib/order-catalog-hidden';
-import { fetchAllRows } from '@/server/services/lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from '@/server/services/lib/paginate';
 import { SIGN_PATHS_PER_CALL } from '@/server/services/lib/storage-sign-limiter';
 
 import type { Role } from '@stockpilot/core';
@@ -552,6 +552,42 @@ function readUuidPairs(
   });
 }
 
+/**
+ * readUuidPairs over every page of a set-returning scope helper (docket B90,
+ * part 4). A GET RPC is cut at PostgREST's max_rows (1000) like any read, so
+ * one unranged call kept only the first 1000 (organization, category) or
+ * (warehouse, charter) rows of ALL the caller's organizations and warehouses,
+ * and the key silently narrowed. `page` builds one window, already filtered to
+ * what the key uses and ordered, with the RPC's literal name at its call (the
+ * stock-write guard refuses a name it cannot read). Each page goes through
+ * readUuidPairs, so a failed page still throws "catalog scope: <name> failed"
+ * and a page that is not a list "unexpected shape". Past LOOKUP_ROW_CEILING
+ * rows it keeps the first ones (a narrower key, never a wider one) and
+ * reports it once.
+ */
+async function readUuidPairsPaged(
+  label: string,
+  page: (from: number, to: number) => PromiseLike<RpcResult>,
+  first: string,
+  second: string,
+  organizationId: string,
+): Promise<Array<[string, string]>> {
+  const ceiling = LOOKUP_ROW_CEILING;
+  const cap = ceiling + 1;
+  const out: Array<[string, string]> = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const to = Math.min(from + PAGE_SIZE, cap) - 1;
+    const rows = readUuidPairs(label, await page(from, to), first, second);
+    for (const r of rows) out.push(r);
+    if (rows.length < to - from + 1 || out.length >= cap) break;
+  }
+  if (out.length > ceiling) {
+    reportLookupCeiling(`orders_new.catalog_scope.${label}`, { organizationId });
+    return out.slice(0, ceiling);
+  }
+  return out;
+}
+
 function scopeKey(scope: CatalogScope): string {
   if (scope.charterIds === null && scope.categoryIds === null) return FULL_CATALOG_SCOPE_KEY;
   if (scope.charterIds !== null && !scope.generic && scope.charterIds.length === 0) {
@@ -633,28 +669,41 @@ export async function resolveCatalogScopeKey(
   // is a literal at its call: the stock-write guard
   // (inventory-list-invalidation.guard.test.ts) refuses an RPC it cannot name.
   const get = { get: true } as const;
-  const [fullRes, assignedRes, pairsRes, unrestrictedRes, allowedRes] = await Promise.all([
+  // The two helpers that return tables are read page by page, each filtered
+  // to the one warehouse or organization the key uses (B90); the three that
+  // return a set of ids are bounded by a person's warehouses and organizations.
+  const [fullRes, assignedRes, charterPairs, unrestrictedRes, categoryPairs] = await Promise.all([
     supabase.rpc('rls_inv_read_full_warehouse_ids', undefined, get),
     supabase.rpc('rls_inv_read_assigned_warehouse_ids', undefined, get),
-    supabase.rpc('rls_inv_read_warehouse_charter_ids', undefined, get),
+    readUuidPairsPaged(
+      'rls_inv_read_warehouse_charter_ids',
+      (from, to) =>
+        supabase
+          .rpc('rls_inv_read_warehouse_charter_ids', undefined, get)
+          .eq('warehouse_id', warehouseId)
+          .order('charter_id', { ascending: true })
+          .range(from, to),
+      'warehouse_id',
+      'charter_id',
+      viewer.organizationId,
+    ),
     supabase.rpc('rls_cat_unrestricted_org_ids', undefined, get),
-    supabase.rpc('rls_cat_allowed_category_ids', undefined, get),
+    readUuidPairsPaged(
+      'rls_cat_allowed_category_ids',
+      (from, to) =>
+        supabase
+          .rpc('rls_cat_allowed_category_ids', undefined, get)
+          .eq('organization_id', viewer.organizationId)
+          .order('category_id', { ascending: true })
+          .range(from, to),
+      'organization_id',
+      'category_id',
+      viewer.organizationId,
+    ),
   ]);
   const fullWarehouses = readUuidSet('rls_inv_read_full_warehouse_ids', fullRes);
   const assignedWarehouses = readUuidSet('rls_inv_read_assigned_warehouse_ids', assignedRes);
-  const charterPairs = readUuidPairs(
-    'rls_inv_read_warehouse_charter_ids',
-    pairsRes,
-    'warehouse_id',
-    'charter_id',
-  );
   const unrestrictedOrgs = readUuidSet('rls_cat_unrestricted_org_ids', unrestrictedRes);
-  const categoryPairs = readUuidPairs(
-    'rls_cat_allowed_category_ids',
-    allowedRes,
-    'organization_id',
-    'category_id',
-  );
 
   const sortedUnique = (ids: string[]) => [...new Set(ids)].sort();
   const fullWarehouse = fullWarehouses.has(warehouseId);
@@ -997,8 +1046,8 @@ async function loadCatalogItemsUncached(
   if (scope.categoryIds === null) {
     items = await readItems(null);
   } else {
-    // A viewer can hold up to 500 category grants (user-categories.ts), about
-    // 19.5 KB in one `.in()`: past the local gateway's 8 KB and past
+    // A viewer can hold up to 10,000 category grants (LOOKUP_ROW_CEILING,
+    // B90; 500 before), 500 alone about 19.5 KB in one `.in()`: past the local gateway's 8 KB and past
     // production's limit, where the read would fail after ~7 s of retries.
     // So the grants go out in batches sized to leave room for the charter
     // list that shares the URL, and the batches' rows are merged in (name,

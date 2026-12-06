@@ -91,8 +91,22 @@ export const createScheduleEventSchema = scheduleEventBaseSchema
   .refine(bundleLinkageAllOrNone.check, bundleLinkageAllOrNone.msg);
 export type CreateScheduleEventInput = z.infer<typeof createScheduleEventSchema>;
 
+/**
+ * An edit clears an optional text field with null (B158 e). The base schema
+ * reads '' as "left out", which keeps the stored text, so the web's edit form
+ * sends null for a field the event had and the person emptied; text is still
+ * trimmed, and '' or a left-out key still leaves the field as it is.
+ */
+const clearableText = (max: number) =>
+  z.preprocess(emptyToUndefined, z.string().max(max).trim().nullable().optional());
+
 export const updateScheduleEventSchema = scheduleEventBaseSchema
   .partial()
+  .extend({
+    locationText: clearableText(500),
+    requesterName: clearableText(200),
+    details: clearableText(5000),
+  })
   .refine(
     (v) => {
       if (v.startsAt === undefined || v.endsAt === undefined) return true;

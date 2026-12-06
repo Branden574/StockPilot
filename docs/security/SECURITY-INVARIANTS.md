@@ -506,6 +506,24 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   assumed: 0421's test (S4) asserts that no policy names the function, that
   nothing depends on it and that no other function's code calls it, and S2
   and S5 that only `postgres` and `service_role` may execute it.
+- **Subject gates (S53, 0508)**: `user_can_access_warehouse` and
+  `user_can_access_inventory` left allowlist E. They answer only when the
+  person asked about is the caller (`auth.uid()`), the caller is an admin of
+  the warehouse's organization, or the request carries the service role;
+  anyone else named gets false. That check is in their own code, so INV-25
+  judges them on their bodies. Code that asks about another member
+  (`assign_picking`'s picker check, the New order request audience in
+  `_notify_order_request_changes`, the purchase order notice reader
+  `_notify_po_readable_by`) calls the definer-only twins
+  `_subject_can_access_warehouse` / `_subject_can_access_inventory` (no API
+  role may execute them). INV-43 holds every function body and policy to
+  passing the caller (`auth.uid()` in any wrapping, or a variable the body
+  declares once from it and never changes by `:=`, a `v = ...` statement,
+  INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
+  tell apart count as not the caller), with INV-43b as its control. INV-44
+  allows only those three functions to name a twin (no other function, view
+  or policy), with INV-44b as its control. Operator SQL with no sign-in gets
+  false from the public gates and should call the twins.
 - **Tested at**: INV-25 (the sweep), INV-26 (allowlist E polices itself: no
   stale entry, and no entry that writes), with INV-29, INV-30, INV-30b and
   INV-30c as the controls. What INV-26 judges:
@@ -589,9 +607,8 @@ Three design points in that pair of assertions are load-bearing, the same way
 the trigger-return exclusion and the self-policing allowlist are under INV-B1.
 
 **The allowlist cannot be used as a bypass, and it is not a place to park a
-writer.** Its 14 entries are read-only predicates — the `*_in_org` FK-org
-guards, `user_can_access_inventory`/`user_can_access_warehouse`,
-`module_enabled`, `org_can_enable_module`, `org_effective_tier` — that RLS
+writer.** Its 15 entries are read-only predicates — the `*_in_org` FK-org
+guards, `module_enabled`, `org_can_enable_module`, `org_effective_tier` — that RLS
 policies and other function bodies evaluate *as the user*, which is precisely
 why INV-C1 requires them to keep `authenticated` `EXECUTE`. Each answers a
 boolean about a caller-supplied uuid — `assert_location_in_org` returns void and

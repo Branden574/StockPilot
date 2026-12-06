@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { can, canDistributeBundles } from '@stockpilot/core';
+import { can, canDistributeBundles, canManageBundles } from '@stockpilot/core';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { createClient } from '@/lib/supabase/server';
@@ -51,12 +51,18 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
     return <ModuleUnavailable moduleId="bundles" access={moduleAccess} />;
   }
   const ctx = await requireOrgContext();
-  const canManage = can(ctx, 'bundles:manage');
+  // New, Edit, Archive and Assemble need manager or above as well as
+  // bundles:manage, as the database does (canManageBundles, B158 t).
+  const canManage = canManageBundles(ctx);
   // Same visibility gate as the bundles list page — without it, an UNgranted
   // viewer could still open any bundle's recipe + distribution history by
   // direct URL (bundles RLS is org-member-wide). Holding bundles:distribute
   // still OPENS the page, as it does the list.
-  if (!can(ctx, 'bundles:read') && !can(ctx, 'bundles:distribute') && !canManage) {
+  if (
+    !can(ctx, 'bundles:read') &&
+    !can(ctx, 'bundles:distribute') &&
+    !can(ctx, 'bundles:manage')
+  ) {
     redirect('/dashboard');
   }
   // The Distribute BUTTON is offered only where the database will accept it:

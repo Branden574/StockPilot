@@ -516,6 +516,19 @@ describe('Order page, Classic DOM', () => {
   }
 });
 
+// B7: the side column is a complementary landmark; a screen reader lists it by
+// name. Only the attribute is new, so nothing visible changes.
+describe('Order page side column name', () => {
+  it('names the side column "Order details"', async () => {
+    SCENARIOS[0]!.setup();
+    vi.stubEnv('NEXT_PUBLIC_LIQUID_GLASS', 'off');
+    const view = render(await OrderDetailPage({ params: Promise.resolve({ id: ORDER_ID }) }));
+    const asides = [...view.container.querySelectorAll('aside')];
+    expect(asides.map((a) => a.getAttribute('aria-label'))).toEqual(['Order details']);
+    view.unmount();
+  });
+});
+
 /**
  * THE PHONE'S LINE LIST (Liquid Glass, fidelity lane phone;
  * Order-Detail-Mobile.dc.html, the lines card's .mob-f list). At 760 px and

@@ -1732,7 +1732,10 @@ select is(
        -- 438e676429dda6fb9d2b8faee8d6dd59): the New order request alert follows
        -- orders:approve and warehouse write, and the requester is pinged only
        -- while a member; no check in this suite reads who is told.
-       ('public._notify_order_request_changes()',                     'ca103ffa6669cdb7b885099c9a794fb5'),
+       -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
+       -- audience asks the definer-only twin (0508 R3); no check in this suite reads who
+       -- is told.
+       ('public._notify_order_request_changes()',                     '28ebc201defa5d57d8ea10ee34c4521e'),
        ('public._validate_order_request_status_transition()',         'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.tg_order_requests_insert_guard()',                    'caf69f8a23d03b9bfa6ea87a9cf94077'),
        ('public.tg_order_request_lines_guard()',                      'd899924c0f8fc1dfae4e8be7bd4c5cad'),
@@ -1755,7 +1758,10 @@ select is(
        ('public.has_permission(uuid,text)',                           'cc0accdad7e2fdf4f88aa82aa887e85f'),
        -- Re-pinned by 0505 (was 8a214b77e32a052ca3bf07a2be39a8ae): the act-as expiry term
        -- in its member CTE (docket S47); real members are answered as before.
-       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      'f80f6ad98ba24e160661117f2c146091'),
+       -- Re-pinned by 0508 (S53; was f80f6ad98ba24e160661117f2c146091): it answers only for
+       -- the caller, an admin or the service role (0508 R2); every caller here asks about
+       -- itself.
+       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      'b265555a641983bf4a708eb7c4c0a75f'),
        ('public.is_org_member(uuid)',                                 '76492a6556e9f6a7c33d942aa9726f9f'),
        -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes

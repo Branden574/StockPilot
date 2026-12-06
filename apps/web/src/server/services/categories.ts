@@ -505,8 +505,11 @@ export class CategoriesService {
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('*')
-      .single();
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // A filtered update that matches no row is not an error: only the
+    // returned row proves a category of this organization changed (B158 c).
+    if (!data) throw new ServiceError('not_found', 'Category not found.');
     void audit(
       {
         event: 'category.updated',

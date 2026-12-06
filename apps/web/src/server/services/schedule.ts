@@ -85,6 +85,15 @@ export interface ScheduleEventDetail extends ScheduleEventRow {
    *  bundle fields. null when it has none, or when the read failed
    *  (reported); bundleDistributed is false then too. */
   bundleDistribution: ScheduleEventDistribution | null;
+  /**
+   * B158 (r): the event is in progress with a kit, quantity and kit
+   * warehouse, has no hand-out of its own, and the same kit was handed out
+   * with no event named since the event was made (from the kit's page or the
+   * API). That hand-out does not count for the event, so completing the event
+   * hands the kit out again; the page asks before Mark complete. For display:
+   * false when the read failed (reported).
+   */
+  kitHandedOutWithoutEvent: boolean;
 }
 
 // Embed only warehouse — that FK is unambiguous (warehouse_id →
@@ -292,6 +301,39 @@ async function loadEventDistribution(
 }
 
 /**
+ * ScheduleEventDetail.kitHandedOutWithoutEvent: whether the event's kit was
+ * handed out with no event named since the event was made, read only for an
+ * event in progress with a whole kit (anything else is false, unread). The
+ * caller passes no event that has its own hand-out. For DISPLAY: a failed
+ * read, or an answer that is not a list, is reported and reads false.
+ */
+async function loadKitHandedOutWithoutEvent(
+  ctx: ServiceContext,
+  event: Pick<
+    ScheduleEventRow,
+    'status' | 'bundleId' | 'bundleQuantity' | 'bundleWarehouseId' | 'createdAt'
+  >,
+): Promise<boolean> {
+  if (event.status !== 'in_progress') return false;
+  if (!event.bundleId || !event.bundleQuantity || !event.bundleWarehouseId) return false;
+  try {
+    const res = await ctx.supabase
+      .from('bundle_distributions')
+      .select('id')
+      .eq('organization_id', ctx.organizationId)
+      .eq('bundle_id', event.bundleId)
+      .is('schedule_event_id', null)
+      .gte('distributed_at', event.createdAt)
+      .limit(1);
+    if (res.error) throw new Error(postgrestErrorText(res.error, res));
+    return listRows<{ id: string }>('bundle_distributions', res).length > 0;
+  } catch (err) {
+    reportDegradedRead('schedule.kit_handed_out_without_event', err, { events: 1 });
+    return false;
+  }
+}
+
+/**
  * Batched creator-name lookup. Takes the unique createdBy ids off a
  * page of events and returns Map<userId, displayName>. Skipped (empty
  * map returned) if user_profiles isn't readable for some reason —
@@ -416,10 +458,13 @@ export class ScheduleService {
       loadCreatorNames(this.ctx, [data as { created_by?: string }]),
       loadEventDistribution(this.ctx, id),
     ]);
+    const row = mapRow(data as Record<string, unknown>, creators);
     return {
-      ...mapRow(data as Record<string, unknown>, creators),
+      ...row,
       bundleDistributed: distribution !== null,
       bundleDistribution: distribution,
+      kitHandedOutWithoutEvent:
+        distribution === null && (await loadKitHandedOutWithoutEvent(this.ctx, row)),
     };
   }
 
@@ -895,6 +940,11 @@ export class ScheduleService {
       // Distribute to (canDistributeBundles, the page's own rule) is told to
       // hand it out there, and `details.kitId` lets the Schedule page put a
       // link to that page on the message; anyone else is told to ask a manager.
+      //
+      // `details.savedStatus` says the completion itself was saved, so the
+      // event page shows the event as completed at once and draws itself
+      // again (B158 n, q). It kept offering Mark complete, and a second press
+      // answered "Event marked complete." with nothing handed out.
       const mayRetry = canDistributeBundles(this.ctx);
       const next = mayRetry ? KIT_HAND_OUT_RETRY : KIT_HAND_OUT_ASK_A_MANAGER;
       throw new ServiceError(
@@ -903,7 +953,9 @@ export class ScheduleService {
           ? `Event marked complete, but the bundle could not be distributed. ${next}`
           : `Event marked complete, but bundle distribution failed: ` +
               `${autoDistFailed.message.replace(/\.$/, '')}. ${next}`,
-        mayRetry ? { kitId: autoDistFailed.bundleId } : undefined,
+        mayRetry
+          ? { kitId: autoDistFailed.bundleId, savedStatus: 'completed' }
+          : { savedStatus: 'completed' },
       );
     }
 

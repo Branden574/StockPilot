@@ -281,6 +281,22 @@ export function canDistributeBundles(ctx: {
 }
 
 /**
+ * Whether to OFFER New, Edit, Archive, Restore and Assemble on the kits pages
+ * (B158 t). bundles:manage alone is not enough: the bundles_insert and
+ * bundles_update policies admit manager or above only (0140), and
+ * assemble_bundle asks has_org_role(org, 'manager') itself, so staff granted
+ * bundles:manage by an override were offered buttons the database refused.
+ * The control follows both, as canDistributeBundles does: the permission
+ * (overrides apply) AND manager or above (the same role floor).
+ */
+export function canManageBundles(ctx: {
+  readonly role: Role;
+  readonly permissions?: ReadonlySet<Permission>;
+}): boolean {
+  return roleCanHandOutKits(ctx.role) && can(ctx, 'bundles:manage');
+}
+
+/**
  * Whether a member's ROLE lets them hand out a kit, whatever their
  * permissions. distribute_bundle's body reads the kit with SELECT ... FOR
  * UPDATE, which the bundles_update policy's USING filters (manager or above),

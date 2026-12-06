@@ -179,10 +179,13 @@ insert into persona (who, id) values
   ('dis', :dis), ('exp', :exp), ('pend', :pend), ('nobody', :nobody), ('ptl', :ptl), ('both', :both), ('seat', :seat);
 
 create temp table fn (name text primary key, sig text, param text, line boolean, call text, old_md5 text, new_md5 text);
+-- Re-pinned by 0508 (S53; assign_picking was d6e8dc7c2f92863a88ed381dc883637c ->
+-- d7dd701430f6e6835d9fbe73cff5df45): its picker check asks the definer-only twin, one line
+-- tagged -- S53, so both its values carry that line; 0508 R3 proves it is the only change.
 insert into fn (name, sig, param, line, call, old_md5, new_md5) values
   ('approve_order_request',       'public.approve_order_request(uuid)',             'p_id',       false, 'select public.approve_order_request(%L)',                         '0fb614dd15db280a97641ae0ac2673b0', '96e1b3bac997a88e9ac7e230d14f43af'),
   ('approve_partial',             'public.approve_partial(uuid)',                   'p_id',       false, 'select public.approve_partial(%L)',                               '897c53295f88b0bac7dcc03edd07211f', '155e9e7985033b6030248760261a6a9c'),
-  ('assign_picking',              'public.assign_picking(uuid, uuid)',              'p_order_id', false, 'select public.assign_picking(%L, ''58800000-0000-0000-0000-0000000000a2'')', 'd6e8dc7c2f92863a88ed381dc883637c', 'd7dd701430f6e6835d9fbe73cff5df45'),
+  ('assign_picking',              'public.assign_picking(uuid, uuid)',              'p_order_id', false, 'select public.assign_picking(%L, ''58800000-0000-0000-0000-0000000000a2'')', '707b990038d585a9830c84215ac997b7', '5ed9b12743ea8c600d57d7dec692766d'),
   ('cancel_order_request',        'public.cancel_order_request(uuid, text)',        'p_id',       false, 'select public.cancel_order_request(%L, ''Plans changed'')',       'dfbd31ed1083df82ae6de3cbb13b6c27', 'bf4aefeecb77b031edfda0414a507be8'),
   ('claim_picking',               'public.claim_picking(uuid)',                     'p_order_id', false, 'select public.claim_picking(%L)',                                 '8a7b50496e509034589757d1836a5276', 'e1329412b97a4f9607a1fb74e05fe175'),
   ('close_partial',               'public.close_partial(uuid)',                     'p_id',       false, 'select public.close_partial(%L)',                                 '44852737eedc1959e887b8621925d157', 'f0097da454213eaad6e384b3b0e59e4a'),

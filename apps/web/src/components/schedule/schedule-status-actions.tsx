@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { kitPageToastOptions } from '@/components/schedule/kit-page-toast';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { updateScheduleEventAction } from '@/server/actions/schedule';
 
 type Status = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
@@ -14,7 +15,20 @@ type Status = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
 interface Props {
   eventId: string;
   currentStatus: Status;
+  /**
+   * The event's kit was handed out with no event named since the event was
+   * made (ScheduleService.get's kitHandedOutWithoutEvent; false with Bundles
+   * off, where completing hands nothing out). Mark complete asks first.
+   */
+  kitHandedOutWithoutEvent?: boolean;
 }
+
+/**
+ * B158 (r): a hand-out from the kit's page that did not name this event does
+ * not count for it, so completing the event hands the kit out again.
+ */
+const KIT_HANDED_OUT_WITHOUT_EVENT =
+  'This kit has already been handed out without this event. Completing the event will hand it out again.';
 
 /**
  * One-click status flips on the event detail page. Saves the user
@@ -35,9 +49,32 @@ interface Props {
  * page's Edit, with the ink button last, as PageHeader orders its slots
  * (DESIGN-SPEC 6.1: secondary actions first, the commit action rightmost).
  */
-export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
+/**
+ * The status a refused answer says was saved anyway: ScheduleService.update's
+ * "Event marked complete, but ..." conflict carries `details.savedStatus`
+ * (the completion stands; only the kit's hand-out failed). Null otherwise.
+ */
+function savedStatusOf(details: Record<string, unknown> | undefined): Status | null {
+  return details?.savedStatus === 'completed' ? 'completed' : null;
+}
+
+export function ScheduleStatusActions({
+  eventId,
+  currentStatus,
+  kitHandedOutWithoutEvent = false,
+}: Props) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<Status | null>(null);
+  const [confirmComplete, setConfirmComplete] = React.useState(false);
+  // B158 (n, q): after a "marked complete, but" answer the buttons show the
+  // saved status at once, and the page is drawn again. It kept showing Mark
+  // complete, and a second press said "Event marked complete." with nothing
+  // handed out. A new status from the page replaces this, and is the end of
+  // it: once the page moves off the status it was saved from, it is dropped,
+  // so a later Reopen then Start in the same visit shows Mark complete again.
+  const [saved, setSaved] = React.useState<{ from: Status; to: Status } | null>(null);
+  if (saved && saved.from !== currentStatus) setSaved(null);
+  const status = saved && saved.from === currentStatus ? saved.to : currentStatus;
 
   async function flip(next: Status, label: string) {
     if (busy) return;
@@ -48,6 +85,11 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
         const kitPage = kitPageToastOptions(res.error.details, (href) => router.push(href));
         if (kitPage) toast.error(res.error.message, kitPage);
         else toast.error(res.error.message);
+        const savedStatus = savedStatusOf(res.error.details);
+        if (savedStatus) {
+          setSaved({ from: currentStatus, to: savedStatus });
+          router.refresh();
+        }
         return;
       }
       // A completion saved without its kit handed out (Bundles is off) says
@@ -60,7 +102,7 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
     }
   }
 
-  if (currentStatus === 'scheduled') {
+  if (status === 'scheduled') {
     return (
       <>
         <Button
@@ -93,7 +135,7 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
     );
   }
 
-  if (currentStatus === 'in_progress') {
+  if (status === 'in_progress') {
     return (
       <>
         <Button
@@ -113,7 +155,11 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
           type="button"
           variant="default"
           disabled={busy !== null}
-          onClick={() => flip('completed', 'Event marked complete.')}
+          onClick={() =>
+            kitHandedOutWithoutEvent
+              ? setConfirmComplete(true)
+              : flip('completed', 'Event marked complete.')
+          }
         >
           {busy === 'completed' ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -122,6 +168,22 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
           )}
           Mark complete
         </Button>
+        {kitHandedOutWithoutEvent ? (
+          // Asked before anything is saved (B158 r); the words are the page's
+          // own (Mark complete, Cancel) and the approved sentence.
+          <DestructiveConfirm
+            open={confirmComplete}
+            onOpenChange={setConfirmComplete}
+            title="Mark complete"
+            description={KIT_HANDED_OUT_WITHOUT_EVENT}
+            confirmLabel="Mark complete"
+            pending={busy === 'completed'}
+            onConfirm={async () => {
+              await flip('completed', 'Event marked complete.');
+              setConfirmComplete(false);
+            }}
+          />
+        ) : null}
       </>
     );
   }
