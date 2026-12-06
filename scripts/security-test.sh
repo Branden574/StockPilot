@@ -924,6 +924,10 @@ PGTAP_TESTS=(
   # warehouse's organization or the service role; the code that asks about
   # another member calls the definer-only twins (INV-43 holds every caller).
   supabase/tests/0508_subject_gates_answer_for_the_caller.test.sql
+  # Act-as seat expiry in member checks (0509): the maintenance guard's local
+  # owner check, create_rental's borrower check and caller_is_warehouse_scoped
+  # carry the expiry term the access gates carry since 0505.
+  supabase/tests/0509_act_as_expiry_in_member_checks.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current
