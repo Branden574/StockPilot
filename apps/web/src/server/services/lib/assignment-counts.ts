@@ -17,6 +17,10 @@ export interface AssignmentUserCounts {
   byCharter: Map<string, number>;
 }
 
+/** One time limit for all of an Admin page's count reads together, so a slow
+ *  count cannot hold the page: past it every unfinished count is null. */
+export const ADMIN_COUNTS_TIME_LIMIT_MS = 8_000;
+
 /**
  * How many distinct people are assigned to each warehouse and each charter of
  * the organization, for the Users columns of Admin > Warehouses and
@@ -31,21 +35,25 @@ export interface AssignmentUserCounts {
  * may be short. A failed read throws; the caller decides what the page shows.
  *
  * The read is under RLS (uwa_select_own: own rows, or an admin), as the
- * embeds were.
+ * embeds were. `signal` stops every page at the caller's time limit (an
+ * aborted page fails the read).
  */
 export async function readAssignmentUserCounts(
   ctx: ServiceContext,
   lookup: string,
+  signal?: AbortSignal,
 ): Promise<AssignmentUserCounts | null> {
   const ceiling = LOOKUP_ROW_CEILING;
   const rows = await fetchAllRows<AssignmentRow>(
-    (from, to) =>
-      ctx.supabase
+    (from, to) => {
+      const q = ctx.supabase
         .from('user_warehouse_assignments')
         .select('id, user_id, warehouse_id, charter_id')
         .eq('organization_id', ctx.organizationId)
         .order('id', { ascending: true })
-        .range(from, to),
+        .range(from, to);
+      return signal ? q.abortSignal(signal) : q;
+    },
     { cap: ceiling + 1, requireList: 'user_warehouse_assignments' },
   );
   if (rows.length > ceiling) {

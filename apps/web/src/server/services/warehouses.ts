@@ -9,7 +9,7 @@ import { mapWithConcurrency } from '@/lib/supabase/in-filter';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
-import { readAssignmentUserCounts } from './lib/assignment-counts';
+import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
@@ -42,6 +42,14 @@ export const createWarehouseSchema = z.object({
   status: z.enum(['active', 'inactive', 'archived']).default('active'),
 });
 export type CreateWarehouseInput = z.infer<typeof createWarehouseSchema>;
+
+/**
+ * The most warehouses Admin > Warehouses counts items for, one HEAD count
+ * each (docket B90, part 2). The first ones by name get a count; any past it
+ * show a dash, as a count that could not be read does, reported once. Far
+ * above any organization today; it bounds the requests one page view makes.
+ */
+export const ADMIN_COUNT_MAX_WAREHOUSES = 200;
 
 export const updateWarehouseSchema = createWarehouseSchema.partial();
 export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
@@ -138,7 +146,9 @@ export class WarehousesService {
    * max_rows (1000) with no error, so each cell stopped at 1,000, and Items
    * counted archived and deleted items, disagreeing with the warehouse page.
    * Now: Items is an exact HEAD count per warehouse with the warehouse
-   * page's predicate (active, not deleted), at most 4 in flight; Users comes
+   * page's predicate (active, not deleted), at most 4 in flight, for at most
+   * ADMIN_COUNT_MAX_WAREHOUSES warehouses, all within one time limit
+   * (ADMIN_COUNTS_TIME_LIMIT_MS); Users comes
    * from one paged read of the assignments (readAssignmentUserCounts). A
    * count that cannot be read is null (reported), never a wrong number.
    */
@@ -234,16 +244,31 @@ export class WarehousesService {
     items: Map<string, number | null>;
     users: Map<string, number> | null;
   }> {
+    // One deadline for every count read of this page view: an aborted read
+    // answers an error, so its count is null and the page still renders.
+    const signal = AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS);
+    const counted = warehouseIds.slice(0, ADMIN_COUNT_MAX_WAREHOUSES);
+    if (warehouseIds.length > counted.length) {
+      void reportError(new Error('Admin warehouse item counts capped'), {
+        tag: 'admin_counts.warehouse_items_capped',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+        extra: { warehouses: warehouseIds.length, counted: counted.length },
+      });
+    }
     const [itemCounts, users] = await Promise.all([
-      mapWithConcurrency(warehouseIds, 4, async (warehouseId) => {
+      mapWithConcurrency(counted, 4, async (warehouseId) => {
         const res = await this.ctx.supabase
           .from('inventory_items')
           .select('id', { count: 'exact', head: true })
           .eq('organization_id', this.ctx.organizationId)
           .eq('warehouse_id', warehouseId)
           .eq('status', 'active')
-          .is('deleted_at', null);
+          .is('deleted_at', null)
+          .abortSignal(signal);
         if (res.error || typeof res.count !== 'number') {
+          // Past the time limit: null, reported once below, not per warehouse.
+          if (signal.aborted) return null;
           void reportError(new Error('Admin warehouse item count unreadable'), {
             tag: 'admin_counts.warehouse_items',
             level: 'warning',
@@ -257,7 +282,7 @@ export class WarehousesService {
         }
         return res.count;
       }),
-      readAssignmentUserCounts(this.ctx, 'warehouses.list.assignments').catch((e: unknown) => {
+      readAssignmentUserCounts(this.ctx, 'warehouses.list.assignments', signal).catch((e: unknown) => {
         void reportError(e, {
           tag: 'admin_counts.warehouse_users',
           level: 'warning',
@@ -266,8 +291,15 @@ export class WarehousesService {
         return null;
       }),
     ]);
+    if (signal.aborted) {
+      void reportError(new Error('Admin warehouse counts reached their time limit'), {
+        tag: 'admin_counts.time_limit',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+      });
+    }
     return {
-      items: new Map(warehouseIds.map((id, i) => [id, itemCounts[i] ?? null])),
+      items: new Map(counted.map((id, i) => [id, itemCounts[i] ?? null])),
       users: users?.byWarehouse ?? null,
     };
   }

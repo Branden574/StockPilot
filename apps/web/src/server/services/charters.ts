@@ -6,7 +6,7 @@ import { reportError } from '@/lib/error-reporter';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
-import { readAssignmentUserCounts } from './lib/assignment-counts';
+import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
@@ -176,7 +176,10 @@ export class ChartersService {
    * The Warehouses and Users counts of list({ withCounts }), per charter.
    * Each column is null as a whole when its read fails or reaches its
    * ceiling (listPairs stops at LOOKUP_ROW_CEILING links and reports it; at
-   * that many a charter's count may be short).
+   * that many a charter's count may be short). No read fans out per charter:
+   * two paged reads, each bounded by the ceiling; the assignments read also
+   * stops at ADMIN_COUNTS_TIME_LIMIT_MS. listPairs is shared with other pages
+   * and keeps its own behaviour.
    */
   private async readCounts(): Promise<{
     warehouses: Map<string, number> | null;
@@ -190,7 +193,11 @@ export class ChartersService {
       new WarehouseChartersService(this.ctx)
         .listPairs()
         .catch(report('admin_counts.charter_warehouses')),
-      readAssignmentUserCounts(this.ctx, 'charters.list.assignments').catch(
+      readAssignmentUserCounts(
+        this.ctx,
+        'charters.list.assignments',
+        AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS),
+      ).catch(
         report('admin_counts.charter_users'),
       ),
     ]);
