@@ -126,13 +126,13 @@ export function blockedOf(raw: unknown): string {
  */
 export function pathClassOf(rawBlocked: unknown, rawDocument: unknown): SameOriginPathClass | null {
   const blocked = str(rawBlocked, 4096)?.trim();
-  const document = str(rawDocument, 4096)?.trim();
-  if (!blocked || !document) return null;
+  const doc = str(rawDocument, 4096)?.trim();
+  if (!blocked || !doc) return null;
   let b: URL;
   let d: URL;
   try {
     b = new URL(blocked);
-    d = new URL(document);
+    d = new URL(doc);
   } catch {
     return null;
   }

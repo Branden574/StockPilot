@@ -141,3 +141,15 @@ describe("THEME_FIRST_PAINT_SCRIPT does what next-themes' script does", () => {
     expect(results[1]!.className).toBe('');
   });
 });
+
+describe('the provider cannot be given settings the head script does not know (B17 review N2)', () => {
+  it('ThemeProvider takes children only', () => {
+    // @ts-expect-error forcedTheme is not a prop: the head script could not follow it.
+    void (<ThemeProvider forcedTheme="dark">x</ThemeProvider>);
+    // @ts-expect-error storageKey is not a prop either.
+    void (<ThemeProvider storageKey="other">x</ThemeProvider>);
+    expect(nextThemesScript()).toContain(
+      '("class","theme","system",null,["light","dark"],null,true,true)',
+    );
+  });
+});

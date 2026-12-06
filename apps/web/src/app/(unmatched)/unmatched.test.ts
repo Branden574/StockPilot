@@ -56,6 +56,31 @@ describe('an address under a signed-in prefix that matches no page', () => {
     expect(folders).toEqual([...REPORT_ONLY_CSP_PREFIXES].sort());
   });
 
+  // Review S2. A loading.tsx here would put the page inside Suspense: the
+  // shell would stream with 200 before notFound() throws, so every unknown
+  // address would become a soft 404. A layout.tsx (or template, error,
+  // not-found, default) would run, or show, for every unknown address. So the
+  // whole tree of the group is pinned, file by file.
+  it('the group holds exactly these files: no layout, loading, template or error boundary anywhere in it', () => {
+    const here = path.dirname(new URL(import.meta.url).pathname);
+    const files: string[] = [];
+    const walk = (dir: string, rel: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const r = rel ? `${rel}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(path.join(dir, e.name), r);
+        else files.push(r);
+      }
+    };
+    walk(here, '');
+    expect(files.sort()).toEqual(
+      [
+        'not-found-for-request.ts',
+        'unmatched.test.ts',
+        ...REPORT_ONLY_CSP_PREFIXES.map((p) => `${p.slice(1)}/[...missing]/page.tsx`),
+      ].sort(),
+    );
+  });
+
   it.each(Object.entries(PAGES))(
     '%s/<unknown>: waits for the request, then not found',
     async (_prefix, Page) => {

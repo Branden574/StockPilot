@@ -19,7 +19,9 @@ import { connection } from 'next/server';
  * with the same 404, now rendered for the request, with the nonce on Next's
  * scripts. The group has no layout of its own, so nothing of the dashboard,
  * platform or onboarding layout runs or shows. Real pages always win over a
- * catch-all, and the proxy has already turned a signed-out visitor away.
+ * catch-all, and the proxy has already turned a signed-out visitor away
+ * (src/proxy.ts's matcher lists all three prefixes; were one dropped, this
+ * page would still show only the plain 404, no data).
  * (unmatched)/unmatched.test.ts pins one catch-all per report-only prefix
  * (REPORT_ONLY_CSP_PREFIXES in lib/security/csp.ts).
  */

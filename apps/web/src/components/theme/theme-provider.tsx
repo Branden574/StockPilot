@@ -1,7 +1,7 @@
 'use client';
 
 import { ThemeProvider as NextThemesProvider } from 'next-themes';
-import type { ThemeProviderProps } from 'next-themes';
+import type { ReactNode } from 'react';
 
 /**
  * next-themes, with its first-paint script switched off: it is rendered as
@@ -13,7 +13,15 @@ import type { ThemeProviderProps } from 'next-themes';
  */
 const INERT_SCRIPT_PROPS = { type: 'text/plain' } as const;
 
-export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
+/**
+ * Takes children only, on purpose (B17 review N2): the head script hard-codes
+ * these settings (class attribute, storage key `theme`, default system,
+ * system on, no forced theme, no value map). A caller passing forcedTheme,
+ * storageKey, attribute or value would make next-themes and the first paint
+ * disagree, so the props are not accepted at all; change both together (and
+ * the script's hash) if a setting must change.
+ */
+export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <NextThemesProvider
       attribute="class"
@@ -21,7 +29,6 @@ export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
       enableSystem
       disableTransitionOnChange
       scriptProps={INERT_SCRIPT_PROPS}
-      {...props}
     >
       {children}
     </NextThemesProvider>
