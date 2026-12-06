@@ -156,7 +156,7 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
       expect(r.calls[0]!.args).toBe(
         'dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive -m Fictional test update',
       );
-      expect(r.calls[1]!.args).toMatch(/^dlx @sentry\/cli sourcemaps upload /);
+      expect(r.calls[1]!.args).toMatch(/^dlx @sentry\/cli@3\.8\.2 sourcemaps upload /);
       for (const call of r.calls) expect(call.flag).toBe(flag);
       expect(r.stdout).toContain(
         `Liquid Glass rollout in this update: EXPO_PUBLIC_LIQUID_GLASS=${flag}\n`,
