@@ -1,0 +1,99 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const cancelOrderRequestAction = vi.fn();
+const refresh = vi.fn();
+
+vi.mock('@/server/actions/order-requests', () => ({
+  cancelOrderRequestAction: (...args: unknown[]) => cancelOrderRequestAction(...args),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { CancelOrderButton } from './cancel-order-button';
+
+/**
+ * B51: the web's cancel dialog said the requester's words to everyone. Someone
+ * who approves orders now reads the phone's words (apps/mobile
+ * order-cancel-action.ts), with the backordered warning that delivered items
+ * are not put back; a person cancelling their own request keeps theirs.
+ */
+
+const ORDER = '11111111-1111-4111-8111-111111111111';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  cancelOrderRequestAction.mockResolvedValue({ ok: true, data: null });
+});
+
+async function openDialog(name: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name }));
+  return { user, dialog: await screen.findByRole('dialog') };
+}
+
+describe('CancelOrderButton', () => {
+  it("an approver reads the phone's words for an open order", async () => {
+    render(<CancelOrderButton orderId={ORDER} status="approved" offer="approver" />);
+    const { dialog } = await openDialog('Cancel order');
+    expect(within(dialog).getByRole('heading', { name: 'Cancel this order?' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record.',
+    );
+    expect(dialog).not.toHaveTextContent('Already-delivered items are NOT restocked');
+    expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep order' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Reason/)).toBeInTheDocument();
+  });
+
+  it('an approver cancelling a backordered order is told delivered items are not restocked', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="backordered" offer="approver" />);
+    const { dialog } = await openDialog('Cancel order');
+    expect(within(dialog).getByRole('heading', { name: 'Cancel this order?' })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      'The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released.',
+    );
+    expect(dialog).not.toHaveTextContent('Anything already picked goes back into stock');
+    expect(within(dialog).getByRole('button', { name: 'Keep order' })).toBeInTheDocument();
+  });
+
+  it("a person cancelling their own request keeps today's words", async () => {
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="requester" />);
+    const { dialog } = await openDialog('Cancel request');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Cancel this order request?' }),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      'The request is marked cancelled and any stock reservations attached to it are released back to available stock. The request stays on the record for the audit trail.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Cancel request' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep request' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Keep order' })).toBeNull();
+  });
+
+  it('keeping the order changes nothing', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="approved" offer="approver" />);
+    const { user, dialog } = await openDialog('Cancel order');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep order' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(cancelOrderRequestAction).not.toHaveBeenCalled();
+  });
+
+  it('confirming sends the cancel with the optional reason', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="approved" offer="approver" />);
+    const { user, dialog } = await openDialog('Cancel order');
+    await user.type(within(dialog).getByLabelText(/Reason/), '  Ordered twice  ');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(cancelOrderRequestAction).toHaveBeenCalledWith({ id: ORDER, reason: 'Ordered twice' });
+  });
+
+  it('offers nothing on a closed order', () => {
+    for (const status of ['completed', 'denied', 'cancelled'] as const) {
+      const view = render(<CancelOrderButton orderId={ORDER} status={status} offer="approver" />);
+      expect(view.container, status).toBeEmptyDOMElement();
+      view.unmount();
+    }
+  });
+});
