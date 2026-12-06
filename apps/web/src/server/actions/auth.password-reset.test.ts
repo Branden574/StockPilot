@@ -105,6 +105,12 @@ import { emailedConfirmLink } from '@/test/confirm-link-check';
 
 import { completePasswordResetAction, requestPasswordResetAction } from './auth';
 
+/** A finished reset that cancelled no pending email change. */
+const RESET_DONE = {
+  ok: true,
+  data: { next: '/signin?reset=success', emailChangeCancelled: false },
+};
+
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111';
 /** GoTrue's hashed token is a sha224 in hex: 56 characters. */
 const LINK_HASH = 'ab'.repeat(28);
@@ -301,7 +307,7 @@ describe('completePasswordResetAction', () => {
   it('rotates the password, then GLOBALLY signs out and broadcasts the revoke', async () => {
     const res = await completePasswordResetAction(INPUT);
 
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual(RESET_DONE);
     expect(updateUser).toHaveBeenCalledWith({ password: RESET_VALUE });
     // scope:'global' — a local sign-out would leave the intercepted session
     // (and every other device) alive until the access token expires.
@@ -355,7 +361,10 @@ describe('completePasswordResetAction', () => {
   it('after the new password is set, the pending email change of that account is cancelled', async () => {
     cancelEmailChangeAfterPasswordSet.mockResolvedValue('cancelled');
     const res = await completePasswordResetAction(INPUT);
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual({
+      ok: true,
+      data: { next: '/signin?reset=success', emailChangeCancelled: true },
+    });
     expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
     expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
       userId: 'u1',
@@ -369,7 +378,7 @@ describe('completePasswordResetAction', () => {
   it('a cancel that failed does not change the answer: the password is reset, and its row says so', async () => {
     cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
     const res = await completePasswordResetAction(INPUT);
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual(RESET_DONE);
     expect(auditInsert).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.reset_completed',
@@ -377,6 +386,21 @@ describe('completePasswordResetAction', () => {
         metadata: expect.objectContaining({ email_change: 'failed' }),
       }),
     );
+  });
+
+  // The reset form says "Your pending email change was cancelled." only when
+  // one was: the answer carries that, and nothing else about it.
+  it.each([
+    ['cancelled', true],
+    ['none', false],
+    ['failed', false],
+  ] as const)('the answer says whether a pending change was cancelled (%s)', async (outcome, said) => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue(outcome);
+    const res = await completePasswordResetAction(INPUT);
+    expect(res).toEqual({
+      ok: true,
+      data: { next: '/signin?reset=success', emailChangeCancelled: said },
+    });
   });
 
   it('a refused new password cancels nothing', async () => {
@@ -580,7 +604,7 @@ describe('completePasswordResetAction', () => {
         withAuthenticator ? { ...INPUT, totpCode: '123456' } : INPUT,
       );
 
-      expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(res).toEqual(RESET_DONE);
       expect(verify).toHaveBeenCalledTimes(withAuthenticator ? 1 : 0);
       expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
       expect(broadcastToChannel).toHaveBeenCalledWith('user:u2:sessions', 'revoked', {
@@ -1141,7 +1165,7 @@ describe('completePasswordResetAction', () => {
     it('control: the verified session is read after the factor list and before the update', async () => {
       const res = await completePasswordResetAction(INPUT);
 
-      expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(res).toEqual(RESET_DONE);
       const listed = listFactors.mock.invocationCallOrder[0]!;
       const updated = updateUser.mock.invocationCallOrder[0]!;
       expect(
@@ -1190,7 +1214,7 @@ describe('completePasswordResetAction', () => {
 
       const res = await completePasswordResetAction(INPUT);
 
-      expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(res).toEqual(RESET_DONE);
       expect(updateUser).toHaveBeenCalledWith({ password: RESET_VALUE });
       expect(signOut).toHaveBeenCalledWith({ scope: 'global' });
     });
@@ -1211,7 +1235,7 @@ describe('completePasswordResetAction', () => {
 
       const res = await completePasswordResetAction({ ...INPUT, totpCode: '123456' });
 
-      expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(res).toEqual(RESET_DONE);
       expect(updateUser).toHaveBeenCalledTimes(1);
     });
 
@@ -1292,7 +1316,7 @@ describe('completePasswordResetAction', () => {
       expect(updateUser).not.toHaveBeenCalled();
 
       const done = await completePasswordResetAction({ ...INPUT, totpCode: '123456' });
-      expect(done).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(done).toEqual(RESET_DONE);
       expect(verify.mock.invocationCallOrder[0]!).toBeLessThan(
         updateUser.mock.invocationCallOrder[0]!,
       );
@@ -1323,7 +1347,7 @@ describe('completePasswordResetAction', () => {
     it("ends the account's sessions in the database, expires this browser's auth cookies and records it", async () => {
       const res = await completePasswordResetAction(INPUT);
 
-      expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+      expect(res).toEqual(RESET_DONE);
       expect(revokeAllSessionsForUser).toHaveBeenCalledTimes(1);
       expect(revokeAllSessionsForUser).toHaveBeenCalledWith('u1');
       // The database revoke tells the devices itself when it worked.

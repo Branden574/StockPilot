@@ -707,7 +707,7 @@ export async function completePasswordResetAction(
     totpCode?: string;
     passkeyAnswer?: { challengeId: string; response: unknown };
   },
-): Promise<ActionResult<{ next: string }>> {
+): Promise<ActionResult<{ next: string; emailChangeCancelled: boolean }>> {
   const parsed = completePasswordResetSchema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
@@ -1037,8 +1037,10 @@ export async function completePasswordResetAction(
   if (accountChanged) return err('unauthenticated', RESET_LINK_GONE);
 
   // Redirect to /signin. The sign-in form's existing success toast
-  // ("Password updated.") still fires from the consumer page.
-  return ok({ next: '/signin?reset=success' });
+  // ("Password updated.") still fires from the consumer page, with "Your
+  // pending email change was cancelled." under it when one was: the answer
+  // says only whether, nothing else about the change.
+  return ok({ next: '/signin?reset=success', emailChangeCancelled: emailChange === 'cancelled' });
 }
 
 /** The signed-in change's words for a current password that did not match. */
@@ -1102,7 +1104,7 @@ function changePasswordRefusal(updateError: unknown): ActionResult<never> {
  */
 export async function changePasswordAction(
   input: ChangePasswordInput,
-): Promise<ActionResult<{ ok: true }>> {
+): Promise<ActionResult<{ ok: true; emailChangeCancelled: boolean }>> {
   const parsed = changePasswordSchema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
@@ -1326,7 +1328,9 @@ export async function changePasswordAction(
     },
   });
 
-  return ok({ ok: true });
+  // The Settings form says "Your pending email change was cancelled." under
+  // its confirmation when one was: only whether, nothing else about it.
+  return ok({ ok: true, emailChangeCancelled: emailChange === 'cancelled' });
 }
 
 /**
