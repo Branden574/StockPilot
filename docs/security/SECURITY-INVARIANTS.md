@@ -517,9 +517,13 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   `_notify_po_readable_by`) calls the definer-only twins
   `_subject_can_access_warehouse` / `_subject_can_access_inventory` (no API
   role may execute them). INV-43 holds every function body and policy to
-  passing the caller (`auth.uid()` in any wrapping, or a variable the body sets
-  from it once), with INV-43b as its control; operator SQL with no sign-in
-  gets false from the public gates and should call the twins.
+  passing the caller (`auth.uid()` in any wrapping, or a variable the body
+  declares once from it and never changes by `:=`, a `v = ...` statement,
+  INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
+  tell apart count as not the caller), with INV-43b as its control. INV-44
+  allows only those three functions to name a twin (no other function, view
+  or policy), with INV-44b as its control. Operator SQL with no sign-in gets
+  false from the public gates and should call the twins.
 - **Tested at**: INV-25 (the sweep), INV-26 (allowlist E polices itself: no
   stale entry, and no entry that writes), with INV-29, INV-30, INV-30b and
   INV-30c as the controls. What INV-26 judges:
