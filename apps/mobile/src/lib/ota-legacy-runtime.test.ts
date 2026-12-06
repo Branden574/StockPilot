@@ -434,7 +434,10 @@ describe('jsGated: the modules whose native API the JavaScript calls, version-ch
 
   it('react-native, expo and expo-router imports in a changed file pass (0); an expo-notifications import refuses (4)', () => {
     const plain = [
-      { file: 'apps/mobile/app/fictional.tsx', text: "import { View } from 'react-native';\nimport { Link } from 'expo-router';\nimport { fetch } from 'expo/fetch';" },
+      {
+        file: 'apps/mobile/app/fictional.tsx',
+        text: "import { View, Text } from 'react-native';\nimport { Link } from 'expo-router';\nimport { registerRootComponent } from 'expo';",
+      },
     ];
     expect(jsProofStatus(record, plain)).toEqual({ status: 0, unproven: [] });
     const notifications = [...plain, { file: 'apps/mobile/src/lib/fictional-push.ts', text: "import * as Notifications from 'expo-notifications';" }];
@@ -442,6 +445,47 @@ describe('jsGated: the modules whose native API the JavaScript calls, version-ch
       status: UNPROVEN_JS_EXIT,
       unproven: [{ file: 'apps/mobile/src/lib/fictional-push.ts', modules: ['expo-notifications'] }],
     });
+  });
+
+  it.each([
+    ['NativeModules', "import { NativeModules, View } from 'react-native';\nexport const m = NativeModules.FictionalModule;"],
+    ['TurboModuleRegistry', "import { TurboModuleRegistry } from 'react-native';\nexport const m = TurboModuleRegistry.get('Fictional');"],
+    ['requireNativeComponent', "import { requireNativeComponent } from 'react-native';\nexport const V = requireNativeComponent('FictionalView');"],
+    ['codegenNativeComponent', "import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';\nexport default codegenNativeComponent('Fictional');"],
+    ['requireNativeModule', "import { requireNativeModule } from 'expo';\nexport const m = requireNativeModule('Fictional');"],
+    ['requireOptionalNativeModule', "import { requireOptionalNativeModule } from 'expo';\nexport const m = requireOptionalNativeModule('Fictional');"],
+    ['expo/fetch', "import { fetch } from 'expo/fetch';\nexport const f = fetch;"],
+    ['expo/dom', "import 'expo/dom';"],
+  ])('a changed file using %s directly refuses (4), even through an exempt package', (what, text) => {
+    const r = jsProofStatus(record, [{ file: 'apps/mobile/src/lib/fictional-native.ts', text }]);
+    expect(r.status).toBe(UNPROVEN_JS_EXIT);
+    expect(r.unproven).toEqual([{ file: 'apps/mobile/src/lib/fictional-native.ts', modules: expect.arrayContaining([what]) }]);
+  });
+
+  it('refuses a record that exempts a module whose difference from build 54 is more than a patch bump', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ota-legacy-record-'));
+    try {
+      const raw = JSON.parse(readFileSync(path.join(MOBILE, 'scripts', 'ota-legacy', 'runtime-1.4.0.json'), 'utf8'));
+      const withRn = (binary: string, current: string) => ({
+        ...raw,
+        accepted: raw.accepted.map((a: { kind: string; name: string }) =>
+          a.kind === 'module' && a.name === 'react-native' ? { ...a, binary, current } : a,
+        ),
+      });
+      const write = (r: unknown) => writeFileSync(path.join(dir, 'runtime-1.4.0.json'), JSON.stringify(r));
+      write(withRn('0.86.2', '0.86.9'));
+      expect(() => readRuntimeRecord('1.4.0', dir)).not.toThrow();
+      write(withRn('0.86.2', '0.87.0'));
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow(/react-native.*0\.86\.2.*0\.87\.0/);
+      write(withRn('0.86.2', '1.86.2'));
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('react-native');
+      write(withRn('0.86.3', '0.86.2'));
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('react-native');
+      write(withRn('0.86.2', '0.86.3-rc.1'));
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('react-native');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses a record whose jsGated list is missing, names an unchanged module, or leaves a version change unclassified', () => {

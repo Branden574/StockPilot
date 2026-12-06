@@ -100,7 +100,16 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
      update since 2026-12-03 ran on build 54 with them. Every accepted module
      version change must be on exactly one of the two lists, or the check
      refuses to run; a new accepted module goes on `jsGated` unless there is a
-     reason like those.
+     reason like those. The exemption limits itself: a `jsNotGated` module
+     whose difference from build 54 is more than a patch bump in the same
+     major.minor (for example `react-native` 0.86 to 0.87) refuses the check
+     until it moves to `jsGated`. And whatever the package, a changed file
+     that reaches native code directly refuses too: `NativeModules`,
+     `TurboModuleRegistry`, `requireNativeComponent`,
+     `codegenNativeComponent`, `requireNativeModule`,
+     `requireOptionalNativeModule`, or a deep import of `expo/*` (such as
+     `expo/fetch`; plain `expo` is not one). The match is by name, so a
+     comment that names one of these counts too.
    A refusal stops both publishes. `--skip-legacy-if-refused` publishes for
    the store runtime only instead, and says that 1.4.0 phones will not get the
    update.

@@ -22,7 +22,14 @@
 //      2026-12-06): their JavaScript ships inside the update itself and their
 //      native differences are patch releases every 1.4.0 update since
 //      2026-12-03 ran on. Every accepted version change is on exactly one of
-//      the two lists, each with a reason, or the record is refused.
+//      the two lists, each with a reason, or the record is refused. The
+//      exemption limits itself: a jsNotGated module whose difference from the
+//      binary is more than a patch bump in the same major.minor refuses the
+//      record. And whatever the package, a changed file that reaches native
+//      code directly (NativeModules, TurboModuleRegistry,
+//      requireNativeComponent, codegenNativeComponent, requireNativeModule,
+//      requireOptionalNativeModule, or a deep import of expo/*) needs the
+//      same proof.
 //
 // The native surface, iOS (Android is not released):
 //   - modules:      every Expo module (`expo-modules-autolinking resolve`) and
@@ -264,7 +271,24 @@ export function readRuntimeRecord(runtime, dir = HERE) {
   for (const c of changes) {
     if (!seen.has(c)) throw new Error(`${name}: accepted module version change ${c} is in neither jsGated nor jsNotGated`);
   }
+  // The exemption covers patch releases only: a bigger change re-arms the gate.
+  for (const g of record.jsNotGated) {
+    const a = record.accepted.find((x) => x.kind === 'module' && x.name === g.name);
+    if (!isPatchBump(String(a?.binary), String(a?.current))) {
+      throw new Error(
+        `${name}: ${g.name} is exempt from the JavaScript proof (jsNotGated), but ${a?.binary} -> ${a?.current} is not a patch bump in the same major.minor; move it to jsGated`,
+      );
+    }
+  }
   return record;
+}
+
+/** True when `to` is a later patch of `from`: same major.minor, plain x.y.z, higher patch. */
+function isPatchBump(from, to) {
+  const parse = (v) => (RUNTIME.test(v) ? v.split('.').map(Number) : null);
+  const a = parse(from);
+  const b = parse(to);
+  return a !== null && b !== null && a[0] === b[0] && a[1] === b[1] && b[2] > a[2];
 }
 
 /** The modules whose new imports need a new proof on the binary (the record's jsGated list). */
@@ -279,7 +303,12 @@ export function jsGatedModules(record) {
  * @param {{ file: string, text: string }[]} files
  */
 export function jsProofStatus(record, files) {
-  const unproven = unprovenImports(files, jsGatedModules(record));
+  const gated = jsGatedModules(record);
+  const unproven = [];
+  for (const { file, text } of files) {
+    const hits = [...importedPackages(text).filter((p) => gated.has(p)), ...nativeUsages(text)];
+    if (hits.length > 0) unproven.push({ file, modules: hits });
+  }
   return { status: unproven.length > 0 ? UNPROVEN_JS_EXIT : 0, unproven };
 }
 
@@ -290,18 +319,50 @@ function packageOf(spec) {
   return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 }
 
-/** The packages a source file imports (import, export from, require, dynamic import). */
-export function importedPackages(text) {
+/** The module specifiers a source file imports (import, export from, require, dynamic import). */
+function importedSpecifiers(text) {
   const found = new Set();
   const patterns = [
     /\b(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]/g,
     /\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
   ];
   for (const re of patterns) {
-    for (const m of text.matchAll(re)) {
-      const pkg = packageOf(m[1]);
-      if (pkg) found.add(pkg);
-    }
+    for (const m of text.matchAll(re)) found.add(m[1]);
+  }
+  return [...found];
+}
+
+/** The packages a source file imports (import, export from, require, dynamic import). */
+export function importedPackages(text) {
+  const found = new Set();
+  for (const spec of importedSpecifiers(text)) {
+    const pkg = packageOf(spec);
+    if (pkg) found.add(pkg);
+  }
+  return [...found].sort();
+}
+
+/** APIs that reach native code directly, whatever package they come from. */
+const NATIVE_APIS = [
+  'NativeModules',
+  'TurboModuleRegistry',
+  'requireNativeComponent',
+  'codegenNativeComponent',
+  'requireNativeModule',
+  'requireOptionalNativeModule',
+];
+
+/**
+ * The direct native uses in a source file: the NATIVE_APIS it names, and its
+ * deep imports of expo/* (plain 'expo' is not one).
+ */
+export function nativeUsages(text) {
+  const found = new Set();
+  for (const api of NATIVE_APIS) {
+    if (new RegExp(`\\b${api}\\b`).test(text)) found.add(api);
+  }
+  for (const spec of importedSpecifiers(text)) {
+    if (spec.startsWith('expo/')) found.add(spec);
   }
   return [...found].sort();
 }
@@ -450,13 +511,13 @@ function check(runtime, provenAt) {
   const js = jsProofStatus(record, changedShippedFiles(MOBILE, base));
   if (js.status !== 0) {
     console.error(
-      `JavaScript changed since ${base} (the last proof on the runtime ${runtime} binary) imports native modules whose version differs from that binary's (jsGated in runtime-${runtime}.json):`,
+      `JavaScript changed since ${base} (the last proof on the runtime ${runtime} binary) imports native modules whose version differs from that binary's (jsGated in runtime-${runtime}.json) or reaches native code directly:`,
     );
-    for (const u of js.unproven) console.error(`  - ${u.file} imports ${u.modules.join(', ')}`);
+    for (const u of js.unproven) console.error(`  - ${u.file} uses ${u.modules.join(', ')}`);
     return js.status;
   }
   console.log(
-    `Native surface matches the ${runtime} binary (${record.binary.build}), with ${native.accepted.length} reviewed difference(s) from runtime-${runtime}.json; no changed JavaScript since ${base} imports a jsGated module (${record.jsGated.length} gated, ${record.jsNotGated.length} exempt).`,
+    `Native surface matches the ${runtime} binary (${record.binary.build}), with ${native.accepted.length} reviewed difference(s) from runtime-${runtime}.json; no changed JavaScript since ${base} imports a jsGated module (${record.jsGated.length} gated, ${record.jsNotGated.length} exempt) or reaches native code directly.`,
   );
   if (provenAt) {
     console.log(

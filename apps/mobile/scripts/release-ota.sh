@@ -44,7 +44,8 @@
 #     and refuses when a shipped JavaScript file changed since that record's
 #     provenThrough commit imports a module on its jsGated list (the native
 #     modules whose version differs from the binary's and whose native API the
-#     JavaScript calls). Either refusal stops BOTH publishes, so nothing half-ships.
+#     JavaScript calls) or reaches native code directly (NativeModules,
+#     requireNativeModule, expo/* deep imports and the like). Either refusal stops BOTH publishes, so nothing half-ships.
 # Flags (every other argument goes to both eas updates):
 #   --skip-legacy-if-refused  when the check refuses, publish for the store
 #                             runtime only; the log says legacy phones will not
@@ -228,7 +229,7 @@ if [[ -n "$LEGACY_RUNTIME" ]]; then
       if [[ "$native_status" == "3" ]]; then
         why="this tree's native surface differs from the runtime $LEGACY_RUNTIME binary (listed above). Its JavaScript could crash those phones at launch. If every difference is safe on that binary, list it under \"accepted\" in scripts/ota-legacy/runtime-$LEGACY_RUNTIME.json with the reason."
       else
-        why="JavaScript changed since the last proof on the runtime $LEGACY_RUNTIME binary imports native modules whose version differs from that binary's (jsGated, listed above). Prove this tree on that binary (an ota-test update on a build-54 binary, docs/runbooks/mobile-ota.md), then run again with --legacy-proven-at <that commit>."
+        why="JavaScript changed since the last proof on the runtime $LEGACY_RUNTIME binary imports native modules whose version differs from that binary's (jsGated) or reaches native code directly (listed above). Prove this tree on that binary (an ota-test update on a build-54 binary, docs/runbooks/mobile-ota.md), then run again with --legacy-proven-at <that commit>."
       fi
       if [[ "$skip_legacy_if_refused" == "1" ]]; then
         echo "WARNING: $why --skip-legacy-if-refused was given: publishing for runtime $store_runtime only. Phones on runtime $LEGACY_RUNTIME will NOT get this update." >&2
