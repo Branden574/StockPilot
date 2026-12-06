@@ -730,7 +730,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Integrations row shows with the module on and integrations:manage held, the permission the web's
   // Integrations page checks, from what this account saved, never by role; the owner said yes on
   // 2026-12-03). Before this the pin was 2416d17c...0d97.
-  'app/(drawer)/settings.tsx': 'fdb50fc4c3280194b141a12fee6823220fc6ad64482e21177c1d41fbd6cafed7',
+  // Re-pinned with the owner's yes on 2026-12-06 (Classic is meant to change: Delete my account
+  // opens the delete sheet, which confirms as the website does, with the password or an emailed
+  // code and the typed word, or the typed word alone for an account whose session entered its
+  // authenticator code; the two alerts and the typed-word prompt that sent the word alone are
+  // gone). Before this the pin was fdb50fc4...afed7.
+  'app/(drawer)/settings.tsx': 'ae41dc4187a7d04d0a96f7e6baa26862cabb4ecadc7398533f4bb330bd3360f4',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
