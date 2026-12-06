@@ -460,7 +460,8 @@ export class TeamService {
     // doesn't immediately hit "invite expired". The reminder email states
     // this NEW expiry (registry: invite-reminder). The renewed row is asked
     // back (pattern #2): the database renews only an open invite of this
-    // organization, for an admin (S11-A, organization_invites_update), and a
+    // organization, for an admin who holds members:invite (S11-A,
+    // organization_invites_update; the same permission asked above), and a
     // filtered update that matches no row is not an error. With no row back,
     // nothing is sent and nothing is audited.
     const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
