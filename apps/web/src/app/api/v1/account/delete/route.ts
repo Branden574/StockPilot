@@ -6,6 +6,7 @@ import {
   withApiContext,
   type ApiAccountContext,
 } from '@/lib/auth/api-context';
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { bearerTokenFrom } from '@/lib/auth/cross-site-request';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
@@ -405,7 +406,8 @@ export async function POST(req: NextRequest) {
       // and say it failed. Nothing was written before the delete.
       await reportError(new Error(authErr.message), {
         tag: 'account.delete.auth_delete_failed',
-        extra: { userId: ctx.userId, source: 'mobile' },
+        userIdHash: accountIdHash(ctx.userId),
+        extra: { source: 'mobile' },
       });
       try {
         await revokeAllSessionsForUser(ctx.userId);
@@ -421,7 +423,8 @@ export async function POST(req: NextRequest) {
       void reportError(new Error(authErr.message), {
         tag: 'account.delete.auth_delete_error_but_gone',
         level: 'warning',
-        extra: { userId: ctx.userId, source: 'mobile', settled },
+        userIdHash: accountIdHash(ctx.userId),
+        extra: { source: 'mobile', settled },
       });
     }
 

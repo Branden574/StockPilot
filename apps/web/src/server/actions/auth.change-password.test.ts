@@ -834,7 +834,7 @@ describe('changePasswordAction — a pending email change is cancelled (S121 N2)
 
   it('after the new password is set, the pending email change of that account is cancelled', async () => {
     const res = await changePasswordAction(INPUT);
-    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(res).toEqual({ ok: true, data: { ok: true, emailChangeCancelled: true } });
     expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
     expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
       userId: 'u-1',
@@ -848,8 +848,20 @@ describe('changePasswordAction — a pending email change is cancelled (S121 N2)
   it('a cancel that failed does not change the answer: the password is changed', async () => {
     cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
     const res = await changePasswordAction(INPUT);
-    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(res).toEqual({ ok: true, data: { ok: true, emailChangeCancelled: false } });
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'user.password.changed' }));
+  });
+
+  // The Settings form says "Your pending email change was cancelled." only
+  // when one was: the answer carries that, and nothing else about it.
+  it.each([
+    ['cancelled', true],
+    ['none', false],
+    ['failed', false],
+  ] as const)('the answer says whether a pending change was cancelled (%s)', async (outcome, said) => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue(outcome);
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { ok: true, emailChangeCancelled: said } });
   });
 
   it.each(['cancelled', 'none', 'failed'] as const)(

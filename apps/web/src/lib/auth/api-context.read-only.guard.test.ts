@@ -104,8 +104,14 @@ const ENTRY = 'lib/auth/api-context.ts';
  *     cookie written; strings in, a string or null out. It imports only
  *     @supabase/ssr. Moved here from server/lib/sign-page-session.ts, which
  *     uses it too.
+ *   lib/auth/account-id-hash.ts  the account id in a report, as a hash
+ *     (lib/auth/account-status.ts reports a failed status read with it): one
+ *     sha-256 of a string, in memory only. It imports only node:crypto. Moved
+ *     out of lib/auth/passkey-bridge.ts, which re-exports it, so this closure
+ *     can use it without that module's writes.
  */
 const REVIEWED_CLOSURE = [
+  'lib/auth/account-id-hash.ts',
   'lib/auth/account-status.ts',
   'lib/auth/api-context.ts',
   'lib/auth/api-refusal.ts',

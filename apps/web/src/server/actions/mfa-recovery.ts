@@ -547,12 +547,12 @@ export async function consumeMfaRecoveryCodeAction(input: {
       ))
     ) {
       // Presses from more than one address paused the account's password
-      // checks. Reported with the account only: never the code, the password
-      // or an address.
+      // checks. Reported with the account only, by its hash: never the id,
+      // the code, the password or an address.
       void reportError(new Error('Recovery code password checks of one account paused'), {
         tag: 'actions.mfa_recovery.password_checks_paused',
         level: 'warning',
-        extra: { userId: session.userId },
+        userIdHash: accountIdHash(session.userId),
       });
       return err('validation_error', RECOVERY_PAUSED);
     }
