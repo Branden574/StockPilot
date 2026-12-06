@@ -1,5 +1,7 @@
 # Instant Size Count — what's live, and the full process to finish the camera
 
+> **HISTORY. Do not follow this as current steps.** The size count was removed from the phone (reverted in #177 and #178; see the comment in `apps/mobile/app.config.ts`), so the phone screens, the drawer item and the OTA steps below no longer exist. The text is kept as a record of what was built on 2026-07-21 and how the camera work was planned.
+
 Last updated 2026-07-21. Companion to `docs/superpowers/specs/2026-07-21-instant-size-count-phase0.md`.
 
 ## What is LIVE right now (shipped 2026-07-21)
