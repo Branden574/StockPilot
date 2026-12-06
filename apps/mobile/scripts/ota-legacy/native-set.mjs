@@ -1,37 +1,61 @@
 // The native surface of a phone binary, and whether this tree's JavaScript may
 // be published to an older binary. Used by release-ota.sh (`pnpm release:ota`)
-// before the legacy-runtime publish, and by native-set.test.ts.
+// before the legacy-runtime publish, and by src/lib/ota-legacy-runtime.test.ts.
 //
 // Why: runtimeVersion.policy is 'appVersion', so a phone update for runtime
 // 1.4.0 runs on the 1.4.0 App Store binary (iOS build 54), whatever native
-// modules it was built with. JavaScript that imports a native module that
-// binary lacks crashes those phones at launch (builds #31/#32 did exactly
-// that). So the legacy publish goes ahead only when this tree's native surface
-// equals the one recorded for that binary, apart from differences someone has
-// reviewed and listed by hand (runtime-<version>.json, "accepted").
+// code it was built with. JavaScript that imports a native module that binary
+// lacks crashes those phones at launch (builds #31/#32 did exactly that). So
+// the legacy publish goes ahead only when:
+//   1. this tree's native surface equals the one recorded for that binary,
+//      apart from differences someone reviewed and listed by hand
+//      (runtime-<version>.json, "accepted"); a native module the binary lacks
+//      is never accepted; and
+//   2. no shipped JavaScript file (apps/mobile/app, apps/mobile/src, tests
+//      excluded) changed since the commit the evidence covers ("provenThrough")
+//      imports a module whose version differs from the binary's. The accepted
+//      version differences are proven only for the JavaScript that ran on the
+//      binary; new uses of those modules need a new proof (an ota-test update
+//      on a build-54 binary), named with --proven-at, which changes no file.
 //
-// The native surface is what autolinking puts in an iOS build:
-//   - modules:   every Expo module (`expo-modules-autolinking resolve`) and
-//                every React Native module with iOS code (`... react-native-config`),
-//                as name -> installed version, transitive ones included, and
-//                react-native itself;
-//   - plugins:   the config plugin names in app.config.ts;
-//   - infoPlist: ios.infoPlist as app.config.ts writes it.
+// The native surface, iOS (Android is not released):
+//   - modules:      every Expo module (`expo-modules-autolinking resolve`) and
+//                   every React Native module with iOS code (`... react-native-config`),
+//                   as name -> installed version, transitive ones included, and
+//                   react-native itself;
+//   - plugins:      every config plugin with its options (name -> options, {}
+//                   when it has none);
+//   - infoPlist:    the final Info.plist after every plugin ran
+//                   (`expo config --type introspect`), less the two version keys
+//                   (the runtime probe checks the version; EAS sets the build
+//                   number);
+//   - entitlements: the introspected entitlements;
+//   - config:       scheme, ios.bundleIdentifier, ios.associatedDomains,
+//                   updates and runtimeVersion.
+// The config is evaluated with no SENTRY_*, EXPO_PUBLIC_*, OTA_LEGACY_RUNTIME or
+// EAS_BUILD in the environment, so the surface does not depend on the shell
+// (the Sentry plugin's organization and project come from the environment and
+// only steer the build's source map upload).
 //
 // Commands:
 //   node scripts/ota-legacy/native-set.mjs collect [appDir]
 //     prints the native surface of the tree at appDir (default: apps/mobile)
 //     as JSON; how runtime-1.4.0.json's "binary" was made.
-//   node scripts/ota-legacy/native-set.mjs check <runtime>
-//     compares this tree with scripts/ota-legacy/runtime-<runtime>.json; exit 0
-//     when every difference is an accepted one, 3 when not (each one printed),
-//     anything else when the check itself could not run.
+//   node scripts/ota-legacy/native-set.mjs check <runtime> [--proven-at <commit>]
+//     exit 0 when both conditions above hold; 3 when the native surface has an
+//     unreviewed difference; 4 when changed JavaScript imports an accepted-
+//     difference module since the proof (each one printed); anything else when
+//     the check itself could not run.
 //   node scripts/ota-legacy/native-set.mjs runtime
 //     prints the runtime version app.config.ts resolves in this environment
-//     (its `version`, as runtimeVersion.policy is 'appVersion'), so the
-//     release script can check each publish before it happens.
+//     (its `version`, as runtimeVersion.policy is 'appVersion').
 //   node scripts/ota-legacy/native-set.mjs summarize <eas-update-json-file>
 //     prints "<runtime> <group>" for each update group in `eas update --json`.
+//   ... | node scripts/ota-legacy/native-set.mjs eas-env-check
+//     reads `eas env:list production` on stdin and stops when it names
+//     OTA_LEGACY_RUNTIME or EXPO_PUBLIC_LIQUID_GLASS (server variables win over
+//     the shell in `eas update --environment production`). Names only: it
+//     never prints a value.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -44,14 +68,27 @@ const MOBILE = path.resolve(HERE, '../..');
 
 /** Exit status of `check` when the native surface differs. */
 export const NATIVE_MISMATCH_EXIT = 3;
+/** Exit status of `check` when changed JavaScript is not proven on the binary. */
+export const UNPROVEN_JS_EXIT = 4;
 
 /** A version string the runtime file may name: three dot-separated numbers. */
 const RUNTIME = /^\d+\.\d+\.\d+$/;
+const COMMIT = /^[0-9a-f]{7,40}$/;
+
+/** Info.plist keys left out: the runtime probe checks the version, EAS sets the build number. */
+const VERSION_KEYS = new Set(['CFBundleShortVersionString', 'CFBundleVersion']);
+
+/** Server-side EAS variables that would override what the release script sets. */
+const FORBIDDEN_SERVER_VARIABLES = ['OTA_LEGACY_RUNTIME', 'EXPO_PUBLIC_LIQUID_GLASS'];
+
+const KINDS = /** @type {const} */ (['module', 'plugin', 'infoPlist', 'entitlements', 'config']);
+const FIELD = { module: 'modules', plugin: 'plugins', infoPlist: 'infoPlist', entitlements: 'entitlements', config: 'config' };
 
 /**
- * @typedef {{ modules: Record<string, string>, plugins: string[], infoPlist: Record<string, unknown> }} NativeSet
- * @typedef {{ kind: 'module' | 'plugin' | 'infoPlist', name: string, binary: unknown, current: unknown }} NativeDifference
+ * @typedef {{ modules: Record<string, string>, plugins: Record<string, unknown>, infoPlist: Record<string, unknown>, entitlements: Record<string, unknown>, config: Record<string, unknown> }} NativeSet
+ * @typedef {{ kind: 'module' | 'plugin' | 'infoPlist' | 'entitlements' | 'config', name: string, binary: unknown, current: unknown }} NativeDifference
  * @typedef {NativeDifference & { reason: string }} AcceptedDifference
+ * @typedef {{ runtime: string, about?: string, binary: NativeSet & { build: string, easBuildId: string, commit: string, builtAt: string }, provenThrough: { commit: string, evidence: string }, accepted: AcceptedDifference[] }} RuntimeRecord
  */
 
 /** Sorted copy of an object's keys, so two sets print and compare the same way. */
@@ -66,7 +103,36 @@ export function pluginName(entry) {
   throw new Error(`a plugins entry that is neither a name nor [name, props]: ${JSON.stringify(entry)}`);
 }
 
-/** Deep equality for JSON values (the infoPlist entries). */
+/** Every plugin with its options: name -> options ({} when it has none). */
+export function pluginEntries(plugins) {
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const entry of plugins) {
+    const name = pluginName(entry);
+    if (name in out) throw new Error(`plugin ${name} is listed twice`);
+    out[name] = Array.isArray(entry) && entry[1] !== undefined ? entry[1] : {};
+  }
+  return sortKeys(out);
+}
+
+/** The non-module half of the native surface, from an (introspected) Expo config. */
+export function nativeSurfaceFromConfig(exp) {
+  const plist = Object.fromEntries(Object.entries(exp.ios?.infoPlist ?? {}).filter(([k]) => !VERSION_KEYS.has(k)));
+  return {
+    plugins: pluginEntries(exp.plugins ?? []),
+    infoPlist: sortKeys(plist),
+    entitlements: sortKeys(exp.ios?.entitlements ?? {}),
+    config: {
+      scheme: exp.scheme ?? null,
+      'ios.bundleIdentifier': exp.ios?.bundleIdentifier ?? null,
+      'ios.associatedDomains': exp.ios?.associatedDomains ?? null,
+      updates: exp.updates ?? null,
+      runtimeVersion: exp.runtimeVersion ?? null,
+    },
+  };
+}
+
+/** Deep equality for JSON values. */
 function sameJson(a, b) {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
@@ -88,24 +154,14 @@ function canonical(value) {
 export function diffNativeSets(binary, current) {
   /** @type {NativeDifference[]} */
   const out = [];
-  const names = new Set([...Object.keys(binary.modules), ...Object.keys(current.modules)]);
-  for (const name of [...names].sort()) {
-    const b = binary.modules[name] ?? null;
-    const c = current.modules[name] ?? null;
-    if (b !== c) out.push({ kind: 'module', name, binary: b, current: c });
-  }
-  const bPlugins = new Set(binary.plugins);
-  const cPlugins = new Set(current.plugins);
-  for (const name of [...new Set([...bPlugins, ...cPlugins])].sort()) {
-    const b = bPlugins.has(name);
-    const c = cPlugins.has(name);
-    if (b !== c) out.push({ kind: 'plugin', name, binary: b ? name : null, current: c ? name : null });
-  }
-  const keys = new Set([...Object.keys(binary.infoPlist), ...Object.keys(current.infoPlist)]);
-  for (const name of [...keys].sort()) {
-    const b = name in binary.infoPlist ? binary.infoPlist[name] : null;
-    const c = name in current.infoPlist ? current.infoPlist[name] : null;
-    if (!sameJson(b, c)) out.push({ kind: 'infoPlist', name, binary: b, current: c });
+  for (const kind of KINDS) {
+    const a = binary[FIELD[kind]] ?? {};
+    const b = current[FIELD[kind]] ?? {};
+    for (const name of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+      const x = a[name] ?? null;
+      const y = b[name] ?? null;
+      if (!sameJson(x, y)) out.push({ kind, name, binary: x, current: y });
+    }
   }
   return out;
 }
@@ -120,7 +176,7 @@ export function describeDifference(d) {
 }
 
 /**
- * Whether this tree's JavaScript may go to the binary.
+ * Whether this tree's native surface may go to the binary.
  *
  * Equal surfaces pass. A difference passes only when `accepted` lists exactly
  * it (same kind, name, binary value and current value) with a reason. A native
@@ -157,21 +213,128 @@ export function compareNativeSets(binary, current, accepted) {
   return { ok: unexpected.length === 0, unexpected, accepted: used };
 }
 
-/** Reads and checks scripts/ota-legacy/runtime-<runtime>.json. */
+/**
+ * Reads and checks scripts/ota-legacy/runtime-<runtime>.json.
+ * @param {string} runtime
+ * @returns {RuntimeRecord}
+ */
 export function readRuntimeRecord(runtime, dir = HERE) {
   if (!RUNTIME.test(runtime)) throw new Error(`not a runtime version: '${runtime}'`);
   const file = path.join(dir, `runtime-${runtime}.json`);
   if (!existsSync(file)) throw new Error(`no native record for runtime ${runtime}: ${file}`);
   const record = JSON.parse(readFileSync(file, 'utf8'));
-  if (record.runtime !== runtime) {
-    throw new Error(`${path.basename(file)} records runtime '${record.runtime}', not '${runtime}'`);
-  }
+  const name = path.basename(file);
+  if (record.runtime !== runtime) throw new Error(`${name} records runtime '${record.runtime}', not '${runtime}'`);
   const b = record.binary;
-  if (!b || typeof b.modules !== 'object' || !Array.isArray(b.plugins) || typeof b.infoPlist !== 'object') {
-    throw new Error(`${path.basename(file)} has no complete "binary" native set`);
+  const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!b || !['modules', 'plugins', 'infoPlist', 'entitlements', 'config'].every((k) => isMap(b[k]))) {
+    throw new Error(`${name} has no complete "binary" native set`);
   }
-  if (!Array.isArray(record.accepted)) throw new Error(`${path.basename(file)} has no "accepted" list`);
+  if (!Array.isArray(record.accepted)) throw new Error(`${name} has no "accepted" list`);
+  const proven = record.provenThrough;
+  if (!proven || !/^[0-9a-f]{40}$/.test(proven.commit ?? '') || typeof proven.evidence !== 'string') {
+    throw new Error(`${name} has no "provenThrough" { commit, evidence }`);
+  }
   return record;
+}
+
+/** The modules whose version in this tree differs from the binary's (accepted version changes). */
+export function acceptedModuleChanges(record) {
+  return new Set(
+    record.accepted.filter((a) => a.kind === 'module' && a.binary !== null && a.current !== null).map((a) => a.name),
+  );
+}
+
+/** The package a bare import specifier names, or null for relative, alias and builtin ones. */
+function packageOf(spec) {
+  if (spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('@/') || spec.startsWith('node:')) return null;
+  const parts = spec.split('/');
+  return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+}
+
+/** The packages a source file imports (import, export from, require, dynamic import). */
+export function importedPackages(text) {
+  const found = new Set();
+  const patterns = [
+    /\b(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+    /\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ];
+  for (const re of patterns) {
+    for (const m of text.matchAll(re)) {
+      const pkg = packageOf(m[1]);
+      if (pkg) found.add(pkg);
+    }
+  }
+  return [...found].sort();
+}
+
+/** Each file that imports one of `modules`, with those modules. */
+export function unprovenImports(files, modules) {
+  const out = [];
+  for (const { file, text } of files) {
+    const hits = importedPackages(text).filter((p) => modules.has(p));
+    if (hits.length > 0) out.push({ file, modules: hits });
+  }
+  return out;
+}
+
+const SHIPPED = /\.(tsx?|jsx?|mjs|cjs)$/;
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+
+/**
+ * The shipped JavaScript files under app/ and src/ of the app at mobileDir that
+ * differ from commit `base`: committed since, uncommitted or untracked
+ * (eas update bundles the working tree). Tests and deleted files are left out.
+ * `base` must be a commit that is an ancestor of HEAD.
+ */
+export function changedShippedFiles(mobileDir, base) {
+  const git = (...args) => execFileSync('git', args, { cwd: mobileDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (!COMMIT.test(base)) throw new Error(`'${base}' is not a commit id`);
+  try {
+    git('rev-parse', '--verify', '--quiet', `${base}^{commit}`);
+  } catch {
+    throw new Error(`${base} is not a commit in this repository`);
+  }
+  try {
+    git('merge-base', '--is-ancestor', base, 'HEAD');
+  } catch {
+    throw new Error(`${base} is not an ancestor of HEAD: the proof is for another line of history`);
+  }
+  const root = git('rev-parse', '--show-toplevel').trim();
+  const names = new Set([
+    ...git('diff', '--name-only', '--diff-filter=d', base, '--', 'app', 'src').split('\n'),
+    ...git('ls-files', '--others', '--exclude-standard', '--full-name', '--', 'app', 'src').split('\n'),
+  ]);
+  const out = [];
+  for (const file of [...names].filter(Boolean).sort()) {
+    if (!SHIPPED.test(file) || TEST_FILE.test(file)) continue;
+    const full = path.join(root, file);
+    if (!existsSync(full)) continue;
+    out.push({ file, text: readFileSync(full, 'utf8') });
+  }
+  return out;
+}
+
+/** The variable names in `eas env:list` output; throws when it shows none. */
+export function easEnvNames(text) {
+  const names = [];
+  for (const line of text.split('\n')) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line.trim());
+    if (m) names.push(m[1]);
+  }
+  if (names.length === 0) {
+    throw new Error('eas env:list printed no variable names (its output may have changed); refusing to publish without checking them');
+  }
+  return names;
+}
+
+/** The environment the config is evaluated in: the shell's, less what would make it vary. */
+function configEnv() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([k]) => !k.startsWith('SENTRY_') && !k.startsWith('EXPO_PUBLIC_') && k !== 'OTA_LEGACY_RUNTIME' && k !== 'EAS_BUILD',
+    ),
+  );
 }
 
 /** The app config of the tree at appDir, as expo evaluates it in this environment. */
@@ -195,18 +358,19 @@ export function resolvedRuntime(exp) {
 
 /** The native surface of the tree at appDir, read from its installed node_modules. */
 export function collectNativeSet(appDir = MOBILE) {
-  const bin = path.join(appDir, 'node_modules', '.bin', 'expo-modules-autolinking');
-  if (!existsSync(bin)) throw new Error(`expo-modules-autolinking is not installed in ${appDir} (run pnpm install)`);
-  const run = (args) =>
-    JSON.parse(
-      execFileSync(bin, args, { cwd: appDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }),
-    );
+  const bin = (name) => {
+    const file = path.join(appDir, 'node_modules', '.bin', name);
+    if (!existsSync(file)) throw new Error(`${name} is not installed in ${appDir} (run pnpm install)`);
+    return file;
+  };
+  const run = (name, args) =>
+    execFileSync(bin(name), args, { cwd: appDir, encoding: 'utf8', env: configEnv(), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
 
   /** @type {Record<string, string>} */
   const modules = {};
-  const expo = run(['resolve', '--platform', 'apple', '--json']);
+  const expo = JSON.parse(run('expo-modules-autolinking', ['resolve', '--platform', 'apple', '--json']));
   for (const m of expo.modules ?? []) modules[m.packageName] = m.packageVersion;
-  const rn = run(['react-native-config', '--platform', 'ios', '--json']);
+  const rn = JSON.parse(run('expo-modules-autolinking', ['react-native-config', '--platform', 'ios', '--json']));
   for (const [name, dep] of Object.entries(rn.dependencies ?? {})) {
     if (!dep?.platforms?.ios) continue;
     const pkg = JSON.parse(readFileSync(path.join(dep.root, 'package.json'), 'utf8'));
@@ -219,10 +383,75 @@ export function collectNativeSet(appDir = MOBILE) {
   const requireFromApp = createRequire(path.join(appDir, 'package.json'));
   modules['react-native'] = JSON.parse(readFileSync(requireFromApp.resolve('react-native/package.json'), 'utf8')).version;
 
-  const exp = readAppConfig(appDir);
-  const plugins = [...new Set((exp.plugins ?? []).map(pluginName))].sort();
-  const infoPlist = sortKeys(exp.ios?.infoPlist ?? {});
-  return { modules: sortKeys(modules), plugins, infoPlist };
+  const introspected = JSON.parse(run('expo', ['config', '--type', 'introspect', '--json']));
+  return { modules: sortKeys(modules), ...nativeSurfaceFromConfig(introspected) };
+}
+
+function check(runtime, provenAt) {
+  const record = readRuntimeRecord(runtime ?? '');
+  const native = compareNativeSets(record.binary, collectNativeSet(MOBILE), record.accepted);
+  if (!native.ok) {
+    console.error(`The native surface of this tree differs from the runtime ${runtime} binary (${record.binary.build}):`);
+    for (const d of native.unexpected) console.error(`  - ${describeDifference(d)}`);
+    return NATIVE_MISMATCH_EXIT;
+  }
+  const base = provenAt ?? record.provenThrough.commit;
+  const unproven = unprovenImports(changedShippedFiles(MOBILE, base), acceptedModuleChanges(record));
+  if (unproven.length > 0) {
+    console.error(
+      `JavaScript changed since ${base} (the last proof on the runtime ${runtime} binary) imports modules whose version differs from that binary's:`,
+    );
+    for (const u of unproven) console.error(`  - ${u.file} imports ${u.modules.join(', ')}`);
+    return UNPROVEN_JS_EXIT;
+  }
+  console.log(
+    `Native surface matches the ${runtime} binary (${record.binary.build}), with ${native.accepted.length} reviewed difference(s) from runtime-${runtime}.json; no changed JavaScript since ${base} imports a module whose version differs from it.`,
+  );
+  if (provenAt) {
+    console.log(
+      `Proof taken from --legacy-proven-at ${provenAt}; runtime-${runtime}.json still records ${record.provenThrough.commit}. Record the new proof there in a pull request.`,
+    );
+  }
+  return 0;
+}
+
+function main(argv) {
+  const [command, arg, ...rest] = argv;
+  if (command === 'collect') {
+    process.stdout.write(`${JSON.stringify(collectNativeSet(arg ? path.resolve(arg) : MOBILE), null, 2)}\n`);
+    return 0;
+  }
+  if (command === 'check') {
+    let provenAt;
+    if (rest.length > 0) {
+      if (rest.length !== 2 || rest[0] !== '--proven-at' || !COMMIT.test(rest[1])) {
+        console.error('usage: native-set.mjs check <runtime> [--proven-at <commit>]');
+        return 2;
+      }
+      provenAt = rest[1];
+    }
+    return check(arg, provenAt);
+  }
+  if (command === 'runtime') {
+    console.log(resolvedRuntime(readAppConfig(MOBILE)));
+    return 0;
+  }
+  if (command === 'summarize') {
+    for (const line of summarizeUpdates(JSON.parse(readFileSync(arg, 'utf8')))) console.log(line);
+    return 0;
+  }
+  if (command === 'eas-env-check') {
+    const names = easEnvNames(readFileSync(0, 'utf8'));
+    const set = FORBIDDEN_SERVER_VARIABLES.filter((n) => names.includes(n));
+    for (const name of set) {
+      console.error(
+        `FATAL: the EAS production environment sets ${name}. Server variables win over the shell in eas update --environment production, so it would override what pnpm release:ota sets. Delete it there (eas env:delete). Nothing was published.`,
+      );
+    }
+    return set.length > 0 ? 1 : 0;
+  }
+  console.error('usage: native-set.mjs collect [appDir] | check <runtime> [--proven-at <commit>] | runtime | summarize <eas-update-json> | eas-env-check');
+  return 2;
 }
 
 /** "<runtime> <group>" per update group in the `eas update --json` output. */
@@ -238,37 +467,6 @@ export function summarizeUpdates(updates) {
     groups.set(u.group, u.runtimeVersion);
   }
   return [...groups].map(([group, runtime]) => `${runtime} ${group}`);
-}
-
-function main(argv) {
-  const [command, arg] = argv;
-  if (command === 'collect') {
-    process.stdout.write(`${JSON.stringify(collectNativeSet(arg ? path.resolve(arg) : MOBILE), null, 2)}\n`);
-    return 0;
-  }
-  if (command === 'check') {
-    const record = readRuntimeRecord(arg ?? '');
-    const result = compareNativeSets(record.binary, collectNativeSet(MOBILE), record.accepted);
-    if (result.ok) {
-      console.log(
-        `Native surface matches the ${arg} binary (${record.binary.build}), with ${result.accepted.length} reviewed difference(s) from runtime-${arg}.json.`,
-      );
-      return 0;
-    }
-    console.error(`The native surface of this tree differs from the runtime ${arg} binary (${record.binary.build}):`);
-    for (const d of result.unexpected) console.error(`  - ${describeDifference(d)}`);
-    return NATIVE_MISMATCH_EXIT;
-  }
-  if (command === 'runtime') {
-    console.log(resolvedRuntime(readAppConfig(MOBILE)));
-    return 0;
-  }
-  if (command === 'summarize') {
-    for (const line of summarizeUpdates(JSON.parse(readFileSync(arg, 'utf8')))) console.log(line);
-    return 0;
-  }
-  console.error('usage: native-set.mjs collect [appDir] | check <runtime> | runtime | summarize <eas-update-json>');
-  return 2;
 }
 
 if (process.argv[1] && realpathSync(path.resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {

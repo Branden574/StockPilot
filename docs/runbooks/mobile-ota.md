@@ -50,21 +50,38 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
    kept outside the repository) and sets `EXPO_PUBLIC_SENTRY_DSN` and
    `SENTRY_AUTH_TOKEN`, then loads it into the shell, so its `EXPO_PUBLIC_*`
    values are bundled.
-3. Checks both runtimes before anything is published. Every update goes to
-   two runtimes until phones on the 1.4.0 binary have upgraded (owner
-   decision 2026-12-06): the store runtime (`STORE_VERSION` in
-   `app.config.ts`, 1.5.0) and `LEGACY_RUNTIME` in the script (1.4.0). It
-   reads both from `app.config.ts` as eas-cli will
-   (`scripts/ota-legacy/native-set.mjs runtime`; `OTA_LEGACY_RUNTIME=1.4.0`
-   makes the config resolve 1.4.0, and only the script sets it: it is refused
-   from your shell and from `.env.local`). Then it compares the tree's native
-   surface (autolinked native modules with their versions, config plugins,
-   `ios.infoPlist`) with the 1.4.0 binary's, recorded in
-   `scripts/ota-legacy/runtime-1.4.0.json` (iOS build 54, commit 79e126619).
-   A difference not listed under `accepted` there stops the script with
-   nothing published; a native module that binary lacks is never accepted.
-   `--skip-legacy-on-native-change` publishes for the store runtime only in
-   that case, and says that 1.4.0 phones will not get the update.
+3. Checks, before anything is published:
+   - `SENTRY_ORG` and `SENTRY_PROJECT` are set (the upload after the first
+     publish needs them; a missing one used to stop the script between the
+     two publishes);
+   - the EAS `production` environment does not name `OTA_LEGACY_RUNTIME` or
+     `EXPO_PUBLIC_LIQUID_GLASS` (`eas update --environment production` layers
+     server variables over your shell; the check reads names only and prints
+     no value);
+   - both runtimes. Every update goes to two runtimes until phones on the
+     1.4.0 binary have upgraded (owner decision 2026-12-06): the store runtime
+     (`STORE_VERSION` in `app.config.ts`, 1.5.0) and `LEGACY_RUNTIME` in the
+     script (1.4.0). It reads both from `app.config.ts` as eas-cli will
+     (`scripts/ota-legacy/native-set.mjs runtime`; `OTA_LEGACY_RUNTIME=1.4.0`
+     makes the config resolve 1.4.0, and only the script sets it: it is
+     refused from your shell and from `.env.local`);
+   - the native surface: autolinked native modules with their versions, every
+     config plugin with its options, the introspected Info.plist and
+     entitlements (`expo config --type introspect`), scheme, bundle id,
+     associated domains, `updates` and `runtimeVersion`, against the 1.4.0
+     binary's in `scripts/ota-legacy/runtime-1.4.0.json` (iOS build 54, commit
+     79e126619). A difference not listed under `accepted` there refuses; a
+     native module that binary lacks is never accepted;
+   - the JavaScript: the accepted module version differences are proven only
+     for the JavaScript that already ran on build 54 (`provenThrough` in the
+     same file: the commit of the last production 1.4.0 update checked). A
+     shipped file under `apps/mobile/app` or `apps/mobile/src` (tests excluded)
+     changed since then, committed or not, that imports one of those modules
+     refuses, with the list. Re-prove it (below) and pass
+     `--legacy-proven-at <commit>`.
+   A refusal stops both publishes. `--skip-legacy-if-refused` publishes for
+   the store runtime only instead, and says that 1.4.0 phones will not get the
+   update.
 4. Publishes, twice, with the same arguments:
    `pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json`
    with your `-m "..."`, or with `--auto` (the last commit's message) when you
@@ -77,23 +94,58 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
    - `--environment production` is required; see the next section.
    - No `--platform` flag: with this Expo SDK, eas-cli 20.3.0 exports iOS and
      Android (never web), so one update group carries both.
-5. After each publish, uploads that update's source maps from `dist/_expo/static/js` to Sentry
-   (`@sentry/cli sourcemaps upload`). It needs `SENTRY_ORG` and
-   `SENTRY_PROJECT` as well, and checks them only here, after the publish. The
-   maps exist only in this checkout's `dist/`, right after the publish;
+5. After each publish, uploads that update's source maps from
+   `dist/_expo/static/js` to Sentry (`@sentry/cli@3.8.2 sourcemaps upload`).
+   The maps exist only in this checkout's `dist/`, right after the publish;
    without them every crash from the update is unreadable.
 
 It ends with both runtimes and both update groups, then
-`OTA published for runtimes 1.5.0 and 1.4.0 + source maps uploaded.` If it
-stops after a publish but before its upload, that update is already live: run
-only the Sentry upload command (`upload_source_maps` in the script) with the
-same settings, before anything changes `dist/`. If the 1.5.0 publish succeeded
-and the 1.4.0 one failed, the script says so; run it again once the cause is
-fixed (both runtimes are published again, with the same JavaScript).
+`OTA published for runtimes 1.5.0 and 1.4.0 + source maps uploaded.`
 
-Retiring the 1.4.0 leg: once 1.4.0 phones have upgraded, set
-`readonly LEGACY_RUNTIME=""` in `scripts/release-ota.sh` (the script header
-says how); the script then publishes for the store runtime only.
+When it stops after an `eas update` succeeded, that update is LIVE. The script
+says so, lists every live runtime and update group (`LIVE: runtime ...,
+update group ...`), keeps the eas output when the group could not be read
+(with the `update:list` command to find it), prints the source map upload
+command, and says what is left to publish. Do NOT run `pnpm release:ota` again
+then: a second run publishes a second update group, and phones are offered a
+second restart. If the 1.4.0 leg is what is left, publish it alone with the
+command the script prints:
+
+```bash
+EXPO_PUBLIC_LIQUID_GLASS=<rollout> pnpm release:ota --legacy-only -m "the same message"
+```
+
+`--legacy-only` runs every check and publishes only for 1.4.0. Only when the
+first `eas update` itself failed was nothing published, and running again is
+safe (the script says which).
+
+### Re-prove the 1.4.0 leg (`--legacy-proven-at`)
+
+When the check lists changed files that import a module whose version differs
+from build 54's (for example a screen that now uses `expo-camera` in a new
+way), prove that JavaScript on build 54's native code before it reaches 1.4.0
+phones:
+
+1. A simulator build of commit 79e126619 (build 54's commit) on the `ota-test`
+   channel, from a throwaway worktree of that commit (its `eas.json` predates
+   the `simulator-ota-test` profile: add the profile there only).
+2. From the commit under test, publish to that channel for runtime 1.4.0:
+   `OTA_LEGACY_RUNTIME=1.4.0 EXPO_PUBLIC_LIQUID_GLASS=<rollout> bash scripts/release-ota-test.sh ota-test --message 'Proof <commit>'`.
+3. Launch it, take the update, walk every listed file's screens; no crash, no
+   red box.
+4. Publish from that commit with
+   `EXPO_PUBLIC_LIQUID_GLASS=<rollout> pnpm release:ota --legacy-proven-at <commit> -m "..."`.
+   The flag changes no file: it only tells the check to look for changes since
+   `<commit>`. Then record the new `provenThrough` (commit and evidence) in
+   `scripts/ota-legacy/runtime-1.4.0.json` in a pull request.
+
+### Retiring the 1.4.0 leg
+
+Retire it once 1.4.0 phones have upgraded: when iOS insights (EAS Insights or
+App Store Connect, active devices by app version) show 1.5.0 as the large
+majority. Set `readonly LEGACY_RUNTIME=""` in `scripts/release-ota.sh` (the
+script header says how); the script then publishes for the store runtime only,
+with no native check. Phones left on 1.4.0 keep their last update.
 
 Never publish with a hand-typed `eas update` or the older
 `eas update --branch production`: they skip the checks above and the source
@@ -120,9 +172,8 @@ bundles without the production environment.
   as the API base can change under a shipped app.
 - No server-side variable of the `production` environment may set
   `OTA_LEGACY_RUNTIME` or `EXPO_PUBLIC_LIQUID_GLASS`: either would win over
-  the script (`OTA_LEGACY_RUNTIME` would publish the store update for 1.4.0;
-  the script would then stop, since eas-cli reports the wrong runtime, but
-  only after that publish).
+  the script (`OTA_LEGACY_RUNTIME` would publish the store update for 1.4.0).
+  `pnpm release:ota` checks the variable names before it publishes anything.
 
 ## Before you publish
 

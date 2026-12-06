@@ -27,23 +27,47 @@
 #   1. for the store runtime (STORE_VERSION in app.config.ts): the tree as is;
 #   2. for LEGACY_RUNTIME (below): the same tree with OTA_LEGACY_RUNTIME set,
 #      which makes app.config.ts resolve that version for this publish only.
-# Before anything is published, both runtimes are read from app.config.ts as
-# eas-cli will read them, and scripts/ota-legacy/native-set.mjs compares the
-# tree's native surface (autolinked native modules, config plugins,
-# Info.plist) with the legacy binary's, recorded in
-# scripts/ota-legacy/runtime-<LEGACY_RUNTIME>.json. A difference not reviewed
-# there refuses BOTH publishes, so nothing half-ships; a native module that
-# binary lacks is never accepted. Only when the operator passes
-#   --skip-legacy-on-native-change
-# does a native difference publish for the store runtime alone (phones on the
-# legacy runtime then keep their last update; the log says so). After each
-# publish the runtime eas-cli reports is checked, and a wrong one stops the
-# script. The log ends with both runtime versions and both update groups.
+# Before anything is published:
+#   - SENTRY_ORG and SENTRY_PROJECT must be set (an upload that cannot run
+#     would otherwise stop the script between the two publishes);
+#   - the EAS production environment must not name OTA_LEGACY_RUNTIME or
+#     EXPO_PUBLIC_LIQUID_GLASS: `eas update --environment production` layers its
+#     server variables OVER the local environment, so either would override
+#     this script (names only are read; no value is printed);
+#   - both runtimes are read from app.config.ts as eas-cli will read them;
+#   - scripts/ota-legacy/native-set.mjs check compares the tree's native
+#     surface (autolinked native modules, config plugins with their options,
+#     the introspected Info.plist and entitlements, scheme, updates) with the
+#     legacy binary's, recorded in scripts/ota-legacy/runtime-<LEGACY_RUNTIME>.json,
+#     and refuses when a shipped JavaScript file changed since that record's
+#     provenThrough commit imports a module whose version differs from the
+#     binary's. Either refusal stops BOTH publishes, so nothing half-ships.
+# Flags (every other argument goes to both eas updates):
+#   --skip-legacy-if-refused  when the check refuses, publish for the store
+#                             runtime only; the log says legacy phones will not
+#                             get this update.
+#   --legacy-proven-at <commit>
+#                             the JavaScript at <commit> was proven on the
+#                             legacy binary (an ota-test update on a build-54
+#                             binary, docs/runbooks/mobile-ota.md); the check
+#                             looks for changes since <commit> instead of the
+#                             record's provenThrough. It changes no file: record
+#                             the proof in runtime-<LEGACY_RUNTIME>.json in a PR.
+#   --legacy-only             publish for LEGACY_RUNTIME only, after every check:
+#                             for when the store runtime's publish of the same
+#                             change is already live and only this leg is left.
+# After each publish the runtime eas-cli reports is checked. When anything
+# fails after an `eas update` succeeded, the update is LIVE: the script says so,
+# names every live update group, keeps the eas output, prints the source map
+# upload command and what (if anything) is left to publish, and tells you NOT
+# to run it again (a second run publishes a second group and a second restart
+# prompt). The log ends with both runtime versions and both update groups.
 # OTA_LEGACY_RUNTIME comes only from this script: refused from the caller and
 # from .env.local, and cleared after that file is loaded.
 #
-# RETIRING THE LEGACY LEG: once phones on that binary have upgraded (App Store
-# Connect, or the runtime of recent launches in Sentry), set
+# RETIRING THE LEGACY LEG: once phones on that binary have upgraded (iOS
+# insights, EAS Insights or App Store Connect, show 1.5.0 as the large majority
+# of active devices), set
 #   readonly LEGACY_RUNTIME=""
 # below. The script then publishes for the store runtime only, with no native
 # check. The next store version that splits the audience again names its old
@@ -54,8 +78,8 @@
 #          (message defaults to the git commit)
 #        EXPO_PUBLIC_LIQUID_GLASS=<rollout> pnpm release:ota -m "text"
 #          (explicit update message)
-#        ... pnpm release:ota --skip-legacy-on-native-change -m "text"
-#          (store runtime only if the native surface differs; see above)
+#        ... pnpm release:ota --legacy-only -m "text"
+#          (the legacy leg alone, when the store runtime's is already live)
 #   <rollout> is off, opt-in or default: the rollout phones have now (the
 #   last production update printed it at the top of its log), unless this
 #   update is the one meant to change it (docs/runbooks/mobile-ota.md).
@@ -74,21 +98,45 @@ if [[ -n "${OTA_LEGACY_RUNTIME+set}" ]]; then
   exit 1
 fi
 
-# This script's own flag; every other argument goes to both eas updates.
-skip_legacy_on_native_change=0
+# This script's own flags; every other argument goes to both eas updates.
+skip_legacy_if_refused=0
+legacy_only=0
+legacy_proven_at=""
+proven_given=0
 eas_args=()
-for arg in "$@"; do
-  if [[ "$arg" == "--skip-legacy-on-native-change" ]]; then
-    skip_legacy_on_native_change=1
-  else
-    eas_args+=("$arg")
-  fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --skip-legacy-if-refused) skip_legacy_if_refused=1 ;;
+    --legacy-only) legacy_only=1 ;;
+    --legacy-proven-at)
+      proven_given=1
+      if [[ $# -ge 2 ]]; then legacy_proven_at="$2"; shift; fi
+      ;;
+    --legacy-proven-at=*)
+      proven_given=1
+      legacy_proven_at="${1#--legacy-proven-at=}"
+      ;;
+    *) eas_args+=("$1") ;;
+  esac
+  shift
 done
 if [[ ${#eas_args[@]} -eq 0 ]]; then
   eas_args=(--auto)
 fi
+if [[ "$proven_given" == "1" && ! "$legacy_proven_at" =~ ^[0-9a-f]{7,40}$ ]]; then
+  echo "FATAL: --legacy-proven-at needs a commit id (7 to 40 lowercase hex characters): the commit whose JavaScript you proved on the runtime $LEGACY_RUNTIME binary." >&2
+  exit 1
+fi
+if [[ "$legacy_only" == "1" && "$skip_legacy_if_refused" == "1" ]]; then
+  echo "FATAL: --legacy-only and --skip-legacy-if-refused cannot be used together: the first publishes only the legacy runtime, the second may skip it." >&2
+  exit 1
+fi
+if [[ "$legacy_only" == "1" && -z "$LEGACY_RUNTIME" ]]; then
+  echo "FATAL: --legacy-only, but the legacy leg is retired (LEGACY_RUNTIME is empty). Nothing was published." >&2
+  exit 1
+fi
 # Read-only: a line in .env.local that changed them would change what publishes.
-readonly skip_legacy_on_native_change eas_args
+readonly skip_legacy_if_refused legacy_only legacy_proven_at proven_given eas_args
 
 # The Liquid Glass scene illustrations ship only as the committed files the
 # manifest pins: refused when one is missing or differs.
@@ -112,16 +160,39 @@ fi
 set -a; source .env.local; set +a
 : "${EXPO_PUBLIC_SENTRY_DSN:?FATAL: EXPO_PUBLIC_SENTRY_DSN not in .env.local — refusing to publish a Sentry-blind update}"
 : "${SENTRY_AUTH_TOKEN:?FATAL: SENTRY_AUTH_TOKEN not in .env.local — source maps could not be uploaded}"
+# Checked here, before any publish: the upload after the first publish needs them.
+: "${SENTRY_ORG:?FATAL: SENTRY_ORG not in .env.local — source maps could not be uploaded; nothing was published}"
+: "${SENTRY_PROJECT:?FATAL: SENTRY_PROJECT not in .env.local — source maps could not be uploaded; nothing was published}"
 # Whatever the file did some other way, the store publish runs without it.
 unset OTA_LEGACY_RUNTIME
 # The caller's value, whatever .env.local did, exported and printed.
 lg_rollout_export
 
+# Server variables of the EAS production environment are layered over this
+# shell by `eas update --environment production`: none may set what this script
+# controls. The listing is held in memory only, handed to the check (which
+# reads names only and prints no value) and dropped.
+env_listing=""
+env_ok=1
+env_listing="$(pnpm dlx eas-cli@20.3.0 env:list production --format short)" || env_ok=0
+if [[ "$env_ok" == "1" ]]; then
+  printf '%s\n' "$env_listing" | pnpm exec node scripts/ota-legacy/native-set.mjs eas-env-check || env_ok=0
+fi
+unset env_listing
+if [[ "$env_ok" != "1" ]]; then
+  echo "FATAL: the EAS production environment could not be checked for OTA_LEGACY_RUNTIME and EXPO_PUBLIC_LIQUID_GLASS (above). Nothing was published." >&2
+  exit 1
+fi
+
 # The runtime each publish will be for, read from app.config.ts as eas-cli
 # reads it.
 store_runtime="$(pnpm exec node scripts/ota-legacy/native-set.mjs runtime)"
+store_leg=1
 legacy_leg=0
 legacy_line=""
+if [[ "$legacy_only" == "1" ]]; then
+  store_leg=0
+fi
 if [[ -n "$LEGACY_RUNTIME" ]]; then
   if [[ "$store_runtime" == "$LEGACY_RUNTIME" ]]; then
     echo "FATAL: the store runtime is $store_runtime, the same as the legacy runtime $LEGACY_RUNTIME. Nothing was published: check version in app.config.ts and LEGACY_RUNTIME in this script." >&2
@@ -133,35 +204,82 @@ if [[ -n "$LEGACY_RUNTIME" ]]; then
     exit 1
   fi
   native_status=0
-  pnpm exec node scripts/ota-legacy/native-set.mjs check "$LEGACY_RUNTIME" || native_status=$?
-  if [[ "$native_status" == "0" ]]; then
-    legacy_leg=1
-  elif [[ "$native_status" == "3" && "$skip_legacy_on_native_change" == "1" ]]; then
-    echo "WARNING: this tree's native surface differs from the runtime $LEGACY_RUNTIME binary (listed above), and --skip-legacy-on-native-change was given: publishing for runtime $store_runtime only. Phones on runtime $LEGACY_RUNTIME will NOT get this update." >&2
-    legacy_line="Runtime $LEGACY_RUNTIME: not published (native surface differs)"
-  elif [[ "$native_status" == "3" ]]; then
-    echo "FATAL: this tree's native surface differs from the runtime $LEGACY_RUNTIME binary (listed above). Nothing was published. Its JavaScript could crash those phones at launch. If every difference is safe on that binary, list it under \"accepted\" in scripts/ota-legacy/runtime-$LEGACY_RUNTIME.json with the reason; to publish for runtime $store_runtime only, run again with --skip-legacy-on-native-change." >&2
-    exit 1
+  if [[ -n "$legacy_proven_at" ]]; then
+    pnpm exec node scripts/ota-legacy/native-set.mjs check "$LEGACY_RUNTIME" --proven-at "$legacy_proven_at" || native_status=$?
   else
-    echo "FATAL: the native check for runtime $LEGACY_RUNTIME could not run (exit $native_status). Nothing was published." >&2
-    exit 1
+    pnpm exec node scripts/ota-legacy/native-set.mjs check "$LEGACY_RUNTIME" || native_status=$?
   fi
+  case "$native_status" in
+    0) legacy_leg=1 ;;
+    3 | 4)
+      if [[ "$native_status" == "3" ]]; then
+        why="this tree's native surface differs from the runtime $LEGACY_RUNTIME binary (listed above). Its JavaScript could crash those phones at launch. If every difference is safe on that binary, list it under \"accepted\" in scripts/ota-legacy/runtime-$LEGACY_RUNTIME.json with the reason."
+      else
+        why="JavaScript changed since the last proof on the runtime $LEGACY_RUNTIME binary imports modules whose version differs from that binary's (listed above). Prove this tree on that binary (an ota-test update on a build-54 binary, docs/runbooks/mobile-ota.md), then run again with --legacy-proven-at <that commit>."
+      fi
+      if [[ "$skip_legacy_if_refused" == "1" ]]; then
+        echo "WARNING: $why --skip-legacy-if-refused was given: publishing for runtime $store_runtime only. Phones on runtime $LEGACY_RUNTIME will NOT get this update." >&2
+        legacy_line="Runtime $LEGACY_RUNTIME: not published (refused by the native check)"
+      else
+        if [[ "$store_leg" == "1" ]]; then
+          why="$why Nothing was published. To publish for runtime $store_runtime only, run again with --skip-legacy-if-refused."
+        else
+          why="$why Nothing was published."
+        fi
+        echo "FATAL: $why" >&2
+        exit 1
+      fi
+      ;;
+    *)
+      echo "FATAL: the native check for runtime $LEGACY_RUNTIME could not run (exit $native_status). Nothing was published." >&2
+      exit 1
+      ;;
+  esac
 fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/release-ota.XXXXXX")"
 readonly work
-trap 'rm -rf "$work"' EXIT
+keep_work=0
+trap 'if [[ "$keep_work" != "1" ]]; then rm -rf "$work"; fi' EXIT
 
 upload_source_maps() {
   # Pinned: @sentry/cli 4.x does not recognise .hbc Hermes bundles as JS, so it refuses the upload.
   pnpm dlx @sentry/cli@3.8.2 sourcemaps upload \
-    --org "${SENTRY_ORG:?}" --project "${SENTRY_PROJECT:?}" \
+    --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" \
     dist/_expo/static/js
 }
 
+# One argument as the shell would need it typed.
+shell_quote() {
+  if [[ "$1" =~ ^[A-Za-z0-9_./:=@%+,-]+$ ]]; then
+    printf '%s' "$1"
+  else
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+  fi
+}
+
+# The command that publishes the legacy runtime alone, with this run's arguments.
+legacy_only_command() {
+  local cmd="EXPO_PUBLIC_LIQUID_GLASS=$LG_ROLLOUT_FROM_COMMAND pnpm release:ota --legacy-only" arg
+  if [[ -n "$legacy_proven_at" ]]; then
+    cmd="$cmd --legacy-proven-at $legacy_proven_at"
+  fi
+  for arg in "${eas_args[@]}"; do
+    cmd="$cmd $(shell_quote "$arg")"
+  done
+  printf '%s' "$cmd"
+}
+
+# Every update group that is live after this run, one line each.
+live_report=""
+# How far the last publish got: eas (nothing live), summary, runtime, maps, done.
+publish_stage=""
+publish_out=""
+
 # Publishes once for runtime $1 (OTA_LEGACY_RUNTIME=$2 when $2 is not empty),
 # checks the runtime eas-cli reports, uploads the source maps, and sets
-# published_groups. Returns non-zero, having said why, on any failure.
+# published_groups. Returns non-zero on any failure, with publish_stage saying
+# how far it got.
 #
 # `--environment production` is REQUIRED, not decorative: eas-cli refuses to
 # run `update` non-interactively without it, so omitting it fails the whole
@@ -172,55 +290,111 @@ upload_source_maps() {
 # an OTA silently changes an API base URL underneath a shipped app.
 published_groups=""
 publish() {
-  local runtime="$1" legacy="$2" out="$work/update-$1.json" summary line rt group groups=""
+  local runtime="$1" legacy="$2" summary rt group groups="" wrong=""
+  publish_out="$work/update-$runtime.json"
+  publish_stage="eas"
   if [[ -n "$legacy" ]]; then
-    OTA_LEGACY_RUNTIME="$legacy" pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json "${eas_args[@]}" > "$out" || return 1
+    OTA_LEGACY_RUNTIME="$legacy" pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json "${eas_args[@]}" > "$publish_out" || return 1
   else
-    pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json "${eas_args[@]}" > "$out" || return 1
+    pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json "${eas_args[@]}" > "$publish_out" || return 1
   fi
-  summary="$(pnpm exec node scripts/ota-legacy/native-set.mjs summarize "$out")" || {
-    echo "FATAL: could not read the update groups eas update printed for runtime $runtime." >&2
-    return 1
-  }
+  # From here on the update is LIVE.
+  publish_stage="summary"
+  summary="$(pnpm exec node scripts/ota-legacy/native-set.mjs summarize "$publish_out")" || return 1
   while read -r rt group; do
     [[ -z "$rt" ]] && continue
+    live_report="${live_report}LIVE: runtime $rt, update group $group"$'\n'
     if [[ "$rt" != "$runtime" ]]; then
-      echo "FATAL: eas update published for runtime $rt, not $runtime (update group $group). Stopped: nothing more is published." >&2
-      return 1
+      wrong="$rt"
     fi
     groups="${groups:+$groups }$group"
   done <<< "$summary"
   if [[ -z "$groups" ]]; then
-    echo "FATAL: eas update printed no update group for runtime $runtime." >&2
+    return 1
+  fi
+  if [[ -n "$wrong" ]]; then
+    publish_stage="runtime"
+    echo "FATAL: eas update published for runtime $wrong, not $runtime (update group $groups)." >&2
     return 1
   fi
   published_groups="$groups"
+  publish_stage="maps"
   upload_source_maps || return 1
+  publish_stage="done"
 }
 
-if ! publish "$store_runtime" ""; then
-  echo "FATAL: the runtime $store_runtime publish did not complete (above).${LEGACY_RUNTIME:+ Nothing was published for runtime $LEGACY_RUNTIME.}" >&2
-  exit 1
-fi
-store_groups="$published_groups"
+# Says what is live and what is left after publish "$1" failed; $2 is 1 when
+# the legacy leg was still to come.
+report_failure() {
+  local runtime="$1" pending="$2"
+  case "$publish_stage" in
+    eas)
+      if [[ -z "$live_report" ]]; then
+        if [[ "$legacy_only" == "1" ]]; then
+          echo "FATAL: eas update for runtime $runtime failed (above); nothing was published. Run $(legacy_only_command) again once the cause is fixed." >&2
+        else
+          echo "FATAL: eas update for runtime $runtime failed (above); nothing was published. Run pnpm release:ota again once the cause is fixed." >&2
+        fi
+        return
+      fi
+      echo "FATAL: eas update for runtime $runtime failed (above); nothing was published for runtime $runtime." >&2
+      ;;
+    summary)
+      echo "FATAL: the runtime $runtime update is LIVE; only reading its update group failed. eas update output kept at $publish_out. To find the group: pnpm dlx eas-cli@20.3.0 update:list --branch production --runtime-version $runtime --json --non-interactive" >&2
+      ;;
+    maps)
+      echo "FATAL: the runtime $runtime update is LIVE; only its source map upload failed." >&2
+      ;;
+    runtime) ;;
+  esac
+  keep_work=1
+  if [[ -n "$live_report" ]]; then
+    printf '%s' "$live_report" >&2
+  fi
+  if [[ "$publish_stage" == "eas" ]]; then
+    # The store runtime is live, this legacy leg is not.
+    echo "Do not run the full release again (runtime $store_runtime would get a second update group). Publish runtime $LEGACY_RUNTIME alone: $(legacy_only_command)" >&2
+    return
+  fi
+  echo "Do NOT run pnpm release:ota again: that would publish a second update group, and phones would be offered a second restart." >&2
+  if [[ "$publish_stage" == "summary" || "$publish_stage" == "maps" ]]; then
+    echo "Upload the source maps from apps/mobile, with .env.local loaded, before anything changes dist/: pnpm dlx @sentry/cli@3.8.2 sourcemaps upload --org \"\$SENTRY_ORG\" --project \"\$SENTRY_PROJECT\" dist/_expo/static/js" >&2
+  fi
+  if [[ "$publish_stage" == "runtime" ]]; then
+    echo "Find out why before publishing anything else." >&2
+  elif [[ "$pending" == "1" ]]; then
+    echo "Runtime $LEGACY_RUNTIME was NOT published. Once the above is done, publish it alone: $(legacy_only_command)" >&2
+  fi
+}
 
-legacy_groups=""
-if [[ "$legacy_leg" == "1" ]]; then
-  if ! publish "$LEGACY_RUNTIME" "$LEGACY_RUNTIME"; then
-    echo "FATAL: runtime $store_runtime got update group $store_groups, but the runtime $LEGACY_RUNTIME publish failed (above). Phones on $LEGACY_RUNTIME do not have this update yet: fix the cause and run pnpm release:ota again (both runtimes are published again, with the same JavaScript)." >&2
+store_groups=""
+if [[ "$store_leg" == "1" ]]; then
+  if ! publish "$store_runtime" ""; then
+    report_failure "$store_runtime" "$legacy_leg"
     exit 1
   fi
-  legacy_groups="$published_groups"
-  legacy_line="Runtime $LEGACY_RUNTIME: update group $legacy_groups"
+  store_groups="$published_groups"
+fi
+
+if [[ "$legacy_leg" == "1" ]]; then
+  if ! publish "$LEGACY_RUNTIME" "$LEGACY_RUNTIME"; then
+    report_failure "$LEGACY_RUNTIME" 0
+    exit 1
+  fi
+  legacy_line="Runtime $LEGACY_RUNTIME: update group $published_groups"
 fi
 
 echo "Published:"
-echo "Runtime $store_runtime: update group $store_groups"
+if [[ "$store_leg" == "1" ]]; then
+  echo "Runtime $store_runtime: update group $store_groups"
+fi
 if [[ -n "$legacy_line" ]]; then
   echo "$legacy_line"
 fi
-if [[ "$legacy_leg" == "1" ]]; then
+if [[ "$store_leg" == "1" && "$legacy_leg" == "1" ]]; then
   echo "OTA published for runtimes $store_runtime and $LEGACY_RUNTIME + source maps uploaded."
-else
+elif [[ "$store_leg" == "1" ]]; then
   echo "OTA published for runtime $store_runtime + source maps uploaded."
+else
+  echo "OTA published for runtime $LEGACY_RUNTIME + source maps uploaded."
 fi

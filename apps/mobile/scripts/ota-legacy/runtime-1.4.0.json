@@ -1,6 +1,6 @@
 {
   "runtime": "1.4.0",
-  "about": "The native surface of the runtime 1.4.0 App Store binary, and the reviewed differences between it and the tree a phone update is published from. Read by scripts/ota-legacy/native-set.mjs check 1.4.0 (pnpm release:ota) before the runtime 1.4.0 publish. Any difference not listed under accepted refuses that publish; a native module the binary lacks refuses it even if listed. Add an accepted entry only after proving the JavaScript runs on this binary.",
+  "about": "The native surface of the runtime 1.4.0 App Store binary, and the reviewed differences between it and the tree a phone update is published from. Read by scripts/ota-legacy/native-set.mjs check 1.4.0 (pnpm release:ota) before the runtime 1.4.0 publish. The native set is collected by introspection (plugin options, final Info.plist, entitlements, native config fields). provenThrough is the commit whose JavaScript last ran on this binary in production; shipped files changed since then that import a module listed below with a different version need a new proof (--legacy-proven-at). Any difference not listed under accepted refuses that publish; a native module the binary lacks refuses it even if listed. Add an accepted entry only after proving the JavaScript runs on this binary.",
   "binary": {
     "build": "iOS 1.4.0 build 54",
     "easBuildId": "876b8cf4-3a6a-475c-ab2f-66c66863232e",
@@ -63,30 +63,115 @@
       "react-native-webview": "13.16.1",
       "react-native-worklets": "0.10.1"
     },
-    "plugins": [
-      "./plugins/with-android-outlook-queries.js",
-      "@sentry/react-native",
-      "expo-camera",
-      "expo-image",
-      "expo-image-picker",
-      "expo-local-authentication",
-      "expo-notifications",
-      "expo-router",
-      "expo-secure-store",
-      "expo-splash-screen",
-      "expo-sqlite",
-      "expo-status-bar",
-      "react-native-document-scanner-plugin"
-    ],
+    "plugins": {
+      "./plugins/with-android-outlook-queries.js": {},
+      "@sentry/react-native": {
+        "url": "https://sentry.io/"
+      },
+      "expo-camera": {
+        "cameraPermission": "Allow StockPilot to access your camera for scanning barcodes.",
+        "microphonePermission": false,
+        "recordAudioAndroid": false
+      },
+      "expo-image": {},
+      "expo-image-picker": {
+        "photosPermission": "Allow StockPilot to access your photos for attaching to inventory items."
+      },
+      "expo-local-authentication": {
+        "faceIDPermission": "StockPilot uses Face ID to sign you in securely without re-entering your password."
+      },
+      "expo-notifications": {},
+      "expo-router": {
+        "sitemap": false
+      },
+      "expo-secure-store": {},
+      "expo-splash-screen": {
+        "image": "./assets/icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#0a0f1f",
+        "enableFullScreenImage_legacy": true
+      },
+      "expo-sqlite": {},
+      "expo-status-bar": {},
+      "react-native-document-scanner-plugin": {
+        "cameraPermission": "StockPilot uses the camera to scan barcodes, QR codes, and documents."
+      }
+    },
     "infoPlist": {
+      "CADisableMinimumFrameDurationOnPhone": true,
+      "CFBundleDevelopmentRegion": "$(DEVELOPMENT_LANGUAGE)",
+      "CFBundleDisplayName": "StockPilot",
+      "CFBundleExecutable": "$(EXECUTABLE_NAME)",
+      "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+      "CFBundleInfoDictionaryVersion": "6.0",
+      "CFBundleName": "$(PRODUCT_NAME)",
+      "CFBundlePackageType": "$(PRODUCT_BUNDLE_PACKAGE_TYPE)",
+      "CFBundleSignature": "????",
+      "CFBundleURLTypes": [
+        {
+          "CFBundleURLSchemes": [
+            "stockpilot",
+            "app.stockpilot.mobile"
+          ]
+        }
+      ],
       "ITSAppUsesNonExemptEncryption": false,
       "LSApplicationQueriesSchemes": [
         "ms-outlook"
       ],
-      "NSCameraUsageDescription": "StockPilot uses the camera to scan barcodes, QR codes, and documents.",
+      "LSMinimumSystemVersion": "12.0",
+      "LSRequiresIPhoneOS": true,
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoads": true,
+        "NSExceptionDomains": {
+          "localhost": {
+            "NSExceptionAllowsInsecureHTTPLoads": true
+          }
+        }
+      },
+      "NSCameraUsageDescription": "Allow StockPilot to access your camera for scanning barcodes.",
       "NSFaceIDUsageDescription": "StockPilot uses Face ID to sign you in securely without re-entering your password.",
-      "NSPhotoLibraryUsageDescription": "StockPilot uses your photo library to attach images to inventory items."
+      "NSPhotoLibraryUsageDescription": "Allow StockPilot to access your photos for attaching to inventory items.",
+      "NSUserActivityTypes": [
+        "$(PRODUCT_BUNDLE_IDENTIFIER).expo.index_route"
+      ],
+      "UILaunchStoryboardName": "SplashScreen",
+      "UIRequiredDeviceCapabilities": [
+        "armv7"
+      ],
+      "UIRequiresFullScreen": false,
+      "UIStatusBarStyle": "UIStatusBarStyleDefault",
+      "UISupportedInterfaceOrientations": [
+        "UIInterfaceOrientationPortrait",
+        "UIInterfaceOrientationPortraitUpsideDown"
+      ],
+      "UISupportedInterfaceOrientations~ipad": [
+        "UIInterfaceOrientationPortrait",
+        "UIInterfaceOrientationPortraitUpsideDown",
+        "UIInterfaceOrientationLandscapeLeft",
+        "UIInterfaceOrientationLandscapeRight"
+      ],
+      "UIUserInterfaceStyle": "Automatic",
+      "UIViewControllerBasedStatusBarAppearance": false
+    },
+    "entitlements": {
+      "aps-environment": "development"
+    },
+    "config": {
+      "scheme": "stockpilot",
+      "ios.bundleIdentifier": "app.stockpilot.mobile",
+      "ios.associatedDomains": null,
+      "updates": {
+        "url": "https://u.expo.dev/68235e4f-fd32-4c8c-a2b5-9f9df663e6cc"
+      },
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     }
+  },
+  "provenThrough": {
+    "commit": "9900d0e80e53d8a0045281404c3507cd647020ea",
+    "evidence": "Production update group 10e05b6b-9650-4725-827f-3732468d3da1 for runtime 1.4.0 (iOS and Android), published 2026-12-06T02:51:29Z from this commit (#777); every production 1.4.0 update before it since e022b3d30 (#748) ran the same native surface on build 54."
   },
   "accepted": [
     {
@@ -382,6 +467,29 @@
       "binary": "5.2.3",
       "current": null,
       "reason": "Removed from the app with the hands-free size count (#177, #178; the last two Nitro packages after the 2026-09 sweep, SP-105). The 1.4.0 binary still contains it; nothing in this tree imports it."
+    },
+    {
+      "kind": "plugin",
+      "name": "expo-splash-screen",
+      "binary": {
+        "image": "./assets/icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#0a0f1f",
+        "enableFullScreenImage_legacy": true
+      },
+      "current": {
+        "image": "./assets/launch-clear.png",
+        "imageWidth": 1,
+        "backgroundColor": "#0c0d0a"
+      },
+      "reason": "B150 (#586): the launch screen becomes a transparent 1-point image on the loading animation's ground (#0c0d0a) instead of the icon on #0a0f1f. The plugin only writes the launch storyboard and its colour asset at build time; nothing in JavaScript reads them, and on a 1.4.0 binary src/lib/launch-look.ts keeps the icon restart screen (LAST_ICON_LAUNCH_RUNTIME 1.4.0), so a 1.4.0 phone keeps the look it has."
+    },
+    {
+      "kind": "infoPlist",
+      "name": "RCTMetroPort",
+      "binary": null,
+      "current": "$(RCT_METRO_PORT)",
+      "reason": "Written by @expo/config-plugins 57.0.9 (ios/DevServer.js, withMetroPort) and read only in DEBUG builds by expo's ExpoReactNativeFactory to find the Metro dev server port. Release binaries never read it; the 1.4.0 binary does not need it."
     }
   ]
 }
