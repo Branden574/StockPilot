@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
-import { ServiceError } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { DeliveryTrackingService } from '@/server/services/delivery-tracking';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,13 +16,14 @@ const bodySchema = z.object({
   accuracy: z.number().nonnegative().optional(),
 });
 
-// Mobile driver location ping. Bearer-auth'd; reuses the web service's gates
-// (live_tracking module + assigned-driver + in_transit). Both foreground and
-// the background TaskManager task POST here.
+// Driver location ping. Bearer-auth'd; reuses the web service's gates
+// (live_tracking module + assigned-driver + in_transit). No app posts here
+// today: the web shares a location through its server action
+// (actions/delivery-tracking.ts), and the phone has no location sharing yet.
 export async function POST(req: NextRequest) {
   try {
     const ctx = await withApiContext(req);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
     const json = await req.json().catch(() => null);
     const parsed = bodySchema.safeParse(json);
@@ -37,14 +39,6 @@ export async function POST(req: NextRequest) {
     await svc.shareLocation(orderId, point);
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status =
-        e.code === 'not_found' ? 404
-        : e.code === 'validation_error' ? 400
-        : e.code === 'forbidden' || e.code === 'module_disabled' ? 403
-        : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
-    }
-    return NextResponse.json({ error: 'internal_error', message: 'Unexpected error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.delivery.location');
   }
 }

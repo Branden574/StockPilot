@@ -23,6 +23,8 @@ import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 
+import { roleCanHandOutKits } from '@stockpilot/core';
+
 export interface BundleRow {
   id: string;
   organization_id: string;
@@ -111,18 +113,21 @@ export interface DistributionPreview {
   totalShortageUnits: number;
 }
 
+/** One row of a kit's distribution history, as the kit page lists it. */
 export interface BundleDistributionRow {
   id: string;
-  organization_id: string;
-  bundle_id: string;
   warehouse_id: string;
   quantity: number;
   schedule_event_id: string | null;
   notes: string | null;
   shortage_recorded: boolean;
-  distributed_by: string | null;
   distributed_at: string;
 }
+
+/** The columns recentDistributions reads: the ones the kit page shows, and no
+ *  other (the row also carries its retry key, which no page shows). */
+export const RECENT_DISTRIBUTION_COLUMNS =
+  'id, warehouse_id, quantity, schedule_event_id, notes, shortage_recorded, distributed_at';
 
 export interface CreateBundleInput {
   name: string;
@@ -230,6 +235,10 @@ export const BUNDLE_COMPONENT_IS_KIT_ITEM =
  *  kit item, so only support can repair one. */
 export const BUNDLE_PHANTOM_NOT_KIT_ITEM =
   "This kit's pre-assembled stock is linked to an item that isn't this kit's own kit item, so nothing was assembled or handed out. Contact support to repair the bundle.";
+/** A kit is handed out only by a manager or above (roleCanHandOutKits, the
+ *  database's own floor), whatever the permissions say. */
+export const KIT_HAND_OUT_MANAGER_ONLY =
+  'Only a manager can hand out a kit. Ask a manager to hand this one out.';
 
 /**
  * The refusals assemble_bundle() and distribute_bundle() raise by name (0365,
@@ -268,6 +277,21 @@ export function kitRefusal(message: string): ServiceError | null {
  */
 function drawableAtWarehouse(itemWarehouseId: string | null, warehouseId: string): boolean {
   return itemWarehouseId == null || itemWarehouseId === warehouseId;
+}
+
+/** True when `quantity` is written with at most four decimal places (the
+ *  scale of bundle_distributions.quantity). A number's shortest form is the
+ *  decimal it was parsed from; an exponent form is a tiny or huge value. */
+function hasAtMostFourDecimals(quantity: number): boolean {
+  const text = String(quantity);
+  if (/e/i.test(text)) return false;
+  const dot = text.indexOf('.');
+  return dot === -1 || text.length - dot - 1 <= 4;
+}
+
+/** A quantity at the four decimal places numeric(14,4) keeps, as an integer. */
+function atColumnScale(quantity: number | string): number {
+  return Math.round(Number(quantity) * 10_000);
 }
 
 export class BundlesService {
@@ -555,7 +579,7 @@ export class BundlesService {
     assertPermission(this.ctx, 'items:read');
     let query = this.ctx.supabase
       .from('bundle_distributions')
-      .select('*')
+      .select(RECENT_DISTRIBUTION_COLUMNS)
       .eq('organization_id', this.ctx.organizationId)
       .order('distributed_at', { ascending: false })
       .limit(opts.limit ?? 50);
@@ -899,13 +923,11 @@ export class BundlesService {
     assertPermission(this.ctx, 'bundles:manage');
     // S39: the kit is read in THIS organization first, and a miss refuses
     // before the warehouse check and the function. assemble_bundle decides on
-    // the kit's own organization, and assertWarehouseAccess passes an owner,
-    // admin or manager (or an all-warehouses member) by role without asking
-    // whose warehouse it is, so a page left open after a switch assembled the
-    // other organization's kits while the audit row and the cache invalidation
-    // below went to this one. Read first, so the answer is not_found whoever
-    // asks; the function refuses a warehouse outside the kit's organization,
-    // so the kit is the one row to read.
+    // the kit's own organization, so the kit must be this organization's for
+    // the audit row and the cache invalidation below to be filed where the
+    // change ran. Read first, so the answer is not_found whoever asks; the
+    // warehouse check below then asks for a warehouse of this organization,
+    // and the function refuses a warehouse outside the kit's organization.
     await readInActiveOrg(this.ctx, 'bundles', id, 'Bundle not found');
     // H3: warehouse-scoped managers can hold `bundles:manage` org-wide
     // but must still be assigned to the target warehouse. Without this
@@ -990,6 +1012,21 @@ export class BundlesService {
   async distribute(id: string, input: DistributeInput): Promise<{ distributionId: string }> {
     assertModuleEnabled(this.ctx, 'bundles');
     assertPermission(this.ctx, 'bundles:distribute');
+    // distribute_bundle refuses every caller below manager (its FOR UPDATE read
+    // of the kit is filtered by bundles_update's USING, then its own role
+    // floor), whatever they hold. Refused here by role, before anything is
+    // read or written, with a sentence that says who can, so the answer
+    // depends only on the caller and never on the kit.
+    if (!roleCanHandOutKits(this.ctx.role)) {
+      throw new ServiceError('forbidden', KIT_HAND_OUT_MANAGER_ONLY);
+    }
+    // bundle_distributions.quantity is numeric(14,4): a quantity with more
+    // decimal places would be rounded on insert, after the components were
+    // drawn for the unrounded one. Refused here, before anything is read or
+    // drawn, on every try (the web page and the phone route both pass here).
+    if (!hasAtMostFourDecimals(input.quantity)) {
+      throw new ServiceError('validation_error', 'Enter a quantity with at most four decimal places.');
+    }
     // S39: read the kit in THIS organization first, as assemble() does:
     // distribute_bundle decides on the kit's own organization, and the audit
     // row and the cache invalidation below are this organization's.
@@ -1043,8 +1080,12 @@ export class BundlesService {
       }
       throw new ServiceError('internal_error', msg);
     }
-    // distribute_bundle drew every component off the shelf.
+    // distribute_bundle drew every component off the shelf (or, for a key it
+    // has seen, nothing; a list read again then costs nothing).
     invalidateInventoryListAfterWrite(this.ctx.organizationId, 'bundle.distribute');
+    if (input.idempotencyKey) {
+      await this.assertDistributionOfRequest(data as string | null, id, input);
+    }
     await audit(
       {
         event: 'bundle.distributed',
@@ -1061,5 +1102,53 @@ export class BundlesService {
       this.ctx,
     );
     return { distributionId: data as string };
+  }
+
+  /**
+   * A key distribute_bundle has seen is answered with the distribution id its
+   * stored row names (0347). That answer is used only when it is what a retry
+   * of THIS request gets back: a distribution in this organization of this
+   * kit, from this warehouse, in this quantity, made by this person
+   * (distributed_by = auth.uid() at insert). A first send always answers its
+   * own new row, which matches. Anything else is the conflict a key sent with
+   * other details already gets. A read that fails is an internal error: the
+   * phone keeps the key and sends the same request again, which this check
+   * then passes.
+   */
+  private async assertDistributionOfRequest(
+    distributionId: string | null,
+    bundleId: string,
+    input: DistributeInput,
+  ): Promise<void> {
+    const conflict = () =>
+      new ServiceError(
+        'conflict',
+        'This distribution was already submitted with different details. Start a new distribution.',
+      );
+    if (typeof distributionId !== 'string' || distributionId.length === 0) throw conflict();
+    const { data, error } = await this.ctx.supabase
+      .from('bundle_distributions')
+      .select('id, organization_id, bundle_id, warehouse_id, quantity, distributed_by')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', distributionId)
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    const row = data as {
+      organization_id: string;
+      bundle_id: string;
+      warehouse_id: string;
+      quantity: number | string;
+      distributed_by: string | null;
+    } | null;
+    if (
+      !row ||
+      row.organization_id !== this.ctx.organizationId ||
+      row.bundle_id.toLowerCase() !== bundleId.toLowerCase() ||
+      row.warehouse_id.toLowerCase() !== input.warehouseId.toLowerCase() ||
+      atColumnScale(row.quantity) !== atColumnScale(input.quantity) ||
+      row.distributed_by !== this.ctx.userId
+    ) {
+      throw conflict();
+    }
   }
 }

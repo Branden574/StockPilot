@@ -239,7 +239,9 @@ export async function getDigestSource(
 //     override, else a role_default_permissions row, else no.
 //   warehouses_select: has_org_role(org, 'manager') OR
 //     user_can_access_warehouse (staff/viewer with an assignment there). The
-//     cycle-count section shows a warehouse's name only to its readers.
+//     cycle-count section shows a warehouse's name only to its readers. Since
+//     0508 the gate answers only for the caller, an admin or the service role;
+//     the policy asks about the reader, so the answer mirrored here is unchanged.
 //   cycle_counts_select (S48, S93):
 //     organization_id IN rls_member_org_ids()
 //     AND ( organization_id IN rls_orgs_with_permission('cycle_counts:read')

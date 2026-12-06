@@ -14,7 +14,7 @@
  *       not store-and-compare plaintext under a misleading column name;
  *   (d) rotateToken mints a fresh hash over the SAME row (old plaintext's
  *       hash no longer matches) and keeps the org legacy column in sync by
- *       HASH comparison.
+ *       HASH comparison; remove clears that column the same way.
  */
 import { createHash } from 'node:crypto';
 
@@ -37,6 +37,8 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+
+import { audit } from './audit';
 
 import { resolvePublicRequestToken } from './public-catalog';
 import { PublicLinksService } from './public-links';
@@ -127,7 +129,7 @@ describe('PublicLinksService.duplicate — fresh hash, no plaintext (MED-26 a)',
 describe('PublicLinksService.rotateToken — regenerate invalidates the old plaintext (MED-26 d)', () => {
   const OLD_TOKEN = 'a'.repeat(64);
 
-  function cannedRotate(orgHash: string | null) {
+  function cannedRotate() {
     return {
       // loadForAudit reads the link row (token_hash included).
       'public_request_links.select': {
@@ -143,13 +145,19 @@ describe('PublicLinksService.rotateToken — regenerate invalidates the old plai
         error: null,
       },
       'public_request_links.update': { data: { id: LINK_ID }, error: null },
-      'organizations.select': { data: { public_request_token_hash: orgHash }, error: null },
-      'organizations.update': { data: null, error: null },
     };
   }
 
+  /** The service-role client that writes the organization column. */
+  function adminWith(orgUpdate: { data: unknown; error: { message: string } | null }) {
+    const adminStub = makeSupabaseStub({ 'organizations.update': orgUpdate });
+    createAdminClientMock.mockReturnValue(adminStub.client);
+    return adminStub;
+  }
+
   it('stores sha256(new plaintext) on the SAME link row — the OLD plaintext\'s hash no longer matches, so every previously shared URL stops resolving', async () => {
-    const { stub, ctx } = build(cannedRotate(null));
+    adminWith({ data: [], error: null });
+    const { stub, ctx } = build(cannedRotate());
 
     const res = await new PublicLinksService(ctx).rotateToken(LINK_ID);
 
@@ -164,21 +172,122 @@ describe('PublicLinksService.rotateToken — regenerate invalidates the old plai
     expect(filters).toContainEqual(['id', LINK_ID]);
   });
 
-  it('General-link org sync compares and writes HASHES: when organizations.public_request_token_hash equals the link\'s old hash, the org row gets sha256(new token) — never a plaintext column', async () => {
-    const { stub, ctx } = build(cannedRotate(sha256(OLD_TOKEN)));
+  it("the organization column follows the link by HASH: it is moved to sha256(new token) only where it equals the link's old hash, in the active organization — never a plaintext column", async () => {
+    const adminStub = adminWith({ data: [{ id: 'org-test' }], error: null });
+    const { ctx } = build(cannedRotate());
 
     const res = await new PublicLinksService(ctx).rotateToken(LINK_ID);
 
-    const orgUpdate = stub.chainArgs.get('organizations.update')![0]![0] as Record<string, unknown>;
+    const orgArgs = adminStub.chainArgs.get('organizations.update')!;
+    const orgUpdate = orgArgs[0]![0] as Record<string, unknown>;
     expect(orgUpdate.public_request_token_hash).toBe(sha256(res.token));
     expect(orgUpdate).not.toHaveProperty('public_request_token');
     expect(orgUpdate.public_request_token_rotated_at).toEqual(expect.any(String));
+    expect(orgArgs).toContainEqual(['id', ctx.organizationId]);
+    expect(orgArgs).toContainEqual(['public_request_token_hash', sha256(OLD_TOKEN)]);
   });
 
-  it('a NON-General link (org hash differs) never touches the organizations row', async () => {
-    const { stub, ctx } = build(cannedRotate(sha256('b'.repeat(64))));
-    await new PublicLinksService(ctx).rotateToken(LINK_ID);
+  it('the organization column is written on the service-role client, so a member below admin who manages links moves it too (the organizations update policy asks the admin role)', async () => {
+    const adminStub = adminWith({ data: [{ id: 'org-test' }], error: null });
+    const stub = makeSupabaseStub(cannedRotate());
+    const ctx = makeServiceContext(stub.client, {
+      role: 'manager',
+      permissions: new Set(['public_links:manage']),
+    });
+
+    const res = await new PublicLinksService(ctx).rotateToken(LINK_ID);
+
     expect(stub.chainArgs.has('organizations.update')).toBe(false);
+    const orgUpdate = adminStub.chainArgs.get('organizations.update')![0]![0] as Record<
+      string,
+      unknown
+    >;
+    expect(orgUpdate.public_request_token_hash).toBe(sha256(res.token));
+  });
+
+  it('the organization column is written BEFORE the link, and a failed column write leaves the link as it was', async () => {
+    adminWith({ data: null, error: { message: 'write failed' } });
+    const { stub, ctx } = build(cannedRotate());
+
+    await expect(new PublicLinksService(ctx).rotateToken(LINK_ID)).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect(stub.chainArgs.has('public_request_links.update')).toBe(false);
+  });
+});
+
+describe('PublicLinksService.remove — removing a link retires every form of its URL', () => {
+  const OLD_TOKEN = 'd'.repeat(64);
+
+  function cannedRemove() {
+    return {
+      'public_request_links.select': {
+        data: {
+          active: true,
+          token_hash: sha256(OLD_TOKEN),
+          name: 'General request link',
+          include_public_pool: false,
+          books_enabled: true,
+          items_enabled: false,
+          default_max_qty: null,
+        },
+        error: null,
+      },
+      'public_request_links.delete': { data: { id: LINK_ID }, error: null },
+    };
+  }
+
+  it("clears the organization column where it equals the removed link's hash, in the active organization", async () => {
+    const adminStub = makeSupabaseStub({
+      'organizations.update': { data: [{ id: 'org-test' }], error: null },
+    });
+    createAdminClientMock.mockReturnValue(adminStub.client);
+    const { stub, ctx } = build(cannedRemove());
+
+    await new PublicLinksService(ctx).remove(LINK_ID);
+
+    const orgArgs = adminStub.chainArgs.get('organizations.update')!;
+    expect(orgArgs[0]![0]).toEqual({ public_request_token_hash: null });
+    expect(orgArgs).toContainEqual(['id', ctx.organizationId]);
+    expect(orgArgs).toContainEqual(['public_request_token_hash', sha256(OLD_TOKEN)]);
+    expect(stub.chainArgs.has('public_request_links.delete')).toBe(true);
+    const extra = vi.mocked(audit).mock.calls[0]![0].extra as Record<string, unknown>;
+    expect(extra).toMatchObject({ action: 'deleted', organization_token: 'cleared' });
+    // The audit row never carries the hash.
+    expect(JSON.stringify(vi.mocked(audit).mock.calls[0]![0])).not.toContain(sha256(OLD_TOKEN));
+  });
+
+  it('a member below admin who manages links clears it too (service-role client)', async () => {
+    const adminStub = makeSupabaseStub({
+      'organizations.update': { data: [{ id: 'org-test' }], error: null },
+    });
+    createAdminClientMock.mockReturnValue(adminStub.client);
+    const stub = makeSupabaseStub(cannedRemove());
+    const ctx = makeServiceContext(stub.client, {
+      role: 'manager',
+      permissions: new Set(['public_links:manage']),
+    });
+
+    await new PublicLinksService(ctx).remove(LINK_ID);
+
+    expect(adminStub.chainArgs.get('organizations.update')![0]![0]).toEqual({
+      public_request_token_hash: null,
+    });
+    expect(stub.chainArgs.has('organizations.update')).toBe(false);
+  });
+
+  it('a failed column write refuses before the link is removed', async () => {
+    const adminStub = makeSupabaseStub({
+      'organizations.update': { data: null, error: { message: 'write failed' } },
+    });
+    createAdminClientMock.mockReturnValue(adminStub.client);
+    const { stub, ctx } = build(cannedRemove());
+
+    await expect(new PublicLinksService(ctx).remove(LINK_ID)).rejects.toMatchObject({
+      code: 'internal_error',
+    });
+    expect(stub.chainArgs.has('public_request_links.delete')).toBe(false);
+    expect(vi.mocked(audit)).not.toHaveBeenCalled();
   });
 });
 

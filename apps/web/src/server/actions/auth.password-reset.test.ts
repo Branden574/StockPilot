@@ -369,6 +369,36 @@ describe('completePasswordResetAction', () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  // A reset link's session is not asked for the current password (GoTrue
+  // exempts a session made by an emailed link's verify). Should it be asked
+  // anyway, the reset page has no current password to offer: the fixed
+  // sentence, reported, and nobody signed out.
+  it.each(['current_password_required', 'current_password_invalid'])(
+    'answers %s on a reset with the fixed sentence and reports it',
+    async (code) => {
+      updateUser.mockResolvedValue({
+        error: {
+          name: 'AuthApiError',
+          status: 400,
+          code,
+          message: 'Current password required when setting new password.',
+        },
+      });
+
+      const res = await completePasswordResetAction(INPUT);
+
+      expect(res).toEqual({
+        ok: false,
+        error: { code: 'internal_error', message: 'Something went wrong. Please try again.' },
+      });
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(reportError).mock.calls[0]![1]).toEqual({
+        tag: 'actions.auth.password_reset',
+      });
+      expect(signOut).not.toHaveBeenCalled();
+    },
+  );
+
   // ── SP-014: TOTP-enrolled users could never finish a reset ──────────────
   it('steps the AAL1 recovery session up to AAL2 BEFORE updating the password', async () => {
     listFactors.mockResolvedValue({

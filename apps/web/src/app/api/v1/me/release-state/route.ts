@@ -4,6 +4,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { refusesCrossSiteCookieWrite } from '@/lib/auth/cross-site-request';
 import { answerModuleState } from '@/server/lib/api-error-response';
 import { recordReleaseState } from '@/server/services/releases';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,7 +38,7 @@ export async function POST(req: Request): Promise<Response> {
   if (refusesCrossSiteCookieWrite(req))
     return Response.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });
   const ctx = await withApiContext(req);
-  if (!ctx) return Response.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
 
   const parsed = releaseStateActionSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success)

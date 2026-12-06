@@ -17,6 +17,8 @@ import {
   listMaintenanceRequests,
   mintPhotoUpload,
   recordDraftOpened,
+  requestMaintenanceDraftLink,
+  revokeMaintenanceShareLink,
   resolveMaintenanceRequest,
   type MobileMaintenancePhoto,
   type MobileMaintenanceRequestDetail,
@@ -221,6 +223,18 @@ describe('createMaintenanceRequest', () => {
     expect(apiMock.api).toHaveBeenCalledWith('/api/v1/maintenance-requests', {
       method: 'POST',
       body: values,
+    });
+  });
+});
+
+describe('createMaintenanceRequest with a form version', () => {
+  it('adds the marker to the body and leaves the values alone', async () => {
+    apiMock.api.mockResolvedValueOnce({ id: 'new-2' });
+    const values = { subject: 'AC not working in Room 204' } as never;
+    await createMaintenanceRequest(values, { formVersion: 2 });
+    expect(apiMock.api).toHaveBeenCalledWith('/api/v1/maintenance-requests', {
+      method: 'POST',
+      body: { subject: 'AC not working in Room 204', formVersion: 2 },
     });
   });
 });
@@ -640,10 +654,12 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     // transport landed — pinned here too, because a screen that stopped
     // passing it would silently lose the per-platform cc-trust decision.
     const openCallIdx = body.indexOf(
-      'const result = await openMaintenanceDraft(transport, prepared, platform, () => {',
+      'const result = await openMaintenanceDraft(transport, ready, platform, () => {',
     );
     const recordIdx = body.indexOf('void recordDraftOpened(id)');
-    const setBusyFalseIdx = body.indexOf('setBusy(false);');
+    // The last setBusy(false): an earlier one ends the press when the draft
+    // with its photos link does not fit a compose link (nothing opened).
+    const setBusyFalseIdx = body.lastIndexOf('setBusy(false);');
     expect(openCallIdx).toBeGreaterThan(-1);
     expect(recordIdx).toBeGreaterThan(openCallIdx);
     expect(setBusyFalseIdx).toBeGreaterThan(recordIdx);
@@ -801,14 +817,16 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     // after it are both `requesterPhotos`.
     const eyebrowIdx = src.indexOf('requestPhotosHeading(requesterPhotos.length)');
     expect(eyebrowIdx).toBeGreaterThan(-1);
-    const mapIdx = src.indexOf('requesterPhotos.map((p) =>', eyebrowIdx);
+    const mapIdx = src.indexOf('<MaintenancePhotoGrid\n              photos={requesterPhotos}', eyebrowIdx);
     expect(mapIdx).toBeGreaterThan(eyebrowIdx);
     // The mutation this catches: swapping requesterPhotos.map for
     // photos.map or resolutionPhotos.map right after the PHOTOS eyebrow —
     // the very next `.map((p) =>` call after this eyebrow must belong to
     // requesterPhotos, not some other array.
-    const nextMapIdx = src.indexOf('.map((p) =>', eyebrowIdx);
-    expect(src.slice(nextMapIdx - 'requesterPhotos'.length, nextMapIdx)).toBe('requesterPhotos');
+    // (The photos now render through MaintenancePhotoGrid, so the pin is on its
+    // `photos=` prop: the first grid after this eyebrow must be fed requesterPhotos.)
+    const nextGridIdx = src.indexOf('<MaintenancePhotoGrid', eyebrowIdx);
+    expect(src.slice(nextGridIdx, nextGridIdx + 80)).toContain('photos={requesterPhotos}');
   });
 
   it('(Task 9) the RESOLUTION PROOF card is gated on resolutionPhotos.length and maps ONLY resolutionPhotos, distinctly labeled from the requester PHOTOS card', () => {
@@ -816,8 +834,10 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     expect(eyebrowIdx).toBeGreaterThan(-1);
     const gateIdx = src.lastIndexOf('{resolutionPhotos.length > 0 ? (', eyebrowIdx);
     expect(gateIdx).toBeGreaterThan(-1);
-    const mapIdx = src.indexOf('.map((p) =>', eyebrowIdx);
-    expect(src.slice(mapIdx - 'resolutionPhotos'.length, mapIdx)).toBe('resolutionPhotos');
+    // Rendered through MaintenancePhotoGrid: the first grid after this eyebrow
+    // must be fed resolutionPhotos.
+    const gridIdx = src.indexOf('<MaintenancePhotoGrid', eyebrowIdx);
+    expect(src.slice(gridIdx, gridIdx + 80)).toContain('photos={resolutionPhotos}');
   });
 
   /**
@@ -981,5 +1001,83 @@ describe('item/[id].tsx "Report a problem" launch point', () => {
     const paramsIdx = src.indexOf('params: { itemId: item.id }', gateIdx);
     expect(pathnameIdx).toBeGreaterThan(gateIdx);
     expect(paramsIdx).toBeGreaterThan(pathnameIdx);
+  });
+});
+
+describe('revokeMaintenanceShareLink (round 3 item 4)', () => {
+  it('DELETEs the share-link route for the request', async () => {
+    apiMock.api.mockResolvedValueOnce({ ok: true });
+    await expect(revokeMaintenanceShareLink('11111111-1111-4111-8111-111111111111')).resolves.toEqual({ ok: true });
+    expect(apiMock.api).toHaveBeenCalledWith(
+      '/api/v1/maintenance-requests/11111111-1111-4111-8111-111111111111/share-link',
+      { method: 'DELETE' },
+    );
+  });
+
+  it('the screen offers Revoke through showRevokeShareLink, never gated on the off switch, behind a confirm', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    const at = src.indexOf('{showRevokeShareLink({');
+    expect(at).toBeGreaterThan(-1);
+    const block = src.slice(at, src.indexOf('</Button>', at));
+    expect(block).not.toContain('shareLinksEnabled');
+    expect(block).toContain('onPress={confirmRevokeShareLink}');
+    expect(src).toMatch(/function confirmRevokeShareLink[\s\S]*?SHARE_LINK_REVOKE_CONFIRM[\s\S]*?revokeShareLink\(\)/);
+    const revoke = src.slice(src.indexOf('async function revokeShareLink'), src.indexOf('async function runOpen'));
+    expect(revoke).toContain('revokeMaintenanceShareLink(id)');
+    expect(revoke).toContain('setGeneratedShareUrl(null)');
+    expect(revoke).toContain('setDraftLink(null)');
+  });
+});
+
+describe('round 3 item 2 — the card keeps its own link apart from the draft answer', () => {
+  it('the shown link is the card\'s own first; a failed or empty draft answer (draftLink url null) cannot hide it', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toContain('const shareUrl = generatedShareUrl ?? draftLinkUrl;');
+    // prepareWithPhotosLink never touches the card's own state.
+    const prep = src.slice(src.indexOf('async function prepareWithPhotosLink'), src.indexOf('async function openCopyBox'));
+    expect(prep).not.toMatch(/setGeneratedShareUrl|setShareLink\(/);
+  });
+});
+
+describe('requestMaintenanceDraftLink (the photos link, asked for when a draft is opened)', () => {
+  it('POSTs the draft-link route for the request (an action, never a read)', async () => {
+    apiMock.api.mockResolvedValueOnce({ url: null, expiresAt: null });
+    await expect(requestMaintenanceDraftLink('11111111-1111-4111-8111-111111111111')).resolves.toEqual({
+      url: null,
+      expiresAt: null,
+    });
+    expect(apiMock.api).toHaveBeenCalledWith(
+      '/api/v1/maintenance-requests/11111111-1111-4111-8111-111111111111/draft-link',
+      { method: 'POST' },
+    );
+  });
+
+  it('the detail screen asks for it from its open and copy paths, and its detail read carries no address', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toMatch(/\(\) =>\s*requestMaintenanceDraftLink\(id\)/);
+    expect(src).toMatch(/async function runOpen[\s\S]*?prepareWithPhotosLink\(\)/);
+    expect(src).toMatch(/async function openCopyBox[\s\S]*?prepareWithPhotosLink\(\)/);
+  });
+
+  it('ruling 3a/7 — the screen drafts from the server answer alone, checked against its own host, and checks the Get link answer too', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    const prep = src.slice(src.indexOf('async function prepareWithPhotosLink'), src.indexOf('async function openCopyBox'));
+    // The base handed to draftWithPhotosLink is the content's input, never one
+    // carrying the card's earlier link; the answer replaces the held state.
+    expect(prep).toMatch(/draftWithPhotosLink\(\s*emailInput,/);
+    expect(prep).toContain('API_BASE');
+    expect(prep).not.toContain('generatedShareUrl');
+    expect(prep).toMatch(/setDraftLink\(\{ url: answered \? url : null \}\)/);
+    expect(src).toMatch(/shareUrl: draftLink \? draftLink\.url : generatedShareUrl/);
+    const gen = src.slice(src.indexOf('async function generateShareLink'), src.indexOf('async function runOpen'));
+    expect(gen).toMatch(/acceptedPhotosLink\(res\.url, API_BASE\)/);
+    expect(gen.indexOf('acceptedPhotosLink')).toBeLessThan(gen.indexOf('setGeneratedShareUrl'));
+  });
+
+  it('ruling 3b — with links switched off the screen shows the notice and no button that makes a link', () => {
+    const src = readFileSync(path.join(__dirname, '..', '..', 'app', 'maintenance', '[id].tsx'), 'utf8');
+    expect(src).toContain('setShareLinksEnabled(res.shareLinksEnabled !== false)');
+    expect(src).toMatch(/photos\.length > 0 && shareLinksEnabled && !shareUrl/);
+    expect(src).toContain('{SHARE_LINKS_OFF_NOTICE}');
   });
 });

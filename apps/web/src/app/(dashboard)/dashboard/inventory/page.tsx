@@ -16,6 +16,12 @@ import { RackFilterDropdown } from '@/components/inventory/rack-filter-dropdown'
 import { Button } from '@/components/ui/button';
 import { can, countStartAllowed, isManagerOrAbove, type Role } from '@stockpilot/core';
 import { expandPlacementRows } from '@/lib/placements';
+import {
+  packInventoryClientRows,
+  toInventoryClientRows,
+  withoutFlatTrends,
+  type InventoryClientRow,
+} from '@/lib/inventory/client-row';
 import { ElsewhereUnavailableNotice } from '@/components/inventory/elsewhere-unavailable-notice';
 import {
   deriveInstantView,
@@ -61,6 +67,7 @@ import { loadCountingUnits, loadCountingUnitsForOrg } from '@/server/services/si
 import { SuppliersService } from '@/server/services/suppliers';
 import { TagsService } from '@/server/services/tags';
 import { requireOrgContext } from '@/lib/auth/session';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import {
   getWarehousesForRequest,
@@ -209,18 +216,21 @@ export default async function InventoryPage({
   // plain async function called here, the table's reads run alongside the
   // header's, and the page (one reveal: it streams nothing until all of it is
   // ready) waits for the slower of the two instead of their sum.
-  const [sessionCtx, heading, racks, table] = await Promise.all([
+  const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/inventory', 'Inventory'),
     InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: rackScope })),
     inventoryTableSection({ params, lifecycleStatus, itemType }),
+    hasNoWarehouseToAddTo(),
   ]);
 
   // Gate the create / import buttons on `items:create`. Viewers (read-
   // only role) and stock-adjust-only roles should NOT see entry points
   // for new items — the underlying page action also enforces this, but
-  // hiding the button is the user-facing fix.
-  const canCreate = can(sessionCtx, 'items:create');
+  // hiding the button is the user-facing fix. A staff member with no
+  // warehouse cannot add an item either (B96): the pages behind these
+  // buttons only say so.
+  const canCreate = can(sessionCtx, 'items:create') && !noWarehouse;
 
   return (
     // The page box every redesigned dashboard page shares (max 1320, 28 / 32
@@ -366,19 +376,26 @@ async function buildInstantAdoptedPayload(
     ]);
     if (!dataset) return null;
     // Payload-diet (thumb-only) rows — identical shape to the awaited
-    // instant branch so a realtime refresh never flips the row shape.
-    const items = await resolveInventoryListImages(organizationId, dataset.items, {
-      payloadDiet: true,
-    });
+    // instant branch so a realtime refresh never flips the row shape. Only
+    // the columns the table reads, packed (lib/inventory/client-row.ts).
+    const items = toInventoryClientRows(
+      await resolveInventoryListImages(organizationId, dataset.items, {
+        payloadDiet: true,
+      }),
+    );
     return {
-      items,
+      items: packInventoryClientRows(items),
       placement: dataset.placement,
       // Full-dataset trends from the org-wide buckets (pure CPU) so every
       // locally-derived page has its sparklines ready the moment the
-      // table flips into instant mode.
-      trends: deriveInventoryTrends(
-        items.map((i) => ({ id: i.id, quantityOnHand: i.quantity_on_hand })),
-        trendBuckets,
+      // table flips into instant mode. A flat, unmoved trend is left out:
+      // the table draws a row without one the same way.
+      trends: withoutFlatTrends(
+        deriveInventoryTrends(
+          items.map((i) => ({ id: i.id, quantityOnHand: i.quantity_on_hand })),
+          trendBuckets,
+        ),
+        items,
       ),
       view: 'items',
     };
@@ -446,6 +463,10 @@ async function inventoryTableSection({
       });
   // Observed now for the same reason as savedViewsPromise.
   scopePromise.catch(() => {});
+  // A staff member with no warehouse is not offered "Add your first item"
+  // (B96). The context has resolved here, so it never rejects; started now
+  // so it runs beside the data path.
+  const noWarehousePromise = hasNoWarehouseToAddTo();
   // The name of the warehouse the VIEW is narrowed to, when the visitor chose
   // one. The scoped note above covers the other case — a staff/viewer whose ACCESS
   // is narrowed — and is null for anyone with all access, which is exactly the
@@ -534,7 +555,7 @@ async function inventoryTableSection({
   // viewer (useSharedCaches false), over-cap orgs (dataset === null)
   // and any loader failure also fall through — byte-identical to today.
   let instantData: {
-    items: InventoryListItemRow[];
+    items: InventoryClientRow<InventoryListItemRow>[];
     placement: Record<string, InventoryPlacementLine[]>;
     lookups: InventoryListLookups;
     trends: Map<string, { qtySeries: number[]; moveSeries: number[] }>;
@@ -603,19 +624,25 @@ async function inventoryTableSection({
         // inside the loader's cache — see the loader's header note).
         // payloadDiet (rank 5): thumb-only rows, master on demand —
         // identical to the streamed default-view payload so realtime
-        // refreshes never flip the row shape.
-        const items = await resolveInventoryListImages(sessionCtx.organizationId, dataset.items, {
-          payloadDiet: true,
-        });
+        // refreshes never flip the row shape (the same read columns too).
+        const items = toInventoryClientRows(
+          await resolveInventoryListImages(sessionCtx.organizationId, dataset.items, {
+            payloadDiet: true,
+          }),
+        );
         instantData = {
           items,
           placement: dataset.placement,
           lookups,
           // Full-dataset trends from the org-wide buckets — pure CPU,
-          // so every locally-derived page has its sparklines ready.
-          trends: deriveInventoryTrends(
-            items.map((i) => ({ id: i.id, quantityOnHand: i.quantity_on_hand })),
-            trendBuckets,
+          // so every locally-derived page has its sparklines ready. A
+          // flat, unmoved trend is left out, as on the streamed payload.
+          trends: withoutFlatTrends(
+            deriveInventoryTrends(
+              items.map((i) => ({ id: i.id, quantityOnHand: i.quantity_on_hand })),
+              trendBuckets,
+            ),
+            items,
           ),
         };
       }
@@ -625,7 +652,11 @@ async function inventoryTableSection({
   }
 
   if (instantData) {
-    const [savedViews, scope] = await Promise.all([savedViewsPromise, scopePromise]);
+    const [savedViews, scope, noWarehouse] = await Promise.all([
+      savedViewsPromise,
+      scopePromise,
+      noWarehousePromise,
+    ]);
     const { items: instantItems, lookups } = instantData;
     // Sports counting units for whatever groups this dataset touches — ONE
     // batched, module-gated lookup that costs an org with no grouped rows
@@ -646,7 +677,7 @@ async function inventoryTableSection({
       total: derived.total,
       params,
       lifecycleStatus,
-      canCreate,
+      canCreate: canCreate && !noWarehouse,
       scope,
       filteredWarehouseName,
       // Instant mode holds the WHOLE dataset for this warehouse only, so the
@@ -663,7 +694,11 @@ async function inventoryTableSection({
     if (emptyState) return <PerfUseful>{emptyState}</PerfUseful>;
     return (
       <InventoryTable
-        items={instantItems}
+        // The derived page's rows: in instant mode the table reads the
+        // dataset below, and `items` only stands in when there is none.
+        // (Handing it the whole dataset again would send every row twice
+        // now that the dataset travels packed.)
+        items={derived.pageItems}
         total={derived.total}
         valueOnHand={derived.valueOnHand}
         lookups={{
@@ -673,7 +708,7 @@ async function inventoryTableSection({
           locations: new Map(lookups.locations.map((l) => [l.id, { name: l.name }])),
           charters: charterCellLookup(lookups.charters, lookups.unlistedCharters),
         }}
-        canCreate={canCreate}
+        canCreate={canCreate && !noWarehouse}
         canSetPublicVisibility={canSetPublicVisibility}
         canUngroup={canUngroup}
         canUnlinkFamilies={canUnlinkFamilies}
@@ -694,7 +729,11 @@ async function inventoryTableSection({
         savedViewScope="inventory"
         activeWarehouseId={warehouseFilter}
         currentUserId={sessionCtx.userId}
-        instant={{ items: instantItems, placement: instantData.placement, view: 'items' }}
+        instant={{
+          items: packInventoryClientRows(instantItems),
+          placement: instantData.placement,
+          view: 'items',
+        }}
         productGroupUnits={productGroupUnits}
         initialView={initialView}
         emptyNote={scope ? scopedWarehouseMessage(scope) : null}
@@ -974,8 +1013,14 @@ async function inventoryTableSection({
     };
   }
 
-  const [savedViews, scope] = await Promise.all([savedViewsPromise, scopePromise]);
-  const itemsWithImages = data.items;
+  const [savedViews, scope, noWarehouse] = await Promise.all([
+    savedViewsPromise,
+    scopePromise,
+    noWarehousePromise,
+  ]);
+  // Only the columns the table reads (lib/inventory/client-row.ts), the same
+  // shape the instant dataset carries.
+  const itemsWithImages = toInventoryClientRows(data.items);
   const placementMap = data.placementMap;
 
   // ONE LINE PER RACK: expand each item into a row per holding location. The
@@ -995,7 +1040,7 @@ async function inventoryTableSection({
     total: data.total,
     params,
     lifecycleStatus,
-    canCreate,
+    canCreate: canCreate && !noWarehouse,
     scope,
     filteredWarehouseName,
     otherWarehouseMatches:
@@ -1042,7 +1087,7 @@ async function inventoryTableSection({
       total={data.total}
       valueOnHand={data.valueOnHand}
       lookups={lookups}
-      canCreate={canCreate}
+      canCreate={canCreate && !noWarehouse}
       canSetPublicVisibility={canSetPublicVisibility}
       canUngroup={canUngroup}
       canUnlinkFamilies={canUnlinkFamilies}
@@ -1215,4 +1260,24 @@ function inventoryEmptyState({
       />
     </>
   );
+}
+
+/**
+ * True only for a staff member forcedWarehouseForPage answers as having no
+ * warehouse: New item and Import CSV would only tell them so, so the page
+ * does not offer them (B96). A failed access read, or any failure, answers
+ * false: the buttons stay, and the pages behind them say what went wrong.
+ * Anyone not narrowed to one warehouse resolves without a read.
+ */
+async function hasNoWarehouseToAddTo(): Promise<boolean> {
+  // Asks for the member context first (request-cached, so no second read):
+  // nothing is read for a session the context turns away, and its redirect
+  // is the page's own (it is asked beside this in the same Promise.all).
+  const ctx = await requireOrgContext();
+  try {
+    const answer = await forcedWarehouseForPage(ctx);
+    return answer.blocked && answer.reason === 'none';
+  } catch {
+    return false;
+  }
 }

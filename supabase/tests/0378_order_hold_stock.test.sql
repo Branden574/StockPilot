@@ -1,4 +1,7 @@
 -- supabase/tests/0378_order_hold_stock.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, partial_pick_line b52a9877->9e5f2eb1, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0378 (F2-2: hold_order_stock).
 --
 -- G. Grants and gates: SECURITY DEFINER, VOLATILE, search_path and
@@ -668,8 +671,13 @@ select is(
     where p.oid in ('public.approve_order_request(uuid)'::regprocedure, 'public.approve_partial(uuid)'::regprocedure,
                     'public.resume_fulfillment(uuid)'::regprocedure, 'public.complete_picking(uuid)'::regprocedure)
       and p.prosrc ~ 'where id = p_(order_)?id for update;'
-      and p.prosrc ~ 'order by l\.item_id\s+for update of ii'
-      and position('for update;' in p.prosrc) < position('order by l.item_id' in p.prosrc)),
+      -- 0497: complete_picking locks its items in id order just before its line
+      -- loop (order by ii.id for update, tagged -- same-item), not in the loop.
+      and (p.prosrc ~ 'order by l\.item_id\s+for update of ii'
+           or (p.proname = 'complete_picking'
+               and p.prosrc ~ '\n  perform 1 from public\.inventory_items ii where ii\.id = any\(v_item_ids\) order by ii\.id for update;  -- same-item\n'))
+      and position('for update;' in p.prosrc) < position('order by l.item_id' in p.prosrc)
+      and position('for update;' in p.prosrc) < coalesce(nullif(position('order by ii.id for update;' in p.prosrc), 0), 2147483647)),
   'approve_order_request,approve_partial,complete_picking,resume_fulfillment',
   'L2: approve_order_request, approve_partial, resume_fulfillment and complete_picking take the same order: the order row, then the items in id order (so no two of them cross)');
 
@@ -740,13 +748,13 @@ select is(
   -- Re-pinned by 0416 (was 7883f466ae2642cbb4664ebc473e571b): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R1:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  E'approve_order_request(uuid)|0fb614dd15db280a97641ae0ac2673b0|true|{search_path=public}|postgres\n'
+  E'approve_order_request(uuid)|96e1b3bac997a88e9ac7e230d14f43af|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 64bb847ffc8681adeed4b881c1b6a4ab): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R2:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'approve_partial(uuid)|897c53295f88b0bac7dcc03edd07211f|true|{search_path=public}|postgres\n'
+  'approve_partial(uuid)|155e9e7985033b6030248760261a6a9c|true|{search_path=public}|postgres\n'
   'caller_can_read_item(uuid)|80523d2cc0fafe7fc6b3599903d7f014|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 7a2302dec888970054738b0dad420fd3): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
@@ -758,29 +766,66 @@ select is(
   -- nobody's own, and gives the requester's cancel only to someone who may still place
   -- orders in the organization (0416 R6: removing the three gives this body exactly); the
   -- cancel and its restocks are unchanged.
-  'cancel_order_request(uuid,text)|dfbd31ed1083df82ae6de3cbb13b6c27|true|{"search_path=public, extensions"}|postgres\n'
+  'cancel_order_request(uuid,text)|bf4aefeecb77b031edfda0414a507be8|true|{"search_path=public, extensions"}|postgres\n'
   -- Re-pinned by 0390 (was 2d873a049a5584df7d3a168fb2b45e34): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was a519c3e58fb577c3ff1b30fb3a6cc0ad): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R3:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'close_partial(uuid)|44852737eedc1959e887b8621925d157|true|{search_path=public}|postgres\n'
-  'complete_picking(uuid)|b8f1ef1fb01efa5c04c916c178129541|true|{"search_path=public, extensions"}|postgres\n'
+  'close_partial(uuid)|f0097da454213eaad6e384b3b0e59e4a|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541, 0365's body): lines
+  -- tagged -- pick-local raise stockpilot.pick_local around each line's draw, so
+  -- a pick takes only live places in the order's warehouse or at organization
+  -- level, and a one-click batch stops at what live places there hold, the
+  -- rest backordered (0496 P2: removing them gives the 0365 body exactly);
+  -- gates, entered batches, stamps, hold release and status unchanged.
+  -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a, 0496's body): lines
+  -- tagged -- same-item lock the order's items in id order just before the line loop
+  -- (which no longer locks) and re-read on hand for each one-click line, so a second
+  -- line of one item sees what the first took and no line is skipped (0497 P1: removing
+  -- them and putting the loop's for update of ii back gives 0496's body exactly); for
+  -- an order whose items are each on one line the pick is unchanged (0497 S5).
+  'complete_picking(uuid)|5fa9ac1daa95f6d803287baf478c3f79|true|{"search_path=public, extensions"}|postgres\n'
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
-  'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c|true|{search_path=public}|postgres\n'
+  'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612|true|{search_path=public}|postgres\n'
   'create_order_request(jsonb,jsonb)|4d65cef6c569a8c2c699fd9d5c8b77d5|false|{search_path=public}|postgres\n'
   'ledger.adjust_stock(uuid,numeric,text,uuid,text,text,text)|e78aa783a243eebbda087eb2cbbb9647|false|{search_path=public}|postgres\n'
-  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|9c3301fedd607398dccc72c7b4cfe371|true|{search_path=public}|postgres\n'
-  'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)|f044c3a1ea7b125a094a42f736db77c8|false|{"search_path=public, extensions"}|postgres\n'
+  -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack
+  -- draw the racks complete_picking_with_racks names through stockpilot.pick_from
+  -- (0495 P1: removing them gives the 0373 body exactly); posture unchanged.
+  -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged
+  -- -- pick-local draw a pick's need from live places in its order's warehouse
+  -- or at organization level only, else pick_short_in_warehouse (0496 P1:
+  -- removing them gives 0495's body exactly); without the flag every draw is
+  -- unchanged; posture unchanged.
+  'ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)|5a9f4b48539f205d405b56967608fefe|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0464 (was f044c3a1ea7b125a094a42f736db77c8): lines tagged -- 0464 match a
+  -- replay to its receipt and raise stockpilot.idempotency_write around the key insert
+  -- (0464 P4: removing them gives the earlier body exactly); posture unchanged.
+  -- Re-pinned by 0466 (was ecd99069fa482371ac5bafeb3363b248): lines tagged -- 0466 refuse a
+  -- key already on a receipt of the purchase order (0466 P1: removing them gives the
+  -- earlier body exactly); posture unchanged.
+  'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)|43d8753704c547012befef950747b965|false|{"search_path=public, extensions"}|postgres\n'
   'ledger.transfer_stock(uuid,uuid,uuid,numeric,text)|c7863c809eab4fc8e7698b421bf37587|false|{search_path=public}|postgres\n'
   'location_holdings_visible(uuid)|fb5dc7aa7d0acd81e7752f0b163a9002|false|{search_path=public}|postgres\n'
-  'next_po_number(uuid)|b6bebc9ae8b1ec3a9ba6d89b73e39d91|false|{search_path=public}|postgres\n'
+  -- Re-pinned by 0491 (was b6bebc9ae8b1ec3a9ba6d89b73e39d91, SQL, SECURITY
+  -- INVOKER): plpgsql SECURITY DEFINER with a manager or
+  -- purchase_orders:manage gate, so the count is every purchase order of the
+  -- organization; the number it gives a manager is unchanged (0491 N1). With
+  -- no user, only the service role and a call with no request claims pass
+  -- the gate (0491 N3-N5).
+  -- F2-2's holds read no PO number. Computed on the local stack after 0491.
+  'next_po_number(uuid)|ac32e00ece826f72f7046fca0bcc2a9b|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0390 (was 5ac332d439117e498096fc9b1098cf04): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
-  'order_readiness_facts(uuid)|2f3fb057bacda8143377ecd9c2c5e6e2|true|{"search_path=public, pg_temp"}|postgres\n'
-  'partial_pick_line(uuid,numeric)|b52a9877d54f13fb17ba44dafe5645c9|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2, 0390's body): a place
+  -- that is archived (deleted_at set) no longer counts as here or elsewhere, so
+  -- readiness counts exactly the places a pick draws (0496 P3: taking that one
+  -- line out gives 0390's body); gate, columns and posture unchanged.
+  'order_readiness_facts(uuid)|3939dd4a28f21d25850dd700b6d029ca|true|{"search_path=public, pg_temp"}|postgres\n'
+  'partial_pick_line(uuid,numeric)|9e5f2eb13fb654a7629b2abdbe51d131|true|{search_path=public}|postgres\n'
   -- Re-pinned by 0395 (was efc01e2e0ea98531c92c7db27f17695c): the wrapper refuses a direct
   -- call without stock:adjust before raising the flag (0395 R9); its body and
   -- what a posted receipt writes are unchanged.
@@ -792,13 +837,13 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R5:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'reopen_picking(uuid,text)|b62fbb68ee0d0eb44a9e641921a757e5|true|{"search_path=public, extensions"}|postgres\n'
+  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6|true|{"search_path=public, extensions"}|postgres\n'
   -- Re-pinned by 0390 (was e0f2ae5d7d3564cdad3b36ba4cf5aa8c): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R4:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'resume_fulfillment(uuid)|ce593a9203c41c1a7311b1af27d4cbd3|true|{search_path=public}|postgres\n'
+  'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb|true|{search_path=public}|postgres\n'
   'save_purchase_order_draft(uuid,uuid,text,uuid,uuid,uuid,timestamp with time zone,text,jsonb,uuid[],uuid,boolean)|2b6eefbefb914cc71ecde820f215b477|false|{"search_path=public, pg_temp"}|postgres\n'
   'tg_order_request_lines_guard()|d899924c0f8fc1dfae4e8be7bd4c5cad|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the

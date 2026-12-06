@@ -37,6 +37,9 @@ const PAGE_SECTIONS = [
   '/dashboard/audit',
   '/dashboard/customers',
   '/dashboard/help',
+  // Policy sign-off (security tools part 8): the member's list and one policy
+  // have no loading.tsx of their own; the generic page shape.
+  '/dashboard/policies',
   '/dashboard/support',
   '/dashboard/admin',
   '/dashboard/reports',

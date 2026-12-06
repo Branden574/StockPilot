@@ -92,13 +92,20 @@ describe('POST /api/v1/items/[id]/adjust', () => {
     expect(status).toBe(200);
     expect(body.ok).toBe(true);
     expect(body.quantityOnHand).toBe(12);
-    expect(spy).toHaveBeenCalledWith({
-      itemId: ITEM_ID,
-      quantityChange: 5,
-      movementType: 'add',
-      reason: 'Mobile scan',
-      notes: undefined,
-    });
+    expect(spy).toHaveBeenCalledWith(
+      {
+        itemId: ITEM_ID,
+        quantityChange: 5,
+        movementType: 'add',
+        reason: 'Mobile scan',
+        notes: undefined,
+      },
+      { auditExtra: expect.any(Function) },
+    );
+    // An installed phone without the reason list: its audit row is marked so
+    // a read-only query can tell when such phones are gone.
+    const opts = spy.mock.calls[0]![1] as { auditExtra: () => unknown };
+    expect(opts.auditExtra()).toEqual({ manual_entry: { reason_code: null, legacy_client: true } });
   });
 
   it('refuses a caller without stock:adjust BEFORE touching the service', async () => {
@@ -247,6 +254,233 @@ describe('POST /api/v1/items/[id]/adjust', () => {
     const { status } = await post({ quantityChange: 0, movementType: 'adjust' });
     expect(status).toBe(400);
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE BY-HAND GUARDS (2026-12): ON ONLY FOR A PHONE THAT SENDS reasonCode.
+//
+// A phone that shows the reason list sends `reasonCode`; the route then runs
+// adjustStockByHand (reason required, open purchase order warning on an add).
+// An installed phone without the list sends none and keeps the old path, so it
+// never meets a refusal it cannot show.
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('POST /api/v1/items/[id]/adjust: the by-hand guards', () => {
+  it('a request with reasonCode goes through adjustStockByHand, never the old path', async () => {
+    const byHand = vi
+      .spyOn(InventoryService.prototype, 'adjustStockByHand')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 9 } as never);
+    const legacy = vi.spyOn(InventoryService.prototype, 'adjustStock');
+    legacy.mockClear();
+
+    const { status, body } = await post({
+      quantityChange: 2,
+      movementType: 'add',
+      reason: 'Found during a count',
+      reasonCode: 'found_in_count',
+      notes: 'Queued offline on the phone at 2026-12-01T10:00:00.000Z (phone clock).',
+    });
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ ok: true, quantityOnHand: 9 });
+    expect(byHand).toHaveBeenCalledWith({
+      itemId: ITEM_ID,
+      quantityChange: 2,
+      movementType: 'add',
+      reasonCode: 'found_in_count',
+      reasonText: undefined,
+      notes: 'Queued offline on the phone at 2026-12-01T10:00:00.000Z (phone clock).',
+      acknowledgedPurchaseOrderIds: undefined,
+    });
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it('passes the details and the acknowledgement through, and takes the kind from the sign', async () => {
+    const byHand = vi
+      .spyOn(InventoryService.prototype, 'adjustStockByHand')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 3 } as never);
+
+    await post({
+      quantityChange: 5,
+      reasonCode: 'other',
+      reasonText: 'Sample returned by a teacher',
+      acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
+    });
+
+    expect(byHand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        movementType: 'add',
+        reasonCode: 'other',
+        reasonText: 'Sample returned by a teacher',
+        acknowledgedPurchaseOrderIds: ['aaaaaaaa-0000-4000-8000-000000001001'],
+      }),
+    );
+  });
+
+  it('a bare acknowledgeOpenPo is not passed on: the service sees no acknowledgement', async () => {
+    const byHand = vi
+      .spyOn(InventoryService.prototype, 'adjustStockByHand')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 3 } as never);
+    byHand.mockClear();
+
+    await post({ quantityChange: 5, reasonCode: 'delivery_without_po', acknowledgeOpenPo: true });
+
+    const sent = byHand.mock.calls[0]![0] as Record<string, unknown>;
+    expect(sent).not.toHaveProperty('acknowledgeOpenPo');
+    expect(sent.acknowledgedPurchaseOrderIds).toBeUndefined();
+  });
+
+  it('refuses a type of change that goes the other way (the service rule), nothing written', async () => {
+    // The real by-hand entry: its check runs before any read, so the stub
+    // client is never touched.
+    vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRestore();
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    for (const [movementType, quantityChange, message] of [
+      ['add', -2, 'That type of change is for stock being added. Choose another type of change.'],
+      [
+        'remove',
+        3,
+        'That type of change is for stock being removed. Choose another type of change.',
+      ],
+    ] as const) {
+      const { status, body } = await post({
+        quantityChange,
+        movementType,
+        reasonCode: 'correction',
+      });
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        error: 'validation_error',
+        message,
+        details: { reason: 'stock_movement_type_wrong_direction' },
+      });
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(revalidateInventoryList).not.toHaveBeenCalled();
+  });
+
+  it('an older phone (no reasonCode) keeps today’s path whatever the type says', async () => {
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    const { status } = await post({
+      quantityChange: -2,
+      movementType: 'add',
+      reason: 'Mobile detail',
+    });
+
+    expect(status).toBe(200);
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ quantityChange: -2, movementType: 'add', reason: 'Mobile detail' }),
+      { auditExtra: expect.any(Function) },
+    );
+  });
+
+  it('refuses a change too small to record (it would be stored as 0) before the service runs', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    byHand.mockClear();
+    for (const quantityChange of [1e-9, 5e-324, -0.00005]) {
+      const { status, body } = await post({ quantityChange, reasonCode: 'correction' });
+      expect(status).toBe(400);
+      expect(body).toEqual({
+        error: 'validation_error',
+        message: 'Enter a quantity of at least 0.0001.',
+      });
+    }
+    expect(byHand).not.toHaveBeenCalled();
+  });
+
+  it('an older phone (no reasonCode) keeps today’s rule for a small change', async () => {
+    const write = vi
+      .spyOn(InventoryService.prototype, 'adjustStock')
+      .mockResolvedValue({ id: ITEM_ID, quantity_on_hand: 1 } as never);
+    write.mockClear();
+
+    const { status } = await post({ quantityChange: 1e-9 });
+
+    expect(status).toBe(200);
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ quantityChange: 1e-9 }), {
+      auditExtra: expect.any(Function),
+    });
+  });
+
+  it('refuses a reason code over 64 characters with the reason sentence, before the service runs', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    byHand.mockClear();
+    const { status, body } = await post({ quantityChange: 1, reasonCode: 'x'.repeat(65) });
+    expect(status).toBe(400);
+    expect(body).toEqual({
+      error: 'validation_error',
+      message: 'Choose a reason for this stock change.',
+    });
+    expect(byHand).not.toHaveBeenCalled();
+  });
+
+  it('answers a missing reason as a 400 with the sentence, nothing written', async () => {
+    vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
+      new ServiceError('validation_error', 'Choose a reason for this stock change.', {
+        reason: 'stock_reason_required',
+      }),
+    );
+
+    const { status, body } = await post({ quantityChange: 1, reasonCode: '' });
+
+    expect(status).toBe(400);
+    expect(body).toEqual({
+      error: 'validation_error',
+      message: 'Choose a reason for this stock change.',
+      details: { reason: 'stock_reason_required' },
+    });
+    expect(revalidateInventoryList).not.toHaveBeenCalled();
+  });
+
+  it('answers the open purchase order warning as a 409 carrying the orders', async () => {
+    const details = {
+      reason: 'open_purchase_order',
+      purchaseOrders: [
+        { id: 'po-1', poNumber: 'PO-1001', supplierName: 'Sample Supply Co', quantityExpected: 12 },
+      ],
+      canReceive: true,
+    };
+    vi.spyOn(InventoryService.prototype, 'adjustStockByHand').mockRejectedValue(
+      new ServiceError('conflict', 'This item is on an open purchase order (PO-1001).', details),
+    );
+
+    const { status, body } = await post({ quantityChange: 4, reasonCode: 'delivery_without_po' });
+
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      error: 'conflict',
+      message: 'This item is on an open purchase order (PO-1001).',
+      details,
+    });
+    expect(revalidateInventoryList).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('refuses an acknowledgement that is not a short list of ids before the service runs', async () => {
+    const byHand = vi.spyOn(InventoryService.prototype, 'adjustStockByHand');
+    byHand.mockClear();
+    for (const acknowledgedPurchaseOrderIds of [
+      'yes',
+      ['po-1'],
+      Array.from({ length: 6 }, () => 'aaaaaaaa-0000-4000-8000-000000001001'),
+    ]) {
+      const { status } = await post({
+        quantityChange: 1,
+        reasonCode: 'correction',
+        acknowledgedPurchaseOrderIds,
+      });
+      expect(status).toBe(400);
+    }
+    expect(byHand).not.toHaveBeenCalled();
   });
 });
 

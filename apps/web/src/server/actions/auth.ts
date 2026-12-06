@@ -5,6 +5,13 @@ import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 
 import { loadAccountStatus, noteDisabledAccountBlocked } from '@/lib/auth/account-status';
+import {
+  addressDigest,
+  issueKnownDeviceValue,
+  KNOWN_DEVICE_COOKIE,
+  knownDeviceCookieOptions,
+  readKnownDeviceValue,
+} from '@/lib/auth/known-device';
 import { noteLoginDevice } from '@/lib/auth/login-device';
 import {
   checkMfaCode,
@@ -15,13 +22,20 @@ import {
   MFA_CODE_REFUSED,
   signOutThisSession,
 } from '@/lib/auth/mfa-code-attempts';
+import {
+  appFactorsForCode,
+  passkeyRecordsUnread,
+  readPasskeyBridge,
+} from '@/lib/auth/passkey-bridge';
+import { newSessionIdOf } from '@/lib/auth/new-session-id';
+import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
 import { sendPasswordResetEmail } from '@/lib/auth/password-reset-email';
 import { openedFromResetLink } from '@/lib/auth/reset-link-session';
 import { sessionAccountNow, type SessionAccountNow } from '@/lib/auth/session-account';
 import { readVerifiedSessionClaims } from '@/lib/auth/verified-claims';
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
 import { broadcastToChannel } from '@/lib/realtime/broadcast';
-import { clientIpForRecord, clientIpFromHeaders } from '@/lib/client-ip';
+import { clientIpForRecord, clientIpFromHeaders, clientPlaceFromHeaders } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createClient } from '@/lib/supabase/server';
@@ -31,10 +45,18 @@ import {
   rememberPreferenceOptions,
 } from '@/lib/supabase/session-cookies';
 import {
+  PASSWORD_BREACHED_COPY,
+  PASSWORD_RULES_COPY,
   classifyPasswordUpdateError,
   isBannedUserAuthError,
 } from '@/server/actions/auth-error-classify';
 import { unexpectedActionError } from '@/server/lib/action-error-result';
+import { recordSignInBlocked } from '@/server/security/account-events';
+import {
+  answerResetPasskey,
+  resetPasskeyStepFor,
+  type PasskeyFailure,
+} from '@/server/security/passkeys';
 import { audit } from '@/server/services/audit';
 import { emitAuthAudit, resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
@@ -89,6 +111,11 @@ export async function signUpAction(
   );
 }
 
+/** Attempts a minute for one device that has signed in before. */
+const SIGN_IN_DEVICE_LIMIT = 5;
+/** Attempts a minute across all such devices of one address. */
+const SIGN_IN_DEVICES_CEILING = 10;
+
 export async function signInAction(input: SignInInput): Promise<ActionResult<{ next: string }>> {
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) {
@@ -102,17 +129,54 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
   // door. Return the typed `rate_limited` error (don't throw) so the
   // sign-in form can toast a clean message.
   const emailKey = parsed.data.email.toLowerCase();
-  const ip = await getClientIp();
-  const emailRl = await checkRateLimit(`signin:${emailKey}`, 5, 60_000, 'closed');
-  if (!emailRl.allowed) {
+  // The request's headers, read once: the address for the limiter's second
+  // key, and the place and source of a refusal recorded as a security event
+  // (server/security/account-events.ts, after the response).
+  const requestHeaders = await headers();
+  const ip = clientIpFromHeaders(requestHeaders);
+  // A refusal by either limiter is a security event; a limiter that could not
+  // count (`failed`, closed mode) is not one.
+  //
+  // A device that has signed in before (a cookie that checks out for this
+  // address, lib/auth/known-device.ts) has its own allowance, with a ceiling
+  // across all such devices of the address. Every other attempt is counted on
+  // the allowance shared by the address, as it always was.
+  const cookieStore = await cookies();
+  const knownDevice = readKnownDeviceValue(
+    cookieStore.get(KNOWN_DEVICE_COOKIE)?.value,
+    emailKey,
+  );
+  const refuse = (rl: { failed?: true }) => {
+    if (!rl.failed) recordSignInBlocked('sign_in_paused', emailKey, requestHeaders);
     return err('rate_limited', 'Too many sign-in attempts. Try again in a minute.');
+  };
+  if (knownDevice) {
+    const addressKey = addressDigest(emailKey);
+    const deviceRl = await checkRateLimit(
+      `signin-device:${addressKey}:${knownDevice.deviceId}`,
+      SIGN_IN_DEVICE_LIMIT,
+      60_000,
+      'closed',
+    );
+    if (!deviceRl.allowed) return refuse(deviceRl);
+    const devicesRl = await checkRateLimit(
+      `signin-devices:${addressKey}`,
+      SIGN_IN_DEVICES_CEILING,
+      60_000,
+      'closed',
+    );
+    if (!devicesRl.allowed) return refuse(devicesRl);
+  } else {
+    const emailRl = await checkRateLimit(`signin:${emailKey}`, 5, 60_000, 'closed');
+    if (!emailRl.allowed) return refuse(emailRl);
   }
   const ipRl = await checkRateLimit(`signin-ip:${ip}`, 30, 60_000, 'closed');
-  if (!ipRl.allowed) {
-    return err('rate_limited', 'Too many sign-in attempts. Try again in a minute.');
-  }
+  if (!ipRl.allowed) return refuse(ipRl);
 
-  const supabase = await createClient({ rememberSession: parsed.data.rememberMe });
+  const supabase = await createClient({
+    rememberSession: parsed.data.rememberMe,
+    userAgent: requestHeaders.get('user-agent'),
+  });
   const { data: signInData, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
@@ -146,6 +210,11 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
     // reason rather than a new org-visible event — org visibility of a platform
     // disable is an open policy question.
     if (isBannedUserAuthError(errAny)) {
+      // A security event with NO organization (the policy question above is
+      // unchanged: the organization's page does not show it): the sign-in
+      // service refused a password our server sent, and our own record holds
+      // every such refusal (server/security/auth-logs.ts compares the two).
+      recordSignInBlocked('sign_in_refused_other', emailKey, requestHeaders);
       noteDisabledAccountBlocked('login');
       await emitAuthAudit({
         event: 'user.sign_in_failed',
@@ -165,6 +234,22 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
         reason: isRateLimit ? 'supabase_rate_limited' : 'invalid_credentials',
       },
     });
+    // A security event for the Auth server's own limit, and for credentials
+    // GoTrue judged wrong (its structured code, the same for an address that
+    // is not an account). The account's organization is looked up after
+    // the response, so the answer takes the same time either way. Any other
+    // refusal with the status of a wrong password (an unconfirmed email, a
+    // code this does not know) is recorded with no organization, as a
+    // disabled account's is above: it is not a wrong password, and our own
+    // record holds every password the sign-in service refused from our
+    // server. An outage or no answer judged nothing and is not recorded.
+    if (isRateLimit) {
+      recordSignInBlocked('auth_server_paused', emailKey, requestHeaders);
+    } else if (errAny.code === 'invalid_credentials') {
+      recordSignInBlocked('wrong_password', emailKey, requestHeaders);
+    } else if (errAny.status === 400) {
+      recordSignInBlocked('sign_in_refused_other', emailKey, requestHeaders);
+    }
     if (isRateLimit) {
       return err(
         'rate_limited',
@@ -174,12 +259,19 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
     return err('unauthenticated', 'Invalid email or password');
   }
 
-  const cookieStore = await cookies();
   cookieStore.set(
     REMEMBER_SESSION_COOKIE,
     parsed.data.rememberMe ? '1' : '0',
     rememberPreferenceOptions(parsed.data.rememberMe),
   );
+
+  // The password was right: this device is now one that has signed in before
+  // (also when a second step follows). The same device id is kept, with a new
+  // issue time, when the cookie that came checked out.
+  const knownDeviceValue = issueKnownDeviceValue(emailKey, { deviceId: knownDevice?.deviceId });
+  if (knownDeviceValue) {
+    cookieStore.set(KNOWN_DEVICE_COOKIE, knownDeviceValue, knownDeviceCookieOptions());
+  }
 
   // If the user has any verified MFA factors, the password sign-in only
   // brings them to AAL1. They must complete the TOTP challenge to reach
@@ -218,14 +310,28 @@ export async function signInAction(input: SignInInput): Promise<ActionResult<{ n
   // on an account that already has known devices (first device = silent
   // baseline). Fires here on the password step — i.e. even before TOTP — so a
   // stolen password used from a new device still alerts the real owner.
+  //
+  // Part 3 (sign-in alerts): the note also gets the place (Vercel's headers,
+  // only on Vercel), the session this sign-in made and the client. The session
+  // id is read from the new session's own token, verified, inside the after()
+  // callback, so nothing new runs before the answer.
   if (userId) {
-    const h = await headers();
+    const h = requestHeaders;
     const ua = h.get('user-agent');
     // The device row and the email take the address only as an IP literal,
     // never the limiter's 'unknown' bucket.
     const deviceIp = clientIpForRecord(h);
-    after(() =>
-      noteLoginDevice({ userId, email: parsed.data.email, userAgent: ua, ip: deviceIp }),
+    const accessToken = signInData.session?.access_token ?? null;
+    after(async () =>
+      noteLoginDevice({
+        userId,
+        email: parsed.data.email,
+        userAgent: ua,
+        ip: deviceIp,
+        place: clientPlaceFromHeaders(h),
+        sessionId: await newSessionIdOf(supabase, accessToken, userId),
+        client: 'web',
+      }),
     );
   }
 
@@ -405,13 +511,47 @@ export async function requestPasswordResetAction(
   const parsed = requestPasswordResetSchema.safeParse(input);
   if (!parsed.success) return err('validation_error', 'Invalid email');
 
-  // 3 requests / 15 min / email. Closed mode — a DB outage must NOT
-  // unlock unlimited reset-email blasts (which would spam the user
-  // and burn through Resend quota). Same generic ok() return on rate
-  // hit to keep account-enumeration resistance.
+  // 3 requests / 15 min, closed mode: a DB outage must NOT unlock unlimited
+  // reset-email blasts (which would spam the user and burn through Resend
+  // quota). Same generic ok() return on a refusal to keep account-enumeration
+  // resistance.
+  //
+  // The allowance is shared by everyone who types the address, unless the
+  // request carries a known-device cookie that checks out for this address
+  // (lib/auth/known-device.ts, issued after a correct password, before any
+  // second step): that browser counts on its own allowance instead, and all
+  // known browsers of the address together on one more (as sign-in pairs
+  // signin-device: with signin-devices:). The cookie is only read here, never
+  // set, refreshed or cleared, and the answer is the same ok() on every path.
   const emailKey = parsed.data.email.toLowerCase();
-  const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
-  if (!rl.allowed) {
+  const knownDevice = readKnownDeviceValue(
+    (await cookies()).get(KNOWN_DEVICE_COOKIE)?.value,
+    emailKey,
+  );
+  let allowed: boolean;
+  if (knownDevice) {
+    const addressKey = addressDigest(emailKey);
+    const deviceRl = await checkRateLimit(
+      `pwreset-req-known:${addressKey}:${knownDevice.deviceId}`,
+      3,
+      15 * 60_000,
+      'closed',
+    );
+    allowed = deviceRl.allowed;
+    if (allowed) {
+      const devicesRl = await checkRateLimit(
+        `pwreset-req-devices:${addressKey}`,
+        6,
+        15 * 60_000,
+        'closed',
+      );
+      allowed = devicesRl.allowed;
+    }
+  } else {
+    const rl = await checkRateLimit(`pwreset-req:${emailKey}`, 3, 15 * 60_000, 'closed');
+    allowed = rl.allowed;
+  }
+  if (!allowed) {
     return ok({ ok: true });
   }
 
@@ -456,6 +596,45 @@ function normalizeTotpCode(raw: unknown): string | null {
 const RESET_CODE_ASK =
   'Enter the 6-digit code from your authenticator app to finish resetting your password.';
 
+/**
+ * The reset's answer for an account whose only authenticator is its passkey's
+ * bridge (lib/auth/passkey-bridge): no app shows that factor's code, and the
+ * web cannot take a passkey here yet, so there is no code box (no `reason`;
+ * review 2-3 finding 9). The words say plainly that a reset is not available
+ * for this account yet and whom to ask (review B finding 6): the person is on
+ * the reset page, most often because they do not know the password, and a
+ * recovery code needs the password too. Stage 5 replaces it with the passkey.
+ */
+const RESET_BRIDGE_ONLY =
+  "A password reset isn't available for this account yet. Ask your organization's owner or StockPilot support for help.";
+
+/**
+ * The same account (its only second step carries the bridge's reserved name)
+ * while the bridge record cannot be read (a failed read, or the table
+ * missing; passkeyRecordsUnread). The passkey this build can take for a reset
+ * cannot be judged now, so "not available" would be untrue: a fault, said as
+ * one, with no code box (no `reason`) and no Settings (REVIEW-STAGE-6A
+ * finding 2). The password was not changed: GoTrue refused it at aal1.
+ */
+const RESET_RECORDS_UNREAD =
+  'Could not check your second step just now, so your password was not changed. Try again in a moment.';
+
+/**
+ * The reset's ask when the account's passkey can finish it (stage 5; plan
+ * section 4): a member whose only second step is the passkey, and a member
+ * with an authenticator app too. `details.method` tells the form which.
+ */
+const RESET_PASSKEY_ASK = 'Confirm with your passkey to finish resetting your password.';
+const RESET_PASSKEY_OR_CODE_ASK =
+  'Confirm with your passkey, or enter the 6-digit code from your authenticator app, to finish resetting your password.';
+
+/** The reset's passkey answer as the form sends it (read off the raw input, like `totpCode`). */
+function resetPasskeyAnswerOf(raw: unknown): { challengeId: unknown; response: unknown } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = raw as { challengeId?: unknown; response?: unknown };
+  return { challengeId: a.challengeId, response: a.response };
+}
+
 /** The reset link's session is gone: spent, expired, or ended in another tab. */
 const RESET_LINK_GONE =
   'That link has expired or was already used. Choose Forgot? on the sign-in page to get a new link by email.';
@@ -489,13 +668,38 @@ async function resetSessionRefusal(
   return err('internal_error', RESET_UNCONFIRMED);
 }
 
+/**
+ * The reset's answer when its passkey answer was refused (stage 5). The session
+ * now holding another account is signed out here, as above; a session that
+ * ended or is no longer the link's gets the link's own words; any other
+ * refusal keeps the form on the passkey (`details.method`), with the passkey's
+ * words. No password is set in any of these.
+ */
+async function resetPasskeyRefusal(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  f: PasskeyFailure,
+  method: 'passkey' | 'both',
+): Promise<ActionResult<never>> {
+  if (f.reason === 'reset_other_account') {
+    await signOutThisSession(supabase);
+    return err('unauthenticated', RESET_LINK_GONE);
+  }
+  if (f.reason === 'not_reset_link') return err('forbidden', RESET_NEEDS_LINK);
+  if (f.code === 'unauthenticated') return err('unauthenticated', RESET_LINK_GONE);
+  return err(f.code, f.message, { reason: 'aal2_required', method });
+}
+
 export async function completePasswordResetAction(
   // `totpCode` is additive and optional: the emailed recovery link and the
   // form both keep working without it, and it is read off the raw input rather
   // than through completePasswordResetSchema, so the shared schema stays as it
   // is. The reset form sends it once this action asks for it (docket B50). See
-  // the MFA step-up block below for why it exists.
-  input: CompletePasswordResetInput & { totpCode?: string },
+  // the MFA step-up block below for why it exists. `passkeyAnswer` (stage 5)
+  // is the same: read off the raw input, only when the passkey is offered.
+  input: CompletePasswordResetInput & {
+    totpCode?: string;
+    passkeyAnswer?: { challengeId: string; response: unknown };
+  },
 ): Promise<ActionResult<{ next: string }>> {
   const parsed = completePasswordResetSchema.safeParse(input);
   if (!parsed.success) {
@@ -556,9 +760,44 @@ export async function completePasswordResetAction(
     // one step below — this branch only decides whether we can ask for a code.
     console.warn('[completePasswordResetAction] listFactors failed:', factorsError.message);
   }
-  const totpFactorId =
-    (factorsData?.totp ?? []).find((f) => f.status === 'verified')?.id ?? null;
-  if (totpFactorId) {
+  // The first verified authenticator that is not the account's recorded
+  // passkey bridge (lib/auth/passkey-bridge): Auth puts the factor used last
+  // at the END of its list, so the bridge is listed first after each use of
+  // the member's app (proof B7), and no app shows its code. Once the records
+  // are read, a factor carrying the bridge's reserved name that no record
+  // names is no app either (appFactorsForCode; S12, S13, S14, S17 with no
+  // row): its code is one no member has. While the record cannot be read
+  // the rule is the same (fail closed). An account whose
+  // only factor is the bridge is asked for no code here: GoTrue still refuses
+  // the new password at aal1 below, and the answer then says plainly that a
+  // reset is not available for this account yet and whom to ask, with no
+  // code box (RESET_BRIDGE_ONLY; review 2-3 B finding 6: the reader most
+  // often does not know the password, so it never says to sign in with it).
+  // The record is read
+  // for the account this press is for, only when a factor carries the
+  // reserved name.
+  const verifiedTotp = (factorsData?.totp ?? []).filter((f) => f.status === 'verified');
+  const bridge = await readPasskeyBridge(accountId, verifiedTotp, 'password_reset');
+  const totpFactorId = appFactorsForCode(verifiedTotp, bridge)[0]?.id ?? null;
+  const bridgeOnly = verifiedTotp.length > 0 && totpFactorId === null;
+  // THE PASSKEY (stage 5, dark). Offered only when the account's passkey can
+  // serve now: passkeys usable (decision A's USE level: a site, the bridge
+  // key, the kill switch on) and its bridge serving, on this link session of
+  // this account (server/security/passkeys.ts resetPasskeyStepFor). Asked only
+  // when a factor carries the bridge's reserved name, so an account without a
+  // passkey costs nothing. Otherwise everything below is stage 2's, exactly,
+  // and a passkey answer sent anyway is never read. The answer is checked
+  // only in answerResetPasskey (purpose password_reset, this session, this
+  // browser, spent once), which raises THIS session to aal2; the password is
+  // then set on it and every session of the account ends, as for a code.
+  const passkeyMethod: 'passkey' | 'both' | null =
+    verifiedTotp.some(carriesBridgeName) &&
+    (await resetPasskeyStepFor(supabase, accountId, verifiedTotp)) === 'ready'
+      ? totpFactorId
+        ? 'both'
+        : 'passkey'
+      : null;
+  if (totpFactorId || passkeyMethod) {
     // The session as it verifies AFTER the factor list (a read that can
     // refresh the session into another account's), against the account this
     // press is for: another account is signed out here and refused, a session
@@ -569,9 +808,27 @@ export async function completePasswordResetAction(
     const heldNow = await sessionAccountNow(supabase, accountId);
     if (heldNow.kind !== 'same') return resetSessionRefusal(supabase, heldNow);
     const held = heldNow.claims;
-    if (held.aal !== 'aal2') {
-      const code = normalizeTotpCode(input.totpCode);
-      if (!code) {
+    const passkeyAnswer = passkeyMethod ? resetPasskeyAnswerOf(input.passkeyAnswer) : null;
+    if (held.aal !== 'aal2' && passkeyMethod && passkeyAnswer) {
+      const raised = await answerResetPasskey(
+        supabase,
+        accountId,
+        passkeyAnswer,
+        passkeyMethod === 'both',
+      );
+      if (!raised.ok) return resetPasskeyRefusal(supabase, raised, passkeyMethod);
+    } else if (held.aal !== 'aal2') {
+      const code = totpFactorId ? normalizeTotpCode(input.totpCode) : null;
+      if (!code || !totpFactorId) {
+        // The passkey is offered: the form shows its button (and, with an
+        // app, the code box too).
+        if (passkeyMethod) {
+          return err(
+            'forbidden',
+            passkeyMethod === 'both' ? RESET_PASSKEY_OR_CODE_ASK : RESET_PASSKEY_ASK,
+            { reason: 'aal2_required', method: passkeyMethod },
+          );
+        }
         // `details.reason` lets the reset form reveal its code field instead of
         // showing a dead end. Same vocabulary as the API gate's aal2_required.
         return err('forbidden', RESET_CODE_ASK, { reason: 'aal2_required' });
@@ -630,6 +887,12 @@ export async function completePasswordResetAction(
     return err('forbidden', RESET_NEEDS_LINK);
   }
 
+  // No current_password here: a reset link's session has none to send.
+  // GoTrue's "Require current password" check does not ask it of a session
+  // made by an emailed link's verify (amr 'otp'), which is how every reset
+  // link here opens (/auth/confirm); the lab walk of 2026-12-01 completed a
+  // reset link with the switch on. Should GoTrue ask anyway, its
+  // current_password_* code falls to the fixed sentence below, reported.
   const { data: updated, error } = await supabase.auth.updateUser({
     password: parsed.data.password,
   });
@@ -640,6 +903,13 @@ export async function completePasswordResetAction(
     // below has run: nobody is signed out and the old password still works.
     const refusal = classifyPasswordUpdateError(error);
     if (refusal?.kind === 'aal') {
+      // Only the passkey's bridge: no code box, a code would never be
+      // checked; say what to do instead.
+      if (bridgeOnly) {
+        return passkeyRecordsUnread(bridge)
+          ? err('internal_error', RESET_RECORDS_UNREAD)
+          : err('forbidden', RESET_BRIDGE_ONLY);
+      }
       // GoTrue still wants AAL2, so the code step above did not run (as when
       // the factor list could not be read). Ask for the code, so the form
       // shows its box; a code sent with this press was never checked, so say
@@ -650,8 +920,20 @@ export async function completePasswordResetAction(
         { reason: 'aal2_required' },
       );
     }
+    // A passkey account whose session is already raised (by the passkey or
+    // the app's code, this press or an earlier one) needs no second step on
+    // the next press: `details.secondStep` lets the form show Update password
+    // and send the passwords alone, with no device prompt the server would
+    // not read (the review of stage 5, finding 5). An account with no passkey
+    // gets the refusal of before.
+    const secondStepDone =
+      passkeyMethod && atUpdate.aal === 'aal2' ? { secondStep: 'done' } : undefined;
     if (refusal?.kind === 'same') {
-      return err('validation_error', 'Choose a password that is different from your current one.');
+      return err(
+        'validation_error',
+        'Choose a password that is different from your current one.',
+        secondStepDone,
+      );
     }
     if (refusal?.kind === 'weak') {
       return err(
@@ -659,6 +941,7 @@ export async function completePasswordResetAction(
         refusal.breached
           ? 'This password has appeared in a known data breach. Choose a different one.'
           : 'This password does not meet the password rules. Choose a stronger one.',
+        secondStepDone,
       );
     }
     if (refusal?.kind === 'session_gone') {
@@ -739,6 +1022,51 @@ export async function completePasswordResetAction(
   return ok({ next: '/signin?reset=success' });
 }
 
+/** The signed-in change's words for a current password that did not match. */
+const CURRENT_PASSWORD_INCORRECT = 'Current password is incorrect';
+
+/**
+ * GoTrue's refusal of the signed-in password change, in plain words: read by
+ * its code only (auth-error-classify.ts), never its text, which can echo what
+ * was sent. A refusal the classifier does not know is reported and answers the
+ * fixed sentence (S31). Nothing has changed: the old password still works.
+ */
+function changePasswordRefusal(updateError: unknown): ActionResult<never> {
+  const refusal = classifyPasswordUpdateError(
+    updateError as Parameters<typeof classifyPasswordUpdateError>[0],
+  );
+  switch (refusal?.kind) {
+    case 'weak':
+      return err(
+        'validation_error',
+        refusal.breached ? PASSWORD_BREACHED_COPY : PASSWORD_RULES_COPY,
+      );
+    case 'same':
+      return err('validation_error', 'Choose a password that is different from your current one.');
+    case 'aal':
+      return err(
+        'forbidden',
+        'Complete the MFA challenge before changing your password. Sign out and sign back in to step up.',
+      );
+    case 'reauth':
+      return err(
+        'forbidden',
+        'Your sign-in needs to be confirmed again before your password can change. Sign out, sign back in, and try again.',
+      );
+    case 'session_gone':
+      return err('unauthenticated', SESSION_CHANGED);
+    // GoTrue's "Require current password" check. The action always sends the
+    // current password it checked itself, so these say the same as the form's
+    // own words and the app's own check: nothing more about the account.
+    case 'current_required':
+      return err('validation_error', 'Enter your current password');
+    case 'current_invalid':
+      return err('forbidden', CURRENT_PASSWORD_INCORRECT);
+    default:
+      return unexpectedActionError(updateError, 'actions.auth.change_password');
+  }
+}
+
 /**
  * Change the signed-in user's password. Re-authenticates with the current
  * password before applying the new one.
@@ -812,7 +1140,7 @@ export async function changePasswordAction(
   // four flows (MFA enroll-verify, MFA recovery consume, team, email-change)
   // moved on and this one silently would not have followed any hardening
   // applied there. One implementation, one place to harden.
-  const pw = await verifyPasswordSideChannel(user.email, parsed.data.currentPassword);
+  const pw = await verifyPasswordSideChannel(user.email, parsed.data.currentPassword, user.id);
   if (!pw.ok) {
     // Keep the two failure shapes distinct: a wrong password is the user's to
     // fix, a thrown client is ours. (The inline copy let a thrown client
@@ -820,7 +1148,7 @@ export async function changePasswordAction(
     if (pw.reason === 'internal_error') {
       return err('internal_error', 'Could not verify your current password. Please try again.');
     }
-    return err('forbidden', 'Current password is incorrect');
+    return err('forbidden', CURRENT_PASSWORD_INCORRECT);
   }
 
   // For MFA-enabled accounts, Supabase requires AAL2 on the SSR session
@@ -867,11 +1195,15 @@ export async function changePasswordAction(
       'Could not confirm your sign-in just now, so your password was not changed. Try again in a moment.',
     );
   }
-
+  // current_password goes with the new one, so the change works with GoTrue's
+  // "Require current password when updating" on (auth-js 2.116.0
+  // UserAttributes.current_password, sent in the PUT /user body). While that
+  // switch is off GoTrue ignores it; the app's own check above stays either way.
   const { data: updated, error: updateError } = await supabase.auth.updateUser({
+    current_password: parsed.data.currentPassword,
     password: parsed.data.newPassword,
   });
-  if (updateError) return err('internal_error', updateError.message);
+  if (updateError) return changePasswordRefusal(updateError);
 
   // The update's answer names the account the new password was set for. When
   // that is not the account whose current password was checked, the session

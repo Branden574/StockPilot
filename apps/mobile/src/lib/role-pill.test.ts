@@ -30,7 +30,7 @@ describe('Settings wiring', () => {
   const src = readFileSync(join(__dirname, '../../app/(drawer)/settings.tsx'), 'utf8');
   it('no longer hard-codes OWNER and reads the role', () => {
     expect(src).not.toMatch(/>\s*OWNER\s*<\/Pill>/);
-    expect(src).toContain('const { isAdmin, role } = useRole();');
+    expect(src).toContain('const { role } = useRole();');
     expect(src).toContain('const rolePill = settingsRolePill(role);');
   });
 });

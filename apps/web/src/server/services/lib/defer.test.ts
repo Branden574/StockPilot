@@ -143,6 +143,11 @@ const AFTER_IMPORTERS: Record<string, string> = {
   // A direct after() call in a server action, which is always in request
   // scope; the guard sees `after(...)` callbacks by name.
   'server/actions/auth.ts': 'new-device sign-in alert',
+  // Automatic response: work that must happen only after the response and
+  // never inline, so outside a request scope it is dropped (and reported),
+  // where defer() would run it in place.
+  'server/security/auto-response/decide.ts': 'automatic response decisions',
+  'server/security/auto-response/admin-network.ts': "the platform admin's network note",
   // Not tail work: a scope that holds tag invalidations until the streamed
   // body settles, with its own unscoped fallback.
   'server/services/lib/inventory-list-cache.ts': 'runStreamedStockWrites',

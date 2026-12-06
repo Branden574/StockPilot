@@ -1,3 +1,4 @@
+import { useNetworkState } from 'expo-network';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Sparkles, X } from 'lucide-react-native';
 import * as React from 'react';
@@ -20,16 +21,21 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Modal } from '@/components/ui/modal';
 import { Body } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
+import { isOfflineState } from '@/lib/exceptions-api';
 import {
-  getTourState,
+  readTourStateForOffer,
   recordTourOutcome,
+  tourOfferHeld,
+  tourSeen,
+  tourStateReadDue,
   type MobileTourDefinition,
 } from '@/lib/onboarding';
 import {
   measureTarget,
   setActiveTour,
-  setTourVisible,
   UPDATE_PROMPT_LOCK_ID,
+  useBroadcastTourVisible,
   useTourVisible,
   useWhatsNewOpen,
   type TargetRect,
@@ -68,6 +74,13 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   const lg = useGlass();
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH, fontScale } = useWindowDimensions();
+  // A live text-size change left the Tour launcher's word at its old measured
+  // size, cut off (the same stale measurement as docket B10, React Native's).
+  // Only the launcher carries this key, so a new size remounts and measures
+  // it afresh; this component, its offer and step, its started-from-a-link
+  // marker and its Modal stay mounted, so a tour never restarts on a size
+  // change.
+  const scaleKey = fontScaleKey(fontScale);
   const params = useLocalSearchParams<{ tour?: string }>();
   // Mutual lock: if What's New grabbed the interruption slot first, keep this
   // tour's Modal hidden until it closes (we keep our phase, so we re-present).
@@ -98,19 +111,32 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
     void AccessibilityInfo.isReduceMotionEnabled().then((v) => {
       if (!cancelled) setReduced(v);
     });
-    void getTourState().then((state) => {
-      if (cancelled) return;
-      const done = state.completed[tour.id];
-      const waved = state.dismissed[tour.id];
-      const seen =
-        (done && (done.v ?? 0) >= tour.version) ||
-        (waved && (waved.v ?? 0) >= tour.version);
-      if (!seen) setPhase((p) => (p === 'idle' ? 'offer' : p));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // The offer, from the saved state (lib/onboarding.ts). Never read offline,
+  // and a read that fails offers nothing: offline, "could not read" offered a
+  // tour already finished or waved off at every cold start (walk N, step 6).
+  // Read when the connection comes back, until one read answers.
+  const offline = isOfflineState(useNetworkState());
+  const [stateRead, setStateRead] = React.useState(false);
+  React.useEffect(() => {
+    if (!tourStateReadDue(stateRead, offline)) return;
+    let cancelled = false;
+    void readTourStateForOffer().then((state) => {
+      if (cancelled || state === null) return;
+      setStateRead(true);
+      if (!tourSeen(state, tour.id, tour.version)) setPhase((p) => (p === 'idle' ? 'offer' : p));
     });
     return () => {
       cancelled = true;
     };
-  }, [tour.id, tour.version]);
+  }, [tour.id, tour.version, stateRead, offline]);
+  // Offline, an offer already made waits off the screen; it comes back with
+  // the connection. A tour started from the button or a link runs as before.
+  const offerHeld = tourOfferHeld(phase, offline);
 
   // Deep-link start (?tour=<id>) — an explicit link outranks offer-once.
   React.useEffect(() => {
@@ -135,10 +161,11 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
 
   // Broadcast whether THIS tour's Modal is on screen (offer OR running) so the
   // global What's New defers while a tour is interrupting — one at a time.
-  React.useEffect(() => {
-    setTourVisible(tour.id, isFocused && phase !== 'idle');
-    return () => setTourVisible(tour.id, false);
-  }, [isFocused, phase, tour.id]);
+  // Keyed on the answer, not the phase: Start tour (offer -> running) must not
+  // release the lock for an instant, or What's New opens in that instant and
+  // the tour hides for it (useBroadcastTourVisible, tour-targets.ts).
+  const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;
+  useBroadcastTourVisible(tour.id, tourOnScreen);
 
   // Measure the current step's target. A beat's delay lets tour-reactive UI
   // (e.g. the sample row) mount before we measure it.
@@ -226,6 +253,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   return (
     <>
       <Pressable
+        key={`launcher-${scaleKey}`}
         accessibilityRole="button"
         accessibilityLabel={`Start the ${tour.name} tour`}
         onPress={() => {
@@ -247,7 +275,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
       </Pressable>
 
       <Modal
-        visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}
+        visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}
         transparent
         statusBarTranslucent
         animationType="none"

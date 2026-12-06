@@ -290,7 +290,7 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
   const gate = functionText(ROOT_LAYOUT, 'RootGate');
   const layout = functionText(ROOT_LAYOUT, 'RootLayout');
 
-  it('the gates return in this order: disabled (no session needed), then MFA, then the biometric lock, then the app', () => {
+  it('the gates return in this order: disabled (no session needed), then the code screen, then the biometric lock, then authenticator set-up, then the app', () => {
     const disabled = gate.indexOf(
       "if (!loading && accountGate.state === 'disabled') { return <AccountDisabledScreen />;",
     );
@@ -302,11 +302,15 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     const lock = gate.indexOf(
       'if (!loading && session && locked) { return <BiometricLockScreen />;',
     );
+    // The set-up screen does not wait for `loading` either (code-gate-wiring.test.ts section 7).
+    const setUp = gate.indexOf('if (session && setUpHold) {');
+    expect(gate).not.toContain('!loading && session && setUpHold');
     const stack = gate.indexOf('<Stack screenOptions=');
     expect(disabled).toBeGreaterThan(-1);
     expect(mfa).toBeGreaterThan(disabled);
     expect(lock).toBeGreaterThan(mfa);
-    expect(stack).toBeGreaterThan(lock);
+    expect(setUp).toBeGreaterThan(lock);
+    expect(stack).toBeGreaterThan(setUp);
   });
 
   it("What's New renders only in the signed-in shell, beside the Stack", () => {
@@ -321,8 +325,10 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     // The four hooks that read, send or register for the account's data take
     // dataUser: nobody until the session has entered its authenticator code
     // (docket S43b). The account gate and the revocation listener keep the
-    // session.
-    expect(gate).toContain('const dataUser = session && !mfaRequired ? session.user : null;');
+    // session. Nobody either while the authenticator set-up screen holds the app.
+    expect(gate).toContain(
+      'const dataUser = session && !mfaRequired && !setUpHold ? session.user : null;',
+    );
     for (const hook of [
       'usePushNotifications(dataUser);',
       'useSync(dataUser);',
@@ -402,7 +408,9 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     expect(layout).toContain(
       'if (coldLaunchHandled) return false; coldLaunchHandled = true; return true;',
     );
-    expect(layout).toContain('<ColdLaunchGateProvider splashActive={splashActive}>');
+    expect(layout).toContain(
+      '<ColdLaunchGateProvider splashActive={splashActive} splashOnScreen={splashVisible}>',
+    );
     expect(layout).toContain(
       '{splashVisible ? ( <ColdLaunchSplash onHandoff={() => setSplashActive(false)} onDone={() => setSplashVisible(false)} /> ) : null}',
     );
@@ -602,6 +610,25 @@ describe('drawer layout: every screen registered, the panel on the palette', () 
     );
   });
 
+  // docket B127: when the workspace shown is replaced, every screen under the
+  // side menu is mounted again from the new workspace (use-workspace.ts
+  // workspaceSwitchCount), and nothing above it is: the root Stack (the
+  // detail screens, the senders mounted at the root) is never keyed by it.
+  it('the navigator is keyed by the workspace switches, and only it', () => {
+    const code = flat(codeOnly(src));
+    expect(code).toContain("import { useWorkspaceSwitchCount } from '@/lib/use-workspace';");
+    expect(code).toContain('const workspaceSwitches = useWorkspaceSwitchCount();');
+    const { sf, els } = elements(DRAWER_LAYOUT, (el, s) => tagOf(el, s) === 'Drawer');
+    expect(els).toHaveLength(1);
+    expect(attrText(els[0]!, 'key', sf)).toBe('`workspace-${workspaceSwitches}`');
+    const root = codeOnly(sourceOf(ROOT_LAYOUT));
+    expect(root).not.toContain('useWorkspaceSwitchCount');
+    expect(root).not.toContain('workspaceSwitchCount');
+    const stacks = elements(ROOT_LAYOUT, (el, s) => tagOf(el, s) === 'Stack');
+    expect(stacks.els.length).toBeGreaterThan(0);
+    for (const el of stacks.els) expect(attrText(el, 'key', stacks.sf)).toBeUndefined();
+  });
+
   it('a front drawer, 320pt wide, swiped open from a 32pt edge, over the same scrims', () => {
     const code = flat(codeOnly(src));
     expect(code).toContain('drawerContent={(props) => <DrawerContent {...props} />}');
@@ -748,7 +775,8 @@ describe('drawer content: the registry, as the reference sidebar', () => {
   });
 
   it('keeps the brand, the workspace chip and its sheet, the profile and the force-logout note', () => {
-    expect(code).toContain('<BrandLockup size={26} />');
+    // Keyed on the text size (list-screens-live-text-size-structure.test.ts).
+    expect(code).toContain('<BrandLockup key={`brand-${scaleKey}`} size={26} />');
     expect(code).toContain('<WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />');
     expect(code).toContain(
       '<WorkspaceSwitcherSheet visible={switcherOpen} onDismiss={() => setSwitcherOpen(false)} />',
@@ -1082,10 +1110,12 @@ describe('tours: the same targets, the same start rules, the reference buttons',
 
   it('starts from ?tour=<id>, only on the focused screen, never while What’s New or the update pop-up is up', () => {
     expect(code).toContain('if (params.tour === tour.id && !autoStarted.current) {');
+    // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(code).toContain(
-      "visible={isFocused && phase !== 'idle' && !whatsNewOpen && !updatePromptOpen}",
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
     );
-    expect(code).toContain("setTourVisible(tour.id, isFocused && phase !== 'idle');");
+    expect(code).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
+    expect(code).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
     expect(code).toContain('setActiveTour(tour.id);');
   });
 

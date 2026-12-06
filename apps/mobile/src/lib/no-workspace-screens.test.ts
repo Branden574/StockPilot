@@ -390,8 +390,10 @@ describe.each([
     expect(code).toContain(hook);
     expect(code).toContain('const noWorkspace = !orgId && !workspaceLoading;');
     expect(code).toContain(`{loading && !noWorkspace ? ( <${skeleton}`);
+    // Not for a member in no workspace at all: the list says that instead
+    // (no-workspace-screens-wiring.test.ts).
     expect(code).toContain(
-      '{noWorkspace ? ( <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}> {NO_WORKSPACE_LINE} </Body>',
+      '{noWorkspace ? ( notInWorkspace ? null : ( <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}> {NO_WORKSPACE_LINE} </Body>',
     );
     expect(code).toContain(
       'if (noWorkspace) { setRefreshing(true); try { await retryWorkspace(); } finally { setRefreshing(false); } return; }',

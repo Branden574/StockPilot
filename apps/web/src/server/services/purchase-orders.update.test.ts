@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { reportError } from '@/lib/error-reporter';
+import {
+  makeServiceContext,
+  makeSupabaseStub,
+  servedLikePostgrest,
+  type MockCall,
+  type QueryResult,
+} from '@/test/supabase-mock';
 
 const WH_UUID = 'aaaaaaaa-0000-0000-0000-000000000001' as const;
 
@@ -56,33 +63,57 @@ vi.mock('./notifications', () => ({
   createNotification: _mockCreateNotification,
 }));
 
-// Mock createAdminClient so the notification lookup uses an in-memory stub.
-const { mockAdminMembers: _mockAdminMembers } = vi.hoisted(() => ({
-  mockAdminMembers: vi.fn().mockResolvedValue({
-    data: [{ user_id: 'user-admin-1' }, { user_id: 'user-admin-2' }],
-    error: null,
-  }),
-}));
+vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          in: () => ({
-            not: () => ({
-              is: () => _mockAdminMembers(),
-            }),
-          }),
-        }),
-      }),
-    }),
-  }),
-}));
+/**
+ * What the notice's recipient lookup reads through the admin client: the
+ * organization's members and its permission overrides, answered like
+ * PostgREST (each read's own filters applied), so a lookup that drops a
+ * filter gets a row it must not.
+ */
+const adminState: {
+  members: Array<Record<string, unknown>>;
+  roleOverrides: Array<Record<string, unknown>>;
+  userOverrides: Array<Record<string, unknown>>;
+  /** When set, the role override read answers this instead. */
+  roleRead: QueryResult | null;
+} = { members: [], roleOverrides: [], userOverrides: [], roleRead: null };
+
+function makeAdminClient() {
+  return makeSupabaseStub({
+    'organization_members.select': (call: MockCall) =>
+      servedLikePostgrest(adminState.members)(call),
+    'role_permission_overrides.select': (call: MockCall) =>
+      adminState.roleRead ?? servedLikePostgrest(adminState.roleOverrides)(call),
+    'user_permission_overrides.select': (call: MockCall) =>
+      servedLikePostgrest(adminState.userOverrides)(call),
+  }).client;
+}
+
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => makeAdminClient() }));
+
+/** An organization_members row as stored: accepted, not an Act-as seat. */
+function member(
+  user_id: string,
+  role: string,
+  extra: {
+    organization_id?: string;
+    accepted_at?: string | null;
+    impersonation_expires_at?: string;
+  } = {},
+) {
+  return {
+    organization_id: 'org-test',
+    user_id,
+    role,
+    accepted_at: '2026-01-01T00:00:00Z',
+    impersonation_expires_at: null,
+    ...extra,
+  };
+}
 
 const mockInvCreate = _mockInvCreate;
 const mockCreateNotification = _mockCreateNotification;
-const mockAdminMembers = _mockAdminMembers;
 
 import { ServiceError } from './context';
 import { PurchaseOrdersService } from './purchase-orders';
@@ -151,10 +182,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockInvCreate.mockResolvedValue({ id: 'new-item-uuid' });
   mockCreateNotification.mockResolvedValue('notif-id');
-  mockAdminMembers.mockResolvedValue({
-    data: [{ user_id: 'user-admin-1' }, { user_id: 'user-admin-2' }],
-    error: null,
-  });
+  adminState.members = [member('user-admin-1', 'admin'), member('user-admin-2', 'admin')];
+  adminState.roleOverrides = [];
+  adminState.userOverrides = [];
+  adminState.roleRead = null;
 });
 
 // ─── Happy path ──────────────────────────────────────────────────────────────
@@ -469,10 +500,7 @@ describe('PurchaseOrdersService.update — destination warehouse guard', () => {
 
 describe('PurchaseOrdersService.update — notifications', () => {
   it('calls createNotification for each admin member', async () => {
-    mockAdminMembers.mockResolvedValue({
-      data: [{ user_id: 'user-admin-1' }, { user_id: 'user-admin-2' }],
-      error: null,
-    });
+    adminState.members = [member('user-admin-1', 'admin'), member('user-admin-2', 'admin')];
 
     const stub = makeUpdateStub();
     const svc = new PurchaseOrdersService(makeServiceContext(stub.client) as never);
@@ -494,10 +522,7 @@ describe('PurchaseOrdersService.update — notifications', () => {
 
   it('does NOT notify the editor themselves', async () => {
     // Admin members list includes the editor (user-test).
-    mockAdminMembers.mockResolvedValue({
-      data: [{ user_id: 'user-test' }, { user_id: 'user-admin-other' }],
-      error: null,
-    });
+    adminState.members = [member('user-test', 'admin'), member('user-admin-other', 'admin')];
 
     const stub = makeUpdateStub();
     // Editor userId = 'user-test' (makeServiceContext default).
@@ -522,10 +547,7 @@ describe('PurchaseOrdersService.update — notifications', () => {
   // (plus the push trigger). All owners and admins were notified at once, so the
   // number of requests in flight grew with the org's admin count.
   it('notifies a large admin list with at most 6 notifications in flight', async () => {
-    mockAdminMembers.mockResolvedValue({
-      data: Array.from({ length: 40 }, (_, i) => ({ user_id: `admin-${i}` })),
-      error: null,
-    });
+    adminState.members = Array.from({ length: 40 }, (_, i) => member(`admin-${i}`, 'admin'));
     let inFlight = 0;
     let peak = 0;
     mockCreateNotification.mockImplementation(async () => {
@@ -547,5 +569,176 @@ describe('PurchaseOrdersService.update — notifications', () => {
     await vi.waitFor(() => expect(inFlight).toBe(0));
 
     expect(peak).toBe(6);
+  });
+
+  /**
+   * The notice went to every accepted owner and admin by role, so an admin
+   * whose purchase-order permissions an override took away was still told
+   * of edits to purchase orders they can no longer open or change. It goes
+   * now to the owners and admins who hold both purchase_orders:manage and
+   * purchase_orders:read with the organization's overrides applied. Nobody
+   * is added by a grant, and the editor and Act-as seats stay out.
+   */
+  describe('only owners and admins who still hold the purchase-order permissions', () => {
+    const settle = () => new Promise((r) => setTimeout(r, 50));
+    const told = () =>
+      mockCreateNotification.mock.calls
+        .map((c) => (c as unknown as [{ userId: string }])[0].userId)
+        .sort();
+    async function edit(editorId = 'user-editor') {
+      const stub = makeUpdateStub();
+      const svc = new PurchaseOrdersService(
+        makeServiceContext(stub.client, { userId: editorId }) as never,
+      );
+      await svc.update(PO_ID, {
+        lines: [{ itemId: 'item-uuid-1', quantityOrdered: 1, unitCost: 10 }],
+      });
+      await settle();
+    }
+
+    beforeEach(() => {
+      adminState.members = [
+        member('user-owner', 'owner'),
+        member('user-admin-1', 'admin'),
+        member('user-admin-2', 'admin'),
+        member('user-editor', 'admin'),
+        member('user-manager', 'manager'),
+        member('user-staff', 'staff'),
+        // An Act-as seat: an accepted owner row with an expiry.
+        member('user-support', 'owner', { impersonation_expires_at: '2026-01-01T01:00:00Z' }),
+        member('user-invited', 'admin', { accepted_at: null }),
+        member('user-other-org', 'admin', { organization_id: 'org-other' }),
+      ];
+    });
+
+    it('with no overrides, every accepted owner and admin but the editor is told, never an Act-as seat (unchanged)', async () => {
+      await edit();
+      expect(told()).toEqual(['user-admin-1', 'user-admin-2', 'user-owner']);
+      for (const c of mockCreateNotification.mock.calls) {
+        expect((c as unknown as [Record<string, unknown>])[0]).toEqual({
+          organizationId: 'org-test',
+          userId: expect.any(String),
+          type: 'purchase_order.updated',
+          title: 'Purchase order updated',
+          body: 'PO PO-001 was edited (1 item(s)).',
+          link: `/dashboard/purchase-orders/${PO_ID}`,
+        });
+      }
+    });
+
+    it("an admin whose purchase_orders:manage the admin's own override took away is not told", async () => {
+      adminState.userOverrides = [
+        {
+          organization_id: 'org-test',
+          user_id: 'user-admin-1',
+          permission: 'purchase_orders:manage',
+          granted: false,
+        },
+        // Another organization's override never applies.
+        {
+          organization_id: 'org-other',
+          user_id: 'user-admin-2',
+          permission: 'purchase_orders:manage',
+          granted: false,
+        },
+      ];
+      await edit();
+      expect(told()).toEqual(['user-admin-2', 'user-owner']);
+    });
+
+    it("an admin whose purchase_orders:read the admin's own override took away is not told", async () => {
+      adminState.userOverrides = [
+        {
+          organization_id: 'org-test',
+          user_id: 'user-admin-2',
+          permission: 'purchase_orders:read',
+          granted: false,
+        },
+      ];
+      await edit();
+      expect(told()).toEqual(['user-admin-1', 'user-owner']);
+    });
+
+    it('a role override that takes purchase_orders:manage from admins leaves only the owner', async () => {
+      adminState.roleOverrides = [
+        {
+          organization_id: 'org-test',
+          role: 'admin',
+          permission: 'purchase_orders:manage',
+          granted: false,
+        },
+      ];
+      await edit();
+      expect(told()).toEqual(['user-owner']);
+    });
+
+    it('the owner is always told, whatever the overrides name', async () => {
+      adminState.roleOverrides = [
+        {
+          organization_id: 'org-test',
+          role: 'owner',
+          permission: 'purchase_orders:read',
+          granted: false,
+        },
+      ];
+      adminState.userOverrides = [
+        {
+          organization_id: 'org-test',
+          user_id: 'user-owner',
+          permission: 'purchase_orders:manage',
+          granted: false,
+        },
+      ];
+      await edit();
+      expect(told()).toContain('user-owner');
+    });
+
+    it('a manager or staff member granted both permissions is not added', async () => {
+      adminState.roleOverrides = [
+        {
+          organization_id: 'org-test',
+          role: 'staff',
+          permission: 'purchase_orders:manage',
+          granted: true,
+        },
+        {
+          organization_id: 'org-test',
+          role: 'staff',
+          permission: 'purchase_orders:read',
+          granted: true,
+        },
+      ];
+      adminState.userOverrides = [
+        {
+          organization_id: 'org-test',
+          user_id: 'user-manager',
+          permission: 'purchase_orders:manage',
+          granted: true,
+        },
+      ];
+      await edit();
+      expect(told()).toEqual(['user-admin-1', 'user-admin-2', 'user-owner']);
+    });
+
+    it('the editor is not told even as the owner', async () => {
+      await edit('user-owner');
+      expect(told()).toEqual(['user-admin-1', 'user-admin-2', 'user-editor']);
+    });
+
+    it('a failed override read tells nobody, is reported once, and the edit still succeeds', async () => {
+      adminState.roleRead = { data: null, error: { message: 'role overrides unavailable' } };
+      await edit();
+      expect(mockCreateNotification).not.toHaveBeenCalled();
+      const reports = vi
+        .mocked(reportError)
+        .mock.calls.filter(([, context]) => context.tag === 'purchase_orders.update.notify');
+      expect(reports).toHaveLength(1);
+      expect((reports[0]?.[0] as Error).message).toBe('role overrides unavailable');
+      expect(reports[0]?.[1]).toEqual({
+        tag: 'purchase_orders.update.notify',
+        level: 'warning',
+        extra: { orgId: 'org-test' },
+      });
+    });
   });
 });

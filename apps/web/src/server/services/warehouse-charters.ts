@@ -43,17 +43,22 @@ export class WarehouseChartersService {
    * a list cut there: Team's member Charters save refuses
    * (TeamService.setMemberCharterAssignments), and the item and Books edit
    * forms leave the charter to the server's own check.
+   *
+   * `signal` (optional; only Admin > Charters' counts pass one, B90) stops
+   * every page at the caller's time limit: an aborted page fails the read.
    */
-  async listPairs(): Promise<WarehouseCharterPair[]> {
+  async listPairs(opts: { signal?: AbortSignal } = {}): Promise<WarehouseCharterPair[]> {
     const pairs = await fetchAllRows<WarehouseCharterPair>(
-      (from, to) =>
-        this.ctx.supabase
+      (from, to) => {
+        const q = this.ctx.supabase
           .from('warehouse_charters')
           .select('warehouse_id, charter_id')
           .eq('organization_id', this.ctx.organizationId)
           .order('warehouse_id', { ascending: true })
           .order('charter_id', { ascending: true })
-          .range(from, to),
+          .range(from, to);
+        return opts.signal ? q.abortSignal(opts.signal) : q;
+      },
       { cap: LOOKUP_ROW_CEILING },
     );
     if (pairs.length >= LOOKUP_ROW_CEILING) {

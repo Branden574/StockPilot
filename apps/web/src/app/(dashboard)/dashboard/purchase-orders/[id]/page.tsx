@@ -39,6 +39,8 @@ import { loadSizeRunGroups } from '@/server/services/size-run-display';
 import { LocationsService } from '@/server/services/locations';
 import { PoAttachmentsService } from '@/server/services/po-attachments';
 import { PurchaseOrdersService } from '@/server/services/purchase-orders';
+import { ChartersService } from '@/server/services/charters';
+import { readCharterLabels } from '@/server/services/lib/unoffered-choices';
 import { ReceivingService } from '@/server/services/receiving';
 import { SuppliersService } from '@/server/services/suppliers';
 import { WarehousesService } from '@/server/services/warehouses';
@@ -46,9 +48,11 @@ import { formatCurrency, formatRelative } from '@/lib/utils';
 
 import {
   can,
+  canPostReceipt,
   dbPermissionRefusedCopy,
   formatCalendarDate,
   isManagerOrAbove,
+  RECEIVE_MANAGER_ONLY_COPY,
 } from '@stockpilot/core';
 
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
@@ -141,7 +145,24 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
   const referencedIds = Array.from(new Set([...lineItemIds, ...receiptItemIds]));
   // includeDeleted: this is historical display — a since-deleted (e.g. auto-
   // cleaned-up) item should still show its name on past lines/receipts.
-  const referencedItems = await inventorySvc.byIds(referencedIds, { includeDeleted: true });
+  // B56: the charter this PO is billed to, as the PDF prints it. A label read
+  // at any status (an archived charter still names a past PO), only when the
+  // PO has one, beside the items read: no extra round trip, and a failed read
+  // is reported and shows "Could not be loaded", never an error page.
+  const billToCharterId = (po.charter_id as string | null | undefined) ?? null;
+  const [referencedItems, billToRows] = await Promise.all([
+    inventorySvc.byIds(referencedIds, { includeDeleted: true }),
+    billToCharterId
+      ? ChartersService.forCurrentUser().then((svc) =>
+          readCharterLabels(
+            (ids) => svc.namesByIds(ids),
+            [billToCharterId],
+            'purchase_orders.detail.bill_to',
+          ),
+        )
+      : Promise.resolve([]),
+  ]);
+  const billTo = billToCharterId ? billToLabel(billToCharterId, billToRows) : null;
   const itemsById = new Map(referencedItems.map((i) => [i.id, i]));
 
   const supplier = suppliers.find((s) => s.id === po.supplier_id);
@@ -164,11 +185,21 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
   // the permission the page says why, in the words the server's refusal maps
   // to, where the receiving hint would be.
   const canAdjustStock = can(ctx, 'stock:adjust');
-  const canReceive = receivableHere && canAdjustStock;
+  // Receive items only for a member the database lets post a receipt (core
+  // canPostReceipt: manager or above with stock:adjust and
+  // purchase_orders:read, the rule
+  // ReceivingService.postReceipt asks).
+  const canReceive = receivableHere && canPostReceipt(ctx);
   // The What's New registry test (lib/releases/registry.test.ts) pins this
   // statement on one line, so Prettier leaves it as written.
   // prettier-ignore
   const receiveRefusal = receivableHere && !canAdjustStock ? dbPermissionRefusedCopy('receipt_post') : null;
+  // With the permission but below manager, the page says who receives.
+  const managerOnlyNote =
+    receivableHere && canAdjustStock && !canReceive ? RECEIVE_MANAGER_ONLY_COPY : null;
+  // Reverse on a receipt: the same rule (reverse_receipt asks what
+  // post_receipt_v2 asks; core canPostReceipt, which ReceivingService.
+  // reverseReceipt asks), written as the What's New registry test pins it.
   const canReverse = isManagerOrAbove(ctx.role) && canAdjustStock;
 
   const lineRows = lines.map((l) => {
@@ -205,7 +236,7 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
   const receiveNote =
     canReceive && warehouseId
       ? 'Items arrived? Use “Receive items” to record what was received.'
-      : receiveRefusal;
+      : (receiveRefusal ?? managerOnlyNote);
 
   return (
     <div className={PAGE} data-glass-page="ops" data-glass-view="purchase-order">
@@ -275,6 +306,10 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
             poId={id}
             warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
             hasUnreceivableDestination={po.destination_location_id != null}
+            // B11: the action asks purchase_orders:manage (the page has
+            // already asked purchase_orders:read); without it the banner
+            // says who sets the destination instead of a refused picker.
+            canSet={canManagePo}
           />
         )}
 
@@ -344,6 +379,15 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
             <DetailSection title="Summary" flush>
               <KeyValueList>
                 <KeyValueRow label="Supplier">{supplierName ?? '—'}</KeyValueRow>
+                {billTo ? (
+                  <KeyValueRow label="Bill to">
+                    {billTo.unreadable ? (
+                      <span className="text-muted-foreground">{billTo.text}</span>
+                    ) : (
+                      billTo.text
+                    )}
+                  </KeyValueRow>
+                ) : null}
                 <KeyValueRow label="Destination">{(location?.name as string) ?? '—'}</KeyValueRow>
                 {/* A DAY stored as its UTC midnight, read in UTC: in the server's
                     zone it was the day before on any server west of UTC. */}
@@ -386,6 +430,22 @@ type LineRow = {
   imageUrl: string | null;
   previewUrl: string | null;
 };
+
+/**
+ * The Summary's Bill to value (B56): the charter's name, with '(archived)' or
+ * '(inactive)' when it is no longer active, or "Could not be loaded" when its
+ * label read answered nothing (a charter is never deleted, and clearing it
+ * clears the PO's column, so no row means the read failed).
+ */
+function billToLabel(
+  charterId: string,
+  rows: ReadonlyArray<{ id: string; name: string; status: string }>,
+): { text: string; unreadable: boolean } {
+  const row = rows.find((r) => r.id.toLowerCase() === charterId.toLowerCase());
+  if (!row) return { text: 'Could not be loaded', unreadable: true };
+  const mark = row.status === 'archived' || row.status === 'inactive' ? ` (${row.status})` : '';
+  return { text: `${row.name}${mark}`, unreadable: false };
+}
 
 /** Received against ordered, 0-100 (an over-receipt fills the bar). */
 function receivedPercent(received: number, ordered: number): number {

@@ -25,37 +25,51 @@ vi.mock('./integration-events', () => ({ dispatchEvent: vi.fn(async () => undefi
 const reportError = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
-// The signer itself (ItemImagesService) is tested on its own, chunking at
-// 1,000 paths included (item-images.test.ts L17). Here: WHO is signed, under
-// which organization, and that a failure never blocks.
-const imagesCalls = vi.hoisted(() => [] as Array<{ ctx: { organizationId: string; supabase: unknown }; ids: string[] }>);
+// The signers themselves (ItemImagesService, and lib/item-image-signing.ts
+// without the shared data cache) are tested on their own, chunking at 1,000
+// paths included (item-images.test.ts L17). Here: WHO is signed, under which
+// organization, by WHICH signer, and that a failure never blocks.
+type SignerCtx = { organizationId: string; supabase: unknown };
+const imagesCalls = vi.hoisted(() => [] as Array<{ via: string; ctx: SignerCtx; ids: string[] }>);
 const imagesAnswer = vi.hoisted(() => ({
   fn: (ids: string[]): Map<string, { url: string; thumbUrl: string | null; lqip: string | null }> =>
     new Map(ids.map((id) => [id, { url: `https://signed.example/${id}/master`, thumbUrl: `https://signed.example/${id}/thumb`, lqip: 'data:x' }])),
   fail: false,
 }));
+const signVia = vi.hoisted(() => (via: string) => async (ctx: SignerCtx, ids: string[]) => {
+  imagesCalls.push({ via, ctx, ids: [...ids] });
+  if (imagesAnswer.fail) throw new Error('storage down');
+  return imagesAnswer.fn(ids);
+});
 vi.mock('./item-images', () => ({
-  ItemImagesService: vi.fn(function (this: unknown, ctx: { organizationId: string; supabase: unknown }) {
+  ItemImagesService: vi.fn(function (this: unknown, ctx: SignerCtx) {
     return {
-      primaryImagesWithThumbsForItems: async (ids: string[]) => {
-        imagesCalls.push({ ctx, ids: [...ids] });
-        if (imagesAnswer.fail) throw new Error('storage down');
-        return imagesAnswer.fn(ids);
-      },
+      primaryImagesWithThumbsForItems: (ids: string[]) => signVia('shared cache')(ctx, ids),
     };
   }),
 }));
+vi.mock('./lib/item-image-signing', () => ({
+  primaryImagesWithThumbsWithoutDataCache: (ctx: SignerCtx, ids: string[]) =>
+    signVia('no data cache')(ctx, ids),
+}));
 
 import {
-  exchangeOptionsForMember,
   exchangeOptionsForOrder,
-  exchangeOptionsForPortal,
-  exchangeOptionsForToken,
-  loadMemberReturnSheet,
   loadRequesterReturnSheet,
   trackingForOrder,
   trackingRowsForOrders,
+  type RequesterPhotoSigner,
 } from './returns-requester';
+import {
+  exchangeOptionsForMember,
+  exchangeOptionsForPortal,
+  exchangeOptionsForToken,
+  loadMemberReturnSheet,
+  loadPortalReturnSheet,
+} from './returns-requester-cached-photos';
+
+/** A signer for the shared reads (exchangeOptionsForOrder) called directly. */
+const SIGN: RequesterPhotoSigner = (ctx, ids) => signVia('test')(ctx, ids);
 
 /**
  * The requester's reads (returns RX-3): the sizes a returned line may be
@@ -146,8 +160,14 @@ afterEach(() => {
 describe('exchange options (plan 3.6.10 through return_exchange_options)', () => {
   it('asks the predicate with the resolved order alone, sorts by the stored size, and never sends a free count', async () => {
     const stub = stubFor();
-    const answer = await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG });
-    expect(stub.rpcCalls).toEqual([{ name: 'return_exchange_options', args: { p_order_id: ORDER_ID } }]);
+    const answer = await exchangeOptionsForOrder(
+      stub.client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
+    expect(stub.rpcCalls).toEqual([
+      { name: 'return_exchange_options', args: { p_order_id: ORDER_ID } },
+    ]);
     expect(answer.exchangesEnabled).toBe(true);
     expect(answer.lines).toHaveLength(1);
     const [line] = answer.lines;
@@ -168,7 +188,11 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
   });
 
   it('payload pin: every object carries exactly core key list', async () => {
-    const answer = await exchangeOptionsForOrder(stubFor().client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    const answer = await exchangeOptionsForOrder(
+      stubFor().client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(keysOf(answer)).toEqual([...REQUESTER_EXCHANGE_OPTIONS_ANSWER_KEYS]);
     for (const line of answer.lines) {
       expect(keysOf(line)).toEqual([...REQUESTER_EXCHANGE_LINE_KEYS]);
@@ -181,7 +205,11 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
 
   it('signs photos only for the sizes offered, under the order organization, with the service-role client', async () => {
     const stub = stubFor();
-    await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    await exchangeOptionsForOrder(
+      stub.client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(imagesCalls).toHaveLength(1);
     expect(imagesCalls[0]!.ctx.organizationId).toBe(ORG);
     expect(imagesCalls[0]!.ctx.supabase).toBe(stub.client);
@@ -203,7 +231,11 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
       ],
     }));
     const stub = stubFor({ 'rpc:return_exchange_options': { data: many, error: null } });
-    const answer = await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    const answer = await exchangeOptionsForOrder(
+      stub.client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(answer.lines).toHaveLength(12);
     expect(stub.rpcCalls).toHaveLength(1);
     expect(stub.fromCalls.filter((t) => t === 'inventory_items')).toHaveLength(1);
@@ -212,7 +244,11 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
 
   it('a photo that cannot be signed is a missing photo, reported, never an error (brief 27)', async () => {
     imagesAnswer.fail = true;
-    const answer = await exchangeOptionsForOrder(stubFor().client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    const answer = await exchangeOptionsForOrder(
+      stubFor().client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(answer.lines[0]!.options.every((o) => o.photo === null)).toBe(true);
     expect(reportError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ tag: 'returns.requester.photos' }));
   });
@@ -224,13 +260,21 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
         error: null,
       },
     });
-    const answer = await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    const answer = await exchangeOptionsForOrder(
+      stub.client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(answer.lines[0]!.options.map((o) => o.itemId)).toEqual(['item-l']);
   });
 
   it('a line with nothing to offer is left out (its exchange is "warehouse will review")', async () => {
     const stub = stubFor({ 'rpc:return_exchange_options': { data: [], error: null } });
-    const answer = await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG });
+    const answer = await exchangeOptionsForOrder(
+      stub.client,
+      { orderRequestId: ORDER_ID, organizationId: ORG },
+      SIGN,
+    );
     expect(answer).toEqual({ exchangesEnabled: true, lines: [] });
     expect(stub.fromCalls).not.toContain('inventory_items');
     expect(imagesCalls).toHaveLength(0);
@@ -239,7 +283,13 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
   it('the kill switch: nothing is read and Exchange is hidden', async () => {
     vi.stubEnv('RETURNS_EXCHANGE_CREATE', 'off');
     const stub = stubFor();
-    expect(await exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG })).toEqual({
+    expect(
+      await exchangeOptionsForOrder(
+        stub.client,
+        { orderRequestId: ORDER_ID, organizationId: ORG },
+        SIGN,
+      ),
+    ).toEqual({
       exchangesEnabled: false,
       lines: [],
     });
@@ -247,8 +297,12 @@ describe('exchange options (plan 3.6.10 through return_exchange_options)', () =>
   });
 
   it('a failed predicate is an internal error (the screen offers Try again), never an empty list', async () => {
-    const stub = stubFor({ 'rpc:return_exchange_options': { data: null, error: { message: 'permission denied' } } });
-    await expect(exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG })).rejects.toMatchObject({
+    const stub = stubFor({
+      'rpc:return_exchange_options': { data: null, error: { message: 'permission denied' } },
+    });
+    await expect(
+      exchangeOptionsForOrder(stub.client, { orderRequestId: ORDER_ID, organizationId: ORG }, SIGN),
+    ).rejects.toMatchObject({
       code: 'internal_error',
     });
   });
@@ -494,6 +548,30 @@ describe('the sheet (token page, member, portal)', () => {
     expect(JSON.stringify(sheet)).not.toMatch(/NHS-|"sku"|itemSku|"itemId"/);
     // Photos: the returnable items only (not the returned-in-full notebook).
     expect(imagesCalls.map((c) => c.ids)).toEqual([['item-m']]);
+  });
+
+  it("the token page's sheet signs its photos without the shared data cache; the member's and the portal's sheets and the sizes keep the cached signer", async () => {
+    await loadRequesterReturnSheet(stubFor().client, TOKEN);
+    expect(imagesCalls.map((c) => c.via)).toEqual(['no data cache']);
+    expect(imagesCalls[0]!.ctx.organizationId).toBe(ORG);
+
+    imagesCalls.length = 0;
+    await loadMemberReturnSheet(stubFor().client, {
+      organizationId: ORG,
+      userId: USER,
+      orderRequestId: ORDER_ID,
+    });
+    const portalOrder = { ...ORDER, source: 'portal', customer_id: 'c-1' };
+    await loadPortalReturnSheet(
+      stubFor({ 'order_requests.select': servedLikePostgrest([portalOrder]) }).client,
+      {
+        organizationId: ORG,
+        customerId: 'c-1',
+        orderRequestId: ORDER_ID,
+      },
+    );
+    await exchangeOptionsForToken(stubFor().client, TOKEN);
+    expect(imagesCalls.map((c) => c.via)).toEqual(['shared cache', 'shared cache', 'shared cache']);
   });
 
   it('the kill switch reaches the sheet; a closed door is null', async () => {

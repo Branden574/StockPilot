@@ -84,6 +84,29 @@ describe('recordPlatformAudit', () => {
     await expect(recordPlatformAudit(INPUT)).resolves.toBe(false);
     expect(reportError).toHaveBeenCalledTimes(1);
   });
+
+  // 0393: an actor whose account is gone is written with no id and the
+  // deletion stamp copied from the record that names them; a live actor
+  // never carries a stamp.
+  it('a gone actor: no id, the stamp it was given, the email kept', async () => {
+    await expect(
+      recordPlatformAudit({
+        ...INPUT,
+        actorUserId: null,
+        actorDeletedAt: '2026-11-20T09:00:00+00:00',
+      }),
+    ).resolves.toBe(true);
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_user_id: null,
+        actor_email: 'god@stockpilotusa.com',
+        deleted_users: { actor_user_id: '2026-11-20T09:00:00+00:00' },
+      }),
+    );
+    insert.mockClear();
+    await recordPlatformAudit(INPUT);
+    expect(insert.mock.calls[0]![0]).not.toHaveProperty('deleted_users');
+  });
 });
 
 /**
@@ -145,7 +168,10 @@ describe('listPlatformAudit', () => {
           id: 'd1',
           actor_user_id: null,
           target_user_id: null,
-          deleted_users: { actor_user_id: '2026-11-04T00:00:00+00:00', target_user_id: '2026-11-04T00:00:00+00:00' },
+          deleted_users: {
+            actor_user_id: '2026-11-04T00:00:00+00:00',
+            target_user_id: '2026-11-04T00:00:00+00:00',
+          },
         }),
         row({ id: 'd2', actor_user_id: ACTOR, target_user_id: null, deleted_users: null }),
       ],

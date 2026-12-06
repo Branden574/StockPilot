@@ -50,22 +50,42 @@ Tracked across migrations 0040–0048 and the security commits in May
 - Persistent rate limit (Postgres-backed atomic counter, migration
   0048).
 - Storage buckets pinned with `allowed_mime_types` + `file_size_limit`.
-- A Content Security Policy (`apps/web/next.config.ts`) that names
-  where scripts, images, media, network requests and frames may load
-  from, and sets `object-src 'none'`, `frame-ancestors 'none'`,
-  `base-uri 'self'` and `form-action 'self'`. It is not a
-  `strict-dynamic` or nonce policy: `script-src` still allows
-  `'unsafe-inline'` and `'unsafe-eval'`, because Next.js's inline
-  bootstrap script carries no nonce, and an earlier attempt to add
-  `strict-dynamic` on its own made browsers ignore `'unsafe-inline'`,
-  which blocked that script and broke the dashboard. So the policy does
-  not stop an injected inline script from running. It limits where
-  scripts load from, and where fetch, XHR and WebSocket requests,
-  images, media, frames and form posts can go. It does not stop an
-  injected script from sending data away, for example by navigating
+- A Content Security Policy, enforced (`apps/web/next.config.ts`, built
+  in `apps/web/src/lib/security/csp.ts`), that names where scripts,
+  images, media, network requests and frames may load from, and sets
+  `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'` and
+  `form-action 'self'`. It is not a `strict-dynamic` or nonce policy:
+  `script-src` still allows `'unsafe-inline'` and `'unsafe-eval'`. It is
+  one static header for every page, so it cannot name the per-request
+  nonce that Next.js puts on its own inline scripts, and an earlier
+  attempt to add `strict-dynamic` to it made browsers ignore
+  `'unsafe-inline'`, which blocked those scripts and broke the dashboard.
+  So the policy does not stop an injected inline script from running. It
+  limits where scripts load from, and where fetch, XHR and WebSocket
+  requests, images, media, frames and form posts can go. It does not stop
+  an injected script from sending data away, for example by navigating
   the page or opening a window to an address carrying the data: no
-  directive in this policy governs navigation. A per-request nonce
-  policy is planned and not yet built.
+  directive in this policy governs navigation.
+- A stricter Content Security Policy in report-only, which enforces
+  nothing (docket B17, step 1). On page loads of the signed-in routes
+  only (`/dashboard`, `/platform` and `/onboarding`, reached with a
+  verified session), the proxy (`apps/web/src/lib/supabase/middleware.ts`)
+  adds a `Content-Security-Policy-Report-Only` header whose `script-src`
+  is a new nonce for each request with `'strict-dynamic'`, and has no
+  `'unsafe-inline'` or `'unsafe-eval'`; its other directives are the
+  enforced policy's. Every page under those routes is rendered per
+  request, and Next.js puts the same nonce on the scripts it writes. One
+  exception: an address under them that matches no page is answered with
+  the prebuilt not-found page, which still gets the header but whose
+  scripts carry no nonce, so it reports them. Browsers run those pages as
+  before and report what the candidate would have blocked to
+  `/api/csp-report`, a first-party endpoint that keeps only the
+  directive, the blocked host, the route pattern and a count, as log
+  lines in the host's runtime logs (no table). Anyone can post to it, so
+  the reports are a guide, not proof. Public, prerendered and cached
+  pages get no new header and keep the enforced policy alone. Enforcing
+  the candidate on the signed-in routes is the next step, after the
+  reports show what it would block.
 - HSTS preload, redacted error messages, CSV formula-injection guard,
   scheme allowlists on link rendering.
 - `signOut({ scope: 'global' })` revokes all refresh tokens for the

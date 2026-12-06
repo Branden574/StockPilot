@@ -12,12 +12,24 @@ import {
   componentsHaveRequired,
 } from '@/lib/bundles/component-set';
 import { BundlesService } from '@/server/services/bundles';
+import { ServiceError } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
+/**
+ * Kits (the bundles module) turned off while a kit page was open. The
+ * service's own refusal names the module's id ("Module not enabled for this
+ * organization: bundles"); the person reads this sentence instead. Every
+ * module check in BundlesService is of bundles.
+ */
+const KITS_TURNED_OFF = 'Kits are turned off for this workspace.';
+
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
+  if (error instanceof ServiceError && error.code === 'module_disabled') {
+    return err('module_disabled', KITS_TURNED_OFF);
+  }
   return actionErrorResult(error, 'actions.bundles');
 }
 

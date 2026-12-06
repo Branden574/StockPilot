@@ -369,7 +369,7 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // Mutation caught: the tiles drawn from a null summary (zeros again), or
   // the failure shown without the alert role.
   it('the tiles render only from read figures; otherwise the failure, as an alert', () => {
-    expect(classic).toMatch(/\{figures \? \(\s*<View style=\{styles\.statGrid\}>/);
+    expect(classic).toMatch(/\{figures \? \(\s*<StatGrid gap=\{12\} style=\{styles\.statGrid\}>/);
     expect(code).toMatch(
       /<Body size=\{14\.5\} accessibilityRole="alert">\s*\{FIGURES_LOAD_ERROR\}\s*<\/Body>/,
     );
@@ -416,11 +416,15 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // that throws leaving it on, or Refresh not asking for the workspace again.
   it('without a workspace the spinner stops, and Refresh asks for the workspace again', () => {
     expect(code).toContain('const noWorkspace = !activeOrgId && !workspaceLoading;');
-    expect(code).toContain('{loading && !noWorkspace ? (');
+    // A member in no workspace at all gets one line first
+    // (no-workspace-screens-wiring.test.ts).
+    expect(code).toContain(') : loading && !noWorkspace ? (');
     expect(code).toContain('const figures = noWorkspace ? null : summary;');
     expect(code).toContain('const recentUnavailable = noWorkspace || recentFailed;');
+    // refreshHome (home-refresh.test.ts): with no workspace, retryWorkspace;
+    // with one, the figures, the unread count and the list of workspaces.
     expect(code).toMatch(
-      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{\s*if \(activeOrgId\) await Promise\.all\(\[load\(\), refreshUnread\(\)\]\);\s*else await retryWorkspace\(\);\s*\} finally \{\s*setRefreshing\(false\);/,
+      /async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);\s*setRefreshing\(true\);\s*try \{(?:\s*\/\/[^\n]*)*\s*await refreshHome\(\{\s*workspaceShown: !!activeOrgId,\s*userId: user\?\.id \?\? null,\s*reload: \(\) => Promise\.all\(\[load\(\), refreshUnread\(\)\]\),\s*rereadWorkspaces: readSetUpInputsForHold,\s*retryWorkspace: \(\) => retryWorkspace\(\),\s*\}\);\s*\} finally \{\s*setRefreshing\(false\);/,
     );
     expect(code).toMatch(
       /\} catch \{\s*setSummary\(null\);\s*setRecentFailed\(true\);\s*\} finally \{\s*setLoading\(false\);/,
@@ -1049,15 +1053,22 @@ describe('Team and Accounts (M-WS-07, 08)', () => {
 
   // P2.5 hand-off: no visible label sits with the switch, so VoiceOver said
   // "switch, on" with no name.
-  it('Accounts: each switch is named for its row; the busy gate and the unconfirmed write stay', () => {
+  // The change and every answer's words are in lib/customer-status.ts
+  // (customer-status.test.ts runs setStatus against each outcome).
+  it('Accounts: each switch is named for its row; the busy gate and the awaited route change stay', () => {
     const { sf, els } = elements(ACCOUNTS, (el, s) => tagOf(el, s) === 'Toggle');
     expect(els).toHaveLength(1);
     expect(attrText(els[0]!.el, 'accessibilityLabel', sf)).toBe('row.name');
     expect(attrText(els[0]!.el, 'onValueChange', sf)).toBe('busy ? undefined : onToggle');
     const setStatus = functionBody(ACCOUNTS, 'setStatus');
     expect(setStatus).not.toContain("Alert.alert('Archive");
-    expect(setStatus).toMatch(/\.select\('id'\)\s*\.maybeSingle\(\);/);
-    expect(setStatus).toContain("'You need manager access to change accounts.'");
+    expect(setStatus).toMatch(
+      /inFlight\.current\.add\(row\.id\);\s*setBusyIds\([^;]*\);\s*let outcome: CustomerStatusOutcome;\s*try \{\s*outcome = await changeCustomerStatus\([^;]*\);\s*\} finally \{\s*inFlight\.current\.delete\(row\.id\);\s*setBusyIds\(/,
+    );
+    expect(setStatus).toContain('Alert.alert(outcome.title, outcome.message);');
+    expect(sourceOf('src/lib/customer-status.ts')).toContain(
+      "notAllowed: 'You do not have access to do that in this workspace.'",
+    );
   });
 });
 
@@ -1293,8 +1304,8 @@ describe('Maintenance request (M-WS-10)', () => {
       'Open in Outlook',
       'Open in Default Email App',
       'Copy Email Details',
-      'Generate new photo share link',
-      'Generate photo share link',
+      'Replace photo share link',
+      'Create photo share link',
       'View photos page',
       'CLOSE-OUT',
       'Open another draft?',
@@ -1346,10 +1357,10 @@ describe('New maintenance request (M-WS-11)', () => {
     expect(els.map(({ el }) => attrText(el, 'accessibilityLabel', sf))).toEqual([
       'Subject',
       'Describe the issue',
-      'Contact phone (optional)',
-      'Building',
-      'Room or area',
-      'Department',
+      'Contact phone, required',
+      'Building, required',
+      'Room or area, required',
+      'Department, required',
       'Additional access instructions',
     ]);
     for (const { el } of els) {
@@ -1398,11 +1409,11 @@ describe('New maintenance request (M-WS-11)', () => {
       'SITE',
       'CATEGORY',
       'PRIORITY',
-      'CONTACT PHONE (OPTIONAL)',
+      'CONTACT PHONE *',
       'LOCATION',
-      'BUILDING',
-      'ROOM OR AREA',
-      'DEPARTMENT',
+      'BUILDING *',
+      'ROOM OR AREA *',
+      'DEPARTMENT *',
       'ADDITIONAL ACCESS INSTRUCTIONS',
       'Example: Air conditioner is not working in Room 204',
       '(555) 555-0100',

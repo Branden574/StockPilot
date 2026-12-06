@@ -123,8 +123,9 @@ export function Topbar({
   //                under 768px, where a phone is; ⌘K still opens it);
   //   under 520px  the breadcrumb (the page's own heading names the page);
   //   under 680px  Keyboard shortcuts, Help & Learning, Support & feedback and
-  //                the theme switch (the account menu carries Help, Support
-  //                and the theme at every width; "?" still opens shortcuts);
+  //                the theme switch (the account menu carries Help, Support,
+  //                Keyboard shortcuts and the theme at every width; "?" still
+  //                opens shortcuts);
   //   under 960px  the search bar is a search icon (same palette).
   // Search starts at 400px so every window that showed it before still does:
   // the narrowest was 768px beside the sidebar (iPad portrait, 768-834px, is

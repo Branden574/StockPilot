@@ -15,8 +15,9 @@ import { ChartersService } from './charters';
  * charters, every charter whose name sorts after the first 1000 was missing
  * from the Charter filter on Items and Books, the add and edit forms, Team's
  * member Charters dialog, Admin > Warehouses and the Charters page (B47). The
- * list is now read page by page, ordered by name and then id, keeping its two
- * count embeds.
+ * list is now read page by page, ordered by name and then id. Its two count
+ * embeds are gone (B90 part 2: an embed is cut at 1000 rows too); the counts
+ * are read only with withCounts (charters.list-counts.test.ts).
  */
 
 const ORG = 'org-test';
@@ -64,16 +65,14 @@ describe('ChartersService.list reads every page', () => {
   }));
   const rows = [...active, ...archived, ...inactive, ...otherOrg];
 
-  it('returns all 1200 active charters with their counts, in two pages ordered by name then id', async () => {
+  it('returns all 1200 active charters, in two pages ordered by name then id', async () => {
     const stub = makeSupabaseStub({ 'charters.select': servedLikePostgrest(rows) });
 
     const list = await new ChartersService(makeServiceContext(stub.client) as never).list();
 
     expect(list.map((c) => c.id)).toEqual(active.map((c) => c.id));
-    const last = list.at(-1)!;
-    expect(last.warehouse_count).toBe(2);
-    expect(last.user_count).toBe(2);
-    expect(list[0]!.warehouse_count).toBe(1);
+    // No counts without withCounts (B90 part 2).
+    expect(list.every((c) => c.warehouse_count === null && c.user_count === null)).toBe(true);
     expect(stub.chainsAll.get('charters.select')).toHaveLength(2);
     expect(pageArgs(stub, 'charters.select', 0, 'order').map((a) => a[0])).toEqual(['name', 'id']);
     expect(pageArgs(stub, 'charters.select', 0, 'range')).toEqual([[0, 999]]);
@@ -86,10 +85,10 @@ describe('ChartersService.list reads every page', () => {
         ]),
       );
     }
-    // The two count embeds are still asked for.
+    // No count embeds: PostgREST cuts an embed at 1000 rows (B90 part 2).
     const select = String(pageArgs(stub, 'charters.select', 0, 'select')[0]?.[0] ?? '');
-    expect(select).toMatch(/warehouses:warehouse_charters!charter_id \(warehouse_id\)/);
-    expect(select).toMatch(/users:user_warehouse_assignments!charter_id \(user_id\)/);
+    expect(select).not.toMatch(/warehouse_charters/);
+    expect(select).not.toMatch(/user_warehouse_assignments/);
   });
 
   it('includeArchived returns the 50 archived charters (inactive ones are in neither view)', async () => {

@@ -40,11 +40,20 @@ export type AuthProbeResult = 'disabled' | 'active' | 'signed-out' | 'unknown' |
  *
  * `session_not_found` is listed for completeness and for a raw-protocol caller,
  * but it does NOT survive the client library — see AUTH_SESSION_MISSING below.
+ *
+ * `user_not_found` is a DELETED account (docket B159). Deleting an account
+ * deletes its sessions with it, and GoTrue looks up the token's user before
+ * its session, so a token still within its lifetime is answered 403
+ * `user_not_found`, not `session_not_found`; auth-js passes the code through.
+ * It comes from the Auth server about this token's own account, and the
+ * session cannot come back: the same local sign-out and sign-in screen, with
+ * no sentence of its own.
  */
 const SESSION_GONE_CODES = new Set([
   'session_not_found',
   'session_expired',
   'refresh_token_not_found',
+  'user_not_found',
 ]);
 
 /**

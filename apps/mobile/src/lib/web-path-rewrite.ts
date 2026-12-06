@@ -171,8 +171,25 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   // swallowing it anyway. Other report pages (/dashboard/reports/<slug>) have
   // no native twin and still fall through to home. The cold-start shim is
   // app/dashboard/reports/book-order-totals.tsx.
+  // Vendor risk reviews (security tools part 7): the daily reminder to owners
+  // and admins links the web risk register. The phone has no review screen;
+  // the push opens its Suppliers list (app/(drawer)/suppliers.tsx) rather than
+  // home. Only the register itself: a supplier's review page and the bare
+  // Suppliers path have no rule and still open home. Query dropped.
+  { re: /\/dashboard\/suppliers\/risk(\?.*)?$/, to: () => '/suppliers' },
   { re: /\/dashboard\/reports\/book-order-totals(\?.*)?$/, to: (m) => bookReportNativePath(m[1]) },
   { re: /\/dashboard\/reports(\?.*)?$/, to: () => '/reports' },
+  // Policy sign-off (security tools part 8): the notices (policy.published,
+  // policy.reminder, policy.corrected) link /dashboard/policies/<id>, and the
+  // web's banner and Security page link the list. Both have native twins
+  // (app/policies/[id].tsx and app/policies/index.tsx), shipped in the same
+  // phone update as these rows, with cold-start shims under
+  // app/dashboard/policies/. Detail before the list so a policy id is never
+  // read as the list; both above the catch-all. The query is dropped (a
+  // notice opens the current text; ?version= is the phone screen's own link).
+  // The admin policy pages have no twin: Home.
+  { re: new RegExp(`/dashboard/policies/${UUID}`), to: (m) => `/policies/${m[1]}` },
+  { re: /\/dashboard\/policies(\?.*)?$/, to: () => '/policies' },
   { re: /^\/dashboard(\/.*)?$/, to: () => '/' },
 ];
 

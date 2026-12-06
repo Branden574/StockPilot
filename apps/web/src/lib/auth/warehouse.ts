@@ -46,7 +46,8 @@ export interface WarehouseAccess {
   readableIds: string[];
   /** Warehouses where the user can write. For viewer this is []. */
   writableIds: string[];
-  /** True for owner/admin/manager — all warehouses. */
+  /** True for owner/admin/manager (and the 0280 all-warehouses flag): every
+   *  warehouse of the ACTIVE organization, never another organization's. */
   hasAllAccess: boolean;
   /** Default warehouse to scope queries to (first assignment, if any). */
   primaryWarehouseId: string | null;
@@ -111,15 +112,46 @@ function accessWhenUnreadable(role: Role): WarehouseAccess {
  *
  * Decision rules:
  *   • owner / admin / manager  → hasAllAccess = true (readableIds is loaded
- *     to support UIs that need a concrete list, but enforcement is by role).
+ *     to support UIs that need a concrete list, but enforcement is by role,
+ *     within the active organization's own warehouses: assertWarehouseAccess
+ *     refuses any other id).
  *   • staff   → readable + writable = assigned warehouses
  *   • viewer  → readable = assigned warehouses, writable = []
  *   • any read below that returns an error → accessWhenUnreadable(role).
  *     A read that THROWS rejects this promise, which every caller already
  *     treats as a failure (none of them turns a rejection into access).
  */
-export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<WarehouseAccess> => {
-  const c = ctx ?? (await requireOrgContext());
+export const getWarehouseAccess = cache(
+  async (ctx?: WarehouseCtxLike): Promise<WarehouseAccess> => {
+    const c = ctx ?? (await requireOrgContext());
+    return getWarehouseAccessFor(c);
+  },
+);
+
+/**
+ * getWarehouseAccess() for a caller that already holds its context, with no
+ * fallback: it never asks requireOrgContext(). A dashboard layout uses it with
+ * the context it holds (a layout must not ask requireOrgContext(), whose
+ * set-up redirect no layout may throw). The same answer, request-cached per
+ * context object: a context without a client of its own is answered on the
+ * request's cookie session, so the layout's call and a page's
+ * getWarehouseAccess() share one answer (both hold the same cached context).
+ */
+export function getWarehouseAccessFor(ctx: WarehouseCtxLike): Promise<WarehouseAccess> {
+  return ctx.supabase ? accessWithOwnClient(ctx) : accessOnCookieSession(ctx);
+}
+
+const accessOnCookieSession = cache((c: WarehouseCtxLike): Promise<WarehouseAccess> =>
+  accessFor(c, undefined),
+);
+const accessWithOwnClient = cache((c: WarehouseCtxLike): Promise<WarehouseAccess> =>
+  accessFor(c, c),
+);
+
+async function accessFor(
+  c: WarehouseCtxLike,
+  ctx: WarehouseCtxLike | undefined,
+): Promise<WarehouseAccess> {
   // Prefer the caller's own authed client (Bearer API routes) — the cookie
   // client is anon on cookie-less requests and would return zero rows. Only
   // an explicitly PASSED ctx can carry one (the requireOrgContext fallback
@@ -220,9 +252,7 @@ export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<
 
   const readableIds = (assignments ?? []).map((a: { warehouse_id: string }) => a.warehouse_id);
   const writableIds = c.role === 'viewer' ? [] : readableIds;
-  const primaryAssignment = (assignments ?? []).find(
-    (a: { is_primary: boolean }) => a.is_primary,
-  );
+  const primaryAssignment = (assignments ?? []).find((a: { is_primary: boolean }) => a.is_primary);
   return {
     readableIds,
     writableIds,
@@ -230,7 +260,7 @@ export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<
     primaryWarehouseId:
       (primaryAssignment?.warehouse_id as string | undefined) ?? readableIds[0] ?? null,
   };
-});
+}
 
 /**
  * Throws a forbidden error if the user can't access the given warehouse for
@@ -261,7 +291,18 @@ export async function assertWarehouseAccess(
     throw new ForbiddenError('Read-only auditor cannot perform write operations.');
   }
 
-  if (access.hasAllAccess) return;
+  if (access.hasAllAccess) {
+    // Every warehouse means every warehouse OF THE ACTIVE ORGANIZATION. The
+    // warehouse must be one of its own before the role (or the 0280
+    // all-warehouses flag) decides anything; see warehouseInActiveOrganization.
+    // The refusal is the one a member outside the warehouse gets, word for
+    // word, so it says nothing about whether the id exists anywhere else.
+    const inOrg = await warehouseInActiveOrganization(warehouseId, c, ctx, access);
+    if (inOrg === true) return;
+    throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`, {
+      accessUnreadable: inOrg === 'unreadable',
+    });
+  }
 
   const allowed = op === 'write' ? access.writableIds : access.readableIds;
   if (!allowed.includes(warehouseId)) {
@@ -275,6 +316,51 @@ export async function assertWarehouseAccess(
   }
 }
 
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Whether `warehouseId` is a warehouse of the active organization
+ * (`c.organizationId`), for a caller whose access covers every warehouse.
+ *
+ *   • In `access.readableIds`: yes, with no further read. For owner / admin /
+ *     manager that list is the organization's own non-archived warehouses
+ *     (getWarehouseAccess reads `warehouses` filtered by organization_id); for
+ *     an all-warehouses member it is their assignment rows in this
+ *     organization, which the 0280 trigger keeps one per warehouse.
+ *   • Otherwise one read of that warehouse, filtered by the active
+ *     organization: an archived warehouse of the organization (not in the
+ *     list), a list read that failed (`unreadable`, empty list), or an
+ *     assignment row not written yet. A row: yes. No row: no.
+ *   • A read that fails: 'unreadable', so the caller refuses and can say it
+ *     could not be checked. A gate never passes on a read that did not happen.
+ *
+ * An id that is not a UUID is no warehouse of anyone's and is refused without
+ * a read (Postgres would answer it with an error, which reads as unreadable).
+ */
+async function warehouseInActiveOrganization(
+  warehouseId: string,
+  c: WarehouseCtxLike,
+  ctx: WarehouseCtxLike | undefined,
+  access: WarehouseAccess,
+): Promise<boolean | 'unreadable'> {
+  if (access.readableIds.includes(warehouseId)) return true;
+  if (typeof warehouseId !== 'string' || !UUID_SHAPE.test(warehouseId)) return false;
+  // The same client getWarehouseAccess reads with: the caller's own when it
+  // passed one (Bearer routes), else the request's cookie client.
+  const supabase = ctx?.supabase ?? (await createClient());
+  const { data, error } = await supabase
+    .from('warehouses')
+    .select('id')
+    .eq('organization_id', c.organizationId)
+    .eq('id', warehouseId)
+    .maybeSingle();
+  if (error) {
+    console.error('[assertWarehouseAccess] warehouse read failed:', error.message);
+    return 'unreadable';
+  }
+  return data != null;
+}
+
 /**
  * For a user who is warehouse-scoped, returns the warehouse ID we should
  * silently force their queries to. Throws if the user has no assignments.
@@ -282,8 +368,21 @@ export async function assertWarehouseAccess(
  * This is the *defense* against URL/API tampering: the API never trusts a
  * `warehouse_id` from request input for warehouse-scoped users — it derives
  * it from this function instead.
+ *
+ * When the caller's own access could not be read (getWarehouseAccess's
+ * `unreadable` answer), there is no primary warehouse either, but saying
+ * "no warehouse assignment" would be false: the refusal says the access
+ * could not be checked. It carries `accessUnreadable` (the retryable answer,
+ * whose words say nothing was changed) only when the caller passes
+ * `retryableWhenUnreadable`, which a caller may do only when this call comes
+ * before every write of the request. Callers that can reach it after a write
+ * (a loop that already created or changed records) leave it off, and the
+ * refusal stays a final one with the truthful sentence.
  */
-export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string | null> {
+export async function forcedWarehouseId(
+  ctx?: WarehouseCtxLike,
+  opts: { retryableWhenUnreadable?: boolean } = {},
+): Promise<string | null> {
   const c = ctx ?? (await requireOrgContext());
   if (!isWarehouseScoped(c.role as Role)) return null;
   const access = await getWarehouseAccess(c);
@@ -291,10 +390,23 @@ export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string 
   // warehouse — forcing primary would wrongly narrow their queries.
   if (access.hasAllAccess) return null;
   if (!access.primaryWarehouseId) {
+    if (access.unreadable === true) {
+      throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, {
+        accessUnreadable: opts.retryableWhenUnreadable === true,
+      });
+    }
     throw new ForbiddenError('User has no warehouse assignment.');
   }
   return access.primaryWarehouseId;
 }
+
+/**
+ * forcedWarehouseId's refusal when the caller's own access could not be read.
+ * It neither says nothing was changed nor asks for another try: a caller that
+ * reaches it after a write shows these words as they are.
+ */
+export const WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE =
+  "Your warehouse access couldn't be checked just now.";
 
 export class ForbiddenError extends Error {
   readonly code = 'forbidden' as const;

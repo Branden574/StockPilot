@@ -1,5 +1,4 @@
 import { hasPermission, type Permission } from '../constants/permissions';
-import { isAdminRole } from '../constants/terminology';
 import type { Role } from '../constants/roles';
 import { MODULE_REGISTRY, type ModuleId, type NavSurface, type NavSectionKey } from './registry';
 
@@ -13,10 +12,12 @@ import { MODULE_REGISTRY, type ModuleId, type NavSurface, type NavSectionKey } f
  * Filtering rules, in order:
  *   1. The module must be on — `core` modules are always on; everything else
  *      must appear in `enabledModules`.
- *   2. `requiresAdmin` placements only show for admin/owner roles.
- *   3. `requires` placements only show when the caller has that permission —
+ *   2. `requires` placements only show when the caller has that permission —
  *      checked against the EFFECTIVE permission set when provided (so org-level
  *      role/user overrides hide or reveal nav links), else the static role map.
+ *      The Admin section's links gate this way too (organization:update), so
+ *      no link is kept by role alone.
+ *   3. `requiresAnyOf` placements show when the caller holds any of them.
  * Empty sections are dropped; items within a section sort by
  * `defaultSortOrder` ascending; sections emit in a fixed canonical order.
  */
@@ -41,7 +42,6 @@ export interface ResolvedNavItem {
   iconName: string;
   section: NavSectionKey;
   sortOrder: number;
-  requiresAdmin: boolean;
   badge?: string;
 }
 
@@ -69,7 +69,6 @@ export const SECTION_ORDER: NavSectionKey[] = [
 ];
 
 export function resolveSurface(surface: NavSurface, input: ResolveInput): ResolvedNavSection[] {
-  const admin = isAdminRole(input.role);
   const items: ResolvedNavItem[] = [];
 
   for (const def of Object.values(MODULE_REGISTRY)) {
@@ -78,7 +77,6 @@ export function resolveSurface(surface: NavSurface, input: ResolveInput): Resolv
 
     for (const p of def.placements) {
       if (p.surface !== surface) continue;
-      if (p.requiresAdmin && !admin) continue;
       const holds = (perm: Permission): boolean =>
         input.permissions ? input.permissions.has(perm) : hasPermission(input.role, perm);
       if (p.requires && !holds(p.requires)) continue;
@@ -90,7 +88,6 @@ export function resolveSurface(surface: NavSurface, input: ResolveInput): Resolv
         iconName: p.iconName,
         section: p.section,
         sortOrder: p.defaultSortOrder,
-        requiresAdmin: !!p.requiresAdmin,
         badge: p.badge,
       });
     }

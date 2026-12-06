@@ -53,7 +53,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
-  if (!ctx) return submissionUnauthenticated();
+  if (!ctx) return submissionUnauthenticated(req);
 
   // Production peaks near one order a minute per organization; this stops a
   // loop. The limiter fails open: the key, not the limiter, stops duplicates.

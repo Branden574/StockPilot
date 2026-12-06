@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { localPickShortItems, type LocalPickAction } from './order-stock-gates';
 import fixture from './readiness-parity-cases.json';
 import {
   assessOrderReadiness,
@@ -72,7 +73,13 @@ interface ParityCase {
     /** Core only (the RPC raises one error either way): what the projection
      *  says to put away, and what is on record that no location holds. */
     completeNeedPutAway?: Record<string, number>;
+    completeInOtherWarehouses?: Record<string, number>;
     completeUnaccounted?: Record<string, number>;
+    /** Core only: the items the approval warning names per step, as
+     *  [pickable here, needed, transfer | put_away]. */
+    localPickShort?: Partial<
+      Record<LocalPickAction, Record<string, [number, number, 'transfer' | 'put_away']>>
+    >;
     draftable: Record<string, number>;
   };
 }
@@ -224,6 +231,23 @@ describe.each(cases.map((c, i) => [c.id, c, i + 1] as const))('%s', (_id, c, n) 
     }
   });
 
+  it('what the approval warning names (0496: pickable here against what the step holds)', { timeout: TIMEOUT }, () => {
+    const steps: LocalPickAction[] =
+      c.status === 'pending_approval' ? ['approve', 'approve_partial'] : c.status === 'backordered' ? ['resume'] : [];
+    if (steps.length === 0) return;
+    const { a, ids } = assess(c, n);
+    const byId = Object.fromEntries(Object.entries(ids.items).map(([k, id]) => [id, k]));
+    for (const step of steps) {
+      const got = Object.fromEntries(
+        localPickShortItems({ state: 'ok', assessment: a }, step).map((x) => [
+          byId[x.itemId],
+          [x.pickable, x.needed, x.inStaging ? 'put_away' : 'transfer'],
+        ]),
+      );
+      expect(got, `${c.id} ${step}`).toEqual(c.expect.localPickShort?.[step] ?? {});
+    }
+  });
+
   it('what complete_picking does', { timeout: TIMEOUT }, () => {
     const e = c.expect;
     if (e.projectedPicked === undefined && e.completeFails === undefined) return;
@@ -234,10 +258,16 @@ describe.each(cases.map((c, i) => [c.id, c, i + 1] as const))('%s', (_id, c, n) 
     expect(p!.unknownItemIds, c.id).toEqual([]);
     expect(p!.willFail, `${c.id} willFail`).toBe(e.completeFails ?? false);
     if (e.completeFails) {
-      expect(p!.failingItems.map((f) => f.reason), c.id).toEqual([e.completeError ?? 'insufficient_placed_stock']);
+      expect(p!.failingItems.map((f) => f.reason), c.id).toEqual([e.completeError ?? 'pick_short_in_warehouse']);
     }
     for (const [key, want] of Object.entries(e.completeNeedPutAway ?? {})) {
       expect(p!.failingItems.find((f) => f.itemId === ids.items[key])?.needPutAway, `${c.id} ${key} needPutAway`).toBe(want);
+    }
+    for (const [key, want] of Object.entries(e.completeInOtherWarehouses ?? {})) {
+      expect(
+        p!.failingItems.find((f) => f.itemId === ids.items[key])?.inOtherWarehouses,
+        `${c.id} ${key} inOtherWarehouses`,
+      ).toBe(want);
     }
     for (const [key, want] of Object.entries(e.completeUnaccounted ?? {})) {
       expect(p!.failingItems.find((f) => f.itemId === ids.items[key])?.unaccounted, `${c.id} ${key} unaccounted`).toBe(want);

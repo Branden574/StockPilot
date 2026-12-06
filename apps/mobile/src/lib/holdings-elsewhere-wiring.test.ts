@@ -161,7 +161,7 @@ describe('item screen (app/item/[id].tsx)', () => {
   const load = between(
     itemScreen,
     'const load = React.useCallback(async () => {',
-    '}, [id, router, role]);',
+    '}, [id, router, role, orgId]);',
   );
 
   it('starts the read BEFORE the item read, and awaits it with the holdings', () => {
@@ -195,7 +195,7 @@ describe('item screen (app/item/[id].tsx)', () => {
 
   it('decides the skip from the role the screen already holds (no extra role read)', () => {
     expect(itemScreen).toContain('const { role } = useRole();');
-    expect(itemScreen).toContain('}, [id, router, role]);');
+    expect(itemScreen).toContain('}, [id, router, role, orgId]);');
   });
 });
 

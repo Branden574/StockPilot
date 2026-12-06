@@ -38,6 +38,8 @@ export async function POST(req: NextRequest) {
 
   const ipRl = await checkRateLimit(`pwreset-ip:${ip}`, 10, 15 * 60_000, 'closed');
   if (!ipRl.allowed) return generic;
+  // The shared per-address key stays here on purpose: the phone has no
+  // known-device cookie, and a reset email still reaches the owner of the address.
   const emailRl = await checkRateLimit(`pwreset-req:${email}`, 3, 15 * 60_000, 'closed');
   if (!emailRl.allowed) return generic;
 

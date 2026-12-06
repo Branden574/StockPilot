@@ -33,6 +33,12 @@ describe('lineOwedUnits', () => {
     expect(lineOwedUnits({ ...line(), quantityRequested: 40, quantityFulfilled: 0 })).toBe(40);
   });
 
+  it('rounds to four decimal places, as the database holds quantities', () => {
+    // 1 - 0.7 is 0.30000000000000004 in floating point.
+    expect(lineOwedUnits({ quantityRequested: 1, quantityFulfilled: 0.7 })).toBe(0.3);
+    expect(lineOwedUnits({ quantityRequested: '2.5' as unknown as number, quantityFulfilled: 0.1 })).toBe(2.4);
+  });
+
   it('floors an over-fulfilled line at zero, so it never eats a sibling line\'s share', () => {
     expect(lineOwedUnits({ quantityRequested: 5, quantityFulfilled: 7 })).toBe(0);
   });

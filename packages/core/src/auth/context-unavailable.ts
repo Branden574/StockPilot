@@ -17,7 +17,10 @@
  * That happens before the route does anything, and withApiContext itself
  * writes nothing. The web's API context gate
  * (apps/web/src/server/lib/api-context-gate.ts) answers exactly that refusal
- * with the body below, and nothing else sends it.
+ * with the body below, and nothing else sends it. The gate answers it too
+ * when withApiContext could not ask the auth server about the caller's token
+ * (apps/web/src/lib/auth/api-refusal.ts): the identity check is its first
+ * read, so that refusal also comes before any write.
  *
  * THE SHAPE. 503 with `error: 'check_failed'`, the code the API already
  * answers when a check cannot answer (account delete; unreadable warehouse

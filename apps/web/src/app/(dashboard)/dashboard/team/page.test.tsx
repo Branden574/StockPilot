@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * It read every viewer's grants in one `.in('user_id', …)`, unpaged, with the
  * error ignored. Past ~215 viewers the local gateway answers 414 and past
- * ~395 production fails after ~7 s of retries; a viewer can hold up to 500
- * grants, so even a short list was cut at 1000 rows. Either way the access
+ * ~395 production fails after ~7 s of retries; a viewer can hold up to 10,000
+ * grants (500 before B90), so even a short list was cut at 1000 rows. Either way the access
  * dialog showed fewer grants than a viewer has. The read is now batched and
  * paged and a failure fails the page.
  */

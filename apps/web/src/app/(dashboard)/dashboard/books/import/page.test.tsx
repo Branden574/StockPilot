@@ -28,6 +28,17 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/lib/auth/warehouse', () => ({ forcedWarehouseId: vi.fn(async () => null) }));
+// B96: the page asks forcedWarehouseForPage, which answers a staff member with
+// no warehouse, or a failed access read, as a sentence instead of throwing.
+const pageWarehouse = vi.hoisted(() => ({
+  current: { blocked: false, forced: null } as
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string },
+}));
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => pageWarehouse.current),
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
     from: () => ({
@@ -67,6 +78,7 @@ vi.mock('@/components/books/backfill-covers-button', () => ({
 import BulkIsbnImportPage, { maxDuration, metadata } from './page';
 
 beforeEach(() => {
+  pageWarehouse.current = { blocked: false, forced: null };
   ctxHolder.role = 'manager';
   ctxHolder.permissions = undefined;
   formProps.current = null;
@@ -110,5 +122,37 @@ describe('Bulk ISBN import page (redesign)', () => {
     expect(maxDuration).toBe(60);
     ctxHolder.role = 'viewer';
     await expect(BulkIsbnImportPage()).rejects.toThrow('redirect:/dashboard/books');
+  });
+});
+
+describe('Bulk ISBN import: staff who cannot add here (B96)', () => {
+  it('a staff member with no warehouse sees the no-warehouse sentence and no form', async () => {
+    pageWarehouse.current = {
+      blocked: true,
+      reason: 'none',
+      message:
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+    };
+    render(await BulkIsbnImportPage());
+    expect(
+      screen.getByText(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Bulk ISBN import' })).toBeInTheDocument();
+    expect(screen.queryByTestId('isbn-import-form')).not.toBeInTheDocument();
+  });
+
+  it('a failed access read shows the could-not-check sentence and no form', async () => {
+    pageWarehouse.current = {
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    };
+    render(await BulkIsbnImportPage());
+    expect(
+      screen.getByText("We couldn't check your warehouse access. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('isbn-import-form')).not.toBeInTheDocument();
   });
 });

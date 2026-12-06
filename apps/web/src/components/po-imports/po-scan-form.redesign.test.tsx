@@ -9,6 +9,8 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
 }));
 
+import { toast } from 'sonner';
+
 import { PoScanForm } from './po-scan-form';
 
 /**
@@ -35,7 +37,8 @@ describe('PoScanForm drop zone and choice (redesign)', () => {
     const zone = screen.getByRole('button', { name: /drop a photo or pdf of your po/i });
     expect(zone).toHaveTextContent('Up to 5 files · 8 MB each · JPEG, PNG, WEBP, HEIC, or PDF');
 
-    await user.tab();
+    await user.tab(); // PO name
+    await user.tab(); // PO number
     await user.tab();
     expect(zone).toHaveFocus();
     await user.keyboard('{Enter}');
@@ -57,5 +60,72 @@ describe('PoScanForm drop zone and choice (redesign)', () => {
     await user.click(combined);
     expect(separate).toHaveAttribute('aria-pressed', 'false');
     expect(combined).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('PoScanForm PO number box', () => {
+  it('sends a typed PO number with the scan, trimmed', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, id: 'imp-1' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.type(screen.getByLabelText('PO number'), '  ABC-000123 ');
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.get('poNumber')).toBe('ABC-000123');
+    vi.unstubAllGlobals();
+  });
+
+  it('sends no poNumber field when the box is empty', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, id: 'imp-1' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.has('poNumber')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('never sends the typed number when each file becomes its own import', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, imports: [] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<PoScanForm />);
+    await user.type(screen.getByLabelText('PO number'), 'ABC-000123');
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf'), pdf('b.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body;
+    expect(body.get('mode')).toBe('separate');
+    expect(body.has('poNumber')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+});
+
+// B107: a scan that got no answer says so, never the browser's words.
+describe('PoScanForm when the request gets no answer', () => {
+  it("says the server couldn't be reached", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    render(<PoScanForm />);
+    await user.upload(screen.getByTestId('po-scan-file-input'), [pdf('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: /extract/i }));
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't reach the server. Check your connection and try again.",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith('Failed to fetch');
+    vi.unstubAllGlobals();
   });
 });

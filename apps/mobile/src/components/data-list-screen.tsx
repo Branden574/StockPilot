@@ -66,6 +66,7 @@ export function DataListScreen<T>({
   emptyAction,
   failed,
   ItemSeparator,
+  centerStateHeadings,
 }: {
   eyebrow: string;
   title: string;
@@ -93,6 +94,12 @@ export function DataListScreen<T>({
    *  look current. Null or absent: the read succeeded. */
   failed?: DataListFailure | null;
   ItemSeparator?: React.ComponentType<unknown>;
+  /** Centres the empty and failed headings, as the glyph and the words under
+   *  them are, so a heading that wraps at a large text size stays centred.
+   *  For a screen's access states (No access, Not synced yet); a one-line
+   *  heading looks the same either way. Off: the headings are drawn as
+   *  before. */
+  centerStateHeadings?: boolean;
 }) {
   const { c } = useTheme();
   // Liquid Glass: the scene behind the list, the iOS nav, the large title over
@@ -221,7 +228,11 @@ export function DataListScreen<T>({
                     />
                   )}
                 </View>
-                <Display size={18} accessibilityRole="alert">
+                <Display
+                  size={18}
+                  accessibilityRole="alert"
+                  style={centerStateHeadings ? styles.stateHeading : undefined}
+                >
                   {failed.title}
                 </Display>
                 <Body
@@ -248,7 +259,9 @@ export function DataListScreen<T>({
                     />
                   </View>
                 ) : null}
-                <Display size={18}>{emptyTitle}</Display>
+                <Display size={18} style={centerStateHeadings ? styles.stateHeading : undefined}>
+                  {emptyTitle}
+                </Display>
                 <Body
                   muted
                   style={{
@@ -305,4 +318,7 @@ const styles = StyleSheet.create({
   reloadNote: {
     gap: 10,
   },
+  // Both panels centre their children (alignItems: 'center'), so a one-line
+  // heading is already centred; this centres each line of a wrapped one.
+  stateHeading: { textAlign: 'center' },
 });

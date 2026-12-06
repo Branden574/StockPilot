@@ -129,6 +129,7 @@ describe('POST /api/v1/items', () => {
     // A body without `confirmNewRack` is the phone in the field, which asks on
     // its own screen: it keeps creating the rack as before (2026-10-24).
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nike Pegasus 41' }), {
+      retryableWhenAccessUnreadable: true,
       allowUnconfirmedNewRack: true,
     });
   });
@@ -170,7 +171,7 @@ describe('POST /api/v1/items', () => {
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input).not.toHaveProperty('confirmNewRack');
       expect(input.binLocation).toBe('1-B');
-      expect(opts).toEqual({ allowUnconfirmedNewRack: true });
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true, allowUnconfirmedNewRack: true });
     });
 
     it('a client that answers no gets the strict rule, and the refusal reaches it whole (409 + details)', async () => {
@@ -197,7 +198,7 @@ describe('POST /api/v1/items', () => {
       });
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input.confirmNewRack).toBe(false);
-      expect(opts).toEqual({});
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true });
     });
 
     it('a client that answers yes passes the answer on, with no legacy allowance', async () => {
@@ -209,7 +210,7 @@ describe('POST /api/v1/items', () => {
       expect(res.status).toBe(201);
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input.confirmNewRack).toBe(true);
-      expect(opts).toEqual({});
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true });
     });
   });
 
@@ -228,7 +229,9 @@ describe('POST /api/v1/items', () => {
   });
 
   it('returns 400 when the sports profile rejects a missing required attribute (e.g. shoe size)', async () => {
-    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ enabledModules: new Set<ModuleId>(['sports']) }));
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      buildCtx({ enabledModules: new Set<ModuleId>(['sports']) }),
+    );
     const create = vi.fn(async () => {
       throw new ServiceError('validation_error', 'Size is required for this subcategory.', {
         code: 'SPORTS_MISSING_SIZE',

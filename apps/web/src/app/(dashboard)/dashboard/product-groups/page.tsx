@@ -9,6 +9,7 @@ import { ProductGroupRollupList } from '@/components/inventory/product-group-rol
 import { PageHeader } from '@/components/patterns/page-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Pagination } from '@/components/ui/pagination';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { withContext } from '@/server/services/context';
@@ -38,9 +39,18 @@ const PAGE = 'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 
  * instead of active ones — the only way an archived group is ever read back, and
  * the place its Restore control lives. Archiving is a soft status change, so a
  * group in this view still has all its variants and all its figures.
+ *
+ * PAGES (docket B90, part 3): 100 groups a page, with the total. The page
+ * showed the first 100 and stopped there with no notice, so a later group
+ * could not be opened, archived or restored here. Past 100, the shared pager
+ * says which rows show and of how many ("Showing 1–100 of 340"; the owner
+ * chose it over a separate line) and links to the rest, keeping the view and
+ * the search; a page past the end (Archive or
+ * Restore on the last page's only group refreshes the same URL) shows the
+ * last page instead.
  */
 export default async function ProductGroupsPage(props: {
-  searchParams: Promise<{ q?: string; status?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; page?: string }>;
 }) {
   const moduleAccess = await checkModuleAccess('sports');
   if (!moduleAccess.enabled) {
@@ -53,19 +63,30 @@ export default async function ProductGroupsPage(props: {
   // Both are request-cached, so this is a memo read.
   const svcCtx = await withContext();
 
-  const { q, status } = await props.searchParams;
+  const { q, status, page: pageParam } = await props.searchParams;
   const search = typeof q === 'string' ? q.trim() : '';
   // Only 'archived' opts out of the active list; anything else (including a
   // hand-typed value) falls back to the current view rather than showing a
   // third, unlabelled set of rows.
   const showArchived = status === 'archived';
 
+  // A page that is not a whole number from 1 reads as 1 (listPage bounds it).
+  const askedPage = Number(pageParam ?? '1');
+
   const svc = new ProductGroupsService(svcCtx);
-  const groups = await svc.list({
+  const {
+    groups,
+    total,
+    page: currentPage,
+    pageSize,
+  } = await svc.listPage({
     search: search || undefined,
-    limit: 100,
     status: showArchived ? 'archived' : 'active',
+    page: Number.isInteger(askedPage) && askedPage >= 1 ? askedPage : 1,
   });
+  const pagerParams: Record<string, string> = {};
+  if (showArchived) pagerParams.status = 'archived';
+  if (search) pagerParams.q = search;
   const ids = groups.map((g) => g.id);
   const searchQuery = search ? `&q=${encodeURIComponent(search)}` : '';
 
@@ -161,7 +182,18 @@ export default async function ProductGroupsPage(props: {
           }
         />
       ) : (
-        <ProductGroupRollupList groups={rows} archived={showArchived} />
+        <>
+          <ProductGroupRollupList groups={rows} archived={showArchived} />
+          {total > pageSize ? (
+            <Pagination
+              page={currentPage}
+              pageSize={pageSize}
+              total={total}
+              basePath="/dashboard/product-groups"
+              baseParams={pagerParams}
+            />
+          ) : null}
+        </>
       )}
     </div>
   );

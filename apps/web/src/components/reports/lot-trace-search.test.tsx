@@ -86,10 +86,15 @@ describe('LotTraceSearch — the field and a failed call', () => {
 
   // The call itself can reject (the network dropped). The button used to stay
   // on "Searching…" and disabled until the page was reloaded.
+  // The reason is the app's own sentence, never the browser's words (B107).
   it('comes back from a call that rejects, with the reason shown', async () => {
-    traceMock.mockRejectedValue(new Error('Failed to fetch'));
+    traceMock.mockRejectedValue(new TypeError('Failed to fetch'));
     await trace();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "We couldn't reach the server. Check your connection and try again.",
+    );
+    expect(alert).not.toHaveTextContent('Failed to fetch');
     expect(screen.getByRole('button', { name: 'Trace' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Searching…' })).toBeNull();
   });

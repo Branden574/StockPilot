@@ -5,6 +5,7 @@ import {
   formatMaintenanceRequestNumber,
   formatOrderNumber,
   maintenanceRecipientsForRouting,
+  buildMaintenanceRequestWebFormSchema,
   maintenanceRequestFormSchema,
   maintenanceResolveSchema,
   parseMaintenanceRequestNumber,
@@ -26,7 +27,13 @@ import { formatOrgDateTime } from '@/lib/timezone';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 import { audit } from './audit';
-import { assertModuleEnabled, assertPermission, ServiceError, type ServiceContext } from './context';
+import {
+  assertModuleEnabled,
+  assertPermission,
+  mfaGateError,
+  ServiceError,
+  type ServiceContext,
+} from './context';
 import { keepAlive } from './lib/defer';
 import { maintenanceShareLinksEnabled, MaintenanceShareLinksService } from './maintenance-share-links';
 import { notifyMaintenanceEvent } from './maintenance-notify';
@@ -278,7 +285,33 @@ export class MaintenanceRequestsService {
     return data ? id : null;
   }
 
-  async create(input: unknown): Promise<{ id: string; requestNumber: number; createdAt: string }> {
+  /**
+   * Whether the organization has any active site for the Site list. The web
+   * form requires a site only when there is one to choose (an empty list
+   * would make the form impossible to save). Counted the same way the form's
+   * list is read (active charters).
+   */
+  private async hasActiveSites(): Promise<boolean> {
+    const { count, error } = await this.ctx.supabase
+      .from('charters')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('status', 'active');
+    if (error) throw new ServiceError('internal_error', error.message);
+    return (count ?? 0) > 0;
+  }
+
+  /**
+   * `opts.webForm`: the request comes from the web form, which requires the
+   * site, category, building, room, department and contact phone (core
+   * `buildMaintenanceRequestWebFormSchema`). Omitted: the base schema, which
+   * is what the phone route (/api/v1/maintenance-requests) and the exception
+   * escalation use, so installed phone builds keep working.
+   */
+  async create(
+    input: unknown,
+    opts: { webForm?: boolean } = {},
+  ): Promise<{ id: string; requestNumber: number; createdAt: string }> {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
     assertPermission(this.ctx, 'maintenance_requests:submit');
 
@@ -292,7 +325,10 @@ export class MaintenanceRequestsService {
     // the snapshot comment below) — matches the order_requests.requester_phone
     // precedent (order-requests.ts's create path takes it straight from
     // client input too).
-    const parsed = maintenanceRequestFormSchema.safeParse(input);
+    const schema = opts.webForm
+      ? buildMaintenanceRequestWebFormSchema({ requireSite: await this.hasActiveSites() })
+      : maintenanceRequestFormSchema;
+    const parsed = schema.safeParse(input);
     if (!parsed.success) {
       throw new ServiceError('validation_error', parsed.error.issues[0]?.message ?? 'Please check the form.');
     }
@@ -342,6 +378,11 @@ export class MaintenanceRequestsService {
         this.resolveRelatedId('charters', v.charterId),
         this.resolveRelatedId('warehouses', v.warehouseId),
       ]);
+    // A web form site that is not one of this organization's sites came back
+    // null above: say so instead of saving a request with no site.
+    if (opts.webForm && v.charterId && !charterId) {
+      throw new ServiceError('validation_error', 'Choose the site.');
+    }
     const profile = profileRes.data;
     const fullName = (profile?.full_name as string | null | undefined)?.trim();
     const email = (profile?.email as string | null | undefined) ?? null;
@@ -559,8 +600,17 @@ export class MaintenanceRequestsService {
     };
   }
 
-  async update(id: string, patch: unknown): Promise<void> {
+  /**
+   * `opts.webForm`: a field that is sent must still meet the web form's rule
+   * (a required field cannot be blanked). Fields not sent are left alone, so
+   * a request saved before these fields were required stays editable.
+   * Omitted: the base partial schema (the phone's PATCH route).
+   */
+  async update(id: string, patch: unknown, opts: { webForm?: boolean } = {}): Promise<void> {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
+    // The authenticator answer first (mfaGateError, as assertPermission gives
+    // it), for the requester and for a manager alike.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     const detail = await this.get(id);
     const isManager = can(this.ctx, 'maintenance_requests:manage');
     const isRequester = detail.requesterUserId === this.ctx.userId;
@@ -573,7 +623,11 @@ export class MaintenanceRequestsService {
       throw new ServiceError('conflict', 'This request is closed and can no longer be edited.');
     }
 
-    const parsed = maintenanceRequestFormSchema.partial().safeParse(patch);
+    const parsed = (
+      opts.webForm
+        ? buildMaintenanceRequestWebFormSchema({ requireSite: true }).partial()
+        : maintenanceRequestFormSchema.partial()
+    ).safeParse(patch);
     if (!parsed.success) {
       throw new ServiceError('validation_error', parsed.error.issues[0]?.message ?? 'Please check the form.');
     }
@@ -712,6 +766,8 @@ export class MaintenanceRequestsService {
    *  discipline as archive(): status + cancelled_at in one write. */
   async cancel(id: string): Promise<void> {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
+    // The authenticator answer first, as in update().
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     const detail = await this.get(id);
     const isManager = can(this.ctx, 'maintenance_requests:manage');
     if (!isManager && detail.requesterUserId !== this.ctx.userId) {
@@ -882,8 +938,8 @@ export class MaintenanceRequestsService {
     // a ServiceError from it degrades to "no link" rather than failing this
     // already-committed resolution (the email falls back to its in-app
     // line). Mig 0330: the DB now stores only the token's hash, so the
-    // PLAINTEXT minted here must be threaded into the email send below —
-    // the sender can no longer read it back at send time.
+    // PLAINTEXT handed out here must be threaded into the email send below —
+    // the sender does not read it back at send time.
     let shareToken: string | null = null;
     try {
       const { count: anyPhotos } = await this.db
@@ -892,7 +948,10 @@ export class MaintenanceRequestsService {
         .eq('organization_id', this.ctx.organizationId)
         .eq('maintenance_request_id', id);
       if ((anyPhotos ?? 0) > 0 && (await maintenanceShareLinksEnabled(this.ctx))) {
-        shareToken = (await new MaintenanceShareLinksService(this.ctx).issueLink(id)).token;
+        // Never ends a link (one in a sent draft keeps working); null when
+        // the live link's address cannot be made again, after a revoke, or
+        // with links switched off: the email then goes without photo links.
+        shareToken = (await new MaintenanceShareLinksService(this.ctx).linkForResolvedEmail(id))?.token ?? null;
       }
     } catch (e) {
       if (!(e instanceof ServiceError)) throw e;
@@ -1082,6 +1141,8 @@ export class MaintenanceRequestsService {
    *  a re-open. */
   async recordDraftOpened(id: string): Promise<{ openCount: number }> {
     assertModuleEnabled(this.ctx, 'maintenance_requests');
+    // The authenticator answer first, as in update().
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     const detail = await this.get(id);
 
     // C1: get() only decided whether this caller may VIEW the row (owner OR

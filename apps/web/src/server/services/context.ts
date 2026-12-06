@@ -2,7 +2,8 @@ import 'server-only';
 
 import { cache } from 'react';
 
-import { enforcedMfaPolicy } from '@/lib/auth/mfa-policy';
+import { enforcedMfaPolicy, readOrganizationMfaPolicy } from '@/lib/auth/mfa-policy';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import {
   getVerifiedSessionClaimsForRequest,
   readVerifiedSessionClaimsOf,
@@ -12,6 +13,7 @@ import {
   modulesFromMembership,
   orgRowFromMembership,
 } from '@/lib/auth/request-context-bundle';
+import { keepContextFactorListRead } from '@/lib/auth/context-factor-list';
 import { requireOrgContext } from '@/lib/auth/session';
 import { sharingFactorsRead } from '@/lib/auth/step-up-gate';
 import { PLACEMENT_KINDS, PLACEMENT_TYPES, SYSTEM_KINDS } from '@/lib/locations/groups';
@@ -77,6 +79,12 @@ export interface ServiceContext {
   /**
    * Modules enabled for this org; core modules are always treated as
    * enabled even if absent.
+   *
+   * Ask through `isModuleEnabled` / `assertModuleEnabled` (or `has`). When the
+   * organization's module rows could not be read, a request builder holds the
+   * UnreadableModuleSet of lib/modules/module-state here: asking about a
+   * module whose state is unknown, or listing the set, throws
+   * ModulesUnavailableError instead of answering "off".
    */
   enabledModules: Set<ModuleId>;
   /**
@@ -90,8 +98,8 @@ export interface ServiceContext {
    */
   cookieClient?: Awaited<ReturnType<typeof createClient>>;
   /**
-   * True only for the context a scheduled job runs under (the cron
-   * `buildSystemContext` copies and the shared one in lib/system-context.ts).
+   * True only for the context a scheduled job runs under (the shared
+   * `loadSystemContext` in lib/system-context.ts).
    * Such a context BORROWS an owner's or admin's `userId`, because service
    * code needs a user to attribute writes to; the person did not act.
    * `audit()` stamps `metadata.is_system` on every row written under it, so
@@ -105,13 +113,39 @@ export interface ServiceContext {
 }
 
 /**
+ * The organization row for the MFA gate, or null when its read FAILED: the
+ * answer a hidden row gives, which enforcedMfaPolicy holds to the strictest
+ * policy. Logged, as the gate's catch below logs every other failure.
+ *
+ * The strictest policy, not "unsatisfied whatever the session": that would be
+ * stricter than any policy an organization can have, and would answer a
+ * member at aal2, whom every policy lets through, "MFA required" when no code
+ * can help. all_required lets through only a member with an authenticator at
+ * aal2, and every other policy lets that member through too, so nothing passes
+ * here that the unread policy would refuse. The factor list keeps its own
+ * rule: a list that cannot be read still lands in the catch.
+ */
+async function orgRowOrUnreadable(
+  readOrgRow: () => OrgRow | null | Promise<OrgRow | null>,
+): Promise<OrgRow | null> {
+  try {
+    return await readOrgRow();
+  } catch (err) {
+    console.error('[resolveMfaState] failed:', err);
+    return null;
+  }
+}
+
+/**
  * The MFA gate inputs, taken as reads the caller has ALREADY STARTED.
  *
  * `factorsRead` is a promise rather than a call on purpose. React `cache()` does
  * not memoize inside a Server Action or a Route Handler, so calling
  * getMfaFactorsForRequest() here again would be a second GoTrue round trip, not
  * the one withContext() started before the org context resolved. Both reads are
- * awaited inside the try: either one failing lands in the catch and fails closed.
+ * awaited inside the try: a factor list that fails lands in the catch and fails
+ * closed; an organization row that fails is held to the strictest policy
+ * (orgRowOrUnreadable above).
  */
 async function resolveMfaState(
   role: Role,
@@ -120,13 +154,19 @@ async function resolveMfaState(
   // The member the context resolved: the factor list and the claims count
   // only as THEIR session's.
   userId: string,
-): Promise<{ mfaRequired: boolean; mfaSatisfied: boolean; mfaEnrolled: boolean }> {
+): Promise<{
+  mfaRequired: boolean;
+  mfaSatisfied: boolean;
+  mfaEnrolled: boolean;
+  /** The organization's policy was not read (POLICY_UNREAD_CONTEXTS below). */
+  policyUnread?: true;
+}> {
   try {
     // The org row (incl. mfa_policy) comes from the membership that resolved the
     // context when it can, else from the request-cached helper the dashboard
     // layout shares. The factor list has been in flight since before the
     // context resolved (see withContext).
-    const [org, factorList] = await Promise.all([readOrgRow(), factorsRead]);
+    const [org, factorList] = await Promise.all([orgRowOrUnreadable(readOrgRow), factorsRead]);
     // Only THIS member's list says whether they have an authenticator (S43a,
     // review round s43ar). The list is a read of the cookie session, and a load
     // can refresh it into another account (see the claims note below): the
@@ -138,9 +178,12 @@ async function resolveMfaState(
     // unreadable one.
     const factors = factorsOf(factorList, userId);
     if (!factors) return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false };
-    // A row this member cannot read is held to the STRICTEST policy, never
-    // 'optional' (see lib/auth/mfa-policy.ts). A read ERROR already threw above.
+    // A row this member cannot read, hidden or failed, is held to the STRICTEST
+    // policy, never 'optional' (see lib/auth/mfa-policy.ts).
     const policy = enforcedMfaPolicy(org);
+    // Hidden, failed, or a value that is not a policy: held to the strictest
+    // policy above, and the context says so (mfaGateError below).
+    const unread = readOrganizationMfaPolicy(org) === null ? ({ policyUnread: true } as const) : {};
     const policyRequired =
       policy === 'all_required' ||
       (policy === 'admins_required' && isAdminRole(role));
@@ -153,7 +196,7 @@ async function resolveMfaState(
     const hasVerifiedFactor = factors.some((f) => f.status === 'verified');
     const mfaRequired = policyRequired || hasVerifiedFactor;
     if (!mfaRequired) {
-      return { mfaRequired: false, mfaSatisfied: true, mfaEnrolled: false };
+      return { mfaRequired: false, mfaSatisfied: true, mfaEnrolled: false, ...unread };
     }
     // SHORT-CIRCUIT: a user with NO verified factor can never be at AAL2, so
     // skip the assurance-level read and fail closed directly (only reachable
@@ -161,7 +204,7 @@ async function resolveMfaState(
     // the level to confirm the session actually stepped up. Same fail-closed
     // outcome as before, fewer reads.
     if (!hasVerifiedFactor) {
-      return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false };
+      return { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false, ...unread };
     }
     // The access token's `aal` claim once its signature checks out (a local
     // ES256 check, no Auth round trip), never the cookie decoded unchecked:
@@ -183,10 +226,12 @@ async function resolveMfaState(
       mfaRequired: true,
       mfaSatisfied: claims?.userId === userId && claims.aal === 'aal2',
       mfaEnrolled: true,
+      ...unread,
     };
   } catch (err) {
     // Fail CLOSED — assume MFA is required and unsatisfied. A flaky
-    // org lookup or factor list must NOT silently let an admin bypass MFA.
+    // factor list must NOT silently let an admin bypass MFA (a flaky org
+    // lookup is held to the strictest policy above, never to a lesser one).
     // The user sees a clear "MFA required" error instead of silent bypass;
     // matches enterprise expectations from the org MFA policy.
     console.error('[resolveMfaState] failed:', err);
@@ -240,19 +285,22 @@ export const withContext = cache(async (): Promise<ServiceContext> => {
   // independent. Run them concurrently instead of sequentially. The modules
   // read, when not held, goes through the request-cached `getModulesForRequest`
   // so the dashboard layout and `withContext` share ONE `organization_modules`
-  // round-trip per render (it also absorbs/logs query errors, returning an
-  // empty set = core-only nav, never a wider entitlement than the org has).
-  const [{ mfaRequired, mfaSatisfied, mfaEnrolled }, enabledModules] = await Promise.all([
-    resolveMfaState(
-      ctx.role,
-      () => orgRowFromMembership(held) ?? getOrgRowForRequest(ctx.organizationId),
-      factorsRead,
-      ctx.userId,
-    ),
-    modulesFromMembership(held) ?? getModulesForRequest(ctx.organizationId),
-  ]);
+  // round-trip per render. Rows that could not be read are logged there and
+  // held as UNKNOWN, never as "off" and never as a wider entitlement than the
+  // reads showed: asking about such a module throws ModulesUnavailableError
+  // (lib/modules/module-state), the same state the API context holds.
+  const [{ mfaRequired, mfaSatisfied, mfaEnrolled, policyUnread }, enabledModules] =
+    await Promise.all([
+      resolveMfaState(
+        ctx.role,
+        () => orgRowFromMembership(held) ?? getOrgRowForRequest(ctx.organizationId),
+        factorsRead,
+        ctx.userId,
+      ),
+      modulesFromMembership(held) ?? getModulesForRequest(ctx.organizationId),
+    ]);
   logContextTiming('withContext', startMs);
-  return {
+  const serviceContext: ServiceContext = {
     organizationId: ctx.organizationId,
     userId: ctx.userId,
     role: ctx.role,
@@ -264,7 +312,40 @@ export const withContext = cache(async (): Promise<ServiceContext> => {
     enabledModules,
     cookieClient: supabase,
   };
+  if (policyUnread) POLICY_UNREAD_CONTEXTS.add(serviceContext);
+  // The factor list read this context started, for an action that looks at
+  // the factors' names (lib/auth/context-factor-list): no second GoTrue round
+  // trip. Kept beside the context, which is unchanged.
+  keepContextFactorListRead(serviceContext, factorsRead);
+  return serviceContext;
 });
+
+/**
+ * WHICH PAGE AND SERVER ACTION CONTEXTS WERE BUILT WITHOUT READING THE POLICY.
+ *
+ * withContext() holds a policy it could not read (the organization row came
+ * back hidden, failed, or carried a value that is not a policy) to the
+ * strictest one, so the context's labels read exactly like a member whose
+ * organization requires an authenticator. Such a member with no verified
+ * authenticator gets a context only where set-up is not asked
+ * (requireOrgContext() refuses them everywhere else with the could-not-check
+ * error, lib/auth/step-up-gate.ts): the security and profile pages, and a
+ * session whose token says aal2. There the service gate tells the two apart
+ * (mfaGateError below).
+ *
+ * Kept beside the context, not on it, so the context keeps exactly its fields
+ * and values. Only the object withContext() returned is in the set; a copy
+ * (`{ ...ctx }`) is not, and gets the set-up answer, which refuses all the
+ * same. In memory only.
+ *
+ * NOT THE API'S MARK. withApiContext marks its own contexts
+ * (lib/auth/mfa-policy.ts markMfaPolicyUnread), and the API answers them
+ * through the API context gate (server/lib/api-context-gate.ts), the one
+ * place that sends the retryable answer the phone reads as "nothing was
+ * written". A route handler maps a service error to its answer itself, so the
+ * service gate keeps its 403 for an API context.
+ */
+const POLICY_UNREAD_CONTEXTS = new WeakSet<object>();
 
 export class ServiceError extends Error {
   /**
@@ -311,6 +392,10 @@ export class ServiceError extends Error {
  *   - UNENROLLED (policy demands MFA, no factor yet): the original
  *     `reason: 'mfa_required'` shape, byte-for-byte — enroll first.
  *
+ * And one case where nothing is returned: an UNENROLLED member of a page or
+ * Server Action context built from a policy that was not read. There the
+ * could-not-check error is thrown (see the first statement).
+ *
  * EXPORTED because the gate is duplicated outside `assertPermission`: the
  * profile actions and the custom-fields service each re-check
  * `mfaRequired && !mfaSatisfied` themselves (deliberately — they are their
@@ -320,6 +405,18 @@ export class ServiceError extends Error {
  * than construct its own ServiceError.
  */
 export function mfaGateError(ctx: Pick<ServiceContext, 'mfaEnrolled'>): ServiceError {
+  // A page or Server Action context built from a policy that was not read
+  // (POLICY_UNREAD_CONTEXTS above), for a member with no verified
+  // authenticator: whether set-up is owed is not known, so the answer is that
+  // their access could not be checked (OrganizationRowUnavailableError: the
+  // action's try-again sentence, the page's "couldn't check your access"
+  // card). THROWN here rather than returned, so every `throw mfaGateError(ctx)`
+  // and every reader of the returned error's `details` refuses with it as
+  // they stand. Still a refusal, at the same point: nothing passes and
+  // nothing is written.
+  if (!ctx.mfaEnrolled && POLICY_UNREAD_CONTEXTS.has(ctx)) {
+    throw new OrganizationRowUnavailableError();
+  }
   if (ctx.mfaEnrolled) {
     return new ServiceError(
       'forbidden',
@@ -368,7 +465,15 @@ export function assertAnyPermission(ctx: ServiceContext, permissions: readonly P
   throw new ServiceError('forbidden', `Missing permission: ${permissions.join(' or ')}`);
 }
 
-/** Is `moduleId` on for this context? The one rule both helpers below apply. */
+/**
+ * Is `moduleId` on for this context? The one rule both helpers below apply.
+ *
+ * THROWS ModulesUnavailableError when the context could not read that
+ * module's state (see ServiceContext.enabledModules): "could not check" is
+ * never answered as false. A Server Action's catch answers it through
+ * actionErrorResult, a route handler through internalErrorResponse or
+ * answerModuleState, and a page reaches its error state with Try again.
+ */
 export function isModuleEnabled(
   ctx: Pick<ServiceContext, 'enabledModules'>,
   moduleId: ModuleId,

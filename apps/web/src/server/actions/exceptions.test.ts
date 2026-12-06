@@ -6,7 +6,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * reasons pass through, and raw database text never does.
  */
 
-const { act, requestCheck, recountStart, list, fetchCountAssignees, withContextMock } = vi.hoisted(() => ({
+const {
+  act,
+  requestCheck,
+  recountStart,
+  list,
+  fetchCountAssignees,
+  withContextMock,
+  evidenceFinalize,
+} = vi.hoisted(() => ({
+  evidenceFinalize: vi.fn(),
   act: vi.fn(),
   requestCheck: vi.fn(),
   recountStart: vi.fn(),
@@ -25,6 +34,11 @@ vi.mock('@/server/services/exception-occurrences', () => ({
   },
 }));
 vi.mock('@/server/lib/count-assignees', () => ({ fetchCountAssignees }));
+vi.mock('@/server/services/exception-evidence', () => ({
+  ExceptionEvidenceService: class {
+    finalize = evidenceFinalize;
+  },
+}));
 vi.mock('@/server/services/exception-recount', () => ({
   ExceptionRecountService: class {
     start = recountStart;
@@ -37,10 +51,13 @@ vi.mock('@/server/services/context', async (importOriginal) => ({
 
 import { revalidatePath } from 'next/cache';
 
+import { reportError } from '@/lib/error-reporter';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { ServiceError } from '@/server/services/context';
 
 import {
   actOnExceptionAction,
+  finalizeExceptionEvidenceAction,
   listCountAssigneesAction,
   listItemRecountTargetsAction,
   listItemsRecountTargetsAction,
@@ -269,5 +286,25 @@ describe('listItemsRecountTargetsAction (Recount items here, F1-3)', () => {
     await expect(listItemsRecountTargetsAction([A])).resolves.toEqual({
       error: { message: 'Something went wrong. Please try again.', reason: null },
     });
+  });
+});
+
+describe('finalizeExceptionEvidenceAction when the server was busy', () => {
+  it('answers reason server_busy, retryable, with the try-again sentence, reported as a warning', async () => {
+    evidenceFinalize.mockRejectedValue(new ServerBusyError());
+    await expect(
+      finalizeExceptionEvidenceAction(ID, { path: 'p', declaredMime: 'image/jpeg' }),
+    ).resolves.toEqual({
+      error: {
+        message: 'Something went wrong. Please try again.',
+        reason: 'server_busy',
+        retryable: true,
+      },
+    });
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(ServerBusyError),
+      expect.objectContaining({ tag: 'actions.exceptions.evidence_finalize', level: 'warning' }),
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

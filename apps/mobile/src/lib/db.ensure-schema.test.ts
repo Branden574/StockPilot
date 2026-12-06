@@ -171,6 +171,29 @@ describe('ensureSchema keeps every queued row, whatever version the phone is at'
     ]);
   });
 
+  it('the outbox gains sends_open and sends_refused in place; rows already queued read NULL, "not recorded" (B170 N7)', async () => {
+    // NULL, not 0: a row queued before the answers were recorded can never
+    // be said to have been refused (parked-access-words.ts sendHistory).
+    const raw = phoneAt(2);
+
+    await ensureSchema(nodeExpoDb(raw));
+
+    expect(columns(raw, 'pending_actions')).toEqual(
+      expect.arrayContaining(['sends_open', 'sends_refused']),
+    );
+    expect(
+      raw
+        .prepare(
+          'select idempotency_key, sends_open, sends_refused from pending_actions order by id',
+        )
+        .all(),
+    ).toEqual([
+      { idempotency_key: 'k1', sends_open: null, sends_refused: null },
+      { idempotency_key: 'k2', sends_open: null, sends_refused: null },
+      { idempotency_key: 'k3', sends_open: null, sends_refused: null },
+    ]);
+  });
+
   it('an OLDER bundle keeps working on the widened outbox (an OTA rollback on the same binary)', async () => {
     const raw = phoneAt(2);
     await ensureSchema(nodeExpoDb(raw));
@@ -191,6 +214,14 @@ describe('ensureSchema keeps every queued row, whatever version the phone is at'
     expect(listed.map((r) => r.idempotency_key)).toEqual(['k1', 'k2', 'k3', 'k-old']);
     // Its row is a legacy row to this bundle, adopted at its first send.
     expect(listed.at(-1)?.user_id).toBeNull();
+    // It records no answers either: never read as refused.
+    expect(
+      raw
+        .prepare(
+          "select sends_open, sends_refused from pending_actions where idempotency_key = 'k-old'",
+        )
+        .get(),
+    ).toEqual({ sends_open: null, sends_refused: null });
   });
 
   it('is safe to run on every launch', async () => {

@@ -6,14 +6,17 @@ import {
   CYCLE_COUNT_PAGE_SIZE,
   CYCLE_COUNT_POST_MANAGER_ONLY_COPY,
   cycleCountCloseGate,
+  formatOrgDateTime,
   isManagerOrAbove,
   parseCycleCountSearch,
   parsePageParam,
+  resolveOrgTimezone,
   startOfOrgDay,
   toListPage,
   type ListPage,
 } from '@stockpilot/core';
 
+import { countScopeWarehouseIds, mayReadCount } from '@/lib/auth/count-read-scope';
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
 import { getCachedOrgTimezone } from '@/lib/dashboard/cached-org';
 import { reportError } from '@/lib/error-reporter';
@@ -21,6 +24,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 import { audit } from './audit';
 import { dispatchEvent } from './integration-events';
+import { readCountScope } from './lib/count-read-scope';
 import { assertAcceptedMember, assertCountStartFloors, gateCountItems } from './lib/count-start-preflight';
 import { scheduleExceptionSync } from './lib/exception-sync-schedule';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
@@ -30,6 +34,7 @@ import { fetchAllRows } from './lib/paginate';
 import {
   assertModuleEnabled,
   assertPermission,
+  mfaGateError,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -395,6 +400,11 @@ function mapStartCycleCountError(
   return new ServiceError('internal_error', message);
 }
 
+/** One added note: 1 to 1000 characters. */
+export const CYCLE_COUNT_NOTE_MAX = 1000;
+/** The most a count's notes may hold once notes have been added to it. */
+export const CYCLE_COUNT_NOTES_TOTAL_MAX = 8000;
+
 export class CycleCountsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -435,9 +445,10 @@ export class CycleCountsService {
    * see the counts), the same pair the web page has always checked. No MFA
    * step-up, exactly like the page and the phone's read before this.
    *
-   * VISIBILITY (unchanged from list()): a warehouse-restricted member sees
-   * counts in the warehouses they can WRITE to, plus any count with no header
-   * warehouse that is assigned to them personally; managers+ (and 0280
+   * VISIBILITY: the one count read rule (lib/auth/count-read-scope.ts), the
+   * rule the count page and the phone's sync apply too. A warehouse-restricted
+   * member sees counts in the warehouses they can READ, plus any count with no
+   * header warehouse that is assigned to them personally; managers+ (and 0280
    * all-warehouse members) see every count in the org.
    *
    *   Why the null arm exists (SP-127): a count's header warehouse is null
@@ -448,16 +459,16 @@ export class CycleCountsService {
    *   from her web list while her notification link and her phone showed it.
    *   The arm stays narrow: null header AND assigned to the caller.
    *
-   * The rule is decided HERE, from getWarehouseAccess, and handed to the
-   * SECURITY INVOKER RPC as a narrowing list, so it can only ever show less
-   * than the database allows, never more. Since S48 the database applies the
-   * warehouse rule itself (cycle_counts_select: a staff member's or viewer's
-   * readable warehouses, every warehouse for managers and all-warehouse
-   * members, a no-warehouse count when assigned to them or touching their
-   * warehouses); this list stays narrower (writable warehouses). A member with no writable
-   * warehouse sees no counts (the pre-0358 rule, kept). An access read that
-   * FAILED is an error, not an empty history: "No cycle counts yet" would be a
-   * wrong answer from a read that did not happen.
+   * The rule is decided HERE (readCountScope), from getWarehouseAccess, and
+   * handed to the SECURITY INVOKER RPC as a narrowing list, so it only
+   * narrows what the caller's own client returns, never widens it. Since S48
+   * the database applies the warehouse rule itself (cycle_counts_select: a
+   * staff member's or viewer's readable warehouses, every warehouse for
+   * managers and all-warehouse members, a no-warehouse count when assigned to
+   * them or touching their warehouses). A member with no readable warehouse
+   * sees no counts, and the RPC is not called. An access read that FAILED is
+   * an error, not an empty history: "No cycle counts yet" would be a wrong
+   * answer from a read that did not happen.
    *
    * With `includeSummary`, the in-progress and started-today totals for the
    * same visibility are fetched alongside, sharing the one access read.
@@ -473,20 +484,9 @@ export class CycleCountsService {
     const pageSize = CYCLE_COUNT_PAGE_SIZE;
     const page = parsePageParam(query.page);
 
-    // Managers and above see every count by ROLE alone, the first rule in
-    // getWarehouseAccess (isManagerOrAbove), so their list needs no warehouse
-    // read: on the Bearer path that read was a round trip whose answer went
-    // unused. Everyone else is decided by their assignments.
-    const access = isManagerOrAbove(this.ctx.role) ? null : await getWarehouseAccess(this.ctx);
-    if (access && !access.hasAllAccess && access.unreadable) {
-      throw new ServiceError(
-        'internal_error',
-        'Could not check which warehouses you can see. Try again.',
-      );
-    }
-    const seesNothing = access !== null && !access.hasAllAccess && access.writableIds.length === 0;
-    const scopeIds = access === null || access.hasAllAccess ? null : access.writableIds;
-    if (seesNothing) {
+    const scope = await readCountScope(this.ctx);
+    const scopeIds = countScopeWarehouseIds(scope);
+    if (scope.kind === 'none') {
       const empty = toListPage<CycleCountListItem>([], { page: 1, pageSize, total: 0 });
       if (!opts.includeSummary) return empty;
       const timezone = await getCachedOrgTimezone(this.ctx.organizationId);
@@ -515,8 +515,9 @@ export class CycleCountsService {
         p_page_size: args.pageSize,
       });
       if (error) {
-        // Reported here because the routes do not report a ServiceError. The
-        // database text stays server-side (ServiceError keeps it as
+        // Reported here with the page arguments' context for the web count
+        // page, which does not report it; the /api/v1 list route reports the
+        // ServiceError again under its own tag. The database text stays server-side (ServiceError keeps it as
         // internalDetail; the public message of an internal_error is generic).
         void reportError(new Error(`cycle_counts_page failed: ${error.message}`), {
           tag: 'cycle_counts.list_page',
@@ -869,9 +870,11 @@ export class CycleCountsService {
     reason: string,
   ): Promise<CycleCountRow> {
     assertModuleEnabled(this.ctx, 'cycle_counts');
-    // Authorization (manager+) is enforced inside the RPC; the module gate is
-    // kept here. A blanket permission assert would wrongly block a manager who
-    // is manager-by-role but lacks a specific granular grant.
+    // The authenticator answer first (mfaGateError, as assertPermission gives
+    // it). Authorization (manager+) is enforced inside the RPC; the module gate
+    // is kept here. A permission assert would block a manager who is
+    // manager-by-role but lacks a specific granular grant.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     if (!reason || reason.trim() === '') {
       throw new ServiceError(
         'validation_error',
@@ -919,6 +922,15 @@ export class CycleCountsService {
     return data as unknown as CycleCountRow;
   }
 
+  /** Refuses, as not found, a count header the caller's read scope does not show. */
+  private async assertMayRead(
+    header: Pick<CycleCountRow, 'warehouse_id' | 'assigned_to'>,
+  ): Promise<void> {
+    if (!mayReadCount(await readCountScope(this.ctx), header)) {
+      throw new ServiceError('not_found', 'Cycle count not found');
+    }
+  }
+
   async get(
     id: string,
   ): Promise<{ header: CycleCountRow; lines: CycleCountLineWithItem[] }> {
@@ -933,22 +945,11 @@ export class CycleCountsService {
     if (!header) throw new ServiceError('not_found', 'Cycle count not found');
 
     const h = header as unknown as CycleCountRow;
-    // Warehouse-access gate. Counts scoped to a specific warehouse
-    // require read access to that warehouse; org-wide counts
-    // (warehouse_id is null) skip the gate since they cover every
-    // warehouse and only full-access roles can start them. We surface
-    // a 404 instead of a 403 so we don't leak the existence of a
-    // count in a warehouse the caller can't see.
-    if (h.warehouse_id) {
-      try {
-        await assertWarehouseAccess(h.warehouse_id, 'read', this.ctx);
-      } catch (e) {
-        if (e instanceof ForbiddenError) {
-          throw new ServiceError('not_found', 'Cycle count not found');
-        }
-        throw e;
-      }
-    }
+    // The one count read rule (readCountScope), before any line is read. A
+    // count the caller does not read answers 404, not 403, in the words of a
+    // count that does not exist, so the answer says nothing about a count in
+    // a warehouse the caller can't see.
+    await this.assertMayRead(h);
 
     // Fetch EVERY line. The PDF count sheet + variance report print all of
     // them, and a bare select silently clamps to [api] max_rows = 1000 —
@@ -1041,19 +1042,9 @@ export class CycleCountsService {
     if (!header) throw new ServiceError('not_found', 'Cycle count not found');
 
     const h = header as unknown as CycleCountRow;
-    // Same warehouse-access gate as get(): a warehouse-scoped count needs
-    // read access to its warehouse; org-wide counts skip it. 404 (not 403)
-    // so we don't leak the existence of a count in a hidden warehouse.
-    if (h.warehouse_id) {
-      try {
-        await assertWarehouseAccess(h.warehouse_id, 'read', this.ctx);
-      } catch (e) {
-        if (e instanceof ForbiddenError) {
-          throw new ServiceError('not_found', 'Cycle count not found');
-        }
-        throw e;
-      }
-    }
+    // Same read rule as get() and the list, before any line is read. 404 (not
+    // 403) so we don't leak the existence of a count the caller does not read.
+    await this.assertMayRead(h);
 
     const pageSize = Math.min(Math.max(Math.trunc(opts.pageSize ?? 50), 1), 200);
     const page = Math.max(Math.trunc(opts.page ?? 1), 1);
@@ -1609,7 +1600,8 @@ export class CycleCountsService {
         // caller's own access read failed, a staff member with every
         // warehouse (0280) reads as not having it. The count routes answer
         // that 503 (sent again) instead of 403, which the phone's outbox
-        // treats as final and parks the count in Unsent work (S16 review).
+        // parks in Unsent work once it has made sure the refusal is not the
+        // authenticator answer (drain-failure.ts; S16 review).
         throw new ForbiddenError(
           'You cannot modify a count that includes items with no warehouse.',
           { accessUnreadable: access.unreadable === true },
@@ -2010,6 +2002,137 @@ export class CycleCountsService {
       },
       this.ctx,
     );
+  }
+
+  /**
+   * Adds a note to a COMPLETED or CANCELED count (append-only: the text
+   * already there is never edited or removed).
+   *
+   * WHO: the gate that lets a person record a counted line (recordCount):
+   * the cycle_counts module, stock:adjust, and assertSessionAccess (write
+   * access to the count's warehouse); plus the count's read scope. The
+   * assignee lock does not apply: a closed count has no one counting.
+   *
+   * WHY THE ADMIN CLIENT: tg_cycle_counts_status_guard (0368) refuses every
+   * UPDATE of a closed count made as `authenticated`, so the member's own
+   * client cannot write it. Only AFTER every check above has run with the
+   * member's context, one row is updated (id AND organization_id AND status
+   * closed), only `notes`, compare-and-swap on updated_at so two people
+   * adding at once never overwrite each other (one retry, then a conflict).
+   * The stamp's name and time come from the server, never from the caller.
+   */
+  async addNote(id: string, text: string): Promise<{ notes: string }> {
+    assertModuleEnabled(this.ctx, 'cycle_counts');
+    assertPermission(this.ctx, 'stock:adjust');
+    // Blank lines inside a note are folded to single line breaks: a blank line
+    // is what separates one stamped note from the next, so a note can never
+    // be read as two.
+    const body = (text ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+    if (body.length < 1) throw new ServiceError('validation_error', 'Write a note first.');
+    if (body.length > CYCLE_COUNT_NOTE_MAX) {
+      throw new ServiceError(
+        'validation_error',
+        `A note can be at most ${CYCLE_COUNT_NOTE_MAX} characters.`,
+      );
+    }
+    const { data: header, error: hErr } = await this.ctx.supabase
+      .from('cycle_counts')
+      .select('id, warehouse_id, assigned_to, status')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (hErr) throw new ServiceError('internal_error', hErr.message);
+    if (!header) throw new ServiceError('not_found', 'Cycle count not found.');
+    const h = header as unknown as Pick<CycleCountRow, 'warehouse_id' | 'assigned_to' | 'status'>;
+    await this.assertMayRead(h);
+    if (h.status !== 'completed' && h.status !== 'canceled') {
+      throw new ServiceError(
+        'conflict',
+        'Notes are added here once a count is completed or canceled.',
+      );
+    }
+    await this.assertSessionAccess(id);
+
+    const stamp = await this.noteStamp();
+    const admin = createAdminClient();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // The current text, read on every try, so a retry builds on what the
+      // other person just wrote.
+      const { data: cur, error: cErr } = await admin
+        .from('cycle_counts')
+        .select('notes, updated_at')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .in('status', ['completed', 'canceled'])
+        .maybeSingle();
+      if (cErr) throw new ServiceError('internal_error', cErr.message);
+      if (!cur) throw new ServiceError('not_found', 'Cycle count not found.');
+      const prev = (cur as { notes: string | null; updated_at: string }).notes ?? '';
+      const next = `${prev}${prev ? '\n\n' : ''}[${stamp}] ${body}`;
+      if (next.length > CYCLE_COUNT_NOTES_TOTAL_MAX) {
+        throw new ServiceError(
+          'validation_error',
+          'This count has too many notes to add another. Start a new count to keep going.',
+        );
+      }
+      const { data: updated, error: uErr } = await admin
+        .from('cycle_counts')
+        .update({ notes: next })
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .in('status', ['completed', 'canceled'])
+        .eq('updated_at', (cur as { updated_at: string }).updated_at)
+        .select('id')
+        .maybeSingle();
+      if (uErr) throw new ServiceError('internal_error', uErr.message);
+      if (updated) {
+        await audit(
+          {
+            event: 'cycle_count.note_added',
+            entityType: 'cycle_count',
+            entityId: id,
+            extra: { length: body.length, status: h.status },
+          },
+          this.ctx,
+        );
+        return { notes: next };
+      }
+    }
+    throw new ServiceError(
+      'conflict',
+      'Someone else added a note at the same moment. Reload to see it, then add yours again.',
+    );
+  }
+
+  /** "Dec 1, 2026, 12:05 PM PST · Full Name": the organization's own time and
+   *  the member's name, both from the server. */
+  private async noteStamp(): Promise<string> {
+    const [{ data: profile }, tz] = await Promise.all([
+      this.ctx.supabase
+        .from('user_profiles')
+        .select('full_name, email')
+        .eq('id', this.ctx.userId)
+        .maybeSingle(),
+      getCachedOrgTimezone(this.ctx.organizationId).catch(() => null),
+    ]);
+    const p = profile as { full_name: string | null; email: string | null } | null;
+    const who = p?.full_name?.trim() || p?.email?.trim() || 'A team member';
+    const when = formatOrgDateTime(
+      new Date(),
+      {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      },
+      resolveOrgTimezone(tz),
+    );
+    return `${when} · ${who}`;
   }
 
   /**

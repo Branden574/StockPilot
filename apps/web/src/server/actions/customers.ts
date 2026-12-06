@@ -56,6 +56,9 @@ export async function createCustomerAction(
 export async function updateCustomerAction(
   input: { id: string } & CustomerInput,
 ): Promise<ActionResult<void>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) return err('validation_error', 'Invalid input');
   const idParse = z.string().uuid().safeParse(input.id);
   const parsed = customerSchema.safeParse(input);
   if (!idParse.success || !parsed.success) return err('validation_error', 'Invalid input');
