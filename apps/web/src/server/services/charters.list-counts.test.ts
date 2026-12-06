@@ -166,3 +166,19 @@ describe('ChartersService.list without withCounts', () => {
     ]);
   });
 });
+
+describe('ChartersService.list withCounts is bounded in time', () => {
+  it('stops the count reads at one overall time limit; a stopped count shows no number', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    try {
+      const stub = stubFor();
+      const list = await svcFor(stub).list({ withCounts: true });
+      expect(list.map((c) => c.user_count)).toEqual([null, null]);
+      for (const methods of stub.chainsAll.get('user_warehouse_assignments.select') ?? []) {
+        expect(methods).toContain('abortSignal');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

@@ -237,3 +237,40 @@ describe('WarehousesService.list without withCounts', () => {
     ]);
   });
 });
+
+describe('WarehousesService.list withCounts is bounded', () => {
+  it(`counts items for at most ADMIN_COUNT_MAX_WAREHOUSES warehouses; the rest show no number`, async () => {
+    const { ADMIN_COUNT_MAX_WAREHOUSES } = await import('./warehouses');
+    const n = ADMIN_COUNT_MAX_WAREHOUSES + 5;
+    const many = Array.from({ length: n }, (_, i) => ({
+      ...warehouses()[1]!,
+      id: uid(70_000 + i),
+      name: `W ${String(i).padStart(4, '0')}`,
+    }));
+    const stub = stubFor({ 'warehouses.select': servedLikePostgrest(many) });
+    const list = await svcFor(stub).list({ withCounts: true });
+    expect(stub.chainsAll.get('inventory_items.select') ?? []).toHaveLength(ADMIN_COUNT_MAX_WAREHOUSES);
+    expect(list.slice(0, ADMIN_COUNT_MAX_WAREHOUSES).every((w) => w.item_count === 0)).toBe(true);
+    expect(list.slice(ADMIN_COUNT_MAX_WAREHOUSES).every((w) => w.item_count === null)).toBe(true);
+    // Reported once, not once per warehouse past the cap.
+    expect(reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops every count read at one overall time limit; a stopped count shows no number', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    try {
+      const stub = stubFor();
+      const list = await svcFor(stub).list({ withCounts: true });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(list.map((w) => [w.item_count, w.user_count])).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+      for (const key of ['inventory_items.select', 'user_warehouse_assignments.select']) {
+        for (const methods of stub.chainsAll.get(key) ?? []) expect(methods).toContain('abortSignal');
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

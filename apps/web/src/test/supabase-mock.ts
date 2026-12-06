@@ -109,9 +109,20 @@ export function servedLikePostgrest(
   rows: ReadonlyArray<Record<string, unknown>> | (() => ReadonlyArray<Record<string, unknown>>),
 ): (call: MockCall) => QueryResult {
   return (call) => {
+    const aborted = abortedAnswer(call);
+    if (aborted) return aborted;
     const { out, from, to } = evaluateLikePostgrest(rows, call);
     return { data: out.slice(from, Math.min(to, from + 999) + 1), error: null };
   };
+}
+
+/** As supabase-js answers a request whose `.abortSignal(signal)` has
+ *  fired: no rows and an AbortError (the fetch was aborted). Null when the
+ *  chain has no signal, or it has not fired. */
+function abortedAnswer(call: MockCall): QueryResult | null {
+  const signal = callArgs(call, 'abortSignal')?.[0] as AbortSignal | undefined;
+  if (!signal?.aborted) return null;
+  return { data: null, error: { message: 'AbortError: This operation was aborted', code: '' }, count: null };
 }
 
 /** servedLikePostgrest's filters and order, with the window it asked for
@@ -132,6 +143,7 @@ function evaluateLikePostgrest(
       switch (method) {
         case 'select':
         case 'rpc':
+        case 'abortSignal':
           break;
         case 'eq':
           out = out.filter((r) => r[col] === value);
@@ -354,6 +366,8 @@ export function countedLikePostgrest(
 ): (call: MockCall) => QueryResult {
   const served = servedLikePostgrest(rows);
   return (call) => {
+    const aborted = abortedAnswer(call);
+    if (aborted) return aborted;
     const options = callArgs(call, 'select')?.[1] as { count?: string; head?: boolean } | undefined;
     if (!options?.head && options?.count === 'exact') {
       const { out, from, to } = evaluateLikePostgrest(rows, call);
@@ -372,6 +386,7 @@ export function countedLikePostgrest(
       const [col, value] = (call.args[i] ?? []) as [string, unknown];
       switch (method) {
         case 'select':
+        case 'abortSignal':
           break;
         case 'eq':
           out = out.filter((r) => r[col] === value);
