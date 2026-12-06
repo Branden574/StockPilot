@@ -33,13 +33,20 @@
 #       log are as before.
 #   6.  No session ever saw 40001 or 40P01.
 #   7.  Invitations (0514's invite trigger holds the sender's membership row
-#       FOR KEY SHARE while an API invite insert is open), both orders:
+#       FOR SHARE while an API invite insert is open), both orders:
 #       7a. the insert is open when the removal starts: the removal's delete
 #           waits for it, and once the insert commits the release withdraws
 #           the invitation;
 #       7b. the removal is open when the insert starts: the insert waits for
 #           it, then is refused (invite_sender_not_member) and nothing is
 #           left open under the removed sender.
+#   8.  Invitations and the deletion of the sender's account (0393 locks the
+#       membership row FOR NO KEY UPDATE before it withdraws the invites the
+#       account sent), both orders:
+#       8a. the insert is open when the deletion starts: the deletion waits
+#           for it, then withdraws the invitation;
+#       8b. the deletion is open when the insert starts: the insert waits,
+#           then is refused, and no invitation is left.
 #
 # Runs against the LOCAL stack only (CONTAINER, default
 # supabase_db_stockpilot; the migration scratch stack is supabase_db_spmig,
@@ -319,6 +326,40 @@ if wait_locked 7b-send; then ok "7b: the invite insert waits for the open remova
 wait "$RPID" "$SPID"
 check "7b: removal first: the insert is refused and nothing is open under the removed sender" \
   "$(err_of 7b-remove)|$(err_of 7b-send)|$(member "$INV")|$(invite_state r429-7b@b94.test)|$(open_under_sender)" "|invite_sender_not_member|0|none|0"
+
+echo "== 8. invitations and the deletion of the sender's account"
+restore_sender_account() {
+  q "insert into auth.users (id, email, raw_user_meta_data) values ('$INV', 'r429-inv@b94.test', '{}') on conflict (id) do nothing" >/dev/null
+}
+account() { q "select count(*) from auth.users where id = '$1'"; }
+open_in_org() {
+  q "select count(*) from public.organization_invites
+      where organization_id = '$ORG' and accepted_at is null and revoked_at is null"
+}
+
+reset_sender
+( session 8a-send "$INV" "$(send_sql r429-8a@b94.test)" 2 ) &
+SPID=$!
+wait_event 8a-send PgSleep || bad "8a: the insert never reached its hold"
+( session 8a-delete "" "delete from auth.users where id = '$INV';" ) &
+DPID=$!
+if wait_locked 8a-delete; then ok "8a: the account deletion waits for the open invite insert"; else bad "8a: the account deletion did not wait"; fi
+wait "$SPID" "$DPID"
+check "8a: insert first: both commit, the account is gone and its invitation is withdrawn" \
+  "$(err_of 8a-send)|$(err_of 8a-delete)|$(account "$INV")|$(invite_state r429-8a@b94.test)|$(open_in_org)" "||0|withdrawn|0"
+
+restore_sender_account
+reset_sender
+( session 8b-delete "" "delete from auth.users where id = '$INV';" 2 ) &
+DPID=$!
+wait_event 8b-delete PgSleep || bad "8b: the account deletion never reached its hold"
+( session 8b-send "$INV" "$(send_sql r429-8b@b94.test)" ) &
+SPID=$!
+if wait_locked 8b-send; then ok "8b: the invite insert waits for the open account deletion"; else bad "8b: the insert did not wait"; fi
+wait "$SPID" "$DPID"
+check "8b: deletion first: the insert is refused and no invitation is left" \
+  "$(err_of 8b-delete)|$(err_of 8b-send)|$(account "$INV")|$(invite_state r429-8b@b94.test)|$(open_in_org)" "|invite_sender_not_member|0|none|0"
+restore_sender_account
 
 if cat "$TMP"/*.out | grep -qE '40001|40P01|deadlock|could not serialize'; then bad "6: a session saw 40001 or 40P01"; else ok "6: no session saw 40001 or 40P01"; fi
 
