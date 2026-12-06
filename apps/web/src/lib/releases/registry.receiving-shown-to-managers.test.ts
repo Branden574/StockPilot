@@ -227,6 +227,13 @@ const ppmRead = {
   opened_at: '2026-12-06T23:59:30Z',
   read_at: '2026-12-06T23:59:30Z',
 };
+const phoneDelRead = {
+  release_id: 'phone-delete-account-and-ipad-cards-2026-12',
+  revision: 1,
+  dismissed_at: null,
+  opened_at: '2026-12-07T00:00:30Z',
+  read_at: '2026-12-07T00:00:30Z',
+};
 const emailRead = {
   release_id: 'email-change-own-record-2026-12',
   revision: 1,
@@ -371,7 +378,7 @@ const PHONE_SET_UP_ID = 'phone-authenticator-set-up-2026-11';
 // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: BUNDLE_AT = '2026-11-30T23:22:00Z'): the Liquid Glass draft placeholder is now the minute of the PO import number release, published at the top.
 // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
 // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
-const MAINT_AT = '2026-12-06T16:06:00Z';
+const MAINT_AT = '2026-12-06T16:23:00Z';
 const phoneSetUpRead = {
   release_id: PHONE_SET_UP_ID,
   revision: 1,
@@ -444,7 +451,7 @@ describe('the receiving release: order, status and date', () => {
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES.slice(0, 44).map((r) => [r.id, r.status])).toEqual([
+    expect(RELEASES.slice(0, 45).map((r) => [r.id, r.status])).toEqual([
       ['liquid-glass-2026-11', 'draft'],
       // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: without it): the phone authenticator set-up release is published later, at the top, directly below the Liquid Glass draft.
       // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: without it): the Blocked activity release is published later, at the top, directly below the Liquid Glass draft.
@@ -455,7 +462,7 @@ describe('the receiving release: order, status and date', () => {
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-      ['email-change-own-record-2026-12', 'published'], ['ai-assistant-chat-on-screen-2026-11', 'published'], ['web-list-limits-2026-12', 'published'], ['web-small-fixes-b158-2026-12', 'published'], [PPM_ID, 'published'], [PHONE_TOUR_ID, 'published'], [PHONE_SI_ID, 'published'], [PHONE_RACKS_ID, 'published'], [RACKS_ID, 'published'], [PICK_ID, 'published'], [PHONE_WS_ID, 'published'], [PO_ACCESS_ID, 'published'], [SYNC_ID, 'published'],
+      ['phone-delete-account-and-ipad-cards-2026-12', 'published'], ['email-change-own-record-2026-12', 'published'], ['ai-assistant-chat-on-screen-2026-11', 'published'], ['web-list-limits-2026-12', 'published'], ['web-small-fixes-b158-2026-12', 'published'], [PPM_ID, 'published'], [PHONE_TOUR_ID, 'published'], [PHONE_SI_ID, 'published'], [PHONE_RACKS_ID, 'published'], [RACKS_ID, 'published'], [PICK_ID, 'published'], [PHONE_WS_ID, 'published'], [PO_ACCESS_ID, 'published'], [SYNC_ID, 'published'],
       [REFUSALS_ID, 'published'],
       [ADMIN_ID, 'published'],
       [PICTURE_ID, 'published'],
@@ -501,7 +508,7 @@ describe('the receiving release: order, status and date', () => {
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_ID)): the PO import number release is published at the top, below the Liquid Glass draft, so it is the newest published release.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('email-change-own-record-2026-12');
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
   });
 
   // Renamed by docs/whats-new-small-fixes-1119 (2026-11-19; was: "with the draft placeholder at the same minute"): the placeholder moved to the minute of the export, receipt and access release, published later, above this one.
@@ -537,7 +544,7 @@ describe('the receiving release: order, status and date', () => {
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    for (const r of RELEASES.slice(43)) {
+    for (const r of RELEASES.slice(44)) {
       expect(at, r.id).toBeGreaterThan(Date.parse(r.publishedAt));
     }
   });
@@ -642,7 +649,7 @@ describe('the receiving release: who is told', () => {
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          [emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead],
+          [phoneDelRead, emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead],
           null,
         ).latestUnread?.id,
         v.role,
@@ -658,7 +665,7 @@ describe('the receiving release: who is told', () => {
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          [emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead, read],
+          [phoneDelRead, emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead, read],
           null,
         ).latestUnread?.id,
         v.role,
@@ -677,7 +684,7 @@ describe('the receiving release: who is told', () => {
         // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
         // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
         // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-        [emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead, read],
+        [phoneDelRead, emailRead, b84Read, b90Read, b158Read, ppmRead, phoneTourRead, phoneSignInRead, phoneRacksRead, racksRead, pickRead, phoneWsRead, poAccessRead, syncRead, refusalsRead, adminRead, pictureRead, pausedKeyRead, phoneListsRead, clearerRead, largeTextRead, signInNetRead, countNotesRead, crateRead, stockRead, maintRead, poRead, bundleRead, photosRead, uploadMsgRead, policyPhoneRead, policyRead, vendorRead, uploadRead, recoveryRead, phoneLargeRead, signInRead, blockedCurrentRead, blockedRead, phoneSetUpRead, countStartAccessRead, exportReceiptAccessRead, read],
         null,
       ).latestUnread?.id,
     ).toBe(LOW_CRITICAL_ID);
@@ -695,7 +702,7 @@ describe('the receiving release: who is told', () => {
           // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
           // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
           // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-          ['email-change-own-record-2026-12']: true, ['ai-assistant-chat-on-screen-2026-11']: true, ['web-list-limits-2026-12']: true, ['web-small-fixes-b158-2026-12']: true, [PPM_ID]: true, [PHONE_TOUR_ID]: true, [PHONE_SI_ID]: true, [PHONE_RACKS_ID]: true, [RACKS_ID]: true, [PICK_ID]: true, [PHONE_WS_ID]: true, [PO_ACCESS_ID]: true, [SYNC_ID]: true, [REFUSALS_ID]: true, [ADMIN_ID]: true, [PICTURE_ID]: true, [PAUSEDKEY_ID]: true, [PHONELISTS_ID]: true, [CLEARER_ID]: true, [LARGE_TEXT_ID]: true, [SIGNIN_NET_ID]: true, [COUNT_NOTES_ID]: true, [CRATE_ID]: true, [STOCK_ID]: true, [MAINT_ID]: true, [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true,
+          ['phone-delete-account-and-ipad-cards-2026-12']: true, ['email-change-own-record-2026-12']: true, ['ai-assistant-chat-on-screen-2026-11']: true, ['web-list-limits-2026-12']: true, ['web-small-fixes-b158-2026-12']: true, [PPM_ID]: true, [PHONE_TOUR_ID]: true, [PHONE_SI_ID]: true, [PHONE_RACKS_ID]: true, [RACKS_ID]: true, [PICK_ID]: true, [PHONE_WS_ID]: true, [PO_ACCESS_ID]: true, [SYNC_ID]: true, [REFUSALS_ID]: true, [ADMIN_ID]: true, [PICTURE_ID]: true, [PAUSEDKEY_ID]: true, [PHONELISTS_ID]: true, [CLEARER_ID]: true, [LARGE_TEXT_ID]: true, [SIGNIN_NET_ID]: true, [COUNT_NOTES_ID]: true, [CRATE_ID]: true, [STOCK_ID]: true, [MAINT_ID]: true, [PO_ID]: true, [BUNDLE_ID]: true, [PHOTOS_ID]: true, [UPLOAD_MSG_ID]: true, [POLICY_PHONE_ID]: true, [POLICY_ID]: true, [VENDOR_ID]: true, [UPLOAD_ID]: true, [RECOVERY_ID]: true,
           [PHONE_LARGE_ID]: true,
           [SIGNIN_ID]: true,
           [BLOCKED_CURRENT_ID]: true,

@@ -17,15 +17,15 @@ describe('the clearer messages release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the open cycle count release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[19]?.id).toBe(ID);
-    expect(RELEASES[20]?.id).toBe(LARGE_TEXT_ID);
+    expect(RELEASES[20]?.id).toBe(ID);
+    expect(RELEASES[21]?.id).toBe(LARGE_TEXT_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:06:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:23:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === LARGE_TEXT_ID)!.publishedAt),

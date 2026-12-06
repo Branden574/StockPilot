@@ -227,7 +227,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-06T04:14:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T04:14:00Z'): the email changes
     // started in StockPilot release below is dated 2026-12-06T16:06:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T16:06:00Z',
+    // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T16:06:00Z'): the phone delete account
+    // release below is dated 2026-12-06T16:23:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T16:23:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -311,6 +313,61 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-delete-account-and-ipad-cards-2026-12',
+    revision: 1,
+    // Phone only. #777 (squash 9900d0e80), with #773 and #772, in the phone update 01a24943 (group 10e05b6b): EAS
+    // insights show 1 iOS launch and 0 failed. Strings checked against core DELETE_ACCOUNT_CONFIRM_COPY and
+    // apps/mobile/src/components/delete-account-confirm-sheet.tsx: "Delete your account?", "Type DELETE to confirm",
+    // "Email me a code instead", a six-digit code that works for 10 minutes, only the newest code works; with an
+    // authenticator the word alone confirms, from a session that already entered its code.
+    // Who is told: every member (no audience).
+    status: 'published',
+    title:
+      'Delete my account on the phone asks for your password or a code, and cards stay two per row on iPad',
+    summary:
+      'In the iPhone app, after the latest update, Delete my account in Settings asks for your password or an emailed code, as the website does. On iPad, the cards on Home and Reports stay two per row when you turn it, and the opening animation shows the whole name.',
+    publishedAt: '2026-12-06T16:23:00Z',
+    entries: [
+      {
+        id: 'phone-settings-delete-password-or-code',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Delete my account in Settings asks for your password or an emailed code',
+        whatChanged:
+          'In the iPhone app, after the latest update, Delete my account in Settings opens "Delete your account?". Type DELETE and enter your password, or choose "Email me a code instead" and enter the six-digit code we send to your sign-in email. If your account uses an authenticator app, typing DELETE is enough, because the authenticator code you entered for this session counts. An account that no longer belongs to any workspace can now delete itself from the phone too.',
+        whyItMatters:
+          'The phone now checks it is really you before deleting an account, the same way the website does.',
+        howItAffectsYou:
+          'If you delete your account from the phone, have your password ready or use the emailed code. The code works for 10 minutes, and if you ask again, only the newest code works.',
+        whatToDo:
+          'No action needed. To delete your account, open Settings and choose Delete my account.',
+      },
+      {
+        id: 'phone-ipad-cards-two-per-row',
+        category: 'fixed',
+        area: 'Home',
+        title: 'Cards stay two per row when you turn an iPad',
+        whatChanged:
+          'In the iPhone and iPad app, after the latest update, the cards on Home and Reports stay two per row when you turn an iPad, in both looks.',
+        whyItMatters: 'After a turn, the cards could end up stacked in one long column.',
+        howItAffectsYou: 'Home and Reports keep their layout however you hold the iPad.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-opening-animation-whole-name',
+        category: 'fixed',
+        area: 'App',
+        title: 'The opening animation shows the whole name',
+        whatChanged:
+          "In the iPhone app, after the latest update, the opening animation always shows the whole StockPilot name, also at large text sizes, and the tour and What's New wait until it has finished.",
+        whyItMatters:
+          'A letter could show early or stay hidden, and a sheet could open over the animation.',
+        howItAffectsYou: 'Opening the app looks the same every time.',
         whatToDo: 'No action needed.',
       },
     ],
