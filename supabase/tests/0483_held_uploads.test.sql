@@ -453,11 +453,16 @@ create function pg_temp.mig_first_last(p_first boolean) returns text language sq
    limit 1
 $$;
 -- The locks the recorded prelude adds on organizations, user_profiles and storage.buckets (undone).
+-- The prelude takes its locks NOWAIT with a bounded number of tries, so on a busy test database (other
+-- test files running at the same time) it can give up with 55P03, which says nothing about the locks it
+-- takes. Only that answer is tried again, up to 20 more times with a short pause; any other answer, and a
+-- 55P03 on the last try, is returned as before.
 create function pg_temp.prelude_locks() returns text language plpgsql as $$
 declare
   v_sql text := pg_temp.mig('$held_uploads_lock$');
   v_before text[];
   v_after text[];
+  v_try integer := 0;
 begin
   if v_sql = '' then
     return 'missing';
@@ -466,18 +471,25 @@ begin
     from pg_locks l join pg_class c on c.oid = l.relation
    where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
      and c.oid in ('public.organizations'::regclass, 'public.user_profiles'::regclass, 'storage.buckets'::regclass);
-  begin
-    execute v_sql;
-    select coalesce(array_agg(c.relname || ':' || l.mode), '{}') into v_after
-      from pg_locks l join pg_class c on c.oid = l.relation
-     where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
-       and c.oid in ('public.organizations'::regclass, 'public.user_profiles'::regclass, 'storage.buckets'::regclass);
-    raise exception 'pg_temp.prelude_locks: undone';
-  exception when others then
-    if sqlerrm <> 'pg_temp.prelude_locks: undone' then
-      return 'raised:' || sqlstate;
-    end if;
-  end;
+  loop
+    v_try := v_try + 1;
+    begin
+      execute v_sql;
+      select coalesce(array_agg(c.relname || ':' || l.mode), '{}') into v_after
+        from pg_locks l join pg_class c on c.oid = l.relation
+       where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
+         and c.oid in ('public.organizations'::regclass, 'public.user_profiles'::regclass, 'storage.buckets'::regclass);
+      raise exception 'pg_temp.prelude_locks: undone';
+    exception when others then
+      if sqlerrm = 'pg_temp.prelude_locks: undone' then
+        exit;
+      elsif sqlstate = '55P03' and v_try <= 20 then
+        perform pg_catalog.pg_sleep(0.1 + pg_catalog.random() * 0.2);
+      else
+        return 'raised:' || sqlstate;
+      end if;
+    end;
+  end loop;
   return (select string_agg(x, ', ' order by x collate "C") from unnest(v_after) x where x <> all (v_before));
 end;
 $$;
