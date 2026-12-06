@@ -873,7 +873,9 @@ export interface ApiAccountContext {
  * context when that null was for an account with no accepted membership at
  * all (invited and never accepted, or removed from its last organization), so
  * it can still delete itself from the phone, as the website lets it through
- * /onboarding (deleteOwnAccountAction asks for the session only). Null for
+ * /onboarding. That is no parity of confirmation: deleteOwnAccountAction needs
+ * no organization context, but it always requires the password or the emailed
+ * code from an account with no authenticator (aal2 from one with one). Null for
  * every other null, which the route answers as before (signedOutAnswer reads
  * the request's marks, which this never sets).
  *
@@ -893,8 +895,10 @@ export interface ApiAccountContext {
  * account with none is not required one. So the delete route answers such an
  * account as it answers such a member: with its password or the emailed code
  * by the web's rule, and with the typed word alone (what the installed
- * phone's Settings sends) by the policy answer, still subject to the route's
- * last check of the account's factors before the delete.
+ * phone's Settings sends) by the policy answer, only for a bearer request,
+ * still subject to the route's last check of the account's factors before
+ * the delete. The route holds a cookie session of such an account to the
+ * web's rule (password or code).
  */
 export async function accountContextWithoutMembership(
   req: Request,
