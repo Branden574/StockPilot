@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Defs, Mask, Path, Rect } from 'react-native-svg';
 
-import { lockupReveal } from '@/lib/cold-launch-reveal';
+import { lockupReveal, sweepSpan } from '@/lib/cold-launch-reveal';
 import { FONT, palette } from '@/lib/theme';
 
 /**
@@ -247,7 +247,9 @@ export function ColdLaunchSplash({ onHandoff, onDone }: ColdLaunchSplashProps) {
   }, [reduceMotion, lockW, gridV, beamV, beamO, lockV, pulseV]);
 
   // ── derived styles, all interpolations of the values above ──────────
-  const span = Math.min(vw * 0.56, 700);
+  // 0.56 of the screen (at most 700pt), widened to the lockup when a larger
+  // text size makes the name wider than that (lib/cold-launch-reveal.ts).
+  const span = sweepSpan(vw, lockW);
   const beamFrom = vw / 2 - span / 2;
 
   const gridStyle = { opacity: gridV.interpolate({ inputRange: [0, 1], outputRange: [0, 0.9] }) };
@@ -267,7 +269,9 @@ export function ColdLaunchSplash({ onHandoff, onDone }: ColdLaunchSplashProps) {
   // The curtain hides the not-yet-revealed remainder and slides right exactly
   // with the beam, so the wipe and the beam can never drift apart — they are
   // driven by the same value. Its geometry (lib/cold-launch-reveal.ts) keeps
-  // it over everything right of the beam's edge for the whole sweep.
+  // it over everything right of the beam's edge for the whole sweep, and the
+  // sweep is never narrower than the lockup, so the whole name is uncovered
+  // by the end.
   const reveal = lockupReveal(lockW, span);
   const curtainStyle = {
     transform: [

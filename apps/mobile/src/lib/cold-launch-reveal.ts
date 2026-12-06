@@ -19,17 +19,32 @@ export interface LockupReveal {
 }
 
 /**
- * The curtain was exactly `lockW` wide. Whenever the sweep is wider than the
- * lockup (every phone and iPad: the sweep is 0.56 of the screen), `from` is
- * left of the lockup and a curtain of the lockup's width stopped
+ * The curtain was exactly `lockW` wide. With the sweep wider than the lockup,
+ * `from` is left of the lockup and a curtain of the lockup's width stopped
  * (span - lockW) / 2 short of its right end: the last letter showed alone for
  * the first frames of the sweep (docket B152). It is now wide enough to reach
  * the lockup's right end from its first position, lockW - from; the lockup
- * clips it (overflow hidden), so the extra width is never drawn. A lockup
- * wider than the sweep keeps a curtain of its own width, as before.
+ * clips it (overflow hidden), so the extra width is never drawn. The sweep is
+ * never narrower than the lockup (sweepSpan), so `from` is never right of the
+ * lockup's left edge and `to` is never left of its right end.
  */
 export function lockupReveal(lockW: number, span: number): LockupReveal {
   const from = (lockW - span) / 2;
   const to = span + from;
   return { from, to, width: Math.max(lockW, lockW - from) };
+}
+
+/**
+ * The beam's sweep: the design's 0.56 of the screen, at most 700pt, but never
+ * narrower than the measured lockup. The word follows the text size (it has
+ * no font-scale cap), so at a larger text size, on a narrow phone, or with the
+ * system font after the font gate, the lockup can be wider than 0.56 of the
+ * screen. A sweep narrower than the lockup stopped the curtain at
+ * (lockW + span) / 2 and left the right end of the name covered through the
+ * fade, and drew the left strip before the beam reached it (review round 1 of
+ * #772). Widening the sweep to the lockup keeps the beam and the reveal on the
+ * same edge and uncovers the whole name by the end.
+ */
+export function sweepSpan(vw: number, lockW: number): number {
+  return Math.max(Math.min(vw * 0.56, 700), lockW);
 }
