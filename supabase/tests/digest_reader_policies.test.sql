@@ -125,7 +125,10 @@ select is(
 select is(
   md5(pg_get_functiondef('public.user_can_access_warehouse(uuid, uuid, text)'::regprocedure)),
   -- Re-pinned by 0505 (was 30151be2664af7b12f12da8ee82eaf85): the same expiry term.
-  'ceb49d9f0edc7ef39302237de350e93c',
+  -- Re-pinned by 0508 (was ceb49d9f0edc7ef39302237de350e93c): it answers only for the
+  -- caller, an admin or the service role (docket S53); the digest asks it nothing (it
+  -- reads with the service role), and every answer about oneself is unchanged.
+  '06c5449c7882a48f046ad332be9df4fc',
   'user_can_access_warehouse: manager and up, or staff and viewers with an assignment'
 );
 select is(

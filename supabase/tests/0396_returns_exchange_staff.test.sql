@@ -2266,7 +2266,10 @@ select is(
        -- orders:approve and warehouse write, and the requester is pinged only
        -- while a member (N1 above pins the alert; replacements have their own
        -- trigger).
-       ('public._notify_order_request_changes()',                 'ca103ffa6669cdb7b885099c9a794fb5'),
+       -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
+       -- audience asks the definer-only twin (0508 R3); no check in this suite reads who
+       -- is told.
+       ('public._notify_order_request_changes()',                 '28ebc201defa5d57d8ea10ee34c4521e'),
        ('public._validate_order_request_status_transition()',     'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.create_order_request(jsonb,jsonb)',               '4d65cef6c569a8c2c699fd9d5c8b77d5'),
        ('public.tg_order_requests_insert_guard()',                'caf69f8a23d03b9bfa6ea87a9cf94077'),
