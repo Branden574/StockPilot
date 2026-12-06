@@ -472,13 +472,13 @@ select is(
     where c.conrelid = 'public.platform_admin_audit'::regclass and c.conname = 'platform_admin_audit_action_check'),
   'acted_as_end,acted_as_start,api_key_paused,api_key_released,api_key_revoked_by_platform,'
   'automatic_response_changed,automatic_response_undone,billing_changed,deletion_passphrase_set,'
-  'held_file_released,held_file_removed,limiter_family_restored,limiter_family_tightened,member_notified,'
+  'held_file_released,held_file_removed,item_thumbnails_made,limiter_family_restored,limiter_family_tightened,member_notified,'
   'org_deleted,org_form_closed,org_form_reopened,'
   'org_lockdown_released,org_locked_down,org_mfa_required,org_mfa_requirement_restored,org_passkeys_switched,'
   'org_provisioned,org_signed_out,org_webhooks_paused,org_webhooks_released,passkeys_switched,'
   'password_reset_sent,permission_exception_changed,ticket_updated,user_disabled,user_password_reset_forced,'
   'user_reenabled,user_sessions_ended,user_sign_in_method_removed,viewed_org',
-  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else (0476 later adds the two passkey switch words and 0485 twenty-two words for the console''s tools and presses; each file''s own test pins its words)');
+  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else (0476 later adds the two passkey switch words and 0485 twenty-two words for the console''s tools and presses, and 0510 item_thumbnails_made; each file''s own test pins its words)');
 
 -- ═══ P. Who holds the capability by default ═══════════════════════════════
 select is(

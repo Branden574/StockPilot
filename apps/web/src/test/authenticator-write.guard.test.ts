@@ -1087,6 +1087,25 @@ const REVIEWED: Record<string, Reviewed> = {
     reason: PLATFORM_SERVICE,
     writes: ['platform_admin_audit.insert'],
   },
+  // "Make missing thumbnails" (docket B31): the console's press and the
+  // service it calls. One batch of item photos without a thumbnail: the
+  // record first, then the thumbnails stored and the rows pointed at them.
+  'server/actions/platform/item-thumbnails.ts#makeMissingThumbnailsAction': {
+    kind: 'platform',
+    reason: PLATFORM_CONSOLE,
+    writes: ['item_images.update', 'platform_admin_audit.insert', 'storage:item-images.upload'],
+  },
+  'server/services/platform/item-thumbnails-backfill.ts#runPlatformThumbnailBatch': {
+    kind: 'platform',
+    reason: PLATFORM_SERVICE,
+    writes: ['item_images.update', 'platform_admin_audit.insert', 'storage:item-images.upload'],
+  },
+  'server/services/platform/item-thumbnails-backfill.ts#runThumbnailBatch': {
+    kind: 'internal',
+    reason:
+      'The thumbnail backfill engine: called only by the backfill route behind its own secret and by the platform console run after checkPlatformAdmin with a fresh step-up.',
+    writes: ['item_images.update', 'storage:item-images.upload'],
+  },
   'server/services/platform/billing.ts#setBilling': {
     kind: 'platform',
     reason: PLATFORM_SERVICE,

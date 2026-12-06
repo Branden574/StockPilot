@@ -91,7 +91,14 @@ export type PlatformAuditAction =
   | 'held_file_removed'
   /** Automatic response's presses (migration 0484): a setting changed, an undo. */
   | 'automatic_response_changed'
-  | 'automatic_response_undone';
+  | 'automatic_response_undone'
+  /**
+   * The console's "Make missing thumbnails" (docket B31; server/services/
+   * platform/item-thumbnails-backfill.ts): one batch, recorded before it reads
+   * a photo, target the organization asked for (null: every organization),
+   * detail {dryRun, organizationId, limit, afterId, rowCount, rowIds}.
+   */
+  | 'item_thumbnails_made';
 
 /**
  * Who acted. Normally a live account. For a record written on behalf of an

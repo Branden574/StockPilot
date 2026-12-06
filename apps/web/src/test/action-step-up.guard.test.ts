@@ -242,6 +242,15 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Ends the caller's own temporary membership; currentUserIsPlatformAdmin refuses an allowlisted account that owes its code.",
   },
+  'server/actions/platform/item-thumbnails.ts#makeMissingThumbnailsAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/item-thumbnails.ts#readMissingThumbnailsAction': {
+    kind: 'platform',
+    reason:
+      "The count of photos without a thumbnail, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
   'server/actions/platform/held-uploads.ts#readHeldUploadsAction': {
     kind: 'platform',
     reason:

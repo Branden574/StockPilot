@@ -591,10 +591,10 @@ const REGISTRY: Readonly<Record<string, Entry>> = {
     what: 'the outline of the world map',
     noFile: 'decodes map data that ships in the source itself',
   },
-  [`${W}app/api/admin/backfill-item-thumbs/route.ts`]: {
+  [`${W}server/services/platform/item-thumbnails-backfill.ts`]: {
     sites: { reads_raw_bytes: 1, records_object_path: 1, writes_storage: 1 },
     what: 'thumbnails made by the server',
-    noFile: 'reads an item photo already stored and writes and records a thumbnail the server made from it; no file comes in',
+    noFile: 'reads an item photo already stored and writes and records a thumbnail the server made from it (for the backfill route and the platform console); no file comes in',
   },
   [`${W}app/m/[token]/photo/[n]/route.ts`]: {
     sites: { reads_raw_bytes: 1 },

@@ -76,6 +76,7 @@ const ACTION_LABEL: Record<PlatformAuditAction, string> = {
   held_file_removed: 'Removed a held file',
   automatic_response_changed: 'Changed automatic response',
   automatic_response_undone: 'Undid an automatic response',
+  item_thumbnails_made: 'Made missing thumbnails',
 };
 
 const EXCEPTION_STATES: ReadonlySet<string> = new Set(PERMISSION_EXCEPTION_STATES);

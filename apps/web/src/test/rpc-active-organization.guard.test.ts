@@ -1169,9 +1169,9 @@ const TABLE_WRITE_SITES: Record<string, readonly [Gate | 'callers_pin', string]>
  * every such chain of that member, table and operation).
  */
 const TABLE_WRITES: Record<string, ClassifiedWrite> = {
-  'app/api/admin/backfill-item-thumbs/route.ts#pointRowAt::item_images.update': [
+  'server/services/platform/item-thumbnails-backfill.ts#pointRowAt::item_images.update': [
     'not_org_data',
-    'Maintenance job behind its own secret: the image rows it listed itself, in every organization.',
+    'Maintenance job behind its own secret (the backfill route) or the platform console gate with a fresh step-up: the image rows it listed itself, in every organization or the one the console chose.',
   ],
   'app/api/cron/drain-outbox/route.ts#runMonthlyValuation::org_connections.update': [
     'not_org_data',

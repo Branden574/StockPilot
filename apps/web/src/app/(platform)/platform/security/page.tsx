@@ -158,6 +158,14 @@ export default async function PlatformSecurityEventsPage({
                 {SECURITY_ALERTS_WORDS.openFromSecurity}
               </Link>
             </Button>
+            {/* The console's one-off upkeep (Make missing thumbnails, B31):
+                a page of its own, reached from here because the console nav's
+                Classic DOM is pinned. */}
+            <Button asChild variant="outline" className="max-sm:h-11">
+              <Link href="/platform/maintenance" prefetch={false}>
+                Maintenance
+              </Link>
+            </Button>
           </>
         }
       />
