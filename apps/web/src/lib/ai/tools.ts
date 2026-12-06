@@ -2358,7 +2358,7 @@ const previewBundleDistributionTool: ToolExecutor = {
   declaration: {
     name: 'previewBundleDistribution',
     description:
-      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions — direct the user to /dashboard/bundles/<id> to confirm and ship.",
+      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions. The result's handOut field says what to tell the user about handing the kits out: follow it, because not every member may hand kits out.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -2375,11 +2375,10 @@ const previewBundleDistributionTool: ToolExecutor = {
       required: ['bundleId', 'quantity', 'warehouseId'],
     },
   },
-  // It ends by sending the person to the kit's page to hand the kits out,
-  // which only canDistributeBundles' members may do (the kit page's own rule:
-  // manager or above with bundles:distribute). Anyone else is not offered it
-  // (B158 s).
-  offeredTo: (ctx) => canDistributeBundles(ctx),
+  // A dry run, gated like BundlesService.preview (items:read), so every
+  // member who may read items is offered it. Only the next step follows who
+  // may hand kits out (B158 s): see handOut below.
+  offeredTo: (ctx) => can(ctx, 'items:read'),
   async execute(args, ctx) {
     const svc = new BundlesService(ctx);
     const bundleId = String(args.bundleId ?? '');
@@ -2388,7 +2387,16 @@ const previewBundleDistributionTool: ToolExecutor = {
     if (!bundleId || !warehouseId) throw new ToolRefusal('bundleId and warehouseId are required');
     if (!Number.isFinite(quantity) || quantity <= 0)
       throw new ToolRefusal('quantity must be positive');
-    return svc.preview(bundleId, quantity, warehouseId);
+    const preview = await svc.preview(bundleId, quantity, warehouseId);
+    // Model-facing guidance, never shown as is. The kit page's Distribute is
+    // offered only to canDistributeBundles' members (manager or above with
+    // bundles:distribute, as the database's distribute_bundle asks), so only
+    // they are sent there; anyone else would find no way to hand kits out
+    // (B158 s).
+    const handOut = canDistributeBundles(ctx)
+      ? `To hand the kits out, direct the user to /dashboard/bundles/${bundleId} to confirm and ship.`
+      : 'This member cannot hand kits out. Do not send them to the kit page to do it; tell them to ask a manager to hand the kits out.';
+    return { ...preview, handOut };
   },
 };
 

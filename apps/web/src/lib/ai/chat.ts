@@ -513,10 +513,12 @@ Rules:
     - Use listBundles to find a bundle by name; resolve UUIDs.
     - Use previewBundleDistribution for "if I give out X kits…" or
       "do we have enough stock for N kits?" questions.
-    - There is NO execute tool for bundle distributions. Direct the
-      user to /dashboard/bundles/<id> to confirm and ship — distribute
+    - There is NO execute tool for bundle distributions — distribute
       and assemble are deliberately UI-only in v1 so the modal's live
-      preview + confirmation is always shown.
+      preview + confirmation is always shown. For handing the kits
+      out, follow the preview result's handOut field: it sends a
+      member who may hand kits out to /dashboard/bundles/<id>, and
+      tells anyone else to ask a manager.
     - Pre-assembled bundles have a phantom inventory_item with
       is_bundle=true. Don't confuse it with a regular SKU.
 - Order requests / queue:
