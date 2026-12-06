@@ -7,6 +7,7 @@ import { formatLimit, MAX_PICKED_IDS } from '@stockpilot/core';
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { throwCodeWriteError } from './lib/duplicate-code';
+import { storedUnderPatchKeys } from './lib/edit-audit';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
@@ -39,6 +40,23 @@ export const createWarehouseSchema = z.object({
 export type CreateWarehouseInput = z.infer<typeof createWarehouseSchema>;
 
 export const updateWarehouseSchema = createWarehouseSchema.partial();
+
+/**
+ * Each field of an edit and the column it is stored in, for the audit row's
+ * before. The charter list is not a column (warehouse_charters, which records
+ * its own row), so it has no before here.
+ */
+const WAREHOUSE_PATCH_COLUMNS: Readonly<Record<string, string>> = {
+  name: 'name',
+  code: 'code',
+  contactName: 'contact_name',
+  contactEmail: 'contact_email',
+  contactPhone: 'contact_phone',
+  managerUserId: 'manager_user_id',
+  address: 'address',
+  notes: 'notes',
+  status: 'status',
+};
 export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
 
 export interface WarehouseRow {
@@ -335,7 +353,16 @@ export class WarehousesService {
     // S41: the warehouse is read in THIS organization before anything else,
     // and a miss refuses. Everything below names the warehouse by id: the
     // charter list's checks and writes, the row's update and the audit row.
-    await readInActiveOrg(this.ctx, 'warehouses', id, 'Warehouse not found.');
+    // The row's fields are read here too, for the audit row's before: without
+    // it a cleared field read "—" on both sides and the Audit log's drawer did
+    // not list it (B158 d).
+    const prior = await readInActiveOrg<Record<string, unknown>>(
+      this.ctx,
+      'warehouses',
+      id,
+      'Warehouse not found.',
+      'id, name, code, contact_name, contact_email, contact_phone, manager_user_id, address, notes, status',
+    );
     // A key left out keeps its column; an emptied text field ('') is stored as null.
     const updates: Record<string, unknown> = {};
     if (patch.name !== undefined) updates.name = patch.name;
@@ -385,6 +412,7 @@ export class WarehousesService {
         entityType: 'warehouse',
         entityId: id,
         warehouseId: id,
+        before: storedUnderPatchKeys(prior, patch, WAREHOUSE_PATCH_COLUMNS),
         after: patch,
       },
       this.ctx,
