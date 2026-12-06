@@ -112,7 +112,11 @@
 -- claim_picking and assign_order_delivery check membership without locking
 -- the membership row, so an assignment that commits just after a removal can
 -- still leave a row on a non-member: the state that exists today, and 0395
--- S2 keeps that case tested.
+-- S2 keeps that case tested. Invitations are not part of it: 0514's invite
+-- trigger holds the sender's membership row (FOR KEY SHARE) while an API
+-- invite insert is open, so the removal's delete waits for that insert and
+-- the release then withdraws the invitation, or the insert waits for the
+-- removal and is refused (race script case 7).
 --
 -- BUSY. The body runs with lock_timeout 5s. A count or order row held by a
 -- long transaction makes the removal wait up to 5 s and then fail with 55P03,

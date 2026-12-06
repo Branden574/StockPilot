@@ -32,6 +32,14 @@
 #       55P03, and nothing is kept: the membership, the count and the audit
 #       log are as before.
 #   6.  No session ever saw 40001 or 40P01.
+#   7.  Invitations (0514's invite trigger holds the sender's membership row
+#       FOR KEY SHARE while an API invite insert is open), both orders:
+#       7a. the insert is open when the removal starts: the removal's delete
+#           waits for it, and once the insert commits the release withdraws
+#           the invitation;
+#       7b. the removal is open when the insert starts: the insert waits for
+#           it, then is refused (invite_sender_not_member) and nothing is
+#           left open under the removed sender.
 #
 # Runs against the LOCAL stack only (CONTAINER, default
 # supabase_db_stockpilot; the migration scratch stack is supabase_db_spmig,
@@ -54,13 +62,14 @@ SUB='04290000-0000-0000-0000-0000000000a2'
 SUB2='04290000-0000-0000-0000-0000000000a3'
 SUB3='04290000-0000-0000-0000-0000000000a4'
 HOLD='04290000-0000-0000-0000-0000000000a5'
+INV='04290000-0000-0000-0000-0000000000a6'
 WH='04290000-0000-0000-0000-0000000000c1'
 CH='04290000-0000-0000-0000-0000000000c2'
 C_OWN='04290000-0000-0000-0000-0000000000d1'
 C_FREE='04290000-0000-0000-0000-0000000000d2'
 P_FREE='04290000-0000-0000-0000-0000000000e1'
 D_FREE='04290000-0000-0000-0000-0000000000e2'
-USERS="'$OWN','$ADM','$SUB','$SUB2','$SUB3','$HOLD'"
+USERS="'$OWN','$ADM','$SUB','$SUB2','$SUB3','$HOLD','$INV'"
 
 FAILS=0
 ok()   { printf 'ok     %s\n' "$*"; }
@@ -102,6 +111,7 @@ released_rows() { q "select count(*) from public.audit_logs where organization_i
 cleanup() {
   if ! "${PSQL[@]}" >/dev/null 2>"$TMP/cleanup.err" <<SQL
 delete from public.notifications where organization_id = '$ORG';
+delete from public.organization_invites where organization_id = '$ORG';
 delete from public.audit_logs where organization_id = '$ORG';
 delete from public.cycle_counts where organization_id = '$ORG';
 delete from public.order_requests where organization_id = '$ORG';
@@ -131,7 +141,8 @@ fixture() {
   "${PSQL[@]}" >/dev/null <<SQL || { echo "the fixture failed"; exit 1; }
 insert into auth.users (id, email, raw_user_meta_data) values
   ('$OWN', 'r429-own@b94.test', '{}'), ('$ADM', 'r429-adm@b94.test', '{}'), ('$SUB', 'r429-sub@b94.test', '{}'),
-  ('$SUB2', 'r429-sub2@b94.test', '{}'), ('$SUB3', 'r429-sub3@b94.test', '{}'), ('$HOLD', 'r429-hold@b94.test', '{}')
+  ('$SUB2', 'r429-sub2@b94.test', '{}'), ('$SUB3', 'r429-sub3@b94.test', '{}'), ('$HOLD', 'r429-hold@b94.test', '{}'),
+  ('$INV', 'r429-inv@b94.test', '{}')
   on conflict (id) do nothing;
 insert into public.organizations (id, name, slug) values ('$ORG', 'R429', 'r429') on conflict (id) do nothing;
 insert into public.organization_modules (organization_id, module_id, enabled, tier) values ('$ORG', 'orders', true, 'optional')
@@ -262,6 +273,52 @@ check "5: the removal gives up with 55P03" "$(grep -c 'lock timeout' "$TMP/5-rem
 if [ $((MS1 - MS0)) -ge 4500 ] && [ $((MS1 - MS0)) -lt 7500 ]; then ok "5: after $((MS1 - MS0)) ms (lock_timeout 5s)"; else bad "5: after $((MS1 - MS0)) ms"; fi
 check "5: nothing kept: still a member, the count still theirs, no audit row" \
   "$(member "$SUB")/$(count_on "$C_OWN")/$(released_rows "$SUB")" "1/$SUB/0"
+
+echo "== 7. invitations"
+# The sender INV, an admin of ORG, sends invitations as TeamService.invite
+# does (the caller as invited_by); the owner removes INV.
+reset_sender() {
+  "${PSQL[@]}" >/dev/null <<SQL || { echo "the reset of the sender failed"; exit 1; }
+delete from public.organization_invites where organization_id = '$ORG';
+delete from public.audit_logs where organization_id = '$ORG';
+insert into public.organization_members (organization_id, user_id, role, accepted_at) values ('$ORG', '$INV', 'admin', now())
+  on conflict (organization_id, user_id) do nothing;
+SQL
+}
+send_sql() { # send_sql <address>
+  echo "insert into public.organization_invites (organization_id, email, role, token, expires_at, invited_by)
+          values ('$ORG', '$1', 'staff', 'r429-token-' || md5('$1'), now() + interval '7 days', '$INV');"
+}
+invite_state() { # invite_state <address>: open|withdrawn|none
+  q "select coalesce((select case when revoked_at is null then 'open' else 'withdrawn' end
+                        from public.organization_invites where organization_id = '$ORG' and email = '$1'), 'none')"
+}
+open_under_sender() {
+  q "select count(*) from public.organization_invites
+      where organization_id = '$ORG' and invited_by = '$INV' and accepted_at is null and revoked_at is null"
+}
+
+reset_sender
+( session 7a-send "$INV" "$(send_sql r429-7a@b94.test)" 2 ) &
+SPID=$!
+wait_event 7a-send PgSleep || bad "7a: the insert never reached its hold"
+( session 7a-remove "$OWN" "$(remove_sql "$INV")" ) &
+RPID=$!
+if wait_locked 7a-remove; then ok "7a: the removal waits for the open invite insert"; else bad "7a: the removal did not wait"; fi
+wait "$SPID" "$RPID"
+check "7a: insert first: both commit, and the release withdraws the invitation" \
+  "$(err_of 7a-send)|$(err_of 7a-remove)|$(member "$INV")|$(invite_state r429-7a@b94.test)|$(open_under_sender)" "||0|withdrawn|0"
+
+reset_sender
+( session 7b-remove "$OWN" "$(remove_sql "$INV")" 2 ) &
+RPID=$!
+wait_event 7b-remove PgSleep || bad "7b: the removal never reached its hold"
+( session 7b-send "$INV" "$(send_sql r429-7b@b94.test)" ) &
+SPID=$!
+if wait_locked 7b-send; then ok "7b: the invite insert waits for the open removal"; else bad "7b: the insert did not wait"; fi
+wait "$RPID" "$SPID"
+check "7b: removal first: the insert is refused and nothing is open under the removed sender" \
+  "$(err_of 7b-remove)|$(err_of 7b-send)|$(member "$INV")|$(invite_state r429-7b@b94.test)|$(open_under_sender)" "|invite_sender_not_member|0|none|0"
 
 if cat "$TMP"/*.out | grep -qE '40001|40P01|deadlock|could not serialize'; then bad "6: a session saw 40001 or 40P01"; else ok "6: no session saw 40001 or 40P01"; fi
 
