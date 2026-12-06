@@ -928,6 +928,11 @@ PGTAP_TESTS=(
   # owner check, create_rental's borrower check and caller_is_warehouse_scoped
   # carry the expiry term the access gates carry since 0505.
   supabase/tests/0509_act_as_expiry_in_member_checks.test.sql
+  # Email change record (0511, docket S121): the app's own record of the
+  # email changes it starts is the service role's alone (row security on, no
+  # policy, no privilege for anon or authenticated), and it goes with the
+  # account.
+  supabase/tests/0511_email_change_requests.test.sql
   # Notice audience (0422, docket S36a): the New order request alert goes to
   # the members who hold orders:approve and can write in the order's
   # warehouse, and every notice the database writes goes only to a current
