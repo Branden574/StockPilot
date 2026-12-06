@@ -14,8 +14,10 @@ describe('the AI Assistant chat on screen release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the list limits release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(LIMITS_ID);
+    // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: RELEASES[1] and RELEASES[2]): the email changes started in StockPilot release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned again by docs/whats-new-email-change-1206 (2026-12-06): the phone delete account release is published at the top too.
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe(LIMITS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -23,7 +25,8 @@ describe('the AI Assistant chat on screen release', () => {
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: AT): the Liquid Glass placeholder now takes the email changes started in StockPilot release's minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:23:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === LIMITS_ID)!.publishedAt),

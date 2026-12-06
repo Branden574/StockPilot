@@ -225,7 +225,11 @@ export const RELEASES: Release[] = [
     // dated 2026-12-06T02:21:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-b84 (2026-12-06; was: '2026-12-06T02:21:00Z'): the AI Assistant chat on screen
     // release below is dated 2026-12-06T04:14:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T04:14:00Z',
+    // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T04:14:00Z'): the email changes
+    // started in StockPilot release below is dated 2026-12-06T16:06:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T16:06:00Z'): the phone delete account
+    // release below is dated 2026-12-06T16:23:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T16:23:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -310,6 +314,105 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-delete-account-and-ipad-cards-2026-12',
+    revision: 1,
+    // Phone only. #777 (squash 9900d0e80), with #773 and #772, in the phone update 01a24943 (group 10e05b6b): EAS
+    // insights show 1 iOS launch and 0 failed. Strings checked against core DELETE_ACCOUNT_CONFIRM_COPY and
+    // apps/mobile/src/components/delete-account-confirm-sheet.tsx: "Delete your account?", "Type DELETE to confirm",
+    // "Email me a code instead", a six-digit code that works for 10 minutes, only the newest code works; with an
+    // authenticator the word alone confirms, from a session that already entered its code.
+    // Who is told: every member (no audience).
+    status: 'published',
+    title:
+      'Delete my account on the phone asks for your password or a code, and cards stay two per row on iPad',
+    summary:
+      'In the iPhone app, after the latest update, Delete my account in Settings asks for your password or an emailed code, as the website does. On iPad, the cards on Home and Reports stay two per row when you turn it, and the opening animation shows the whole name.',
+    publishedAt: '2026-12-06T16:23:00Z',
+    entries: [
+      {
+        id: 'phone-settings-delete-password-or-code',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Delete my account in Settings asks for your password or an emailed code',
+        whatChanged:
+          'In the iPhone app, after the latest update, Delete my account in Settings opens "Delete your account?". Type DELETE and enter your password, or choose "Email me a code instead" and enter the six-digit code we send to your sign-in email. If your account uses an authenticator app, typing DELETE is enough, because the authenticator code you entered for this session counts. An account that no longer belongs to any workspace can now delete itself from the phone too.',
+        whyItMatters:
+          'The phone now checks it is really you before deleting an account, the same way the website does.',
+        howItAffectsYou:
+          'If you delete your account from the phone, have your password ready or use the emailed code. The code works for 10 minutes, and if you ask again, only the newest code works.',
+        whatToDo:
+          'No action needed. To delete your account, open Settings and choose Delete my account.',
+      },
+      {
+        id: 'phone-ipad-cards-two-per-row',
+        category: 'fixed',
+        area: 'Home',
+        title: 'Cards stay two per row when you turn an iPad',
+        whatChanged:
+          'In the iPhone and iPad app, after the latest update, the cards on Home and Reports stay two per row when you turn an iPad, in both looks.',
+        whyItMatters: 'After a turn, the cards could end up stacked in one long column.',
+        howItAffectsYou: 'Home and Reports keep their layout however you hold the iPad.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-opening-animation-whole-name',
+        category: 'fixed',
+        area: 'App',
+        title: 'The opening animation shows the whole name',
+        whatChanged:
+          "In the iPhone app, after the latest update, the opening animation always shows the whole StockPilot name, also at large text sizes, and the tour and What's New wait until it has finished.",
+        whyItMatters:
+          'A letter could show early or stay hidden, and a sheet could open over the animation.',
+        howItAffectsYou: 'Opening the app looks the same every time.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'email-change-own-record-2026-12',
+    revision: 1,
+    // #785 (squash 72cffdb83), live in production 2026-12-06 16:04Z, and #788 (squash e30d1b579), live 15:39Z.
+    // Claims checked against main at 72cffdb83 (paths under apps/web/src):
+    // - components/settings/email-settings-card.tsx shows, for a pending change that was not started in StockPilot,
+    //   the line 'This change was not started in StockPilot and will not be completed.', no Resend, and Cancel change.
+    // - server/services/email-change.ts answers a resend of such a change with RESEND_NOT_STARTED_HERE_MESSAGE.
+    // Who is told: every member (the Profile page is open to every member), so no audience.
+    status: 'published',
+    title: 'Email changes are tracked, and the assistant keeps the whole answer',
+    summary:
+      'StockPilot now keeps track of the email changes started in StockPilot, and Settings, Profile says so when a pending change was not started there. Also, in the assistant, clicking the chat that is already open while its answer is arriving no longer hides the rest of the answer.',
+    publishedAt: '2026-12-06T16:06:00Z',
+    entries: [
+      {
+        id: 'email-change-own-record',
+        category: 'improved',
+        area: 'Security',
+        title: 'StockPilot keeps track of the email changes it starts',
+        whatChanged:
+          'StockPilot now keeps track of the email changes started in StockPilot. In Settings, Profile, a pending email change that was not started in StockPilot shows "This change was not started in StockPilot and will not be completed." and cannot be sent again. Resend works only for a change started in StockPilot.',
+        whyItMatters:
+          'A pending change that StockPilot did not start is never finished by StockPilot, so it should not be sent again as if it were yours.',
+        howItAffectsYou:
+          'If you try to send such a change again, you see "This email change was not started in StockPilot, so it cannot be sent again. Cancel it, or start a new change." Your account keeps using your current address.',
+        whatToDo:
+          'If you see a pending change you did not start, open Settings, Profile and choose Cancel change, or start a new change.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+      {
+        id: 'assistant-open-chat-click-keeps-answer',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'Clicking the open chat while its answer arrives no longer hides the rest of the answer',
+        whatChanged:
+          'In the assistant, clicking the chat that is already open while its answer is arriving no longer hides the rest of the answer.',
+        whyItMatters: 'The answer kept arriving, but part of it could not be seen.',
+        howItAffectsYou: 'The whole answer stays on screen, whichever chat you click.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
       },
     ],
   },
