@@ -147,12 +147,12 @@ const OWN_ANSWERS: Record<string, { branches: number; reason: string }> = {
   'v1/po/[id]/receipts/route.ts': {
     branches: 1,
     reason:
-      'Receiving: a module or plan refusal is a 403 here (plan_limit_exceeded included), as receive-line answers it.',
+      'Receiving: a module or plan refusal is a 403 here (plan_limit_exceeded included); the phone sends this route online, not through the outbox, so receive-line alone moved its plan limit to 409 (B158 v).',
   },
   'v1/po/[id]/receive-line/route.ts': {
     branches: 2,
     reason:
-      'Outbox route: a module or plan refusal is a 403 (plan_limit_exceeded included), and a refusal before the order is the receipt refusal.',
+      'Outbox route: a module refusal is a 403 and a plan limit a 409, as serviceErrorStatus answers it (B158 v), and a refusal before the order is the receipt refusal.',
   },
   // Items: the sentence or details the phone acts on.
   'v1/items/[id]/adjust/route.ts': {
