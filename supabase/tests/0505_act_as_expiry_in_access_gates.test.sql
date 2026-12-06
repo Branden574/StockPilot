@@ -331,12 +331,16 @@ $$;
 -- Re-pinned by 0508 (docket S53): the two gates also carry three whole lines
 -- tagged -- S53 (the caller check, 0508 R2), cut here too so the S47 lines
 -- are measured against the pre-S47 bodies as before.
+-- Re-pinned by 0509: the guard also carries one whole line tagged
+-- -- seat-expiry (its local owner check, 0509 R1), cut here first for the
+-- same reason.
 create function pg_temp.s47_strip(p_sig text, p_src text, p_part text default 'all') returns text
 language plpgsql immutable as $$
 begin
   if p_sig <> 'public.tg_maintenance_requests_guard()' then
     return regexp_replace(p_src, E'\n[^\n]*-- S(47|53)[^\n]*', '', 'g');
   end if;
+  p_src := regexp_replace(p_src, E'\n[^\n]*-- seat-expiry[^\n]*', '', 'g');
   if p_part in ('all', 'cancel') then
     p_src := replace(p_src, pg_temp.s47_text('cancel'), pg_temp.s47_text('cancel_old'));
   end if;
@@ -619,7 +623,9 @@ select is(
   -- Re-pinned by 0508 (S53; user_can_access_inventory was f80f6ad98ba24e160661117f2c146091,
   -- user_can_access_warehouse c3e618bb3c05d227e1f61686e5a1848f): three lines tagged -- S53
   -- each; without them each is the S47 body exactly (0508 R2).
-  'tg_maintenance_requests_guard=276cf27bfc1f122b7604a17b4555b357,user_can_access_inventory=b265555a641983bf4a708eb7c4c0a75f,'
+  -- Re-pinned by 0509 (tg_maintenance_requests_guard was 276cf27bfc1f122b7604a17b4555b357):
+  -- one line tagged -- seat-expiry; without it the guard is the S47 body exactly (0509 R1).
+  'tg_maintenance_requests_guard=970dbf00d72b73216000a3af1616bf24,user_can_access_inventory=b265555a641983bf4a708eb7c4c0a75f,'
   'user_can_access_warehouse=6b0d95acda0562cdf5d87ab8c1afad44,user_can_see_item_category=e7ba372ee91b3785afe872c685cc583e',
   'R2: the six restated bodies (md5 of prosrc)');
 select is(
