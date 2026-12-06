@@ -312,7 +312,7 @@ export type AuditEvent =
   | 'order.staged_for_delivery'
   | 'order.delivery_assigned'
   /**
-   * B94 (0429): the order's delivery driver was cleared because they left the
+   * B94 (0515): the order's delivery driver was cleared because they left the
    * organization (removed, left, or an Act-as seat ended). Written by
    * tg_organization_members_release_open_work itself, in the same transaction
    * as the membership delete, one row per order: entity order_request,
@@ -403,7 +403,7 @@ export type AuditEvent =
   | 'user.profile.updated'
   | 'user.session.invalidated'
   /**
-   * B94 (0429): one summary per membership delete that released open work
+   * B94 (0515): one summary per membership delete that released open work
    * or withdrew invitations, written by
    * tg_organization_members_release_open_work after its per-object rows (none
    * when nothing was open): entity organization_member (the deleted row),

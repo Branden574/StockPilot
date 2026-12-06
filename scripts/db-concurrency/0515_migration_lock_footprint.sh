@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Lock footprint of migration 0429 (B94: member removal releases open work;
-# the number is provisional until the kit assigns it). The push runs the whole
+# Lock footprint of migration 0515 (B94: member removal releases open work).
+# The push runs the whole
 # file as one batch, so every lock is held until the file commits. The file
 # creates two functions (no table lock) and one trigger on
 # organization_members (CREATE TRIGGER: SHARE ROW EXCLUSIVE; COMMENT ON
@@ -33,9 +33,9 @@
 #
 # LOCAL stack only (CONTAINER, default supabase_db_stockpilot; the migration
 # scratch stack is supabase_db_spmig, run it holding that stack's slot), at
-# the head before 0429. Exit status 0 = every check passed.
+# the head before 0515. Exit status 0 = every check passed.
 #
-# Usage: CONTAINER=supabase_db_spmig bash scripts/db-concurrency/0429_migration_lock_footprint.sh
+# Usage: CONTAINER=supabase_db_spmig bash scripts/db-concurrency/0515_migration_lock_footprint.sh
 
 set -uo pipefail
 
@@ -74,7 +74,7 @@ trap cleanup EXIT
 [ -n "$MIG" ] && [ -f "$MIG" ] || { echo "missing supabase/migrations/*_member_removal_releases_open_work.sql"; exit 1; }
 applied() { q "select count(*) from pg_proc where proname in ('tg_organization_members_release_open_work', 'member_open_work') and pronamespace = 'public'::regnamespace"; }
 if [ "$(applied)" != "0" ]; then
-  echo "needs the head before 0429 (supabase db reset --local --version <the migration before it>)"; exit 1
+  echo "needs the head before 0515 (supabase db reset --local --version <the migration before it>)"; exit 1
 fi
 echo "local head $(q "select max(version) from supabase_migrations.schema_migrations"); organization_members rows $(q "select count(*) from public.organization_members")"
 

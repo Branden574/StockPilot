@@ -266,7 +266,7 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
 });
 
 describe('acceptInviteWithSignupAction refuses a withdrawn invitation (B94 review)', () => {
-  // Removing a member (0429) or deleting an account (0393) withdraws the
+  // Removing a member (0515) or deleting an account (0393) withdraws the
   // invitations the person sent: revoked_at is set. A Resend from a page
   // loaded before that used to renew expires_at, so the expiry alone cannot
   // say the invitation is dead. This stub returns only the columns the

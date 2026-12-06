@@ -1,7 +1,7 @@
 // apps/web/src/server/services/team.withdrawn-invite.test.ts
 //
 // B94 review: a withdrawn invitation (revoked_at set) is terminal in the app,
-// not only in the database row. Removing a member (migration 0429) and
+// not only in the database row. Removing a member (migration 0515) and
 // deleting an account (0393) withdraw the invitations the person sent: they
 // set revoked_at and move expires_at into the past. Before this, no app path
 // read revoked_at, so:

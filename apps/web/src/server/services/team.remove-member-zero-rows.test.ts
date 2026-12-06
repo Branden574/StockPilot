@@ -15,7 +15,7 @@
 //                generic "An internal error occurred. Please try again."): a
 //                failed re-read is neither a refusal nor a removal that
 //                already happened.
-// And a removal that waited too long on a row the release (migration 0429)
+// And a removal that waited too long on a row the release (migration 0515)
 // changes, or was a deadlock victim, is "Busy. Try again.", not an internal
 // error: the delete and the release are one statement, so nothing was kept.
 import { beforeEach, describe, expect, it, vi } from 'vitest';

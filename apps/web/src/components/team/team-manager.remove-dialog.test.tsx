@@ -1,7 +1,7 @@
 // apps/web/src/components/team/team-manager.remove-dialog.test.tsx
 //
 // B94: Remove releases the person's open work in this workspace (migration
-// 0429), so the dialog says how much before the press: it asks when it opens
+// 0515), so the dialog says how much before the press: it asks when it opens
 // ("Checking their open work..."), then names the cycle counts in progress,
 // orders being picked and open deliveries (and maintenance requests and
 // warehouses when there are any). A read that fails says so and that removing

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 #
-# Two-session proofs for migration 0429 (B94: removing a member releases their
-# open work; the number is provisional until the kit assigns it). pgTAP runs
-# in ONE session, so it cannot show a removal racing an assignment, an account
-# deletion or a held row.
+# Two-session proofs for migration 0515 (B94: removing a member releases their
+# open work). pgTAP runs in ONE session, so it cannot show a removal racing an
+# assignment, an account deletion or a held row.
 #
 #   1.  Counts (assign_cycle_count). It checks the assignee's membership
 #       without locking the membership row (0282), so:
@@ -13,8 +12,8 @@
 #       1c. the RESIDUAL WINDOW: the removal is open (its release has run)
 #           while another count is assigned to the same person and commits;
 #           when the removal commits, that count is left on a non-member, the
-#           state that exists before 0429. Asserted exactly, so the note in
-#           0429's header stays true (closing it is a separate item);
+#           state that exists before 0515. Asserted exactly, so the note in
+#           0515's header stays true (closing it is a separate item);
 #       1d. the removal is open holding the person's own count (its release
 #           updated it); assigning that count to them waits on the row, then
 #           is refused once the removal commits. Nothing is stranded.
@@ -36,11 +35,11 @@
 #
 # Runs against the LOCAL stack only (CONTAINER, default
 # supabase_db_stockpilot; the migration scratch stack is supabase_db_spmig,
-# run it holding that stack's slot) with 0429 applied. Fixtures live under
+# run it holding that stack's slot) with 0515 applied. Fixtures live under
 # the 04290000-... namespace and are removed at the start, at the end and by
 # the EXIT trap. Exit status 0 = every check passed.
 #
-# Usage: CONTAINER=supabase_db_spmig bash scripts/db-concurrency/0429_member_release_race.sh
+# Usage: CONTAINER=supabase_db_spmig bash scripts/db-concurrency/0515_member_release_race.sh
 
 set -uo pipefail
 
@@ -121,7 +120,7 @@ on_exit() { wait 2>/dev/null; cleanup >/dev/null 2>&1; rm -rf "$TMP"; }
 trap on_exit EXIT
 
 if [ "$(q "select count(*) from pg_trigger where tgname = 'trg_organization_members_release_open_work'")" != "1" ]; then
-  echo "needs 0429 applied (the trigger trg_organization_members_release_open_work)"; exit 1
+  echo "needs 0515 applied (the trigger trg_organization_members_release_open_work)"; exit 1
 fi
 cleanup || exit 1
 
@@ -197,7 +196,7 @@ race_kind() {
   if grep -q ERROR "$TMP/${tag}c-assign.out" "$TMP/${tag}c-remove.out"; then
     bad "${tag}c: $(grep -h ERROR "$TMP/${tag}c-assign.out" "$TMP/${tag}c-remove.out" | head -2 | tr '\n' ' ')"
   fi
-  check "${tag}c: RESIDUAL (documented in 0429): an assignment that commits while the removal is open is left on the non-member" \
+  check "${tag}c: RESIDUAL (documented in 0515): an assignment that commits while the removal is open is left on the non-member" \
     "$(member "$SUB")/$($reader "$row")" "0/$SUB"
 }
 

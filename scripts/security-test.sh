@@ -1514,7 +1514,7 @@ PGTAP_TESTS=(
   # functions that hand back a count's id or row answer only what
   # cycle_counts_select lets the caller read.
   supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql
-  # Member removal releases open work (0429, B94; number provisional): an
+  # Member removal releases open work (0515, B94): an
   # AFTER DELETE trigger on organization_members (SECURITY DEFINER, owned by
   # postgres, EXECUTE for nobody) releases the deleted row's person's counts
   # in progress, picks, open deliveries, scheduled events, maintenance local
@@ -1526,9 +1526,9 @@ PGTAP_TESTS=(
   # with account deletion's release (PAR). member_open_work, the Remove
   # dialog's read (EXECUTE to authenticated only), answers only an admin
   # holding members:remove in the row's organization. The race and lock
-  # proofs are scripts/db-concurrency/0429_member_release_race.sh and
-  # 0429_migration_lock_footprint.sh.
-  supabase/tests/0429_member_removal_releases_open_work.test.sql
+  # proofs are scripts/db-concurrency/0515_member_release_race.sh and
+  # 0515_migration_lock_footprint.sh.
+  supabase/tests/0515_member_removal_releases_open_work.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

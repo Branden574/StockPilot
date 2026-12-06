@@ -24,7 +24,7 @@ export function auditActorName(row: {
  * An order timeline entry's actor: the member's name, else email; "Unknown
  * user" for a member the reader cannot see; "Deleted user" when the row names
  * no user and is stamped; "System" for a row with no user that names a cause
- * (B94: the release migration 0429 writes when a member leaves, with no actor
+ * (B94: the release migration 0515 writes when a member leaves, with no actor
  * for the admin client and an ended Act-as seat), as the audit page says;
  * else "Public" for a public-link step.
  */

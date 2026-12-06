@@ -51,7 +51,7 @@ function formatInviteExpiry(iso: string): string {
 }
 
 /**
- * B94 review: a withdrawn invitation (revoked_at set by a removal, 0429, or
+ * B94 review: a withdrawn invitation (revoked_at set by a removal, 0515, or
  * an account deletion, 0393) is terminal, whatever its expiry says. Resend
  * refuses it with this answer.
  */
@@ -60,7 +60,7 @@ const WITHDRAWN_INVITE_MESSAGE =
 
 /**
  * B94: what removing one member releases in this organization, per kind, as
- * public.member_open_work (migration 0429) counts it with the release's own
+ * public.member_open_work (migration 0515) counts it with the release's own
  * predicates, and how many invitations they sent there that are still
  * pending: not accepted, not withdrawn and not expired, as Pending invites
  * lists them (the removal withdraws them, as account deletion does, and the
@@ -81,7 +81,7 @@ export interface MemberOpenWork {
 
 /**
  * The dialog's read: the numbers, a refusal, a read that failed, or no read
- * function at all ("unavailable": migration 0429 not pushed yet, or rolled
+ * function at all ("unavailable": migration 0515 not pushed yet, or rolled
  * back; its trigger and its read are created and dropped together, so then
  * removing releases nothing and the dialog must not say it does).
  */
@@ -241,7 +241,7 @@ export class TeamService {
       .select('id, email, role, token, expires_at, created_at')
       .eq('organization_id', this.ctx.organizationId)
       .is('accepted_at', null)
-      // A withdrawn invitation (revoked_at: a removal, 0429, or an account
+      // A withdrawn invitation (revoked_at: a removal, 0515, or an account
       // deletion, 0393) is never pending, whatever its expiry says.
       .is('revoked_at', null)
       .gt('expires_at', new Date().toISOString())
@@ -506,7 +506,7 @@ export class TeamService {
       );
     }
     // A withdrawn invitation is terminal (0098): removing the member who sent
-    // it (0429) or deleting their account (0393) set revoked_at and moved
+    // it (0515) or deleting their account (0393) set revoked_at and moved
     // expires_at into the past. Renewing the expiry here would bring it back
     // with the role and warehouse the removed person chose, so a Team page
     // loaded before the removal must not be able to.
@@ -721,7 +721,7 @@ export class TeamService {
     }
     const removedUserId = target.user_id as string;
     // B94: the delete also releases the person's open work in this
-    // organization (migration 0429's trigger, in the same statement), so it
+    // organization (migration 0515's trigger, in the same statement), so it
     // can wait on a count or order row another request holds: lock_timeout
     // 5 s gives 55P03, nothing is kept, and the same press is safe to repeat.
     // It returns the row it removed, because 0 rows is not a success
@@ -912,7 +912,7 @@ export class TeamService {
    * decides who may ask (an admin holding members:remove in the row's
    * organization, as the removal itself needs), so a refusal is its own
    * answer. A missing function (PGRST202 from PostgREST's schema cache, 42883
-   * from Postgres) is "unavailable": migration 0429 is not there (the web
+   * from Postgres) is "unavailable": migration 0515 is not there (the web
    * live before the push, or a rollback, which drops the read and the release
    * trigger together), so removing releases nothing and the dialog says
    * nothing about releasing. Any other failure (a network error, an answer of
@@ -926,7 +926,7 @@ export class TeamService {
     if (error) {
       if (error.code === '42501' && error.message === 'forbidden') return { kind: 'forbidden' };
       if (error.code === 'PGRST202' || error.code === '42883') {
-        console.warn('[team.openWork] member_open_work is missing (migration 0429 not applied)');
+        console.warn('[team.openWork] member_open_work is missing (migration 0515 not applied)');
         return { kind: 'unavailable' };
       }
       console.error(

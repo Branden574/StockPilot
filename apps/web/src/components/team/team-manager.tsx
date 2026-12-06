@@ -296,7 +296,7 @@ function MemberRow({
   const router = useRouter();
   const [removeOpen, setRemoveOpen] = React.useState(false);
   const [removeBusy, setRemoveBusy] = React.useState(false);
-  // B94: Remove releases the person's open work here (migration 0429), so the
+  // B94: Remove releases the person's open work here (migration 0515), so the
   // dialog reads how much when it opens. The ref drops an answer from an
   // earlier opening that lands after a newer one was asked.
   const [openWork, setOpenWork] = React.useState<{ kind: 'loading' } | MemberOpenWorkResult>({

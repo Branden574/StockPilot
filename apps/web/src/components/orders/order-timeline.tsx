@@ -73,7 +73,7 @@ const EVENT_LABELS: Record<string, string> = {
   'order.staged_for_pickup': 'Staged for pickup',
   'order.staged_for_delivery': 'Staged for delivery',
   'order.delivery_assigned': 'Delivery assigned',
-  // B94 (0429): the driver left the organization and the release cleared them.
+  // B94 (0515): the driver left the organization and the release cleared them.
   'order.delivery_unassigned': 'Delivery driver cleared',
   'order.in_transit': 'In transit',
   'order.signature_collected': 'Signature collected',
@@ -164,7 +164,7 @@ const prettyStatus = (v: unknown): string =>
   typeof v === 'string' ? v.replace(/_/g, ' ') : String(v);
 
 /**
- * B94 (0429): why a pick or a delivery was released, when the release wrote
+ * B94 (0515): why a pick or a delivery was released, when the release wrote
  * it because its person left the organization (metadata.cause). Never the
  * slug itself, and never as a "Reason:" line: the release writes reason null,
  * because reason is for words a person typed.

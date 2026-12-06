@@ -1,9 +1,8 @@
--- 0429_member_removal_releases_open_work.sql
+-- 0515_member_removal_releases_open_work.sql
 --
 -- B94 (owner go 2026-11-02, plans/B94.md): removing a member releases their
 -- open work in the organization they leave, in the same transaction, the way
--- account deletion already does (0393's tg_auth_users_before_delete). The
--- number is PROVISIONAL: the kit assigns the final one.
+-- account deletion already does (0393's tg_auth_users_before_delete).
 --
 -- THE PROBLEM. TeamService.removeMember deletes the membership row and never
 -- touches cycle_counts or order_requests, and neither trigger on
@@ -108,7 +107,7 @@
 -- assignments and default organization that only Team's removeMember clears
 -- (follow-ups for the self-leave and Act-as paths).
 --
--- RESIDUAL RACE (documented in scripts/db-concurrency/0429_member_release_race.sh).
+-- RESIDUAL RACE (documented in scripts/db-concurrency/0515_member_release_race.sh).
 -- assign_cycle_count, force_reassign_cycle_count, assign_picking,
 -- claim_picking and assign_order_delivery check membership without locking
 -- the membership row, so an assignment that commits just after a removal can
@@ -132,7 +131,7 @@
 -- holding nothing between attempts, then 55P03 with nothing applied. Reads
 -- and row locks (FOR SHARE, FOR NO KEY UPDATE) are not blocked by it;
 -- membership writes wait for the commit. lock_timeout 900ms
--- (scripts/db-concurrency/0429_migration_lock_footprint.sh).
+-- (scripts/db-concurrency/0515_migration_lock_footprint.sh).
 --
 -- No row changes at push. Rows change only later, when someone is removed.
 -- `create function` and `create trigger` (not `or replace`), so an existing
@@ -348,7 +347,7 @@ $$;
 revoke all on function public.tg_organization_members_release_open_work() from public, anon, authenticated, service_role;
 
 comment on function public.tg_organization_members_release_open_work() is
-  '0429 (B94): after a membership row is deleted (Team''s Remove, a member leaving, an Act-as seat ended), releases '
+  '0515 (B94): after a membership row is deleted (Team''s Remove, a member leaving, an Act-as seat ended), releases '
   'that person''s open work in THAT organization only, in the same transaction: counts in progress (version + 1), '
   'picks, deliveries not completed, cancelled or denied, scheduled events, open maintenance local owner, unresolved '
   'escalation claims and warehouse manager, and withdraws the invitations the person sent there that are not accepted '
@@ -365,7 +364,7 @@ create trigger trg_organization_members_release_open_work
   for each row execute function public.tg_organization_members_release_open_work();
 
 comment on trigger trg_organization_members_release_open_work on public.organization_members is
-  '0429 (B94): a deleted membership releases the person''s open work in that organization '
+  '0515 (B94): a deleted membership releases the person''s open work in that organization '
   '(tg_organization_members_release_open_work), on every path that deletes the row.';
 
 -- ── 3. The Remove dialog's read ─────────────────────────────────────────────
@@ -426,7 +425,7 @@ revoke all on function public.member_open_work(uuid) from public, anon, service_
 grant execute on function public.member_open_work(uuid) to authenticated;
 
 comment on function public.member_open_work(uuid) is
-  '0429 (B94): what removing this membership would release, per kind (cycleCounts, picks, deliveries, '
+  '0515 (B94): what removing this membership would release, per kind (cycleCounts, picks, deliveries, '
   'scheduleEvents, maintenanceRequests, escalationClaims, warehouses), and the invitations it would withdraw '
   'that are still open (pendingInvites: not accepted, not revoked, not expired, as Team lists them; 0 for an Act-as '
   'seat; the release also withdraws expired ones), for the Remove dialog. Signed in; the row '

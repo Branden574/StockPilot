@@ -2,7 +2,7 @@
 //
 // B94: the Remove dialog says, before the press, how many cycle counts in
 // progress, orders being picked and open deliveries removing the person
-// releases (migration 0429 releases them in the same transaction as the
+// releases (migration 0515 releases them in the same transaction as the
 // removal). Maintenance requests and warehouses are named only when there
 // are any; escalation claims (two-minute leases) and schedule events (they
 // follow the deliveries) are never named. Invitations the person sent that
@@ -116,7 +116,7 @@ describe('REMOVE_MEMBER_COPY', () => {
 // The dialog's whole text for each state of the read. "Work released now
 // stays released." and "Removing them still releases it." are said only once
 // the read shows the release exists: not while it is checking, and not when
-// the read function is missing (before migration 0429 is pushed, or after a
+// the read function is missing (before migration 0515 is pushed, or after a
 // rollback that drops it together with the release trigger), when removing
 // releases nothing.
 describe('removeDialogText (the Remove dialog, per state of the read)', () => {

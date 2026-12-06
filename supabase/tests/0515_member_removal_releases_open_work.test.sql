@@ -1,8 +1,7 @@
--- supabase/tests/0429_member_removal_releases_open_work.test.sql
--- pgTAP proof for migration 0429 (B94; the number is provisional until the
--- kit assigns it): removing a member releases their open work in the
--- organization they leave, the way account deletion already does (0393's
--- tg_auth_users_before_delete), and nowhere else.
+-- supabase/tests/0515_member_removal_releases_open_work.test.sql
+-- pgTAP proof for migration 0515 (B94): removing a member releases their open
+-- work in the organization they leave, the way account deletion already does
+-- (0393's tg_auth_users_before_delete), and nowhere else.
 --
 -- F.  The fixture: S holds, in organization A, a count in progress, a claimed
 --     pick, a staged and an in-transit delivery, a scheduled event, an open
@@ -672,7 +671,7 @@ select is(
                      end $d$$p$,
                   'select split_part(pg_temp.work(), '' | '', 1) || '' # '' || split_part(pg_temp.work(), '' | '', 3)'),
   'ok:1:sub/mgr/set/1 # staged_for_delivery/sub/mgr/set in_transit/sub/mgr/set',
-  'M1: with the trigger off (production before 0429) the same removal leaves the count and both deliveries on S');
+  'M1: with the trigger off (production before 0515) the same removal leaves the count and both deliveries on S');
 select is(
   pg_temp.attempt('postgres', null, format('delete from public.organizations where id = %L', :orgC), null,
                   format('select count(*)::text from public.audit_logs where organization_id = %L or metadata ->> ''released_user_id'' = %L', :orgC, :cs)),

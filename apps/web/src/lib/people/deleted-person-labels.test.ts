@@ -45,7 +45,7 @@ describe('orderTimelineActor (order page timeline)', () => {
       'Deleted user',
     );
   });
-  // B94 (0429): a release written with no actor (an Act-as seat ended, or the
+  // B94 (0515): a release written with no actor (an Act-as seat ended, or the
   // admin client removed the member) carries metadata.cause. It is the system,
   // as the audit page already says, never a public-link step.
   it('says "System" for a row with no user that names a cause, and keeps "Public" without one', () => {

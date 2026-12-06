@@ -454,7 +454,7 @@ describe('OrderTimeline — a paper hand-over and the legacy status change (B22)
     expect(screen.queryByText('Physical signature recorded')).toBeNull();
   });
 });
-// B94 (migration 0429): removing a member releases the orders they were picking
+// B94 (migration 0515): removing a member releases the orders they were picking
 // and the deliveries assigned to them, and the release writes the order's
 // history rows itself: order.picking_released and order.delivery_unassigned,
 // with metadata.cause (member_removed, member_left or act_as_seat_ended) and

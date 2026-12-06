@@ -3,7 +3,7 @@
  * past its expiry.
  *
  * A withdrawn invitation is terminal (migration 0098): removing the member
- * who sent it (0429) or deleting their account (0393) sets revoked_at and
+ * who sent it (0515) or deleting their account (0393) sets revoked_at and
  * moves expires_at into the past. The expiry alone is not enough, because a
  * Resend from a Team page loaded before the withdrawal used to renew it. The
  * accept paths and the invite page answer a withdrawn invitation as an

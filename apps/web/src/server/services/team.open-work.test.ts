@@ -1,7 +1,7 @@
 // apps/web/src/server/services/team.open-work.test.ts
 //
 // B94: the Remove dialog asks, when it opens, how much open work removing the
-// person releases: public.member_open_work (migration 0429), which counts with
+// person releases: public.member_open_work (migration 0515), which counts with
 // the same predicates the release itself uses and answers only an admin who
 // holds members:remove in that organization. The read fails CLOSED (recurring
 // pattern #1): a refusal is its own answer; the function missing (before the

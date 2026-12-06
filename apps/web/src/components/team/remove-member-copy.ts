@@ -2,7 +2,7 @@ import type { MemberOpenWork, MemberOpenWorkResult } from '@/server/services/tea
 
 /**
  * Words for Team's Remove dialog (B94). Removing a member releases their open
- * work in this workspace in the same step (migration 0429), so the dialog says
+ * work in this workspace in the same step (migration 0515), so the dialog says
  * how much before the press, from TeamService.openWork: the cycle counts in
  * progress, orders being picked and open deliveries always (a 0 included),
  * and one more line only when they are the local owner of a maintenance
@@ -26,7 +26,7 @@ export const REMOVE_MEMBER_COPY = {
   description: (name: string): string => `${loseAccess(name)} Work released now stays released.`,
   /**
    * Before the read answers, and when the read function is missing (migration
-   * 0429 not there: removing releases nothing), the dialog makes no claim
+   * 0515 not there: removing releases nothing), the dialog makes no claim
    * about releasing.
    */
   descriptionWithoutRelease: loseAccess,
