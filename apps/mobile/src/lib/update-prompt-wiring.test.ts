@@ -42,7 +42,18 @@ function read(file: string): string {
   return readFileSync(path.isAbsolute(file) ? file : path.join(MOBILE_ROOT, file), 'utf8');
 }
 
+// Parsed once per file: several tests walk every source, and the trees are only read.
+const parsed = new Map<string, ts.SourceFile>();
+
 function parse(file: string): ts.SourceFile {
+  const hit = parsed.get(file);
+  if (hit) return hit;
+  const sf = parseFresh(file);
+  parsed.set(file, sf);
+  return sf;
+}
+
+function parseFresh(file: string): ts.SourceFile {
   return ts.createSourceFile(
     file,
     read(file),
@@ -119,6 +130,10 @@ function isInsideCallTo(node: ts.Node, name: string): boolean {
   return false;
 }
 
+// The tests that walk every source file parse the whole app, which is CPU-bound and
+// slow under CI load (5685 ms against the 5 s default), so they get explicit room.
+const SCAN_TIMEOUT = 30_000;
+
 describe('sheets hold the pop-up', () => {
   it('every Modal is the shared one, which holds the pop-up while it is visible', () => {
     const fromReactNative: string[] = [];
@@ -161,7 +176,7 @@ describe('sheets hold the pop-up', () => {
     expect(modal).toContain(
       "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); const { splashOnScreen } = useColdLaunchGate(); return <NativeModal {...props} visible={(props.visible ?? true) && !splashOnScreen} />; }",
     );
-  });
+  }, SCAN_TIMEOUT);
 
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
@@ -301,7 +316,7 @@ describe('the one restart', () => {
       'src/components/error-boundary.tsx handleReload',
       'src/lib/use-ota-updates.ts restartIntoUpdate',
     ]);
-  });
+  }, SCAN_TIMEOUT);
 
   it('restartIntoUpdate is private, shows the launch screen, and is used only as the restart', () => {
     const sf = parse('src/lib/use-ota-updates.ts');
@@ -328,13 +343,13 @@ describe('the one restart', () => {
         expect(read(file), rel(file)).not.toContain('restartIntoUpdate');
       }
     }
-  });
+  }, SCAN_TIMEOUT);
 
   it('no screen reads expo-updates’ useUpdates (the controller reads the native state once)', () => {
     for (const file of SOURCES) {
       expect(callsNamed(parse(file), 'useUpdates'), rel(file)).toEqual([]);
     }
-  });
+  }, SCAN_TIMEOUT);
 
   it('expo-updates keeps its defaults: only the url is set, so it checks at every open from closed and never waits for the download', () => {
     const sf = parse('app.config.ts');
@@ -415,7 +430,7 @@ describe('alerts hold the pop-up', () => {
       }
     }
     expect(calls).toEqual(['app/_layout.tsx (module)']);
-  });
+  }, SCAN_TIMEOUT);
 });
 
 describe('work in progress holds the pop-up', () => {
@@ -451,7 +466,7 @@ describe('work in progress holds the pop-up', () => {
       Object.entries(HOLDS).map(([file, calls]) => [file, calls.map(squeeze)]),
     );
     expect(found).toEqual(expected);
-  });
+  }, SCAN_TIMEOUT);
 
   // A picker, its resize, upload and save are one flow the pop-up cannot see.
   const PICKER = /^(?:ImagePicker\.launch\w+|DocumentPicker\.getDocumentAsync|scanDocumentPages)$/;
@@ -500,7 +515,7 @@ describe('work in progress holds the pop-up', () => {
       });
     }
     expect(shares).toBeGreaterThanOrEqual(1);
-  });
+  }, SCAN_TIMEOUT);
 });
 
 describe('writes in flight are counted, and the drains stop for a restart', () => {
