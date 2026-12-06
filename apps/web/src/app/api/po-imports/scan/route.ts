@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -323,7 +324,7 @@ export async function POST(req: Request) {
         if (e instanceof ModulesUnavailableError) {
           return internalErrorResponse(e, 'po-imports.scan.separate', {
             organizationId: ctx.organizationId,
-            userIdHash: ctx.userId,
+            userIdHash: accountIdHash(ctx.userId),
           });
         }
         const message =
@@ -334,7 +335,7 @@ export async function POST(req: Request) {
           void reportError(e, {
             tag: 'po-imports.scan.separate',
             organizationId: ctx.organizationId,
-            userIdHash: ctx.userId,
+            userIdHash: accountIdHash(ctx.userId),
           });
         }
         failed.push({ fileName: file.fileName, message });
@@ -376,7 +377,7 @@ export async function POST(req: Request) {
     // never answered.
     return serviceErrorResponse(e, 'po-imports.scan', {
       organizationId: ctx.organizationId,
-      userIdHash: ctx.userId,
+      userIdHash: accountIdHash(ctx.userId),
     });
   }
 }

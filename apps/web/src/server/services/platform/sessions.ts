@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { SessionRevokedReason } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { broadcastToChannel } from '@/lib/realtime/broadcast';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -67,7 +68,7 @@ export async function revokeAllSessionsForUser(
   if (error) {
     await reportError(new Error(error.message), {
       tag: 'platform.revoke-sessions',
-      extra: { userId },
+      userIdHash: accountIdHash(userId),
     });
     // `noAnswer`: the database did not answer (no SQLSTATE or PostgREST code:
     // a timeout or network failure), so the revoke may or may not have run.

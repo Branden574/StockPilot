@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { readCurrentMember } from '@/server/lib/current-member';
 
@@ -72,10 +73,11 @@ export async function createNotification(
         void reportError(
           failure.error,
           failure.read === 'profile'
-            ? { tag: 'notifications.create_disabled_check', extra: { userId: args.userId } }
+            ? { tag: 'notifications.create_disabled_check', userIdHash: accountIdHash(args.userId) }
             : {
                 tag: 'notifications.create_member_check',
-                extra: { organizationId: args.organizationId, userId: args.userId },
+                userIdHash: accountIdHash(args.userId),
+                extra: { organizationId: args.organizationId },
               },
         );
       }
@@ -99,7 +101,7 @@ export async function createNotification(
     if (error) {
       void reportError(new Error(error.message), {
         tag: 'notifications.create_insert',
-        extra: { userId: args.userId },
+        userIdHash: accountIdHash(args.userId),
       });
       return null;
     }
@@ -109,7 +111,7 @@ export async function createNotification(
   } catch (err) {
     void reportError(err instanceof Error ? err : new Error(String(err)), {
       tag: 'notifications.create_uncaught',
-      extra: { userId: args.userId },
+      userIdHash: accountIdHash(args.userId),
     });
     return null;
   }

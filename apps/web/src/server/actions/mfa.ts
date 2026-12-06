@@ -335,7 +335,7 @@ export async function verifyEnrollmentAction(input: {
       void reportError(new Error('An authenticator set-up was accepted but its account could not be confirmed'), {
         tag: 'actions.mfa.verify_enrollment_unconfirmed',
         level: 'warning',
-        extra: { userId: session.userId },
+        userIdHash: accountIdHash(session.userId),
       });
     }
     if (afterCode.kind !== 'same') {

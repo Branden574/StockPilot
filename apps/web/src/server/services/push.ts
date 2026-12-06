@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { keepAlive } from '@/server/services/lib/defer';
 
@@ -77,7 +78,7 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
     if (error) {
       void reportError(new Error(error.message), {
         tag: 'push.fetch_tokens',
-        extra: { userId: payload.userId },
+        userIdHash: accountIdHash(payload.userId),
       });
       return 0;
     }
@@ -109,7 +110,8 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
         const text = await res.text().catch(() => '');
         void reportError(new Error(`Expo push ${res.status}: ${text}`), {
           tag: 'push.expo_http',
-          extra: { userId: payload.userId, count: batch.length },
+          userIdHash: accountIdHash(payload.userId),
+          extra: { count: batch.length },
         });
         continue;
       }
@@ -119,7 +121,8 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
         for (const e of json.errors) {
           void reportError(new Error(e.message), {
             tag: 'push.expo_response',
-            extra: { userId: payload.userId, code: e.code ?? 'unknown' },
+            userIdHash: accountIdHash(payload.userId),
+            extra: { code: e.code ?? 'unknown' },
           });
         }
       }
@@ -152,8 +155,8 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
         } else {
           void reportError(new Error(ticket.message ?? 'push ticket failed'), {
             tag: 'push.ticket',
+            userIdHash: accountIdHash(payload.userId),
             extra: {
-              userId: payload.userId,
               code: ticket.details?.error ?? 'unknown',
             },
           });
@@ -164,7 +167,7 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
   } catch (err) {
     void reportError(err instanceof Error ? err : new Error(String(err)), {
       tag: 'push.notify_user_uncaught',
-      extra: { userId: payload.userId },
+      userIdHash: accountIdHash(payload.userId),
     });
     return 0;
   }
