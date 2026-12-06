@@ -165,6 +165,32 @@ describe('ScheduleStatusActions', () => {
     expect(names()).toEqual(['Cancel', 'Start']);
   });
 
+  // B158 review S1: the saved status is the page's only until the page moves
+  // on. After Reopen and Start in the same visit the event is in progress
+  // again, and the buttons are those of an event in progress.
+  it('after a "marked complete, but" answer, Reopen then Start shows Cancel and Mark complete again', async () => {
+    const message =
+      "Event marked complete, but the bundle could not be distributed. Ask a manager to hand it out from the kit's page.";
+    h.update.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'conflict', message, details: { savedStatus: 'completed' } },
+    });
+    const user = userEvent.setup();
+    const view = render(<ScheduleStatusActions eventId="ev-1" currentStatus="in_progress" />);
+    await user.click(screen.getByRole('button', { name: 'Mark complete' }));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(message));
+    view.rerender(<ScheduleStatusActions eventId="ev-1" currentStatus="completed" />);
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(h.update).toHaveBeenLastCalledWith('ev-1', { status: 'scheduled' }));
+    view.rerender(<ScheduleStatusActions eventId="ev-1" currentStatus="scheduled" />);
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() =>
+      expect(h.update).toHaveBeenLastCalledWith('ev-1', { status: 'in_progress' }),
+    );
+    view.rerender(<ScheduleStatusActions eventId="ev-1" currentStatus="in_progress" />);
+    expect(names()).toEqual(['Cancel', 'Mark complete']);
+  });
+
   // B158 (r): a kit handed out from its own page without naming this event
   // does not count for it, so completing the event hands it out again. Mark
   // complete asks first, with the approved sentence.
