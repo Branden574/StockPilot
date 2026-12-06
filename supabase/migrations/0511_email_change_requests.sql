@@ -69,8 +69,11 @@
 -- nothing). Never the bare drop: dropping a table whose foreign key points at
 -- auth.users removes that key's triggers on auth.users, which takes ACCESS
 -- EXCLUSIVE there for an instant; unbounded, it would queue behind any open
--- Auth transaction and every sign-in would queue behind it. So, as one
--- transaction:
+-- Auth transaction and every sign-in would queue behind it. The app's table
+-- is locked first, in the same try, so the revert never holds auth.users
+-- while it waits for a record write in flight (that write waits on
+-- auth.users for its foreign key); a miss on either lock lets both go. So,
+-- as one transaction:
 --   begin;
 --   set local lock_timeout = '900ms';
 --   do $ecr_revert_lock$
@@ -79,6 +82,7 @@
 --     loop
 --       v_try := v_try + 1;
 --       begin
+--         lock table only public.email_change_requests in access exclusive mode nowait;
 --         lock table only auth.users in access exclusive mode nowait;
 --         exit;
 --       exception when lock_not_available then
