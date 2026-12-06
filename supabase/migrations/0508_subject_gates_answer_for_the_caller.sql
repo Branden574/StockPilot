@@ -92,8 +92,11 @@
 -- per call on that path; the release notes carry this batch's measurement.
 --
 -- ── LOCKS ─────────────────────────────────────────────────────────────────
--- The preflight reads catalogs only. The four SQL-language bodies (the two
--- gates and their twins) are parsed when created, which takes
+-- The preflight and the post-check read the catalogs, and their census reads
+-- pg_policies, whose expression text takes AccessShareLock on every table
+-- that has a policy, held until commit (about a second). The four
+-- SQL-language bodies (the two gates and their twins) are parsed when
+-- created, which takes
 -- AccessShareLock on public.warehouses, organization_members, user_profiles
 -- and user_warehouse_assignments until commit. AccessShareLock conflicts
 -- only with ACCESS EXCLUSIVE: no read, write, row lock or autovacuum waits
@@ -103,9 +106,11 @@
 -- function to commit, and the REVOKEs hold AccessShareLock on the roles they
 -- name, so only DDL on those functions or roles would wait. A call already
 -- running finishes on the body it started with. Only an ACCESS EXCLUSIVE on
--- one of those tables, held or queued, makes the file wait; lock_timeout
--- 900ms then ends it with 55P03 and nothing applied, and the push can simply
--- be run again. No table lock is taken up front (no trigger or policy DDL).
+-- one of those tables, or on any table with a policy (the census), held or
+-- queued, makes the file wait; lock_timeout 900ms then ends it with 55P03 and
+-- nothing applied, and the push can simply be run again (proven with
+-- public.suppliers held). No table lock is taken up front (no trigger or
+-- policy DDL).
 --
 -- ── DATA SAFETY ───────────────────────────────────────────────────────────
 -- Tier A: two functions created, five restated, four comments. No row is
