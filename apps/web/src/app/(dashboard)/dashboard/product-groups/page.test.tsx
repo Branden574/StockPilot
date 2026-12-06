@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The Product groups page in the redesign (P4.A1, matrix W-IT-08): the shared
 // page header with the archived view and the review tool as its actions, the
 // roll-up list, its three empty states, and both gates (the sports module,
-// then sports:manage). Two reads for the whole page, the first 100 groups.
+// then sports:manage). Two reads for the whole page: one page of 100 groups
+// with its total, then their roll-ups. Past 100 groups the page says so and
+// links to the other pages (docket B90, part 3: it stopped at 100 silently).
 
 const ctxHolder = vi.hoisted(() => ({
   current: { role: 'manager' as 'owner' | 'manager' | 'staff' },
@@ -24,6 +26,7 @@ vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`redirect:${url}`);
   }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock('next/link', async () => {
   const React = await import('react');
@@ -33,14 +36,14 @@ vi.mock('next/link', async () => {
   };
 });
 vi.mock('@/server/services/context', () => ({ withContext: vi.fn(async () => ({})) }));
-const { list, rollups, listProps } = vi.hoisted(() => ({
-  list: vi.fn(),
+const { listPage, rollups, listProps } = vi.hoisted(() => ({
+  listPage: vi.fn(),
   rollups: vi.fn(async () => new Map()),
   listProps: vi.fn(),
 }));
 vi.mock('@/server/services/product-groups', () => ({
   ProductGroupsService: class {
-    list = list;
+    listPage = listPage;
     rollups = rollups;
   },
 }));
@@ -68,14 +71,21 @@ const GROUP = {
   default_counting_unit: 'pair',
 };
 
-const page = (params: { q?: string; status?: string } = {}) =>
+const page = (params: { q?: string; status?: string; page?: string } = {}) =>
   ProductGroupsPage({ searchParams: Promise.resolve(params) });
+
+const onePage = (groups: unknown[], total = groups.length, n = 1) => ({
+  groups,
+  total,
+  page: n,
+  pageSize: 100,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
   ctxHolder.current = { role: 'manager' };
   ctxHolder.moduleOn = true;
-  list.mockResolvedValue([GROUP]);
+  listPage.mockResolvedValue(onePage([GROUP]));
 });
 
 describe('Product groups page', () => {
@@ -95,7 +105,7 @@ describe('Product groups page', () => {
       'href',
       '/dashboard/product-groups/link',
     );
-    expect(list).toHaveBeenCalledWith({ search: undefined, limit: 100, status: 'active' });
+    expect(listPage).toHaveBeenCalledWith({ search: undefined, status: 'active', page: 1 });
     expect(rollups).toHaveBeenCalledWith(['g-1']);
     expect(listProps).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -114,11 +124,11 @@ describe('Product groups page', () => {
       'href',
       '/dashboard/product-groups?status=active&q=peg',
     );
-    expect(list).toHaveBeenCalledWith({ search: 'peg', limit: 100, status: 'archived' });
+    expect(listPage).toHaveBeenCalledWith({ search: 'peg', status: 'archived', page: 1 });
   });
 
   it('shows each empty state in its own words', async () => {
-    list.mockResolvedValue([]);
+    listPage.mockResolvedValue(onePage([]));
     const { unmount } = render(await page());
     expect(screen.getByText('No product groups yet')).toBeInTheDocument();
     unmount();
@@ -127,6 +137,39 @@ describe('Product groups page', () => {
     second.unmount();
     render(await page({ status: 'archived' }));
     expect(screen.getByText('No archived product groups')).toBeInTheDocument();
+  });
+
+  it('past 100 groups, says the page shows the first 100 and links to the other pages', async () => {
+    listPage.mockResolvedValue(onePage([GROUP], 340));
+    render(await page({ q: 'peg' }));
+    expect(screen.getByText('Showing the first 100 product groups.')).toBeInTheDocument();
+    // The shared pager: its own range line and links that keep the search.
+    const pager = document.querySelector('[data-glass="pager"]') as HTMLElement;
+    expect(pager.textContent).toMatch(/Showing\s*1–100\s*of\s*340/);
+    const next = screen.getByRole('link', { name: /Next/ });
+    expect(next).toHaveAttribute('href', '/dashboard/product-groups?q=peg&page=2');
+  });
+
+  it('the archived view pages keep status=archived', async () => {
+    listPage.mockResolvedValue(onePage([GROUP], 340, 2));
+    render(await page({ status: 'archived', page: '2' }));
+    expect(listPage).toHaveBeenCalledWith({ search: undefined, status: 'archived', page: 2 });
+    const next = screen.getByRole('link', { name: /Next/ });
+    expect(next).toHaveAttribute('href', '/dashboard/product-groups?status=archived&page=3');
+    // Not the first 100 on page 2: the pager alone says which rows these are.
+    expect(screen.queryByText('Showing the first 100 product groups.')).toBeNull();
+  });
+
+  it('shows no notice and no pager at 100 groups or fewer', async () => {
+    listPage.mockResolvedValue(onePage([GROUP], 100));
+    render(await page());
+    expect(screen.queryByText('Showing the first 100 product groups.')).toBeNull();
+    expect(document.querySelector('[data-glass="pager"]')).toBeNull();
+  });
+
+  it('reads a hand-typed page that is not a number as page 1', async () => {
+    render(await page({ page: 'abc' }));
+    expect(listPage).toHaveBeenCalledWith({ search: undefined, status: 'active', page: 1 });
   });
 
   it('keeps both gates: the module, then sports:manage', async () => {
