@@ -52,13 +52,13 @@ select is(
   (select md5(qual) from pg_policies
     where schemaname = 'public' and tablename = 'cycle_counts' and policyname = 'cycle_counts_select'),
   '4b9cb776a93d776620be4a6919b04ac3',
-  'cycle_counts_select: for a holder of cycle_counts:read or stock:adjust (0460), every count for a manager or an all-warehouses member, else my warehouses'' counts and my no-warehouse counts (assigned to me or with a line in my warehouses); canReadCount restates it'
+  'cycle_counts_select: for a holder of cycle_counts:read or stock:adjust (0513), every count for a manager or an all-warehouses member, else my warehouses'' counts and my no-warehouse counts (assigned to me or with a line in my warehouses); canReadCount restates it'
 );
 select is(
   (select md5(qual) from pg_policies
     where schemaname = 'public' and tablename = 'cycle_count_lines' and policyname = 'cycle_count_lines_select'),
   '3c83884b59a90c1dc25ec74fa919be5c',
-  'cycle_count_lines_select: for a holder of cycle_counts:read or stock:adjust (0460), manager, or my warehouse and a readable item; canReadCountLine restates it'
+  'cycle_count_lines_select: for a holder of cycle_counts:read or stock:adjust (0513), manager, or my warehouse and a readable item; canReadCountLine restates it'
 );
 select is(
   (select md5(qual) from pg_policies

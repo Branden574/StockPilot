@@ -625,7 +625,7 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/exception-occurrences.ts::exception_recount_facts': [
     'takes_org',
-    "Passes the active organization; reads only (0460, STABLE), only that organization's exceptions.",
+    "Passes the active organization; reads only (0513, STABLE), only that organization's exceptions.",
   ],
   'server/services/exception-occurrences.ts::exceptions_sync': [
     'takes_org',

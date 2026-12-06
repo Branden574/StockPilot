@@ -215,14 +215,14 @@ select ok(pg_temp.page_facts() like '%iMove:-:-%' and pg_temp.page_facts() like 
 set local "request.jwt.claim.sub" to :'stS';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P3 staff South: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'vwN';
-select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'vwN'), 'P4 viewer North: the item page equals the direct read of a count-permission holder in her warehouses (the card is by design, 0460)');
-select ok(pg_temp.direct_facts() !~ ':c', 'P4b viewer North: her own direct line read shows no count (0460)');
+select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'vwN'), 'P4 viewer North: the item page equals the direct read of a count-permission holder in her warehouses (the card is by design, 0513)');
+select ok(pg_temp.direct_facts() !~ ':c', 'P4b viewer North: her own direct line read shows no count (0513)');
 set local "request.jwt.claim.sub" to :'st0';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P5 staff with no warehouse: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'flag0';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P6 flagged staff with no assignment rows: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'flagCat';
-select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'flagCat'), 'P7 flagged viewer limited to a category: the item page equals the direct read of a count-permission holder with her scope (by design, 0460)');
+select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'flagCat'), 'P7 flagged viewer limited to a category: the item page equals the direct read of a count-permission holder with her scope (by design, 0513)');
 set local "request.jwt.claim.sub" to :'seat';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P8 expired Act-as seat: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'dis';
@@ -230,7 +230,7 @@ select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P9 disabled account: th
 set local "request.jwt.claim.sub" to :'multi';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P10 staff here, manager elsewhere: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'catVw';
-select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'catVw'), 'P11 viewer limited to a category: the item page equals the direct read of a count-permission holder with her scope (by design, 0460)');
+select is(pg_temp.page_facts(), pg_temp.direct_facts_with_count_read(:'catVw'), 'P11 viewer limited to a category: the item page equals the direct read of a count-permission holder with her scope (by design, 0513)');
 set local "request.jwt.claim.sub" to :'chSt';
 select is(pg_temp.page_facts(), pg_temp.direct_facts(), 'P12 staff limited to a charter: the item page equals the direct read');
 set local "request.jwt.claim.sub" to :'mgr2';

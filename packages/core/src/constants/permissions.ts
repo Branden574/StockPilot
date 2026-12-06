@@ -515,7 +515,7 @@ export const FULLY_GRANTABLE_PERMISSIONS: ReadonlySet<Permission> = new Set<Perm
   // who needs every warehouse gets the all-warehouses flag. Within the
   // member's warehouses the app-layer gate is the sole restriction, so a
   // grant is fully effective there. cycle_counts and cycle_count_lines also
-  // ask for cycle_counts:read or stock:adjust in the database (0460).
+  // ask for cycle_counts:read or stock:adjust in the database (0513).
   'cycle_counts:read',
   'schedule:read',
   'bundles:read',

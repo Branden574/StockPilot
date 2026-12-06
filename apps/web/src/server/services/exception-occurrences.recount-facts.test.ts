@@ -4,7 +4,7 @@ import { makeServiceContext, makeSupabaseStub, servedLikePostgrest, type MockCal
 
 /**
  * The Exception Center reads what each recount came to through one function,
- * exception_recount_facts (migration 0460), with the caller's own client: for
+ * exception_recount_facts (migration 0513), with the caller's own client: for
  * the exceptions the caller may see, the counts each names, the line of the
  * exception's item in its open and closed recounts, and an open recount's
  * progress. So every member who may read an exception sees the same recount

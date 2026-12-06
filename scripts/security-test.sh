@@ -1503,11 +1503,11 @@ PGTAP_TESTS=(
   supabase/tests/0512_cycle_count_item_page_parity.test.sql
 
   # Cycle count rows are read by members who hold a count permission
-  # (0460, docket S93): both read rules also ask cycle_counts:read or
+  # (0513, docket S93): both read rules also ask cycle_counts:read or
   # stock:adjust, as hashed sets once per statement; progress follows; the
   # Exception Center's recount facts come from exception_recount_facts, for
   # an exception the caller may see and that exception's item only.
-  supabase/tests/0460_cycle_count_reads_follow_count_permission.test.sql
+  supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
@@ -1582,7 +1582,7 @@ WEB_TESTS=(
   src/server/services/exception-occurrences.confirm.test.ts
   src/app/api/v1/exceptions/confirm-count-route.test.ts
   src/server/actions/exceptions.confirm.test.ts
-  # Exception recount facts (0460): one function read with the active
+  # Exception recount facts (0513): one function read with the active
   # organization; only "function missing" (PGRST202 or 42883 naming it) takes
   # the direct read; any other error, or an answer that is not a list, fails
   # the list and the detail.

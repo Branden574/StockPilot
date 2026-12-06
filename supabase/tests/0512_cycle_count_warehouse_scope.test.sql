@@ -266,10 +266,10 @@ select is(pg_temp.scans_seen(), '(none)', 'A3 flag staff: only her own scans (no
 select is(pg_temp.objects_seen(), '(none)', 'O3 flag staff: no scan photo by her own token (the app signs them with the service role)');
 
 set local "request.jwt.claim.sub" to :'vwAll';
--- S93 (0460): a viewer holds no count permission, so she reads no count; the
+-- S93 (0513): a viewer holds no count permission, so she reads no count; the
 -- warehouse rule for a viewer who holds one is C12 and C13 (the auditors).
-select is(pg_temp.counts_seen(), '(none)', 'C4 viewer with the flag: no count (she holds no count permission, 0460)');
-select is(pg_temp.lines_seen(), '(none)', 'L4 flag viewer: no line (0460)');
+select is(pg_temp.counts_seen(), '(none)', 'C4 viewer with the flag: no count (she holds no count permission, 0513)');
+select is(pg_temp.lines_seen(), '(none)', 'L4 flag viewer: no line (0513)');
 select is(pg_temp.scans_seen(), '(none)', 'A4 flag viewer: no one else''s scans');
 
 set local "request.jwt.claim.sub" to :'stN';
@@ -317,14 +317,14 @@ select is(pg_temp.q_rb($$select coalesce((public.release_cycle_count('c5480000-0
   'released', 'X1 staff North: the assignee releases her own count');
 
 set local "request.jwt.claim.sub" to :'vwN';
-select is(pg_temp.counts_seen(), '(none)', 'C6 viewer North: no count (she holds no count permission, 0460; C12 is the same warehouse with the permission)');
-select is(pg_temp.lines_seen(), '(none)', 'L6 viewer North: no line (0460)');
+select is(pg_temp.counts_seen(), '(none)', 'C6 viewer North: no count (she holds no count permission, 0513; C12 is the same warehouse with the permission)');
+select is(pg_temp.lines_seen(), '(none)', 'L6 viewer North: no line (0513)');
 select is(pg_temp.scans_seen(), '(none)', 'A6 viewer North: no scans');
 select is(pg_temp.objects_seen(), '(none)', 'O6 viewer North: no scan photo');
 select is(pg_temp.q($$select min(total_count)::text from public.cycle_counts_page('c5480000-0000-4000-8000-00000000000a', p_page_size => 100)$$),
-  null, 'P4 viewer North: an empty list (0460)');
+  null, 'P4 viewer North: an empty list (0513)');
 select is(pg_temp.snapshot_seen(array['c5480000-0000-4000-8000-0000000000c1']::uuid[]),
-  '(none)', 'N2 viewer North: the snapshot read gets no count (0460; the route also refuses her)');
+  '(none)', 'N2 viewer North: the snapshot read gets no count (0513; the route also refuses her)');
 select is(pg_temp.n_rb($$update public.cycle_count_lines set counted_quantity = 3
      where cycle_count_id = 'c5480000-0000-4000-8000-0000000000e1'$$),
   '0', 'W1v viewer North: records no line');

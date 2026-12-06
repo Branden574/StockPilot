@@ -1,7 +1,7 @@
--- supabase/tests/0460_cycle_count_reads_follow_count_permission.test.sql
--- pgTAP proof for migration 0460: cycle count rows are read by members who
+-- supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
+-- pgTAP proof for migration 0513: cycle count rows are read by members who
 -- hold a count permission (cycle_counts:read or stock:adjust), on top of the
--- warehouse rule of 0452; the Exception Center reads its recount facts
+-- warehouse rule of 0512; the Exception Center reads its recount facts
 -- through exception_recount_facts.
 --
 -- C/L. What each persona reads directly (the Data API's path): an owner, an
@@ -236,7 +236,7 @@ set local "request.jwt.claim.sub" to :'mgrOff';
 select is(pg_temp.counts_seen(), '(none)', 'C4 a manager whose two count permissions were revoked reads no count');
 select is(pg_temp.lines_seen(), '(none)', 'L4 nor any line');
 set local "request.jwt.claim.sub" to :'stN';
-select is(pg_temp.counts_seen(), 'done n', 'C5 counter (staff North): the counts of her warehouse, as under 0452');
+select is(pg_temp.counts_seen(), 'done n', 'C5 counter (staff North): the counts of her warehouse, as under 0512');
 select is(pg_temp.lines_seen(), 'done:2 n:2', 'L5 counter: their lines');
 set local "request.jwt.claim.sub" to :'stOff';
 select is(pg_temp.counts_seen(), '(none)', 'C6 staff whose two count permissions were revoked reads no count');
@@ -420,13 +420,13 @@ select is(pg_temp.q($$select string_agg(polname, ',' order by polname) from pg_p
        and pg_get_expr(polqual, polrelid) like '%rls_all_warehouses_org_ids()%'
        and pg_get_expr(polqual, polrelid) like '%my_warehouse_ids()%'
        and pg_get_expr(polqual, polrelid) like '%rls_cc_unheaded_count_ids()%'$$),
-  'cycle_counts_select', 'S8 the count rule keeps 0452''s warehouse terms');
+  'cycle_counts_select', 'S8 the count rule keeps 0512''s warehouse terms');
 select is(pg_temp.q($$select string_agg(polname, ',' order by polname) from pg_policy
      where polrelid = 'public.cycle_count_lines'::regclass
        and pg_get_expr(polqual, polrelid) like '%rls_manager_org_ids()%'
        and pg_get_expr(polqual, polrelid) like '%my_warehouse_ids()%'
        and pg_get_expr(polqual, polrelid) like '%inventory_items%'$$),
-  'cycle_count_lines_select', 'S9 the line rule keeps 0452''s warehouse and item terms');
+  'cycle_count_lines_select', 'S9 the line rule keeps 0512''s warehouse and item terms');
 
 -- ══ The other read rules' writes: a counter still records, a viewer does not ═
 set local role authenticated;
@@ -625,7 +625,7 @@ begin
      and l.cycle_count_id = c.id
      and l.item_id = x.item_id
     -- An open recount's progress: the lines the caller's warehouses hold
-    -- whose item they may read (a manager: every line), as 0452's line rule
+    -- whose item they may read (a manager: every line), as 0512's line rule
     -- reads them.
     left join lateral (
       select count(*)::bigint as line_total,

@@ -8,8 +8,8 @@
 -- the member's override, else the role's override, else the role default;
 -- an accepted, unexpired seat on an account that is not disabled). Both are
 -- sets the planner hashes once per statement (0279), never a call per row.
---   count  0452's rule AND its organization is in "counts"
---   line   0452's rule AND its count's organization is in "counts"
+--   count  0512's rule AND its organization is in "counts"
+--   line   0512's rule AND its count's organization is in "counts"
 -- Role defaults: owner, admin, manager and staff hold both; a viewer holds
 -- neither until granted one (an auditor gets cycle_counts:read). The web's
 -- count pages, the count PDF and the phone sync ask the same pair
@@ -45,14 +45,14 @@
 -- ── WHAT THIS MIGRATION DOES ───────────────────────────────────────────────
 --   0. Preflight: the policy texts on both tables, the bodies this file
 --      builds on or restates, their owners and security modes are the ones it
---      was proven against (as 0452 left them); the new name is free.
+--      was proven against (as 0512 left them); the new name is free.
 --   1. One lock prelude.
 --   2. exception_recount_facts created: STABLE SECURITY DEFINER, search_path
 --      '', owner postgres, EXECUTE revoked from PUBLIC and anon, granted to
 --      authenticated and service_role.
 --   3. cycle_count_line_progress restated (same signature, result, STABLE,
 --      SECURITY DEFINER, search_path public, owner and grants).
---   4. cycle_counts_select and cycle_count_lines_select recreated: 0452's
+--   4. cycle_counts_select and cycle_count_lines_select recreated: 0512's
 --      bodies with the permission term added.
 --   5. notify pgrst, 'reload schema' (PostgREST learns the new function at
 --      commit).
@@ -66,7 +66,7 @@
 -- role. The SQL function and the line rule read cycle_counts,
 -- cycle_count_lines and inventory_items when created (ACCESS SHARE). One
 -- prelude takes all of them at once, NOWAIT, retrying up to 40 times 50-150
--- ms apart holding nothing between attempts (0390, 0420, 0452); after it no
+-- ms apart holding nothing between attempts (0390, 0420, 0512); after it no
 -- statement takes a new table lock. From the prelude to commit
 -- (milliseconds), count reads and writes, sign-ins, token refreshes and
 -- storage reads wait. lock_timeout 900ms bounds anything unforeseen.
@@ -78,7 +78,7 @@
 --
 -- ── ROLLBACK (the owner's call only) ───────────────────────────────────────
 -- A forward migration: recreate cycle_counts_select and
--- cycle_count_lines_select from 0452_cycle_count_warehouse_scope.sql,
+-- cycle_count_lines_select from 0512_cycle_count_warehouse_scope.sql,
 -- restate cycle_count_line_progress from the same file, and drop
 -- exception_recount_facts (the web reads the recount facts directly when the
 -- function is missing). The migration stays recorded as applied, and the
@@ -400,7 +400,7 @@ comment on function public.exception_recount_facts(uuid, uuid[]) is
   'never another count. No signed-in user: no rows; over 500 ids: 22023 too_many_exceptions. STABLE SECURITY '
   'DEFINER, search_path empty; EXECUTE to authenticated and service_role.';
 
--- ═══ 3. Line progress (0358, 0452) counts lines only for count readers ═══
+-- ═══ 3. Line progress (0358, 0512) counts lines only for count readers ═══
 create or replace function public.cycle_count_line_progress(
   p_organization_id uuid,
   p_count_ids       uuid[]
@@ -469,7 +469,7 @@ comment on function public.cycle_count_line_progress(uuid, uuid[]) is
   'execute.';
 
 -- ═══ 4. The two read rules ════════════════════════════════════════════════
--- 0452's bodies, each with the count permission term.
+-- 0512's bodies, each with the count permission term.
 drop policy if exists cycle_counts_select on public.cycle_counts;
 create policy cycle_counts_select on public.cycle_counts
   for select to authenticated
