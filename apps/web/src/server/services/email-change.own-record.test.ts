@@ -927,6 +927,54 @@ describe('a password change cancels a pending email change (S121 N2)', () => {
     expect(generateLink).not.toHaveBeenCalled();
   });
 
+  it('a not_found other than "nothing pending" is a failure: tried again, reported, and the record removed', async () => {
+    ownChange(NEW);
+    auth.sentAt = null;
+    // The first read (is anything pending?) answers; every later read of the
+    // account fails, so Cancel's own load answers not_found ("Account not found.").
+    const usual = getUserById.getMockImplementation()!;
+    let reads = 0;
+    getUserById.mockImplementation(async (id: string) =>
+      reads++ === 0 ? usual(id) : { data: { user: null }, error: { message: 'down' } },
+    );
+    await expect(
+      service.cancelEmailChangeAfterPasswordSet({ userId: USER_ID, reason: 'password_changed' }),
+    ).resolves.toBe('failed');
+    expect(failureReports()).toHaveLength(1);
+    expect(records[USER_ID]).toBeUndefined();
+  });
+
+  for (const [label, field] of [
+    ['a disabled account', 'disabled_at'],
+    ['a deleted (tombstoned) profile', 'deleted_at'],
+  ] as const) {
+    it(`${label}: the change is still cancelled (the account-status refusal is for a person's own Cancel, not this one)`, async () => {
+      ownChange(NEW);
+      auth.sentAt = null;
+      (profile as Record<string, unknown>)[field] = '2026-12-01T00:00:00.000Z';
+      try {
+        await expect(
+          service.cancelEmailChangeAfterPasswordSet({
+            userId: USER_ID,
+            reason: 'password_reset_forced',
+          }),
+        ).resolves.toBe('cancelled');
+        expect(rpc).toHaveBeenCalledWith('cancel_pending_email_change', { p_user_id: USER_ID });
+        expect(auth.pending).toBeNull();
+        expect(records[USER_ID]).toBeUndefined();
+        expect(cancelledRows()[0]!.metadata).toMatchObject({ reason: 'password_reset_forced' });
+        expect(failureReports()).toEqual([]);
+        // A person's own Cancel on such an account is still refused.
+        ownChange(NEW);
+        await expect(cancelEmailChange({ userId: USER_ID, source: 'web' })).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+      } finally {
+        (profile as Record<string, unknown>)[field] = null;
+      }
+    });
+  }
+
   it('an account that cannot be read never throws: reported, answered failed', async () => {
     ownChange(NEW);
     getUserById.mockResolvedValue({ data: { user: null }, error: { message: 'down' } });

@@ -896,18 +896,35 @@ export async function resendEmailChange(args: {
 /**
  * Abandons a pending change. GoTrue exposes no cancel, so this goes through
  * `cancel_pending_email_change(uuid)` (mig 0345) — service_role only, and it
- * can only clear pending state; it cannot set an email.
+ * can only clear pending state; it cannot set an email. A person's own
+ * Cancel: a disabled or deleted account is refused first (loadProfileGuard).
  */
 export async function cancelEmailChange(args: {
   userId: string;
   source: 'web' | 'mobile';
-  /** Set when a new password cancels the change (cancelEmailChangeAfterPasswordSet); the audit row's reason. */
-  reason?: PasswordSetReason;
 }): Promise<{ cancelled: boolean }> {
   await loadProfileGuard(args.userId);
+  const done = await cancelPendingChange(args);
+  if (done === 'nothing_pending') throw new ServiceError('not_found', 'No email change is pending.');
+  return done;
+}
+
+/**
+ * The cancel itself, shared by a person's own Cancel (cancelEmailChange) and
+ * the cancel after a new password (cancelEmailChangeAfterPasswordSet), which
+ * runs whatever the account's status: clearing a pending change is always the
+ * safe direction. Answers 'nothing_pending' when nothing is pending; any
+ * other trouble throws.
+ */
+async function cancelPendingChange(args: {
+  userId: string;
+  source: 'web' | 'mobile';
+  /** Set when a new password cancels the change; the audit row's reason. */
+  reason?: PasswordSetReason;
+}): Promise<{ cancelled: boolean } | 'nothing_pending'> {
   const user = await loadAuthUser(args.userId);
   const pending = user.new_email?.trim() ? user.new_email : null;
-  if (!pending) throw new ServiceError('not_found', 'No email change is pending.');
+  if (!pending) return 'nothing_pending';
 
   // Cancel works for any pending change; the record only decides whether
   // this is the first time the app meets one it did not start. A record that
@@ -952,10 +969,14 @@ export type PasswordSetReason = 'password_changed' | 'password_reset' | 'passwor
  * reset; email-change-own-record.guard.test.ts holds that), AFTER the new
  * password is set, for the account it was set for.
  *
- * It is Cancel (cancelEmailChange): the Auth server's pending state cleared,
- * the record removed, one `user.email.change_cancelled` row with `reason`
- * naming the path (and the not-started row first, when the app did not
- * start the change). Nothing pending: nothing is done or written.
+ * It is Cancel (cancelPendingChange, the step cancelEmailChange runs): the
+ * Auth server's pending state cleared, the record removed, one
+ * `user.email.change_cancelled` row with `reason` naming the path (and the
+ * not-started row first, when the app did not start the change). Nothing
+ * pending: nothing is done or written. Unlike a person's own Cancel it runs
+ * for a disabled or deleted account too: those are where a change chosen
+ * with the old password matters most (the forced reset), and clearing it is
+ * always the safe direction.
  *
  * Never throws, and never undoes or blocks the password change: the caller
  * goes on whatever this answers. A cancel that fails is tried once more (a
@@ -975,11 +996,12 @@ export async function cancelEmailChangeAfterPasswordSet(args: {
       const now = await pendingAtAuthServer(args.userId);
       if (now === undefined) throw new Error('the account could not be read');
       if (now.pending === null) return 'none';
-      await cancelEmailChange({ userId: args.userId, source: 'web', reason: args.reason });
-      return 'cancelled';
-    } catch (e) {
+      const done = await cancelPendingChange({ userId: args.userId, source: 'web', reason: args.reason });
       // Gone between the read and the cancel: nothing is pending any more.
-      if (e instanceof ServiceError && e.code === 'not_found') return 'none';
+      // Only this answer means so; every thrown error (a not_found from a
+      // read included) is a failure, tried again, then reported.
+      return done === 'nothing_pending' ? 'none' : 'cancelled';
+    } catch (e) {
       failure = e;
     }
   }
