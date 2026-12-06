@@ -1,5 +1,45 @@
 import type { ExpoConfig } from 'expo/config';
 
+/** The version of the App Store binary built from this tree (see `version` below). */
+export const STORE_VERSION = '1.5.0';
+
+const PLAIN_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+
+/**
+ * The `version` this config resolves, and with runtimeVersion.policy
+ * 'appVersion' the runtime version a phone update is published for.
+ *
+ * STORE_VERSION, unless OTA_LEGACY_RUNTIME names an OLDER runtime: then that
+ * runtime, so `pnpm release:ota` (scripts/release-ota.sh) can publish the same
+ * JavaScript a second time for the phones still on that App Store binary. Only
+ * that script sets it, for that one publish. It throws, so that nothing builds
+ * or publishes, when the value is empty, not three plain numbers, not older
+ * than STORE_VERSION, or set in an EAS build (EAS_BUILD): a store binary
+ * always carries STORE_VERSION. release-ota-legacy.test.ts pins this, and that
+ * no eas.json build profile sets the name.
+ */
+export function resolveAppVersion(env: Record<string, string | undefined> = process.env): string {
+  const legacy = env.OTA_LEGACY_RUNTIME;
+  if (legacy === undefined) return STORE_VERSION;
+  if (env.EAS_BUILD) {
+    throw new Error('OTA_LEGACY_RUNTIME is set in an EAS build. Store builds always carry STORE_VERSION; remove it from the build environment.');
+  }
+  const old = PLAIN_VERSION.exec(legacy);
+  const store = PLAIN_VERSION.exec(STORE_VERSION);
+  if (!old || !store) {
+    throw new Error(`OTA_LEGACY_RUNTIME must be a runtime version such as 1.4.0, not '${legacy}'.`);
+  }
+  for (let i = 1; i <= 3; i++) {
+    const a = Number(old[i]);
+    const b = Number(store[i]);
+    if (a !== b) {
+      if (a < b) return legacy;
+      break;
+    }
+  }
+  throw new Error(`OTA_LEGACY_RUNTIME ${legacy} is not older than the store version ${STORE_VERSION}.`);
+}
+
 const config: ExpoConfig = {
   name: 'StockPilot',
   slug: 'stockpilot',
@@ -30,12 +70,37 @@ const config: ExpoConfig = {
   // runtime's OTA history and gets served a bundle importing a module it does
   // not contain.
   //
+  // (The 1.4.0 binary that shipped, iOS build 54 from 79e126619, still holds
+  // vision-camera and Nitro; the size count was reverted in #177/#178 and the
+  // packages left the tree, so later 1.4.0 updates simply never load them.)
+  //
+  // 1.5.0 (store build prepared 2026-12-06) is the first binary since build
+  // 54. What only a new binary can deliver, compared with build 54:
+  //   - the plain launch screen (B150, #586): a transparent pixel on the
+  //     loading animation's ground instead of the icon, and, because the
+  //     restart screen follows the installed binary (src/lib/launch-look.ts),
+  //     the plain restart screen too;
+  //   - Liquid Glass embedded as OPT-IN (eas.json build.production.env): the
+  //     JavaScript inside the binary, which runs until the first phone update
+  //     arrives, offers Liquid Glass without turning it on; build 54 embeds no
+  //     rollout, which the app reads as off;
+  //   - the Expo SDK 57 native code at its current patches (expo 57.0.12 ->
+  //     57.0.22, React Native 0.86.2 -> 0.86.3, #196/#395) and expo-glass-effect
+  //     57.0.3 as a direct dependency (#486), which phones so far ran as
+  //     JavaScript over the build 54 native code;
+  //   - no vision-camera / Nitro pods (removed in #177, #178 and SP-105).
+  // Its embedded JavaScript also carries everything already sent to 1.4.0 by
+  // phone updates, the Settings > Delete my account sheet (#777) included.
+  //
   // BUMPING THIS SPLITS THE OTA AUDIENCE. runtimeVersion.policy is
-  // 'appVersion', so an update published from this commit reaches 1.4.0
-  // installs ONLY — which is ZERO devices until this build ships and users
-  // update. Anyone still on 1.3.0 keeps receiving 1.3.0 updates and must be
-  // served from a version-string-reverted tree until they upgrade.
-  version: '1.4.0',
+  // 'appVersion', so an update published from this tree reaches 1.5.0
+  // installs only. Phones on the 1.4.0 binary keep receiving updates because
+  // `pnpm release:ota` publishes every update twice: for 1.5.0, and for 1.4.0
+  // with OTA_LEGACY_RUNTIME=1.4.0 (resolveAppVersion above), after checking
+  // that this tree's native surface still matches the 1.4.0 binary
+  // (scripts/ota-legacy/). Retire the 1.4.0 leg in scripts/release-ota.sh
+  // once those phones have upgraded.
+  version: resolveAppVersion(),
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   // `newArchEnabled` used to live here. Expo SDK 55 REMOVED it from the app
@@ -176,10 +241,9 @@ const config: ExpoConfig = {
     // The launch screen is part of the app binary, so a change here reaches
     // phones only with a new store build, never with a phone update; the
     // restart screen follows the installed binary (src/lib/launch-look.ts).
-    // That choice reads the binary's runtime version, so a binary built from
-    // this tree while `version` above is still 1.4.0 has this plain launch
-    // screen but shows the icon restart screen; the plain restart screen
-    // first runs on a build whose version is above 1.4.0.
+    // That choice reads the binary's runtime version: 1.4.0 binaries show the
+    // icon restart screen, and 1.5.0, the first build with this plain launch
+    // screen, shows the plain one.
     // app-config.native-contract.test.ts pins the colour and the image.
     [
       'expo-splash-screen',

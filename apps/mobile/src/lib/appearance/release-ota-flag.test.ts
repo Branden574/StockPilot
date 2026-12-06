@@ -27,17 +27,28 @@ import { afterEach, describe, expect, it } from 'vitest';
  * same helper (scripts/liquid-glass-rollout.sh): the simulator-ota-test build
  * embeds default, and a test update without the flag would turn it to classic.
  *
+ * `pnpm release:ota` publishes every update twice, for the store runtime
+ * (1.5.0) and for the runtime 1.4.0 binary (OTA_LEGACY_RUNTIME=1.4.0), each
+ * with the same rollout, message and channel and its own source map upload;
+ * the 1.4.0 publish only when the tree's native surface still matches that
+ * binary (scripts/ota-legacy/native-set.mjs). Those tests are the second half
+ * of this file.
+ *
  * The real script runs in a throwaway copy of the app folder with a stub
- * `pnpm` on PATH (it records its arguments and the flag it was given, writes
- * a harmless bundle file for the test script's host check, and exits 0), a
- * stub scene guard and a FAKE .env.local with dummy values. No eas-cli and no
- * network: the stub stands in for every pnpm call.
+ * `pnpm` on PATH (it records its arguments, the flag and OTA_LEGACY_RUNTIME
+ * as it was given them, answers the runtime probe and the native check the
+ * way the test asks, prints an `eas update --json` answer for the runtime it
+ * was given, writes a harmless bundle file for the test script's host check,
+ * and exits 0), a stub scene guard and a FAKE .env.local with dummy values.
+ * No eas-cli and no network: the stub stands in for every pnpm call; only the
+ * summary of the `eas update --json` answer runs the real native-set.mjs.
  */
 const MOBILE = path.resolve(__dirname, '../../..');
 const SCRIPTS = path.join(MOBILE, 'scripts');
 const SCRIPT = path.join(SCRIPTS, 'release-ota.sh');
 const TEST_SCRIPT = path.join(SCRIPTS, 'release-ota-test.sh');
 const HELPER = path.join(SCRIPTS, 'liquid-glass-rollout.sh');
+const NATIVE_SET = path.join(SCRIPTS, 'ota-legacy', 'native-set.mjs');
 
 /** Dummy values only: the real .env.local is never read. */
 const FAKE_ENV = [
@@ -49,14 +60,26 @@ const FAKE_ENV = [
   '',
 ].join('\n');
 
+interface Call {
+  args: string;
+  /** EXPO_PUBLIC_LIQUID_GLASS as the call got it. */
+  flag: string;
+  /** OTA_LEGACY_RUNTIME as the call got it ('<unset>' when it was not set). */
+  legacy: string;
+}
+
 interface Run {
   status: number | null;
   stdout: string;
   stderr: string;
-  /** One line per pnpm call: its arguments, then the flag as it reached it. */
-  calls: { args: string; flag: string }[];
+  /** Every pnpm call, in order. */
+  calls: Call[];
+  /** Only the eas update and source map upload calls: what publishes. */
+  publishes: Call[];
   sceneRan: boolean;
 }
+
+const isPublish = (c: Call) => /eas-cli@|@sentry\/cli@/.test(c.args);
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -68,6 +91,18 @@ function run(opts: {
   envLocal?: string;
   /** The test channel script, with these arguments (default: release-ota.sh -m ...). */
   testChannel?: string[];
+  /** release-ota.sh with these arguments instead of -m 'Fictional test update'. */
+  args?: string[];
+  /** Exit status the stub's native check gives (default 0: matches). */
+  nativeStatus?: number;
+  /** The runtime the stub's eas update reports, whatever it was given. */
+  easRuntime?: string;
+  /** The stub's eas update fails when it is given this runtime. */
+  easFailRuntime?: string;
+  /** OTA_LEGACY_RUNTIME in the caller's environment. */
+  callerLegacy?: string;
+  /** Changes the copy of release-ota.sh (the real file is never touched). */
+  scriptEdit?: (text: string) => string;
 }): Run {
   const root = mkdtempSync(path.join(os.tmpdir(), 'release-ota-flag-'));
   dirs.push(root);
@@ -77,11 +112,16 @@ function run(opts: {
   const sceneLog = path.join(root, 'scene.log');
   mkdirSync(path.join(app, 'scripts'), { recursive: true });
   mkdirSync(bin);
-  copyFileSync(SCRIPT, path.join(app, 'scripts', 'release-ota.sh'));
+  writeFileSync(
+    path.join(app, 'scripts', 'release-ota.sh'),
+    (opts.scriptEdit ?? ((t: string) => t))(readFileSync(SCRIPT, 'utf8')),
+  );
   copyFileSync(TEST_SCRIPT, path.join(app, 'scripts', 'release-ota-test.sh'));
   if (existsSync(HELPER)) {
     copyFileSync(HELPER, path.join(app, 'scripts', 'liquid-glass-rollout.sh'));
   }
+  mkdirSync(path.join(app, 'scripts', 'ota-legacy'));
+  copyFileSync(NATIVE_SET, path.join(app, 'scripts', 'ota-legacy', 'native-set.mjs'));
   writeFileSync(
     path.join(app, 'scripts', 'refuse-uncommitted-scene.sh'),
     `#!/bin/bash\necho ran >> '${sceneLog}'\nexit 0\n`,
@@ -93,9 +133,23 @@ function run(opts: {
       '#!/bin/bash',
       `printf 'ARGS %s\\n' "$*" >> '${log}'`,
       `printf 'FLAG %s\\n' "\${EXPO_PUBLIC_LIQUID_GLASS-<unset>}" >> '${log}'`,
+      `printf 'LEGACY %s\\n' "\${OTA_LEGACY_RUNTIME-<unset>}" >> '${log}'`,
       // The bundle release-ota-test.sh checks for lab hosts: none here.
       'mkdir -p dist/_expo/static/js/ios',
       "printf 'fictional bundle\\n' > dist/_expo/static/js/ios/entry-stub.hbc",
+      'case "$*" in',
+      // What app.config.ts resolves: the store version, or the legacy one.
+      '  "exec node scripts/ota-legacy/native-set.mjs runtime") echo "${OTA_LEGACY_RUNTIME:-1.5.0}"; exit 0 ;;',
+      '  "exec node scripts/ota-legacy/native-set.mjs check "*)',
+      '    if [[ "$STUB_NATIVE_STATUS" == 3 ]]; then echo "  - native module fictional-native-module@1.0.0 is not in the binary" >&2; fi',
+      '    exit "$STUB_NATIVE_STATUS" ;;',
+      '  "exec node scripts/ota-legacy/native-set.mjs summarize "*) shift 2; exec "$STUB_NODE" "$@" ;;',
+      '  *"eas-cli@"*" update "*)',
+      '    rt="${STUB_EAS_RUNTIME:-${OTA_LEGACY_RUNTIME:-1.5.0}}"',
+      '    if [[ "${OTA_LEGACY_RUNTIME:-1.5.0}" == "$STUB_EAS_FAIL_RUNTIME" ]]; then echo "fictional eas failure" >&2; exit 1; fi',
+      '    printf \'[{"id":"ios-%s","group":"group-for-%s","runtimeVersion":"%s","platform":"ios"},{"id":"android-%s","group":"group-for-%s","runtimeVersion":"%s","platform":"android"}]\\n\' "$rt" "$rt" "$rt" "$rt" "$rt" "$rt"',
+      '    exit 0 ;;',
+      'esac',
       'exit 0',
       '',
     ].join('\n'),
@@ -103,11 +157,20 @@ function run(opts: {
   chmodSync(path.join(bin, 'pnpm'), 0o755);
 
   // A minimal environment: nothing of the runner's own shell reaches the script.
-  const env: Record<string, string> = { PATH: `${bin}:/usr/bin:/bin`, HOME: root };
+  const env: Record<string, string> = {
+    PATH: `${bin}:/usr/bin:/bin`,
+    HOME: root,
+    // The stub's knobs (the script never reads them).
+    STUB_NODE: process.execPath,
+    STUB_NATIVE_STATUS: String(opts.nativeStatus ?? 0),
+    STUB_EAS_RUNTIME: opts.easRuntime ?? '',
+    STUB_EAS_FAIL_RUNTIME: opts.easFailRuntime ?? '',
+  };
   if (opts.flag !== undefined) env.EXPO_PUBLIC_LIQUID_GLASS = opts.flag;
+  if (opts.callerLegacy !== undefined) env.OTA_LEGACY_RUNTIME = opts.callerLegacy;
   const args = opts.testChannel
     ? [path.join(app, 'scripts', 'release-ota-test.sh'), ...opts.testChannel]
-    : [path.join(app, 'scripts', 'release-ota.sh'), '-m', 'Fictional test update'];
+    : [path.join(app, 'scripts', 'release-ota.sh'), ...(opts.args ?? ['-m', 'Fictional test update'])];
   const result = spawnSync(
     'bash',
     args,
@@ -116,11 +179,12 @@ function run(opts: {
   );
 
   const lines = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
-  const calls: Run['calls'] = [];
-  for (let i = 0; i + 1 < lines.length; i += 2) {
+  const calls: Call[] = [];
+  for (let i = 0; i + 2 < lines.length; i += 3) {
     calls.push({
       args: lines[i]!.replace(/^ARGS /, ''),
       flag: lines[i + 1]!.replace(/^FLAG /, ''),
+      legacy: lines[i + 2]!.replace(/^LEGACY /, ''),
     });
   }
   return {
@@ -128,6 +192,7 @@ function run(opts: {
     stdout: result.stdout,
     stderr: result.stderr,
     calls,
+    publishes: calls.filter(isPublish),
     sceneRan: existsSync(sceneLog),
   };
 }
@@ -152,11 +217,7 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
       expect(r.stderr).toBe('');
       expect(r.status).toBe(0);
       expect(r.sceneRan).toBe(true);
-      expect(r.calls).toHaveLength(2);
-      expect(r.calls[0]!.args).toBe(
-        'dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive -m Fictional test update',
-      );
-      expect(r.calls[1]!.args).toMatch(/^dlx @sentry\/cli@3\.8\.2 sourcemaps upload /);
+      expectTwoRuntimes(r, ['-m', 'Fictional test update']);
       for (const call of r.calls) expect(call.flag).toBe(flag);
       expect(r.stdout).toContain(
         `Liquid Glass rollout in this update: EXPO_PUBLIC_LIQUID_GLASS=${flag}\n`,
@@ -217,7 +278,7 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
     const r = run({ flag: 'off', envLocal: `${FAKE_ENV}source '${more}'\n` });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
-    expect(r.calls).toHaveLength(2);
+    expect(r.publishes).toHaveLength(4);
     for (const call of r.calls) expect(call.flag).toBe('off');
     expect(r.stdout).toContain('EXPO_PUBLIC_LIQUID_GLASS=off\n');
   });
@@ -233,7 +294,7 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
       const r = run({ flag, envLocal: `${FAKE_ENV}${line}\n` });
       expect(r.stderr).toBe('');
       expect(r.status).toBe(0);
-      expect(r.calls).toHaveLength(2);
+      expect(r.publishes).toHaveLength(4);
       for (const call of r.calls) expect(call.flag).toBe(flag);
       expect(r.stdout).toContain(
         `Liquid Glass rollout in this update: EXPO_PUBLIC_LIQUID_GLASS=${flag}\n`,
@@ -279,7 +340,7 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
     expect(mid.stderr).toContain('lg_rollout_export: readonly function');
     expect(mid.stdout).not.toContain('hijacked');
     if (mid.status === 0) {
-      expect(mid.calls).toHaveLength(2);
+      expect(mid.publishes).toHaveLength(4);
       for (const call of mid.calls) expect(call.flag).toBe('off');
       expect(mid.stdout).toContain(
         'Liquid Glass rollout in this update: EXPO_PUBLIC_LIQUID_GLASS=off\n',
@@ -300,6 +361,36 @@ describe('pnpm release:ota publishes with the Liquid Glass rollout the command n
     expectOrder(readFileSync(SCRIPT, 'utf8'), 'pnpm release:ota');
   });
 });
+
+const EAS_UPDATE =
+  'dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --json';
+const UPLOAD = /^dlx @sentry\/cli@3\.8\.2 sourcemaps upload --org dummy-org --project dummy-project dist\/_expo\/static\/js$/;
+
+/**
+ * A full release: the store runtime's publish and upload, then the 1.4.0
+ * publish and upload, the same arguments for both, the legacy runtime set for
+ * the second only, after the runtime probes and the native check.
+ */
+function expectTwoRuntimes(r: Run, args: string[]) {
+  expect(r.publishes.map((c) => c.args)).toEqual([
+    [EAS_UPDATE, ...args].join(' '),
+    expect.stringMatching(UPLOAD),
+    [EAS_UPDATE, ...args].join(' '),
+    expect.stringMatching(UPLOAD),
+  ]);
+  // OTA_LEGACY_RUNTIME reaches the second eas update only.
+  expect(r.publishes.map((c) => c.legacy)).toEqual(['<unset>', '<unset>', '1.4.0', '<unset>']);
+  const firstPublish = r.calls.indexOf(r.publishes[0]!);
+  const before = r.calls.slice(0, firstPublish).map((c) => `${c.args} [${c.legacy}]`);
+  expect(before).toEqual([
+    'exec node scripts/ota-legacy/native-set.mjs runtime [<unset>]',
+    'exec node scripts/ota-legacy/native-set.mjs runtime [1.4.0]',
+    'exec node scripts/ota-legacy/native-set.mjs check 1.4.0 [<unset>]',
+  ]);
+  expect(r.stdout).toContain('Runtime 1.5.0: update group group-for-1.5.0\n');
+  expect(r.stdout).toContain('Runtime 1.4.0: update group group-for-1.4.0\n');
+  expect(r.stdout).toContain('OTA published for runtimes 1.5.0 and 1.4.0 + source maps uploaded.');
+}
 
 /** The helper is loaded, the flag taken first, and exported after .env.local, before eas-cli. */
 function expectOrder(text: string, command: string) {
@@ -401,13 +492,149 @@ describe('the test channel script names the rollout the same way', () => {
   });
 });
 
-describe('store and simulator builds embed default from eas.json', () => {
+describe('pnpm release:ota publishes every update for runtime 1.5.0 and for runtime 1.4.0', () => {
+  it('with no message, both publishes take the commit message (--auto)', () => {
+    const r = run({ flag: 'opt-in', args: [] });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expectTwoRuntimes(r, ['--auto']);
+  });
+
+  it('prints both runtime versions and both update groups at the end', () => {
+    const r = run({ flag: 'opt-in' });
+    expect(r.status).toBe(0);
+    const tail = r.stdout.slice(r.stdout.indexOf('Published:'));
+    expect(tail).toBe(
+      [
+        'Published:',
+        'Runtime 1.5.0: update group group-for-1.5.0',
+        'Runtime 1.4.0: update group group-for-1.4.0',
+        'OTA published for runtimes 1.5.0 and 1.4.0 + source maps uploaded.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('refuses both, publishing nothing, when the native surface differs from the 1.4.0 binary', () => {
+    const r = run({ flag: 'opt-in', nativeStatus: 3 });
+    expect(r.status).not.toBe(0);
+    expect(r.publishes).toEqual([]);
+    expect(r.stderr).toContain('fictional-native-module@1.0.0 is not in the binary');
+    expect(r.stderr).toContain('FATAL: this tree\'s native surface differs from the runtime 1.4.0 binary');
+    expect(r.stderr).toContain('Nothing was published');
+    expect(r.stderr).toContain('--skip-legacy-on-native-change');
+  });
+
+  it('with --skip-legacy-on-native-change, a native difference publishes runtime 1.5.0 only, and says so', () => {
+    const r = run({ flag: 'opt-in', nativeStatus: 3, args: ['--skip-legacy-on-native-change', '-m', 'Fictional'] });
+    expect(r.status).toBe(0);
+    expect(r.publishes.map((c) => c.args)).toEqual([
+      `${EAS_UPDATE} -m Fictional`,
+      expect.stringMatching(UPLOAD),
+    ]);
+    expect(r.publishes.map((c) => c.legacy)).toEqual(['<unset>', '<unset>']);
+    expect(r.stderr).toContain('runtime 1.4.0 will NOT get this update');
+    expect(r.stdout).toContain('Runtime 1.5.0: update group group-for-1.5.0\n');
+    expect(r.stdout).toContain('Runtime 1.4.0: not published (native surface differs)\n');
+  });
+
+  it('the flag changes nothing when the native surface matches, and never reaches eas update', () => {
+    const r = run({ flag: 'opt-in', args: ['-m', 'Fictional', '--skip-legacy-on-native-change'] });
+    expect(r.status).toBe(0);
+    expectTwoRuntimes(r, ['-m', 'Fictional']);
+  });
+
+  it.each([1, 2])('refuses both when the native check itself fails (exit %i), flag or not', (status) => {
+    for (const args of [['-m', 'x'], ['--skip-legacy-on-native-change', '-m', 'x']]) {
+      const r = run({ flag: 'opt-in', nativeStatus: status, args });
+      expect(r.status).not.toBe(0);
+      expect(r.publishes).toEqual([]);
+      expect(r.stderr).toContain('FATAL: the native check for runtime 1.4.0 could not run');
+    }
+  });
+
+  it('refuses an OTA_LEGACY_RUNTIME from the caller before anything runs', () => {
+    const r = run({ flag: 'opt-in', callerLegacy: '1.4.0' });
+    expect(r.status).not.toBe(0);
+    expect(r.calls).toEqual([]);
+    expect(r.stderr).toContain('FATAL: OTA_LEGACY_RUNTIME is set by the caller');
+  });
+
+  it.each([
+    ['a plain line', 'OTA_LEGACY_RUNTIME=1.4.0'],
+    ['an export line', 'export OTA_LEGACY_RUNTIME=1.3.0'],
+  ])('refuses an .env.local that sets OTA_LEGACY_RUNTIME (%s)', (_name, line) => {
+    const r = run({ flag: 'opt-in', envLocal: `${FAKE_ENV}${line}\n` });
+    expect(r.status).not.toBe(0);
+    expect(r.calls).toEqual([]);
+    expect(r.stderr).toContain('FATAL: apps/mobile/.env.local sets OTA_LEGACY_RUNTIME.');
+    expectNoEnvFileValue(r);
+  });
+
+  it('an .env.local that sets it some other way still cannot move the store publish to 1.4.0', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'release-ota-legacy-indirect-'));
+    dirs.push(root);
+    const more = path.join(root, 'more.env');
+    writeFileSync(more, 'OTA_LEGACY_RUNTIME=1.4.0\n');
+    const r = run({ flag: 'opt-in', envLocal: `${FAKE_ENV}source '${more}'\n` });
+    expect(r.status).toBe(0);
+    expectTwoRuntimes(r, ['-m', 'Fictional test update']);
+  });
+
+  it('stops before the 1.4.0 publish when eas update reports another runtime than the one checked', () => {
+    const r = run({ flag: 'opt-in', easRuntime: '1.4.0' });
+    expect(r.status).not.toBe(0);
+    expect(r.publishes.map((c) => c.args)).toEqual([`${EAS_UPDATE} -m Fictional test update`]);
+    expect(r.stderr).toContain('FATAL: eas update published for runtime 1.4.0, not 1.5.0');
+  });
+
+  it('names what did and did not publish when the 1.4.0 publish fails', () => {
+    const r = run({ flag: 'opt-in', easFailRuntime: '1.4.0' });
+    expect(r.status).not.toBe(0);
+    expect(r.publishes).toHaveLength(3);
+    expect(r.publishes[2]!.legacy).toBe('1.4.0');
+    expect(r.stderr).toContain('FATAL: runtime 1.5.0 got update group group-for-1.5.0, but the runtime 1.4.0 publish failed');
+  });
+
+  it('refuses when the legacy probe does not resolve to the legacy runtime', () => {
+    // The store version set back to 1.4.0: both publishes would be one runtime.
+    const r = run({ flag: 'opt-in', scriptEdit: (t) => t.replace('readonly LEGACY_RUNTIME="1.4.0"', 'readonly LEGACY_RUNTIME="1.5.0"') });
+    expect(r.status).not.toBe(0);
+    expect(r.publishes).toEqual([]);
+    expect(r.stderr).toContain('FATAL: the store runtime is 1.5.0, the same as the legacy runtime');
+  });
+
+  it('retiring the 1.4.0 leg is one constant: LEGACY_RUNTIME="" publishes runtime 1.5.0 only, with no native check', () => {
+    const r = run({ flag: 'opt-in', scriptEdit: (t) => t.replace('readonly LEGACY_RUNTIME="1.4.0"', 'readonly LEGACY_RUNTIME=""') });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(r.calls.map((c) => c.args)).not.toContain('exec node scripts/ota-legacy/native-set.mjs check 1.4.0');
+    expect(r.publishes.map((c) => c.args)).toEqual([
+      `${EAS_UPDATE} -m Fictional test update`,
+      expect.stringMatching(UPLOAD),
+    ]);
+    expect(r.stdout).toContain('OTA published for runtime 1.5.0 + source maps uploaded.');
+  });
+
+  it('the script names the legacy runtime once, in the documented constant', () => {
+    const text = readFileSync(SCRIPT, 'utf8');
+    expect(text.match(/^readonly LEGACY_RUNTIME="(\d+\.\d+\.\d+)?"$/gm)).toEqual(['readonly LEGACY_RUNTIME="1.4.0"']);
+    const header = text.slice(0, text.indexOf('set -euo pipefail'));
+    expect(header).toContain('LEGACY_RUNTIME');
+    expect(header).toMatch(/retiring the legacy leg/i);
+  });
+});
+
+describe('store builds embed the rollout from eas.json', () => {
   const eas = JSON.parse(readFileSync(path.join(MOBILE, 'eas.json'), 'utf8')) as {
     build: Record<string, { env?: Record<string, string>; extends?: string }>;
   };
 
-  it('build.production.env and build.simulator.env set EXPO_PUBLIC_LIQUID_GLASS=default', () => {
-    expect(eas.build.production?.env?.EXPO_PUBLIC_LIQUID_GLASS).toBe('default');
+  it('build.production.env sets EXPO_PUBLIC_LIQUID_GLASS=opt-in (owner 2026-12-06: 1.5.0 ships Liquid Glass opt-in)', () => {
+    expect(eas.build.production?.env?.EXPO_PUBLIC_LIQUID_GLASS).toBe('opt-in');
+  });
+
+  it('the simulator builds keep default, to prove the Liquid Glass look in walks', () => {
     expect(eas.build.simulator?.env?.EXPO_PUBLIC_LIQUID_GLASS).toBe('default');
     expect(eas.build['simulator-ota-test']?.extends).toBe('simulator');
   });

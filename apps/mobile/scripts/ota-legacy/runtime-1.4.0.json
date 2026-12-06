@@ -1,0 +1,387 @@
+{
+  "runtime": "1.4.0",
+  "about": "The native surface of the runtime 1.4.0 App Store binary, and the reviewed differences between it and the tree a phone update is published from. Read by scripts/ota-legacy/native-set.mjs check 1.4.0 (pnpm release:ota) before the runtime 1.4.0 publish. Any difference not listed under accepted refuses that publish; a native module the binary lacks refuses it even if listed. Add an accepted entry only after proving the JavaScript runs on this binary.",
+  "binary": {
+    "build": "iOS 1.4.0 build 54",
+    "easBuildId": "876b8cf4-3a6a-475c-ab2f-66c66863232e",
+    "commit": "79e1266194041df635c1c7c88ca3467421fa6226",
+    "builtAt": "2026-08-21T21:30:34Z",
+    "collectedWith": "node scripts/ota-legacy/native-set.mjs collect <checkout of commit, after pnpm install --frozen-lockfile>",
+    "modules": {
+      "@expo/dom-webview": "55.0.6",
+      "@expo/log-box": "57.0.2",
+      "@expo/ui": "57.0.10",
+      "@react-native-async-storage/async-storage": "2.2.0",
+      "@react-native-masked-view/masked-view": "0.3.2",
+      "@sentry/react-native": "7.13.0",
+      "expo": "57.0.12",
+      "expo-application": "57.0.2",
+      "expo-asset": "57.0.10",
+      "expo-blur": "57.0.2",
+      "expo-camera": "57.0.3",
+      "expo-constants": "57.0.10",
+      "expo-device": "57.0.1",
+      "expo-document-picker": "57.0.1",
+      "expo-eas-client": "57.0.1",
+      "expo-file-system": "57.0.2",
+      "expo-font": "57.0.1",
+      "expo-glass-effect": "57.0.1",
+      "expo-image": "57.0.2",
+      "expo-image-manipulator": "57.0.9",
+      "expo-image-picker": "57.0.9",
+      "expo-json-utils": "57.0.1",
+      "expo-keep-awake": "57.0.1",
+      "expo-linear-gradient": "57.0.1",
+      "expo-linking": "57.0.5",
+      "expo-local-authentication": "57.0.2",
+      "expo-manifests": "57.0.1",
+      "expo-modules-core": "57.0.10",
+      "expo-modules-jsi": "57.0.4",
+      "expo-network": "57.0.1",
+      "expo-notifications": "57.0.10",
+      "expo-print": "57.0.1",
+      "expo-router": "57.0.12",
+      "expo-secure-store": "57.0.1",
+      "expo-splash-screen": "57.0.6",
+      "expo-sqlite": "57.0.1",
+      "expo-structured-headers": "57.0.0",
+      "expo-symbols": "57.0.2",
+      "expo-system-ui": "57.0.2",
+      "expo-updates": "57.0.13",
+      "expo-updates-interface": "57.0.1",
+      "react-native": "0.86.2",
+      "react-native-document-scanner-plugin": "2.0.4",
+      "react-native-gesture-handler": "2.32.0",
+      "react-native-nitro-image": "0.15.2",
+      "react-native-nitro-modules": "0.37.0",
+      "react-native-reanimated": "4.5.1",
+      "react-native-safe-area-context": "5.7.0",
+      "react-native-screens": "4.26.2",
+      "react-native-svg": "15.15.4",
+      "react-native-vision-camera": "5.2.3",
+      "react-native-vision-camera-worklets": "5.2.3",
+      "react-native-webview": "13.16.1",
+      "react-native-worklets": "0.10.1"
+    },
+    "plugins": [
+      "./plugins/with-android-outlook-queries.js",
+      "@sentry/react-native",
+      "expo-camera",
+      "expo-image",
+      "expo-image-picker",
+      "expo-local-authentication",
+      "expo-notifications",
+      "expo-router",
+      "expo-secure-store",
+      "expo-splash-screen",
+      "expo-sqlite",
+      "expo-status-bar",
+      "react-native-document-scanner-plugin"
+    ],
+    "infoPlist": {
+      "ITSAppUsesNonExemptEncryption": false,
+      "LSApplicationQueriesSchemes": [
+        "ms-outlook"
+      ],
+      "NSCameraUsageDescription": "StockPilot uses the camera to scan barcodes, QR codes, and documents.",
+      "NSFaceIDUsageDescription": "StockPilot uses Face ID to sign you in securely without re-entering your password.",
+      "NSPhotoLibraryUsageDescription": "StockPilot uses your photo library to attach images to inventory items."
+    }
+  },
+  "accepted": [
+    {
+      "kind": "module",
+      "name": "@expo/log-box",
+      "binary": "57.0.2",
+      "current": "57.0.4",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "@expo/ui",
+      "binary": "57.0.10",
+      "current": "57.0.18",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo",
+      "binary": "57.0.12",
+      "current": "57.0.22",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-application",
+      "binary": "57.0.2",
+      "current": "57.0.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-asset",
+      "binary": "57.0.10",
+      "current": "57.0.17",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-blur",
+      "binary": "57.0.2",
+      "current": "57.0.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-camera",
+      "binary": "57.0.3",
+      "current": "57.0.5",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-constants",
+      "binary": "57.0.10",
+      "current": "57.0.18",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-device",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-document-picker",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-eas-client",
+      "binary": "57.0.1",
+      "current": "57.0.4",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-file-system",
+      "binary": "57.0.2",
+      "current": "57.0.7",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-font",
+      "binary": "57.0.1",
+      "current": "57.0.4",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-glass-effect",
+      "binary": "57.0.1",
+      "current": "57.0.3",
+      "reason": "In the 1.4.0 binary at 57.0.1 through expo-router; a direct dependency since #486. Loaded only through src/lib/appearance/glass-module.ts, which falls back when the native module is absent. Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-image",
+      "binary": "57.0.2",
+      "current": "57.0.5",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-image-manipulator",
+      "binary": "57.0.9",
+      "current": "57.0.17",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-image-picker",
+      "binary": "57.0.9",
+      "current": "57.0.17",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-json-utils",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-keep-awake",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-linear-gradient",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-linking",
+      "binary": "57.0.5",
+      "current": "57.0.10",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-local-authentication",
+      "binary": "57.0.2",
+      "current": "57.0.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-manifests",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-modules-core",
+      "binary": "57.0.10",
+      "current": "57.0.18",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-modules-jsi",
+      "binary": "57.0.4",
+      "current": "57.1.0",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-network",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-notifications",
+      "binary": "57.0.10",
+      "current": "57.0.18",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-print",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-router",
+      "binary": "57.0.12",
+      "current": "57.0.21",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-secure-store",
+      "binary": "57.0.1",
+      "current": "57.0.4",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-splash-screen",
+      "binary": "57.0.6",
+      "current": "57.0.9",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-sqlite",
+      "binary": "57.0.1",
+      "current": "57.0.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-structured-headers",
+      "binary": "57.0.0",
+      "current": "57.0.1",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-symbols",
+      "binary": "57.0.2",
+      "current": "57.0.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-system-ui",
+      "binary": "57.0.2",
+      "current": "57.0.4",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-updates",
+      "binary": "57.0.13",
+      "current": "57.0.22",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "expo-updates-interface",
+      "binary": "57.0.1",
+      "current": "57.0.2",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "react-native",
+      "binary": "0.86.2",
+      "current": "0.86.3",
+      "reason": "Expo SDK 57 and React Native patch releases (#196 6a9f6ff94, #395 c6d9817ab, #486 6ddcd302d). This tree's native surface is the same as at e022b3d30 (#748, 2026-12-03), and every production phone update for runtime 1.4.0 since then (latest 10e05b6b, #777) has run this JavaScript on the 1.4.0 binary."
+    },
+    {
+      "kind": "module",
+      "name": "react-native-nitro-image",
+      "binary": "0.15.2",
+      "current": null,
+      "reason": "Removed from the app with the hands-free size count (#177, #178; the last two Nitro packages after the 2026-09 sweep, SP-105). The 1.4.0 binary still contains it; nothing in this tree imports it."
+    },
+    {
+      "kind": "module",
+      "name": "react-native-nitro-modules",
+      "binary": "0.37.0",
+      "current": null,
+      "reason": "Removed from the app with the hands-free size count (#177, #178; the last two Nitro packages after the 2026-09 sweep, SP-105). The 1.4.0 binary still contains it; nothing in this tree imports it."
+    },
+    {
+      "kind": "module",
+      "name": "react-native-vision-camera",
+      "binary": "5.2.3",
+      "current": null,
+      "reason": "Removed from the app with the hands-free size count (#177, #178; the last two Nitro packages after the 2026-09 sweep, SP-105). The 1.4.0 binary still contains it; nothing in this tree imports it."
+    },
+    {
+      "kind": "module",
+      "name": "react-native-vision-camera-worklets",
+      "binary": "5.2.3",
+      "current": null,
+      "reason": "Removed from the app with the hands-free size count (#177, #178; the last two Nitro packages after the 2026-09 sweep, SP-105). The 1.4.0 binary still contains it; nothing in this tree imports it."
+    }
+  ]
+}
