@@ -52,6 +52,7 @@ import { WarehousesService } from '@/server/services/warehouses';
 
 import {
   can,
+  canDistributeBundles,
   DELETED_REQUESTER_LABEL,
   OPEN_PURCHASE_ORDER_WARNING,
   OPEN_PURCHASE_ORDER_WARNING_MAX,
@@ -104,6 +105,13 @@ export interface ToolExecutor {
    * is done. A call that threw is read from its error (aiWriteToolResult).
    */
   auditResult?: (result: unknown) => AiWriteToolResult;
+  /**
+   * Whether the tool is offered to this member at all (toolDeclarations,
+   * offeredTool). Left out, it is offered to everyone who may chat. A tool
+   * that is not offered is left out of the list the model sees, and a call
+   * to it is answered as an unknown tool.
+   */
+  offeredTo?: (ctx: ServiceContext) => boolean;
   execute: (args: Record<string, unknown>, ctx: ServiceContext) => Promise<unknown>;
 }
 
@@ -2367,6 +2375,11 @@ const previewBundleDistributionTool: ToolExecutor = {
       required: ['bundleId', 'quantity', 'warehouseId'],
     },
   },
+  // It ends by sending the person to the kit's page to hand the kits out,
+  // which only canDistributeBundles' members may do (the kit page's own rule:
+  // manager or above with bundles:distribute). Anyone else is not offered it
+  // (B158 s).
+  offeredTo: (ctx) => canDistributeBundles(ctx),
   async execute(args, ctx) {
     const svc = new BundlesService(ctx);
     const bundleId = String(args.bundleId ?? '');
@@ -3467,6 +3480,20 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   createScheduleEvent: createScheduleEventTool,
 };
 
-export function toolDeclarations(): FunctionDeclaration[] {
-  return Object.values(TOOL_CATALOG).map((t) => t.declaration);
+/** The tools offered to this member (ToolExecutor.offeredTo), as the model is given them. */
+export function toolDeclarations(ctx: ServiceContext): FunctionDeclaration[] {
+  return Object.values(TOOL_CATALOG)
+    .filter((t) => !t.offeredTo || t.offeredTo(ctx))
+    .map((t) => t.declaration);
+}
+
+/**
+ * The tool a call names, when it is one offered to this member; undefined
+ * otherwise, which both chat loops answer as an unknown tool.
+ */
+export function offeredTool(name: string, ctx: ServiceContext): ToolExecutor | undefined {
+  if (!Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return undefined;
+  const tool = TOOL_CATALOG[name];
+  if (!tool || (tool.offeredTo && !tool.offeredTo(ctx))) return undefined;
+  return tool;
 }

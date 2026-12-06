@@ -13,7 +13,7 @@ import { audit } from '@/server/services/audit';
 import { ServiceError, type ServiceContext } from '@/server/services/context';
 
 import { ToolRefusal, ToolUnavailableError, toolFailureSentence } from './tool-errors';
-import { type AiWriteToolResult, TOOL_CATALOG, toolDeclarations, type ToolExecutor } from './tools';
+import { type AiWriteToolResult, offeredTool, toolDeclarations, type ToolExecutor } from './tools';
 import {
   assertWriteArgsUntainted,
   createUntrustedOriginRegistry,
@@ -759,7 +759,7 @@ export async function* streamChat(
   const model = genAI.getGenerativeModel({
     model: CHAT_MODEL_NAME,
     systemInstruction,
-    tools: [{ functionDeclarations: toolDeclarations() }],
+    tools: [{ functionDeclarations: toolDeclarations(ctx) }],
   });
 
   // Apply the history cap defensively even though the route should
@@ -888,7 +888,7 @@ export async function* streamChat(
             },
           };
         }
-        const tool = TOOL_CATALOG[call.name];
+        const tool = offeredTool(call.name, ctx);
         if (!tool) {
           return {
             functionResponse: {
