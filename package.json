@@ -90,7 +90,8 @@
       "decode-uri-component@<0.5.1": "0.5.1",
       "compression@1": "^1.8.2",
       "source-map-js@1": "^1.2.2",
-      "cross-spawn@7": ">=7.1.0 <8"
+      "cross-spawn@7": ">=7.1.0 <8",
+      "glob@13": "^14.0.6"
     },
     "patchedDependencies": {
       "react-native-document-scanner-plugin@2.0.4": "patches/react-native-document-scanner-plugin@2.0.4.patch",
