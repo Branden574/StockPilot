@@ -69,8 +69,11 @@ export function ScheduleStatusActions({
   // B158 (n, q): after a "marked complete, but" answer the buttons show the
   // saved status at once, and the page is drawn again. It kept showing Mark
   // complete, and a second press said "Event marked complete." with nothing
-  // handed out. A new status from the page replaces this.
+  // handed out. A new status from the page replaces this, and is the end of
+  // it: once the page moves off the status it was saved from, it is dropped,
+  // so a later Reopen then Start in the same visit shows Mark complete again.
   const [saved, setSaved] = React.useState<{ from: Status; to: Status } | null>(null);
+  if (saved && saved.from !== currentStatus) setSaved(null);
   const status = saved && saved.from === currentStatus ? saved.to : currentStatus;
 
   async function flip(next: Status, label: string) {
