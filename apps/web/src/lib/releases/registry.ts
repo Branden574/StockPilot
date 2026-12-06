@@ -221,7 +221,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-04T22:54:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-2026-12-05 (2026-12-05; was: '2026-12-04T22:54:00Z'): the picking, permissions and
     // clearer messages release below is dated 2026-12-05T22:00:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-05T22:00:00Z',
+    // Moved again by docs/whats-new-b158-b90 (2026-12-06; was: '2026-12-05T22:00:00Z'): the list limits release below is
+    // dated 2026-12-06T02:21:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T02:21:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -306,6 +308,217 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'web-list-limits-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Product groups pages, exact counts in Admin, and Category access past 500',
+    summary:
+      "On the web, Product groups shows every group 100 at a time, the Warehouses and Charters lists in Admin show exact counts, and a viewer's Category access can be saved with more than 500 categories.",
+    publishedAt: '2026-12-06T02:21:00Z',
+    entries: [
+      {
+        id: 'product-groups-pages',
+        category: 'improved',
+        area: 'Inventory',
+        title: 'Pages on Product groups',
+        whatChanged:
+          'On the web, when there are more than 100 product groups, the Product groups page and its archived view show 100 at a time, say which ones are showing and how many there are, and link to the other pages.',
+        whyItMatters:
+          'The page showed only the first 100 groups by name and did not say so, so a later group could not be opened, archived or restored there.',
+        howItAffectsYou:
+          'Every group can now be reached from this page. With 100 groups or fewer the page looks as before.',
+        whatToDo: 'No action needed. Use the page links under the list to reach later groups.',
+        link: { href: '/dashboard/product-groups', label: 'Open Product groups' },
+        audience: { anyPermission: ['sports:manage'], modules: ['sports'] },
+      },
+      {
+        id: 'admin-warehouse-charter-counts-exact',
+        category: 'fixed',
+        area: 'Admin',
+        title: 'Exact counts in the Warehouses and Charters lists in Admin',
+        whatChanged:
+          "On the web, the Items and Users columns in Admin, Warehouses and the Warehouses and Users columns in Admin, Charters are now exact. Items counts active items only, the number a warehouse's own page shows as Items on hand.",
+        whyItMatters:
+          "These columns stopped at 1,000, and Items also counted archived and deleted items, so it could be higher than the warehouse's own page.",
+        howItAffectsYou:
+          'A warehouse with archived or deleted items now shows a smaller Items number than before. If a count cannot be read in time, its cell shows a dash instead of a number that may be wrong.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/admin/warehouses', label: 'Open Warehouses in Admin' },
+        audience: { anyPermission: ['organization:update'] },
+      },
+      {
+        id: 'category-access-past-500',
+        category: 'fixed',
+        area: 'Team',
+        title: "A viewer's Category access saves more than 500 categories",
+        whatChanged:
+          "On the web, a viewer's Category access on the Team page now saves up to 10,000 categories, Select all included.",
+        whyItMatters:
+          'With more than 500 categories, Select all failed every save with a technical message. With more than 1,000 grants, removing a category could also be skipped without saying so.',
+        howItAffectsYou:
+          "You can limit a viewer to every category, or to all but a few, and a category you untick is removed. If the viewer's current access cannot be read, the save stops with an error and changes nothing, instead of reporting a change it did not make.",
+        whatToDo:
+          'No action needed. Clear all still means the viewer sees every category, including ones added later.',
+        link: { href: '/dashboard/team', label: 'Open Team' },
+        audience: { roles: ['owner', 'admin'], anyPermission: ['members:invite'] },
+      },
+    ],
+  },
+  {
+    id: 'web-small-fixes-b158-2026-12',
+    revision: 1,
+    // Web: small fixes. The audit log records supplier and location edits and shows what a cleared charter or warehouse
+    // field held, saving something that no longer exists says so, schedule events clear emptied fields and keep their
+    // warehouses, the authenticator banner reads plainly, Mark complete is honest about a kit, kit pages follow
+    // permissions, and screen readers and the account menu get names.
+    // publishedAt is the whole minute as given.
+    // Left out on purpose: the AI Assistant, and how the checks are made.
+    status: 'published',
+    title: 'Small fixes: audit log lines, clearer messages and kit buttons by permission',
+    summary:
+      'On the web, editing a supplier or a location is recorded in the Audit log, saving something that no longer exists says so, a schedule event clears a field you empty, and Mark complete is honest about a kit. Kit pages show only the buttons you can use, and the account menu has Keyboard shortcuts.',
+    publishedAt: '2026-12-06T02:20:00Z',
+    entries: [
+      {
+        id: 'audit-supplier-location-edits',
+        category: 'improved',
+        area: 'Audit log',
+        title: 'Editing a supplier or a location is recorded in the Audit log',
+        whatChanged:
+          'On the web, editing a supplier or a location now leaves a line in the Audit log: "Supplier details changed" or "Location details changed".',
+        whyItMatters: 'You can see who changed a supplier or a location, and when.',
+        howItAffectsYou: 'People who read the Audit log see a new line for each of these edits.',
+        whatToDo: 'No action needed. Open the Audit log to see the new lines.',
+        audience: { anyPermission: ['activity_logs:read'] },
+      },
+      {
+        id: 'audit-cleared-field-before',
+        category: 'fixed',
+        area: 'Audit log',
+        title: 'A cleared charter or warehouse field shows what it held before',
+        whatChanged:
+          'On the web, in the Audit log, a charter or warehouse field that was cleared now shows what it held before.',
+        whyItMatters: 'You can tell what was removed, not only that the field changed.',
+        howItAffectsYou:
+          'People who read the Audit log see the earlier value on a line where a charter or warehouse field was emptied.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['activity_logs:read'] },
+      },
+      {
+        id: 'not-found-messages-supplier-location-category',
+        category: 'improved',
+        area: 'Messages',
+        title: 'Saving something that no longer exists says so',
+        whatChanged:
+          'On the web, saving a supplier, a location or a category that no longer exists now says "Supplier not found.", "Location not found." or "Category not found."',
+        whyItMatters: 'You know the item is gone, instead of seeing a general error.',
+        howItAffectsYou:
+          'People who edit suppliers, locations or categories see the plain message when someone else has already removed the one they are saving.',
+        whatToDo: 'Reload the page and check the list.',
+        audience: { anyPermission: ['suppliers:manage', 'locations:manage', 'categories:manage'] },
+      },
+      {
+        id: 'schedule-event-emptied-fields-and-warehouses',
+        category: 'fixed',
+        area: 'Schedule',
+        title: 'Clearing a field on a schedule event works, and an edit keeps its warehouses',
+        whatChanged:
+          'On the web, on the schedule, clearing an event\'s Location, Requester name or Details and saving now clears it. Editing an event no longer sends the warehouses you did not change.',
+        whyItMatters:
+          'You can remove a detail that is out of date, and an edit does not touch warehouses you left alone.',
+        howItAffectsYou:
+          'The fields you leave as they are keep what they hold, and the warehouses on the event stay as they were unless you change them.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/schedule', label: 'Open Schedule' },
+        audience: { anyPermission: ['schedule:manage'], modules: ['schedule'] },
+      },
+      {
+        id: 'authenticator-banner-reads-plainly',
+        category: 'improved',
+        area: 'Sign-in security',
+        title: 'The authenticator banner reads plainly and follows your workspace',
+        whatChanged:
+          'On the web, the authenticator banner now reads "An authenticator is required for your account." and stays in step with your workspace\'s setting as you move between pages.',
+        whyItMatters: 'The banner says what is needed, and it does not linger after the setting changes.',
+        howItAffectsYou: 'Everyone who sees the banner sees the new sentence.',
+        whatToDo: 'If you see the banner, set up an authenticator when it suits you.',
+      },
+      {
+        id: 'category-no-colour-stays-none',
+        category: 'fixed',
+        area: 'Categories',
+        title: 'A category saved with no colour keeps no colour',
+        whatChanged: 'On the web, a category saved with no colour now keeps no colour.',
+        whyItMatters: 'The category shows as you saved it.',
+        howItAffectsYou: 'People who edit categories see no colour where they chose none.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['categories:manage'] },
+      },
+      {
+        id: 'schedule-mark-complete-kit-honest',
+        category: 'fixed',
+        area: 'Schedule',
+        title: 'Mark complete is honest about a kit',
+        whatChanged:
+          'On the web, if marking an event complete saves but cannot hand out its kit, the page now updates at once, so pressing Mark complete again no longer looks like it worked. If an event\'s kit was already handed out without the event, Mark complete now asks first: "This kit has already been handed out without this event. Completing the event will hand it out again."',
+        whyItMatters: 'You see what happened to the event, and a kit is not handed out twice by accident.',
+        howItAffectsYou:
+          'On an event that carries a kit, the page shows the true state after Mark complete, and you are asked before the kit is handed out again.',
+        whatToDo: 'Read the question before you complete the event, and choose only if you mean to hand the kit out again.',
+        link: { href: '/dashboard/schedule', label: 'Open Schedule' },
+        audience: { anyPermission: ['schedule:manage'], modules: ['schedule'] },
+      },
+      {
+        id: 'kit-pages-buttons-by-permission',
+        category: 'improved',
+        area: 'Kits',
+        title: 'Kit pages show only the buttons you can use',
+        whatChanged:
+          'On the web, kit pages offer Assemble, Edit, Archive and New only to people who can actually do them.',
+        whyItMatters: 'You are not offered a button that would be refused.',
+        howItAffectsYou:
+          'People who can only look at kits no longer see Assemble, Edit, Archive or New.',
+        whatToDo: 'If you need one of them, ask a manager to change your access.',
+        audience: { anyPermission: ['bundles:read', 'bundles:distribute', 'bundles:manage'], modules: ['bundles'] },
+      },
+      {
+        id: 'kits-turned-off-message',
+        category: 'improved',
+        area: 'Kits',
+        title: 'Kit actions say when kits are turned off',
+        whatChanged:
+          'On the web, when kits are turned off, kit actions now say "Kits are turned off for this workspace."',
+        whyItMatters: 'You know the action cannot work until kits are turned back on.',
+        howItAffectsYou:
+          'People who try a kit action while kits are off see the plain sentence instead of an error.',
+        whatToDo: 'Ask an owner or admin if you need kits turned on.',
+        audience: { anyPermission: ['bundles:read', 'bundles:distribute', 'bundles:manage'] },
+      },
+      {
+        id: 'screen-reader-landmark-names',
+        category: 'improved',
+        area: 'Accessibility',
+        title: 'Screen readers name the main sidebar and the side column of an order and a rental',
+        whatChanged:
+          'On the web, screen readers now name the main sidebar "Main sidebar", and the side column of an order and of a rental "Order details" and "Rental details".',
+        whyItMatters: 'People who use a screen reader can find these areas by name.',
+        howItAffectsYou: 'Nothing changes on screen. Screen reader users hear the new names.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'account-menu-keyboard-shortcuts',
+        category: 'new',
+        area: 'Account menu',
+        title: 'Keyboard shortcuts in the account menu',
+        whatChanged:
+          'On the web, the account menu has a "Keyboard shortcuts" item that opens the shortcuts list.',
+        whyItMatters: 'You can find the shortcuts without already knowing the key that opens them.',
+        howItAffectsYou: 'Everyone sees the new item in the account menu.',
+        whatToDo: 'Open the account menu and choose Keyboard shortcuts.',
       },
     ],
   },
