@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { reportError } from '@/lib/error-reporter';
 import {
   accountContextWithoutMembership,
   withApiContext,
@@ -36,12 +38,30 @@ export const runtime = 'nodejs';
  * only in the email.
  *
  * An account with no accepted membership is served too, as by the delete
- * route (B157, accountContextWithoutMembership); the web's action asks for the
- * session only.
+ * route (B157, accountContextWithoutMembership); the web's code action asks
+ * for the session only. When the check that the account has no membership
+ * cannot answer, nothing is sent and the answer is the retryable 503
+ * send_failed.
  */
 export async function POST(req: NextRequest) {
   let ctx: ApiAccountContext | null = await withApiContext(req);
-  if (!ctx) ctx = await accountContextWithoutMembership(req);
+  if (!ctx) {
+    try {
+      ctx = await accountContextWithoutMembership(req);
+    } catch (e) {
+      if (!(e instanceof MembershipUnavailableError)) throw e;
+      // Nothing was sent: try again.
+      void reportError(e, {
+        tag: 'account.delete.code.membership_check',
+        level: 'warning',
+        extra: { source: 'mobile' },
+      });
+      return NextResponse.json(
+        { error: 'send_failed', message: ACCOUNT_DELETE_CODE_SEND_FAILED_COPY },
+        { status: 503 },
+      );
+    }
+  }
   if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   try {

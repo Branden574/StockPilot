@@ -8,6 +8,7 @@ import {
 } from '@/lib/auth/api-context';
 import { bearerTokenFrom } from '@/lib/auth/cross-site-request';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -67,8 +68,13 @@ export const runtime = 'nodejs';
  * verified account with no organization. No policy requires an authenticator
  * of it, so it is answered as a member whose policy requires none: the
  * password or the code by the web's rule, an authenticator at aal2, or the
- * typed word alone from an account with no authenticator (the installed
- * phone's Settings). Every other null is answered as before.
+ * typed word alone from an account with no authenticator, but only from the
+ * phone (a bearer token: the installed phone's Settings sends nothing else).
+ * A web session (cookie) of such an account must send the password or the
+ * code, as the web's own dialog requires, or gets 'credential_required'.
+ * When the check that the account has no membership cannot answer, the
+ * answer is the retryable 503 check_failed. Every other null is answered as
+ * before.
  *
  * Apple App Store Review Guideline 5.1.1(v) requires apps with
  * account creation to also expose account deletion inside the app —
@@ -117,7 +123,23 @@ export const runtime = 'nodejs';
  */
 export async function POST(req: NextRequest) {
   let ctx: ApiAccountContext | null = await withApiContext(req);
-  if (!ctx) ctx = await accountContextWithoutMembership(req);
+  if (!ctx) {
+    try {
+      ctx = await accountContextWithoutMembership(req);
+    } catch (e) {
+      if (!(e instanceof MembershipUnavailableError)) throw e;
+      // Nothing was read about the account or changed: try again.
+      void reportError(e, {
+        tag: 'account.delete.membership_check',
+        level: 'warning',
+        extra: { source: 'mobile' },
+      });
+      return NextResponse.json(
+        { error: 'check_failed', message: ACCOUNT_DELETE_RETRY_COPY },
+        { status: 503 },
+      );
+    }
+  }
   if (!ctx) {
     return signedOutAnswer(req, { error: 'unauthenticated' });
   }
@@ -145,12 +167,25 @@ export async function POST(req: NextRequest) {
     ? async () => aalFromJwt(bearer)
     : async () => (await readVerifiedSessionClaimsOf(await createClient(), ctx.userId))?.aal ?? null;
 
+  // An account with no organization (B157) has no policy to answer a request
+  // with neither a password nor a code; the phone's typed word is accepted
+  // for it (installed phones send nothing else), a web session is not.
+  const noOrganization = ctx.organizationId === null;
+  const typedWordMayDecide = !noOrganization || bearer !== null;
+
   if (supplied === null) {
     if (!ctx.mfaEnrolled && body.confirm === 'DELETE') {
       logUnconfirmedRequest(
         bearer ? 'bearer' : 'cookie',
-        ctx.mfaRequired ? 'mfa_required' : 'policy_optional',
+        noOrganization ? 'no_organization' : ctx.mfaRequired ? 'mfa_required' : 'policy_optional',
       );
+    }
+    // A web session of an account with no organization and no authenticator:
+    // the password or the code, as the web's own dialog requires, with the
+    // answer the route gives when one is needed. An authenticator at aal2
+    // still confirms (the policy answer below and the last check).
+    if (!typedWordMayDecide && !ctx.mfaEnrolled) {
+      return credentialRefusal('credential_required');
     }
     // No password and no code: the organization's policy decides, with the
     // answers installed phones show. The code is chosen by enrolment, as
@@ -342,7 +377,7 @@ export async function POST(req: NextRequest) {
       userId: ctx.userId,
       readLevel,
       confirmedBy,
-      allowUnconfirmedWithoutFactor: confirmedBy === null && !ctx.mfaRequired,
+      allowUnconfirmedWithoutFactor: confirmedBy === null && !ctx.mfaRequired && typedWordMayDecide,
     });
     if (!held.ok) {
       if (held.kind === 'gone') return NextResponse.json({ ok: true });
@@ -425,14 +460,15 @@ export async function POST(req: NextRequest) {
  * count such requests. Info, not a report: it is an expected request. Fixed
  * words, which way the session came (bearer or cookie) and what the
  * organization's policy answers such a request (mfa_required when it requires
- * an authenticator of this member, policy_optional when it does not): never an
+ * an authenticator of this member, policy_optional when it does not,
+ * no_organization for an account with no organization, B157): never an
  * id, an address, a token, a header or anything from the body. The method,
  * path, status and time are on the platform's own request record. A failure
  * to write it never changes the answer.
  */
 function logUnconfirmedRequest(
   via: 'bearer' | 'cookie',
-  answer: 'mfa_required' | 'policy_optional',
+  answer: 'mfa_required' | 'policy_optional' | 'no_organization',
 ): void {
   try {
     console.info(
