@@ -104,14 +104,16 @@
 -- again. Never 40001 or 40P01 (PostgREST retries those, 0367).
 --
 -- ── ORDER ─────────────────────────────────────────────────────────────────
--- After every lower number and after the queued drafts ahead of it. None of
--- them restates, drops or pins a rule or trigger of organization_invites or
--- delivery_locations, or the body of has_org_role, is_org_member,
--- module_enabled, warehouse_in_org or charter_in_org. One queued migration
--- revokes invites from a SECURITY DEFINER trigger (member removal): it runs
--- as the table owner, so the pin leaves it alone. One revokes TRUNCATE,
--- REFERENCES, TRIGGER and MAINTAIN from the API roles on both tables; it
--- touches no rule and no trigger, so the two may go in either order.
+-- After every lower number (written against main at 0513). Of those, only
+-- 0500 changed a rule of organization_invites (the insert rule's charter
+-- list term, which the preflight expects and the update rule repeats); none
+-- changed a rule or trigger of delivery_locations or the body of
+-- has_org_role, is_org_member, module_enabled, warehouse_in_org or
+-- charter_in_org. 0515 (member removal) revokes invites from a SECURITY
+-- DEFINER trigger: it runs as the table owner, so the pin leaves it alone.
+-- A queued draft that revokes TRUNCATE, REFERENCES, TRIGGER and MAINTAIN
+-- from the API roles on both tables touches no rule and no trigger, so the
+-- two may go in either order.
 
 set lock_timeout = '900ms';
 
