@@ -332,7 +332,8 @@ describe('a kit the row gains between the check and the save', () => {
       message:
         "Event marked complete, but bundle distribution failed: Only a manager can hand out a kit. Ask a manager to hand it out from the kit's page.",
     });
-    expect((err as ServiceError).details).toBeUndefined();
+    // No kit is named; the details say the completion was saved (B158 n, q).
+    expect((err as ServiceError).details).toEqual({ savedStatus: 'completed' });
     expect(stub.rpcCalls).toEqual([]);
     expect(completedExtra()).toEqual({ autoDistributed: false });
   });
@@ -374,7 +375,7 @@ describe('the "marked complete, but" sentence', () => {
         code: 'conflict',
         message:
           "Event marked complete, but the bundle could not be distributed. Hand it out from the kit's page.",
-        details: { kitId: KIT },
+        details: { kitId: KIT, savedStatus: 'completed' },
       },
     });
   });
@@ -387,6 +388,7 @@ describe('the "marked complete, but" sentence', () => {
       message:
         "Event marked complete, but the bundle could not be distributed. Ask a manager to hand it out from the kit's page.",
     });
-    expect((err as ServiceError).details).toBeUndefined();
+    // No kit is named; the details say the completion was saved (B158 n, q).
+    expect((err as ServiceError).details).toEqual({ savedStatus: 'completed' });
   });
 });

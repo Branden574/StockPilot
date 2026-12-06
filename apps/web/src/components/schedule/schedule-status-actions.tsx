@@ -35,9 +35,24 @@ interface Props {
  * page's Edit, with the ink button last, as PageHeader orders its slots
  * (DESIGN-SPEC 6.1: secondary actions first, the commit action rightmost).
  */
+/**
+ * The status a refused answer says was saved anyway: ScheduleService.update's
+ * "Event marked complete, but ..." conflict carries `details.savedStatus`
+ * (the completion stands; only the kit's hand-out failed). Null otherwise.
+ */
+function savedStatusOf(details: Record<string, unknown> | undefined): Status | null {
+  return details?.savedStatus === 'completed' ? 'completed' : null;
+}
+
 export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<Status | null>(null);
+  // B158 (n, q): after a "marked complete, but" answer the buttons show the
+  // saved status at once, and the page is drawn again. It kept showing Mark
+  // complete, and a second press said "Event marked complete." with nothing
+  // handed out. A new status from the page replaces this.
+  const [saved, setSaved] = React.useState<{ from: Status; to: Status } | null>(null);
+  const status = saved && saved.from === currentStatus ? saved.to : currentStatus;
 
   async function flip(next: Status, label: string) {
     if (busy) return;
@@ -48,6 +63,11 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
         const kitPage = kitPageToastOptions(res.error.details, (href) => router.push(href));
         if (kitPage) toast.error(res.error.message, kitPage);
         else toast.error(res.error.message);
+        const savedStatus = savedStatusOf(res.error.details);
+        if (savedStatus) {
+          setSaved({ from: currentStatus, to: savedStatus });
+          router.refresh();
+        }
         return;
       }
       // A completion saved without its kit handed out (Bundles is off) says
@@ -60,7 +80,7 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
     }
   }
 
-  if (currentStatus === 'scheduled') {
+  if (status === 'scheduled') {
     return (
       <>
         <Button
@@ -93,7 +113,7 @@ export function ScheduleStatusActions({ eventId, currentStatus }: Props) {
     );
   }
 
-  if (currentStatus === 'in_progress') {
+  if (status === 'in_progress') {
     return (
       <>
         <Button

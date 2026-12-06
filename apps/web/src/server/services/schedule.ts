@@ -895,6 +895,11 @@ export class ScheduleService {
       // Distribute to (canDistributeBundles, the page's own rule) is told to
       // hand it out there, and `details.kitId` lets the Schedule page put a
       // link to that page on the message; anyone else is told to ask a manager.
+      //
+      // `details.savedStatus` says the completion itself was saved, so the
+      // event page shows the event as completed at once and draws itself
+      // again (B158 n, q). It kept offering Mark complete, and a second press
+      // answered "Event marked complete." with nothing handed out.
       const mayRetry = canDistributeBundles(this.ctx);
       const next = mayRetry ? KIT_HAND_OUT_RETRY : KIT_HAND_OUT_ASK_A_MANAGER;
       throw new ServiceError(
@@ -903,7 +908,9 @@ export class ScheduleService {
           ? `Event marked complete, but the bundle could not be distributed. ${next}`
           : `Event marked complete, but bundle distribution failed: ` +
               `${autoDistFailed.message.replace(/\.$/, '')}. ${next}`,
-        mayRetry ? { kitId: autoDistFailed.bundleId } : undefined,
+        mayRetry
+          ? { kitId: autoDistFailed.bundleId, savedStatus: 'completed' }
+          : { savedStatus: 'completed' },
       );
     }
 
